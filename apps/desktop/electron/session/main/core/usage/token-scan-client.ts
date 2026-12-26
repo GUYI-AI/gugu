@@ -1,6 +1,6 @@
 import type { SourceSpans } from './model-source';
 import type { TokenDayRow } from './token-fold';
-import type { CachedLogFileRow, CachedLogFileSave, TokenScanStats } from './token-scan';
+import type { CachedLogFileRow, CachedLogFileSave, TokenScanStats, TokenSession } from './token-scan';
 import type { FromWorker, ToWorker } from './token-scan-worker/protocol';
 
 /** worker 线程的最小外形(node 的 Worker 满足它;单测用进程内实现)。 */
@@ -24,7 +24,7 @@ export type TokenCachePager = {
 };
 
 type TokenScanRequest = {
-  providerSessions: Array<{ provider: string; providerSessionId: string }>;
+  providerSessions: TokenSession[];
   rootsByProvider: Record<string, string[]>;
   /** sessionId → 来源时间段(咕咕模型 / 自己账号)。 */
   sourcesByProviderSession: Record<string, SourceSpans>;
@@ -57,6 +57,17 @@ export function createTokenScanClient(options: {
     dead: Error | null;
   };
   let live: Live | null = null;
+  // 写库失败不能丢掉这一版。即使下轮命中内存缓存或线程已回收,也要重试。
+  const unsaved = new Map<string, CachedLogFileSave>();
+  function persist(row: CachedLogFileSave) {
+    try {
+      options.cache.save(row);
+      unsaved.delete(row.path);
+    } catch (error) {
+      unsaved.set(row.path, row);
+      options.onSaveError?.(row.path, error);
+    }
+  }
   let nextId = 1;
   let inflight: Promise<TokenScanResult> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -75,11 +86,7 @@ export function createTokenScanClient(options: {
     worker.on('message', (message) => {
       switch (message.type) {
         case 'save':
-          try {
-            options.cache.save(message.row);
-          } catch (error) {
-            options.onSaveError?.(message.row.path, error);
-          }
+          persist(message.row);
           return;
         case 'file-error':
           options.onFileError?.(message.path, message.error);
@@ -106,6 +113,8 @@ export function createTokenScanClient(options: {
         after = rows[rows.length - 1].path;
         await yieldToEventLoop();
       }
+      // 数据库仍不可写时,用未落盘的新值覆盖刚灌入的旧值。
+      for (const row of unsaved.values()) worker.postMessage({ type: 'hydrate', rows: [row] });
     })();
     return target;
   };
@@ -127,6 +136,7 @@ export function createTokenScanClient(options: {
       clearTimeout(idleTimer);
       idleTimer = null;
     }
+    for (const row of unsaved.values()) persist(row);
     const target = live ?? (live = start());
     await target.hydrated;
     if (target.dead) throw target.dead;

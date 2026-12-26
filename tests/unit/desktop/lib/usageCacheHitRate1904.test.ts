@@ -25,11 +25,13 @@ describe('input cache hit rate', () => {
     expect(inputCacheHitRate(day('codex', { cacheWriteTokens: 100 }))).toBe(0)
     expect(inputCacheHitRate(day('codex', { cacheReadTokens: 800 }))).toBe(1)
   })
-  it('tracks exactly the existing log readers', () => {
-    expect(TOKEN_LOG_READERS.map((reader) => reader.provider).sort()).toEqual(['claude', 'codex'])
+  it('tracks the log readers and OpenCode prompt receipts', () => {
+    expect(TOKEN_LOG_READERS.map((reader) => reader.provider).sort()).toEqual(['antigravity', 'claude', 'codex'])
     expect(isInputCacheTracked('claude')).toBe(true)
     expect(isInputCacheTracked('codex')).toBe(true)
-    for (const engine of ['opencode', 'gemini', '*', '']) expect(isInputCacheTracked(engine)).toBe(false)
+    expect(isInputCacheTracked('antigravity')).toBe(true)
+    expect(isInputCacheTracked('opencode')).toBe(true)
+    for (const engine of ['kimi', 'gemini', '*', '']) expect(isInputCacheTracked(engine)).toBe(false)
   })
   it('weights engines and days by their input rather than averaging percentages', () => {
     const rows = engineRows([day('claude', { inputTokens: 90, cacheReadTokens: 10 }), day('codex', { cacheReadTokens: 900 })], range)
@@ -38,10 +40,10 @@ describe('input cache hit rate', () => {
   it('excludes unsupported and device rows, even with nonzero token fields', () => {
     expect(combinedCacheHitRate([
       day('claude', { inputTokens: 100, cacheReadTokens: 800, cacheWriteTokens: 100 }),
-      day('opencode', { inputTokens: 90_000 }), day('*', { cacheReadTokens: 90_000 }),
+      day('kimi', { inputTokens: 90_000 }), day('*', { cacheReadTokens: 90_000 }),
     ])).toBeCloseTo(0.8)
     expect(combinedCacheHitRate([])).toBeNull()
-    expect(combinedCacheHitRate([day('opencode', { cacheReadTokens: 400 })])).toBeNull()
+    expect(combinedCacheHitRate([day('kimi', { cacheReadTokens: 400 })])).toBeNull()
   })
   it('preserves date-filtered buckets through the existing engine aggregation', () => {
     const rows = engineRows([
@@ -62,7 +64,7 @@ describe('daily cache trend', () => {
       day('claude', { cacheReadTokens: 900 }),
       day('codex', { inputTokens: 100, day: range.to }),
       day('codex', { outputTokens: 500, day: '2026-11-02' }),
-      day('opencode', { cacheReadTokens: 9000 }), day('*', { cacheReadTokens: 9000 }),
+      day('kimi', { cacheReadTokens: 9000 }), day('*', { cacheReadTokens: 9000 }),
       day('claude', { inputTokens: 10_000, day: '2026-10-31' }),
     ], range)
     expect(series.domain).toEqual(['claude', 'codex'])
@@ -76,7 +78,7 @@ describe('daily cache trend', () => {
   it('keeps real zero hits chartable and no tracked input unavailable', () => {
     expect(cacheHitSeries([day('claude', { inputTokens: 10 })], range).average).toBe(0)
     expect(cacheHitSeries([day('claude', { outputTokens: 10 })], range).average).toBeNull()
-    expect(cacheHitSeries([day('opencode', { inputTokens: 10 })], range)).toEqual({ points: [], domain: [], average: null })
+    expect(cacheHitSeries([day('kimi', { inputTokens: 10 })], range)).toEqual({ points: [], domain: [], average: null })
   })
   it('keeps every day in the year preset instead of averaging into weekly buckets', () => {
     const year = { from: '2025-11-19', to: '2026-11-18', days: 365 }

@@ -1,6 +1,6 @@
 import type { SourceSpans } from '../model-source';
 import type { TokenDayRow } from '../token-fold';
-import type { CachedLogFileRow, CachedLogFileSave, TokenScanStats } from '../token-scan';
+import type { CachedLogFileRow, CachedLogFileSave, TokenScanStats, TokenSession } from '../token-scan';
 
 /**
  * 主进程 ↔ token 扫描 worker 线程的消息。
@@ -17,7 +17,7 @@ export type ToWorker =
   | {
       type: 'scan';
       id: number;
-      providerSessions: Array<{ provider: string; providerSessionId: string }>;
+      providerSessions: TokenSession[];
       rootsByProvider: Record<string, string[]>;
       /** sessionId → 来源时间段,用来把 token 分成咕咕模型 / 自己账号(见 model-source.ts)。 */
       sourcesByProviderSession: Record<string, SourceSpans>;

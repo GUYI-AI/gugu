@@ -1,3 +1,10 @@
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { openPhysicalDatabase } from '@main/db/physical-connection';
+import * as schema from '@main/db/schema';
+import { createUsageSync, type UsageSyncState } from '@gugu/core/shared/usage/sync';
+import { recordOpenCodeUsage } from './opencode-receipts';
+import { snapshotToRows } from '@gugu/core/shared/usage/rows';
+import { agentHomeSegments } from '@gugu/session-core/agents/plugins';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@main/db/client', () => ({
+  sessionDatabaseConnection: () => mocks.db,
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
     return mocks.db;
@@ -276,7 +284,152 @@ describe('buildLocalUsageSnapshot / usage.localDaily', () => {
   });
   afterEach(() => {
     fixture?.close();
+    vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
+  });
+
+  it('folds managed transcripts and durable prompt receipts into the original device rows', async () => {
+    vi.stubEnv('GUGU_MACHINE_HOME', home);
+    const id = '07bc3557-d61c-4ea5-a260-d9ff711ff31d';
+    fixture.sqlite.exec(`
+      INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/fixture');
+      INSERT INTO sessions (id, project_id, provider, provider_session_id, created_at)
+        VALUES ('one', 'p1', 'antigravity', '${id}', '2026-09-23 12:00:00'),
+               ('two', 'p1', 'opencode', 'ses_mine', '2026-09-23 12:00:00');
+    `);
+    const dir = join(home, ...agentHomeSegments('antigravity', '.gemini'),
+      'antigravity-cli', 'brain', id, '.system_generated', 'logs');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'transcript_full.jsonl'), JSON.stringify({
+      step_index: 0, created_at: new Date(at(23, 9)).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE',
+      input_tokens: 80, cache_read_tokens: 20, output_tokens: 12, content: 'must stay private',
+    }));
+    recordModelSource('one', 'byok', at(23, 8));
+    recordModelSource('two', 'gugu', at(23, 8));
+    const receipt = { sessionId: 'two', requestId: 'request-private', at: at(23, 9), input: 10, read: 10, write: 0, output: 2 };
+    recordOpenCodeUsage(receipt);
+    recordOpenCodeUsage({ ...receipt, at: at(23, 10) });
+    recordOpenCodeUsage({ ...receipt, sessionId: 'one' });
+    recordOpenCodeUsage({ ...receipt, requestId: 'previous-day', at: at(22, 23) });
+    const range = { from: '2026-09-23', to: '2026-09-23' };
+    const daily = snapshotToRows(await usageController.localDaily(range), 'u', 'd');
+    expect(daily.find(row => row.engine === 'antigravity')).toMatchObject({
+      input_tokens: 80, cache_read_tokens: 20, output_tokens: 12, byok_models: { unknown: 112 }, gugu_models: {},
+    });
+    expect(daily.find(row => row.engine === 'opencode')).toMatchObject({
+      input_tokens: 10, cache_read_tokens: 10, output_tokens: 2, gugu_models: { unknown: 22 }, byok_models: {},
+    });
+    expect(JSON.stringify(daily)).not.toMatch(/must stay private|request-private|ses_mine|07bc3557|transcript_full/);
+    // A producer may briefly remove its export while replacing it. Sync must not clear the day.
+    rmSync(join(dir, 'transcript_full.jsonl'));
+    // A detached provider session still owns its already recorded usage.
+    fixture.sqlite.exec("UPDATE sessions SET provider_session_id = NULL WHERE id IN ('one', 'two')");
+    const reopened = openPhysicalDatabase(fixture.sqlite.name);
+    try {
+      mocks.db = drizzle(reopened, { schema });
+      const [current, previous] = await Promise.all([
+        usageController.localDaily(range),
+        usageController.localDaily({ from: '2026-09-22', to: '2026-09-22' }),
+      ]);
+      expect(snapshotToRows(current, 'u', 'd')).toEqual(daily);
+      expect(snapshotToRows(previous, 'u', 'd').find(r => r.engine === 'opencode')).toMatchObject({
+        input_tokens: 10, output_tokens: 2, cache_read_tokens: 10, byok_models: {}, gugu_models: {},
+      });
+      let state: UsageSyncState = {};
+      const replaceRows = vi.fn(async () => {});
+      const sync = createUsageSync({
+        identity: async () => ({ userId: 'u', deviceId: 'd' }),
+        now: () => at(23, 14), readState: () => state, writeState: (_, next) => { state = next; },
+        snapshot: request => usageController.localDaily(request), replaceRows,
+      });
+      await expect(sync()).resolves.toBe('synced');
+      await expect(sync({ force: true })).resolves.toBe('synced');
+      for (const call of [1, 2]) {
+        expect(replaceRows).toHaveBeenNthCalledWith(call, expect.arrayContaining(daily), 'd', expect.any(String), range.to);
+      }
+    } finally {
+      mocks.db = fixture.db;
+      reopened.close();
+    }
+    expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_prompt_receipts WHERE kind='opencode-usage'").get()).toEqual({ n: 2 });
+    fixture.sqlite.exec("DELETE FROM sessions WHERE id IN ('one', 'two')");
+    expect(snapshotToRows(await usageController.localDaily(range), 'u', 'd')).toEqual([]);
+    expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_prompt_receipts WHERE kind='opencode-usage'").get()).toEqual({ n: 0 });
+  });
+
+  it('retries a transient receipt write once storage is writable, and deduplicates replay', async () => {
+    fixture.sqlite.exec(`
+      INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/fixture');
+      INSERT INTO sessions (id, project_id, provider) VALUES ('retry', 'p1', 'opencode');
+    `);
+    const receipt = { sessionId: 'retry', requestId: 'one', at: at(23, 9), input: 2, read: 10, output: 4, write: 4 };
+    const range = { from: '2026-09-23', to: '2026-09-23' };
+    fixture.sqlite.pragma('query_only = ON');
+    try {
+      recordOpenCodeUsage(receipt);
+      expect((await usageController.localDaily(range)).incompleteEngines).toEqual(['opencode']);
+    } finally {
+      fixture.sqlite.pragma('query_only = OFF');
+    }
+    const other = openPhysicalDatabase(fixture.sqlite.name);
+    try {
+      mocks.db = drizzle(other, { schema });
+      const snapshot = await usageController.localDaily(range);
+      expect(snapshot.incompleteEngines).toBeUndefined();
+      expect(snapshot.engines.some(row => row.inputTokens > 0)).toBe(false);
+    } finally {
+      mocks.db = fixture.db;
+      other.close();
+    }
+    const read = async () => snapshotToRows(await usageController.localDaily(range), 'u', 'd')
+      .find(r => r.engine === 'opencode')?.input_tokens;
+    expect(await read()).toBe(2);
+    recordOpenCodeUsage(receipt);
+    expect(await read()).toBe(2);
+  });
+
+  it('marks a cold missing export for sync protection and clears the marker on recovery or deletion', async () => {
+    vi.stubEnv('GUGU_MACHINE_HOME', home);
+    const id = '4108bd4a-21ac-4133-a05d-3a02bb0b24d3';
+    fixture.sqlite.exec(`
+      INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/fixture');
+      INSERT INTO sessions (id, project_id, provider, provider_session_id, created_at)
+        VALUES ('test', 'p1', 'antigravity', '${id}', '2026-09-23 12:00:00');
+    `);
+    const range = { from: '2026-09-23', to: '2026-09-23' };
+    expect((await usageController.localDaily(range)).incompleteEngines).toEqual(['antigravity']);
+    const dir = join(home, ...agentHomeSegments('antigravity', '.gemini'),
+      'antigravity-cli', 'brain', id, '.system_generated', 'logs');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'transcript_full.jsonl'), JSON.stringify({
+      step_index: 0, created_at: new Date(at(23, 9)).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE',
+      input_tokens: 80, cache_read_tokens: 20, output_tokens: 12,
+    }));
+    const recovered = await usageController.localDaily(range);
+    expect(recovered.incompleteEngines).toBeUndefined();
+    expect(recovered.engines[0]?.inputTokens).toBe(80);
+    fixture.sqlite.exec("DELETE FROM sessions WHERE id = 'test'");
+    const removed = await usageController.localDaily(range);
+    expect(removed.incompleteEngines).toBeUndefined();
+    expect(removed.engines).toHaveLength(0);
+  });
+
+  it('pages only numeric receipts and does not count prompts, invalid JSON or timestamps outside the window', async () => {
+    fixture.sqlite.exec(`
+      INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/fixture');
+      INSERT INTO sessions (id, project_id, provider, provider_session_id, created_at)
+        VALUES ('one', 'p1', 'opencode', 'ses_one', '2026-09-23 12:00:00');
+    `);
+    const insert = fixture.sqlite.prepare("INSERT INTO session_prompt_receipts VALUES ('one', ?, ?, ?)");
+    const value = JSON.stringify({ at: at(23, 12), input: 1, output: 2, read: 1, write: 0 });
+    for (let i = 0; i < 257; i++) insert.run('opencode-usage', String(i), value);
+    insert.run('prompt', 'unrelated', value);
+    insert.run('opencode-usage', 'partial', '{');
+    insert.run('opencode-usage', 'midnight', JSON.stringify({ ...JSON.parse(value), at: at(24, 0) }));
+    const snapshot = await usageController.localDaily({ from: '2026-09-23', to: '2026-09-23' });
+    expect(snapshot.engines.find(row => row.engine === 'opencode')).toMatchObject({
+      inputTokens: 257, outputTokens: 514, cacheReadTokens: 257, models: { unknown: 1028 },
+    });
   });
 
   it('会话数、运行时长、并行、token 从库与日志合成一份快照;只读咕咕会话的日志', async () => {

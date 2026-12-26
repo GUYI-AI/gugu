@@ -1503,6 +1503,10 @@ export class SessionManager implements InboundRouter {
         ? { kind: 'subagent_stream', subagentSessionId: params.sessionId, event }
         : delivered
     );
+    if (!fromChildSession && record.input.providerId === 'opencode' && delivered.kind === 'prompt_result'
+      && !delivered.error && delivered.usage) {
+      this.deps.onPromptUsage?.({ sessionId, requestId: delivered.requestId, at: Date.now(), ...delivered.usage });
+    }
     // A prompt response that names the person's message (`userMessageId`) comes right before its turn's end: published
     // on the next tick, the turn would be seen only as ended, never with the id that gives the record's copy its name.
     if (!fromChildSession && delivered.kind === 'prompt_result' && delivered.userMessageId) this.syncRecord(record);

@@ -61,6 +61,7 @@ import {
   closeRuntimeForkOwnershipForRuntimeSession,
 } from '@main/core/sessions/runtime-fork-ownership';
 import { events } from '@main/lib/events';
+import { recordOpenCodeUsage } from '../../usage/opencode-receipts';
 import { recordAcpForkHandshake } from '@main/core/agents/fork-legs';
 import { log } from '@main/lib/logger';
 import { pushIdleCompactionSetting } from '../idle-compaction-setting';
@@ -252,6 +253,11 @@ const acpWorker = lazyWorker(
             void import('../../asks/human-tool-wait').then(({ yieldHumanToolWaits }) => yieldHumanToolWaits(sessionId))
               .catch((error: unknown) => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
           },
+        })
+      );
+      handle.scope.add(
+        await handle.client.promptUsage.subscribe(undefined, {
+          onEvent: recordOpenCodeUsage,
         })
       );
       handle.scope.add(

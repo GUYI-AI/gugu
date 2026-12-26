@@ -1,4 +1,7 @@
-import { and, asc, gt, isNotNull, isNull, lt, or } from 'drizzle-orm';
+import { isAbsolute, join } from 'node:path';
+import { agentHomesHome, agentHomeSegments } from '@gugu/session-core/agents/plugins';
+import { getPlugin } from '@main/core/agents/plugin-registry';
+import { and, asc, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/usage/dailyUsage';
 import { resolveAgentHomeEnv, resolveAgentHomeRoot } from '@main/core/agents/agent-home';
 import { db } from '@main/db/client';
@@ -12,7 +15,8 @@ import { runIntervalRecorder } from './run-interval-recorder';
 import { createTokenScanClient, type TokenCachePager, type TokenScanResult } from './token-scan-client';
 import { spawnTokenScanWorker } from './token-scan-worker/spawn';
 import { TOKEN_LOG_READERS } from './token-readers/registry';
-import { configRootsFor } from './token-scan';
+import { hasPendingOpenCodeUsage, openCodeUsageDays } from './opencode-receipts';
+import { configRootsFor, type TokenSession } from './token-scan';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 
 /** `usage_token_file_cache` 的库实现(分页读,逐行写)。 */
@@ -61,25 +65,52 @@ function getTokenScanClient(): ReturnType<typeof createTokenScanClient> {
   return tokenScanClient;
 }
 
+// Only the managed transcript root, and only these two fork identifiers from the session configuration.
+function addManagedTranscripts(providerSessions: TokenSession[], rootsByProvider: Record<string, string[]>): void {
+  const home = agentHomesHome(process.env);
+  const spec = getPlugin('antigravity').capabilities.sessionBundle.configRoot;
+  if (!isAbsolute(home) || !spec) return;
+  rootsByProvider.antigravity = [join(home, ...agentHomeSegments('antigravity', spec.userPath))];
+  const refs = db.select({
+    id: sessions.id, native: sessions.providerSessionId, created: sessions.createdAt,
+    parent: sql<string | null>`CASE WHEN json_valid(${sessions.config}) THEN json_extract(${sessions.config}, '$.forkedFrom.sessionId') END`,
+    source: sql<string | null>`CASE WHEN json_valid(${sessions.config}) THEN json_extract(${sessions.config}, '$.forkFromProviderSessionId') END`,
+  }).from(sessions).where(eq(sessions.provider, 'antigravity')).all();
+  const ids = new Map(refs.map(row => [row.id, row.native?.trim().toLowerCase()]));
+  for (const row of refs) {
+    const providerSessionId = ids.get(row.id) ?? '';
+    const source = typeof row.source === 'string' ? row.source.trim() : '';
+    const parent = source || (row.parent ? ids.get(row.parent) : null);
+    providerSessions.push({
+      provider: 'antigravity', providerSessionId, sessionId: row.id,
+      ...((row.parent || row.source) ? { fork: { parent: parent ?? null, createdMs: sqliteTextToMs(row.created) } } : {}),
+    });
+  }
+}
+
 /**
  * 扫一轮咕咕会话的 token 日志(在 worker 线程里,见 token-scan-worker/protocol.ts),交回已去重、
  * 已按「引擎 × 本地日 × 模型」求和的行。只读咕咕会话的日志:按 sessions.provider_session_id 找文件,
  * 本机其他 CLI 会话一律不碰。
  */
-async function scanGuguTokens(): Promise<TokenScanResult> {
+async function scanGuguTokens(startMs: number, endMs: number): Promise<TokenScanResult> {
   const providers = TOKEN_LOG_READERS.map((reader) => reader.provider);
-  const providerSessions = db
+  const providerSessions: TokenSession[] = db
     .select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId })
     .from(sessions)
     .where(isNotNull(sessions.providerSessionId))
     .all()
     .filter((row): row is { provider: string; providerSessionId: string } =>
-      row.provider !== null && row.providerSessionId !== null && providers.includes(row.provider)
+      row.provider !== null && row.provider !== 'antigravity' && row.providerSessionId !== null && providers.includes(row.provider)
     )
     .map((row) => ({ provider: row.provider, providerSessionId: row.providerSessionId.trim() }))
     .filter((row) => row.providerSessionId.length > 0);
   const rootsByProvider: Record<string, string[]> = {};
   for (const reader of TOKEN_LOG_READERS) {
+    if (reader.provider === 'antigravity') {
+      addManagedTranscripts(providerSessions, rootsByProvider);
+      continue;
+    }
     const [root, env] = await Promise.all([
       resolveAgentHomeRoot(reader.provider),
       resolveAgentHomeEnv(reader.provider),
@@ -88,9 +119,12 @@ async function scanGuguTokens(): Promise<TokenScanResult> {
   }
   const startedAt = Date.now();
   const sourcesByProviderSession = Object.fromEntries(readSourceSpansByProviderSession());
-  const result = await getTokenScanClient().scan({ providerSessions, rootsByProvider, sourcesByProviderSession });
+  const [result, receipts] = await Promise.all([
+    getTokenScanClient().scan({ providerSessions, rootsByProvider, sourcesByProviderSession }),
+    openCodeUsageDays(startMs, endMs, sourcesByProviderSession),
+  ]);
   log.info('usage: token log scan finished', { ...result.stats, ms: Date.now() - startedAt });
-  return result;
+  return { ...result, rows: [...result.rows, ...receipts] };
 }
 
 /** 与这个日期范围相交的运行区间;还开着的按 now 收。 */
@@ -140,13 +174,18 @@ export async function buildLocalUsageSnapshot(
       return createdAtMs === null ? [] : [{ engine: row.provider ?? UNKNOWN_ENGINE, createdAtMs }];
     });
   const intervals = readIntervals(startMs, endMs, now);
-  const { rows: tokenRows } = await scanGuguTokens();
+  const { rows: tokenRows, stats } = await scanGuguTokens(startMs, endMs);
 
-  return combineLocalUsage({
+  const snapshot = combineLocalUsage({
     from: request.from,
     to: request.to,
     sessions: sessionRows,
     intervals,
     tokenRows,
   });
+  const incomplete = [];
+  if (stats.incompleteSnapshots) incomplete.push('antigravity');
+  if (hasPendingOpenCodeUsage()) incomplete.push('opencode');
+  if (incomplete.length) snapshot.incompleteEngines = incomplete;
+  return snapshot;
 }
