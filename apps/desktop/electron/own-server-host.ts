@@ -47,7 +47,7 @@ export function configureOwnServer(): string | undefined {
     if (server) delete process.env.GUGU_TMUX_SOCKET_LABEL
     if (launchHome) process.env.GUGU_HOME = launchHome
     else delete process.env.GUGU_HOME
-    scheduleDesktopRelaunch(createLogger('own-server'))
+    void scheduleDesktopRelaunch(createLogger('own-server'))
   })
   return directory
 }

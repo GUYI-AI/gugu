@@ -973,6 +973,11 @@ export default {
     "accountDataFailed": "无法读取这个账号在这台电脑上的数据。",
     "accountDataRetry": "重试",
     "accountDataSignOut": "回到登录页",
+    "accountSwitching": "正在切换账号…",
+    "accountSwitchingHint": "咕咕会自动重启。",
+    "accountNotSwitched": "没能切换账号",
+    "accountNotSwitchedHint": "请重试；还不行就退出咕咕再打开。",
+    "accountSwitchSignOut": "退出登录",
     "taskFrame": {
       "hostDisconnectedTitle": "会话页宿主未连接",
       "hostNotConnected": "会话页宿主未连接",

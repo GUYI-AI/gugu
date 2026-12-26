@@ -50,6 +50,7 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
   'key-rejected': { copy: 'guguCatalog.reason.key-rejected', action: 'model-settings' },
   'key-missing': { copy: 'customModels.saveRefused.keyMissing', action: 'model-settings' },
   'key-unreadable': { copy: 'guguCatalog.reason.key-unreadable', action: 'model-settings' },
+  'connection-removed': { copy: 'guguCatalog.reason.connection-removed', action: 'retry' },
 };
 
 export function guguReasonCopy(kind: GuguCatalogReason): GuguReasonCopy {
