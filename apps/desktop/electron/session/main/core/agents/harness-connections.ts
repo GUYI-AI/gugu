@@ -27,7 +27,7 @@ import {
   claudeSignInSaved,
   claudeVaultName,
   ensureClaudeVault,
-  forgetNativeSignIn,
+  ownLiveRootForLogin,
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
 import { createClaudeCredentialStore, type ClaudeCredentialStore } from './claude-credential-store';
@@ -543,11 +543,6 @@ export async function removeHarnessConnection(
     { ...target.meta, harnessConnection: { ...target.meta!.harnessConnection!, removed: true } });
 }
 
-/** After the CLI's own sign-out: what Gugu kept of that sign-in while another one was in use goes too. */
-export async function forgetSignedOutNative(providerId: string): Promise<void> {
-  if (providerId === 'claude') await forgetNativeSignIn(claudeSlotPaths());
-}
-
 /**
  * 登录进程跑在哪个连接上(#2507)。Claude / Codex 登的是指名的那个账号连接(原样)。
  * 其余家的账号只有它 CLI 自己那一份 ⇒ 恒是原生:CLI 自己的目录,❌ 默认连接 —— 选着一把 API Key 时,
@@ -763,6 +758,7 @@ async function resolveClaudeConnection(
 ): Promise<Partial<AgentRunContext>> {
   const unset = details?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
   if (input.sessionId || !input.connectionId || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
+    if (input.forLogin && input.connectionId) await ownLiveRootForLogin(claudeSlotPaths(input.nativeEnv), id);
     return { connectionId: id, ...unset };
   }
   await ensureClaudeVault(vaultRoot('claude', id));

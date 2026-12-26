@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activateClaudeAccount, claimClaudeSlot, claudeCredentialRoot, forgetNativeSignIn, type ClaudeAuthSlotPaths } from './claude-auth-slot';
+import { activateClaudeAccount, claimClaudeSlot, claudeCredentialRoot, ownLiveRootForLogin, type ClaudeAuthSlotPaths } from './claude-auth-slot';
 import { createClaudeCredentialStore } from './claude-credential-store';
 
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
@@ -86,30 +86,128 @@ describe.each([['its own directory', true], ['the app\'s directory', false]])('a
     expect(await at(vaultOf('B', 'b-work', own))).toBe('bob b1');
   });
 
-  it('is gone for good once the terminal sign-in is removed, and no other sign-in with it', async () => {
-    await signInBoth(own);
-    await put(live(), 'tina', 't1');
-    await writeFile(record(), JSON.stringify({ account: 'A', connectionId: 'native', identity: 'tina' }));
-    // Used, put away for another connection, and used again: a copy of it stays where it was put away.
-    await activateClaudeAccount(paths('A', own), A, 'a-work', 'native');
-    await activateClaudeAccount(paths('A', own), A, 'native', 'a-work');
-    expect(await at(live())).toBe('tina t1');
-    // Claude's own sign-out in the live root.
-    await writeFile(join(live(), '.credentials.json'), '{}');
-    await writeFile(join(live(), '.claude.json'), '{}');
-    await forgetNativeSignIn(paths('A', own));
+  describe('a sign-in that was put away, is in use again, and is signed out where it is used', () => {
+    const signOut = async () => { await rm(join(live(), '.credentials.json')); await writeFile(join(live(), '.claude.json'), '{}'); };
+    /** Claude refused the sign-in and dropped it, but the account it was for is still named. */
+    const refused = () => writeFile(join(live(), '.credentials.json'), '{}');
+    const select = (id: string, from: string) => activateClaudeAccount(paths('A', own), A, id, from, { signedOutAllowed: true });
+    const readAt = (id: string, selected = id) => claudeCredentialRoot(paths('A', own), A, id, selected);
+    /** The copy from when it was put away stays in its directory. */
+    async function usedAgain(id: string) {
+      await signInBoth(own);
+      await put(live(), 'tina', 't1');
+      await writeFile(record(), JSON.stringify({ account: 'A', connectionId: 'native', identity: 'tina' }));
+      await select('a-work', 'native');
+      if (id === 'native') await select('native', 'a-work');
+      else { await select('native', id); await select(id, 'native'); }
+      expect(await at(live())).toBe(id === 'native' ? 'tina t1' : 'ann a1');
+    }
 
-    expect(await claudeCredentialRoot(paths('A', own), A, 'native', 'native')).toBe('native');
-    expect(await at(vaultOf('A', 'native', own))).toBe('signed out');
-    expect(await at(vaultOf('A', 'a-work', own))).toBe('ann a1');
-    expect(await at(vaultOf('B', 'b-work', own))).toBe('bob b1');
-    // Neither another connection's turn nor another account's brings it back.
-    await claimB(own);
-    await claimClaudeSlot(paths('A', own), A, 'native');
-    expect(await at(live())).toBe('signed out');
-    await activateClaudeAccount(paths('A', own), A, 'a-work', 'native');
-    await activateClaudeAccount(paths('A', own), A, 'native', 'a-work', { signedOutAllowed: true });
-    expect(await at(live())).toBe('signed out');
+    it.each([['native', 'a-work', 'ann a1', signOut], ['a-work', 'native', 'tina t1', signOut],
+      ['native', 'a-work', 'ann a1', refused], ['a-work', 'native', 'tina t1', refused]] as const)('%s stays signed out (%#)', async (id, other, others, end) => {
+      await usedAgain(id);
+      await end();
+      const out = await at(live());
+      // The list reads the live root; the next session runs there.
+      expect(await readAt(id)).toBe('native');
+      await claimClaudeSlot(paths('A', own), A, id);
+      await select(id, id);
+      expect(await at(live())).toBe(out);
+      // Another connection's turn, and another account's.
+      await select(other, id);
+      expect(await at(live())).toBe(others);
+      await select(id, other);
+      expect(await at(live())).toBe('signed out');
+      await claimB(own);
+      expect(await at(live())).toBe('bob b1');
+      await claimClaudeSlot(paths('A', own), A, id);
+      expect(await at(live())).toBe('signed out');
+      await select(other, id);
+      expect(await at(live())).toBe(others);
+    });
+
+    it('stays signed out when another account runs next', async () => {
+      await usedAgain('native');
+      await signOut();
+      await claimB(own);
+      expect(await at(live())).toBe('bob b1');
+      await claimClaudeSlot(paths('A', own), A, 'native');
+      expect(await at(live())).toBe('signed out');
+      expect(await at(vaultOf('A', 'a-work', own))).toBe('ann a1');
+      expect(await at(vaultOf('B', 'b-work', own))).toBe('bob b1');
+    });
+
+    it('is the terminal\'s own when it signs in as somebody else', async () => {
+      await usedAgain('native');
+      await signOut();
+      await put(live(), 'zoe', 'z1');
+      expect(await readAt('native')).toBe('native');
+      await select('a-work', 'native');
+      await select('native', 'a-work');
+      expect(await at(live())).toBe('zoe z1');
+    });
+
+    it('keeps whoever signs in to that connection in Gugu, and stays signed out when nobody does', async () => {
+      await usedAgain('a-work');
+      await signOut();
+      await ownLiveRootForLogin(paths('A', own), 'a-work');
+      await select('native', 'a-work');
+      await select('a-work', 'native');
+      expect(await at(live())).toBe('signed out');
+      await ownLiveRootForLogin(paths('A', own), 'a-work');
+      await put(live(), 'zoe', 'z1');
+      expect(await readAt('a-work')).toBe('native');
+      await select('native', 'a-work');
+      expect(await at(live())).toBe('tina t1');
+      await select('a-work', 'native');
+      expect(await at(live())).toBe('zoe z1');
+    });
+
+    it('does not hide a sign-in saved for a connection that was put in use without one', async () => {
+      await put(live(), 'tina', 't1');
+      await writeFile(record(), JSON.stringify({ account: 'A', connectionId: 'native', identity: 'tina' }));
+      await select('a-work', 'native');
+      expect(await at(live())).toBe('signed out');
+      await put(vaultOf('A', 'a-work', own), 'ann', 'a1');
+      await select('native', 'a-work');
+      expect(await at(vaultOf('A', 'a-work', own))).toBe('ann a1');
+      await select('a-work', 'native');
+      expect(await at(live())).toBe('ann a1');
+    });
+
+    it.each([['native', 'a-work', 'ann a1', 'tina t1'], ['a-work', 'native', 'tina t1', 'ann a1']].flatMap((ids) =>
+      [['cut off', '{"claudeAiOauth":{"accessTo'], ['empty', '']].flatMap((text) => [[...ids, ...text, true], [...ids, ...text, false]])) as
+      [string, string, string, string, string, string, boolean][])('%s is not taken for signed out when its live sign-in cannot be read (%#)', async (id, other, others, kept, _what, text, named) => {
+      const damage = async () => {
+        await writeFile(join(live(), '.credentials.json'), text);
+        if (!named) await writeFile(join(live(), '.claude.json'), '{}');
+      };
+      await usedAgain(id);
+      await damage();
+      // Used where it is, from another connection, and after another account.
+      await select(id, id);
+      expect(await at(live())).toBe(kept);
+      await damage();
+      await select(other, id);
+      expect(await at(live())).toBe(others);
+      expect(await at(vaultOf('A', id, own))).toBe(kept);
+      await select(id, other);
+      expect(await at(live())).toBe(kept);
+      await damage();
+      await claimB(own);
+      expect(await at(live())).toBe('bob b1');
+      await claimClaudeSlot(paths('A', own), A, id);
+      expect(await at(live())).toBe(kept);
+    });
+
+    it('is not taken for signed out when the switch back to it was cut short', async () => {
+      await usedAgain('native');
+      await signOut();
+      await writeFile(record(), JSON.stringify({ account: 'A', connectionId: 'native', identity: 'tina', pending: true }));
+      expect(await readAt('native')).toBe('vault');
+      await claimClaudeSlot(paths('A', own), A, 'native');
+      expect(await at(live())).toBe('tina t1');
+    });
   });
 
   it('goes back to its owner when signed in from a terminal under another name', async () => {

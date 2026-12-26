@@ -209,8 +209,9 @@ export async function mergeAccount(path: string, fields: Json | null, retries = 
 /**
  * `account`:哪个咕咕账号的连接。`identity` 空 = 换进去时它没有登录,之后在活动根里登的就是它的。
  * `pending`:正在换成它,还没换完(凭据与账号信息是两个文件)。
+ * `boundForLogin`:在活动根里登过(或退过)它,之后活动根里登的是谁都是它的。
  */
-type LiveState = { account: string; connectionId: string; identity: string; pending?: true; nativeVaultCleanup?: true };
+type LiveState = { account: string; connectionId: string; identity: string; pending?: true; nativeVaultCleanup?: true; boundForLogin?: true };
 
 async function readLiveState(paths: ClaudeAuthSlotPaths, file = paths.liveStateFile): Promise<LiveState | null> {
   try {
@@ -219,6 +220,7 @@ async function readLiveState(paths: ClaudeAuthSlotPaths, file = paths.liveStateF
     return { account: typeof value.account === 'string' ? value.account : paths.account,
       connectionId: value.connectionId, identity: value.identity,
       ...(value.pending === true ? { pending: true } : {}),
+      ...(value.boundForLogin === true ? { boundForLogin: true } : {}),
       ...(value.nativeVaultCleanup === true ? { nativeVaultCleanup: true } : {}) };
   } catch {
     return null;
@@ -268,6 +270,9 @@ export function oauthOf(text: string | null): Json | null {
   return isObject(oauth) ? oauth : null;
 }
 
+/** 这份凭据里确实没有登录。写了一半或坏掉的读不出来,不算。 */
+const holdsNoSignIn = (text: string | null): boolean => text === null || (parseCredential(text) !== null && !oauthOf(text));
+
 /** 在 `base` 的基础上换上 `oauth`,`base` 里别的键原样保留;`base` 读不出来就只放这一个键。 */
 export function withOauth(base: string | null, oauth: Json): string {
   return JSON.stringify({ ...(parseCredential(base) ?? {}), claudeAiOauth: oauth });
@@ -290,17 +295,31 @@ export function oauthIsOlder(live: Json, saved: Json | null): boolean {
 
 type Owner = { root: string; connectionId: string };
 
-/** 活动根里还是记录写的那份登录;换进去时没登录的,之后登的就是它的。 */
+/**
+ * @@@claude-live-decides - 活动根正归它用(记录写着它登在里面,而且换完了):以活动根为准,里面空了就是退出了。
+ * 保管目录里那份是上次换出时留下的旧的,只有活动根归别的连接用时才算数。换到一半断了(`pending`)时活动根也可能是空的,
+ * 那时保管目录里的是唯一的一份,❌ 当成退出;活动根里的凭据读不出来(写了一半、坏了)也不是退出;换进去时就没登录的(`identity` 空)也一样,之后才存进来的那份要用。
+ */
+const liveDecides = (recorded: LiveState): boolean => !recorded.pending && (recorded.identity !== '' || !!recorded.boundForLogin);
+
+/** 活动根里还是记录写的那份登录,或者已经退出了;原生的在终端里换了账号也还是原生的;换进去时没登录的,之后登的就是它的。 */
 function recordHolds(paths: ClaudeAuthSlotPaths, recorded: LiveState, live: Account | null): boolean {
-  if (recorded.identity === (live?.identity ?? '')) return true;
+  if (recorded.identity === (live?.identity ?? '') || liveDecides(recorded) && (!live || recorded.connectionId === NATIVE)) return true;
   return recorded.identity === '' && !!paths.homes;
+}
+
+async function signedOutInPlace(paths: ClaudeAuthSlotPaths, owner: Owner, liveText: string | null): Promise<boolean> {
+  if (!holdsNoSignIn(liveText)) return false;
+  const recorded = await readLiveState(paths);
+  return !!recorded && liveDecides(recorded) && await vaultRootOf(paths, recorded) === owner.root;
 }
 
 /**
  * 活动根里此刻是哪个连接的账号。`selectedId` = 调用方认为当前选中的连接。
  *
- * 0. 上一次换进去的记录,账号还对得上 ⇒ 就是它。❌ 只靠「选中的」:选中 API 连接之后再选回账号 A,
- *    选中的是 API 连接,判不出活动根里是 A,会把 A 轮换过的 token 存到 native 名下。
+ * 0. 上一次换进去的记录,账号还对得上,或者活动根里已经退出了、归原生用(@@@claude-live-decides) ⇒ 就是它。
+ *    ❌ 只靠「选中的」:选中 API 连接之后再选回账号 A,选中的是 API 连接,判不出活动根里是 A,
+ *    会把 A 轮换过的 token 存到 native 名下。
  * 1. 没有记录 = 从没换过(换进去之前先写记录,见 swapUnderLock;单一目录之前 Claude 也从不往活动根里换)⇒ native。
  *    ❌ 按身份认:原生登录和某个账号连接常是同一个号登了两次,身份一样、token 是两份,
  *    认成那个连接的话,原生那份会被存到它名下,原生就再也选不回来。
@@ -381,12 +400,14 @@ async function underSwapLocks(paths: ClaudeAuthSlotPaths, targetRoot: string, wo
   }
 }
 
-/** 活动根属于目标,而且那份是它最新的:保管目录里没有,或不比活动根里的新。 */
+/** 活动根属于目标,而且那份是它最新的:保管目录里没有,或不比活动根里的新,或已经在活动根里退出了。 */
 async function inPlace(paths: ClaudeAuthSlotPaths, owner: Owner | null, targetId: string): Promise<boolean> {
   if (owner?.root !== paths.vaultRoot(targetId)) return false;
   const saved = oauthOf(await paths.store.read(vault(paths, targetId)));
-  const live = oauthOf(await paths.store.read(native(paths)));
-  return !saved || !!live && !oauthIsOlder(live, saved);
+  const liveText = await paths.store.read(native(paths));
+  const live = oauthOf(liveText);
+  if (!saved) return true;
+  return live ? !oauthIsOlder(live, saved) : signedOutInPlace(paths, owner, liveText);
 }
 
 /** 活动根里换上这份登录;`null` = 没登录(别的键原样留着)。 */
@@ -535,13 +556,20 @@ async function adoptEarlierRecords(paths: ClaudeAuthSlotPaths, connectionIds: re
   await recordOwner(paths, live, other ?? held?.state ?? (last ? { account: last, connectionId: NATIVE } : null));
 }
 
-/** 活动根里的登录存回它主人的保管目录;那里已经有更新的就不动。 */
-async function saveBack(paths: ClaudeAuthSlotPaths, owner: Owner, oauth: Json | null, account: Account | null): Promise<void> {
+/** 活动根里的登录存回它主人的保管目录;那里已经有更新的就不动。活动根里已经退出了,存着的旧的也去掉。 */
+async function saveBack(paths: ClaudeAuthSlotPaths, owner: Owner, liveText: string | null, account: Account | null): Promise<void> {
+  const oauth = oauthOf(liveText);
+  if (!oauth && !await signedOutInPlace(paths, owner, liveText)) return;
   const retries = paths.lockRetries ?? DEFAULT_LOCK_RETRIES;
   const release = await lockStorage(owner.root, retries);
   try {
     const saved = await paths.store.read(vaultAt(owner.root));
-    if (!oauth || oauthIsOlder(oauth, oauthOf(saved))) return;
+    if (!oauth) {
+      if (!oauthOf(saved)) return;
+      await paths.store.updateExisting(vaultAt(owner.root), withoutOauth);
+      return await mergeAccount(configAt(owner.root), null, retries);
+    }
+    if (oauthIsOlder(oauth, oauthOf(saved))) return;
     await paths.store.write(vaultAt(owner.root), withOauth(saved, oauth));
     if (account) await mergeAccount(configAt(owner.root), account.fields, retries);
   } finally {
@@ -577,9 +605,9 @@ async function swapUnderLock(
   const liveOauth = oauthOf(liveText);
   if (migration && !liveOauth) throw new Error('The previous Gugu account has no saved Claude sign-in');
   // 主人就是目标:它保管目录里那份更新,活动根里这份作废,不用存回。
-  if (liveText !== null && owner?.root !== paths.vaultRoot(targetId)) {
-    if (owner) await saveBack(paths, owner, liveOauth, liveAccount);
-    else await backUp(paths.backupDir, liveText, liveAccount);
+  if (owner?.root !== paths.vaultRoot(targetId)) {
+    if (owner) await saveBack(paths, owner, liveText, liveAccount);
+    else if (liveText !== null) await backUp(paths.backupDir, liveText, liveAccount);
   }
   // 先记下正在换成谁,再动活动根:换过就一定有记录,claudeLiveOwner 才能把「没有记录」当成从没换过。
   const previous = await readLiveState(paths);
@@ -604,17 +632,11 @@ async function swapUnderLock(
   }
 }
 
-/**
- * 原生登录退出之后:换出时存在保管目录里的那份也去掉。只退活动根的话,那份会被当成最新的读到、换回来。
- * 只动这个咕咕账号的原生登录,别的连接、别的咕咕账号的都不碰。
- */
-export async function forgetNativeSignIn(paths: ClaudeAuthSlotPaths): Promise<void> {
-  await underSwapLocks(paths, paths.vaultRoot(NATIVE), async () => {
-    await paths.store.updateExisting(vault(paths, NATIVE), withoutOauth);
-    await mergeAccount(vaultConfig(paths, NATIVE), null, paths.lockRetries ?? DEFAULT_LOCK_RETRIES);
-    const recorded = await readLiveState(paths);
-    if (recorded?.account === paths.account && recorded.connectionId === NATIVE) await recordLiveState(paths, { connectionId: NATIVE, identity: '' });
-  });
+/** 要在活动根里登录或退出这个连接(活动根正归它用):之后里面登的是谁都是它的,换了一个 Claude 账号也是。 */
+export async function ownLiveRootForLogin(paths: ClaudeAuthSlotPaths, connectionId: string): Promise<void> {
+  const recorded = await readLiveState(paths);
+  // 没有记录 = 从没换过,活动根里登的本来就是原生的。
+  if (recorded && !recorded.pending) await recordLiveState(paths, { connectionId, identity: '', boundForLogin: true });
 }
 
 /** 这个连接的保管目录里有没有一份能换进来的登录(切换前先问,免得白白停掉在跑的会话)。 */

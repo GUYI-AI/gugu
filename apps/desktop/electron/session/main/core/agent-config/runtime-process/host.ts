@@ -31,7 +31,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentConfigAuthError } from '@gugu/session-core/workspace-server';
-import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, claudeConnectionSignedOut, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, forgetSignedOutNative, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, claudeConnectionSignedOut, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
 import { detectCustomModelProtocols, listCustomModels, lookupCustomModelEfforts, saveCustomModel, removeCustomModel, testCustomModel } from '@main/core/agents/custom-models';
 import { scanAgentHomes, importHarnessHome, diffHarnessHome, reimportHarnessHome } from '@main/core/agents/agent-homes';
 import { connectionFailure } from '@main/core/sessions/subscription-sessions-busy';
@@ -296,7 +296,6 @@ export function withHostResolvedCli(
         // The CLI's own sign-in is removed by the CLI's own sign-out, in the root its sign-in writes: the terminal is signed out too.
         const signedOut = await client.signOut({ ...input, runContext: await runContextFor({ ...input, forLogin: true }) });
         if (!signedOut.success) throw new Error(`Could not sign the CLI out: ${'message' in signedOut.error ? signedOut.error.message : signedOut.error.type}`);
-        await forgetSignedOutNative(input.providerId);
       } else await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
       if (input.providerId === 'codex') {
         const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
