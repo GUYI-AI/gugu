@@ -607,6 +607,21 @@
   --bg:       #0f0f0f; /* 内容表面 */
   --page:     #0a0a0a; /* 窗口底层:rail、会话列表 */
   --card:     #191919; /* 局部表面:分组卡、浮层 */
+  /* @@@ground — the desktop window's one ground (owner 12-26, 「釉色」): a flat base with soft glows. Only these four colours
+     differ by theme and by theme pack; the shape is --shell-bg in the window-material rule below. */
+  --ground-base: #141821;
+  --ground-glow-1: #1d2c44;
+  --ground-glow-2: #1c2a40;
+  --ground-glow-3: #152c33;
+  /* Secondary text written straight on the ground: ≥ 4.5:1 on every glow and on a selected row in the pinned tray. */
+  --shell-muted-fg: #b4bccb;
+  /* What lies on the ground in the sidebar: the pinned rows' tray, the selected row's card, the create button. */
+  --tray-bg: color-mix(in oklab, var(--fg) 5%, transparent);
+  --tray-shadow: 0 0 0 .5px color-mix(in oklab, var(--fg) 7%, transparent), inset 0 1px 0 color-mix(in oklab, var(--fg) 9%, transparent);
+  --row-card-bg: color-mix(in oklab, var(--fg) 11%, transparent);
+  --row-card-shadow: 0 0 0 .5px color-mix(in oklab, var(--fg) 8%, transparent), 0 1px 3px rgb(0 0 0 / .25);
+  --create-bg: linear-gradient(180deg, var(--primary), color-mix(in oklab, var(--primary) 86%, var(--ground-glow-1)));
+  --create-shadow: inset 0 1px 0 rgb(255 255 255);
   /* Default group/project avatars: the twelve shared identity hue families. */
   --avatar-group-stroke-1: #a48c5d;
   --avatar-group-text-1: #d7c198;
@@ -895,12 +910,17 @@
   --hover: color-mix(in oklab, var(--fg) 4%, transparent);
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent); /* @@@selected-neutral-7333 */
   --rail-selected: color-mix(in oklab, var(--fg) 5%, transparent); /* 最左栏选中:比列表里的选中行轻一档(gugu-dev#181 原型) */
-  /* The warm ground of the light window (界面减法 #10, design v16; owner 11-24 option B: the v16 stops lifted ~3 L* with a
-     third less chroma). It is a seed like --bg: the window-material rule below draws it, and a theme pack replaces it. */
-  --ground: linear-gradient(90deg, #eee6dd 0, #f1ece4 30%, #f6f2ec 100%);
-  /* Secondary text drawn straight on that ground (the sidebars' previews, counts, headers): ≥ 5.38:1 on every stop and
-     ≥ 4.57:1 on a selected row (7.5% over the darkest stop), WCAG 1.4.3. The neutral --muted-fg is 4.45 / 3.78 there. */
-  --shell-muted-fg: #605c55;
+  --ground-base: #e9edf4;
+  --ground-glow-1: #d3e4f8;
+  --ground-glow-2: #dbe6f6;
+  --ground-glow-3: #d6ebec;
+  --shell-muted-fg: #566075;
+  --tray-bg: color-mix(in oklab, var(--card) 42%, transparent);
+  --tray-shadow: 0 0 0 .5px color-mix(in oklab, var(--fg) 10%, transparent), inset 0 1px 0 color-mix(in oklab, var(--card) 90%, transparent);
+  --row-card-bg: var(--card);
+  --row-card-shadow: 0 0 0 .5px color-mix(in oklab, var(--fg) 10%, transparent), 0 1px 3px color-mix(in oklab, var(--fg) 10%, transparent);
+  --create-bg: linear-gradient(180deg, color-mix(in oklab, var(--primary) 74%, var(--ground-glow-1)), color-mix(in oklab, var(--primary) 90%, var(--ground-glow-1)));
+  --create-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 1px 2px rgb(0 0 0 / .25);
   --capsule-bg: linear-gradient(180deg, var(--card), color-mix(in oklab, var(--fg) 3%, var(--card)));
   --capsule-hover: var(--capsule-bg);
   --capsule-active: color-mix(in oklab, var(--fg) 4%, var(--card));
@@ -1024,33 +1044,37 @@
 :root[data-theme='light'][data-sidebar-tint='on'] {
   /* #7333 起 rail 与会话列表默认同在窗口底层,内容高一档。打开这一项,会话列表取两者正中那一档(默认深色 #151515、浅色 #fcfcfc),
      三栏重新成一条阶梯;仍压在卡片面 --card 之下,侧栏里的卡片不会消失。式子跟着种子走,主题包也一样。
-     次级文字 --muted-fg(默认浅色 #68696b)在它上面 5.4:1(tests/unit/desktop/styles/textContrast7333.test.ts 钉着)。 */
+     次级文字 --muted-fg(默认浅色 #68696b)在它上面 5.4:1。 */
   --sidebar: color-mix(in oklab, var(--page) 50%, var(--bg));
 }
 
 /* ── @@@window-material-css (#7333) 窗口底层 ─────────────────────────────────────────────
-   桌面窗口一律是不透明面;`<html data-window-material>` 由 main.tsx 在有主进程桥时写成 opaque,dev:web 与手机没有。
-   壳根与内容容器的底色走 --shell-bg(MainLayout 内联读它)。 */
+   桌面窗口一律是不透明面;`<html data-window-material>` 由 index.html 在有主进程桥时写成 opaque,dev:web 与手机没有。
+   只有壳根绘制 --shell-bg(MainLayout 内联读它)。 */
 :root {
   --shell-bg: var(--nav-rail);
 }
-/* 桌面窗口的浅色:rail(与 Windows 标题栏行)取 --muted;
-   rail 右边是 #7610 的 C 档工作区(desktop-shell.css)。
-   ❌ 再深一档(gray-fixed-150 #dfdfdf):标题栏菜单文字 --muted-fg 在它上面只有 4.12,不过 AA 4.5。 */
-:root[data-window-material='opaque'][data-theme='light'] {
-  --nav-rail: var(--muted);
-}
-/* 界面减法 #10 (yangchichi, design v16): in the light theme the window's ground — under the zero rail, the first-level
-   sidebar and the gaps around the cards — is one warm gradient across the window. */
-:root[data-theme='light'][data-window-material] {
-  --shell-bg: var(--ground);
+/* The desktop window's ground (@@@ground): under the sidebar, the title bar row and the gaps around the cards. Its shell
+   root is the only element that draws it, ❌ a second one inside: the glows are placed in the window, and a box that starts
+   elsewhere would show a seam. The stops follow the window, independently of sidebar width. */
+:root[data-window-material] {
+  --shell-bg:
+    radial-gradient(260px 300px at 0 0, var(--ground-glow-1), transparent 75%),
+    radial-gradient(260px 340px at 236px 42%, var(--ground-glow-2), transparent 75%),
+    radial-gradient(280px 320px at 0 100%, var(--ground-glow-3), transparent 75%),
+    radial-gradient(560px 380px at 100% 0, var(--ground-glow-2), transparent 75%),
+    var(--ground-base);
   --nav-rail: transparent;
+}
+/* Keep the sidebar tint preference above the default in both tones. */
+:root[data-window-material]:not([data-sidebar-tint='on']) {
+  --sidebar: color-mix(in oklab, var(--ground-base) 35%, var(--bg));
 }
 /* The sidebar lies on the window ground, not on a card: its secondary text, whichever renderer's name it goes by,
    is the ground's. A var() resolves where it is declared, so the derived names (--color-*, --text-secondary) that were
    resolved at the root are set here too, ❌ only their sources. The group's inner column is on the group's card
    (desktop-shell.css @@@inner-on-card), so it keeps the card's own secondary text. */
-:root[data-theme='light'][data-window-material] [data-region='left-sidebar'] {
+:root[data-window-material] [data-region='left-sidebar'] {
   --muted-fg: var(--shell-muted-fg);
   --text-secondary: var(--shell-muted-fg);
   --foreground-muted: var(--shell-muted-fg);
@@ -1063,19 +1087,10 @@
    正文(WorkspaceContentLayout 的 bg-background)与各块(screen-frame)照旧不透明。
    浮出预览(data-peek,盖在正文上)❌ 透:那一层要稳定的不透明面。拖入文件时的高亮底(bg-background-2)也保留。
    ❌ 把 .bg-background-tertiary 这个通用类一律清空:正文里的分块也用它。
-   外框与 .gugu-skin 根只在「这一页真有一列停靠侧栏」时才让(:has):资源库、助理这类整页不在工作区布局里,
-   它们靠根的底色当正文底,不能跟着透。 */
-:root[data-window-material] .gg-session-frame:has([data-workspace-left-panel]:not(.hidden)),
-:root[data-window-material] .gugu-skin:has([data-workspace-left-panel]:not(.hidden)),
+   外框与 .gugu-skin 根一律透(desktop-shell.css)。 */
 :root[data-window-material] .gugu-skin [data-workspace-left-panel],
 :root[data-window-material] .gugu-skin [data-workspace-left-panel] [data-region='left-sidebar']:not(.bg-background-2) {
   background-color: transparent;
-}
-
-/* #7610 owner 选 C:列表、工作区上下留边与右侧导航共用一整块底(浅色接近白色;深色同一结构,只换色)。
-   外层圆角归这块工作区,不再只圈右侧正文;布局处方见 desktop-shell.css。
-   从既有 sidebar 档取色,渐进底色开关也只改这一份真值。 */
-:root[data-window-material] {
 }
 
 html, body {

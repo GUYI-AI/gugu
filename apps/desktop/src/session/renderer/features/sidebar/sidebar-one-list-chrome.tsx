@@ -102,7 +102,7 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
         <div className="flex min-w-0 flex-1">
           <Button
             variant="primary"
-            className="h-[34px] min-w-0 flex-1 overflow-hidden rounded-[10px]"
+            className="gg-create-agent h-[34px] min-w-0 flex-1 overflow-hidden rounded-[10px]"
             style={{ paddingInline: 0, borderInlineWidth: 0 }}
             onClick={onCreateAgent}
             title={shortcutTitle(translate('sidebar.createAgent'), 'app.newSession')}

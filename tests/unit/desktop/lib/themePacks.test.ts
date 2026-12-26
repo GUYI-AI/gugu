@@ -87,8 +87,8 @@ describe('built-in theme packs', () => {
     (_id, mode, pack) => {
       const p = resolvePalette(pack.modes[mode]!, mode)
       expect(contrastFailures(p)).toEqual([])
-      // 浮在窗口底上的卡片(--bg)和底分得开,和咕咕默认一样深(0.071,色值取整后差一点)(@@@theme-ground)。
-      if (mode === 'light') expect(oklabLightness(p.bg) - oklabLightness(p.ground[0])).toBeGreaterThanOrEqual(0.069)
+      // 浮在窗口底上的卡片(--bg)和底分得开,最浅的那一处(底色)也差 0.05(@@@theme-ground)。
+      if (mode === 'light') expect(oklabLightness(p.bg) - oklabLightness(p.ground[0])).toBeGreaterThanOrEqual(0.05)
       // 表面阶梯:窗口底层低于内容;深色时浮层高于内容、浅色时不低于内容;填充面与卡片分得开。
       expect(oklabLightness(p.bg) - oklabLightness(p.page)).toBeGreaterThanOrEqual(0.012)
       if (mode === 'dark') expect(oklabLightness(p.card) - oklabLightness(p.bg)).toBeGreaterThanOrEqual(0.02)
@@ -123,9 +123,10 @@ describe('built-in theme packs', () => {
     for (const [key, token] of [['bg', 'bg'], ['card', 'card'], ['fg', 'fg'], ['mutedFg', 'muted-fg']] as const) {
       expect(values(token).slice(0, 2), token).toEqual([GUGU_DEFAULT_SWATCH.dark[key], GUGU_DEFAULT_SWATCH.light[key]])
     }
-    // 窗口底:深色是 page,浅色是 --ground 那条渐变的三个色标。
-    expect(values('page')[0]).toBe(GUGU_DEFAULT_SWATCH.dark.ground[0])
-    expect(tokens).toContain(`--ground: linear-gradient(90deg, ${GUGU_DEFAULT_SWATCH.light.ground.map((c, i) => `${c} ${['0', '30%', '100%'][i]}`).join(', ')});`)
+    // 窗口底的四个色(@@@ground),深色在前。
+    for (const [i, token] of ['ground-base', 'ground-glow-1', 'ground-glow-2', 'ground-glow-3'].entries()) {
+      expect(values(token), token).toEqual([GUGU_DEFAULT_SWATCH.dark.ground[i], GUGU_DEFAULT_SWATCH.light.ground[i]])
+    }
     expect(tokens).toContain(`--live-dark: ${GUGU_DEFAULT_SWATCH.dark.live};`)
     expect(tokens).toContain(`--live-light: ${GUGU_DEFAULT_SWATCH.light.live};`)
     // 卡片上的色点:.emdark / .emlight 两段里的终端色(深色在前)。
@@ -153,9 +154,13 @@ describe('themePackStylesheet', () => {
     expect(css).not.toMatch(/--live:/)
   })
 
-  it('a light theme replaces the whole warm family of the default light ground; dark leaves it to the seeds', () => {
+  it('a theme replaces the whole ground of the window in both modes, and the topic mark in light', () => {
     const [dark, light] = themePackStylesheet({ dark: pack, light: pack }).split(":root[data-theme='light']")
-    for (const name of ['--ground', '--shell-muted-fg', '--topic-mark-bg', '--topic-mark-fg']) {
+    for (const name of ['--ground-base', '--ground-glow-1', '--ground-glow-2', '--ground-glow-3', '--shell-muted-fg']) {
+      expect(light, name).toContain(`${name}:`)
+      expect(dark, name).toContain(`${name}:`)
+    }
+    for (const name of ['--topic-mark-bg', '--topic-mark-fg']) {
       expect(light, name).toContain(`${name}:`)
       expect(dark, name).not.toContain(`${name}:`)
     }

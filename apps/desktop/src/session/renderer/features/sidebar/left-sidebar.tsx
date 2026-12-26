@@ -42,26 +42,31 @@ function useSidebarListPaint() {
   const clip = React.useRef<SVGRectElement>(null);
   const label = React.useRef<SVGRectElement>(null);
   const fold = React.useRef({ progress: 1, width: SIDEBAR_MAX_WIDTH_PX });
-  const paint = React.useCallback(() => {
+  const paint = React.useCallback((element: HTMLDivElement) => {
     const { progress, width } = fold.current;
     const size = ONE_LIST_ROW_SIZE_PX;
     const inkWidth = String(Math.min(width, size + (width - size) * progress));
     const alpha = String(Math.round(sidebarRailTextOpacity(progress) * 255) / 255);
     if (clip.current?.getAttribute('width') !== inkWidth) clip.current?.setAttribute('width', inkWidth);
+    // The clip is for the fold only: at rest it would cut the selected card's shadow. The pinned tray is one element: it narrows itself.
+    const folding = progress > 0 && progress < 1;
+    element.toggleAttribute('data-folding', folding);
+    const tray = element.querySelector<HTMLElement>('[data-pinned-tray]');
+    if (tray) tray.style.width = folding ? `${inkWidth}px` : '';
     if (label.current?.getAttribute('fill-opacity') !== alpha) label.current?.setAttribute('fill-opacity', alpha);
   }, []);
-  const scrollRef = useSidebarProgressFollow<HTMLDivElement>((_scroll, progress, rail) => {
+  const scrollRef = useSidebarProgressFollow<HTMLDivElement>((element, progress, rail) => {
     fold.current.progress = rail ? 0 : progress;
-    paint();
+    paint(element);
   });
   React.useLayoutEffect(() => {
-    const scroll = scrollRef.current;
-    if (!scroll) return;
+    const element = scrollRef.current;
+    if (!element) return;
     const observer = new ResizeObserver(([entry]) => {
       fold.current.width = entry.contentRect.width;
-      paint();
+      paint(element);
     });
-    observer.observe(scroll);
+    observer.observe(element);
     return () => observer.disconnect();
   }, [paint, scrollRef]);
   return { scrollRef, clipId, clip, labelId, label };
@@ -182,7 +187,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
       ref={listRef}
       data-region="left-sidebar"
       className={cn(
-        // 界面减法 #10: the zero rail keeps the shell's warm translucent ground (no fill of its own); a line on its right
+        // 界面减法 #10: the zero rail keeps the shell's ground (no fill of its own); a line on its right
         // edge parts it from the content (#52).
         'relative flex h-full flex-col border-r border-border text-foreground-tertiary-muted transition-colors',
         // The left line, 14 in: the create button, the filter, the call bar, the list's avatars (gutter 8 + row padding 6)
@@ -192,9 +197,9 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // unread mark sits on the avatar's top-right corner (AvatarUnread) and the row has no end (no time, no muted bell). Its
         // text (name, preview) follows the open/close progress in sidebar-list-fold.css.
         '[&_[data-region=sidebar-scroll]_.gg-list-row]:mb-[6px] [&_[data-region=sidebar-scroll]_.gg-list-row]:h-(--sidebar-row-size) [&_[data-region=sidebar-scroll]_.gg-list-row]:!rounded-(--sidebar-row-radius) [&_[data-region=sidebar-scroll]_.gg-list-row]:!p-[6px] [&_[data-region=sidebar-scroll]_.gg-list-row-body]:!gap-0',
-        // Design v16: the name is 14px regular, the preview line the caption size (the design's 12.5 is not on the type scale). `!`: the list row's own rules (.gg-list-row in
+        // The selected name is semibold, the rest 14px regular, the preview line the caption size (the design's 12.5 is not on the type scale). `!`: the list row's own rules (.gg-list-row in
         // tokens.css) are outside the utilities layer, so a plain utility loses to them.
-        '[&_[data-region=sidebar-scroll]_.gg-list-row-subtitle]:!text-[length:var(--font-caption)] [&_[data-region=sidebar-scroll]_.gg-list-row-title]:!font-normal',
+        '[&_[data-region=sidebar-scroll]_.gg-list-row-subtitle]:!text-[length:var(--font-caption)] [&_[data-region=sidebar-scroll]_.gg-list-row:not([data-selected])_.gg-list-row-title]:!font-normal [&_[data-region=sidebar-scroll]_.gg-list-row[data-selected]_.gg-list-row-title]:!font-semibold',
         '[&_[data-region=sidebar-scroll]_.gg-chat-row-muted]:hidden',
       )}
     >

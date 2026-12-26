@@ -170,8 +170,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // @@@window-tone — 无边框窗口露出来的那块底色要跟着咕咕的主题走(见 main.ts 同名注释)。
   // 用 send 不用 invoke:它在首帧前就要发一次,不该让渲染阻塞等主进程应答。
-  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>): void => {
-    ipcRenderer.send('window:sync-tone', tone, themeColors)
+  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>, ground?: string): void => {
+    ipcRenderer.send('window:sync-tone', tone, themeColors, ground)
   },
   relaunchApp: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
   onAppForeground: (callback: () => void): (() => void) => {

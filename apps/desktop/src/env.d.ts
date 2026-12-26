@@ -42,7 +42,7 @@ interface Window {
     ) => void
     setBadge: (count: number) => void
     /** @@@window-tone 渲染层把主题真值告诉主进程,主进程据此改写无边框窗口的底色。 */
-    syncWindowTone?: (tone: 'light' | 'dark', themeColors?: Record<string, string>) => void
+    syncWindowTone?: (tone: 'light' | 'dark', themeColors?: Record<string, string>, ground?: string) => void
     relaunchApp: () => Promise<void>
     onAppForeground: (callback: () => void) => () => void
     subscribeHostCloudAnswers: (callback: (served: boolean) => void) => () => void

@@ -112,7 +112,7 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   // MainLayout's desktop shell: the workspace that paints --shell-bg (layouts/MainLayout.tsx).
   await harness.render(
     <div data-desktop-shell="" data-gugu-shell-phase="active" style={{ display: 'flex', width: '100vw', height: '100vh', background: 'var(--shell-bg)' }}>
-      <div style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden', display: 'flex', borderRadius: 'var(--radius-page)', background: 'var(--shell-bg)' }}>
+      <div style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden', display: 'flex', borderRadius: 'var(--radius-page)' }}>
         <div className="gg-session-frame">
           <div className="gg-session-frame-host">
             <div className="gugu-skin emlight" style={{ height: '100%' }}>
@@ -129,6 +129,11 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   );
   const aside = document.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
   const surface = document.querySelector<HTMLElement>('[data-workspace-content-surface]')!;
+  const shell = document.querySelector('[data-desktop-shell]')!;
+  expect(getComputedStyle(shell).backgroundImage).toContain('radial-gradient');
+  for (let layer: Element | null = aside; layer && layer !== shell; layer = layer.parentElement) {
+    expect(getComputedStyle(layer).backgroundImage).toBe('none');
+  }
   const expandedEdge = surfaceEdge(surface);
   const scheduled = document.querySelector<HTMLElement>('[data-testid="sidebar-scheduled"]')!;
   const history = document.querySelector<HTMLElement>('[data-testid="sidebar-session-history"]')!;

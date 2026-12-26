@@ -92,9 +92,6 @@ document.documentElement.dataset.platform = rendererPlatform
 if (hasWindowTitlebarRow(rendererPlatform)) document.documentElement.dataset.windowTitlebar = 'row'
 document.documentElement.style.setProperty('--window-titlebar-height', `${windowTitlebarHeight(rendererPlatform)}px`)
 document.documentElement.style.setProperty('--titlebar-actions-lane', `${titlebarActionsLane(rendererPlatform)}px`)
-// @@@window-material (#7333) — 桌面主进程的窗口一律是不透明面;dev:web 与手机没有这座桥,不落属性。
-// 壳的样式拿这个属性认「桌面窗口」(tokens.css @@@window-material-css、desktop-shell.css)。
-if (window.desktopWindow) document.documentElement.dataset.windowMaterial = 'opaque'
 
 // @@@window-tone — 开机也同步一次。运行期改主题由 `host-theme.ts` 的 applyEffectiveTheme 负责,
 // 但**开机那一次**属性是 index.html 的引导脚本直接落的,不经过它 —— 不补这一下,

@@ -110,7 +110,7 @@ const LIST_SCROLL_STYLE: React.CSSProperties = { flex: 1, overflowY: 'auto', pad
 const MOBILE_LIST_SCROLL_STYLE: React.CSSProperties = { flex: 1, minHeight: 0, overflowY: 'auto' }
 // 侧栏那一份不自己滚:滚的是会话页侧栏那一个滚动容器(置顶 / 项目 / 对话共用)。左右与侧栏的行同一道留白。
 /** The one list's gutter is its scroll box's (left-sidebar): 14 open, 8 on the rail (界面减法 #48 #53). */
-const SIDEBAR_LIST_STYLE: React.CSSProperties = { padding: '0 0 8px' }
+const SIDEBAR_LIST_STYLE: React.CSSProperties = { padding: '5px 0 8px' }
 /** First guess for a sidebar conversation line before it is measured (one row without topics). */
 const SIDEBAR_ENTRY_ESTIMATE = 58
 
@@ -383,6 +383,9 @@ export function ChatListPanel({
   // Reduced-motion CSS supplies a duration even to elements with no declared transition. Keep the spacer height
   // and row offsets in the same paint so a newly inserted row cannot overlap an old row or the sidebar tail.
   const windowStyle: React.CSSProperties = { height: lineWindow.getTotalSize(), position: 'relative', transitionProperty: 'none' }
+  // The last pin can be off-screen. The list measures from the scroller, the tray from the first line.
+  const lastPin = pinnedRows.length - 1
+  const trayEnd = hasSidebarLines && lastPin >= 0 ? lineWindow.measurementsCache[lastPin]?.end : undefined
   const showChatRow = (chatId: string) => {
     setFocusedChatId(chatId)
     // An off-screen line has no node in the sidebar window: bring its line in by index first (a topic rides its source line).
@@ -611,10 +614,11 @@ export function ChatListPanel({
 
       {hasSidebarLines && (
         <div ref={windowRef} style={windowStyle}>
+          {trayEnd !== undefined && <div data-pinned-tray="" style={{ height: trayEnd - windowMargin }} />}
           {lineWindow.getVirtualItems().map((item) => {
             const line = sidebarLines[item.index]!
             return (
-              <div key={item.key} data-index={item.index} ref={lineWindow.measureElement} style={lineStyle(item.start - windowMargin)}>
+              <div key={item.key} data-index={item.index} data-tray-line={item.index === lastPin ? 'last' : undefined} ref={lineWindow.measureElement} style={lineStyle(item.start - windowMargin)}>
                 {line.fresh ? <FreshAgentRow agent={line.fresh} /> : renderChatRow(line.row, line.join)}
               </div>
             )

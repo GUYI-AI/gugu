@@ -82,7 +82,7 @@ function FilterTrigger({ phone, label, allLabel, showMessages }: { phone: boolea
     aria-label={showMessages ? undefined : label}
     render={
       <Button variant="ghost" size="sm"
-        className={`${filterButtonClass} bg-[var(--muted)] aria-expanded:bg-[var(--card)] ${showMessages ? 'min-w-0 max-w-full !gap-1 !px-2 text-xs' : 'w-6 !px-0'}`}>
+        className={`${filterButtonClass} aria-expanded:bg-[var(--tray-bg)] ${showMessages ? '-ml-2 min-w-0 max-w-full !gap-1 !px-2 text-xs' : 'w-6 !px-0'}`}>
         <ListTree className="size-3.5 shrink-0" />
         {showMessages && <span className="truncate">{allLabel}</span>}
       </Button>

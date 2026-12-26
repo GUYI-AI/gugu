@@ -122,7 +122,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         role="option"
         aria-selected={picking ? picked : isActive}
         // The menu lies over the rows: the one it is about stays tinted while it is open.
-        data-popup-open={mobile && menu.menuPos ? '' : undefined}
+        data-popup-open={menu.menuPos ? '' : undefined}
         tabIndex={tabIndex}
         onClick={(event) => picking ? actions.toggle(chat.id) : actions.activate(chat, event.metaKey || event.ctrlKey)}
         onDoubleClick={actions.openInWindow && !picking ? () => actions.openInWindow!(chat) : undefined}
