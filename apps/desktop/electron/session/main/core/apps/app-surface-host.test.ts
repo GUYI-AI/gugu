@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
     moveAbove = vi.fn(); setBounds = vi.fn(); getContentBounds = () => ({ x: 0, y: 0, width: 100, height: 100 });
   },
 }));
-vi.mock('./apps-root', () => ({ appsService: () => ({ get: () => ({ rootDir: '/synthetic', manifest: { apiVersion: 30 } }),
+vi.mock('./apps-root', () => ({ pageStorageAccount: () => null, appsService: () => ({ get: () => ({ rootDir: '/synthetic', manifest: { apiVersion: 30 } }),
   isEnabled: () => true, hasCapability: () => true, grantedHosts: () => [] }) }));
 vi.mock('./app-session', () => ({ configureAppSession: vi.fn() }));
 vi.mock('../app-pages/webview', async (importOriginal) => ({

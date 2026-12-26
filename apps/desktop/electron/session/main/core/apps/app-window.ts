@@ -15,7 +15,7 @@ import {
 } from './app-bridge';
 import type { AppPageRequest, AppRevision } from './app-window-link';
 
-// Partitions are shared by accounts. A newly selected account must not bring up a live page while a previous
+// A newly selected account must not bring up a live page while a previous
 // account's clear is in flight. A queued operation rechecks the selection after acquiring the partition.
 const partitions = new KeyedMutex();
 const notShown = (message: string) => Object.assign(new Error(message), { code: WINDOW_ACCOUNT_NOT_SHOWN });
