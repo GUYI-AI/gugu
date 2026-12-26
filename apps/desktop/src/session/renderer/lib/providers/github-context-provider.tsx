@@ -4,7 +4,6 @@ import React, { useCallback, useEffect } from 'react';
 import { events, rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import {
-  githubAccountsChangedChannel,
   githubAuthErrorChannel,
   githubAuthSuccessChannel,
 } from '@shared/events/githubEvents';
@@ -12,7 +11,7 @@ import type { GitHubUser } from '@shared/github';
 import { toast as sayToast, useToast } from '../hooks/use-toast';
 import { refreshGitHubAccountState } from '../hooks/useGithubAccounts';
 
-/** This machine's GitHub sign-in events: a device-flow outcome is said, and an accounts change refreshes the lists. */
+/** This machine's GitHub sign-in events: a device-flow outcome is said, and a connected account refreshes the lists. */
 export function GithubContextProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
 
@@ -52,15 +51,10 @@ export function GithubContextProvider({ children }: { children: React.ReactNode 
       });
       handleDeviceFlowError(data.message || data.error);
     });
-    const cleanupAccountsChanged = events.on(githubAccountsChangedChannel, () => {
-      log.info('[GithubContext] received githubAccountsChangedChannel event');
-      refreshGitHubAccountState();
-    });
 
     return () => {
       cleanupSuccess();
       cleanupError();
-      cleanupAccountsChanged();
     };
   }, [handleDeviceFlowSuccess, handleDeviceFlowError]);
 
