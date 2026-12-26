@@ -29,14 +29,14 @@ export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudCompute
       setPayingCloudComputer(offer.planId)
       openDashboard({ computer: offer.planId })
       onPaying()
-    }}>{t('buyPage.pay')}<ArrowUpRight className="size-3.5" aria-hidden /></Button>
+    }}>{t('buyPage.pay')}<ArrowUpRight className="size-3" aria-hidden /></Button>
   )
   const fact = (Icon: typeof Moon, text: string) => (
-    <li className="flex gap-2.5"><Icon className="mt-0.5 size-4 flex-none" aria-hidden />{text}</li>
+    <li className="flex gap-3"><Icon className="mt-1 size-4 flex-none" aria-hidden />{text}</li>
   )
   const promise = (Icon: typeof Moon, title: string, hint: string) => (
-    <li className="flex gap-2.5">
-      <Icon className="mt-0.5 size-4 flex-none text-[var(--text-secondary)]" aria-hidden />
+    <li className="flex gap-3">
+      <Icon className="mt-1 size-4 flex-none text-[var(--text-secondary)]" aria-hidden />
       <span>{title}<small className="block text-[length:var(--font-caption)] text-[var(--muted-fg)]">{hint}</small></span>
     </li>
   )
@@ -49,7 +49,7 @@ export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudCompute
           <div role="radiogroup" aria-label={t('buyPage.choose')} className="flex flex-col gap-3">
             {billing.onSale.map((one) => (
               <Button key={one.planId} variant="option" size="option" role="radio" aria-checked={one.planId === offer.planId}
-                className="flex-col items-stretch gap-1 rounded-[var(--radius-document)] px-4 py-3.5 font-normal" onClick={() => setChosen(one.planId)}>
+                className="flex-col items-stretch gap-1 rounded-[var(--radius-document)] px-4 py-4 font-normal" onClick={() => setChosen(one.planId)}>
                 <span className="flex items-baseline justify-between gap-3 text-[length:var(--font-title)] font-semibold">
                   <span>{words.name(one.planId)}</span><span>{price(one)}</span>
                 </span>
@@ -67,11 +67,11 @@ export function BuyPage({ billing, onBack, onPaying }: { billing: MyCloudCompute
         </div>
         <aside className="flex flex-col rounded-[var(--radius-document)] bg-foreground/[0.04] p-5">
           <span className="text-[var(--text-secondary)]">{t('title')} · {words.name(offer.planId)}</span>
-          <b className="text-[32px] font-semibold leading-[1.4]">{price(offer)}</b>
+          <b className="text-[length:var(--font-size-xl)] font-semibold leading-[1.4]">{price(offer)}</b>
           <span>{rate(offer)}</span>
           <ul className="m-0 mt-4 flex list-none flex-col gap-3 border-t border-[var(--border)] p-0 pt-4">
-            <li className="flex gap-2.5">
-              <Clock className="mt-0.5 size-4 flex-none text-[var(--text-secondary)]" aria-hidden />
+            <li className="flex gap-3">
+              <Clock className="mt-1 size-4 flex-none text-[var(--text-secondary)]" aria-hidden />
               <span className="grid flex-1 grid-cols-[1fr_auto] gap-x-4">
                 {[2, 8].map((hours) => {
                   const cost = monthly(offer, hours)

@@ -19,8 +19,10 @@ export type CloudComputerView =
 const BLOCKING = new Set(['refund_pending', 'account_banned', 'account_unsupported'])
 
 export function cloudComputerView(mine: CloudComputerPeriod | null, snapshot: CloudComputerSnapshot, paying: string | null): CloudComputerView {
-  if (paying && (!mine || mine.state === 'refunded' || mine.state === 'not_delivered')) return { kind: 'paying', planId: paying }
-  if (!mine || mine.state === 'refunded') return { kind: 'none' }
+  // 退掉的、到期而什么都没留下的,都当没有。
+  const gone = !mine || mine.state === 'refunded' || (mine.state === 'expired' && !mine.filesUntil && snapshot.state === 'none')
+  if (paying && (gone || mine.state === 'not_delivered')) return { kind: 'paying', planId: paying }
+  if (gone) return { kind: 'none' }
   const { planId } = mine
   if (mine.state === 'not_delivered') return { kind: 'refunding', planId }
   if (mine.state === 'being_delivered') {
@@ -29,8 +31,7 @@ export function cloudComputerView(mine: CloudComputerPeriod | null, snapshot: Cl
   const power = snapshot.state === 'awake' || snapshot.state === 'waking' ? snapshot.state : 'asleep'
   const computer = (trouble: CloudComputerTrouble | null): CloudComputerView => ({ kind: 'computer', planId, trouble, power })
   if (snapshot.reason === 'computer_lost') return computer('lost')
-  // 到期又没有要留的文件、机器也没了:就当没有。
-  if (mine.state === 'expired') return mine.filesUntil || snapshot.state !== 'none' ? computer('gone') : { kind: 'none' }
+  if (mine.state === 'expired') return computer('gone')
   if (snapshot.state === 'none') return mine.canReopen ? { kind: 'spare', planId } : { kind: 'delivering', planId, failed: false }
   // 重开、换机也是一次交付,走同一页。
   if (snapshot.state === 'provisioning') return { kind: 'delivering', planId, failed: false }

@@ -58,7 +58,7 @@ function Hours({ data }: { data: CloudComputerData }) {
       description={line}
       control={over && view.trouble !== 'out' && links ? <Button size="sm" onClick={() => openDashboard('topup')}>{t('manage.topup')}</Button> : undefined}
     >
-      <div className="my-1.5 max-w-[320px]"><Progress value={Math.min(100, (usage.usedHours / usage.includedHours) * 100)} label={t('manage.awake')} /></div>
+      <div className="my-2 max-w-[320px]"><Progress value={Math.min(100, (usage.usedHours / usage.includedHours) * 100)} label={t('manage.awake')} /></div>
     </SettingsRow>
   )
 }
@@ -94,7 +94,7 @@ function Lost({ data }: { data: CloudComputerData }) {
         <SettingsRow stack="wrap" title={saved ? t('lost.swapKept', { date: saved }) : t('lost.swapEmpty')} description={t('lost.swapFree')}
           control={<Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => provisionCloudComputer(planId))}>{t('lost.swap')}</Button>} />
         <SettingsRow stack="wrap" title={t('lost.refundTitle')} description={t(links ? 'lost.refundHint' : 'lost.refundSupport')}
-          control={links ? <Button size="sm" onClick={() => openDashboard()}>{t('lost.refund')}<ArrowUpRight className="size-3.5" aria-hidden /></Button> : undefined} />
+          control={links ? <Button size="sm" onClick={() => openDashboard()}>{t('lost.refund')}<ArrowUpRight className="size-3" aria-hidden /></Button> : undefined} />
       </SettingsGroup>
       <SettingsGroup title={t('lost.gone')}>
         {saved
@@ -181,7 +181,7 @@ export function ManagePage({ data, onBack, onNewAgent, onOpenAgent }: Props) {
           </>}
         >
           <AskText>{t('deleteDialog.body')}</AskText>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
             <li className="flex items-center gap-2"><Files className="size-4" aria-hidden />{t('deleteDialog.files')}</li>
             {agents.length > 0 && <li className="flex items-center gap-2"><SquareTerminal className="size-4" aria-hidden />{t('deleteDialog.agents', { count: agents.length })}</li>}
             {schedules > 0 && <li className="flex items-center gap-2"><CalendarClock className="size-4" aria-hidden />{t('deleteDialog.schedules', { count: schedules })}</li>}

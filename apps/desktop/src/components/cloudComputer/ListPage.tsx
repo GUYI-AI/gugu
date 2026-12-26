@@ -53,11 +53,11 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
           <SettingsRow
             data-testid="cloud-computer-row"
             onClick={onOpen}
-            leading={<CloudArt size={44} />}
+            leading={<CloudArt size="row" />}
             title={(
               <span className="flex flex-wrap items-center gap-x-2">
                 {t('title')}
-                <span className="flex items-center gap-1.5 font-normal text-[var(--text-secondary)]">
+                <span className="flex items-center gap-2 font-normal text-[var(--text-secondary)]">
                   <span className={`size-[7px] rounded-full ${DOT[status.tone]}`} aria-hidden />{status.text}
                 </span>
               </span>
@@ -68,7 +68,7 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
         </SettingsGroup>
       ) : (
         <div className="flex flex-col items-center gap-2 pt-24 text-center">
-          <CloudArt size={72} />
+          <CloudArt size="empty" />
           <div className="mt-3 text-[length:var(--font-title)] font-semibold">{t('emptyTitle')}</div>
           <div className="text-[var(--text-secondary)]">{t('emptyBody')}</div>
         </div>
