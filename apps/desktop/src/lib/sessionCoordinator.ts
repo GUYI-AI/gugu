@@ -41,13 +41,11 @@ export interface SessionCoordinatorDeps {
   decidedSignOut?: DecidedSignOut
   /**
    * Several accounts kept signed in (desktop account processes; the phone): `open` — the sign-in kept for another one,
-   * null when none; `renew` — a fresh one granted by that account's process (design §2; a phone rejects). The phone also
-   * `forget`s one signed out or lost (desktop: main does). `leave`: the one shown is about to be left for `next`; false when
-   * it is not (desktop: tasks are running and the person would rather stay).
+   * null when none. The phone also `forget`s one signed out or lost (desktop: main does). `leave`: the one shown is about
+   * to be left for `next`; false when it is not (desktop: tasks are running and the person would rather stay).
    */
   pageSignIns?: {
     open: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
-    renew: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
     forget?: (accountId: string) => Promise<void>
     leave?: (shown: Session, next: Session) => Promise<boolean>
   }
@@ -275,8 +273,7 @@ export class SessionCoordinator {
    * Show another account signed in on this device (desktop account processes, design §1; the phone, @@@phone-sign-ins):
    * the sign-in kept for it is handed over, and the page takes it as it takes a sign-in — a new identity, no reload. The
    * account shown before stays signed in: its sign-in stays kept (on the desktop its process stops). ❌ logout(): that
-   * signs it out. When the kept sign-in no longer renews, the account's desktop process, if one runs, grants a fresh one
-   * (design §2): the person signs in again ('needs-sign-in') only when there is none or it cannot sign in either. 'kept'
+   * signs it out. With none kept, or one that no longer renews, the person signs in again ('needs-sign-in'). 'kept'
    * when the account shown is not left. Any other failure to take the kept sign-in (offline, a server error) rejects:
    * nothing is wrong with it.
    */
@@ -284,16 +281,12 @@ export class SessionCoordinator {
     const pageSignIns = this.deps.pageSignIns
     if (!pageSignIns) throw new Error('Only a device that keeps several accounts signed in switches accounts')
     const attempt = this.beginInteractiveLogin()
-    const taken = async (tokens: { access_token: string; refresh_token: string } | null) => {
-      if (!tokens) return null
-      const { data, error } = await this.deps.restoreSession(tokens)
-      // Only a sign-in the server refuses needs the person again: one it could not be asked about is kept and still good.
-      if (error && !isPermanentAuthError(error)) throw errorOf(error, 'Account switch failed')
-      return !error && data.session?.user.id === accountId ? data.session : null
-    }
-    const session = await taken(await pageSignIns.open(accountId))
-      ?? await taken(await pageSignIns.renew(accountId).catch(() => null))
-    if (!session) return 'needs-sign-in'
+    const kept = await pageSignIns.open(accountId)
+    if (!kept) return 'needs-sign-in'
+    const { data: { session }, error } = await this.deps.restoreSession(kept)
+    // Only a sign-in the server refuses needs the person again: one it could not be asked about is kept and still good.
+    if (error && !isPermanentAuthError(error)) throw errorOf(error, 'Account switch failed')
+    if (error || session?.user.id !== accountId) return 'needs-sign-in'
     try {
       await this.acceptInteractiveSession(attempt, session)
     } catch (error) {
@@ -951,7 +944,7 @@ export const sessionCoordinator = new SessionCoordinator({
     commit: ownerId => platform.commitAccountSignOut!(ownerId),
     revoke: session => supabase.auth.admin.signOut(session.access_token, 'local'),
   },
-  ...(platform.openPageSignIn && platform.renewPageSignIn ? { pageSignIns: { open: platform.openPageSignIn, renew: platform.renewPageSignIn,
+  ...(platform.openPageSignIn ? { pageSignIns: { open: platform.openPageSignIn,
     forget: platform.forgetPageSignIn,
     leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))) } } : {}),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),

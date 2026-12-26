@@ -131,6 +131,7 @@ const fallbackMessages = {
   'transcript.exitSignal': 'signal {signal}',
   'transcript.search': 'Search',
   'transcript.mcp': 'MCP',
+  'transcript.guide': 'Guide',
   'transcript.fetch': 'Fetch',
   'transcript.subagent': 'Subagent',
   // 列表末尾那一行:还在跑的后台命令 / 子智能体(右上角「摘要」卡去掉之后,它们住在这儿)。
@@ -214,6 +215,8 @@ const fallbackMessages = {
   'transcript.toolRun.fetch': '{count} pages fetched',
   'transcript.toolRun.mcpOne': '{count} MCP tool',
   'transcript.toolRun.mcp': '{count} MCP tools',
+  'transcript.toolRun.guideOne': '{count} guide read',
+  'transcript.toolRun.guide': '{count} guides read',
   'transcript.toolRun.subagentLaunchOne': '{count} subagent',
   'transcript.toolRun.subagentLaunch': '{count} subagents',
   'transcript.toolRun.subagentDoneOne': '{count} subagent finished',
