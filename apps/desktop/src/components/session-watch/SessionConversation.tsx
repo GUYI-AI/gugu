@@ -13,7 +13,6 @@ import { useConversationVisibility } from '@/components/chat/useConversationVisi
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { PhoneSessionDraftRecovery } from '../../mobile/local-agent/PhoneSessionDraftRecovery'
 import { usePhoneInterruptedRetry } from './usePhoneInterruptedRetry'
 import { machineAppVersion, machineRpc } from './sessionpage-rpc'
 import { sessionTimelineClient, readConversationFile } from '@/components/session-watch/sessionTimelineClient'
@@ -205,7 +204,6 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     if (workSlashCommand(editor.current?.getText() ?? '')) editor.current?.clear()
     workView.current(command)
   }
-  const recoveryComposer = useSessionDraftRecovery(composerDraft, attachments)
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
@@ -224,9 +222,9 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
-    { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
-      phoneHost, stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles },
-    { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
+    { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
+      stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles },
+    { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview,
       phoneTray },
@@ -498,13 +496,6 @@ function completeSessionSubmission(
   for (const file of sentAttachments) uploads.forget(file.id)
 }
 
-function useSessionDraftRecovery(composerDraft: ConversationDraft, attachments: ComposerAttachment[]) {
-  const recoveryState = useRef({ text: composerDraft.text, attachments })
-  recoveryState.current = { text: composerDraft.text, attachments }
-  const recoveryComposer = useMemo(() => ({ getState: () => recoveryState.current, setText: composerDraft.setText }), [composerDraft.setText])
-  return recoveryComposer
-}
-
 function useSessionConversationOutputs(deviceId: string, sessionId: string, local: boolean,
   setDraftText: ConversationDraft['setText'],
 ) {
@@ -712,18 +703,17 @@ function sessionComposerAnnotationTray(sessionId: string, count: number,
 }
 
 function renderSessionComposer(
-  { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
-    phoneHost, stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles }: Pick<SessionConversationProps,
-    'sessionId' | 'deviceId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
-    | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { phoneHost: boolean; opensFiles: OpenedFiles },
-  { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
+  { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
+    stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles }: Pick<SessionConversationProps,
+    'sessionId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
+    | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { opensFiles: OpenedFiles },
+  { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
     receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray }: {
     approval: ReturnType<typeof useSettlementApproval>
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
     backgroundError: string | null
-    recoveryComposer: ReturnType<typeof useSessionDraftRecovery>
     queue: ComposerQueue
     input: RefObject<HTMLInputElement | null>
     addFiles: ReturnType<typeof sessionAttachmentActions>['addFiles']
@@ -751,7 +741,6 @@ function renderSessionComposer(
     {footerNotice}
     {backgroundError ? <div role="alert">{backgroundError}</div> : null}
     {life.error ? <div role="alert">{life.error}</div> : null}
-    {phoneHost ? <PhoneSessionDraftRecovery deviceId={deviceId} sessionId={sessionId} composer={recoveryComposer} /> : null}
     {queue.error ? <div role="alert">{queue.error}</div> : null}
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
     {phoneTray.photoInputs}
