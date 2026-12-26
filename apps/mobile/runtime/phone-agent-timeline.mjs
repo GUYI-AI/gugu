@@ -19,26 +19,28 @@ const message = (key, at, text, role = 'user') => ({ key, ...(at === undefined ?
 /** Decode Pi's JSONL. The host journal supplies admitted inputs, real failures and interruption boundaries. */
 export function createPhoneTimelineRuntime({ root, store, authorize, confirmations = () => [], changed = () => {} }) {
   const open = new Map()
-  const hidden = new Map()
   const opening = new Map()
   const live = createPhoneLiveProjection()
-  const denied = new WeakSet()
   let closed = false
-  const checkAuthorization = async (agent) => {
-    try { await authorize(agent) }
+  /** Whether the agent still sees what its context holds. Only an explicit refusal says it does not; any other error is one. */
+  const agentSees = async (agent) => {
+    try { await authorize(agent); return true }
     catch (error) {
-      // Only an explicit authorization failure may hide records; never mask source/IO errors.
-      if (permissionCodes.has(error?.code)) denied.add(error)
+      if (permissionCodes.has(error?.code)) return false
       throw error
     }
   }
-  const belongsTo = (agent, job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)
-  const jobsOf = (agent) => Object.values(store.state.jobs).filter((job) => belongsTo(agent, job)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const jobsOf = (agent) => Object.values(store.state.jobs).filter((job) => job.agentUserId === agent.agentUserId).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const epochOf = (agent, job) => job.contextEpoch ?? agent.contextEpoch
+  /** What ran in a context that ended is not run again (`stale_context`). */
+  const endedJobs = (agent) => jobsOf(agent).filter((job) => epochOf(agent, job) !== agent.contextEpoch).map((job) => job.id)
+  /** The session's contexts, oldest first. The host starts a new one when the phone data in the last may no longer be read. */
+  const epochsOf = (agent) => [...new Set(jobsOf(agent).map((job) => epochOf(agent, job)).filter((epoch) => epoch !== agent.contextEpoch)), agent.contextEpoch]
   const discard = (map, sessionId) => { map.get(sessionId)?.timeline.dispose(); map.delete(sessionId) }
-  const directoryOf = (agent) => join(root, agent.sessionId, agent.contextEpoch, 'sessions')
-  const recordOf = async (agent) => {
-    const directory = directoryOf(agent)
-    let path = agent.record?.contextEpoch === agent.contextEpoch ? agent.record.path : null
+  const directoryOf = (agent, epoch) => join(root, agent.sessionId, epoch, 'sessions')
+  const recordOf = async (agent, epoch) => {
+    const directory = directoryOf(agent, epoch)
+    let path = agent.record?.contextEpoch === epoch ? agent.record.path : null
     if (!path) {
       let files
       try { files = (await readdir(directory)).filter((name) => name.endsWith('.jsonl')).sort() } catch (error) { if (error.code !== 'ENOENT') throw error; files = [] }
@@ -55,7 +57,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       return resolved
     } catch (error) { if (error.code !== 'ENOENT') throw error; return null }
   }
-  const hostEntries = (agent, piEntries) => jobsOf(agent).flatMap((job) => {
+  const hostEntries = (jobs, piEntries) => jobs.flatMap((job) => {
     if (job.status === 'queued') return []
     const began = timestamp(job.startedAt ?? job.createdAt)
     const ended = timestamp(job.finishedAt ?? job.startedAt ?? job.createdAt)
@@ -79,14 +81,13 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     entries.push(...(job.runtimeNotices ?? []).map((notice) => ({ key: notice.key, at: notice.at, ...(end && notice.at >= (end.at ?? 0) ? { before: end.key } : {}), event: { kind: 'session_notice', code: 'provider-notice', title: notice.title, detail: notice.description ?? notice.title } })))
     return entries
   })
-  const sourceFor = (agent, path) => {
+  /** `contexts`: `{epoch, path, seen}`, oldest first; the owner reads them all, whichever the agent still sees. */
+  const sourceFor = (agent, contexts) => {
     let sink
-    let piEntries = []
     let published = []
     let starting = false
-    let pi = null
-    const materialize = () => {
-      if (!sink || starting) return
+    const parts = contexts.map((context) => ({ ...context, piEntries: [], pi: null }))
+    const entriesOf = ({ epoch, piEntries }) => {
       const visible = piEntries.flatMap(entry => {
         if (entry.event?.kind !== 'message' || entry.event.role !== 'user') return [entry]
         const match = /^pi:([^#]+)#(\d+)$/.exec(entry.key)
@@ -94,10 +95,10 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
         if (!original) return [entry]
         return match[2] === '0' ? [{ ...entry, event: { ...entry.event, text: original.text, ...(original.annotations?.length ? { annotations: original.annotations } : {}), content: [{ type: 'text', text: original.text }], contentMode: 'replace' } }] : []
       })
-      const projected = live.project(agent, visible)
+      const projected = epoch === agent.contextEpoch ? live.project(agent, visible) : { base: visible, pending: [] }
       const before = new Map()
       const chronological = []
-      for (const { before: boundary, ...entry } of [...hostEntries(agent, piEntries), ...projected.pending]) {
+      for (const { before: boundary, ...entry } of [...hostEntries(jobsOf(agent).filter((job) => epochOf(agent, job) === epoch), piEntries), ...projected.pending]) {
         if (!boundary) chronological.push(entry)
         else before.set(boundary, [...(before.get(boundary) ?? []), entry])
       }
@@ -109,6 +110,16 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
         merged.push(...(before.get(entry.key) ?? []), entry)
       }
       merged.push(...host.slice(index))
+      return merged
+    }
+    const materialize = () => {
+      if (!sink || starting) return
+      const merged = parts.flatMap((part) => {
+        const entries = entriesOf(part)
+        return part.seen || !entries.length ? entries : [...entries,
+          { key: `phone-access:${part.epoch}`, event: { kind: 'context_reset', reason: 'Phone data access changed', title: phoneText().accessChanged } },
+          { key: `phone-access:${part.epoch}:end`, boundary: { kind: 'turn_end', stopReason: 'end_turn' } }]
+      })
       const prefix = published.length <= merged.length && published.every((entry, i) => JSON.stringify(entry) === JSON.stringify(merged[i]))
       if (!prefix) { sink.onReset('source_replaced'); published = [] }
       const changed = merged.slice(published.length)
@@ -116,31 +127,34 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       if (changed.length) sink.onEntries(changed)
     }
     return {
-      locator: { harness: 'pi', providerSessionId: path ?? agent.sessionId, roots: [directoryOf(agent)], toolNames: PHONE_TOOL_NAMES },
+      locator: { harness: 'pi', providerSessionId: parts.at(-1).path ?? agent.sessionId, roots: parts.map((part) => directoryOf(agent, part.epoch)), toolNames: PHONE_TOOL_NAMES },
       async start(events) {
         sink = events; starting = true
-        if (path) {
-          pi = createPiJsonlSource({ harness: 'pi', providerSessionId: path, roots: [directoryOf(agent)] })
-          await pi.start({ onEntries: (entries) => { piEntries.push(...entries); materialize() }, onReset: (reason) => { piEntries = []; published = []; sink.onReset(reason) } })
+        for (const part of parts) if (part.path) {
+          part.pi = createPiJsonlSource({ harness: 'pi', providerSessionId: part.path, roots: [directoryOf(agent, part.epoch)] })
+          await part.pi.start({ onEntries: (entries) => { part.piEntries.push(...entries); materialize() }, onReset: (reason) => { part.piEntries = []; published = []; sink.onReset(reason) } })
         }
         starting = false; materialize()
       },
-      async catchUp() { await pi?.catchUp(); materialize() },
-      stop() { pi?.stop(); sink = null },
+      async catchUp() { for (const part of parts) await part.pi?.catchUp(); materialize() },
+      stop() { for (const part of parts) part.pi?.stop(); sink = null },
     }
   }
   const load = async (agent) => {
     if (closed) throw failure('host_not_ready', phoneText().stopped)
-    await checkAuthorization(agent)
-    discard(hidden, agent.sessionId)
-    const path = await recordOf(agent)
-    if (!path && jobsOf(agent).some((job) => job.status === 'done')) throw failure('record_unreadable', phoneText().recordUnreadable)
-    const key = `${agent.contextEpoch}:${path ?? 'admitted'}:${phoneInterruptionRevision(jobsOf(agent))}`
+    const seen = await agentSees(agent)
+    const contexts = []
+    for (const epoch of epochsOf(agent)) {
+      const path = await recordOf(agent, epoch)
+      if (!path && jobsOf(agent).some((job) => epochOf(agent, job) === epoch && job.status === 'done')) throw failure('record_unreadable', phoneText().recordUnreadable)
+      contexts.push({ epoch, path, seen: seen && epoch === agent.contextEpoch })
+    }
+    const key = JSON.stringify([contexts, phoneInterruptionRevision(jobsOf(agent))])
     let cached = open.get(agent.sessionId)
     if (cached?.key !== key) {
       cached?.timeline.dispose()
       let settlementAt = null
-      const timeline = await createSessionTimeline(sourceFor(agent, path), { sessionId: agent.sessionId, now: () => settlementAt ?? Date.now() })
+      const timeline = await createSessionTimeline(sourceFor(agent, contexts), { sessionId: agent.sessionId, now: () => settlementAt ?? Date.now() })
       if (closed) { timeline.dispose(); throw failure('host_not_ready', phoneText().stopped) }
       cached = { key, timeline, settle: (settlement) => {
         settlementAt = settlement.resolvedAt
@@ -148,12 +162,13 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       } }; open.set(agent.sessionId, cached)
     }
     await cached.timeline.catchUp()
-    const pending = confirmations(agent)
+    // A question the agent may no longer act on is not asked.
+    const pending = confirmations(agent).filter((settlement) => seen || settlement.state !== 'pending')
     const asRequest = ({ itemId, kind, title, detail, options }) => ({ itemId, kind, title, detail, options })
     cached.timeline.syncPendingRequests(pending.map(asRequest))
     for (const settlement of pending) if (settlement.state === 'resolved') cached.settle(settlement)
     cached.timeline.syncPendingRequests(pending.filter((settlement) => settlement.state !== 'cancelled').map(asRequest))
-    cached.timeline.syncQueuedPrompts(Object.values(store.state.jobs).filter((job) => job.status === 'queued' && belongsTo(agent, job)).map((job) => ({ id: job.id, text: job.prompt, ...(job.clientMessageId ? { clientMessageId: job.clientMessageId } : {}), ...(job.annotations?.length ? { annotations: job.annotations } : {}), ...(job.queueEdit ? { queueEdit: job.queueEdit } : {}) })))
+    cached.timeline.syncQueuedPrompts(Object.values(store.state.jobs).filter((job) => job.status === 'queued' && job.agentUserId === agent.agentUserId && epochOf(agent, job) === agent.contextEpoch).map((job) => ({ id: job.id, text: job.prompt, ...(job.clientMessageId ? { clientMessageId: job.clientMessageId } : {}), ...(job.annotations?.length ? { annotations: job.annotations } : {}), ...(job.queueEdit ? { queueEdit: job.queueEdit } : {}) })))
     return cached.timeline
   }
   const serialized = async (agent, work) => {
@@ -164,57 +179,25 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     try { return await pending } finally { if (opening.get(agent.sessionId) === pending) opening.delete(agent.sessionId) }
   }
   const timeline = (agent) => serialized(agent, () => load(agent))
-  const hiddenTimeline = (agent) => serialized(agent, async () => {
-    if (closed) throw failure('host_not_ready', phoneText().stopped)
-    discard(open, agent.sessionId); live.reset(agent.sessionId)
-    const key = agent.contextEpoch
-    let cached = hidden.get(agent.sessionId)
-    if (cached?.key !== key) {
-      cached?.timeline.dispose()
-      const at = Date.now()
-      const safe = await createSessionTimeline({
-        locator: { harness: 'pi', providerSessionId: 'phone-permission-hidden', roots: [] },
-        async start(events) {
-          events.onEntries([
-            { key: 'phone-permission-hidden:notice', at, event: { kind: 'session_notice', code: 'provider-notice', title: phoneText().accessChanged, detail: phoneText().accessChanged } },
-            { key: 'phone-permission-hidden:end', at, boundary: { kind: 'turn_end', stopReason: 'end_turn' } },
-          ])
-        },
-        async catchUp() {}, stop() {},
-      }, { sessionId: `phone-permission-hidden:${agent.sessionId}` })
-      if (closed) { safe.dispose(); throw failure('host_not_ready', phoneText().stopped) }
-      cached = { key, timeline: safe }; hidden.set(agent.sessionId, cached)
-    }
-    return cached.timeline
-  })
-  const deliver = async (agent, read) => {
+  const readable = async (agent, read) => {
     const epoch = agent.contextEpoch
     // Every read reads the turn store (@@@no-resident-turns): each is asynchronous.
     const raw = await read(await timeline(agent))
-    const identify = turns => phoneInputIdentity(turns, jobsOf(agent), agent.inputIdentities?.epoch === agent.contextEpoch ? agent.inputIdentities.records : undefined)
+    const identify = turns => phoneInputIdentity(turns, jobsOf(agent), agent.inputIdentities?.epoch === agent.contextEpoch ? agent.inputIdentities.records : undefined, endedJobs(agent))
     const value = Array.isArray(raw.turns) ? { ...raw, turns: identify(raw.turns) }
       : raw.ok === true && raw.batch ? { ...raw, batch: { ...raw.batch, turns: identify(raw.batch.turns) } }
       : raw.ok === false && raw.snapshot ? { ...raw, snapshot: { ...raw.snapshot, turns: identify(raw.snapshot.turns) } } : raw
-    // Recheck authorization and epoch after asynchronous file reads, before returning content.
-    await checkAuthorization(agent)
     if (agent.contextEpoch !== epoch) throw failure('record_unreadable', phoneText().recordChanged)
     return value
-  }
-  const readable = async (agent, read) => {
-    try { return await deliver(agent, read) }
-    catch (error) {
-      if (!denied.has(error)) throw error
-      return read(await hiddenTimeline(agent))
-    }
   }
   const pageSize = (input) => { if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) throw failure('invalid_args', '手机任务读取轮数必须是正整数') }
   return {
     live(agent, job, event) { if (!closed) { live.accept(agent, job, event); changed(agent.sessionId) } },
     async finish(agent, job) { await open.get(agent.sessionId)?.timeline.catchUp(); live.finish(agent, job); changed(agent.sessionId) },
-    reset(sessionId) { live.reset(sessionId); discard(open, sessionId); discard(hidden, sessionId); changed(sessionId) },
+    reset(sessionId) { live.reset(sessionId); discard(open, sessionId); changed(sessionId) },
     async snapshot(agent, input) { pageSize(input); return readable(agent, async (read) => { const result = await read.getSnapshot({ limit: input.limit }); return input.trim ? trimSnapshotForTransport(result) : result }) },
     async after(agent, input) { if (!input.cursor || typeof input.cursor.epoch !== 'string' || !Number.isSafeInteger(input.cursor.seq) || input.cursor.seq < 0) throw failure('invalid_args', '手机任务时间线游标无效'); return readable(agent, async (read) => { const result = await read.getAfter(input.cursor); return input.trim ? trimAfterResultForTransport(result) : result }) },
     async older(agent, input) { pageSize(input); if (typeof input.beforeTurnId !== 'string') throw failure('invalid_args', '请指定要往前读取的任务轮次'); return readable(agent, async (read) => { const result = await read.getOlder(input); return input.trim ? trimOlderForTransport(result) : result }) },
-    async close() { closed = true; await Promise.allSettled([...opening.values()]); for (const { timeline } of [...open.values(), ...hidden.values()]) timeline.dispose(); open.clear(); hidden.clear(); live.clear() },
+    async close() { closed = true; await Promise.allSettled([...opening.values()]); for (const { timeline } of open.values()) timeline.dispose(); open.clear(); live.clear() },
   }
 }
