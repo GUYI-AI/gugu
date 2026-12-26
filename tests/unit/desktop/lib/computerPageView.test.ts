@@ -115,7 +115,7 @@ describe('working a page', () => {
     const view = open({ 'Input.dispatchMouseEvent': params => params['type'] === 'mouseReleased' ? new Promise(() => setTimeout(() => {
       heard.tell('Page.javascriptDialogOpening', { type: 'confirm', message: 'Sure?' })
       // The browser's own turn goes on after what it told has been heard.
-      void Promise.resolve().then(() => Promise.resolve()).then(() => setTimeout(() => {})).then(() => { held.open = 'confirm "Sure?"' })
+      void (async () => { for (let i = 0; i < 50; i++) await null; held.open = 'confirm "Sure?"' })()
     })) : {} }, false, held)
     await expect(view.act({ kind: 'click', at: [5, 5], button: 'left', count: 1 }, signal)).rejects.toThrow('confirm "Sure?"')
     expect(held.waiting()).toBe('confirm "Sure?"')

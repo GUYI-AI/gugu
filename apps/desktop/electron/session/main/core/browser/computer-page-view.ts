@@ -131,8 +131,7 @@ export function computerPageView(page: WebContents, options: {
       // A prompt is cancelled by the browser itself.
       else if (method === 'Page.javascriptDialogOpening' && params.type !== 'prompt') {
         told = dialogWords(String(params.type), String(params.message))
-        // The browser asks its person later in this same turn: a call that ended before would let the next one miss the dialog.
-        setImmediate((stop, said) => stop?.(said), interrupt, asks(told))
+        interrupt?.(asks(told))
       }
     })
     return Promise.all([protocol.send('Page.enable'), reach(),
@@ -156,7 +155,11 @@ export function computerPageView(page: WebContents, options: {
     if (action.kind === 'dialog') return undefined
     const work = perform(action, signal)
     work.catch(() => { /* Told through the race, or cut short by a dialog. */ })
-    try { return await Promise.race([work, new Promise<never>((_, reject) => { interrupt = reject })]) } finally { interrupt = undefined }
+    try { return await Promise.race([work, new Promise<never>((_, reject) => { interrupt = reject })]) } finally {
+      interrupt = undefined
+      // The browser holds a dialog later in the turn that told of it: a call that ended before would let the next one miss it.
+      await new Promise(resolve => setImmediate(resolve))
+    }
   }
 
   async function perform(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {

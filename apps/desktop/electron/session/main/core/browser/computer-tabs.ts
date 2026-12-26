@@ -232,8 +232,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
         if (!binding?.reports.length) return answer
         return [...binding.reports.splice(0).map(said => `App reported ${said}`), ...(answer === NO_LOGS ? [] : [answer])].join('\n')
       } finally {
-        // The call ends as soon as the page is known to ask, in the middle of the turn in which Electron asks here.
-        if (go) setImmediate(leavingEnded, page, go)
+        if (go) leavingEnded(page, go)
         runtime?.setActive(false); show('lent')
       }
     },
