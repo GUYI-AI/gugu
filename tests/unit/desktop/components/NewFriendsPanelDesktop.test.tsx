@@ -37,7 +37,7 @@ const buttons = (element: HTMLElement) => [...element.querySelectorAll('button')
 
 describe('new requests: one list by time, single column, drawer', () => {
   it('mixes every kind into one list, newest first, pending not lifted, each with its time; no tabs, no sections', async () => {
-    await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { contacts: { friendRequests: friendRequestEntries(received, sent), groupInvitations: [invitation] } })
+    await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { requests: { friendRequests: friendRequestEntries(received, sent), groupInvitations: [invitation] } })
     expect(harness.container.querySelector('[role="tab"]')).toBeNull()
     expect(harness.container.querySelector('section')).toBeNull()
     expect(names()).toEqual(['汤姆', 'Ann', 'Eve', 'Zoe 周', '鲍勃'])
@@ -49,7 +49,7 @@ describe('new requests: one list by time, single column, drawer', () => {
   })
 
   it('is the same one list on the phone', async () => {
-    await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onBack: () => {} }), { contacts: { friendRequests: friendRequestEntries(received, sent), groupInvitations: [invitation] } })
+    await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onBack: () => {} }), { requests: { friendRequests: friendRequestEntries(received, sent), groupInvitations: [invitation] } })
     expect(harness.container.querySelector('[role="tab"]')).toBeNull()
     expect(names()).toEqual(['汤姆', 'Ann', 'Eve', 'Zoe 周', '鲍勃'])
   })
@@ -63,7 +63,7 @@ describe('new requests: one list by time, single column, drawer', () => {
         message: null, status: 'pending' as const, created_at: '2026-11-20T03:30:00Z', group: { id: 'group-2', name: '产品组', avatar_url: null } }
       await renderWithAppProviders(harness, createNode(NewFriendsPanel, props), {
         chat: { identitiesById: { 'p-joe': displayIdentity('p-joe', { display_name: 'Joe' }) } },
-        contacts: { friendRequests: friendRequestEntries(received, sent), groupInvitations: [invitation], groupJoinRequests: [join] },
+        requests: { friendRequests: friendRequestEntries(received, sent), groupInvitations: [invitation], groupJoinRequests: [join] },
       })
       expect(buttons(row('Zoe 周'))).toEqual(['忽略', '同意'])
       expect(buttons(row('Eve'))).toEqual(['拒绝', '同意'])
@@ -80,7 +80,7 @@ describe('new requests: one list by time, single column, drawer', () => {
 
   it('opens the detail in the drawer with the same actions in the same order, highlights the row, and closes after deciding', async () => {
     const acceptRequest = vi.fn(async () => ({ chatId: null, name: null, kind: null, created: false }))
-    await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { contacts: { friendRequests: friendRequestEntries(received, sent), acceptRequest } })
+    await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { requests: { friendRequests: friendRequestEntries(received, sent), acceptRequest } })
     await clickElement(row('Zoe 周'))
     const detail = $('[data-testid="contacts-detail-drawer"] [data-testid="request-detail"]')!
     expect(detail.textContent).toContain('想拉你进评审群')
@@ -97,14 +97,14 @@ describe('new requests: one list by time, single column, drawer', () => {
     const acceptRequest = vi.fn(async () => ({ chatId: 'g-new', name: '三人群', kind: 'group' as const, created: true }))
     const onOpenGroupChat = vi.fn()
     await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onOpenGroupChat }), {
-      contacts: { friendRequests: friendRequestEntries(received, sent), acceptRequest },
+      requests: { friendRequests: friendRequestEntries(received, sent), acceptRequest },
     })
     await clickElement([...row('汤姆').querySelectorAll('button')].find((button) => button.textContent === '同意')!)
     expect(onOpenGroupChat).toHaveBeenCalledWith(expect.objectContaining({ id: 'g-new', name: '三人群' }))
   })
 
   it('keeps one row highlighted: opening another request hands the drawer over and un-highlights the previous row', async () => {
-    await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { contacts: { friendRequests: friendRequestEntries(received, sent) } })
+    await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { requests: { friendRequests: friendRequestEntries(received, sent) } })
     const selected = () => harness.container.querySelectorAll('.nfp-reqrow[data-selected]')
     for (const name of ['Zoe 周', '鲍勃', 'Ann']) await clickElement(row(name))
     expect(selected()).toHaveLength(1)
@@ -116,7 +116,7 @@ describe('new requests: one list by time, single column, drawer', () => {
   })
 
   it('says so when there is nothing at all', async () => {
-    await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { contacts: { friendRequests: [] } })
+    await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { requests: { friendRequests: [] } })
     expect($('[data-testid="new-requests"]')?.textContent).toContain('没有新的请求')
   })
 })

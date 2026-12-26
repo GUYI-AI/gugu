@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   machineEvents: [] as Array<{ deviceId: string; channel: string }>,
   machineLinks: [] as string[],
   phoneEvents: [] as string[],
+  phoneHears: new Map<string, (data: unknown) => void>(),
   phoneLinkListeners: 0,
 }))
 
@@ -31,13 +32,13 @@ vi.mock('@/lib/remoteSessionHost', () => ({ openPhoneSessionHostPipe: () => () =
 vi.mock('@/session/shared/lib/ipc/session-host-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/session/shared/lib/ipc/session-host-client')>()),
   createSessionHostClient: () => ({
-    api: { eventOn: (channel: string) => { state.phoneEvents.push(channel); return () => {} } },
+    api: { eventOn: (channel: string, cb: (data: unknown) => void) => { state.phoneEvents.push(channel); state.phoneHears.set(channel, cb); return () => {} } },
     state: () => 'open',
     onStateChange: () => { state.phoneLinkListeners += 1; return () => {} },
   }),
 }))
 
-const { onLinkChange, onMachineChannel, onMachineEvent } = await import('./sessionpageRpc')
+const { onLinkChange, onMachineChannel, onMachineEvent, subscribeSessionErrors } = await import('./sessionpageRpc')
 
 beforeEach(() => {
   state.machineEvents = []
@@ -69,5 +70,13 @@ describe('session page subscriptions on a machine', () => {
     expect(state.phoneLinkListeners).toBe(1)
     expect(state.machineEvents).toEqual([])
     expect(state.machineLinks).toEqual([])
+  })
+
+  it('on the phone, hear that the host ended a session\'s subscription, and why', () => {
+    state.desktop = false
+    const failed = vi.fn()
+    subscribeSessionErrors('device-b', 'sub-1', failed)
+    state.phoneHears.get('session-record:status.sub-1')?.({ subscriptionId: 'sub-1', error: { code: 'host_not_ready', message: 'not ready' } })
+    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'host_not_ready', message: 'not ready' }))
   })
 })

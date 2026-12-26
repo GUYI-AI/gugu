@@ -19,6 +19,7 @@ import { VaultError, type CredentialGrant } from './contracts'
 import { httpsOrigin } from './schema'
 import { passwordGrantSubjects, passwordRequestPresentation, windowWorkspaceRequest } from '../sessionpage/host-api/password-vault'
 import { BetaPasswordLogin } from './beta-login'
+import { unlessStopping } from './beta-messages'
 import { BetaPasswordSaves, type SaveProposal, type SaveResult } from './beta-save'
 import { SyncError, VaultSync, syncDirectory } from './sync'
 import { sealTo } from './sync-crypto'
@@ -92,8 +93,13 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const deviceId = await host.device()
   if (!deviceId) throw unavailable()
   const describe = (agentId: string, sessionId: string) => passwordRequestPresentation(ownerId, agentId, sessionId)
+  /** This vault closing ends what is open: that is told only by a process that stays. */
+  const told = <A extends unknown[]>(deliver: (...outcome: A) => Promise<void>) => async (...outcome: A) => {
+    if (controller.signal.aborted) await unlessStopping()
+    await deliver(...outcome)
+  }
   const login = new BetaPasswordLogin({ ownerId, deviceId, signal: controller.signal, access, assertCurrent, changed, describe,
-    subjects: (agentId, sessionId) => passwordGrantSubjects(ownerId, agentId, sessionId), denied: () => false, deliver: host.deliver,
+    subjects: (agentId, sessionId) => passwordGrantSubjects(ownerId, agentId, sessionId), denied: () => false, deliver: told(host.deliver),
     remember: async ({ credentialId, origin, subject, values }) => {
       const items = await vault.list(person)
       const item = items.find(entry => entry.reference.id === credentialId)
@@ -113,9 +119,9 @@ async function createAccount(ownerId: string, host: NativeHost) {
       if (item && grant && !saved.grants.some(entry => entry.subject === grant.subject)) await vault.setGrants(person, saved.reference, [...saved.grants, grant])
       changed()
     } })
-  const saves = new BetaPasswordSaves({ deviceId, changed, describe, deliver: host.deliverSave })
+  const saves = new BetaPasswordSaves({ deviceId, changed, describe, deliver: told(host.deliverSave) })
   const remote = new BetaRemoteLogins({ deviceId, changed })
-  const runs = new BetaPasswordRuns({ deviceId, changed, describe, execute: host.runCommand, refusal: host.runRefusal, deliver: host.deliverRun,
+  const runs = new BetaPasswordRuns({ deviceId, changed, describe, execute: host.runCommand, refusal: host.runRefusal, deliver: told(host.deliverRun),
     release: (reference, name, audit) => vault.releaseForRun(reference, name, audit),
     // The owner's rules for password use, read fresh each time, as filling a page reads them.
     denied: async ({ agentId, sessionId, toolScope }) => {
@@ -355,15 +361,20 @@ const RUN_CHECK_MS = 10_000
  * Agents had, but its session is there. So there it is asked whether it may run, when it asks and once the person allowed it. */
 function answerWindowRun(asked: WindowRun, account: string): Promise<unknown> {
   const { requestId, caller: { sessionId, agentId, agentName, sessionTitle } } = asked
-  return accounts.use(async ({ runs, vault }) => {
+  return accounts.use(async ({ runs, vault, controller }) => {
     switch (asked.op) {
       case 'run': {
         const { op: _op, requestId: _requestId, caller: _caller, toolScope, ...input } = asked
         const refusal = (start: boolean) => settledWithin(windowWorkspaceRequest()?.passwordRun({ requestId, sessionId, start }), RUN_CHECK_MS)
         return runs.request({ agentId, sessionId, toolScope }, await vault.list(person), input, { requestId, agentName, sessionTitle, refusal })
       }
-      case 'runResult': return runs.ended(requestId, sessionId)
-      case 'runEnd': runs.endPending(requestId, sessionId, asked.decision); return {}
+      case 'runResult': {
+        const ended = await runs.ended(requestId, sessionId)
+        // Ended by this vault closing: the Agent's process says so itself, if it stays.
+        if (controller.signal.aborted) throw unavailable()
+        return ended
+      }
+      case 'runEnd': runs.endRemote(requestId, sessionId, asked.decision); return {}
     }
   }, account)
 }

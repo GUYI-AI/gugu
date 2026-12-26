@@ -14,8 +14,10 @@ import { BetaPasswordRuns } from '../../../apps/desktop/electron/password-vault/
 import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
 import { passwordCloud } from './passwordCloud'
 
-const h = vi.hoisted(() => ({ root: '', handlers: new Map<string, (event: unknown, owner: unknown, command: unknown) => Promise<unknown>>(), keys: undefined as unknown as VaultKeyProtector, logged: vi.fn() }))
+const h = vi.hoisted(() => ({ root: '', handlers: new Map<string, (event: unknown, owner: unknown, command: unknown) => Promise<unknown>>(), keys: undefined as unknown as VaultKeyProtector, logged: vi.fn(),
+  told: [] as string[], stopping: undefined as Promise<void> | undefined }))
 vi.mock('../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info() {}, warn() {}, debug() {}, error: h.logged }) }))
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => h.stopping, openPasswordRequest: async () => {}, passwordRunStarting: async () => {} }))
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (name: string, callback: (event: unknown, owner: unknown, command: unknown) => Promise<unknown>) => h.handlers.set(name, callback) } }))
 vi.mock('../../../apps/desktop/electron/password-vault/system-keys', () => ({ systemVaultKeyProtector: () => h.keys }))
 vi.mock('@gugu/core/local/state/agentFileBoundary', async original => ({ ...await original<typeof import('@gugu/core/local/state/agentFileBoundary')>(), protectedPrivateStorageStatus: async () => ({ status: 'ready' }) }))
@@ -25,7 +27,8 @@ vi.mock('../../../apps/desktop/electron/permissions/password-beta-access', () =>
 vi.mock('../../../apps/desktop/electron/session/main/core/sessions/password-beta-presentation', () => ({
   passwordGrantSubjects: () => [], passwordRequestPresentation: () => ({}),
 }))
-import { closePasswordVaultForAccountClosure, installPasswordBetaHost, PASSWORD_UI_CHANNEL, passwordVaultOwnerChanged } from '../../../apps/desktop/electron/password-vault/beta-host'
+import type { GuguMcpContext } from '../../../apps/desktop/electron/acp-engine-utils'
+import { closePasswordVaultForAccountClosure, installPasswordBetaHost, passwordBetaAgent, PASSWORD_UI_CHANNEL, passwordVaultOwnerChanged } from '../../../apps/desktop/electron/password-vault/beta-host'
 
 const owners: string[] = [], releases: Array<() => void> = []
 const mainFrame = {}, webContents = { mainFrame, send: vi.fn() }
@@ -52,7 +55,7 @@ function host() {
     return held.get(actual)?.promise ?? { initialized: false }
   } }
   installPasswordBetaHost({ window: () => ({ webContents, isDestroyed: () => false }) as never,
-    account: async () => currentHost.owner(), device: () => 'controlled-device', deliver: async () => {}, runCommand: async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }), runRefusal: async () => null, deliverRun: async () => {}, deliverSave: async () => {},
+    account: async () => currentHost.owner(), device: () => 'controlled-device', deliver: async () => {}, runCommand: async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }), runRefusal: async () => null, deliverRun: async () => {}, deliverSave: async (_session, _request, status) => { h.told.push(status) },
     readPolicy: async () => ({}) as never, verifyOwner: async () => {}, presence: () => 'active', notify() {},
     changes: async () => async () => {}, atMachine: () => () => {}, rpc: (name, args) => currentHost.rpc(name, args) })
   const block = (id: string) => {
@@ -100,6 +103,19 @@ describe('real beta-host disposal hook in native owner cleanup', () => {
   })
 })
 
+describe('a request still open when the vault closes', () => {
+  it('is told to its Agent only if this process stays; one that is quitting leaves it to its next start', async () => {
+    const f = host(), stays = Promise.withResolvers<void>()
+    h.told.length = 0; h.stopping = stays.promise
+    const context = { kind: 'social', expectedOwnerUserId: f.owner(), subjectId: randomUUID(), nativeSessionId: randomUUID() } as unknown as GuguMcpContext
+    expect(await passwordBetaAgent.save(context, { origin: 'https://controlled.invalid', account: 'new' })).toMatchObject({ status: 'pending' })
+    await closePasswordVaultForAccountClosure(f.owner())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(h.told).toEqual([])
+    stays.resolve()
+    await vi.waitFor(() => expect(h.told).toEqual(['invalidated']))
+  })
+})
 
 describe('an account whose vault does not end cleanly', () => {
   /** Its last usage record cannot be written: a file is where their folder was. */

@@ -28,11 +28,12 @@ describe('shared login/session failure copy', () => {
     expect(userVisibleAuthError(error)).toBe(expected)
   })
 
-  it('preserves disabled and missing-account errors rather than suggesting another sign-in', () => {
-    for (const code of ['user_banned', 'user_not_found']) {
-      const error = new AuthApiError('Account unavailable: ' + code, 403, code)
-      expect(messageForUser(error)).toBe(error.message)
-      expect(userVisibleAuthError(error)).toBe(error.message)
+  it('says a suspended account is suspended and keeps a missing one, never suggesting another sign-in', () => {
+    const suspended = new AuthApiError('User is banned', 403, 'user_banned')
+    const missing = new AuthApiError('Account unavailable: user_not_found', 403, 'user_not_found')
+    for (const show of [messageForUser, userVisibleAuthError]) {
+      expect(show(suspended)).toBe('这个账号已被停用，无法登录。如有疑问，请联系你的管理员，或到咕咕官网“联系我们”。')
+      expect(show(missing)).toBe(missing.message)
     }
   })
 
