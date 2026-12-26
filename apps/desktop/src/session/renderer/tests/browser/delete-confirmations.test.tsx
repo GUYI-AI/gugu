@@ -7,7 +7,6 @@ import { modalStore } from '@renderer/lib/modal/modal-store'
 import { applyLocalePreference, getLocaleSnapshot } from '@/i18n/runtime'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMessagingCatalog'
-import '@/i18n/registerContactsCatalog'
 import '@/styles/tokens.css'
 import '@/styles/desktop-shell.css'
 import '@renderer/index.css'
@@ -20,8 +19,6 @@ vi.mock('@/lib/chat', async () => {
   ] } }
 })
 vi.mock('@/lib/identityReadAdapter', async load => ({ ...await load<object>(), readDisplayIdentities: async () => [] }))
-vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'))
-const { ContactsPanel } = await import('@/components/ContactsPanel')
 const { AnnouncementDrawer } = await import('@/components/chat/AnnouncementDrawer')
 const language = getLocaleSnapshot().preference
 let harness: ReturnType<typeof createReactHarness>
@@ -32,41 +29,35 @@ afterEach(() => {
   applyLocalePreference(language, false)
 })
 
-it.each([
-  ['tag', 'zh-CN', '删除Studio', '删除标签「Studio」？', '删除'],
-  ['notice', 'en-US', 'Delete', 'Delete this announcement?', 'Delete'],
-] as const)('confirms deleting a %s in the app and restores focus on Escape', async (id, locale, trigger, question, label) => {
+it('confirms deleting an announcement in the app and restores focus on Escape', async () => {
   await page.viewport(375, 812)
-  applyLocalePreference(locale, false)
+  applyLocalePreference('en-US', false)
   deleteAnnouncement.mockClear()
   const native = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  const deleteGroup = vi.fn(async () => {})
-  const remove = id === 'tag' ? deleteGroup : deleteAnnouncement
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;background:var(--bg);color:var(--fg)'
   await renderWithAppProviders(harness, <>
-    {id === 'tag' ? <ContactsPanel mobile /> : <AnnouncementDrawer chatId="room" isAdmin head={title => <h2>{title}</h2>} />}
+    <AnnouncementDrawer chatId="room" isAdmin head={title => <h2>{title}</h2>} />
     <SessionModalHost />
   </>, {
     shellTab: 'contacts', auth: { id: 'me' }, chat: { identitiesById: { me: displayIdentity('me', { display_name: 'Ada' }) } },
-    contacts: { deleteGroup, groups: [{ id: 'tag', name: 'Studio', contactIds: [], sort_order: 0 }] },
   })
-  const button = page.getByRole('button', { name: trigger, exact: true })
+  const button = page.getByRole('button', { name: 'Delete', exact: true })
   await expect.element(button).toBeVisible()
   const original = button.element()
   await button.click()
   expect(native).not.toHaveBeenCalled()
-  expect(remove).not.toHaveBeenCalled()
-  const dialog = page.getByRole('dialog', { name: question })
+  expect(deleteAnnouncement).not.toHaveBeenCalled()
+  const dialog = page.getByRole('dialog', { name: 'Delete this announcement?' })
   await expect.element(dialog).toBeVisible()
   await userEvent.keyboard('{Escape}')
   await until('the trigger regains focus', () => original === document.activeElement)
-  expect(remove).not.toHaveBeenCalled()
+  expect(deleteAnnouncement).not.toHaveBeenCalled()
   await button.click()
-  await dialog.getByRole('button', { name: locale === 'zh-CN' ? '取消' : 'Cancel', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await until('the trigger regains focus after cancellation', () => original === document.activeElement)
-  expect(remove).not.toHaveBeenCalled()
+  expect(deleteAnnouncement).not.toHaveBeenCalled()
   await button.click()
-  await dialog.getByRole('button', { name: label }).click()
-  expect(remove).toHaveBeenCalledExactlyOnceWith(id)
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  expect(deleteAnnouncement).toHaveBeenCalledExactlyOnceWith('notice')
 })

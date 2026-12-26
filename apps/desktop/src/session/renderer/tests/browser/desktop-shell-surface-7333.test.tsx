@@ -28,7 +28,7 @@ it.each(['light', 'dark'])('real contacts in the %s page modal open a selected d
   await renderWithAppProviders(harness,
     <div data-desktop-shell="" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
       <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}>
-        <ContactsPanel mobile={false} />
+        <ContactsPanel />
       </div>
     </div>, {
       shellTab: 'contacts',
@@ -65,7 +65,7 @@ it('an empty contacts page keeps a titled header (no rule in the modal) and the 
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
   await renderWithAppProviders(harness,
     <div data-desktop-shell="" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-      <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel mobile={false} onOpenAgentCreateDraft={() => {}} /></div>
+      <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel onOpenAgentCreateDraft={() => {}} /></div>
     </div>, { shellTab: 'contacts', contacts: { contacts: [], groupChats: [] }, chat: { chats: [] } });
   const detail = harness.container.querySelector<HTMLElement>('[data-contacts-modal] > div > :nth-child(2)')!;
   // 右边恒是一个分组页(ContactsPageFrame):页头有标题,❌ 空白页头。弹窗里照设置的版式,页头不画分隔线(@@@page-modal)。

@@ -90,18 +90,6 @@ it('uses empty user search results when the RPC returns a null JSON body', async
   expect(fetchLists).toHaveBeenCalledTimes(1)
 })
 
-it('keeps groups without members when the membership query returns a null JSON body', async () => {
-  respondWithNull('contact_group_members', { contact_groups: [group] })
-  await expect(contactsService.getContactGroups(ownerId, new AbortController().signal)).resolves.toEqual([{ id: group.id, name: group.name, sort_order: group.sort_order, contactIds: [] }])
-  expect(fetchLists).toHaveBeenCalledTimes(2)
-})
-
-it('uses an empty contacts group list when the groups query returns a null JSON body', async () => {
-  respondWithNull('contact_groups', { contact_group_members: [] })
-  await expect(contactsService.getContactGroups(ownerId, new AbortController().signal)).resolves.toEqual([])
-  expect(fetchLists).toHaveBeenCalledTimes(2)
-})
-
 // Accepting a request that makes a group reads no members: the group's seats are its roster cell's, read by the chat
 // projection when the group joins my list (@@@roster-cell), and the count drawn is that cell's.
 it('accepting a request that makes a group asks only the accept: no read of the group\'s members', async () => {

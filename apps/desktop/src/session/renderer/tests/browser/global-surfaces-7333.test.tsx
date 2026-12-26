@@ -44,10 +44,10 @@ function token(name: string) {
 }
 
 describe('remaining contact and error surfaces consume the master (#7333)', () => {
-  it.each(['light', 'dark'])('contact actions use the shared primary in %s, preserve activation and disabled behavior', async (theme) => {
+  it.each(['light', 'dark'])('the contact action is the shared primary in %s and activates', async (theme) => {
     document.documentElement.dataset.theme = theme
     const onClick = vi.fn()
-    await mount().render(<><ActionButton icon={null} label="发消息" primary onClick={onClick} /><ActionButton icon={null} label="暂不可用" disabled onClick={onClick} /></>)
+    await mount().render(<ActionButton label="发消息" onClick={onClick} />)
     const primary = [...harness.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === '发消息')!
     expect(primary).not.toBeNull()
     expect(tier(primary)).toEqual({ size: 14, leading: 20 })
@@ -59,10 +59,6 @@ describe('remaining contact and error surfaces consume the master (#7333)', () =
     await untilStable('the contact action hover settles', () => getComputedStyle(primary).opacity)
     expect(Number(getComputedStyle(primary).opacity)).toBe(0.88)
     await userEvent.click(primary)
-    expect(onClick).toHaveBeenCalledTimes(1)
-    const disabled = harness.container.querySelector<HTMLButtonElement>('button:disabled')!
-    expect(disabled).not.toBeNull()
-    disabled.click()
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
