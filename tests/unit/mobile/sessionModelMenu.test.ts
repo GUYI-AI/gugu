@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
 import type { SessionModelMenu } from '@main/core/session-timeline/session-model-menu'
