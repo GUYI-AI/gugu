@@ -35,7 +35,7 @@ export function useAgentSwitchConfirmation() {
         >
           <DialogDescription className="leading-[inherit] break-words">
             {request.named ? translate('agentsPage.switchFromNamed', { program: request.named }) : translate('agentsPage.switchFromLocal')}
-            {' '}{translate('agentsPage.switchConsequence')}
+            <span className="mt-2 block">{translate('agentsPage.switchConsequence')}</span>
           </DialogDescription>
         </Ask>
       </DialogContent>
