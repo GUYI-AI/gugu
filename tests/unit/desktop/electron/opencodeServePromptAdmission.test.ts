@@ -153,3 +153,38 @@ it.each(['a chat message', 'typing in the terminal'])('does not settle a turn %s
     expect(completed).not.toHaveBeenCalled()
     expect(edge.mock.calls).toEqual([[{ type: 'start' }]])
   }), 5_000)
+
+it.each(['before', 'after'])('does not settle a message from a status read made %s its POST and ahead of its busy frame', side =>
+  withServe(204, async (serve, posted, emit, _edge, dropStream, askedStatus) => {
+    // The last turn's end was lost, so the busy fact is stale when the next message is handed over.
+    const first = serve.injectPrompt('synthetic lost prompt')
+    void first.catch(() => {})
+    await posted
+    emit('session.status', { status: { type: 'busy' } })
+    await first
+    await dropStream()
+    const inner = serve as unknown as { readCurrentSessionAgent(): Promise<string>; consumeFrame(frame: string): void; settleMissedIdle(): Promise<void> }
+    const agent = Promise.withResolvers<string>()
+    if (side === 'before') vi.spyOn(inner, 'readCurrentSessionAgent').mockReturnValueOnce(agent.promise)
+    const next = serve.injectPrompt('synthetic next prompt')
+    void next.catch(() => {})
+    if (side === 'after') await next
+    const consumed = vi.spyOn(inner, 'consumeFrame')
+    const settle = vi.spyOn(inner, 'settleMissedIdle')
+    const asked = askedStatus()
+    emit('server.connected')
+    await vi.waitFor(() => expect(consumed).toHaveBeenCalled())
+    agent.resolve('build')
+    const { completion } = await next
+    const completed = vi.fn()
+    void completion.then(completed, completed)
+    // The server has not marked it busy yet, so any read that was made answers idle.
+    if (settle.mock.calls.length > 0) {
+      (await asked).end('{}')
+      await settle.mock.results[0]!.value
+    }
+    expect(completed).not.toHaveBeenCalled()
+    emit('session.status', { status: { type: 'busy' } })
+    emit('session.idle')
+    await expect(completion).resolves.toBeUndefined()
+  }), 5_000)

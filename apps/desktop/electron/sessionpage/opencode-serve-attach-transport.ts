@@ -333,8 +333,8 @@ export class OpencodeServeSession {
   private sse: http.ClientRequest | null = null
   private disposed = false
   private busy = false
-  /** Moves on every busy frame and every new prompt: a status answer settles only what was running when asked. */
-  private turnMark = 0
+  /** What a status answer may settle: each busy frame starts a new one. Null from a prompt's POST to the next busy frame. */
+  private turn: object | null = {}
   /** Waiters for the next terminal turn signal (idle → resolve, error → reject), created before each POST. */
   private turnWaiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = []
   /** Waiters for the next busy transition (turn-start confirmation). */
@@ -490,7 +490,6 @@ export class OpencodeServeSession {
     if (!providerSessionId) throw new Error('opencode serve: no session to inject into')
     const turnId = randomUUID()
     const wasBusy = this.isTurnInFlight()
-    this.turnMark += 1
     // OpenCode 1.18.x applies the default `build` agent when prompt_async omits `agent`, even
     // after POST /session created the session with `{ agent: 'plan' }`. Read the engine's current
     // native agent before every prompt: a live Plan ↔ Edit change must win over the startup value,
@@ -505,6 +504,7 @@ export class OpencodeServeSession {
     })
     // Suppress unhandled-rejection noise if the caller does not await completion synchronously.
     completion.catch(() => {})
+    this.turn = null
     const turnStarted = wasBusy ? Promise.resolve() : this.awaitBusy(this.turnStartTimeoutMs)
 
     const status = await this.postJson(`/session/${providerSessionId}/prompt_async`, {
@@ -686,7 +686,7 @@ export class OpencodeServeSession {
     switch (ev.type) {
       // A new subscription replays nothing: ask whether the turn we still hold is running.
       case 'server.connected':
-        if (this.busy) void this.settleMissedIdle()
+        if (this.busy && this.turn) void this.settleMissedIdle()
         break
       case 'session.status':
         if (eventStatusIsBusy(ev)) this.markBusy()
@@ -719,11 +719,11 @@ export class OpencodeServeSession {
   }
 
   private async settleMissedIdle(): Promise<void> {
-    const asked = this.turnMark
+    const asked = this.turn
     try {
       const { status, body } = await this.requestJson('GET', '/session/status')
       if (status !== 200) throw new Error(`GET /session/status returned ${status}`)
-      if (this.turnMark === asked && !Object.hasOwn(body as object, this.providerSessionId!)) this.markIdle()
+      if (this.turn === asked && !Object.hasOwn(body as object, this.providerSessionId!)) this.markIdle()
     } catch (error) {
       serveLogger().error({ port: this.port, err: error instanceof Error ? error.message : String(error) }, 'opencode serve status read failed')
     }
@@ -745,7 +745,7 @@ export class OpencodeServeSession {
   }
 
   private markBusy(): void {
-    this.turnMark += 1
+    this.turn = {}
     if (!this.busy) {
       this.busy = true
       // Same edge, one more consumer. opencode re-emits `busy` several times inside one turn (3 on a
