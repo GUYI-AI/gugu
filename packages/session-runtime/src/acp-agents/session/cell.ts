@@ -268,6 +268,10 @@ export class SessionCell {
   private get settingsBlockedReason(): string | null {
     return [...this.settingsBlockedReasons.values()].join('; ') || null;
   }
+  /** A setting is still being confirmed, or one was not: waiting messages stay in the queue until it is. */
+  private get settingsHoldQueue(): boolean {
+    return this.settingsInFlight > 0 || this.settingsBlockedReason !== null;
+  }
   /**
    * 刚落定的那一轮**还能不能被改口** —— 只由 `classifyTurnFailure` 在 prompt 边界上打开,
    * 任何一次新的落定都把它收回(见 `settleTurn`)。理由与守卫写在 `turn-failure.ts` 上:
@@ -546,7 +550,8 @@ export class SessionCell {
     this.transcript.replaceHistory(this.recordedDeliveryIds instanceof Set ? [] : withoutReplayedContext(this.transcript.history));
     this.reconcileReplayedQueue();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
-    this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete' });
+    this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete',
+      dequeueQueuedPrompt: !this.settingsHoldQueue });
     this.emitTranscriptChanged();
   }
 
@@ -625,7 +630,7 @@ export class SessionCell {
   }
 
   applySessionReady(meta?: SessionMeta): void {
-    this.applyEvent({ type: 'SessionReady' });
+    this.applyEvent({ type: 'SessionReady', dequeueQueuedPrompt: !this.settingsHoldQueue });
     this.seedTranscriptMeta(meta);
   }
 
@@ -1001,8 +1006,7 @@ export class SessionCell {
   }
 
   private releaseQueueAfterEdit(): void {
-    if (this.machine.phase.kind === 'ready' && this.settingsInFlight === 0
-      && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0) {
+    if (this.machine.phase.kind === 'ready' && this.machine.pendingPermissions.length === 0) {
       this.applyEvent({ type: 'AdmissionReady' });
     }
   }
@@ -1473,7 +1477,6 @@ export class SessionCell {
 
   private finishSetting(): void {
     this.settingsInFlight = Math.max(0, this.settingsInFlight - 1);
-    if (this.settingsInFlight !== 0 || this.settingsBlockedReason) return;
     if (this.machine.phase.kind === 'ready') this.applyEvent({ type: 'AdmissionReady' });
   }
 
@@ -1679,28 +1682,6 @@ export class SessionCell {
     return 'acp-config-option';
   }
 
-  private async sendQueuedPromptAfterSettings(
-    prompt: QueuedPrompt,
-  ): Promise<Result<SessionPromptResult, AcpSendPromptError>> {
-    if (!this.settingsInFlight && !this.settingsBlockedReason) {
-      return this.sendPromptInternal(prompt, { fromQueue: true, skipAdmission: true });
-    }
-    await this.settingsTail;
-    if (this.settingsBlockedReason) {
-      // The machine dequeued this prompt at the turn boundary before the setting result arrived.
-      // Put it back so an explicit retry can send it after the setting is resolved; this is the
-      // one failure class where retaining the queued prompt is part of the contract.
-      this.dispatch({ type: 'QueuePrompt', prompt });
-      this.deps.logger.error('SessionCell: queued prompt held because live setting was not confirmed', {
-        sessionId: this.sessionId,
-        reason: this.settingsBlockedReason,
-        promptId: prompt.id,
-      });
-      return acpErr.invalidState(this.settingsBlockedReason);
-    }
-    return this.sendPromptInternal(prompt, { fromQueue: true, skipAdmission: true });
-  }
-
   private openTurnCompletion(): void {
     if (this.activeTurnCompletion) return;
     // Cleared as a turn opens: a replay, or the tail of the last turn, also passes through the transcript.
@@ -1740,7 +1721,7 @@ export class SessionCell {
   private releaseDispatch(): void {
     // Closing keeps the queue for the closing side to decide (#743), like WorkEnded in endWork.
     if (this.closeRequested) return;
-    if (this.machine.phase.kind === 'ready' && this.settingsInFlight === 0 && !this.settingsBlockedReason) {
+    if (this.machine.phase.kind === 'ready') {
       // The drain sends the next queued batch; its failure is reported as endWork reports it.
       try { this.applyEvent({ type: 'AdmissionReady' }); } catch (error) {
         this.deps.logger.error('SessionCell: queued dispatch failed', { sessionId: this.sessionId, error });
@@ -1800,7 +1781,8 @@ export class SessionCell {
       // ⇒ 人排的话凭空没了(2026-10-28 07:34:06)。关的时候不出队,队列原样留给关闭那一侧决定去留。
       // A turn that ended before running still records its outcome (machine: WorkEnded in ready).
       if (working || this.machine.phase.kind === 'ready') this.applyEvent({ type: 'WorkEnded', outcome: machineOutcome(outcome),
-        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.closeRequested) ? { dequeueQueuedPrompt: false } : {}) });
+        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.settingsHoldQueue || this.closeRequested)
+          ? { dequeueQueuedPrompt: false } : {}) });
       // Commands can finish without ever reporting running. Their explicit completion releases
       // the same lane; WorkEnded in ready records the outcome but does not itself drain it.
       if (!working && opts?.dequeueQueuedPrompt !== false) this.releaseDispatch();
@@ -2049,7 +2031,7 @@ export class SessionCell {
   }
 
   private applyEvent(event: DomainEvent): void {
-    if (event.type === 'AdmissionReady' && this.context().dispatchPending) return;
+    if (event.type === 'AdmissionReady' && (this.context().dispatchPending || this.settingsHoldQueue)) return;
     this.interpretEffects(this.machine.apply(event));
   }
 
@@ -2105,12 +2087,8 @@ export class SessionCell {
 
   private sendQueuedPromptEffect(effect: Extract<Effect, { type: 'sendPrompt' }>): void {
     const outgoing = this.composeQueuedBatch(effect.sources);
-    void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
-      // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
-      // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
-      // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
-      // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
-      // 不是有读数的路径 —— 它红不了,别把它当判据。
+    void this.sendPromptInternal(outgoing, { fromQueue: true, skipAdmission: true }).then((result) => {
+      // 出队发送必须**真的开轮**:`queued: true` 说明 decide 又把它排了回去。
       if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
         // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
         // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
@@ -2931,7 +2909,7 @@ export class SessionCell {
     ).length;
     if (nextRunningAgentCount === previousRunningAgentCount) return;
     this.lastRunningAgentCount = nextRunningAgentCount;
-    this.applyEvent({ type: 'AgentsChanged', runningCount: nextRunningAgentCount, dequeueQueuedPrompt: !this.context().dispatchPending });
+    this.applyEvent({ type: 'AgentsChanged', runningCount: nextRunningAgentCount, dequeueQueuedPrompt: !this.context().dispatchPending && !this.settingsHoldQueue });
   }
 
   /**
