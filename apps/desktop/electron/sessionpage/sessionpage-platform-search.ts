@@ -19,7 +19,7 @@ export function platformWebSearchForSession(sessionId: string): SessionWebSearch
       const ticket = await accountToolsTicket(auth, signal)
       const search = ticket.search
       if (!search || !ticket.callableRoutes[PLATFORM_STANDALONE_SEARCH_ROUTE]?.includes(search.model)) {
-        throw platformToolFailure('This account has no web search model.', 'not-charged', 'Web search is not available on this plan.')
+        throw platformToolFailure('This account has no web search model.', 'not-charged', 'Web search is not available to this account.')
       }
       if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
       const model = search.model
