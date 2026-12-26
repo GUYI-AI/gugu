@@ -4,6 +4,7 @@ import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contrac
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { sessionRowInProject } from './session-row-in-project';
+import { getPlugin } from '../agents/plugin-registry';
 import { resolveSession } from '../projects/utils';
 import { mapSessionRowToLifecycle } from './utils';
 import { clearProviderSessionMissing, markProviderSessionMissing } from './mark-provider-session-missing';
@@ -44,6 +45,17 @@ export async function releaseUnusedClaim(sessionId: string): Promise<void> {
   const row = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
   if (row?.config?.type !== 'pty' || row.config.initialPrompt) return;
   if (await recordAbsent(sessionId)) await clearProviderSessionId(sessionId, sessionId);
+}
+
+/**
+ * A first start whose engine ended by itself, its channel up or not. An engine that names its own sessions and takes
+ * no other id (OpenCode's `ses_`) named none while the claim stands, so the startup prompt began no turn: released,
+ * the retry sends it.
+ */
+export async function releaseUnreportedClaim(sessionId: string): Promise<void> {
+  const row = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  const names = row?.provider ? getPlugin(row.provider).behavior.sessions?.validateProviderSessionId : undefined;
+  if (names && !names(sessionId)) await clearProviderSessionId(sessionId, sessionId);
 }
 
 /**
