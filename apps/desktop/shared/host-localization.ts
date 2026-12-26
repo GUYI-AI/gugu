@@ -307,6 +307,9 @@ const HOST_CATALOG = {
         cancel: '取消',
         onlyOnPhone: '手机操作需要主人在这台手机的任务页确认，其他智能体不能代替主人批准',
         invalidOption: '这条手机操作的确认选项无效',
+        // The person's answer as their line in the chat.
+        confirmationApproved: '允许：{question}',
+        confirmationDeclined: '拒绝：{question}',
         notThisTask: '这条手机操作不属于当前主人和任务上下文',
       },
     },
@@ -821,6 +824,8 @@ const HOST_CATALOG = {
         cancel: 'Cancel',
         onlyOnPhone: 'Only the owner can confirm this, on the task page of this phone.',
         invalidOption: 'That is not one of the answers to this phone action.',
+        confirmationApproved: 'Allowed: {question}',
+        confirmationDeclined: 'Declined: {question}',
         notThisTask: 'This phone action belongs to another account or task.',
       },
     },

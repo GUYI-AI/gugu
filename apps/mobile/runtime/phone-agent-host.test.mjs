@@ -753,8 +753,10 @@ test("a stop by the person holds their waiting follow-up until they send it now;
 test('the native task page approves a fixed phone operation once while a forged remote UI source is refused', async () => {
   let turns = 0
   const writes = []
+  const prompts = []
   const fx = await fixture(async (command, hooks) => {
     turns++
+    prompts.push(command.prompt)
     if (turns === 1) {
       const result = await hooks.extraTools.find((tool) => tool.name === 'phone_call').execute('calendar-create', { name: 'calendar.events.create', args: { title: '任务页确认日程', start: '2026-10-21T14:00:00+08:00', end: '2026-10-21T14:30:00+08:00' } })
       assert.equal(result.details.code, 'needs_confirmation')
@@ -796,6 +798,12 @@ test('the native task page approves a fixed phone operation once while a forged 
     const completed = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])
     assert.equal(completed.settlements[0].state, 'resolved')
     assert.match(JSON.stringify(completed.turns), /主人确认后已创建日程/)
+    // The model is told the trusted result; the chat shows only what the person answered.
+    const answered = `允许：${snapshot.settlements[0].title}`
+    assert.ok(prompts[1].startsWith(`${answered}\n\nThe phone host handled this action`))
+    assert.match(prompts[1], /"event_id":"42"/)
+    assert.equal(completed.turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'message' && item.role === 'user').at(-1).text, answered)
+    assert.doesNotMatch(JSON.stringify(completed.turns), /phone host handled|trusted result/)
   } finally { await fx.close() }
 })
 
