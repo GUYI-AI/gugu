@@ -173,6 +173,7 @@ import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessi
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { installSessionBackendRecovery } from './sessionpage/backend-outage-recovery-host'
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
+import { installSessionStatusLines } from './sessionpage/session-status-line'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
 import './sessionpage/desktop-delivery-lifecycle' // load order only: used by ./sessionpage-ready-stages
@@ -1272,6 +1273,7 @@ function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? 
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
 installSessionTitleNaming(desktopAuthProvider)
+installSessionStatusLines(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   emdashBridge: () => state.emdashBridge,
   onSessionpageSessionLive,
