@@ -21,7 +21,7 @@ describe('installedAgentControl', () => {
   it.each([
     ['nothing', { kind: 'auto' }, '/usr/bin/claude', null],
     ['a command', { kind: 'cli', command: 'reclaude' }, 'cli', 'reclaude'],
-    ['a pinned copy', { kind: 'pinned', realpath: '/usr/bin/claude' }, '/usr/bin/claude', '/usr/bin/claude'],
+    ['the copy on this computer', { kind: 'pinned', realpath: '/usr/bin/claude' }, '/usr/bin/claude', null],
   ] as const)('offers a switch when %s was chosen', (_label, used, id, named) => {
     expect(installedAgentControl(agent, reading(used, id), false)).toMatchObject({ update: { kind: 'switch' }, named })
   })

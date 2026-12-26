@@ -244,7 +244,7 @@ export const InstallSection = observer(function InstallSection({
     managedInstall,
     registry: selectedSource.registry,
   });
-  const named = namedProgram(liveRefFor(selectedSource, vm.installations));
+  const named = namedProgram(liveRefFor(selectedSource, vm.installations), describedInstall);
   /** 装咕咕那一份是要顶掉眼下这一份(别处装的,或人点名的):先问,确认了装好并换过去。 */
   const replaces = !!managedInstall && inUse !== 'managed' && (!!describedInstall || !!named);
   const askThenSwitch = async () => {

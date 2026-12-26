@@ -272,9 +272,12 @@ it('确认框里点取消:不装、不换', async () => {
   expect(setUsedCalls).toHaveLength(0)
 })
 
-it('没指定过、用着本机那份:同一个按钮和确认', async () => {
+it.each([
+  ['没指定过', { kind: 'auto' }],
+  ['在「本机已安装」上点过(钉住那一份)', { kind: 'pinned', realpath: '/opt/homebrew/Cellar/claude/2.1.280/bin/claude' }],
+])('用着本机那份、%s:同一个按钮和确认,不点路径的名', async (_label, used) => {
   installations.push({ ...brewCopy(), latestVersion: '2.1.358', updateAvailable: true })
-  vm.used = { kind: 'auto' }
+  vm.used = used
   mount()
 
   await userEvent.click(switchButton())

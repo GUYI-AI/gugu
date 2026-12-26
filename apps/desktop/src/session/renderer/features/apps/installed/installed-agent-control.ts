@@ -30,7 +30,7 @@ export function installedAgentControl(agent: AgentPayload, reading: AgentInstall
   })
   return {
     update,
-    named: namedProgram(liveRefFor(reading.used, reading.installations)),
+    named: namedProgram(liveRefFor(reading.used, reading.installations), active),
     canRemove: canUninstallManagedSource(agent, managedCopy, state),
     version: active?.version ?? reading.version,
     latestVersion: activeUpdate && (active?.latestVersion ?? reading.latestVersion),

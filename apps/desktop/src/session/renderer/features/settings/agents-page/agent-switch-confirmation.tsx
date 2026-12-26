@@ -8,7 +8,7 @@ import { agentVersion } from './AgentSourceList';
 export type SwitchRequest = {
   name: string;
   version: string | null | undefined;
-  /** The program the person named (`namedProgram`), null when Gugu would take over from a copy found on this computer. */
+  /** The command or path the person named (`namedProgram`), null when Gugu would take over from a copy found on this computer. */
   named: string | null;
 };
 
