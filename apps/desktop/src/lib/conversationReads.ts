@@ -83,6 +83,15 @@ export async function openConversation(viewerId: string, chatId: string): Promis
   return land(viewerId, await askOpen(viewerId, chatId, [], null))
 }
 
+/** A fresh, authorized reference after rejoining can precede opening the room. Confirm its view
+ * through the same membership-checked open. Do not publish a page, move the read position or clear individual hides. */
+export async function confirmRejoinedView(viewerId: string, chatId: string, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const { opened } = await askOpen(viewerId, chatId, [], null)
+  signal.throwIfAborted()
+  await ingestMessages(viewerId, { writes: [{ type: 'chatAccess', access: { chatId, viewV: opened.viewV } }] })
+}
+
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
 
 function hasOpeningPage(viewerId: string, tail: ImMessageRange): boolean {

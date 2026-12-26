@@ -1,3 +1,4 @@
+import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { heldMessageEv, ingestMessages, visibleMessageRows } from './messageIngest'
 import { ingestFetchedMessagePage } from './chatMessagePages'
 import { dbPayload } from '@gugu/core/cloud/supabase'
@@ -59,13 +60,27 @@ export type {
   MessageOverlay,
 } from './chatMessageRevalidation'
 
+function visibleMessagesQuery(userId: string, columns: string = MESSAGES_VIEW_SELECT) {
+  return chatDb
+    .from('messages_view')
+    .select(columns)
+    .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
+}
+
+/** Same viewer and deletion rules for the sent rows visible together in a transcript. */
+export async function readAuthorizedReplyPreviews(ids: string[], userId: string, signal: AbortSignal) {
+  const columns = 'id, chat_id, sender_user_id, reply_to_message_id, reply_to_content, reply_to_sender_user_id, retracted_at'
+  const rows = await fetchInChunks(ids, async chunk => {
+    const { data, error } = await visibleMessagesQuery(userId, columns).in('id', chunk).abortSignal(signal)
+    if (error) throw new Error(error.message)
+    return (data ?? []) as RawMessageRow[]
+  })
+  return rows.flatMap(row => messageItemFromRow(row, userId) ?? [])
+}
+
 /** The existing invoker/RLS read, without ingesting it or observing delivery. */
 export async function readAuthorizedMessageById(messageId: string, userId: string, signal?: AbortSignal): Promise<MessageItem | null> {
-  const query = chatDb
-    .from('messages_view')
-    .select(MESSAGES_VIEW_SELECT)
-    .eq('id', messageId)
-    .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
+  const query = visibleMessagesQuery(userId).eq('id', messageId)
   const { data: msg, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle()
 
   if (error) throw new Error(error.message)

@@ -49,6 +49,7 @@ import { offerSentMessageSlot } from '@/components/chat/sentMessageSlots';
 import { guguReasonText, safeFailureLine } from '@renderer/features/sessions/gugu-reason';
 import { guguReasonOf } from '@gugu/session-core/session-record/contract';
 import { useTranslation } from 'react-i18next';
+import { SentReplyQuote } from '@/components/chat/SentReplyQuote';
 import { OneLineQuote } from '@/components/chat/OneLineQuote';
 import { quoteLineText } from '@/components/chat/quoteLineText';
 import { useQuotedMessages } from './use-quoted-messages';
@@ -268,7 +269,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     ref,
     style: { height: '100%', ...props.style },
     className: props.className,
-  }), tooltips.map(renderTranscriptTooltip), quoteLines.map(renderTranscriptQuoteLine), inputFailures.map(entry =>
+  }), tooltips.map(renderTranscriptTooltip), quoteLines.map((entry, index) => renderTranscriptQuoteLine(entry, index, props.state)), inputFailures.map(entry =>
     createPortal(createElement(FailedSendStatus, {
       reason: entry.error,
       label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
@@ -301,7 +302,14 @@ function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
   }), entry.root, String(index));
 }
 
-function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number) {
+function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number, state: ChatState) {
+  if (entry.sentReply) {
+    const key = 'sent:' + entry.sentReply.messageId;
+    return createPortal(createElement(SentReplyQuote, {
+      ...entry.sentReply, label: entry.label,
+      onLine: ({ sender, text }) => state.session.setQuotedMessage(key, { from: sender, fromId: null, content: text, gone: false }),
+    }), entry.root, key);
+  }
   return createPortal(createElement(OneLineQuote, { variant: 'inline', mine: entry.mine, sender: entry.sender, text: entry.text,
     label: entry.label, onOpen: entry.onOpen }), entry.root, `quote-${index}`);
 }

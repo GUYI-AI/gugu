@@ -78,7 +78,7 @@ export type ChatCommands = {
    * Paint the host's one-line quote into the slot at the top of a reply's bubble; `mine` is a person's bubble (the right side).
    * `messageId`: a quoted message this transcript does not hold; the host reads it and hands it to `ChatState.session.setQuotedMessage`.
    */
-  onQuoteLineMount?: (target: { root: HTMLElement; sender: string | null; text: string; mine: boolean; label: string; messageId?: string; onOpen?: () => void }) => void | (() => void);
+  onQuoteLineMount?: (target: { root: HTMLElement; sentReply?: { chatId: string; messageId: string }; sender: string | null; text: string; mine: boolean; label: string; messageId?: string; onOpen?: () => void }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
   onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;

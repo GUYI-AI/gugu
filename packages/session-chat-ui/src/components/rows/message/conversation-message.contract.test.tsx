@@ -995,3 +995,25 @@ it.each([300, 360, 390, 430])('keeps the background pill on one line when it ren
     expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
   } finally { view.dispose(); }
 });
+
+it.each(['#1', '12345678', '12345678-1234-4567-9999-555555555555'])('gives the quote host the actual receipt for an unloaded %s', async reference => {
+  const mountLine = vi.fn<NonNullable<ChatCommands['onQuoteLineMount']>>();
+  const sent = { chat_id: 'topic-b', id: 'outgoing' } as NonNullable<ChatMessage['sentMessages']>[number];
+  const [read, setRead] = createSignal<QuotedMessage | undefined>();
+  const lookup = vi.fn((key: string) => key === 'sent:outgoing' ? read() : undefined);
+  const view = await mount({ kind: 'message', id: 'tool:sent:outgoing', role: 'assistant', text: 'follow-up',
+    sentReplyTo: reference, sentMessages: [sent], conversationReply: { itemId: reference, text: '', unloaded: true } },
+  320, { onQuoteLineMount: mountLine }, undefined, { quotedMessage: lookup });
+  try {
+    const sentReply = mountLine.mock.calls[0]?.[0].sentReply;
+    expect(sentReply).toMatchObject({ chatId: 'topic-b', messageId: 'outgoing' });
+    const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!;
+    const before = bubble.getBoundingClientRect().width;
+    setRead({ content: 'The original sentence is much longer than the reply.', from: 'Reader', fromId: null, gone: false });
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(bubble.getBoundingClientRect().width).toBeGreaterThan(before);
+    expect(mountLine).toHaveBeenCalledTimes(1);
+    expect(lookup).not.toHaveBeenCalledWith(reference);
+    expect(mountLine.mock.calls[0]?.[0].messageId).toBeUndefined();
+  } finally { view.dispose(); }
+});
