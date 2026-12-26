@@ -298,7 +298,7 @@ function useSessionComposerQueue(timeline: AgentWatchTimeline,
   const draftKey = `${account}/${deviceId}/${sessionId}`
   // The waiting messages are their host's (queued on another surface, or held by a stop); every change goes to it.
   // This surface queues none of its own: a send while the agent works goes in now.
-  const queue = useConversationQueue({ deviceId, sessionId, local, phoneHost }, phoneManualHostPrompts(timeline.queuedPrompts), steers)
+  const queue = useConversationQueue({ deviceId, sessionId, local, phoneHost }, phoneManualHostPrompts(timeline.queuedPrompts, phoneHost), steers)
   return { senderInputs, life, draftKey, queue }
 }
 

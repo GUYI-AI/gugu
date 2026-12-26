@@ -83,6 +83,22 @@ it('draws a message sent while the agent works in the conversation, never in the
   expect(harness.container.querySelector('[data-queued-prompt-id]')).toBeNull()
 })
 
+// A phone host has no life rows: what waits on it (another of its agents is running, or a stop held it) is in its
+// timeline's queue alone, this person's own sent messages with their client identity.
+it('shows a message waiting on a phone host in the queue above the composer', async () => {
+  await page.viewport(390, 844)
+  const timeline = { ...emptyAgentWatchTimeline(), queuedPrompts: [{ id: 'job', clientMessageId: 'sent', text: 'waits for the other task' }] }
+  const own = state()
+  own.accountId = 'owner'; own.rows = EMPTY; own.valid = () => true
+  harness = createReactHarness()
+  harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
+  await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" phoneHost
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
+  await until('it waits in the queue', () => !!harness.container.querySelector('[data-queued-prompt-id="job"]')?.textContent?.includes('waits for the other task'))
+  expect([...harness.container.querySelectorAll('[data-user-card]')]).toHaveLength(0)
+})
+
 it.each((['accepted', 'failed'] as const).flatMap(result => (['append', 'replace', 'shared-prefix', 'clear', 'unchanged'] as const).map(edit => ({ result, edit }))))('preserves words typed during durable custody ($result / $edit)', async ({ result, edit }) => {
   await page.viewport(390, 844)
   const timeline = emptyAgentWatchTimeline()

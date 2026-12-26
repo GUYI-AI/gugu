@@ -2,9 +2,11 @@ import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 type HostPrompt = { id: string; text: string; clientMessageId?: string; queueEdit?: { draftText: string; originalDraftText: string } }
 
-/** A client identity means the host already received the message; it cannot become a composer draft again. */
-export function phoneManualHostPrompts(prompts: readonly HostPrompt[]): HostPrompt[] {
-  return prompts.filter(prompt => !prompt.clientMessageId && !readDeliveryEnvelope(prompt.text))
+/** What of the timeline's queue the queue above the composer draws; another session's delivery is drawn in the
+ * conversation. A phone host has no other list of what waits, so this person's sent messages are in it too; elsewhere one
+ * waits as its host's row. */
+export function phoneManualHostPrompts(prompts: readonly HostPrompt[], phoneHost: boolean): HostPrompt[] {
+  return prompts.filter(prompt => !readDeliveryEnvelope(prompt.text) && (phoneHost || !prompt.clientMessageId))
 }
 
 /** Phone-hosted tasks expose the same custody identity in their timeline queue instead of a desktop LifeView. */
