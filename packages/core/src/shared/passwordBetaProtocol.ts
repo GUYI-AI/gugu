@@ -40,12 +40,16 @@ interface PasswordSaveInput { key: string; name: string; secret: boolean }
 export interface PasswordRunRequest { kind: 'run'; requestId: string; origin: string; agent: string; agentName: string; sessionTitle: string; sessionId: string; deviceId: string; expiresAt: number
   /** The Agent's plain words for the person: what this run is for, and what it does. */
   name: string; description: string
-  command: string; cwd: string; secrets: { env: string; credential: string; credentialId: string; field?: string }[] }
+  command: string; cwd: string; secrets: { env: string; credential: string; credentialId: string; field?: string }[]
+  /** Allowed, and its command is being run: the request's Ask says so to a surface without the vault. */
+  running?: true }
 export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalidated'
 /** How a run request ended: the first line after the prefix in the delivery the Agent reads, drawn there as the card. */
 export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string
   /** Allowed, but the command never started (a check at that moment refused it, or it could not start). */
-  notRun?: true }
+  notRun?: true
+  /** How the command that started ended: `failed` also for a signal or a time limit. Absent when its result was lost. */
+  ran?: 'completed' | 'failed' }
 /** What the card draws of a run request. The Agent reads it too, so no request, session or device id is in it. */
 export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'name' | 'description' | 'command' | 'cwd' | 'secrets'>
 export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
@@ -138,7 +142,7 @@ export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: str
  */
 export interface PasswordFillOutcome { requestId: string; result: string; keep?: 'waiting' | 'kept' | 'dropped' }
 export interface PasswordSnapshot { items: PasswordItem[]; approvals: PasswordApproval[]; saves: PasswordSaveRequest[]; sync?: PasswordSyncView
-  outcomes?: PasswordFillOutcome[]; runs?: PasswordRunRequest[]; /** The computer this vault is on. */ deviceId?: string }
+  outcomes?: PasswordFillOutcome[]; runs?: PasswordRunRequest[]; /** The computer this vault is on. */ deviceId?: string; /** It can check who is at it, and so show a kept value (`reveal`). */ canReveal?: boolean }
 /** A value the person added on a card under a name of theirs, to keep with the credential. */
 export interface PasswordExtraValue { name: string; value: string; secret: boolean }
 export type PasswordUiCommand =

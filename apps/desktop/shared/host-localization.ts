@@ -195,15 +195,6 @@ const HOST_CATALOG = {
         failedWithoutReason: '修改选项失败，provider 未说明原因。',
       },
     },
-    /** #6387 点了一条 gugu://ext 链接却没打开时,告诉人为什么。{name} = 扩展名(没装时是它的 id)。 */
-    appLinks: {
-      title: '无法打开链接',
-      notInstalled: '此链接需要打开 App「{name}」,但该 App 未安装。',
-      disabled: '此链接需要打开「{name}」,但它已停用。请在左栏「App」中启用。',
-      noSuchTab: '「{name}」中没有此链接指向的页面,链接可能来自其他版本。',
-      noSession: '此链接需要在任务中打开「{name}」,但该任务不在这台电脑上。',
-      openFailed: '无法打开「{name}」:{detail}',
-    },
     // What the agent host on a phone says to its owner. `questions`: what an action asks before it goes ahead, on the task
     // page or relayed as it is by an agent elsewhere.
     phoneHost: {
@@ -258,6 +249,8 @@ const HOST_CATALOG = {
       requestReused: '原请求编号不能更换内容',
       resultUnverifiable: '本机任务没有返回可核验结果',
       requestUnreadable: '本机任务请求无法编码',
+      calendarNotConnected: '咕咕还不能用这台手机的日历。请用户在咕咕的「我的 → 本机控制」里连接日历，然后再试一次。',
+      calendarAccessChanged: '日历连接有变动，智能体看不到上面的对话了。可以接着发消息。',
       skillsMax: '每个任务最多配置 {count} 个 Skill',
       skillsTotal: 'Skill 配置总量不能超过 {count} 字节',
       skillsUnreadable: '已保存的 Skill 配置无法读取：{reason}',
@@ -701,14 +694,6 @@ const HOST_CATALOG = {
         failedWithoutReason: 'The option could not be changed. The provider gave no reason.',
       },
     },
-    appLinks: {
-      title: 'Could not open the link',
-      notInstalled: 'This link opens the App "{name}", which is not installed.',
-      disabled: 'This link opens {name}, which is turned off. Turn it on in Apps, in the left rail.',
-      noSuchTab: '{name} has no page this link points to. The link may come from another version.',
-      noSession: 'This link opens {name} in a task that is not on this computer.',
-      openFailed: 'Could not open {name}: {detail}',
-    },
     phoneHost: {
       projectName: 'Phone tasks',
       agentName: 'Phone agent',
@@ -761,6 +746,8 @@ const HOST_CATALOG = {
       requestReused: 'This request ID was already used for something else',
       resultUnverifiable: 'The task on this phone returned no result that could be verified',
       requestUnreadable: 'The request to this phone could not be read',
+      calendarNotConnected: 'Gugu cannot use the calendar on this phone yet. Ask the person to open Me → Device control in Gugu and connect Calendar, then try again.',
+      calendarAccessChanged: 'Your calendar connection changed, so the agent can no longer see the messages above. You can keep chatting.',
       skillsMax: 'A task can have at most {count} skills',
       skillsTotal: 'The skills of a task cannot be larger than {count} bytes',
       skillsUnreadable: 'The saved skills cannot be read: {reason}',

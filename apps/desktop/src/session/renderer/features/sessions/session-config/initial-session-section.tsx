@@ -107,6 +107,7 @@ import { agentsMetadata, harnessModelCatalog } from '@renderer/lib/stores/agent-
 import { useTranslation } from 'react-i18next';
 import { openAgentAppDetail } from '@renderer/features/apps/agent-app-detail-navigation';
 import { managedInstallOption } from '@renderer/features/settings/agents-page/agent-source-actions';
+import { namedProgram } from '@renderer/features/settings/agents-page/installation-sources';
 import { installAgents } from '@/components/firstRun/agent-installer';
 import { messageForUser } from '@/lib/userFacingError';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
@@ -2200,7 +2201,7 @@ function useInitialSessionDirectoryDrop(
           log.warn('New task folder placement failed', { error: String(error) });
           const code = (error as { code?: string })?.code;
           toast({ title: translate('composer.attachmentUploadFailed'), description: translate(code === 'folder_too_large'
-            ? 'composer.attachmentFolderTooLarge' : code === 'host_update_required' ? 'composer.attachmentHostUpdateRequired'
+            ? 'composer.attachmentFolderTooLarge'
               : 'composer.attachmentUploadFailed', { limit: formatBytes(REMOTE_WORKSPACE_MAX_FILE_BYTES) }), variant: 'destructive' });
         });
         return;
@@ -2429,11 +2430,12 @@ export function InitialSessionField({
   const lastShown = useInitialSessionLastShown(state, agentsReading, modelOptions, remoteHost?.online !== false);
   const installingAgents = useInstallingAgents();
   // Install starts here, under first run's card; the pick is kept, so the agent is the one in use once it is ready. One
-  // Gugu cannot install on this system opens its page, which says how.
+  // Gugu cannot install on this system, or whose program the person named (installing would not change what runs),
+  // opens its page, which says how.
   const installAgent = (id: AgentProviderId) => {
     if (installingAgents.has(id)) return;
     const agent = agents?.find((item) => item.id === id);
-    if (!agent || !managedInstallOption(agent.installOptions, undefined)) return openAgentAppDetail(navigate, id);
+    if (!agent || !managedInstallOption(agent.installOptions, undefined) || namedProgram(agent.used)) return openAgentAppDetail(navigate, id);
     state.setProvider(id);
     installAgents([id]).catch((error: unknown) => toast({ title: messageForUser(error), variant: 'destructive' }));
   };

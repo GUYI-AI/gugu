@@ -195,7 +195,7 @@ export class BetaPasswordRuns {
       if (refused) throw new Error(refused)
       if (await this.host.denied(run.caller)) throw new Error(DENIED)
       const env = await this.release(run, values)
-      if (!run.remote) await passwordRunStarting(view.requestId)
+      if (!run.remote) await passwordRunStarting(view.sessionId, view.requestId)
       // The folder on the card, still the same one: not renamed away, replaced or turned into a link elsewhere. Read after
       // the values are out, right before the command starts: no wait between this check and the start.
       if (folder(view.cwd) !== run.folder) throw new Error('The folder on the card is no longer the same folder; nothing ran.')

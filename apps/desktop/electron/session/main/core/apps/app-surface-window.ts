@@ -4,11 +4,13 @@
 // What the person presses in it goes to the account's process as every App page's call does (`appSurfacePost`).
 import type { AppSurfaceOptions, AppSurfaceUpdate } from '@shared/extensions/app-surface';
 import type { AppSurfaceNative, OpenAppSurface } from './installed-app-surfaces';
+import { log } from '@main/lib/logger';
 import { lendTo } from '../lent-to-account';
 
 type Shown = { shown: boolean; reason?: string };
 export type AppSurfaceRequest =
   | { op: 'screen'; args: unknown }
+  | { op: 'otherWindowsInUse' }
   | { op: 'open'; id: string; extensionId: string; sessionId: string; options: AppSurfaceOptions }
   | { op: 'update'; id: string; update: AppSurfaceUpdate }
   | { op: 'closed' | 'close'; id: string };
@@ -18,6 +20,13 @@ type SurfaceWindow = (request: AppSurfaceRequest) => Promise<unknown>;
 let surfaceWindow: SurfaceWindow | null = null;
 export function setAppSurfaceWindow(call: SurfaceWindow | null): void { surfaceWindow = call; }
 export const appSurfaceWindow = (): SurfaceWindow | null => surfaceWindow;
+
+/** Before each Computer Use call, a look or an action, an agent's or its page's: see `keepCoveredWindowsDrawn`. */
+export async function otherWindowsInUse(): Promise<void> {
+  if (process.platform !== 'darwin' || !surfaceWindow && process.env.GUGU_SERVER_MODE === '1') return;
+  try { await (surfaceWindow ?? (request => answerAppSurfaceRequest(request, '')))({ op: 'otherWindowsInUse' }); }
+  catch (error) { log.warn('Windows covered by Gugu may show old pictures', { error: String(error) }); }
+}
 
 /** In the account's process: the surface `window` holds for it. */
 export async function openSurfaceInWindow(window: SurfaceWindow, { id, extensionId, sessionId, options, signal, closed }: Parameters<OpenAppSurface>[0]): Promise<AppSurfaceNative> {
@@ -41,6 +50,7 @@ const shownNow = (native: AppSurfaceNative): Shown => { const reason = native.re
 export async function answerAppSurfaceRequest(request: AppSurfaceRequest, account: string): Promise<unknown> {
   switch (request.op) {
     case 'screen': return (await import('./app-surface-host')).appSurfaceScreen(request.args);
+    case 'otherWindowsInUse': return (await import('./app-surface-host')).keepCoveredWindowsDrawn();
     case 'open': {
       const { id, extensionId, sessionId, options } = request;
       const lifetime = new AbortController(), gone = Promise.withResolvers<void>();
