@@ -21,7 +21,7 @@ import { createSessionpagePlatformHooks } from '../../../../sessionpage/sessionp
 import * as platform from '../../../../sessionpage/sessionpage-platform-model';
 import { hydrateSession } from './hydrateSession';
 import { resolveAgentSessionCommandArgs } from './resolve-agent-session-command';
-import { mapSessionRowToLifecycle } from './utils';
+import { mapSessionRowToSession } from './utils';
 import { SessionLife } from './session-life';
 import { lifeStore } from './session-pending';
 import { forgetSessionProcess, recordSessionProcess } from './session-process';
@@ -136,7 +136,7 @@ it.for([
         return { result: 'accepted', nativeReceiptId: 'native' };
       }, teardown: vi.fn(), onExit: () => () => {}, onAgent: () => () => {} }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: vi.fn(), letGo: vi.fn(), reportFailure: vi.fn(), publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    markRead: vi.fn(), letGo: vi.fn(), reportFailure: vi.fn(), publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
   await owner.signIn('A');
   const counts = () => [spawn.mock.calls.length, vi.mocked(platform.platformModelForSession).mock.calls.length, ledger.size];
   const dom = new JSDOM('<!doctype html><body></body>');
@@ -210,7 +210,7 @@ it.for([
   if (providerId === 'pi') {
     expect(fixture.sqlite.prepare("SELECT provider_session_id FROM sessions WHERE id='s'").get())
       .toEqual({ provider_session_id: needsConsent ? 's' : first });
-    const session = mapSessionRowToLifecycle(fixture.db.select().from(sessions).get()!);
+    const session = mapSessionRowToSession(fixture.db.select().from(sessions).get()!);
     expect(resolveAgentSessionCommandArgs(session, true)).toEqual({ cliSessionId: needsConsent ? 's' : first, isResuming: !needsConsent });
     if (scenario !== 'pi-missing') expect(await readFile(first, 'utf8')).toBe(source);
     expect(await readFile(later, 'utf8')).toBe(record('second', 'UNKNOWN'));

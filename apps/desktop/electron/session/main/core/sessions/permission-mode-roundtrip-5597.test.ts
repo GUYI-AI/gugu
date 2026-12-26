@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildSessionRow } from './build-session-row';
-import { mapSessionRowToLifecycle } from './utils';
+import { mapSessionRowToSession } from './utils';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
   GUGU_PERMISSION_MODES,
@@ -52,7 +52,7 @@ describe('落库的权限档必须能读回来(#5597)', () => {
     it.each(['plan', 'read-only', 'edit', 'full-access'] as const)(
       `${runtime} 会话:写进去的 %s 原样读回来`,
       (mode) => {
-        const session = mapSessionRowToLifecycle(
+        const session = mapSessionRowToSession(
           row({ ...base, runtime, permissionMode: mode }),
         );
         expect(session.permissionMode).toBe(mode);
@@ -64,7 +64,7 @@ describe('落库的权限档必须能读回来(#5597)', () => {
     it(`${runtime} 会话:没写档的行不得凭空长出一个档,读档时报错`, () => {
       const stored = row({ ...base, runtime, permissionMode: 'edit' }) as { config: { permissionMode?: unknown } };
       delete stored.config.permissionMode;
-      const session = mapSessionRowToLifecycle(stored as never);
+      const session = mapSessionRowToSession(stored as never);
       expect(session.permissionMode).toBeUndefined();
       expect(() => resolveSessionPermissionMode(session)).toThrow('no permission tier');
     });

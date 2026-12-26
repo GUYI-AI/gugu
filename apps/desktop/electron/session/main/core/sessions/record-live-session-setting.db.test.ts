@@ -7,7 +7,7 @@ import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
  * 活会话上改过、provider 已确认的设置,必须**落进会话记录**,重开时才读得回来。
  *
  * 修之前:composer 改权限档 / 模型只打到活运行时,记录里仍是建会话时那一档;两条启动路
- * (渲染层 `_startInput`、主进程 `acpStartInputFor`)都从 `mapSessionRowToLifecycle`
+ * (渲染层 `_startInput`、主进程 `acpStartInputFor`)都从 `mapSessionRowToSession`
  * 出来的 Conversation 读 `permissionMode` / `model`,运行时在 `session/load` 上重新下发 ⇒
  * 重开即回退。权限那一维回退的方向是**更松**(完全访问 → 用户收紧到只读 → 重开又是完全访问)。
  *
@@ -30,7 +30,7 @@ vi.mock('./platform-model-selection', () => ({ sessionPlatformModel: async () =>
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const { recordLiveSessionSetting } = await import('./record-live-session-setting');
-const { mapSessionRowToLifecycle } = await import('./utils');
+const { mapSessionRowToSession } = await import('./utils');
 const { sessions } = await import('@main/db/schema');
 const { eq } = await import('drizzle-orm');
 const { resolveSessionPermissionMode } = await import('@gugu/session-core/acp');
@@ -60,7 +60,7 @@ describe('活会话设置落库:改完 → 记录 → 重开读到新值', () =>
   /** 重开那条路读到的 Conversation —— 两条启动路的 permissionMode / model / effort 都取自它。 */
   async function reopened() {
     const [row] = await fixture.db.select().from(sessions).where(eq(sessions.id, CONV));
-    return mapSessionRowToLifecycle(row!);
+    return mapSessionRowToSession(row!);
   }
 
   it('权限:完全访问中途收紧到只读(claude 的 `default`),重开读到只读而不是完全访问', async () => {
