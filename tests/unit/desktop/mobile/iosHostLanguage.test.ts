@@ -3,8 +3,15 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { applyLocalePreference } from '../../../../apps/desktop/src/i18n/runtime'
-import type { IOSAgentClient, IOSHostState } from '../../../../apps/desktop/src/mobile/ios-host/iosAgentClient'
+import { iosAgentClient, type IOSAgentClient, type IOSHostState } from '../../../../apps/desktop/src/mobile/ios-host/iosAgentClient'
 import { IOSHostRuntimeStore } from '../../../../apps/desktop/src/mobile/ios-host/iosHostRuntimeStore'
+
+const native = vi.hoisted(() => ({
+  configure: vi.fn<(input: { locale: string }) => Promise<unknown>>(), hostState: vi.fn(), addListener: vi.fn(async () => ({ remove: async () => {} })),
+  hostCall: vi.fn(async () => { throw new Error('no settings here') }),
+}))
+vi.mock('@capacitor/core', async original => ({ ...await original<typeof import('@capacitor/core')>(),
+  Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios', isPluginAvailable: () => true }, registerPlugin: () => native }))
 
 const HOST = path.resolve(__dirname, '../../../../apps/mobile/ios/Host')
 const sources = readdirSync(HOST).filter(name => name.endsWith('.swift')).map(name => [name, readFileSync(path.join(HOST, name), 'utf8')] as const)
@@ -44,5 +51,23 @@ describe('what the iPhone host says', () => {
     stop()
     applyLocalePreference('zh-CN', false)
     expect(client.configure).toHaveBeenCalledTimes(2)
+  })
+
+  it('is told the new language when it changes before the first answer', async () => {
+    const ownerId = '11111111-1111-4111-8111-111111111111', installationId = '22222222-2222-4222-8222-222222222222'
+    const binding = { ownerId, installationId, deviceId: `phone-${installationId}-${ownerId}` }
+    const state = { ownerId, deviceId: binding.deviceId, status: 'ready', ready: true, taskTimeline: false, sessions: [], project: null, lastHeartbeatAt: null, error: null, errorCode: null }
+    const answers: Array<(value: unknown) => void> = []
+    native.configure.mockImplementation(() => new Promise(answer => { answers.push(answer) }))
+    native.hostState.mockResolvedValue(state)
+    const store = new IOSHostRuntimeStore({ getSnapshot: () => ({ status: 'ready', binding }), subscribe: () => () => {} }, iosAgentClient)
+    const stop = store.start()
+    applyLocalePreference('en-US', false)
+    expect(native.configure.mock.calls.map(([input]) => input.locale)).toEqual(['zh-CN', 'en-US'])
+    for (const answer of answers) answer(state)
+    await store.whenIdle()
+    expect(store.getSnapshot().phase).toBe('configured')
+    expect(native.configure).toHaveBeenCalledTimes(2)
+    stop()
   })
 })
