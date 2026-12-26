@@ -120,9 +120,10 @@ export async function prepareCreateSession(
   const agentDisplayName = await sessionNameFor(ic.provider as AgentProviderId, ic.title);
   // Created in a chat: its identity is bound now and the chat answers while the creation goes on (session-birth-identity.ts).
   let admitted: Promise<void> | null = null;
+  let agentUserId: string | undefined;
   if (params.birthGroup) {
     try {
-      ({ admitted } = await bindBirthIdentity({
+      ({ admitted, agentUserId } = await bindBirthIdentity({
         sessionId: ic.id, providerId: ic.provider, projectId: params.projectId, workspaceId,
         displayName: agentDisplayName, runtime: ic.type ?? 'pty', birthGroup: params.birthGroup,
       }));
@@ -144,6 +145,7 @@ export async function prepareCreateSession(
     ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
     ...(params.automationRunId && { automationRunId: params.automationRunId }),
     agentDisplayName,
+    agentUserId,
     provider: ic.provider as AgentProviderId,
     runtime: ic.type ?? 'pty',
     origin: ic.origin,

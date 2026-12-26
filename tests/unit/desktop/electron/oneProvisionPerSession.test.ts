@@ -96,6 +96,15 @@ describe('one provision per session', () => {
     expect(cloud.trips, 'one mint').toHaveLength(1)
   })
 
+  it('a start with no name to mint under (its identity is in another Gugu home) mints nothing and is not retried', async () => {
+    const env = await isolatedGuguEnv('gugu-one-provision-elsewhere-')
+    const { displayName: _none, ...nameless } = facts('session-elsewhere')
+    await expect(host(env).provisionSessionStart({ ...nameless, lifecycle: 'resume' }))
+      .rejects.toMatchObject({ message: expect.stringMatching(/^session_outside_home:/), awaitsPerson: true })
+    expect(cloud.trips, 'no mint').toHaveLength(0)
+    expect(await listAgents(env, { includeGuests: true }), 'no row').toHaveLength(0)
+  })
+
   it('an address whose start binds no identity fails with that start\'s reason and mints nothing', async () => {
     const env = await isolatedGuguEnv('gugu-one-provision-cold-fail-')
     const identity = host(env, async () => { throw new Error('Session session-cold: its start is still binding its identity after 15 s') })
