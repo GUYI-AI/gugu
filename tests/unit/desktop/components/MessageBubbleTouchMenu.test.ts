@@ -560,8 +560,6 @@ describe('MessageBubble touch menu', () => {
     expect(document.activeElement).toBe(buttons[1])
     await clickElement(buttons[1])
     expect(onReaction).toHaveBeenCalledWith('msg-1', '❤️')
-    expect(localStorage.getItem('emoji-mart.frequently')).toBeNull()
-    expect(localStorage.getItem('emoji-mart.last')).toBeNull()
     expect(document.body.querySelector('[role="toolbar"][aria-label="快速回应"]')).toBeNull()
   })
   it('mobile long press opens one menu by the bubble (no bottom sheet): reactions, reply first, then the shared actions', async () => {

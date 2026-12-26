@@ -104,17 +104,20 @@ function waitingLines(messages: readonly WaitLine[], memberReadSeqs: Readonly<Re
 /**
  * My messages still waiting on an agent: it has a pending-delivery row in their line that still holds one of its unread
  * messages from before the row, and this message wakes it (`wakes` = chat.message_agent_wakes, the host's own answer).
+ * A bot is never waited for (gugu-dev#2745): no instance holds it, it reads when it connects.
  * Reading a message takes it out; once the agent has read everything the row held, the row holds nothing more.
  */
 export function deliveryWaits(
   messages: readonly WaitLine[],
   memberReadSeqs: Readonly<Record<string, number>>,
   wakes: ReadonlyMap<string, ReadonlySet<string>>,
+  bots: ReadonlySet<string>,
 ): Map<string, HeldMessage> {
   const held = new Map<string, HeldMessage>()
   for (const waits of waitingLines(messages, memberReadSeqs, wakes)) {
     if (!waits.some((wait) => wait.message.seq < wait.rowSeq)) continue
     for (const { message, agentId } of waits) {
+      if (bots.has(agentId)) continue
       held.set(message.id, { wait: 'undelivered', undeliveredTo: [...(held.get(message.id)?.undeliveredTo ?? []), agentId] })
     }
   }

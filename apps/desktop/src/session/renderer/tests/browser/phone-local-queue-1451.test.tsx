@@ -190,7 +190,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['unchanged', 'shar
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   const render = (epoch: number | null) => {
-    const store = chatStore({ drafts, setDraft })
+    const store = chatStore({ drafts, setDraft, keepDraft: (key, text) => { drafts[key] = text } })
     phoneDraftTrace.note('fixture.render', { epoch, setDraft: phoneDraftTrace.id(store.setDraft), mentions: phoneDraftTrace.id(store.setDraftMentions), attachments: phoneDraftTrace.id(store.setDraftAttachments) })
     return renderWithAppProviders(harness, epoch === null ? null : <SessionConversation key={epoch} timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
     sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
@@ -298,7 +298,7 @@ it.each(['fixture', 'production'] as const)('traces reopened clear with %s persi
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   const render = (epoch: number | null) => {
-    const store = chatStore({ drafts: fixtureDrafts, setDraft })
+    const store = chatStore({ drafts: fixtureDrafts, setDraft, keepDraft: (key, text) => { fixtureDrafts[key] = text } })
     phoneDraftTrace.note('fixture.render', { epoch, mentions: phoneDraftTrace.id(store.setDraftMentions), attachments: phoneDraftTrace.id(store.setDraftAttachments) })
     return renderWithAppProviders(harness, mode === 'production' ? <ProductionStore epoch={epoch} /> : conversation(epoch), { contacts: {}, chat: store })
   }
