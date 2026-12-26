@@ -194,7 +194,7 @@ function configAtBirth(
     agentDisplayName,
     ...(input.agentUserId && { agentUserId: input.agentUserId }),
     ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
-    ...(input.sandbox && { sandbox: input.sandbox }),
+    sandbox: input.sandbox,
     ...(input.parentRemote && { parentRemote: input.parentRemote }),
     ...(input.activitySourceLinks && { activitySourceLinks: input.activitySourceLinks }),
     ...forkConfigAtBirth(input),
