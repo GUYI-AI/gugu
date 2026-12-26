@@ -1,4 +1,5 @@
 import { Hash, MessageSquare } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
 import { Avatar, AVATAR_PX, type AvatarProps } from '../Avatar'
 
@@ -21,4 +22,10 @@ export function TopicMark({ sourceId, size = 'sm' }: { sourceId?: string | null;
       </span>
     </span>
   )
+}
+
+/** A topic in a pick list: the phone keeps its bare glyph. */
+export function PickedTopic({ sourceId, size }: { sourceId?: string | null; size?: AvatarProps['size'] }) {
+  return useMobileShell() ? <MessageSquare size={13} className="shrink-0 self-center text-[var(--faint-fg)]" />
+    : <TopicMark sourceId={sourceId} size={size} />
 }
