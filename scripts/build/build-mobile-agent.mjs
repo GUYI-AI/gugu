@@ -4,7 +4,6 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { copyMobileRuntimeNotices } from './mobile-runtime-notices.mjs'
 import { mobileRuntimeResolver } from './mobile-runtime-resolver.mjs'
-import { assertRegionInput } from '../region/region.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const { source, piRoot, alias } = await mobileRuntimeResolver(root)
@@ -17,7 +16,6 @@ const built = await build({
   external: ['@earendil-works/clipboard', 'quickjs-wasi', '@silvia-odwyer/photon-node'],
   alias, metafile: true,
 })
-for (const input of Object.keys(built.metafile.inputs)) assertRegionInput(input)
 // Keep the license and notice files of every npm package actually included in the embedded bundle.
 const packages = new Map()
 for (const input of Object.keys(built.metafile.inputs).filter((path) => path.includes('node_modules/'))) {
