@@ -3,16 +3,17 @@ import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { ListRowContent } from '../ui/ListRow'
 import { formatCalendarDay } from '@/i18n/format'
+import { cn } from '@/lib/cn'
 
-// 「新的请求」里每一种请求(好友 / Agent、入群申请、群邀请)共用的一行与详情底部。
+// 「新的请求」里每一条请求(lib/requests/requestItems)的一行与详情底部。
 const openOnKey = (open: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
   if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open() }
 }
 
 // ── Request row (shared) ──────────────────────────────────────────────────────
 
-// @@@6418 好友申请、入群申请、群邀请是同一种表达:头像 · 谁 · 一行说明 · 行尾。行的几何、头像大小与按钮只此一份,
-// 各种请求各自只决定「显示什么」和「点了做什么」。点行看详情。
+// @@@6418 每一条请求是同一种表达:头像 · 谁 · 一行说明 · 行尾。行的几何、头像大小与按钮只此一份,
+// 条目只决定「显示什么」和「点了做什么」。点行看详情。
 // 第一行:名字 · 申请时间(与小铃铛的行同一种写法,formatCalendarDay),时间和名字在同一条线上;
 // 第二行:说明 · 行尾。行尾:等我处理的是两个等宽按钮(次要在左、主要在右,同确认框),其余是灰字状态;右边与时间对齐。
 // 头像:手机 36、桌面 32(设计 12-17)。
@@ -47,9 +48,10 @@ export function RequestRow({
   onOpen: () => void
   loading: boolean
   onAccept: () => void
-  onReject: () => void
+  /** Absent with `rejectLabel` for a request that has one button. */
+  onReject?: () => void
   acceptLabel: string
-  rejectLabel: string
+  rejectLabel?: string
   acceptData?: Record<string, string | undefined>
   rejectData?: Record<string, string | undefined>
   rowData?: Record<string, string | undefined>
@@ -74,9 +76,9 @@ export function RequestActions({ status, loading, onAccept, onReject, acceptLabe
   status: ReactNode
   loading: boolean
   onAccept: () => void
-  onReject: () => void
+  onReject?: () => void
   acceptLabel: string
-  rejectLabel: string
+  rejectLabel?: string
   acceptData?: Record<string, string | undefined>
   rejectData?: Record<string, string | undefined>
   className?: string
@@ -84,8 +86,9 @@ export function RequestActions({ status, loading, onAccept, onReject, acceptLabe
 }) {
   if (status) return <span className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{status}</span>
   return <div className={className} onClick={(event) => event.stopPropagation()}>
-    <Button variant="secondary" size="sm" className={buttonClassName} {...rejectData} onClick={onReject} disabled={loading}>{rejectLabel}</Button>
-    <Button variant="primary" size="sm" className={buttonClassName} {...acceptData} onClick={onAccept} disabled={loading}>{acceptLabel}</Button>
+    {onReject ? <Button variant="secondary" size="sm" className={buttonClassName} {...rejectData} onClick={onReject} disabled={loading}>{rejectLabel}</Button> : null}
+    {/* A lone button keeps the main button's column. */}
+    <Button variant="primary" size="sm" className={cn(buttonClassName, !onReject && 'col-start-2')} {...acceptData} onClick={onAccept} disabled={loading}>{acceptLabel}</Button>
   </div>
 }
 
@@ -95,14 +98,14 @@ export function DetailFooter({ status, loading, onAccept, onReject, acceptLabel,
   status: string | null
   loading: boolean
   onAccept: () => void
-  onReject: () => void
+  onReject?: () => void
   acceptLabel: string
-  rejectLabel: string
+  rejectLabel?: string
 }) {
   if (status) return <span data-testid="request-detail-status">{status}</span>
   return (
     <>
-      <Button variant="secondary" size="sm" disabled={loading} onClick={onReject}>{rejectLabel}</Button>
+      {onReject ? <Button variant="secondary" size="sm" disabled={loading} onClick={onReject}>{rejectLabel}</Button> : null}
       <Button variant="primary" size="sm" disabled={loading} onClick={onAccept}>{acceptLabel}</Button>
     </>
   )

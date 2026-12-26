@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cp, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { VaultError, type CredentialInput } from '../../../apps/desktop/electron/password-vault/contracts'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
+import { computerName } from '../../../apps/desktop/electron/server/ssh-key-install'
+import { HostLocaleStore, installHostLocaleStore } from '../../../apps/desktop/electron/host-locale-store'
 import { hash } from '../../../apps/desktop/electron/password-vault/schema'
 import { passwordCloud } from './passwordCloud'
 
@@ -137,13 +139,14 @@ describe('a synced vault whose files are swapped', () => {
     expect(await rename(next, 'a')).toBe('saved')
     expect(await cloudHolds()).toEqual(['renamed=a-new'])
   })
-  it('uploads what only the file put back holds, and the cloud keeps its own value of the rest', async () => {
+  it('uploads what only the file put back holds, a password that is another one in the cloud beside the cloud\'s', async () => {
+    installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
     const { base, start, back, cloudHolds } = await computer(), files = join(base, 'never-synced')
     const alone = start(files); await alone.vault.save(person, randomUUID(), login('only', 'here')); await alone.vault.save(person, randomUUID(), login('a', 'a-other')); await alone.stop()
     await back('account', files)
     const app = start(); await app.sync.refresh()
-    expect(await passwords(app)).toEqual(['a=a-old', 'b=b-old', 'only=here'])
-    expect(await cloudHolds()).toEqual(['a=a-old', 'b=b-old', 'only=here'])
+    const all = ['a=a-old', `a.example (from ${computerName()})=a-other`, 'b=b-old', 'only=here'].sort()
+    expect(await passwords(app)).toEqual(all); expect(await cloudHolds()).toEqual(all)
   })
   it('counts a cloud write whose local one was cut off as another vault too', async () => {
     const { base, here, start, cloudHolds } = await computer(), cut = join(base, 'cut')
@@ -281,9 +284,19 @@ describe('a synced computer whose password files are gone', () => {
   })
   it('waits while the system\'s key store does not answer, and gets them back at the next try', async () => {
     const { app, cloud, keyStore } = await gone(); keyStore.fails = true
-    expect(await app.sync.cloudCopy()).toBe('unopened'); expect(await list(app)).toBe('DATA_MISSING')
-    keyStore.fails = false; await app.sync.refresh()
+    await expect(app.sync.cloudCopy()).rejects.toMatchObject({ code: 'SYSTEM_STORAGE_UNAVAILABLE' }); expect(await list(app)).toBe('DATA_MISSING')
+    // The page reads again.
+    keyStore.fails = false; await app.sync.cloudCopy()
     expect(await list(app)).toEqual(['a', 'b']); expect(await edit(app, 'a', 'later')).toBe('saved'); expect(cloud.writes).toEqual(['save'])
+  })
+  it.each(['never joined', 'was removed'] as const)('that %s can start empty while the key store does not answer', async how => {
+    const pc = await computer()
+    if (how === 'never joined') { await rm(pc.device); pc.cloud.net.offline = true }
+    else pc.cloud.net.removed = true
+    const first = pc.start(); await first.sync.refresh().catch(() => undefined); await first.stop()
+    expect(JSON.parse(await readFile(pc.device, 'utf8'))).not.toHaveProperty('trusted')
+    await pc.away('folder'); pc.keyStore.fails = true
+    expect(await pc.start().sync.cloudCopy()).toBe('none')
   })
   it('that never joined the sync does not ask the cloud', async () => {
     const pc = await computer(); await rm(pc.here, { recursive: true })
@@ -386,5 +399,129 @@ describe('a synced vault whose files stay', () => {
     expect(cloud.since).toContain(0)
     expect(await rename(app, 'a')).toBe('saved')
     expect(await cloudHolds()).toEqual(['b=b-old', 'renamed=a-older-gugu'])
+  })
+})
+
+describe('the same website and account, saved here and in the cloud', () => {
+  type Entry = Partial<CredentialInput> & { grants?: { subject: string; level: 'read' | 'write' }[] }
+  const agent = () => `agent:${randomUUID()}`, pull = (app: App) => app.sync.refresh().then(view => view.state, (error: { code: string }) => error.code)
+  const field = (name: string, value: string, secret = true) => ({ id: randomUUID(), name, value, secret })
+  const add = async (app: App, { grants, ...entry }: Entry) => {
+    const { reference } = await app.vault.save(person, randomUUID(), { ...login('site', 'one'), ...entry })
+    if (grants) await app.vault.setGrants(person, reference, grants)
+  }
+  const all = async (app: App) => (await app.vault.syncExport(person)).filter(item => !['https://a.example', 'https://b.example'].includes(item.origin))
+  const names = async (app: App) => (await all(app)).map(item => `${item.name}=${item.password || item.fields[0]?.value}`).sort()
+  /** `there` is in the cloud; `here` was saved on this computer after it started empty. Then they meet. */
+  async function computers(there: Entry[], label: string | null = 'Desk', language = 'en-US') {
+    installHostLocaleStore(new HostLocaleStore(() => [language]))
+    const pc = await computer(), { net } = pc.cloud
+    net.answer = answer => ({ ...answer, devices: (answer.devices as object[]).map(device => ({ ...device, label })) })
+    let app = pc.start(); await app.sync.refresh(); for (const entry of there) await add(app, entry)
+    /** Its files are gone, and it goes on without the cloud. */
+    const anew = async (here: Entry[]) => {
+      await app.stop(); await pc.away('folder'); app = pc.start(); net.gone = true; await pull(app); await app.vault.startEmpty(person)
+      for (const entry of here) await add(app, entry)
+      net.gone = false; pc.cloud.writes.length = 0
+      return app
+    }
+    const other = async () => { const files = join(pc.base, randomUUID()); await cp(pc.copy, files, { recursive: true }); const next = pc.start(files); await next.sync.refresh(); return next }
+    return { ...pc, anew, restart: async () => { await app.stop(); return app = pc.start() }, inCloud: async () => names(await other()), other }
+  }
+  /** After one meeting: what is here, which is what every other computer gets. */
+  async function met(there: Entry[], here: Entry[], label?: string | null, language?: string) {
+    const world = await computers(there, label, language), app = await world.anew(here)
+    expect(await pull(app)).toBe('ready')
+    const result = await names(app); expect(await world.inCloud()).toEqual(result)
+    return { ...world, app, result }
+  }
+
+  it('is one entry where it is the same: the cloud\'s name, and the Agents and websites of both', async () => {
+    const [both, onlyThere, onlyHere] = [agent(), agent(), agent()]
+    const { app, result, other } = await met(
+      [{ name: 'Work', fields: [field('key', 'k'), field('note', 'n', false)], sites: ['https://one.example'], grants: [{ subject: both, level: 'read' }, { subject: onlyThere, level: 'write' }] }],
+      [{ name: 'Mine', fields: [field('note', 'n', false), field('key', 'k')], sites: ['https://two.example'], grants: [{ subject: both, level: 'write' }, { subject: onlyHere, level: 'read' }] }])
+    expect(result).toEqual(['Work=one'])
+    for (const at of [app, await other()]) {
+      const [entry] = await all(at)
+      expect(entry.sites).toEqual(['https://one.example', 'https://two.example'])
+      expect(entry.grants).toEqual([{ subject: both, level: 'read' }, { subject: onlyThere, level: 'write' }, { subject: onlyHere, level: 'read' }])
+    }
+  })
+  const different: Record<string, [Entry, Entry]> = {
+    'password': [{}, { password: 'two' }], 'secrecy of the account': [{}, { accountSecret: true }], 'value of a field': [{ fields: [field('key', '1')] }, { fields: [field('key', '2')] }],
+    'name of a field': [{ fields: [field('key', '1')] }, { fields: [field('token', '1')] }], 'secrecy of a field': [{ fields: [field('key', '1')] }, { fields: [field('key', '1', false)] }], 'number of fields': [{}, { fields: [field('key', '1')] }],
+  }
+  it.each(Object.keys(different))('stays two where they differ in the %s, and the one from here says so', async what => {
+    const [there, here] = different[what], { app, cloud } = await met([{ name: 'Work', ...there }], [{ name: 'Work', ...here }])
+    expect((await all(app)).map(item => item.name).sort()).toEqual(['Work', 'Work (from Desk)']); expect(cloud.writes).toEqual(['save'])
+  })
+  it('keeps both names where they are called differently', async () => {
+    expect((await met([{ name: 'Work' }], [{ name: 'Private', password: 'two' }])).result).toEqual(['Private=two', 'Work=one'])
+  })
+  it('names one without a name by its website, in the language here, and by the system where the computer has no name', async () => {
+    expect((await met([{}], [{ password: 'two' }], '办公室电脑', 'zh-CN')).result).toEqual(['=one', 'site.example（来自 办公室电脑）=two'])
+    expect((await met([{}], [{ password: 'two' }], null)).result).toEqual(['=one', `site.example (from ${computerName()})=two`])
+  })
+  it('keeps the whole addition in a name of 200, and cuts no character', async () => {
+    const name = `${'n'.repeat(186)}👩‍💻${'n'.repeat(9)}`, { app } = await met([{ name }], [{ name, password: 'two' }])
+    const [added] = (await all(app)).filter(item => item.password === 'two')
+    expect(name).toHaveLength(200); expect(added.name).toBe(`${'n'.repeat(186)} (from Desk)`)
+  })
+  it('is compared with each of several in the cloud', async () => {
+    expect((await met([{ name: 'A' }, { name: 'B', password: 'two' }, { name: 'C', password: 'three' }], [{ name: 'Mine' }, { name: 'Mine too', password: 'two' }])).result).toEqual(['A=one', 'B=two', 'C=three'])
+  })
+  it('takes what several here add to the same one', async () => {
+    const [x, y] = [agent(), agent()], { app } = await met([{ name: 'A' }], [{ name: 'P', grants: [{ subject: x, level: 'read' }] }, { name: 'Q', grants: [{ subject: y, level: 'read' }] }])
+    expect((await all(app)).map(item => item.grants.map(grant => grant.subject).sort())).toEqual([[x, y].sort()])
+  })
+  it('again and again: what was kept before is known by what it holds, and another one is numbered', async () => {
+    const world = await met([{ name: 'Work' }], [{ name: 'Work', password: 'two' }]), kept = ['Work (from Desk)=two', 'Work=one']
+    expect(world.result).toEqual(kept)
+    // Set up anew with nothing here.
+    let app = await world.anew([]); await pull(app); expect(await names(app)).toEqual(kept)
+    // The same one saved again.
+    app = await world.anew([{ name: 'Work', password: 'two' }]); await pull(app); expect(await names(app)).toEqual(kept); expect(world.cloud.writes).toEqual([])
+    app = await world.anew([{ name: 'Work', password: 'three' }]); await pull(app)
+    expect(await names(app)).toEqual(['Work (from Desk) (2)=three', ...kept]); expect(await world.inCloud()).toEqual(['Work (from Desk) (2)=three', ...kept])
+    app = await world.anew([{ name: 'Work', password: 'four' }, { name: 'Work', password: 'five' }]); await pull(app)
+    expect((await all(app)).map(item => item.name).sort()).toEqual(['Work', 'Work (from Desk)', 'Work (from Desk) (2)', 'Work (from Desk) (3)', 'Work (from Desk) (4)'].sort())
+  })
+  it('numbers a long name too, after the whole addition', async () => {
+    const name = '名'.repeat(200), end = '（来自 办公室电脑）', named = (password: string) => [{ name, password }]
+    const world = await met(named('one'), named('two'), '办公室电脑', 'zh-CN'), app = await world.anew(named('three')); await pull(app)
+    const has = Object.fromEntries((await all(app)).map(item => [item.password, item.name]))
+    expect(has).toEqual({ one: name, two: name.slice(end.length) + end, three: `${name.slice(end.length + 3)}${end}(2)` })
+    for (const kept of Object.values(has)) expect(kept).toHaveLength(200)
+  })
+  it('a key without an account is known again too', async () => {
+    const key = (value: string) => ({ name: 'API', account: '', password: '', fields: [field('key', value)] })
+    const world = await met([key('1')], [key('2')]); expect(world.result).toEqual(['API (from Desk)=2', 'API=1'])
+    const app = await world.anew([key('2')]); await pull(app); expect(await names(app)).toEqual(world.result); expect(world.cloud.writes).toEqual([])
+  })
+  it.each(['websites', 'Agents'] as const)('stays two where together they have more %s than an entry may: every computer goes on', async what => {
+    const some = (from: string, count: number): Entry => what === 'websites' ? { sites: Array.from({ length: count }, (_, at) => `https://${from}${at}.example`) } : { grants: Array.from({ length: count }, () => ({ subject: agent(), level: 'read' as const })) }
+    const [there, here] = what === 'websites' ? [40, 25] : [1000, 25]
+    const { app, result, other } = await met([{ name: 'Work', ...some('x', there) }], [{ name: 'Work', ...some('y', here) }])
+    expect(result).toEqual(['Work (from Desk)=one', 'Work=one'])
+    for (const at of [app, await other()]) { expect(await pull(at)).toBe('ready'); expect(await edit(at, 'a', 'later')).toBe('saved') }
+  })
+  it.each(['its answer was lost', 'this computer did not write it down'] as const)('cut off after the cloud took the name (%s): the same name on both sides, once', async how => {
+    const world = await computers([{ name: 'Work' }]); let app = await world.anew([{ name: 'Work', password: 'two' }])
+    if (how === 'its answer was lost') world.cloud.net.written = async () => { throw new Error('connection lost') }
+    else vi.spyOn(app.vault, 'syncApply').mockImplementation(async (_, changes) => { if (changes.some(change => change.value?.name === 'Work (from Desk)')) throw new Error('killed') })
+    expect(await pull(app)).not.toBe('ready'); world.cloud.net.written = async () => {}
+    app = await world.restart(); expect(await pull(app)).toBe('ready')
+    const both = ['Work (from Desk)=two', 'Work=one']; expect(await names(app)).toEqual(both); expect(await world.inCloud()).toEqual(both)
+    expect(world.cloud.writes).toEqual(['save'])
+    // A later edit here keeps it.
+    const { reference } = (await app.vault.list(person)).find(item => item.name === 'Work (from Desk)')!
+    await app.vault.save(person, randomUUID(), login('site', 'three'), reference); expect(await world.inCloud()).toEqual(['Work (from Desk)=three', 'Work=one'])
+  })
+  it('thirty of them', async () => {
+    const thirty = (password: string) => Array.from({ length: 30 }, (_, at) => ({ ...login(`s${at}`, password), name: `S${at}` }))
+    const { app, result } = await met(thirty('one'), thirty('two'))
+    expect(result).toHaveLength(60); expect(new Set(result.map(name => name.split('=')[0])).size).toBe(60)
+    expect(await pull(app)).toBe('ready')
   })
 })

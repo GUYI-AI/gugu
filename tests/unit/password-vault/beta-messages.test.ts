@@ -12,6 +12,8 @@ vi.mock('../../../apps/desktop/electron/session/main/core/asks', () => ({
   },
 }))
 vi.mock('../../../apps/desktop/electron/session/main/core/session-timeline/service', () => ({ readSessionRow: () => sessionExists ? { id: 'x' } : null }))
+const kept: string[] = []
+vi.mock('../../../apps/desktop/electron/sessionpage/open-password-requests', () => ({ rememberPasswordRequest: (request: PasswordSaveRequest) => { kept.push(`${request.requestId}:${asked.length}`) } }))
 const { openPasswordRequest, endPasswordRequest } = await import('../../../apps/desktop/electron/password-vault/beta-messages')
 
 const view: PasswordSaveRequest = { kind: 'save', requestId: '55555555-5555-4555-8555-555555555555', origin: 'https://github.com', agent: 'agent-1', agentName: '研究助理',
@@ -27,6 +29,8 @@ describe('a password request waits as an Ask of its session', () => {
     const reject = vi.fn()
     await openPasswordRequest(view, reject)
     expect(asked).toHaveLength(1)
+    // Remembered before the person is asked.
+    expect(kept).toContain(`${view.requestId}:0`)
     const [{ conversationId, request, options }] = asked
     expect(conversationId).toBe('session-1')
     expect(request).toMatchObject({ itemId: view.requestId, kind: 'permission', detail: 'A GitHub fine-grained token', origin: { source: 'password', payload: view } })
@@ -47,11 +51,15 @@ describe('a password request waits as an Ask of its session', () => {
     answer({ optionId: 'reject', by: 'phone' })
     await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
   })
-  it('turns the request down when its session is archived or deleted while it waits', async () => {
-    const reject = vi.fn()
+  it('turns the request down when its session is archived or deleted while it waits, or does what was asked for that', async () => {
+    const reject = vi.fn(), gone = vi.fn()
     await openPasswordRequest({ ...view, requestId: '99999999-9999-4999-8999-999999999999' }, reject)
     asked.at(-1)!.answer('withdrawn')
     await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
+    await openPasswordRequest({ ...view, requestId: '99999999-9999-4999-8999-999999999998' }, reject, undefined, gone)
+    asked.at(-1)!.answer('withdrawn')
+    await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    expect(reject).toHaveBeenCalledTimes(1)
   })
   it('a session that is gone fails loudly, so the request is dropped', async () => {
     sessionExists = false
