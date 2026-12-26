@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BRAND_KEY, BRAND_POSTER_KEY, DEFAULT_BRAND, brand, dressBrand, inLanguage, inTheme, organizationBrand, setBrand, spell, subscribeBrand, type OrganizationBrand } from '../../../apps/desktop/src/lib/brand'
+import { BRAND_KEY, BRAND_POSTER_KEY, DEFAULT_BRAND, brand, dressBrand, inLanguage, inTheme, organizationBrand, setBrand, setBrandAside, spell, subscribeBrand, type OrganizationBrand } from '../../../apps/desktop/src/lib/brand'
 
 const own: OrganizationBrand = { name: '青澜工作台', slogan: '', word: '', logo: 'data:light', logoDark: null, accent: null, emptyBare: false }
 
@@ -33,6 +33,22 @@ describe('organization brand', () => {
     expect(inLanguage(brand().slogan, 'en-US')).toBe('一起交付')
     expect(inLanguage(brand().tagline, 'en-US')).toBe('一起交付')
     expect(inLanguage(brand().subtitle, 'en-US')).toBe('')
+  })
+
+  it('shows the app own brand while the organization one is put aside, until a brand is set again', () => {
+    setBrand(own)
+    const seen = vi.fn(), stop = subscribeBrand(seen)
+    setBrandAside(true)
+    setBrandAside(true)
+    expect(brand()).toBe(DEFAULT_BRAND)
+    expect(organizationBrand()).toEqual(own)
+    expect(seen).toHaveBeenCalledTimes(1)
+    setBrandAside(false)
+    expect(inLanguage(brand().name, 'zh-CN')).toBe('青澜工作台')
+    setBrandAside(true)
+    setBrand({ ...own, name: 'Northwind' })
+    expect(inLanguage(brand().name, 'zh-CN')).toBe('Northwind')
+    stop()
   })
 
   it('takes the other theme mark when only one was uploaded', () => {

@@ -126,7 +126,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const otpBlocked = google.busy || loading
   const loginInProgress = otpBlocked || otpRequestPending
   const googleAvailable = !overWindow && googleLogin.available
-  const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable,
+  const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable, personal: overWindow,
     brand: mobile ? <LoginBrandMark mobile label={name} /> : undefined })
   const showConsent = !other.pane && needsConsent && registering && !confirmedConsent
 
