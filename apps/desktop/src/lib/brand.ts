@@ -133,21 +133,34 @@ export function organizationBrand(): OrganizationBrand | null {
 }
 
 let current: Brand | undefined
+let aside = false
 const listeners = new Set<() => void>()
+const changed = () => { for (const listener of listeners) listener() }
 
 export function brand(): Brand {
-  return current ??= dressBrand(organizationBrand())
+  return aside ? DEFAULT_BRAND : current ??= dressBrand(organizationBrand())
 }
 
 /** null takes the organization's look off this device. */
 export function setBrand(next: OrganizationBrand | null): void {
   current = dressBrand(next)
+  aside = false
   if (next) localStorage.setItem(BRAND_KEY, JSON.stringify(next))
   else {
     localStorage.removeItem(BRAND_KEY)
     localStorage.removeItem(BRAND_POSTER_KEY)
   }
-  for (const listener of listeners) listener()
+  changed()
+}
+
+/**
+ * The app shows its own brand while the organization's stays on this device: a personal account signing in is the app's,
+ * not the organization's. The next setBrand() ends it.
+ */
+export function setBrandAside(next: boolean): void {
+  if (aside === next) return
+  aside = next
+  changed()
 }
 
 export function subscribeBrand(listener: () => void): () => void {

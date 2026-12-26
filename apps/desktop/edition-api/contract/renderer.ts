@@ -98,9 +98,10 @@ export interface RendererEdition {
   login: {
     /**
      * The sign-in page's other way in: `pane` replaces the personal card while chosen; `footer` goes under the card.
-     * `busy`: a personal sign-in is under way. `brand`: the phone page's own brand mark.
+     * `busy`: a personal sign-in is under way. `brand`: the phone page's own brand mark. `personal`: opened to sign a
+     * personal account in, so it starts on the personal card.
      */
-    useSignIn: (input: { busy: boolean; googleAvailable: boolean; brand?: ReactNode }) => { pane: ReactNode; footer: ReactNode }
+    useSignIn: (input: { busy: boolean; googleAvailable: boolean; personal?: boolean; brand?: ReactNode }) => { pane: ReactNode; footer: ReactNode }
   }
   account: {
     /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */
