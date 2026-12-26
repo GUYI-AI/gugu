@@ -108,6 +108,13 @@ export class VaultDisk {
       await this.syncDirectory(dirname(this.path(relative)))
     } catch (error) { throw diskError(error) }
   }
+  /** The whole root, as it is, to a folder that is not there yet. Nothing where there is no root (any more). */
+  async move(folder: string): Promise<void> {
+    await this.ready()
+    try { await this.directory(this.root, false) } catch (error) { if (absent(error)) return; throw diskError(error) }
+    try { await mkdir(dirname(folder), { recursive: true, mode: 0o700 }); await rename(this.root, folder); await this.syncDirectory(dirname(folder)) }
+    catch (error) { throw diskError(error) }
+  }
   private async syncDirectory(path: string): Promise<void> {
     if (!posix) return
     const directory = await open(path, constants.O_RDONLY)

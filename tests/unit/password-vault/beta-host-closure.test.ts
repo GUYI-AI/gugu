@@ -3,7 +3,8 @@ import { lstat, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } fr
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { VaultKeyProtector } from '../../../apps/desktop/electron/password-vault/contracts'
+import { VaultError, type VaultKeyProtector } from '../../../apps/desktop/electron/password-vault/contracts'
+import { PASSWORD_SAVE_CARD_RPC } from '@gugu/core/shared/passwordCardCipher'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import { createDesktopClosureService } from '../../../apps/desktop/electron/account-closure/service'
 import { eraseClosedAccountPasswordData } from '../../../apps/desktop/electron/account-closure/password-data'
@@ -12,7 +13,10 @@ import { SyncError, VaultSync, syncDirectory, type SyncRpc } from '../../../apps
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { BetaPasswordRuns } from '../../../apps/desktop/electron/password-vault/beta-run'
 import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
+import { PASSWORD_AGENT_RPC } from '../../../apps/desktop/electron/password-vault/server-delivery'
 import { passwordCloud } from './passwordCloud'
+import { passwordCloudMany } from './passwordCloudMany'
+import { defaultPermissionPolicy } from '../../../apps/desktop/electron/permissions/rules'
 
 const h = vi.hoisted(() => ({ root: '', handlers: new Map<string, (event: unknown, owner: unknown, command: unknown) => Promise<unknown>>(), keys: undefined as unknown as VaultKeyProtector, logged: vi.fn(),
   told: [] as string[], stopping: undefined as Promise<void> | undefined }))
@@ -27,8 +31,10 @@ vi.mock('../../../apps/desktop/electron/permissions/password-beta-access', () =>
 vi.mock('../../../apps/desktop/electron/session/main/core/sessions/password-beta-presentation', () => ({
   passwordGrantSubjects: () => [], passwordRequestPresentation: () => ({}),
 }))
+vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault', async original => ({ ...await original<typeof import('../../../apps/desktop/electron/sessionpage/host-api/password-vault')>(),
+  windowWorkspaceRequest: () => ({ passwordRun: async () => null }) }))
 import type { GuguMcpContext } from '../../../apps/desktop/electron/acp-engine-utils'
-import { closePasswordVaultForAccountClosure, installPasswordBetaHost, passwordBetaAgent, PASSWORD_UI_CHANNEL, passwordVaultOwnerChanged } from '../../../apps/desktop/electron/password-vault/beta-host'
+import { answerPasswordWindowCall, closePasswordVaultForAccountClosure, installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, PASSWORD_UI_CHANNEL, passwordVaultForHost, passwordVaultOwnerChanged } from '../../../apps/desktop/electron/password-vault/beta-host'
 
 const owners: string[] = [], releases: Array<() => void> = []
 const mainFrame = {}, webContents = { mainFrame, send: vi.fn() }
@@ -56,7 +62,7 @@ function host() {
   } }
   installPasswordBetaHost({ window: () => ({ webContents, isDestroyed: () => false }) as never,
     account: async () => currentHost.owner(), device: () => 'controlled-device', deliver: async () => {}, runCommand: async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }), runRefusal: async () => null, deliverRun: async () => {}, deliverSave: async (_session, _request, status) => { h.told.push(status) },
-    readPolicy: async () => ({}) as never, verifyOwner: async () => {}, presence: () => 'active', notify() {},
+    readPolicy: async () => defaultPermissionPolicy(), verifyOwner: async () => {}, presence: () => 'active', notify() {},
     changes: async () => async () => {}, atMachine: () => () => {}, rpc: (name, args) => currentHost.rpc(name, args) })
   const block = (id: string) => {
     const start = Promise.withResolvers<void>(), pending = Promise.withResolvers<unknown>(); entered.set(id, start); held.set(id, pending)
@@ -166,11 +172,11 @@ describe('passwords whose files are gone from this computer', () => {
   const gone = async (cloud?: ReturnType<typeof passwordCloud>, meanwhile = () => {}) => {
     const f = host(), A = f.owner(), folder = join(privatePasswordVaultDirectory(), A)
     if (cloud) currentHost.rpc = cloud.rpc
-    expect(await f.save()).toMatchObject({ ok: true }); await f.invoke({ type: 'retry' })
+    const kept = await f.save() as { snapshot: { items: { reference: { id: string } }[] } }; await f.invoke({ type: 'retry' })
     await passwordVaultOwnerChanged(null)
     for (const name of await readdir(folder)) if (name !== 'installation.json') await rm(join(folder, name), { recursive: true })
     meanwhile(); await passwordVaultOwnerChanged(A)
-    return f
+    return { ...f, id: kept.snapshot.items[0]!.reference.id }
   }
   const saved = { ok: true, snapshot: { items: [expect.objectContaining({ origin: 'https://controlled.invalid' })] } }
   it('says so where the cloud never had them, and goes on without them only when told', async () => {
@@ -192,6 +198,20 @@ describe('passwords whose files are gone from this computer', () => {
     const f = await gone(passwordCloud())
     expect(await f.snapshot()).toMatchObject(saved)
   })
+  const agent = randomUUID(), session = randomUUID(), site = 'controlled.invalid'
+  const input = (credentialId: string) => ({ name: 'Usage', description: 'Reads this month', command: 'curl "$KEY"', cwd: h.root, secrets: [{ env: 'KEY', credentialId }] })
+  const elsewhere = { deviceId: randomUUID(), agentId: agent, sessionId: session, agentName: 'Agent', sessionTitle: 'Task' }
+  it.each<[string, (owner: string, id: string) => Promise<unknown>]>([
+    ['an Agent here that runs a command with one', (owner, id) => passwordBetaAgent.run({ kind: 'social', expectedOwnerUserId: owner, subjectId: agent, nativeSessionId: session } as unknown as GuguMcpContext, input(id))],
+    ['an Agent of the account\'s process that does', (owner, id) => answerPasswordWindowCall({ op: 'run', requestId: randomUUID(), caller: elsewhere, toolScope: 'session', ...input(id) }, owner)],
+    ['an Agent of another computer that lists them', owner => passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC]({ op: 'list', caller: elsewhere }, { request: { user_id: owner } })],
+    ['an Agent of another computer that asks for one', (owner, id) => passwordBetaRemoteHandlers()[PASSWORD_AGENT_RPC]({ op: 'request', caller: elsewhere, credentialId: id, origin: `https://${site}` }, { request: { user_id: owner } })],
+    ['Gugu\'s own screens', () => passwordVaultForHost.list(site)],
+  ])('brings them back for whoever reads first: %s', async (_who, read) => {
+    const f = await gone(passwordCloud()), found = vi.spyOn(VaultSync.prototype, 'cloudCopy')
+    const answer = await read(f.owner(), f.id).then(value => value, (error: { code?: string }) => ({ error: error.code ?? String(error) }))
+    expect(found).toHaveBeenCalledOnce(); expect(answer).not.toHaveProperty('error')
+  })
   it('says that the cloud will bring them back while it cannot be reached, does not start empty then, and has them at a retry', async () => {
     const cloud = passwordCloud(), f = await gone(cloud, () => { cloud.net.offline = true })
     expect(await f.snapshot()).toEqual({ ok: false, code: 'DATA_MISSING_SYNCED' })
@@ -200,6 +220,43 @@ describe('passwords whose files are gone from this computer', () => {
     expect(await f.invoke({ type: 'start-empty' })).toEqual({ ok: false, code: 'DATA_MISSING_SYNCED' })
     cloud.net.offline = false
     expect(await f.invoke({ type: 'retry' })).toMatchObject(saved)
+  })
+})
+
+describe('a computer whose key of the passwords does not open any more', () => {
+  /** They were saved, the key store lost its key, and it failed before, long ago. */
+  const lost = async () => {
+    const f = host(), A = f.owner(), cloud = passwordCloudMany(), synced = syncDirectory(privatePasswordVaultDirectory(), A), key = randomBytes(32)
+    currentHost.rpc = cloud.rpc
+    expect(await f.save()).toMatchObject({ ok: true }); await f.invoke({ type: 'retry' }); expect(cloud.live()).toBe(1)
+    await passwordVaultOwnerChanged(null)
+    h.keys = { verifyPerson: async () => {}, wrap: async (bytes, binding) => JSON.stringify(seal(key, bytes, binding)),
+      unwrap: async (wrapped, binding) => { try { return unseal(key, JSON.parse(wrapped), binding) } catch { throw new VaultError('CANNOT_UNLOCK') } } }
+    const long = async () => { for (const name of ['vault', 'device']) await writeFile(join(synced, `${name}-key-tries.json`), JSON.stringify({ since: Date.now() - 11 * 60_000, last: Date.now() - 60_000, run: 'before', restarted: false, tries: 2 })) }
+    await passwordVaultOwnerChanged(A)
+    return { ...f, A, cloud, long }
+  }
+  it('says that the system does not open it, not that the person was not recognised; then what is left to do, and does it', async () => {
+    const f = await lost()
+    expect(await f.snapshot()).toEqual({ ok: false, code: 'SYSTEM_STORAGE_UNAVAILABLE' })
+    expect(await f.invoke({ type: 'way-out', way: 'reset' })).toMatchObject({ ok: false }); expect(f.cloud.live()).toBe(1)
+    await passwordVaultOwnerChanged(null); await f.long(); await passwordVaultOwnerChanged(f.A)
+    await f.invoke({ type: 'retry' }); expect(await f.snapshot()).toEqual({ ok: false, code: 'LOST', way: 'reset' })
+    expect(await f.invoke({ type: 'way-out', way: 'reset' })).toMatchObject({ ok: true, snapshot: { items: [], sync: { state: 'off' } } })
+    expect(f.cloud.made).toBe(false)
+  })
+  it('❌ taken by an Agent, another computer or a phone: only this window\'s page can ask for it', async () => {
+    const f = await lost(); await passwordVaultOwnerChanged(null); await f.long(); await passwordVaultOwnerChanged(f.A); await f.invoke({ type: 'retry' })
+    const taken = vi.spyOn(VaultSync.prototype, 'takeWayOut'), command = { type: 'way-out', way: 'reset' }, caller = { deviceId: randomUUID(), agentId: randomUUID(), sessionId: randomUUID(), agentName: 'Agent', sessionTitle: 'Task' }
+    const { [PASSWORD_AGENT_RPC]: agent, [PASSWORD_SAVE_CARD_RPC]: card } = passwordBetaRemoteHandlers(), ctx = { request: { user_id: f.A } }
+    for (const payload of [command, { ...command, op: 'way-out', caller }, { op: 'way-out', way: 'reset', caller }]) {
+      expect(await agent!(payload, ctx)).toHaveProperty('error'); expect(await card!(payload, ctx)).toHaveProperty('error'); expect(await answerPasswordWindowCall(payload, f.A)).toHaveProperty('error')
+    }
+    // Another page of this App, and one that shows another account.
+    expect(await h.handlers.get(PASSWORD_UI_CHANNEL)!({ sender: {}, senderFrame: mainFrame }, f.A, command)).toEqual({ ok: false, code: 'UNAVAILABLE' })
+    expect(await h.handlers.get(PASSWORD_UI_CHANNEL)!({ sender: webContents, senderFrame: mainFrame }, randomUUID(), command)).toEqual({ ok: false, code: 'UNAVAILABLE' })
+    expect(Object.keys(passwordBetaAgent).sort()).toEqual(['list', 'request', 'run', 'save', 'saveStatus', 'start', 'status'])
+    expect(taken).not.toHaveBeenCalled(); expect(f.cloud.live()).toBe(1)
   })
 })
 

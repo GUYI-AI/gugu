@@ -18,6 +18,7 @@ import { SearchField } from '../ui/SearchField'
 import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
 import { isMissing, usePasswordCommand } from '../password/passwordModel'
+import { PasswordSyncLost } from '../password/PasswordWayOut'
 import { PasswordsMissing, PasswordUnlockGate } from '../password/PasswordUnlockGate'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { useContactsStore } from '../../store/contactsContext'
@@ -68,14 +69,15 @@ export function PasswordSection({ actionsHost }: { actionsHost?: () => HTMLEleme
   const vault = useReplica(passwordVault, [])
   const snapshot = vault.state === 'value' ? vault.value : undefined
   const { busy, error, run, clear } = usePasswordCommand()
-  return <PasswordUnlockGate sync={snapshot?.sync} busy={busy} error={error} run={run} clearError={clear}>
-    <PasswordContent vault={vault} snapshot={snapshot} busy={busy} error={error} run={run} clear={clear} actionsHost={actionsHost} />
+  const failure = refreshFailure(vault)
+  return <PasswordUnlockGate sync={snapshot?.sync} lost={failure instanceof PasswordVaultFailure ? failure.way : undefined} busy={busy} error={error} run={run} clearError={clear}>
+    {onRecovered => <PasswordContent vault={vault} snapshot={snapshot} busy={busy} error={error} run={run} clear={clear} actionsHost={actionsHost} onRecovered={onRecovered} />}
   </PasswordUnlockGate>
 }
 
 /** Unmounting the credential screens while locked also clears their navigation and draft inputs. */
-function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost }: Omit<ScreenProps, 'go'> & {
-  vault: Reading<PasswordSnapshot>; clear(): void; actionsHost?: () => HTMLElement | null
+function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost, onRecovered }: Omit<ScreenProps, 'go'> & {
+  vault: Reading<PasswordSnapshot>; clear(): void; actionsHost?: () => HTMLElement | null; onRecovered(code: string): void
 }) {
   const { t } = useTranslation('settings')
   const [view, setView] = useState<View>({ kind: 'list' })
@@ -116,6 +118,7 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
       <SettingsNote>{t('passwords.intro')}</SettingsNote>
       {slot ? createPortal(add, slot) : add}
     </div>
+    {snapshot?.sync?.state === 'lost' && <PasswordSyncLost way={snapshot.sync.way} busy={busy} error={error} run={run} clearError={clear} onRecovered={onRecovered} />}
     {hasItems && <SearchField aria-label={t('passwords.search')} placeholder={t('passwords.searchPlaceholder')} value={query} onChange={event => setQuery(event.target.value)}
       clearLabel={t('passwords.clearSearch')} onClear={() => setQuery('')} />}
     <SettingsGroup presentation="navigation">

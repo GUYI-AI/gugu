@@ -116,6 +116,7 @@ export class VaultFile {
     const bytes = await this.disk.read(this.path)
     if (bytes && parse(documentSchema, readJson(bytes)).vaultId !== document.vaultId) throw new VaultError('REPLACED')
   }
+  async setAside(folder: string): Promise<void> { await this.disk.move(folder); this.forget() }
   /** Another installation's files may be here now: read them as a new start would. */
   forget(): void { this.#installationId = undefined; this.#installationPersisted = false; this.#identityFailed = false }
   async make(key: Buffer, vaultId: string, payload: VaultPayload): Promise<VaultDocument> {

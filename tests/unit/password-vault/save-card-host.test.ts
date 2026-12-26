@@ -66,10 +66,9 @@ describe('encrypted remote save cards', () => {
     expect(await f.handler({ requestId: f.request.requestId, sealed: await seal(crypto.randomUUID()) }, { request: { user_id: owner } })).toHaveProperty('error')
     key.privateKey.fill(0); expect(f.writes()).toBe(0)
   })
-  it('rejects vault enumeration and revealing a stored secret over the card endpoint', async () => {
+  it.each([['revealing a stored secret', { type: 'reveal', reference: { id: crypto.randomUUID(), version: 1, epoch: 'e' } }], ['deleting what is in the cloud', { type: 'way-out', way: 'reset' }]])('rejects vault enumeration and %s over the card endpoint', async (_what, command) => {
     const f = await fixture(), key = await createPasswordCardKey()
-    const sealed = await sealPasswordCard(f.request.view.saveKey!, { requestId: f.request.requestId, nonce: crypto.randomUUID(), replyKey: key.publicKey,
-      command: { type: 'reveal', reference: { id: crypto.randomUUID(), version: 1, epoch: 'e' } } })
+    const sealed = await sealPasswordCard(f.request.view.saveKey!, { requestId: f.request.requestId, nonce: crypto.randomUUID(), replyKey: key.publicKey, command })
     expect(await f.handler({ requestId: f.request.requestId, sealed }, { request: { user_id: owner } })).toHaveProperty('error')
     key.privateKey.fill(0)
   })
