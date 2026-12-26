@@ -37,7 +37,7 @@ async function mountCopy() {
     { kind: 'message', id: 'code', seq: 1, role: 'assistant', text: TEXT },
   ] }];
   await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="device" sessionId="copy-task" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   const copySelector = '[data-user-message-actions="code"] button[data-slot="message-copy"]';
   await until('conversation reply exposes its message copy action', () => !!harness.container.querySelector(copySelector));

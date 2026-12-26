@@ -75,7 +75,7 @@ it('draws a message sent while the agent works in the conversation, never in the
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
   await page.getByTestId('prompt-editor').fill(text)
   await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage'), exact: true }).click()
@@ -102,7 +102,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['append', 'replace
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
   await page.getByTestId('prompt-editor').fill(submitted)
   await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage'), exact: true }).click()
@@ -135,7 +135,7 @@ it('shows and retries an online host refusal outside the normal locked queue', a
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} footerNotice={<SessionInputQueue sessionId="session" waitingForConnection={false} />} />, { contacts: {} })
   await until('the connected host refusal is visible', () => !!harness.container.querySelector('[data-native-input-id="refused-local"] [data-send-state="failed"]'))
   const status = harness.container.querySelector('[data-native-input-id="refused-local"] [data-send-state="failed"]')!
@@ -193,7 +193,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['unchanged', 'shar
     const store = chatStore({ drafts, setDraft, keepDraft: (key, text) => { drafts[key] = text } })
     phoneDraftTrace.note('fixture.render', { epoch, setDraft: phoneDraftTrace.id(store.setDraft), mentions: phoneDraftTrace.id(store.setDraftMentions), attachments: phoneDraftTrace.id(store.setDraftAttachments) })
     return renderWithAppProviders(harness, epoch === null ? null : <SessionConversation key={epoch} timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {}, chat: store })
   }
   await render(1)
@@ -249,7 +249,7 @@ it.each((['phone', 'native'] as const).flatMap(mode => ['', 'Hi again', 'Hi appe
     const [active, setActive] = useState(false)
     pulse = () => setActive(true)
     return <><SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="hydrate" agentName="Agent" nativeRecord
-      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking
+      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking
       onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} /><AfterInput active={active} /></>
   }
   Object.assign(state(), { accountId: 'owner', rows: EMPTY, valid: () => true })
@@ -282,7 +282,7 @@ it.each(['fixture', 'production'] as const)('traces reopened clear with %s persi
   const send = vi.fn(async () => { await durable; throw Error('storage unavailable') })
   const conversation = (epoch: number | null) => epoch === null ? null : <SessionConversation key={epoch}
     timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   function ProductionStore({ epoch }: { epoch: number | null }) {
     const words = useDraftStore()

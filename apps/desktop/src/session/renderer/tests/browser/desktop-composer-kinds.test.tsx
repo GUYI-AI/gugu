@@ -114,7 +114,7 @@ it('agent: the desktop composer attaches, drafts and sends', async () => {
   const onSend = vi.fn()
   await renderWithAppProviders(harness, <LocalizationProvider><SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="machine"
     sessionId="desk-session" agentName="Codex" agentUserId="agent" harness="codex" sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={onSend} pendingSends={[]} sending={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={onSend}
     agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} /></LocalizationProvider>)
   const root = harness.container
   await until('the desktop agent composer', () => !!root.querySelector('[data-slot="composer"] [contenteditable]'))

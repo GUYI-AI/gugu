@@ -70,7 +70,7 @@ it.each([
   await renderWithAppProviders(harness, agent ? <SessionConversation
     timeline={emptyAgentWatchTimeline()} deviceId="microphone-fixture-device" sessionId={`microphone-${name}`}
     agentName="测试智能体" harness="codex" nativeRecord sessionRuntime="acp" respondingItemId={null}
-    onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
   /> : <ChatMessageComposer chatId={`microphone-${name}`} currentUserId="user-1" isGroupChat={group} onSend={vi.fn(async () => {})} />, { contacts: {} })
   const query = <T extends Element = HTMLElement>(selector: string) => harness.container.querySelector<T>(selector)!
