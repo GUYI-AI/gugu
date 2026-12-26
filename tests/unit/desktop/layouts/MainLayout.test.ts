@@ -1652,7 +1652,7 @@ describe('MainLayout: opening a topic on the desktop', () => {
     expect((window as unknown as Record<string, unknown>)[filters]).toEqual(['group'])
     // What an agent said on its own is no message of the conversation: the tap opens it and looks for none.
     revealRoute.asked.mockClear()
-    await act(async () => { notificationClicks.listener!({ chatId: SRC, messageId: 'owner-notice:s1:2026-12-25T00:00:00Z:1' }) })
+    await act(async () => { notificationClicks.listener!({ chatId: SRC }) })
     expect(chatStoreMock.setActiveChatId).toHaveBeenLastCalledWith(SRC)
     expect(revealRoute.asked).not.toHaveBeenCalled()
   })

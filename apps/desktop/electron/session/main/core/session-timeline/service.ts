@@ -6,7 +6,7 @@ import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/sh
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
 import { askSourceSpec } from '../asks/sources';
-import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
+import { nativeConversationReadSummary } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
 import { indexFoldedRecord } from '../session-index/session-index';
 import { nativeConversationListActivity } from '../sessions/session-conversation-live';
@@ -240,9 +240,7 @@ function summaryOf(
     nativeInputVersion: 2,
     ...(session.runtime === 'acp' ? { nativeInputIdentity: true as const, nativeInputSteering: true as const } : {}),
     nativeLastMessage: nativeConversationListActivity(session.id),
-    nativeUnreadKeys: nativeConversationUnread(session.id),
-    nativeOwnerNotificationUnreadCount: nativeOwnerNotificationUnread(session.id).length,
-    nativeUnreadAliases: nativeConversationAliases(session.id),
+    ...nativeConversationReadSummary(session.id),
     ...(location.supported ? {} : { unsupportedReason: location.reason, ...notStartedFacts(session) }),
     // 这三项库里早就有,先前没往手机端传 —— 手机上于是既没有置顶区、也认不出未读、
     // 更画不出子 agent 的谱系,而桌面侧栏三样都有。口径与 `sessions/utils.ts`

@@ -114,7 +114,7 @@ export function createAccountList(at: {
   const lastRun = repository.snapshot().chat
   // An agent's unread notices to me count as its conversation's unread ones on the card (@@@owner-notices).
   const cardReads = createCardReads(viewerId, lastRun.map(({ id }) => id),
-    row => row.kind === 'dm' && !!row.peer_user_id && notices.unread().has(row.peer_user_id))
+    row => row.kind === 'dm' && !!row.peer_user_id && notices.unread(row.peer_user_id))
   const cardListing = createCardListing(viewerId, lastRun.length ? new Map(lastRun.map(({ id, value }) => [id, lineOf(value).latest_seq])) : null)
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
@@ -195,7 +195,7 @@ export function createAccountList(at: {
       if (!(isAppActive() && isSessionOnScreen(notice.sessionId))) ring(ownerNoticeArrival(notice, chat), chat, chat.id)
       return true
     },
-    unreadChanged: () => { if (answered) cardReads(shown) },
+    unreadChanged: replaced => { if (answered) cardReads(shown, replaced) },
   })
 
   const view = createListView({

@@ -40,6 +40,13 @@ export function personalConversationMessages(turn: TranscriptTurn): TranscriptMe
   return selected;
 }
 
+export function nativePreviewText(item: TranscriptMessage): string {
+  // Attachment instructions can contain private local paths.
+  return item.attachments?.length || /\[(?:Folder file|Image attached at local path:|File at local path:)/.test(item.text)
+    // Line breaks stay: the list needs them to tell a code fence or a heading from the words.
+    ? '' : sliceWholeCharacters(item.text.trim().replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n'), 0, 180);
+}
+
 /** Message time is authoritative; reading/replaying a transcript must never make it new. */
 export function personalConversationPreview(turn: TranscriptTurn, activitySources?: PreviewActivitySources): PersonalConversationPreview | null {
   let latest: PersonalConversationPreview | null = null;
@@ -48,10 +55,7 @@ export function personalConversationPreview(turn: TranscriptTurn, activitySource
     const at = item.at ?? (item.role === 'assistant' ? turn.endedAt : turn.startedAt);
     if (item.role === 'user' && readHumanToolResult(item.text)) continue;
     if (!hasNativeMessageText(item) || at === undefined || !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) continue;
-    // Attachment instructions can contain private local paths.
-    const text = item.attachments?.length || /\[(?:Folder file|Image attached at local path:|File at local path:)/.test(item.text) || /@\[[^\]]+\]\(/.test(item.text)
-      // Line breaks stay: the list needs them to tell a code fence or a heading from the words.
-      ? '' : sliceWholeCharacters(item.text.trim().replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n'), 0, 180);
+    const text = /@\[[^\]]+\]\(/.test(item.text) ? '' : nativePreviewText(item);
     if (text) latest = { text, at, ...(sources ? { activityVersion: 1 as const, activity: sources.get(messageReferenceId(turn, item.id) ?? item.id) ?? null } : {}) };
   }
   return latest;

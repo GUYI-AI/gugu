@@ -74,7 +74,7 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
   if (!at.claim(chat, message)) return
   const words = sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) })
   const payload = { ...createChatNotificationPayload({ ...chat, last_message_preview: words || i18n.t('chatList.newMessage', { ns: 'messaging' }) },
-    i18n.t('brand.name', { ns: 'main' }), at.peerName), messageId: message.id, silent: !at.settings.chatSound, ...(at.replaces ? { replaces: at.replaces } : {}) }
+    i18n.t('brand.name', { ns: 'main' }), at.peerName), ...(message.ownerNotice ? {} : { messageId: message.id }), silent: !at.settings.chatSound, ...(at.replaces ? { replaces: at.replaces } : {}) }
   const failed = (what: string) => (error: unknown) => { log.error({ error: error instanceof Error ? error.name : 'unknown' }, what); return null }
   // #3416 A host that draws conversations is told whose message this is (the other person's / the group's face, the real
   // author); the rest of the hosts get the notification exactly as before. Identity and faces stay on this device.
@@ -100,19 +100,21 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
  * the card it would stay the one a tap opens, with the others behind it out of reach. `stored`: the conversations of the
  * list as the last run stored it, for one that left while the app was not running.
  */
-export function createCardReads(accountId: string, stored: Iterable<string> = [], alsoUnread: (row: ChatItem) => boolean = () => false): (rows: readonly ChatItem[]) => void {
+export function createCardReads(accountId: string, stored: Iterable<string> = [], alsoUnread: (row: ChatItem) => boolean = () => false): (rows: readonly ChatItem[], replaced?: ReadonlySet<string>) => void {
   let unread: Set<string> | null = null
   /** What the card may still count: at first whatever the last run held, then the unread ones. */
   let counted: ReadonlySet<string> = new Set(stored)
   let none = false
-  return (rows) => {
+  return (rows, replaced) => {
     const tell = platform.readChatNotifications
     if (!tell) return
     const read: string[] = []
     const next = new Set<string>()
     for (const row of rows) {
-      if (row.first_unread || alsoUnread(row)) next.add(row.id)
-      else if (unread === null || unread.has(row.id)) read.push(row.id)
+      if (row.first_unread || alsoUnread(row)) {
+        if (!row.first_unread && row.peer_user_id && replaced?.has(row.peer_user_id)) read.push(row.id)
+        next.add(row.id)
+      } else if (unread === null || unread.has(row.id)) read.push(row.id)
     }
     const listed = new Set(rows.map(row => row.id))
     for (const id of counted) if (!listed.has(id)) read.push(id)

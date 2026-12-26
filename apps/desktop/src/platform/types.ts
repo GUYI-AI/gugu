@@ -102,9 +102,11 @@ export type NotificationTap = { chatId: string | null; messageId?: string }
 /** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
 export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
 
-export type ChatNotificationPresentation = {
+export type ChatNotificationPresentation = (
+  | { messageId: string; noticeId?: never }
+  | { noticeId: string; messageId?: never }
+) & {
   accountId: string
-  messageId: string
   /** The message's own time, epoch ms. */
   sentAt: number
   conversation: { id: string; kind: 'dm' | 'group'; name: string; avatar: string | null }

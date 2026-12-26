@@ -935,6 +935,8 @@ export type SessionpageSessionSummary = {
   nativeUnreadKeys?: string[];
   /** Only deliberate owner notifications contribute a numeric notification badge. */
   nativeOwnerNotificationUnreadCount?: number;
+  /** Only unread explicit sends on a live host. A notice has no IM message to jump to. */
+  nativeOwnerNotifications?: import('./native-read').NativeOwnerNotice[];
   nativeUnreadAliases?: Record<string, string>;
   conversationId: string;
   projectId: string;

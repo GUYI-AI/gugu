@@ -62,7 +62,6 @@ import { FriendRequestHost } from '../components/contacts/FriendRequestHost'
 import { MessageForwardHost } from '../components/chat/MessageForwardHost'
 import { useSessionpageReveal } from '../hooks/useSessionpageReveal'
 import { askReveal } from '../hooks/useSourceMessageReveal'
-import { isOwnerNoticeId } from '../lib/sync/ownerNotices'
 import { useOwnedAgentConversationEntry } from '../hooks/useOwnedAgentConversationEntry'
 import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
@@ -385,7 +384,7 @@ function useShellNotificationsAndGroupCreation({
       focusComposerForUserEntry('notification-open')
       viewportKey = 'chats'
     }
-    if (!messageId || isOwnerNoticeId(messageId)) return
+    if (!messageId) return
     // The conversation is up first; it then finds the message itself (and says so if it is gone). No read before it opens.
     revealChatWorkspaceMessage(chatId)
     askReveal(chatId, messageId, viewportKey)
