@@ -1,5 +1,6 @@
-import { writeFileSync } from 'node:fs'
+import { atomicWriteText } from '@gugu/core/local/state/paths'
 import { createLogger } from '../lib/logger'
+import { oneWriterAtATime } from '../session-materialization'
 import { stopOnLostLock } from '../process-exit'
 import { EXIT_CONFIG, isSingleServerRun } from './server-exit'
 import type * as ServerStartup from './server-startup'
@@ -19,6 +20,8 @@ export function createServerActivityHost({
   // Already shipped watchdogs still read this PID-bound version and start time during the transition.
   const activityStartedAt = Date.now()
   let activityStopped = false
+  /** What the next write puts down. While one write is slow, later reports only replace this, so at most one waits. */
+  let unwritten: string | undefined
   const reportActivity = (): void => {
     if (activityStopped || stopping()) return
     stopOnLostLock({
@@ -28,18 +31,21 @@ export function createServerActivityHost({
       exit: code => process.exit(code), exitCode: EXIT_CONFIG,
     })
     const activity = loadEmdashBridge()?.sessionpageVersionSwitchActivity()
-    try {
-      writeFileSync(activityFile, JSON.stringify({
-        busy: activity?.busy ?? false,
-        busyAgents: activity?.busyAgents,
-        bootFailures: loadEmdashBridge()?.sessionpageBootFailures(),
-        at: Date.now(), version: launcherFact('GUGU_TASK_HOST_VERSION'),
-        pid: process.pid, startedAt: activityStartedAt,
-      }))
+    const waiting = unwritten !== undefined
+    unwritten = JSON.stringify({
+      busy: activity?.busy ?? false,
+      busyAgents: activity?.busyAgents,
+      bootFailures: loadEmdashBridge()?.sessionpageBootFailures(),
+      at: Date.now(), version: launcherFact('GUGU_TASK_HOST_VERSION'),
+      pid: process.pid, startedAt: activityStartedAt,
+    })
+    if (waiting) return
+    void oneWriterAtATime(activityFile, async () => {
+      const text = unwritten!
+      unwritten = undefined
+      await atomicWriteText(activityFile, text)
       if (isSingleServerRun()) markServerReady(process.env.GUGU_SERVER_HOME!)
-    } catch (error) {
-      createLogger('server').warn({ err: error }, '忙闲写不进去')
-    }
+    }).catch(error => createLogger('server').warn({ err: error }, '忙闲写不进去'))
   }
   let unsubscribeActivity: (() => void) | undefined
   let activityTimer: ReturnType<typeof setInterval> | undefined
