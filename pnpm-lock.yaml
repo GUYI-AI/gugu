@@ -8,6 +8,9 @@ overrides:
   cursor-history>better-sqlite3: 13.2.0
 
 patchedDependencies:
+  '@anuradev/capacitor-background-mode@8.1.0':
+    hash: 20deaa2844eaf9757003c94c904b09af215317fea70bed2844a1a01535d150c8
+    path: patches/@anuradev__capacitor-background-mode@8.1.0.patch
   '@codemirror/autocomplete@6.20.3':
     hash: 6b12381eb752177e9c2c9f925e46782992df6e2ef30c36897449b9ada8ddbe67
     path: patches/@codemirror__autocomplete@6.20.3.patch
@@ -121,7 +124,7 @@ importers:
     devDependencies:
       '@anuradev/capacitor-background-mode':
         specifier: ^8.1.0
-        version: 8.1.0(@capacitor/core@8.6.3)
+        version: 8.1.0(patch_hash=20deaa2844eaf9757003c94c904b09af215317fea70bed2844a1a01535d150c8)(@capacitor/core@8.6.3)
       '@base-ui/react':
         specifier: ^1.6.0
         version: 1.6.0(@types/react@19.2.17)(date-fns@4.4.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -11081,7 +11084,7 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@anuradev/capacitor-background-mode@8.1.0(@capacitor/core@8.6.3)':
+  '@anuradev/capacitor-background-mode@8.1.0(patch_hash=20deaa2844eaf9757003c94c904b09af215317fea70bed2844a1a01535d150c8)(@capacitor/core@8.6.3)':
     dependencies:
       '@capacitor/core': 8.6.3
 

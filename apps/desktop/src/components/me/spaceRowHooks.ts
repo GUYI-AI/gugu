@@ -7,17 +7,22 @@ import { useAuth } from '@/store/auth'
 import { useToast } from '@/components/toastContext'
 import { spaces, useSpaces, type Space } from '@/features/accounts/spaces'
 
-/** The other accounts' rows (my menu; the phone's 「我的」): each space with the words its row says. */
-export function useOtherSpaces(shownId: string | null): { space: Space; title: string; subtitle: string | null }[] {
+/** Every account signed in here, each with the words its row says. */
+export function useSpaceRows(shownId: string | null): { space: Space; title: string; subtitle: string | null }[] {
   const { t } = useTranslation('main')
   const all = useSpaces(shownId)
   const personalCount = all.filter(space => space.kind === 'personal').length
-  return all.filter(space => space.accountId !== shownId).map(space => ({
+  return all.map(space => ({
     space,
     title: space.kind === 'personal' ? t('shell.spacePersonal') : space.name ?? space.email ?? '',
     // Several personal accounts here: each says which one by its email.
     subtitle: space.signedOut ? t('shell.spaceSignInAgain') : space.kind === 'organization' ? t(edition.settings.organizationLabelKey) : personalCount > 1 ? space.email : null,
   }))
+}
+
+/** The other accounts' rows (my menu; the phone's 「我的」). */
+export function useOtherSpaces(shownId: string | null) {
+  return useSpaceRows(shownId).filter(row => row.space.accountId !== shownId)
 }
 
 /** A click on a space's row: it is shown, or signed in again when this device no longer can. */
