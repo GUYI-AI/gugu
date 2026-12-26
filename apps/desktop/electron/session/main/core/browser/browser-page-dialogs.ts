@@ -46,13 +46,16 @@ export type PageDialogs = {
   pageShown(): void;
   /** 网页换了窗 / 那扇窗关了:旧窗上的对话框收回来,在屏上就挂到新窗上,否则按后台的规矩办。 */
   hostChanged(): void;
-  /** 网页正等着人或 agent 答「离开还是留下」。 */
-  leaving(): boolean;
-  answerLeaving(leave: boolean): void;
+  /** 网页正停着等人或 agent 答的那个对话框(alert / confirm / 离开前的询问);没有、或已经答过,就是 undefined。 */
+  waiting(): string | undefined;
+  answer(accept: boolean): void;
 };
 
 const wired = new WeakMap<WebContents, PageDialogs>();
 export const pageDialogsOf = (webContents: WebContents): PageDialogs | undefined => wired.get(webContents);
+
+/** What an agent is told of a dialog. The message is the page's, so it stays quoted. */
+export const dialogWords = (type: string, message: string): string => `${type} ${JSON.stringify(message)}`;
 
 const RUN_DIALOG = '-run-dialog';
 const CANCEL_DIALOGS = '-cancel-dialogs';
@@ -66,7 +69,7 @@ export function wirePageDialogs(
   if (emitter.listenerCount(RUN_DIALOG) !== 1 || emitter.listenerCount(CANCEL_DIALOGS) !== 1) {
     if (!warned) log.warn('Browser page dialogs: Electron dialog internals not recognised, using Electron defaults');
     warned = true;
-    return { pageShown() {}, hostChanged() {}, leaving: () => false, answerLeaving() {} };
+    return { pageShown() {}, hostChanged() {}, waiting: () => undefined, answer() {} };
   }
   emitter.removeAllListeners(RUN_DIALOG);
   emitter.removeAllListeners(CANCEL_DIALOGS);
@@ -226,12 +229,12 @@ export function wirePageDialogs(
       if (page.onScreen()) show(pending);
       else if (pending.answer && !pending.agent) answerInBackground(pending);
     },
-    leaving: () => pending?.type === 'leave',
-    answerLeaving(leave) {
-      if (pending?.type !== 'leave') return;
+    waiting: () => pending?.answer ? dialogWords(pending.type === 'leave' ? 'beforeunload' : pending.type, pending.message) : undefined,
+    answer(accept) {
+      if (!pending?.answer) return;
       const current = pending;
       close(current);
-      reply(current, leave);
+      reply(current, accept);
     },
   };
   wired.set(webContents, dialogs);
