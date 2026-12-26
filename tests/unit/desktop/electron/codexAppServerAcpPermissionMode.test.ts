@@ -89,7 +89,7 @@ async function startBridge(threshold?: string, catalogPages?: Record<string, obj
   let nextId = 0
   const call = async (method: string, params: unknown) => {
     const id = ++nextId
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n')
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
     return awaitFact(method, () => responses.get(id), { producer: child })
   }
   const requests = () => readFileSync(record, 'utf8').trim().split('\n')
