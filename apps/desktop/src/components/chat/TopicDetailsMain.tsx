@@ -27,6 +27,14 @@ import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { TopicWebhookPages } from './TopicWebhookPages'
 import { useDetailsPages, webhookIdOf, webhookPage } from './useSettingsPages'
 
+type TopicPage = 'main' | 'members' | 'webhooks' | ReturnType<typeof webhookPage>
+
+function topicWebhookRoute(source: ChatItem | undefined, manager: boolean, page: TopicPage) {
+  if (source?.kind !== 'group' || !manager) return { available: false, open: false, selected: null }
+  const selected = webhookIdOf(page)
+  return { available: true, open: page === 'webhooks' || selected !== null, selected }
+}
+
 const OPENS_ON_MAIN = ['main'] as const
 
 /**
@@ -53,7 +61,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
   const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
   const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot, currentUserId) : undefined, authorityRevision)
   // Same stack as the group info (useDetailsPages): the same open comes back on the page it was left on, a new open on the details.
-  const { page, push, pop } = useDetailsPages<'main' | 'members' | 'webhooks' | ReturnType<typeof webhookPage>>(chat.id, opening, OPENS_ON_MAIN)
+  const { page, push, pop } = useDetailsPages<TopicPage>(chat.id, opening, OPENS_ON_MAIN)
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -62,10 +70,11 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
   const memberIds = roster.map((member) => member.id)
   const total = snapshot ? snapshot.humans.length + snapshot.agents.length : null
 
-  const canManageWebhooks = source?.kind === 'group' && settings?.can_manage === true
-  const webhooks = canManageWebhooks && <SettingsNavRow title={t('group.webhooks.title')} testId="topic-settings-webhooks" onClick={() => push('webhooks')} />
-  if (canManageWebhooks && (page === 'webhooks' || webhookIdOf(page))) {
-    return <TopicWebhookPages topicId={chat.id} topicName={name} members={roster} selected={webhookIdOf(page)}
+  const canManage = settings?.can_manage === true
+  const route = topicWebhookRoute(source, canManage, page)
+  const webhooks = route.available && <SettingsNavRow title={t('group.webhooks.title')} testId="topic-settings-webhooks" onClick={() => push('webhooks')} />
+  if (route.open) {
+    return <TopicWebhookPages topicId={chat.id} topicName={name} members={roster} selected={route.selected}
       onOpen={(id) => push(webhookPage(id))} onBack={() => pop()} />
   }
   if (page === 'members') return onClose ? membersPage(() => pop()) : (
@@ -93,11 +102,12 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
     }
   }
 
+  const sourceLabel = sourceName ? t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName }) : null
   const hero = (
     <DetailsHero
       avatar={<TopicMark size={64} glyph={30} />}
-      name={<TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />}
-      sub={sourceName ? t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName }) : null}
+      name={<TopicNameEdit hero chatId={chat.id} name={name} canEdit={canManage} />}
+      sub={sourceLabel}
     />
   )
   const members = { topic: chat, chatId: chat.id, settings, memberIds, total, onOpen: () => push('members') }
@@ -108,9 +118,9 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
     <div className="gg-room-identity">
       <div className="gg-room-name gg-phone-topic-name">
         <span className="gg-room-topic-mark"><MessageSquare size={20} aria-hidden /></span>
-        <TopicNameEdit phoneTopic chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />
+        <TopicNameEdit phoneTopic chatId={chat.id} name={name} canEdit={canManage} />
       </div>
-      {sourceName && <small>{t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName })}</small>}
+      {sourceLabel && <small>{sourceLabel}</small>}
     </div>
     <div className="gg-phone-topic-roster">
       <div className="gg-phone-topic-members-head">
