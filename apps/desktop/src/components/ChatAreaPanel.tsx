@@ -27,6 +27,7 @@ import { resolveGroupRunningIndicator } from '../lib/agentRunningStatusModels'
 import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModels'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
+import { useGroupBotMap } from './chat/useGroupBots'
 import { ProductTourGroup } from './productTour/ProductTourGroup'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses, useAgentRecentActivity } from '../hooks/useAgentDisplayStatus'
@@ -291,7 +292,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const messageMemberProfiles = useMessageMemberProfiles({ chat: activeChat, userId: user?.id, roster: groupCollabSnapshot, agentStatuses: shownAgentStatuses, identitiesById, messages })
 
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
-  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs)
+  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs, useGroupBotMap(activeChatId))
   const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts, deliveryWaits })
   const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot, user?.id), authorityRevision)
   const messageListenEditControlsFor = useListenModeEditControls({ chatId: isRoomChatSurface ? activeChatId : null, currentUserId: user?.id ?? null, settings: groupSettings.settings, onAuthorityReload: groupSettings.reload, onReload: loadGroupCollab })

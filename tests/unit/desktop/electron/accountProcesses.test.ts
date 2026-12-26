@@ -79,7 +79,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (input.signOut) process.exit(4)
   if (command.op === 'voice-call' || command.op === 'device-slept' || command.op === 'host-resumed') {
     fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
-    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(command.op === 'voice-call' ? { delivered: command.sessionId === 'session-a' } : {}) }) + '\\n')
+    return fs.writeSync(3, JSON.stringify({ event: command.op, id: command.id, ...(command.op === 'voice-call' ? { delivered: command.sessionId === 'replaced' ? 'replaced' : command.sessionId === 'session-a' } : {}) }) + '\\n')
   }
   if (command.op === 'busy-sessions' || command.op === 'stop-terminals') {
     fs.appendFileSync(path.join(input.directory, 'told.log'), line + '\\n')
@@ -227,10 +227,17 @@ describe('account processes', () => {
   // Review (P1-b): a process killed for outstaying its stop leaves its sign-in on disk; the sign-out still removes it.
   it('signs out a process that had to be killed', async () => {
     deps.env = { ...deps.env, FAKE_IGNORE_EOF: '1' }
-    deps.stopTimeoutMs = 200
     const stubborn = createAccountProcesses(deps)
     await stubborn.ensure(A, mint)
-    await stubborn.signOut(A)
+    // Only the wait for the stuck process is skipped: its sign-out is a new process, with the whole limit to come up.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const signedOut = stubborn.signOut(A)
+    try {
+      await vi.advanceTimersByTimeAsync(ACCOUNT_STOP_TIMEOUT_MS)
+    } finally {
+      vi.useRealTimers()
+    }
+    await signedOut
     expect(stubborn.running()).toEqual([])
     expect(existsSync(session(A))).toBe(false)
     expect(existsSync(path.join(dir(A), 'signed-out.json'))).toBe(true)
@@ -564,6 +571,12 @@ describe('the window following its sign-in', () => {
     await host.announceVoiceCall('session-c', true, 'call-2')
     await expect(host.busySessions()).resolves.toEqual(['session-a', 'other', 'session-c'])
     await host.announceVoiceCall('session-c', false, 'call-2')
+    await expect(host.busySessions()).resolves.toEqual(['session-a', 'other'])
+    // A call another one replaced interrupts nothing, whether it is told so itself or the new one is taken first.
+    await expect(host.announceVoiceCall('replaced', true, 'call-3')).resolves.toBe('replaced')
+    await host.announceVoiceCall('session-c', true, 'call-4')
+    await expect(host.busySessions()).resolves.toEqual(['session-a', 'other', 'session-c'])
+    await expect(host.announceVoiceCall('session-a', true, 'call-5')).resolves.toBe(true)
     await expect(host.busySessions()).resolves.toEqual(['session-a', 'other'])
     writeFileSync(path.join(dir(A), 'stop-terminals.json'), JSON.stringify({ running: 'Deploy' }))
     await expect(host.stopTerminals()).resolves.toBe('Deploy')

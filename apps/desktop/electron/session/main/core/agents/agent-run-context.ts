@@ -143,7 +143,7 @@ async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRu
   if (cli.kind === 'resolved' ? await check(cli.path) : cli.code !== 'harness-not-installed') return cli;
   const { installAgent } = await import('./agent-installs');
   signal?.throwIfAborted();
-  const result = await installAgent('codex', 'mise', selection?.registry, { signal, keepSelection: true });
+  const result = await installAgent('codex', 'mise', selection?.registry, { signal });
   signal?.throwIfAborted();
   if (!result.success) throw new AgentInstallFailedError('codex', result.error);
   const installed = await resolveCli('codex');

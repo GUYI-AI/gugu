@@ -90,8 +90,6 @@ export const customModelEntrySchema = z.object({
    * default. Its own key because 0.3.31 cannot save a connection whose `efforts` holds a value it does not know.
    */
   persistent: z.boolean().optional(),
-  /** An explicitly selected models.dev ID for a relay ID that cannot be resolved directly. */
-  modelsDevId: z.string().trim().min(1).max(200).optional(),
   contextWindow: z.number().int().positive().optional(),
   contextLengths: z.array(z.number().int().positive()).max(20).optional(),
   defaultContextLength: z.number().int().positive().optional(),

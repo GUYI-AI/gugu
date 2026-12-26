@@ -3,7 +3,7 @@ import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { PasswordItem, PasswordRunRequest, PasswordRunResult } from '@gugu/core/shared/passwordBetaProtocol'
 import type { CredentialReference } from './contracts'
-import { openPasswordRequest } from './beta-messages'
+import { openPasswordRequest, passwordRunStarting } from './beta-messages'
 
 const PENDING_MS = 5 * 60_000
 /** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
@@ -141,7 +141,7 @@ export class BetaPasswordRuns {
     run.timer = setTimeout(() => this.end(run, 'expired'), PENDING_MS)
     run.timer.unref?.()
     this.runs.set(requestId, run)
-    if (!remote) try { await openPasswordRequest(view, () => this.decide(requestId, 'reject'), () => run.status === 'pending') }
+    if (!remote) try { await openPasswordRequest(view, () => this.decide(requestId, 'reject'), () => run.status === 'pending', () => this.stop(run)) }
     catch (error) { clearTimeout(run.timer); this.runs.delete(requestId); throw error }
     this.host.changed()
     return { status: 'pending' as const, ...(remote ? { view } : {}) }
@@ -166,18 +166,23 @@ export class BetaPasswordRuns {
   }
   /** Answered once the request ends, however it does. */
   ended(requestId: string, sessionId: string): Promise<RunAnswer> { return this.remoteRun(requestId, sessionId).ended }
-  /** Turned down where the session is, or the session is gone. One already allowed goes on, as its command does. */
-  endPending(requestId: string, sessionId: string, decision: 'rejected' | 'invalidated'): void {
+  /** Turned down where the session is: one already allowed goes on, as its command does. Or the session is gone. */
+  endRemote(requestId: string, sessionId: string, decision: 'rejected' | 'invalidated'): void {
     const { run } = this.remoteRun(requestId, sessionId)
-    if (run.status === 'pending') this.end(run, decision)
+    if (decision === 'invalidated') this.stop(run)
+    else if (run.status === 'pending') this.end(run, decision)
+  }
+  /** Nobody may use this run any more (its session or a credential is gone, the vault closed): what waits ends, what runs is
+   * stopped with its process group, and a yes just given starts nothing. */
+  private stop(run: Run): void {
+    if (run.status === 'pending') this.end(run, 'invalidated')
+    else if (run.status === 'running') run.abort.abort()
   }
 
   /** `credentialId`: that credential was edited or deleted, so only the runs using it end; absent: the vault closed. */
   invalidate(credentialId?: string): void {
     for (const run of this.runs.values()) {
-      if (credentialId && !run.sources.some(source => source.reference.id === credentialId)) continue
-      if (run.status === 'pending') this.end(run, 'invalidated')
-      else if (run.status === 'running') run.abort.abort()
+      if (!credentialId || run.sources.some(source => source.reference.id === credentialId)) this.stop(run)
     }
   }
 
@@ -190,6 +195,7 @@ export class BetaPasswordRuns {
       if (refused) throw new Error(refused)
       if (await this.host.denied(run.caller)) throw new Error(DENIED)
       const env = await this.release(run, values)
+      if (!run.remote) await passwordRunStarting(view.sessionId, view.requestId)
       // The folder on the card, still the same one: not renamed away, replaced or turned into a link elsewhere. Read after
       // the values are out, right before the command starts: no wait between this check and the start.
       if (folder(view.cwd) !== run.folder) throw new Error('The folder on the card is no longer the same folder; nothing ran.')

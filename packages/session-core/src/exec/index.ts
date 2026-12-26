@@ -7,13 +7,13 @@ export {
 export { NodeExecutionContext } from './node-execution-context';
 export { PathLookupIncompleteError } from './path-lookup-error';
 export { execInProcessGroup, type ProcessGroupExecOptions } from './process-group';
-export { spawnOwnedChild, type OwnedChild, type OwnedChildOptions } from './owned-child';
+export { killTreeNow, spawnOwnedChild, type OwnedChild, type OwnedChildOptions } from './owned-child';
 export {
   diskFileStamp,
   cmdShimArgs,
   diskWindowsShimReader,
   findWindowsCommandPaths,
-  planDirectSpawn,
+  isWindowsScript,
   planShellLine,
   resolveWindowsHandoffLaunch,
   type DirectSpawnPlan,

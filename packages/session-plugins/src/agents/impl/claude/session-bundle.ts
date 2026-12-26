@@ -2,6 +2,7 @@ import { ownAccounts } from '@gugu/core/region';
 import { CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
 import { claudeReviewSettings } from './auto-review';
 import { harnessPlatform } from './platform';
+import { claudeModelWindow } from './platform-model';
 import {
   createHash,
 } from 'node:crypto';
@@ -630,7 +631,7 @@ function materializeModel(bundle: SessionCapabilityBundle, env: Record<string, s
   }
   const selected = model.model?.trim();
   if (!selected) return;
-  const option = model.platformProvider ? claudePlatformModelOption(selected, model.contextWindow) : selected;
+  const option = model.platformProvider ? claudePlatformModelOption(selected, claudeModelWindow(model, selected)) : selected;
   env.ANTHROPIC_MODEL = option;
   if (!model.platformProvider) return;
   env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = '1';

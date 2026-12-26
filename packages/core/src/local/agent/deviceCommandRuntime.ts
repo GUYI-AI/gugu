@@ -64,7 +64,6 @@ interface AgentCreateDevicePayload {
   agent_type?: unknown
   project_path?: unknown
   greeting_chat_id?: unknown
-  special_focus?: unknown
   avatar?: unknown
   initial_prompt?: unknown
   initial_message_id?: unknown
@@ -193,7 +192,6 @@ export interface AgentRuntimeBridge {
     initialChatPublicId?: number | null
     initialChatKind?: string | null
     senderUserId?: string
-    specialFocus?: string | null
     avatar?: string | null
     /** 创建框里选的模型,原样透传给宿主解释(见 AgentCreateDevicePayload.model)。 */
     model?: string | null
@@ -528,7 +526,6 @@ export async function handleAgentCreateDeviceCommand(
       // first_task only queues startup work, so a failed first turn can recover as an idle resident session (#7223).
       initialText: initialText || undefined, initialPrompt, initialMessageId: initialMessageId || undefined,
       initialChatPublicId, initialChatKind: initialChatKind || null, senderUserId: options.ownerUserId,
-      specialFocus: text(payload.special_focus) || null,
       avatar: text(payload.avatar) || null,
       model: text(payload.model) || null,
       effort: text(payload.effort) || null,
@@ -1089,10 +1086,10 @@ async function findLocalAgentByGuguUserId(
   return agent
 }
 
-// agent 身份+persona 块:给 agent 一个 IM 身份锚点 + 明确的 IM 行为约束,避免 Claude
+// agent 身份块:给 agent 一个 IM 身份锚点 + 明确的 IM 行为约束,避免 Claude
 // Code 把"发消息"误解成要读记忆、搜工具、跑 shell 兜底。另外,咕咕的用户可见输出必须
 // 由 gugu MCP 写入聊天,普通 ACP 文本不是聊天消息。
-// @@@identity-block-ssot — 身份+persona 块的唯一模板。session bundle 把它交给 provider 的 system/session-open channel;
+// @@@identity-block-ssot — 身份块的唯一模板:只由这个 agent 的 id 拼成,启动不为它问服务端。session bundle 把它交给 provider 的 system/session-open channel;
 // message delivery 不再重复身份块。
 // #6490 块里只锚不变的 participant_id,❌ 写显示名:名字会变(本机先猜、云端撞号抬号、owner 改名),而这个块
 // 进的是系统提示词 —— 写进去的名字错了就一直错,纠正只能靠一次性推送,推不到的会话(终端、重启过的)永远自认旧名。
@@ -1102,22 +1099,15 @@ async function findLocalAgentByGuguUserId(
 // id 一律带类型」、F35);比对的字段是 agent 真看得到的:信封的 from_id、message_history 行的 sender_user_id
 // (gugu-im-server.mjs 按字段名编码)。❌ 写不存在的 sender_id、❌ 给裸 uuid —— 逐字比对永远对不上。
 // 「this session」不写 conversation:owner 10-01 conversation 专指群和私聊,这个块跟着会话走(会话 agent 收所有群的投递)。
-export function buildAgentIdentityBlock(input: {
-  guguUserId: string
-  specialFocus?: string | null
-}): string {
-  // @@@1390 具体目标 Special Focus:作"它是谁/做什么"的指示注入身份块(创建者填的 agent 专注方向)。
-  const focus = input.specialFocus?.trim()
-  const focusBlock = focus
-    ? `\n<special_focus reason="creator_directive">\nYour specific goal (set by your creator; it shapes every reply): ${escapeXmlText(focus)}\n</special_focus>\n`
-    : ''
+export function buildAgentIdentityBlock(guguUserId: string): string {
   return `<agent_identity reason="new_acp_session">
-participant_id: ${escapeXmlText(encodeTypedId('user', input.guguUserId))}
+participant_id: ${escapeXmlText(encodeTypedId('user', guguUserId))}
 You are this Gugu participant. Your display name can change while this session runs, so it is not written here: when a message @-mentions you, its message_context marks that mention as you by id; when you need your current name, call profile_whoami.
 Messages whose from_id (sender_user_id in message_history) is your participant_id are your own.
 Stay in this identity and scope for every reply in this session.
 </agent_identity>
-${focusBlock}`
+
+`
 }
 
 async function fetchPostgrest<T>(

@@ -16,7 +16,7 @@ vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => mocks.root }
 vi.mock('./session-activity-source', () => ({ readCurrentTurnIdentity: async () => mocks.sourceTurn }));
 vi.mock('../activity/signals', () => ({ activitySignal: vi.fn() }));
 const { commitOwnerNotification, ownerNotificationFile } = await import('./owner-notifications');
-const { nativeConversationUnread, nativeOwnerNotificationUnread, markNativeConversationVisible } = await import('./session-conversation-read');
+const { nativeConversationReadSummary, nativeConversationUnread, nativeOwnerNotificationUnread, markNativeConversationVisible } = await import('./session-conversation-read');
 const { appendJournalTurn, journalLocator, revertJournal } = await import('./session-journal');
 const { createSessionRecordSource, createSessionTimeline, emptyRecordSource } = await import('@gugu/session-core/session-record');
 const { forgetRevertedTurns } = await import('./committed-turn-observer');
@@ -73,7 +73,11 @@ it('commits once and keeps a confirmed read across an identical retry', async ()
   expect(record.items[0]).toMatchObject({ kind: 'message', role: 'assistant', text: input.text, ownerNotification: { requestId: input.request_id, sourceTurnId: 'runtime-turn' } });
   expect(nativeConversationUnread('s')).toHaveLength(1);
   expect(nativeOwnerNotificationUnread('s')).toHaveLength(1);
+  expect(nativeConversationReadSummary('s').nativeOwnerNotifications).toEqual([
+    { id: input.request_id, text: input.text, at: record.startedAt },
+  ]);
   markNativeConversationVisible('s', [record.items[0]!.id]);
+  expect(nativeConversationReadSummary('s').nativeOwnerNotifications).toEqual([]);
   expect(await commitOwnerNotification(context, input, async () => {})).toEqual(receipt);
   expect((await records())).toHaveLength(1);
   expect(nativeConversationUnread('s')).toEqual([]);

@@ -104,6 +104,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       // The window holds the browser tabs and their pages (computer-tabs.ts @@@computer-tabs-window).
       emdashBridge.setComputerPageWindow(request => callWindow('computerPage', request))
       emdashBridge.setTaskPageWindow(request => callWindow('taskPage', request))
+      emdashBridge.setAppSurfaceWindow(request => callWindow('appSurface', request))
       onWindowAttached(() => {
         emdashBridge.resumePageLinks()
         emdashBridge.syncAppBackgrounds()

@@ -14,7 +14,7 @@ import { resolveAppBridgePreload } from '../app-pages/webview';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
-import { appsService, windowAppSelection } from '@main/core/apps/apps-root';
+import { appsService, pageStorageAccount, windowAppSelection } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { appIdFromUrl, appPartition, appResourceUrl } from '@shared/extensions/partition';
@@ -86,6 +86,8 @@ import {
   sendEvent,
 } from './app-surface-events';
 import type { createInstalledAppSurfaces } from './app-surface-host';
+import type { OpenAppSurface } from './installed-app-surfaces';
+import { appSurfaceWindow } from './app-surface-window';
 export type { BridgeCaller } from './app-bridge-types';
 
 /**
@@ -1434,7 +1436,7 @@ const pageDispatchHandlers = {
       await deliver(source, { kind: 'openAppModal', page: {
         id: modal.id, extensionId: appId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
-        partition: appPartition(appId), entryUrl: appResourceUrl(appId, modal.options.entry),
+        partition: appPartition(appId, pageStorageAccount()), entryUrl: appResourceUrl(appId, modal.options.entry),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
@@ -1654,14 +1656,16 @@ async function dispatchCloudWatch(
 }
 
 let appSurfaces: ReturnType<typeof createInstalledAppSurfaces> | undefined;
+const surfaceBindings = { bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData };
 
 async function loadAppSurfaces() {
-  const { createInstalledAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
-  const installedAppSurfaces = appSurfaces ??= createInstalledAppSurfaces({
-    bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData,
-  });
-  return { installedAppSurfaces, appSurfaceScreen };
+  const { createInstalledAppSurfaces } = await import('./app-surface-host');
+  const installedAppSurfaces = appSurfaces ??= createInstalledAppSurfaces(surfaceBindings);
+  return { installedAppSurfaces };
 }
+
+/** In the window: opens the surface its account's process keeps (app-surface-window.ts). */
+export const openAppSurfaceHere: OpenAppSurface = async input => (await import('./app-surface-host')).openAppSurface(surfaceBindings, input);
 
 const appDispatchHandlers = {
   async dispatch(caller, args) {
@@ -1793,7 +1797,7 @@ const appDispatchHandlers = {
   async notify(caller, args) {
     const { extensionId: appId } = caller;
     // What a click opens is the call's to say (`open`), wherever the page that posts it is.
-    const { showAppNotification } = await import('@main/core/apps/app-notifications');
+    const { showAppNotification } = await import('@main/core/apps/app-notification-window');
     return await showAppNotification({ extensionId: appId, request: args }, deliverToApp);
   },
   async linkTo(caller, args) {
@@ -2211,8 +2215,8 @@ const surfaceDispatchHandlers = {
     return await appProjectionViewers.release(caller, args.id);
   },
   async appSurfaceScreen(_caller, args) {
-    const { appSurfaceScreen } = await loadAppSurfaces();
-    return appSurfaceScreen(args);
+    const window = appSurfaceWindow();
+    return window ? window({ op: 'screen', args }) : (await import('./app-surface-host')).appSurfaceScreen(args);
   },
   async appSurfaceOpen(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
@@ -2220,7 +2224,7 @@ const surfaceDispatchHandlers = {
   },
   async appSurfaceUpdate(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
-    return installedAppSurfaces.update(caller, args.id, args.update);
+    return await installedAppSurfaces.update(caller, args.id, args.update);
   },
   async appSurfaceClose(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
@@ -2317,14 +2321,16 @@ const machineDispatchHandlers = {
   async callProgram(caller, args) { return await machineCall(caller, 'callProgram', args); },
 } satisfies Record<MachineVerb, DispatchHandler>;
 
-// Page state, file handles, streams and projections are tied to a live document. All other
-// implementations run with the account that owns the programs, agent records and background.
+// Page state, file handles, streams and the pages it draws are tied to a live document. All other
+// implementations run with the account that owns the programs, agent records and background: a program's picture and
+// its small window are the account's, whoever draws them.
 const { sendToBackground, ...documentHandlers } = pageDispatchHandlers;
-const { taskMessage, showTaskPages, ...projectionHandlers } = surfaceDispatchHandlers;
+const { taskMessage, showTaskPages, projectionWatch, projectionUnwatch, projectionSend, appSurfacePost, ...programHandlers } = surfaceDispatchHandlers;
 const { showSession, openLink, ...filePageHandlers } = fileDispatchHandlers;
-const windowHandlers = { ...documentHandlers, ...filePageHandlers, ...projectionHandlers };
+const windowHandlers = { ...documentHandlers, ...filePageHandlers, ...programHandlers };
 const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
   ...windowHandlers, ...machineDispatchHandlers, ...appDispatchHandlers, sendToBackground, taskMessage, showTaskPages, showSession, openLink,
+  projectionWatch, projectionUnwatch, projectionSend, appSurfacePost,
   ...bindingDispatchHandlers({ thePage, watchSchedules }),
 };
 

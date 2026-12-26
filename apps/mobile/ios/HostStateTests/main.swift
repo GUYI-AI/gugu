@@ -127,6 +127,8 @@ final class FixtureModel: GuguModelCompleting {
             if mode == "write" {
                 try wait(needsApproval)
                 precondition(calendar.writes == 0)
+                let asked = try taskJournal.calls(jobId: context.jobId)[0]["confirmation"] as? [String: String]
+                precondition(asked?["title"]?.contains("Fixture only") == true && asked?["detail"]?.contains("2026-11-08T12:00:00+08:00") == true, "The card asks about the event as the agent wrote it: \(String(describing: asked))")
                 try expect("not_granted") { try host.approve(requestId: requestId!, nativeOwnerId: UUID().uuidString) }
                 try host.approve(requestId: requestId!, nativeOwnerId: owner)
                 try expect("not_granted") { try host.approve(requestId: requestId!, nativeOwnerId: owner) }
@@ -191,6 +193,42 @@ final class FixtureModel: GuguModelCompleting {
                 receipts.append(["mode": "restart_explicit_continuation_and_revocation", "status": "done", "fixtureModelCalls": model2.calls, "fixtureCalendarReads": calendar2.reads, "automaticResumeCalls": 0])
                 try host2.stop()
             }
+        }
+        // The calendar is not connected: that one step fails and says why, and the chat goes on once it is.
+        do {
+            let taskRoot = root.appendingPathComponent("not-connected")
+            let taskJournal = try GuguHostJournal(root: taskRoot, ownerId: owner, installationId: install)
+            let model = FixtureModel("write"), calendar = FixtureCalendar()
+            calendar.granted = false
+            let done = DispatchSemaphore(value: 0), needsApproval = DispatchSemaphore(value: 0)
+            var requestId: String?
+            let host = try GuguInProcessHost(asset: asset, expectedSHA256: hash, journal: taskJournal, executor: calendar, model: model,
+                currentIdentity: { (owner, install) }, event: { event in
+                    if event["type"] as? String == "confirmation_pending" { requestId = event["requestId"] as? String; needsApproval.signal() }
+                    if event["type"] as? String == "task_status" { done.signal() }
+                })
+            let tools = [["name": "phone_calendar_create", "actionName": "calendar.events.create"]]
+            let first = binding(owner: owner, install: install, runtime: host.runtimeInstanceId)
+            _ = try host.start(context: first, prompt: "Create it", modelId: "fixture", systemPrompt: "Fixture only", tools: tools)
+            try wait(done)
+            let job = try host.readTask(jobId: first.jobId)
+            precondition(job["status"] as? String == "done" && job["text"] as? String == "Fixture completed", "\(job)")
+            check(try taskJournal.calls(jobId: first.jobId).isEmpty)
+            let told = try GuguJavaScriptRuntime.json(["messages": model.asked])
+            precondition(told.contains("calendarNotConnected"), told)
+            calendar.granted = true
+            try host.revokeCalendarAccess() // what connecting does first
+            model.calls = 0
+            let next = GuguHostContext(ownerId: owner, installationId: install, agentUserId: first.agentUserId, sessionId: first.sessionId,
+                jobId: UUID().uuidString, contextEpoch: first.contextEpoch, runtimeInstanceId: host.runtimeInstanceId)
+            _ = try host.continueTask(previousJobId: first.jobId, context: next, prompt: "Connected, go on", modelId: "fixture", systemPrompt: "Fixture only", tools: tools)
+            try wait(needsApproval)
+            try host.approve(requestId: requestId!, nativeOwnerId: owner)
+            try wait(done)
+            check(try host.readTask(jobId: next.jobId)["status"] as? String == "done")
+            precondition(calendar.writes == 1)
+            receipts.append(["mode": "not_connected_then_connected", "status": "done", "fixtureCalendarWrites": calendar.writes])
+            try host.stop()
         }
         print(try GuguJavaScriptRuntime.json(["result": "pass", "kind": "native_journal_and_jsc_fixture_only", "journalCases": 9, "coordinatorCases": receipts, "realModelCalls": 0, "realEventKitCalls": 0]))
     }

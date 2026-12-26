@@ -98,6 +98,15 @@ export function ask(
   });
 }
 
+/** What an open Ask's card shows has moved on (an allowed password run is running): the same Ask, its payload patched. */
+export function amend(conversationId: string, itemId: string, patch: object): void {
+  const entry = hostAsks.get(conversationId)?.get(itemId);
+  if (!entry) return;
+  const { origin } = entry.request;
+  entry.request = { ...entry.request, origin: { ...origin, payload: { ...origin.payload as object, ...patch } } };
+  syncAsked(conversationId);
+}
+
 /** `respond` on a host's ask: refused (it stays asked), lost the race, or settled and handed to the host. */
 export function respond(
   timeline: SessionTimeline,
