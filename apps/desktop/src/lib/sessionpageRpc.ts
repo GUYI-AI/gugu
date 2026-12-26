@@ -183,6 +183,11 @@ export function machineRpc(deviceId: string, local = false) {
   return local ? rpcOn(null) : rpc(deviceId)
 }
 
+/** A phone's task host, asked call by call: the desktop keeps no window to a phone. */
+export function phoneRpc(deviceId: string) {
+  return createRPCClient<RpcRouter>((channel, ...args) => invokePhoneHost(deviceId, channel, args))
+}
+
 /** Marketplace and task screens use the same authenticated phone pipe to the selected computer. */
 export function phoneLibraryTransport(deviceId: string): RemoteLibraryTransport {
   return { rpc: machineRpc(deviceId), onEvent: (event, listener) => onMachineEvent(deviceId, event, listener) }
