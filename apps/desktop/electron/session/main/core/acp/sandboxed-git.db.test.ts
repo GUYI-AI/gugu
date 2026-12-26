@@ -52,13 +52,14 @@ it('writes the session\'s folder and reads nothing else, whatever the project\'s
 it.each([
   ['a file that names another repository', async (other: string) => writeFile(join(project, '.git'), `gitdir: ${other}/.git\n`)],
   ['a file that names another repository\'s worktree', async (other: string) => { git(other, 'worktree', 'add', '-q', join(root, 'theirs')); await writeFile(join(project, '.git'), `gitdir: ${other}/.git/worktrees/theirs\n`); }],
+  ['a submodule\'s', async (other: string) => { const own = join(other, '.git/modules/project'); await mkdir(own, { recursive: true }); await writeFile(join(project, '.git'), `gitdir: ${own}\n`); }],
   ['a link to another repository', async (other: string) => symlink(join(other, '.git'), join(project, '.git'))],
 ])('is not read at all when its .git is %s', async (_what, plant) => {
   await mkdir(project);
   await repository(join(root, 'other'));
   sandboxed(project);
   await plant(join(root, 'other'));
-  await expect(gitProgram(project)).rejects.toThrow();
+  await expect(gitProgram(project)).rejects.toThrow(`Use git in a terminal to see them: ${project}`);
   expect(mocks.boxedGit).not.toHaveBeenCalled();
 });
 

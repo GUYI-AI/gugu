@@ -192,6 +192,7 @@ const HOST_CATALOG = {
         account: '沙盒还不支持用账号登录的智能体。请让这个会话改用咕咕额度，或你自己添加的模型；不需要沙盒的话，在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
         homeFolder: '这个会话的文件夹包含你的整个主目录，所以不能在沙盒里运行。请换一个项目文件夹。',
         chatOnly: '终端还不支持沙盒，所以开着沙盒的会话只能用聊天。',
+        repositoryOutside: '看不了这里的改动：这个文件夹里开过沙盒，而它的 git 仓库在文件夹外面。请在终端里用 git 查看：{folder}',
         terminalDefault: '终端还不支持沙盒。请改用聊天，或者在 市场 → 智能体 → 高级 里关掉这个智能体的沙盒。',
         /** 起沙盒的那个进程说的,随这一次的计划带过去。 */
         start: {
@@ -706,6 +707,7 @@ const HOST_CATALOG = {
         account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, turn it off in Marketplace → Agents → Advanced, then start a new session.',
         homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run in the sandbox. Choose a project folder instead.',
         chatOnly: 'Terminals do not support the sandbox yet, so a sandboxed session can only be a chat.',
+        repositoryOutside: 'Changes cannot be shown here: a sandbox has run in this folder, and its git repository is outside the folder. Use git in a terminal to see them: {folder}',
         terminalDefault: 'Terminals do not support the sandbox yet. Use a chat instead, or turn off the sandbox for this agent in Marketplace → Agents → Advanced.',
         start: {
           missing: 'The sandbox could not start: this computer is missing something it needs ({missing}). Install it, then try again.',

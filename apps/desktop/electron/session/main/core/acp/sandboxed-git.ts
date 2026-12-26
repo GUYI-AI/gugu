@@ -10,6 +10,7 @@ import { getGitExecutable } from '@main/core/utils/exec';
 import { db } from '@main/db/client';
 import { sessions, workspaces } from '@main/db/schema';
 import { projectGuard } from './project-guard';
+import { hostText } from '../../../../../shared/host-localization';
 
 const isIn = (path: string, folder: string) => `${path}${sep}`.startsWith(folder + sep);
 
@@ -34,7 +35,7 @@ async function repositoryOutside(from: string, agentFolder?: string): Promise<st
   if (it.isDirectory()) return outside;
   const text = (file: string) => readFile(file, 'utf8').then((said) => resolve(dirname(file), said.replace(/^gitdir:/, '').trim()));
   const repository = it.isFile() ? await text(link) : undefined;
-  if (!repository || (agents(top) && !agents(repository) && await text(join(repository, 'gitdir')) !== link)) throw new Error(`Not known to be a repository of ${top}`);
+  if (!repository || (agents(top) && !agents(repository) && await text(join(repository, 'gitdir')).catch(() => undefined) !== link)) throw new Error(hostText(sessionHostCopy().sandbox.repositoryOutside, { folder: top }));
   return agents(repository) ? outside : [...outside, await text(join(repository, 'commondir')).catch(() => repository)];
 }
 
