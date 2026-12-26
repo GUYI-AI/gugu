@@ -6,7 +6,7 @@ image supplies its existing libraries and compiler toolchain. Missing inputs fai
 | Jobs | Previous dependency source and purpose | Current dependency source |
 | --- | --- | --- |
 | Unit shards, diagnostic Linux checks, Vitest cache seeding | APT `ripgrep`; real file-boundary regressions in `deviceActionsFiles.test.ts` | ripgrep 14.1.1, upstream musl release archive |
-| Desktop Linux build | APT `tmux` for `build:tmux`; `libnss3`, `libgtk-3-0t64`, `libgbm1`, `libasound2t64` for Electron/native rebuild | Static tmux 3.7b release from `mjakob-gh/build-static-tmux`; existing hosted Electron libraries, checked with `ldd` |
+| Desktop Linux build | APT `tmux` for `build:tmux`; `libnss3`, `libgtk-3-0t64`, `libgbm1`, `libasound2t64` for Electron/native rebuild | tmux: `build:tmux` fetches the pinned build the app ships; existing hosted Electron libraries, checked with `ldd` |
 | Android build and Gradle cache seeding | APT `icu-devtools`, `llvm`, `clang`, `lld`; inspect ARM64 ELF, filter ICU data and relink its data library | Hosted ICU tools (installed with `libicu-dev`) and `/usr/lib/llvm-18/bin`; preflight exercises the ARM64 Android linker |
 | Projection native media | APT `ffmpeg`, `gcc`, `libc6-dev` inside a Playwright container; encoding, decoding and Go race builds | Static FFmpeg/FFprobe 6.1.1 releases from `eugeneware/ffmpeg-static`; hosted GCC/libc development files; the same digest-pinned Playwright Chromium extracted onto the host |
 

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 
-const profiles = { unit: ['ripgrep'], desktop: ['tmux'], android: [], media: ['ffmpeg', 'ffprobe'] }
+const profiles = { unit: ['ripgrep'], desktop: [], android: [], media: ['ffmpeg', 'ffprobe'] }
 
 // Cache only source archives. Verify even cache hits, and extract fresh executables for each job.
 export async function verifiedArchive(tool, cache, fetchArchive = fetch) {
@@ -44,7 +44,7 @@ export async function setupLinuxTools(profile, env = process.env) {
     for (const binary of tool.binaries) {
       const path = join(directory, binary)
       await chmod(path, 0o755)
-      execFileSync(path, [name === 'tmux' ? '-V' : name.startsWith('ff') ? '-version' : '--version'], { stdio: 'inherit' })
+      execFileSync(path, [name.startsWith('ff') ? '-version' : '--version'], { stdio: 'inherit' })
       paths.push(dirname(path))
     }
     console.log(`${name}: verified ${tool.sha256} from ${tool.url}`)
