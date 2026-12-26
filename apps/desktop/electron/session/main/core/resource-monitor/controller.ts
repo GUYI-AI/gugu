@@ -38,7 +38,6 @@ export const resourceMonitorController = createRPCController({
     if (!snapshot?.internals) throw new Error('deep sample needs the monitor page and its advanced diagnostics open');
     const content = await captureDeepSample(snapshot);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const path = await appService.saveTextFile({ title: dialogTitle, defaultPath: `gugu-deep-sample-${stamp}.json`, content });
-    return ok(path ?? null);
+    return ok(await appService.saveTextFile({ title: dialogTitle, defaultPath: `gugu-deep-sample-${stamp}.json`, content }));
   },
 });

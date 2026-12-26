@@ -132,8 +132,8 @@ describe('AppService.saveTextFile', () => {
     const defaultPath = 'session-transcript.json';
     const filePath = join(testHome, 'cancelled.json');
     mocks.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath });
-    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeUndefined();
-    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, {
+    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeNull();
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith({
       title, defaultPath: join(testHome, 'downloads', defaultPath),
       filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
     });
@@ -144,7 +144,7 @@ describe('AppService.saveTextFile', () => {
     const filePath = join(testHome, 'chosen.guguext');
     mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath });
     await expect(appService.askSavePath({ defaultPath: 'demo-1.0.0.guguext' })).resolves.toBe(filePath);
-    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, {
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith({
       title: undefined, defaultPath: join(testHome, 'downloads', 'demo-1.0.0.guguext'),
       filters: [{ name: 'GUGUEXT', extensions: ['guguext'] }, { name: 'All files', extensions: ['*'] }],
     });
