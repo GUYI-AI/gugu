@@ -135,6 +135,7 @@ final class GuguIOSMessageBridge {
                                 } catch { done(.failure(error)) }
                             } }; return
                         }
+                        if name == "phone_file_read" { try self.readFile(context, args["file_path"] as? String ?? "", authorize, done); return }
                         guard ["message_send", "message_rules", "message_members", "message_history"].contains(name), let address = args["chat_id"] as? String else { throw Self.failure("unknown_method", "Native communication method is unavailable") }
                         self.resolveChat(address, authorize) { response in self.queue.async {
                             do {
@@ -248,6 +249,23 @@ final class GuguIOSMessageBridge {
                 if matches.count == 1 { done(.success(rows[matches[0]])); return }
                 if matches.isEmpty { throw Self.failure("invalid_args", "No message matches msg:\(ref) in this chat; message_history lists message ids") }
                 throw Self.failure("invalid_args", "msg:\(ref) matches \(matches.count) messages: \(matches.prefix(10).map { "msg:\($0)" }.joined(separator: ", ")). Pass a longer prefix or the full id")
+            } catch { done(.failure(error)) }
+        } }
+    }
+    /// The text of a file the message being answered names; no other file is read, whatever link the agent gives.
+    private func readFile(_ context: GuguHostContext, _ link: String, _ authorize: @escaping Authorize, _ done: @escaping (Result<Any, Error>) -> Void) throws {
+        let prefix = "gugu-file://"
+        guard link.hasPrefix(prefix), UUID(uuidString: String(link.dropFirst(prefix.count))) != nil,
+              let prompt = try store.record("inputs", id: context.jobId)?["prompt"] as? String, prompt.contains(link) else {
+            throw Self.failure("not_granted", "Only a file attached to the message you are answering can be read, by its gugu-file:// link")
+        }
+        perform(.readFile(itemId: String(link.dropFirst(prefix.count)), agentId: context.agentUserId), authorize) { response in self.queue.async {
+            do {
+                let file = try response.get() as? [String: Any] ?? [:]
+                guard file["status"] as? String == "ready", let chat = file["chat_id"] as? String else { throw Self.failure("not_granted", "This file is deleted or not visible") }
+                try self.usedChat(context, chat)
+                guard let text = file["text"] as? String else { throw Self.failure("unsupported", "This file is not UTF-8 text of up to 1 MB, which is all this phone tool reads") }
+                done(.success(["text": text, "sha256": file["sha256"] ?? NSNull()]))
             } catch { done(.failure(error)) }
         } }
     }

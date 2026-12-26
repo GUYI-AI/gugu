@@ -11,6 +11,9 @@ private func wait(_ work: (@escaping ([String: Any]) -> Void) -> Void) throws ->
 private final class Fixture {
     let binding: GuguIOSHostBinding, context: GuguHostContext, store: GuguIOSBackendStore
     let chat = UUID().uuidString.lowercased(), source = UUID().uuidString.lowercased(), recipient = UUID().uuidString.lowercased(), thread = UUID().uuidString.lowercased()
+    let attached = UUID().uuidString.lowercased(), fileChat = UUID().uuidString.lowercased()
+    /// What file-download answers for the attached file; without `text` it is not a text file.
+    var file: [String: Any] = [:]
     var allowed = true, sourceMember = true, moved = false, rules = "Preserve privacy", loseACK = true, writes = 0, sendIDs: [String] = [], requestBodies: [[String: Any]] = [], messages: Set<String> = []
     var calendarAllowed = true, revokeAfterSend = false, revokeAfterHistory = false
     /// The messages messages_by_id_as can see, with their seq.
@@ -21,7 +24,7 @@ private final class Fixture {
         context = .init(ownerId: owner, installationId: install, agentUserId: UUID().uuidString.lowercased(), sessionId: UUID().uuidString.lowercased(), jobId: UUID().uuidString.lowercased(), contextEpoch: UUID().uuidString.lowercased(), runtimeInstanceId: UUID().uuidString.lowercased())
         store = try .init(root: root, binding: binding)
         _ = try store.admit("agents", id: context.agentUserId, fingerprint: "fixture-agent") { ["ownerId": owner, "deviceId": binding.deviceId, "agentUserId": context.agentUserId, "sessionId": context.sessionId, "contextEpoch": context.contextEpoch] }
-        _ = try store.admit("inputs", id: context.jobId, fingerprint: "fixture") { ["agentId": context.agentUserId, "sessionId": context.sessionId, "contextEpoch": context.contextEpoch, "status": "running", "route": ["chatId": chat, "threadRootId": thread], "usedChatIds": [source]] }
+        _ = try store.admit("inputs", id: context.jobId, fingerprint: "fixture") { ["agentId": context.agentUserId, "sessionId": context.sessionId, "contextEpoch": context.contextEpoch, "status": "running", "prompt": "Which fall?\n\n[sales.csv](gugu-file://\(attached))", "route": ["chatId": chat, "threadRootId": thread], "usedChatIds": [source]] }
     }
     lazy var broker = try! GuguIOSCloudBroker(configuration: .init(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public"), credentials: { expected in
         guard self.allowed, expected == self.binding else { throw GuguHostFailure(code: "stale_context", message: "Native synthetic publication retired") }
@@ -39,6 +42,7 @@ private final class Fixture {
         case "message_history_as":
             value = [["id": UUID().uuidString.lowercased(), "sender_user_id": self.recipient, "content": "Synthetic private agent-visible history"]]
             if self.revokeAfterHistory { self.sourceMember = false }
+        case "file-download": value = self.file
         case "send_message_idempotent":
             let id = body["p_message_id"] as! String; self.sendIDs.append(id)
             if self.messages.insert(id).inserted { self.writes += 1 }
@@ -102,6 +106,19 @@ private final class Fixture {
         try require(lateRead["code"] as? String == "not_granted" && lateRead["data"] == nil, "Revocation during a history read released private data")
         f.revokeAfterHistory = false; f.sourceMember = true
         cases.append("source_revocation_during_history_read_withholds_data_after_HTTP_completion")
+        f.file = ["status": "ready", "chat_id": f.fileChat, "file_name": "sales.csv", "sha256": "sum", "text": "月份,销售额", "url": "https://storage.invalid/signed"]
+        let read = try f.invoke(reopened, "phone_file_read", ["file_path": "gugu-file://\(f.attached)"]), readData = read["data"] as? [String: Any]
+        let readBody = f.requestBodies.last { $0["ref"] != nil }
+        try require(read["ok"] as? Bool == true && readData?["text"] as? String == "月份,销售额" && Set(readData!.keys) == ["text", "sha256"], "An attached text file was not read, or its signed link reached the agent")
+        try require((readBody?["ref"] as? [String: Any])?["item_id"] as? String == f.attached && readBody?["as"] as? String == f.context.agentUserId, "The file was not read as the agent")
+        try require((try f.store.record("inputs", id: f.context.jobId)?["usedChatIds"] as? [String])?.contains(f.fileChat) == true, "The file's chat is missing from the task's sources")
+        let asked = f.requestBodies.filter { $0["ref"] != nil }.count
+        let other = try f.invoke(reopened, "phone_file_read", ["file_path": "gugu-file://\(UUID().uuidString.lowercased())"])
+        try require(other["code"] as? String == "not_granted" && f.requestBodies.filter { $0["ref"] != nil }.count == asked, "A file the message does not name was asked for")
+        f.file["text"] = nil
+        let picture = try f.invoke(reopened, "phone_file_read", ["file_path": "gugu-file://\(f.attached)"])
+        try require(picture["code"] as? String == "unsupported" && picture["data"] == nil, "A file that is not text was answered as read")
+        cases.append("attached_text_is_read_as_the_agent_and_no_other_file_is")
         f.moved = true
         let moved = try f.invoke(reopened, "message_send", args)
         try require(moved["code"] as? String == "not_granted" && f.sendIDs.count == 2, "Moved Agent identity reused old native outbox")
