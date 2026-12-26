@@ -125,6 +125,8 @@ final class FixtureModel: GuguModelCompleting {
             if mode == "write" {
                 try wait(needsApproval)
                 precondition(calendar.writes == 0)
+                let asked = try taskJournal.calls(jobId: context.jobId)[0]["confirmation"] as? [String: String]
+                precondition(asked?["title"]?.contains("Fixture only") == true && asked?["detail"]?.contains("2026-11-08T12:00:00+08:00") == true, "The card asks about the event as the agent wrote it: \(String(describing: asked))")
                 try expect("not_granted") { try host.approve(requestId: requestId!, nativeOwnerId: UUID().uuidString) }
                 try host.approve(requestId: requestId!, nativeOwnerId: owner)
                 try expect("not_granted") { try host.approve(requestId: requestId!, nativeOwnerId: owner) }

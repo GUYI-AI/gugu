@@ -4,6 +4,7 @@ import { agentsForOwner } from '../../../../packages/core/src/local/state/agentO
 import { createAgentRuntimeStateWriter } from '../../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
 import { createPhoneAgentReporter, recordPhoneToolStart } from '../phone-agent-presence.mjs'
 import { calendarTools } from './calendar-tools.mjs'
+import { setPhoneLocale } from '../phone-text.mjs'
 import { Agent } from '@earendil-works/pi-agent-core'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import { collapseSystemMessages, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript'
@@ -134,9 +135,10 @@ function streamFor(context) {
 
 async function run(command) {
   const { context } = command
+  setPhoneLocale(command.locale)
   if (active.has(context.sessionId)) throw new Error('Session is already running')
   const tools = [
-    ...calendarTools(command.tools, (toolCallId, actionName, args, signal) => native('tool.execute', { context, toolCallId, actionName, args }, signal)),
+    ...calendarTools(command.tools, (toolCallId, actionName, args, signal, confirmation) => native('tool.execute', { context, toolCallId, actionName, args, confirmation }, signal)),
     ...(command.communicationTools === true ? communicationTools((name, args, toolCallId, signal) => native('communication.invoke', { context, name, args, toolCallId }, signal)) : []),
   ]
   const model = { id: command.modelId, api: 'openai-completions', provider: 'gugu' }
