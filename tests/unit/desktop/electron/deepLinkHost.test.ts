@@ -39,15 +39,17 @@ describe('links the OS hands the desktop app', () => {
     expect(at.openedLinks.takeToOpen()).toEqual([])
   })
 
+  // Windows does not start with two links in a row that no `--` stands before.
   it.each([
-    ['one already opened', true, []], ['one not opened yet', false, ['gugu-beta://app/notes', 'gugu-beta://session/s1']],
-  ])('starts again without its first link and takes along %s', async (_name, opened, links) => {
-    const at = start('gugu-beta://team/invite#invitation_token=x', 'gugu-beta://app/notes')
-    at.fire('second-instance', {}, ['/gugu', 'gugu-beta://session/s1'])
+    ['nothing once all are opened', true, []], ['one not opened yet', false, ['gugu-beta://app/notes']],
+    ['two not opened yet', false, ['gugu-beta://app/notes', 'gugu-beta://session/s1']],
+  ])('starts again without its first link and takes along %s, after one `--`', async (_name, opened, links) => {
+    const at = start('--', 'gugu-beta://team/invite#invitation_token=x', 'gugu-beta://app/notes')
+    if (links.length !== 1) at.fire('second-instance', {}, ['/gugu', 'gugu-beta://session/s1'])
     if (opened) at.openedLinks.takeToOpen()
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     await scheduleDesktopRelaunch({ info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never)
-    expect(electron.relaunch.mock.calls).toEqual([[{ args: ['--flag', ...links] }]])
+    expect(electron.relaunch.mock.calls).toEqual([[{ args: ['--flag', '--', ...links] }]])
   })
 
   it('keeps one macOS hands over before there is a window', () => {

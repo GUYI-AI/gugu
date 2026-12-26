@@ -40,7 +40,8 @@ export function installDeepLinkHost({ state, focusMainWindow }: DeepLinkHostDeps
   })
 
   // The link this start was made with would be opened a second time; one not opened yet goes along.
-  setRelaunchArgs(() => [...process.argv.slice(1).filter(arg => !isGuguLink(arg)), ...openedLinks.unopened()])
+  // Keep the `--`: on Windows Electron refuses to start when anything follows a link, a second link too, unless it stands before them.
+  setRelaunchArgs(() => [...process.argv.slice(1).filter(arg => arg !== '--' && !isGuguLink(arg)), '--', ...openedLinks.unopened()])
   return { GUGU_LINK_SCHEME, openedLinks }
 }
 
