@@ -128,6 +128,12 @@ export interface DeviceRuntimeHostOptions {
   /** Native account-closure admission. A false value pauses this owner's work
    * without pretending its auth disappeared or stopping another owner's host. */
   ownerWorkAllowed?: (ownerId: string) => Promise<boolean>
+  /**
+   * @@@another-account - whether the data this process opened is another account's than `ownerId`. While it is, the host
+   * works for nobody: a tick only records this computer as that account's and calls `handOver`, which starts the process
+   * again on its data (asked at every tick until then).
+   */
+  anotherAccount?: { is: (ownerId: string) => boolean; handOver: (ownerId: string) => void }
   makeIdentityClient: (accessToken: string) => DeviceRuntimeIdentityClient
   nowIso?: () => string
   capabilities: DeviceCapabilitiesSource
@@ -428,7 +434,11 @@ class DeviceRuntimeLoop {
   }
 
   private async readWorkAuth() {
-    const auth = await this.options.authProvider.getAuth()
+    return this.admitted(await this.options.authProvider.getAuth())
+  }
+
+  private async admitted(auth: RuntimeAuth | null): Promise<RuntimeAuth | null> {
+    if (auth?.userId && this.options.anotherAccount?.is(auth.userId)) return null
     if (auth?.userId && this.options.ownerWorkAllowed && !await this.options.ownerWorkAllowed(auth.userId)) return null
     return auth
   }
@@ -526,7 +536,8 @@ class DeviceRuntimeLoop {
     this.unsubscribeDeviceRpc()
   }
 
-  private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
+  /** What the account before left here is cleared, and this computer is recorded as `ownerUserId`'s. */
+  private async takeOverFromPreviousOwner(ownerUserId: string): Promise<void> {
     if (this.persistedOwnerUserId === undefined) {
       this.persistedOwnerUserId = readDeviceRuntimeOwner(this.env)
     }
@@ -563,6 +574,10 @@ class DeviceRuntimeLoop {
       await writeDeviceRuntimeOwner(ownerUserId, this.env)
       this.persistedOwnerUserId = ownerUserId
     }
+  }
+
+  private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
+    await this.takeOverFromPreviousOwner(ownerUserId)
     const previousActive = this.activeOwnerUserId
     this.activeOwnerUserId = ownerUserId
     if (previousActive !== ownerUserId && this.options.onOwnerEstablished) {
@@ -776,12 +791,19 @@ class DeviceRuntimeLoop {
     this.blanketAnnouncementDuringTick = false
     const preClaim = this.startPreClaimTimer(trigger)
     try {
-      const auth = await this.readWorkAuth()
+      const signedIn = await this.options.authProvider.getAuth()
+      const auth = await this.admitted(signedIn)
       if (!auth?.accessToken || !auth.userId) {
         this.unsubscribeOwner()
         this.lastAuth = null
         this.lastTickAt = this.readNowMs()
         this.queueBelievedEmpty = false
+        // Asked before whether the account may work: one being closed is closed from its own data too.
+        if (signedIn?.userId && this.options.anotherAccount?.is(signedIn.userId)) {
+          await this.takeOverFromPreviousOwner(signedIn.userId)
+          this.activeOwnerUserId = null
+          this.options.anotherAccount.handOver(signedIn.userId)
+        }
         return { skipped: true }
       }
       await this.establishOwnerBoundary(auth.userId)
