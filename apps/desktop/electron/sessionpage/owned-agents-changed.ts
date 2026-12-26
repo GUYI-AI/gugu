@@ -9,6 +9,7 @@ import { onWindowAttached } from '../server/window-calls'
  * With accounts in their own processes the sessions are in the account's: the window passes the news on over its link and
  * does nothing itself. News that came while no link was open is not kept: the account's process looks once more whenever
  * the window connects (`lookAgainWhenWindowConnects`). A news that could not be passed on is logged by the page.
+ * A server has no window: it reads the account log itself (server-agent-changes.ts).
  */
 export function createOwnedAgentsChanged(deps: {
   /** The shown account's process; null where the sessions are in this process. */

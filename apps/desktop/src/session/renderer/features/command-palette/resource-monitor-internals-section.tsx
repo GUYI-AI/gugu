@@ -99,7 +99,7 @@ function DeepSampleButton() {
   const run = async () => {
     setRunning(true);
     try {
-      const res = await rpc.resourceMonitor.deepSample(translate('palette.deepSampleTitle'));
+      const res = await rpc.resourceMonitor.deepSample(translate('palette.deepSampleTitle'), (await rpc.resourceMonitor.getSnapshot()).data);
       if (res.success && res.data) toast({ title: translate('palette.deepSampleSaved'), description: res.data, tier: 'success' });
     } catch (error) {
       log.error({ error: String(error) }, 'deep sample failed');

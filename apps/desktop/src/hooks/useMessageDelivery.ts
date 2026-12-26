@@ -4,6 +4,8 @@ import type { MessageAgentWakes, MessageRecipientFacts } from '@gugu/core/shared
 import { deliveryWaits as deriveDeliveryWaits, type HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 
+const NO_BOTS: ReadonlyMap<string, unknown> = new Map()
+
 /**
  * Who my messages are delivered to, and which of them still wait for an agent no running instance can reach.
  * One source for the main line, a topic and Quick Chat: the agents each message wakes and the line's agents.
@@ -14,6 +16,7 @@ export function useMessageDelivery(
   memberReadSeqs: Record<string, number>,
   memberProfiles: Record<string, MemberProfileCardModel> = {},
   memberJoinSeqs?: Record<string, number>,
+  bots: ReadonlyMap<string, unknown> = NO_BOTS,
 ): { recipientFacts: MessageRecipientFacts; deliveryWaits: ReadonlyMap<string, HeldMessage> } {
   // The agents my messages wake come on their rows (a message row's `wakes`; a page read's overlays). They never change
   // once known, so this view's map only changes when the set of known ids does: rows keep their memo across unrelated
@@ -32,6 +35,7 @@ export function useMessageDelivery(
   const agentIds = useMemo(() => new Set(agentKey ? agentKey.split(',') : []), [agentKey])
   // A member is not counted for what was sent before they joined (@@@roster-delta).
   const recipientFacts = useMemo(() => ({ agentIds, wakes, joins: memberJoinSeqs }), [agentIds, wakes, memberJoinSeqs])
-  const deliveryWaits = useMemo(() => deriveDeliveryWaits(messages, memberReadSeqs, wakes), [messages, memberReadSeqs, wakes])
+  const botKey = [...bots.keys()].sort().join(',')
+  const deliveryWaits = useMemo(() => deriveDeliveryWaits(messages, memberReadSeqs, wakes, new Set(botKey.split(','))), [messages, memberReadSeqs, wakes, botKey])
   return { recipientFacts, deliveryWaits }
 }
