@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { createGitExec } from '@gugu/session-core/git/git-env';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
-import { installedOfferedAgents } from '@main/core/dependencies/dependency-managers';
+import { installedOfferedAgents } from '@main/core/dependencies/installed-offered-agents';
 import { PROJECT_CONFIG_FILE_NAMES } from '@shared/core/project-settings/project-settings';
 
 /**

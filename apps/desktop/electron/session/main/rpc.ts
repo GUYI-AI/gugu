@@ -34,6 +34,7 @@ import { appSettingsController } from './core/settings/controller';
 import { providerSettingsController } from './core/settings/provider-settings-controller';
 import { sessionCreateController } from './core/sessions/create-controller';
 import { terminalsController } from './core/terminals/controller';
+import { heldScriptsController } from './core/terminals/held-scripts';
 import { usageController } from './core/usage/controller';
 import { viewStateController } from './core/view-state/controller';
 
@@ -80,6 +81,7 @@ export const rpcRouter = createRPCRouter({
     gitWorktree: gitWorktreeController,
     files: createWorkspaceFileSystemController(() => import('./core/apps/app-files').then(({ documentPlace, besideDocument }) => ({ documentPlace, besideDocument }))),
     editor: editorBufferController,
+    scripts: heldScriptsController,
   }),
 });
 

@@ -38,7 +38,7 @@ vi.mock('@main/core/agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp
 vi.mock('@main/core/agents/plugin-registry', () => ({ getPlugin: (id: string) => ({
   metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'] } : undefined } },
 }) }));
-vi.mock('@main/core/dependencies/dependency-managers', () => ({ installedOfferedAgents: () => ['claude', 'codex'] }));
+vi.mock('@main/core/dependencies/installed-offered-agents', () => ({ installedOfferedAgents: () => ['claude', 'codex'] }));
 vi.mock('@main/core/agents/agent-spawn-env', () => ({ readProviderSettings: async (id: string) => ({ sandbox: mocks.on.has(id) || undefined }) }));
 
 const { createSessionStartingNow } = await import('./operations/createSession');

@@ -703,7 +703,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
             title: translate('sessionImport.alreadyImportedTitle'),
             description: translate('sessionImport.alreadyImportedDescription'),
           });
-        }
+        } else if (single.notSandboxed) toast({ title: translate('sessionImport.notSandboxed') });
         setIsImporting(false);
         await openSession({ projectId: single.projectId, sessionId: single.sessionId }, row.machine);
         return;
@@ -722,7 +722,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
           description:
             counts.existing > 0
               ? translate('sessionImport.existingToast', { count: counts.existing })
-              : undefined,
+              : results.some((one) => one.kind === 'imported' && one.notSandboxed) ? translate('sessionImport.notSandboxed') : undefined,
         });
       }
       refreshAll();

@@ -171,7 +171,7 @@ export function createWorkspaceFactory(
           },
         });
         void (async () => {
-          // `@@@scripts-by-hand`: the project's code is its agent's to change, and so is whatever these run.
+          // `@@@scripts-by-hand`
           if (await sandboxedAround(ws.path)) return;
           if (scripts?.setup && (projectSettings.autoRunSetupScriptOnSessionCreation ?? true)) {
             const setupResult = await runLifecycleScriptWithPolicy({
