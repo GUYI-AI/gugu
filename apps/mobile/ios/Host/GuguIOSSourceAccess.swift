@@ -80,9 +80,14 @@ final class GuguIOSSourceAccess {
             inputs[context.jobId] = input; agents[context.agentUserId] = agent; state["inputs"] = inputs; state["agents"] = agents
         }
     }
+    /// The agent's current context, or one of this same session that has ended: a request already on its way when it was
+    /// renewed is still for this session.
+    static func context(_ epoch: String, belongsTo agent: [String: Any]) -> Bool {
+        agent["contextEpoch"] as? String == epoch || (agent["endedEpochs"] as? [String])?.contains(epoch) == true
+    }
     private func agent(_ id: String, _ session: String, _ epoch: String) throws -> [String: Any] {
         guard let row = try store.record("agents", id: id), row["agentUserId"] as? String == id, row["ownerId"] as? String == store.binding.ownerId, row["deviceId"] as? String == store.binding.deviceId,
-              row["sessionId"] as? String == session, row["contextEpoch"] as? String == epoch else { throw Self.failure("stale_context", "Source registry context changed") }; return row
+              row["sessionId"] as? String == session, Self.context(epoch, belongsTo: row) else { throw Self.failure("stale_context", "Source registry context changed") }; return row
     }
     private func perform(_ operation: GuguIOSCloudOperation, completion: @escaping (Result<Any, Error>) -> Void) {
         do { try check() } catch { completion(.failure(error)); return }

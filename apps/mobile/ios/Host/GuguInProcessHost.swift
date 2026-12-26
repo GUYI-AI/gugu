@@ -86,6 +86,16 @@ final class GuguInProcessHost {
         return view
     }
 
+    /// The owner's own record of a task. Losing the calendar ends what an agent may read (`readTask`), not what its owner sees.
+    func viewTask(jobId: String) throws -> [String: Any] {
+        do { return try readTask(jobId: jobId) } catch { guard isPermissionFailure(error) else { throw error } }
+        var view = try journal.job(jobId)
+        guard let raw = view["context"] as? [String: Any] else { throw failure("invalid_journal", "Task binding is missing") }
+        try checkHistoricalIdentity(GuguHostJournal.context(raw))
+        view["nativeCalls"] = try journal.calls(jobId: jobId)
+        return view
+    }
+
     /// Internal backend read, not a capability declaration. The registry must
     /// supply its verified session context; renderer input cannot create one.
     func readFailureNotice(_ input: [String: Any], completion: @escaping ([String: Any]) -> Void) throws {
@@ -98,14 +108,14 @@ final class GuguInProcessHost {
                       completion: @escaping ([String: Any]) -> Void) throws {
         try checkHistoricalIdentity(context)
         guard ["snapshot", "after", "older"].contains(method) else { throw failure("unknown_method", "Unsupported native timeline read") }
-        let jobs = try journal.jobs(in: context)
+        let jobs = try journal.jobs(in: context, everyEpoch: true)
         let ids = try jobs.map { job -> String in
             guard let raw = job["context"] as? [String: Any] else { throw failure("invalid_journal", "Task binding is missing") }
             return try GuguHostJournal.context(raw).jobId
         }
-        let authorized = try ids.map { try readTask(jobId: $0) }
-        let key = [context.ownerId, context.installationId, context.agentUserId, context.sessionId, context.contextEpoch, runtimeInstanceId].joined(separator: ":")
-        var input: [String: Any] = ["key": key, "sessionId": context.sessionId, "jobs": authorized, "method": method, "trim": trim, "pendingRequests": pendingRequests, "queuedPrompts": queuedPrompts, "settlements": settlements]
+        let views = try ids.map { try viewTask(jobId: $0) }
+        let key = [context.ownerId, context.installationId, context.agentUserId, context.sessionId, runtimeInstanceId].joined(separator: ":")
+        var input: [String: Any] = ["key": key, "sessionId": context.sessionId, "jobs": views, "accessChanged": GuguPhoneText.say("calendarAccessChanged"), "method": method, "trim": trim, "pendingRequests": pendingRequests, "queuedPrompts": queuedPrompts, "settlements": settlements]
         input["retriedJobIds"] = retriedJobIds
         input["interruptedInputs"] = interruptedInputs
         input["inputOrder"] = inputOrder
@@ -114,7 +124,6 @@ final class GuguInProcessHost {
             guard let self else { completion(["ok": false, "code": "cancelled", "message": "Native host stopped before projection"]); return }
             do {
                 try self.checkHistoricalIdentity(context)
-                for id in ids { _ = try self.readTask(jobId: id) }
                 completion(reply)
             } catch { completion(self.envelope(error)) }
         }

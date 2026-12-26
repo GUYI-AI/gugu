@@ -11,7 +11,9 @@ export default {
   "usagePopover": {
     "readFailed": "Could not read usage. Try again.",
     "signedOut": "Not signed in",
-    "credits": "Remaining credits",
+    "credits": "Credits left",
+    "low": "Low · {{credits}}",
+    "readFailedShort": "Couldn't load",
     "fullUsage": "View full usage"
   },
   "referrals": {
@@ -955,6 +957,7 @@ export default {
     "spaceSwitchFailed": "Could not switch accounts",
     "spaceKept": "You are still on the same account. The one you just signed in to is in the account menu: switch to it once your tasks are done.",
     "spaceList": "Accounts signed in on this computer",
+    "spaceSwitch": "Switch account",
     "back": "Back",
     "chats": "Chats",
     "contacts": "Contacts",
@@ -964,6 +967,7 @@ export default {
       "taskBridgeUnavailable": "The Agents page cannot be opened in this environment"
     },
     "feedback": "Send feedback",
+    "feedbackShort": "Feedback",
     "imagePreview": {
       "thumbnails": "Thumbnails",
       "fit": "Fit to window",

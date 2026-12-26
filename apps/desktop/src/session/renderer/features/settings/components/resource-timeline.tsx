@@ -81,7 +81,10 @@ export const ResourceTimeline = observer(function ResourceTimeline({ compact = f
   const shownError = error || (historyReading.state === 'error' ? messageForUser(historyReading.error) : '');
   const action = async (kind: 'export' | 'clear') => {
     try {
-      if (kind === 'export') await rpc.resourceMonitor.exportHistory(t('resourceMonitor.export'));
+      if (kind === 'export') {
+        const path = await rpc.app.askSavePath({ title: t('resourceMonitor.export'), defaultPath: `gugu-resource-history-${Date.now()}.json` });
+        if (path) await rpc.resourceMonitor.exportHistory(path);
+      }
       else { await rpc.resourceMonitor.clearHistory(); setSelected(null); await resourceHistory.refresh(); }
     } catch (e) { fail(e); }
   };
