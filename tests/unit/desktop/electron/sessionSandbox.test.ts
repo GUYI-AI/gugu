@@ -19,7 +19,6 @@ vi.mock('@gugu/core/local/state/agentFileBoundary', async (original) => {
   } }
 })
 
-const REFUSED = '这个智能体开着沙盒，不能用这个工具'
 let root: string
 let plan: AgentSandboxPlan
 
@@ -29,10 +28,11 @@ beforeEach(async () => {
   await mkdir(project)
   await mkdir(config)
   await writeFile(join(project, 'a.txt'), 'a')
-  await writeFile(join(config, 'auth.json'), '{}')
+  await mkdir(join(root, 'shared'))
+  await writeFile(join(root, 'shared/auth.json'), '{}')
   await writeFile(join(root, 'secret.txt'), 's')
   await symlink(join(root, 'secret.txt'), join(project, 'link.txt'))
-  plan = { write: [project, config], read: [], keep: [], hide: [join(config, 'auth.json')], loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [] }
+  plan = { write: [project, config], read: [], keep: [], hide: [join(root, 'shared')], loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [] }
   await mkdir(plan.handed)
   plan.read.push(plan.handed)
 })
@@ -44,29 +44,33 @@ describe('admitSandboxedTool', () => {
     await admitSandboxedTool(undefined, 'message_send', { file_path: join(root, 'secret.txt') })
   })
 
-  it.each(['js', 'session_open_in_tab', 'password_run', 'app_create', 'app_pack', 'app_install', 'app_manage', 'device_call', 'html_preview', 'office__open',
-    'message_send_as_owner', 'contact_friend', 'message_invite', 'group_add_agent', 'group_set_role', 'group_webhook', 'group_folder_add', 'expert_save', 'password_fill',
-    'group_announcement_post', 'topic_delete', 'session_search', 'session_set_parent', 'session_stop',
-    'password_credentials', 'owner_friends_list', 'group_avatar_set', 'group_leave', 'activity_list', 'activity_context',
-    'group_bot', 'group_create', 'group_update', 'group_join_decide', 'group_remove_member', 'group_folder_remove', 'topic_invite',
-    'group_announcement_update', 'group_announcement_delete', 'session_archive', 'password_save', 'js_reset',
-    'a_tool_nobody_reviewed', 'constructor'])(
-    'refuses %s, called by name or through catalog_call', async (tool) => {
-      await expect(admitSandboxedTool(plan, tool, {})).rejects.toThrow(REFUSED)
-      await expect(admitSandboxedTool(plan, 'catalog_call', { tool: ` ${tool} `, args: {} })).rejects.toThrow(REFUSED)
+  it.each(['js', 'js_reset', 'session_open_in_tab', 'html_preview', 'app_create', 'app_pack', 'app_install', 'app_manage',
+    'password_run', 'password_fill', 'password_credentials', 'password_save', 'group_webhook', 'group_bot', 'activity_context', 'session_search',
+    'group_folder_add', 'device_call', 'expert_save', 'message_send_as_owner', 'message_invite', 'group_add_agent', 'group_join_decide', 'contact_friend',
+    'office__open', 'a_tool_nobody_reviewed', 'constructor'])(
+    'refuses %s, called by name or through catalog_call, and says why and what to do', async (tool) => {
+      const said = new RegExp(`^这个智能体开着沙盒，不能这样用 ${tool}：.{4,}请.{4,}。$`)
+      await expect(admitSandboxedTool(plan, tool, {})).rejects.toThrow(said)
+      await expect(admitSandboxedTool(plan, 'catalog_call', { tool: ` ${tool} `, args: {} })).rejects.toThrow(said)
     })
 
-  it.each(['message_history', 'session_message', 'session_spawn', 'schedule_create', 'web_search', 'generate_image', 'topic_open'])('lets %s through', async (tool) => {
+  it.each(['message_history', 'session_message', 'session_spawn', 'web_search', 'generate_image', 'topic_open', 'topic_invite', 'topic_delete', 'group_create',
+    'group_list', 'group_folder_list', 'group_folder_remove', 'group_update', 'group_set_role', 'group_avatar_set', 'group_leave', 'group_remove_member',
+    'group_announcement_post', 'group_announcement_update', 'group_announcement_delete', 'owner_friends_list', 'activity_list',
+    'session_set_parent', 'session_stop', 'session_archive', 'schedule_create'])('lets %s through', async (tool) => {
     await admitSandboxedTool(plan, tool, {})
     await admitSandboxedTool(plan, 'catalog_call', { tool, args: {} })
   })
 
-  it.each([['session_get', 'session_id', {}], ['session_children', 'session_id', {}],
-    ['schedule_list', 'session_id', {}], ['schedule_cancel', 'session_id', { schedule_id: 'schedule:a' }]])(
-    'lets %s through, but not with %s', async (tool, name, args) => {
-      await admitSandboxedTool(plan, tool, args)
-      await expect(admitSandboxedTool(plan, tool, { ...args, [name]: 'x' })).rejects.toThrow(`不能带 ${name}`)
-      await expect(admitSandboxedTool(plan, 'catalog_call', { tool, args: JSON.stringify({ ...args, [name]: 'x' }) })).rejects.toThrow(`不能带 ${name}`)
+  it.each(['schedule_list', 'schedule_cancel'])('lets %s through, for another session too', async (tool) => {
+    await admitSandboxedTool(plan, tool, { session_id: 'x' })
+  })
+
+  it.each([['session_get', 'session_id', 'session_peers'], ['session_children', 'session_id', 'session_peers'], ['group_create', 'members', '请主人拉人']])(
+    'lets %s through, but not with %s', async (tool, name, instead) => {
+      await admitSandboxedTool(plan, tool, {})
+      await expect(admitSandboxedTool(plan, tool, { [name]: ['x'] })).rejects.toThrow(instead)
+      await expect(admitSandboxedTool(plan, 'catalog_call', { tool, args: JSON.stringify({ [name]: ['x'] }) })).rejects.toThrow(instead)
     })
 
   it('reads arguments that come as JSON text', async () => {
@@ -88,7 +92,7 @@ describe('admitSandboxedTool', () => {
     ['a link in the project that leads outside', () => ({ file_path: 'link.txt' })],
     ['a way out by ..', () => ({ file_path: '../secret.txt' })],
     ['a home path', () => ({ cwd: '~/.ssh' })],
-    ['the sign-in file', () => ({ file_path: join(root, 'config/auth.json') })],
+    ['the sign-in file', () => ({ file_path: join(root, 'shared/auth.json') })],
     ['a path in a field with another name', () => ({ source: join(root, 'secret.txt') })],
     ['a path inside a list', () => ({ files: [{ file_path: join(root, 'secret.txt') }] })],
   ])('refuses %s', async (_name, args) => {
@@ -129,7 +133,7 @@ describe('the file a tool reads', () => {
     expect(await readFile(copy, 'utf8')).toBe('a')
   })
 
-  it.each([['a file outside', () => join(root, 'secret.txt')], ['the sign-in file', () => join(root, 'config/auth.json')]])(
+  it.each([['a file outside', () => join(root, 'secret.txt')], ['the sign-in file', () => join(root, 'shared/auth.json')]])(
     'is refused when a link to %s takes its place between the check and the read', async (_what, target) => {
       race.now = () => linkOver(target())
       await expect(admitSandboxedTool(plan, 'file_put', { file_path: 'a.txt' })).rejects.toThrow()

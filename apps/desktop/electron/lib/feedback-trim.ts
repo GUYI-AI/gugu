@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises'
+import { openRecord as open } from '@gugu/core/local/files/openChecked'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { FeedbackContext } from '../../shared/feedback-attachments'

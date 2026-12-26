@@ -24,7 +24,7 @@ import { handFileToSession, sessionSandbox } from './foundation/session-sandbox'
 import { admitSandboxedTool } from './permissions/sandboxed-tools'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, sessionContextOf } from './mcp/gugu-im-server.mjs'
+import { advertisedTool, createGuguImServer, createSessionState, requireSeatOf, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, sessionContextOf } from './mcp/gugu-im-server.mjs'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { guguToolsOff, liveGuguServers, registeredTools, switchGuguTools } from './sessionpage/gugu-tools-off'
 import { registerGuguWidgetTool } from './mcp/gugu-widget-tool'
@@ -312,7 +312,9 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
       ? withResolvedChatId(async (action, requestSignal) => {
           const run = getContext().runSessionAction
           if (!run) throw new Error('session_* tools are unavailable for this grant')
-          return run(action, anySignal([grantSignal, requestSignal]))
+          const context = getContext(), spawn = action as { action?: unknown } | null
+          const held = context.kind === 'social' && context.sandboxed?.() && spawn?.action === 'spawn' ? { ...spawn, requireSeat: socialResolver(requireSeatOf) } : action
+          return run(held, anySignal([grantSignal, requestSignal]))
         }, resolveChatId)
       : undefined
     registerGuguSessionTools(server, sessionDispatcher, trackRequest)

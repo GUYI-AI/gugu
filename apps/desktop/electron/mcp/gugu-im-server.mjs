@@ -764,6 +764,28 @@ export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
   return resolved
 }
 
+/**
+ * @@@sandbox-seat - a sandboxed agent brings no one into a group they are not in, itself included. The server seats an
+ * agent that speaks or opens a topic where only its owner is, and one named when a topic opens, so whatever writes to a
+ * chat asks here first: it, and whoever it names, must be in the group now (a topic's is the one it grew from). Asked at
+ * every call; when that cannot be told, the answer is no.
+ */
+async function requireSeat(deps, chatId, named = []) {
+  if (!deps.context.sandboxed?.()) return
+  let seated
+  try {
+    const group = await folderChatIdOf(deps, chatId)
+    seated = new Set((await memberRowsOfMyChat(group, deps)).map((member) => String(member.user_id)))
+  } catch (error) {
+    throw new Error(`这个智能体开着沙盒，没查到那个群里有谁，所以没有做：${error instanceof Error ? error.message : String(error)}。请稍后再试，或者请主人来做。`)
+  }
+  if (!seated.has(deps.context.agentId)) throw new Error('这个智能体开着沙盒，不能在自己不在的群里说话、开话题或放东西。请主人先把它拉进那个群。')
+  const outside = named.filter((id) => !seated.has(id))
+  if (outside.length) throw new Error(`这个智能体开着沙盒，只能点名已经在来源群里的成员，这些不在：${outside.join('、')}。请主人先把对方拉进群。`)
+}
+/** The same, for the host: a child it starts joins `chatId`. */
+export const requireSeatOf = async (context, chatId, injected = {}) => requireSeat(createDeps(context, injected), chatId)
+
 async function requireChat(args, deps) {
   const explicit = args && typeof args.chat_id === 'string' ? args.chat_id.trim() : ''
   if (explicit) return await resolveChatIdInput(explicit, deps)
@@ -1762,6 +1784,7 @@ async function handleMessage(given, deps) {
   }
   const chatId = target.chatId
   if (args.action === 'send') {
+    await requireSeat(deps, chatId)
     // @@@reply-thread — 发出的消息一律落在 chat_id 的时间线上:界面不显示带 thread_root_id 的消息(主时间线把它们
     // 滤掉,也没有打开回复串的入口),所以回一条旧 thread 里的消息也 ❌ 继承它的 thread。就某条消息单开讨论是话题
     // (topic_open,一个独立的 chat)。schema 不收 message_send 的 thread_root_id(写类不认识的键直接拒)。
@@ -2325,6 +2348,7 @@ async function openTopicFromTool(args, deps) {
   // #84 库里的 create_topic 只要主人在来源线就放行 agent;来源是主人与好友的私聊时,开话题等于把好友拉进来、
   // 再往那条私聊里留一条「X 开了话题」—— 绕过「那里只读不写,以主人名义说话只走代发」。
   await assertNotOwnerFriendDm(deps, sourceChatId, 'topic_open', 'message_send_as_owner')
+  await requireSeat(deps, sourceChatId, memberUserIds ?? [])
   const rows = await deps.restRpc('create_topic', {
     p_source_chat_id: sourceChatId,
     p_source_message_id: sourceMessageId,
@@ -3737,6 +3761,7 @@ export const TOOL_DEFS = [
     }),
     handler: async (args, deps) => {
       const chatId = await requireChat(args, deps)
+      await requireSeat(deps, chatId)
       if (args.file && args.folder !== undefined) throw new Error('file_put: folder places a new file; a replaced file stays where it is (move it with the Files App)')
       const item = await putFile(args, deps, { chatId, folder: args.folder })
       // `file` is the file's link; `stamp` is what a next file_put names with it — none for a read-only file.
@@ -4239,6 +4264,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   if (source?.is_whisper) throw new Error('widget_send cannot publish a reply to a whisper')
   const members = await memberRowsOfMyChat(chatId, deps)
   if (!members.some(member => String(member.user_id) === context.agentId)) throw new Error('widget_send: the agent must be a member of this chat')
+  await requireSeat(deps, chatId)
   await assertNotTerminalOwnerChat(deps, chatId, members, 'widget_send')
   const widget = parseWidgetMessage(content)
   if (!widget) throw new Error('widget_send: a valid v2 widget is required')

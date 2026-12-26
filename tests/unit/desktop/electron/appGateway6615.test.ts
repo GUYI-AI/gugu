@@ -217,7 +217,7 @@ describe('the extension gateway (#6615)', () => {
     const { servers } = await buildAppGateway(host, { grantKey: 'taskpage:boxed', ownerUserId: 'owner-1', subjectId: 'agent-boxed', agentId: 'boxed' }, [notes], (message) => { throw new Error(message) })
     const client = await connect(servers[0]!)
     recordSessionSandbox('boxed', { write: ['/project'], read: [], keep: [], hide: [], loopback: [], tmp: '/t', handed: '/h', tmpEnv: [] }, {})
-    expect(await client.callTool({ name: 'add_note', arguments: {} })).toMatchObject({ isError: true, content: [{ text: 'error: 这个智能体开着沙盒，不能用这个工具' }] })
+    expect(await client.callTool({ name: 'add_note', arguments: {} })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('它在沙盒外运行') }] })
     expect(calls).toHaveLength(0)
     recordSessionSandbox('boxed', 'open', {})
     await client.callTool({ name: 'add_note', arguments: {} })

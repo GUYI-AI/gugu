@@ -1,14 +1,16 @@
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, sep } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
+import { createGitExec } from '@gugu/session-core/git/git-env';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
+import { prepareSandboxHome, sandboxConfigRoot } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
 import { sessions, workspaces } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
@@ -19,6 +21,12 @@ export async function sessionSandboxed(...sessionIds: readonly (string | null | 
   const ids = sessionIds.filter((id): id is string => !!id);
   const rows = await db.select({ config: sessions.config }).from(sessions).where(inArray(sessions.id, ids));
   return rows.some(({ config }) => config?.sandbox === true);
+}
+
+/** A sandboxed engine's answer can be the agent's own: with the id of another session, this one would be read as that. */
+export async function requireOwnAgentSession(sessionId: string, providerSessionId: string): Promise<void> {
+  const [other] = await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.providerSessionId, providerSessionId), ne(sessions.id, sessionId)));
+  if (other && await sessionSandboxed(sessionId)) throw new Error(`Sandboxed session ${sessionId} answered with the agent session of another one`);
 }
 
 /** This harness's sandbox declaration on this computer; undefined = not tried there, so it cannot be turned on. */
@@ -54,7 +62,7 @@ export async function sandboxAtBirth(input: {
 }
 
 /** What the engines take orders from in a project, any of them: a sandboxed Codex must not write what Claude outside obeys. */
-const projectOrders = (): string[] => pluginRegistry.getAll().flatMap(({ capabilities }) => capabilities.sessionBundle.sandbox?.keep.project ?? []);
+const projectOrders = (): string[] => pluginRegistry.getAll().flatMap(({ capabilities }) => capabilities.sessionBundle.sandbox?.keep ?? []);
 
 /**
  * @@@git-redirect-guard - what git runs a command from in a project, and the files that say where it reads those from.
@@ -68,8 +76,25 @@ async function plannedGitGuard(project: string): Promise<string[]> {
   const stat = await lstat(gitDir).catch(() => null);
   if (!stat?.isDirectory()) return [gitDir];
   const commondir = join(gitDir, 'commondir');
-  if (!existsSync(commondir)) await writeFile(commondir, '.');
+  await writeFile(commondir, '.', { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
   return ['.git/hooks', '.git/config', '.git/commondir', '.git/config.worktree'].map((name) => join(project, name));
+}
+
+/** The git settings whose command Gugu's own `git status` and `git fetch` run. */
+const GIT_COMMANDS = /^(filter\..+\.(clean|smudge|process)|core\.(fsmonitor|sshcommand|askpass|gitproxy)|credential\.(.+\.)?helper|hook\..+\.command|remote\..+\.uploadpack)$/;
+
+/** Files of the project that those settings name: only these, not what such a script goes on to load. */
+async function gitCommandFiles(project: string): Promise<string[]> {
+  const git = createGitExec({ cwd: project });
+  const said = (...args: string[]) => git.exec(args).then(({ stdout }) => stdout, () => '');
+  const top = (await said('rev-parse', '--show-toplevel')).trim() || project;
+  const words = (await said('config', '--list', '-z')).split('\0').map((entry) => entry.split(/\n([^]*)/))
+    .flatMap(([key, value]) => (GIT_COMMANDS.test(key!) ? (value ?? '').split(/[\s'"=;|&()]+/) : []));
+  const files = words.filter((word) => word.includes('/')).map((word) => resolve(top, word));
+  for (const word of words) if (word && !word.includes('/') && await lstat(join(top, word)).catch(() => null)) files.push(join(top, word));
+  // One that is a link is run from where it leads.
+  const real = await Promise.all(files.map((file) => realpath(file).catch(() => file)));
+  return [...new Set([...files, ...real])].filter((file) => file.startsWith(project + sep));
 }
 
 /** The `.git/commondir` we seeded with `.` (only ever that content): removed once no sandboxed session needs it. */
@@ -105,16 +130,26 @@ async function hostFiles(envelope: unknown): Promise<string[]> {
   return [...new Set([...named, ...nested.flat()])];
 }
 
+/** This start's config folder (`sandbox-home.ts`). A side chat runs in its source's as it is: that one's engine may be running there. */
+async function sessionConfigRoot(input: Parameters<typeof planSandbox>[0], bring: readonly string[]): Promise<string> {
+  if (input.sourceSessionId) return sandboxConfigRoot(input.sourceSessionId);
+  const [row] = input.forkFromProviderSessionId && !input.providerSessionId
+    ? await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, input.sessionId)) : [];
+  const source = row?.config?.forkedFrom?.sessionId;
+  const records = getPlugin(input.providerId).capabilities.sessionBundle.configRoot?.carryExclusions?.filter((one) => one.upgradeHistory).map(({ path }) => path) ?? [];
+  return prepareSandboxHome(input.sessionId, bring, source ? { source, records } : undefined);
+}
+
 /**
  * Everything one sandboxed start may touch. The model has to come through one of Gugu's local services, which keep the
  * real key outside: a model added in Gugu, or Gugu credits. A harness on its own account signs in from a file every
  * command could read, so that start is refused until the sign-in can stay outside too.
  */
 export async function planSandbox(
-  input: { providerId: string; cwd: string; sessionMeta?: unknown },
+  input: { providerId: string; cwd: string; sessionId: string; sourceSessionId?: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; sessionMeta?: unknown },
   runContext: AgentRunContext,
   platformModel: boolean,
-): Promise<AgentSandboxPlan> {
+): Promise<Pick<AgentRunContext, 'sandbox' | 'configRootEnv'>> {
   const declared = requireHarnessSandbox(input.providerId);
   const model = runContext.customModel?.endpoint;
   if (!model && !platformModel) {
@@ -124,25 +159,21 @@ export async function planSandbox(
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
     throw new HarnessStartupError('这个会话的文件夹包含你的整个主目录，不能在沙盒里运行。请换一个项目文件夹。');
   }
-  const configRoots = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
-  const signIn = getPlugin(input.providerId).capabilities.sessionBundle.configRoot?.credentialPaths ?? [];
+  const shared = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
+  const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
+  const config = await sessionConfigRoot(input, bring);
   const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
-  const under = (roots: readonly string[], paths: readonly string[]) => roots.flatMap((root) => paths.map((path) => join(root, path)));
-  for (const path of under(configRoots, declared.mustExist ?? [])) {
-    if (path.endsWith(sep)) await mkdir(path, { recursive: true });
-    else if (!existsSync(path)) await writeFile(path, path.endsWith('.json') ? '{}' : '');
-  }
-  const gitKeep = await plannedGitGuard(project);
-  return {
-    write: [project, ...configRoots, tmp!],
-    // Gugu's tools, prompts and skills for this engine, and this start's own settings files.
-    read: [handed!, join(resolveGuguHome(process.env), 'capability-packages'), ...await hostFiles(input.sessionMeta)],
+  const sandbox: AgentSandboxPlan = {
+    write: [project, config, tmp!],
+    // Gugu's tools, prompts and skills for this engine, the person's skills and instructions, and this start's own settings files.
+    read: [handed!, ...bring.filter((path) => existsSync(path)), join(resolveGuguHome(process.env), 'capability-packages'), ...await hostFiles(input.sessionMeta)],
     // git runs hooks and config from the project whenever anything outside runs git there.
-    keep: [...gitKeep, ...under([project], [...projectOrders()]), ...under(configRoots, declared.keep.configRoot)],
-    hide: under(configRoots, signIn.map(({ path }) => path)),
+    keep: [...await plannedGitGuard(project), ...await gitCommandFiles(project), ...projectOrders().map((name) => join(project, name))],
+    hide: shared,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,
     tmpEnv: [...(declared.tmpEnv ?? [])],
   };
+  return { sandbox, configRootEnv: Object.fromEntries(Object.keys(runContext.configRootEnv).map((name) => [name, config])) };
 }

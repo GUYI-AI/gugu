@@ -72,6 +72,8 @@ export interface SessionCellDeps {
   hostCredentials?: boolean;
   /** #3939 The host credential is a key the person typed for a custom model: a 401/403 means that key, see `classifyTurnFailure`. */
   customModelKey?: boolean;
+  /** In the sandbox the agent can change what its engine reports: where its record is, the host knows itself. */
+  sandboxed?: boolean;
   billingRoute?: 'own' | 'platform' | 'unknown';
   agent?: AcpAgentApi;
   /** Provider-declared live setting contract. Missing declarations are an explicit runtime error. */

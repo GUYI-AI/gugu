@@ -31,7 +31,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
     write: [join(root, 'project'), join(root, 'config'), tmp],
     read: [handed, join(root, 'packages')],
     keep: [join(root, 'project/.git/hooks')],
-    hide: [join(root, 'config/auth.json')],
+    hide: [join(root, 'shared')],
     loopback: ['127.0.0.1:34201'],
     tmp,
     handed,
@@ -83,6 +83,7 @@ describe('sandboxAcpSpawn', () => {
     const scope = createScope();
     const plan = await sandboxPlan();
     await mkdir(join(root, 'project/.git/hooks'), { recursive: true });
+    await mkdir(join(root, 'shared'));
     const spawn = { ...launch(), release: vi.fn() };
     const result = await sandboxAcpSpawn(spawn, plan, scope, load);
 
@@ -94,20 +95,18 @@ describe('sandboxAcpSpawn', () => {
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;
     expect(lists).toEqual({ allowedDomains: ['127.0.0.1:34201'] });
-    const { filesystem, credentials } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as {
+    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as {
       filesystem: { denyRead: string[]; allowRead: string[]; allowWrite: string[]; denyWrite: string[] };
-      credentials: unknown;
     };
     expect(filesystem.allowWrite).toEqual(plan.write);
     expect(filesystem.denyWrite).toEqual([join(root, 'project/.git/hooks')]);
-    expect(filesystem.denyRead).toContain(tmpdir());
+    expect(filesystem.denyRead).toEqual(expect.arrayContaining([tmpdir(), join(root, 'shared')]));
     // Everything at the top of the disk but the system's own folders, whatever it is called there.
     const top = (await readdir('/')).map((name) => `/${name}`);
     expect(top.filter((path) => !filesystem.denyRead.includes(path) && !/^\/(\.|s?bin$|lib|usr$|etc$|opt$|nix$|snap$|dev$|proc$|sys$|System$|Library$|Applications$|private$|cores$)/.test(path)
       && !(process.platform === 'darwin' && ['/var', '/run'].includes(path)))).toEqual([]);
     for (const needed of ['/usr', '/etc']) expect(filesystem.denyRead).not.toContain(needed);
     expect(filesystem.allowRead).toEqual(expect.arrayContaining([...plan.write, ...plan.read, join(root, 'http.sock')]));
-    expect(credentials).toEqual({ files: [{ path: plan.hide[0], mode: 'deny' }] });
 
     result.release?.();
     expect(spawn.release).toHaveBeenCalledOnce();

@@ -1797,6 +1797,8 @@ describe('session orchestration', () => {
         recordSessionSandbox('caller', { write: ['/repo/ws-1'] } as never, launch);
       });
       afterEach(() => recordSessionSandbox('caller', 'open', launch));
+      /** What the caller's own message tools answer: it is in these groups now. */
+      const requireSeat = vi.fn(async (_chatId: string) => {});
 
       it.each([
         ['another group, no cwd', ['/other'], { chat_id: 'chat-8', parent_session_id: null }],
@@ -1808,7 +1810,21 @@ describe('session orchestration', () => {
         insertSession('elsewhere', { birthChatId: 'chat-8' });
         mocks.groupFolders.mockResolvedValue(folders);
         const before = childRows();
-        await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask })).rejects.toThrow('只能在它自己的文件夹里');
+        await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', requireSeat, ...ask })).rejects.toThrow('只能在它自己的文件夹里');
+        expect(childRows()).toEqual(before);
+      });
+
+      it.each([
+        ['a group named', { chat_id: 'chat-8', parent_session_id: null }],
+        ['the group of the session it is placed under', { parent_session_id: 'elsewhere' }],
+      ])('refuses %s when the caller is not in it now, or that cannot be told', async (_what, ask) => {
+        insertSession('elsewhere', { birthChatId: 'chat-8' });
+        mocks.groupFolders.mockResolvedValue(['/repo/ws-1']);
+        const before = childRows();
+        const refuse = vi.fn(async () => { throw new Error('not in it'); });
+        await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', requireSeat: refuse, ...ask })).rejects.toThrow('not in it');
+        expect(refuse).toHaveBeenCalledWith('chat-8');
+        await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask })).rejects.toThrow('没查到它在不在那个群');
         expect(childRows()).toEqual(before);
       });
 
@@ -1820,7 +1836,7 @@ describe('session orchestration', () => {
       ])('starts one with %s', async (_what, folders, ask) => {
         insertSession('elsewhere', { birthChatId: 'chat-8' });
         mocks.groupFolders.mockResolvedValue(folders);
-        const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask }) as { session_id: string };
+        const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', requireSeat, ...ask }) as { session_id: string };
         expect(workspaceOf(child.session_id)).toBe('workspace-1');
       });
     });

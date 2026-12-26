@@ -129,11 +129,8 @@ export const claudeSessionBundleDescriptor = {
   },
   platform: harnessPlatform,
   sandbox: {
-    keep: {
-      configRoot: ['settings.json', 'settings.local.json', 'CLAUDE.md', 'rules', 'skills', 'agents', 'commands', 'plugins'],
-      project: ['.mcp.json', '.claude'],
-    },
-    mustExist: ['settings.json'],
+    bring: ['CLAUDE.md', 'rules', 'skills', 'agents', 'commands'],
+    keep: ['.mcp.json', '.claude'],
     tmpEnv: ['CLAUDE_CODE_TMPDIR'],
     evidence: 'Claude Code 2.1.353 inside sandbox-runtime 0.0.84 on Linux and macOS, 2026-12-20: it answers and runs commands, and reads, writes and connections outside the lists fail.',
   },

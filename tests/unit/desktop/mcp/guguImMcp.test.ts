@@ -4526,6 +4526,51 @@ describe('topic receipts reflect the authenticated agent and the database result
     }
   })
 
+  describe('a sandboxed agent brings no one into a group, itself included', () => {
+    const [group, topic] = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b1']
+    /** `seated`: who is in the group now; the topic grew from it, and its own list says nothing here. */
+    const boxed = (seated: string[] | Error) => {
+      const h = harness(['agent-1', 'alice', 'agent-2'])
+      const wrote: string[] = []
+      const { context, injected } = splitTestDeps({ ...h.deps, restRpc: async (name: string, body: Record<string, unknown>) => {
+        if (name === 'chat_facts') return [{ id: body.p_chat_id, kind: body.p_chat_id === topic ? 'topic' : 'group', source_chat_id: body.p_chat_id === topic ? group : null }]
+        if (name === 'list_member_ids' && body.p_chat_id === group) { if (seated instanceof Error) throw seated; return seated.map((user_id) => ({ user_id })) }
+        if (name === 'create_topic') { wrote.push(name); return [{ chat_id: topic }] }
+        return h.deps.restRpc(name, body)
+      } })
+      return { wrote, commits: h.calls.inserts, call: (sandboxed: boolean, name: string, args: Record<string, unknown>) =>
+        callToolImpl({ ...context, sandboxed: () => sandboxed }, name, args, injected) }
+    }
+    const TRIES = [
+      ['message_send', { chat_id: topic, text: 'hi', to_user_ids: [] }],
+      ['topic_invite', { chat_id: topic, text: 'come', to_user_ids: ['user:alice'] }],
+      ['topic_open', { chat_id: group, name: 'x' }],
+      ['file_put', { chat_id: topic, file_path: '/nowhere/none.txt' }],
+    ] as const
+
+    test.each(TRIES)('%s is refused where only its owner is, with what to do', async (name, args) => {
+      const room = boxed(['owner-1', 'alice'])
+      await expect(room.call(true, name, args)).rejects.toThrow('请主人先把它拉进那个群')
+      expect([...room.wrote, ...room.commits]).toEqual([])
+    })
+
+    test.each(TRIES)('%s is refused when that cannot be told', async (name, args) => {
+      const room = boxed(new Error('timed out'))
+      await expect(room.call(true, name, args)).rejects.toThrow('没查到那个群里有谁')
+      expect([...room.wrote, ...room.commits]).toEqual([])
+    })
+
+    test('topic_open names only who is in the group already', async () => {
+      const args = { chat_id: group, name: 'x', to_user_ids: ['user:alice', 'user:agent-2'] }
+      const room = boxed(['agent-1', 'alice'])
+      await expect(room.call(true, 'topic_open', args)).rejects.toThrow(/这些不在：agent-2/)
+      expect(room.wrote).toEqual([])
+      await room.call(false, 'topic_open', args)
+      await boxed(['agent-1', 'alice', 'agent-2']).call(true, 'topic_open', args)
+      expect(room.wrote).toEqual(['create_topic'])
+    })
+  })
+
   test('topic_open without a source passes none: the topic is about no one message', async () => {
     const h = harness(['agent-1'])
     const restRpc = vi.fn(async (name: string, body: Record<string, unknown>) => {

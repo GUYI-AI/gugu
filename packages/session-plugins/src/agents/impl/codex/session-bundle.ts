@@ -230,11 +230,9 @@ export const codexSessionBundleDescriptor = {
   },
   platform: harnessPlatform,
   sandbox: {
-    keep: {
-      configRoot: ['config.toml', 'hooks.json', 'AGENTS.md', 'AGENTS.override.md', 'rules', 'prompts', 'skills', 'plugins'],
-      project: ['.codex'],
-    },
-    mustExist: ['config.toml', 'rules/'],
+    // Its `rules/` are not instructions but the commands the person let it run without asking: a setting.
+    bring: ['AGENTS.md', 'AGENTS.override.md', 'prompts', 'skills'],
+    keep: ['.codex', '.agents'],
     evidence: 'Codex 0.179.0 inside sandbox-runtime 0.0.84 on Linux and macOS, 2026-12-20, with its own sandbox off: it answers and runs commands, and reads, writes and connections outside the lists fail.',
   },
   customModel: {

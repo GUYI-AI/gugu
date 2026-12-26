@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -36,7 +36,7 @@ vi.mock('./session-life', () => ({ sessionLife: () => ({ startAndAwait: async ()
 vi.mock('./spawn-session', () => ({ mountSpawnedSession: async () => ({ workspaceId: 'workspace-1', path: '/repo' }) }));
 vi.mock('@main/core/agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ getPlugin: (id: string) => ({
-  metadata: { name: id }, capabilities: { sessionBundle: { sandbox: mocks.tried.has(id) ? { keep: { project: [], configRoot: ['config.toml', 'rules'] }, mustExist: ['config.toml', 'rules/', 'settings.json'] } : undefined } },
+  metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'], keep: [] } : undefined } },
 }) }));
 vi.mock('@main/core/agents/agent-spawn-env', () => ({ readProviderSettings: async (id: string) => ({ sandbox: mocks.on.has(id) || undefined }) }));
 
@@ -175,8 +175,8 @@ it('what a killed Gugu left in the place of a file goes at the next start, and n
 it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', async () => {
   const { planSandbox } = await import('../acp/sandbox-plan');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-git-')));
-  const config = join(root, 'config'); await mkdir(config);
-  const plan = (cwd: string) => planSandbox({ providerId: 'claude', cwd }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CLAUDE_CONFIG_DIR: config } } as never, false);
+  vi.stubEnv('GUGU_HOME', join(root, 'gugu'));
+  const plan = async (cwd: string) => (await planSandbox({ providerId: 'claude', cwd, sessionId: 'boxed' }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CLAUDE_CONFIG_DIR: join(root, 'config') } } as never, false)).sandbox!;
   try {
     const repo = join(root, 'repo'); await mkdir(repo); execFileSync('git', ['init', '-q', repo]);
     const { keep } = await plan(repo);
@@ -193,30 +193,73 @@ it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', a
     expect((await plan(wtfile)).keep).toContain(join(wtfile, '.git'));
     expect((await lstat(join(wtfile, '.git'))).isFile()).toBe(true);
   } finally {
+    vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
   }
 });
 
-it('a config a harness cannot start without is made when missing, and left alone when there', async () => {
-  const { planSandbox } = await import('../acp/sandbox-plan');
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-plan-')));
-  const [cwd, config] = [join(root, 'project'), join(root, 'config')];
-  await mkdir(cwd);
-  await mkdir(config);
-  const plan = () => planSandbox({ providerId: 'codex', cwd }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CODEX_HOME: config } } as never, false);
-  try {
-    await plan();
-    expect(await readdir(config)).toEqual(['config.toml', 'rules', 'settings.json']);
-    expect(await readFile(join(config, 'settings.json'), 'utf8')).toBe('{}');
-    await writeFile(join(config, 'config.toml'), 'model = "mine"');
-    const { tmp, handed, keep } = await plan();
-    // Codex may write nothing a Claude outside would obey either.
-    expect(keep).toEqual(expect.arrayContaining(['.codex', '.mcp.json', '.claude'].map((name) => join(cwd, name))));
-    // No repo here: the whole .git is kept, so the agent cannot forge one Gugu would read.
-    expect(keep).toContain(join(cwd, '.git'));
-    expect(await readFile(join(config, 'config.toml'), 'utf8')).toBe('model = "mine"');
-    await Promise.all([tmp, handed].map((folder) => rm(folder, { recursive: true })));
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+describe('what a sandboxed start may write', () => {
+  let root: string, shared: string, cwd: string;
+  beforeEach(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-plan-')));
+    vi.stubEnv('GUGU_HOME', join(root, 'gugu'));
+    [shared, cwd] = [join(root, 'shared'), join(root, 'project')];
+    for (const folder of [cwd, join(shared, 'skills/mine'), join(shared, 'projects')]) await mkdir(folder, { recursive: true });
+  });
+  afterEach(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
+  const own = (id: string) => join(root, 'gugu/sandbox-homes', id, 'config');
+  const start = async (input: object) => {
+    const { planSandbox } = await import('../acp/sandbox-plan');
+    const made = await planSandbox({ providerId: 'codex', cwd, sessionId: 'boxed', ...input }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CODEX_HOME: shared } } as never, false);
+    await Promise.all([made.sandbox!.tmp, made.sandbox!.handed].map((folder) => rm(folder, { recursive: true })));
+    return { ...made, sandbox: made.sandbox! };
+  };
+
+  it('is the project, the session\'s own config folder and a temp folder: never the config folder other sessions use', async () => {
+    const { sandbox, configRootEnv } = await start({});
+    expect(sandbox.write).toEqual([cwd, own('boxed'), sandbox.tmp]);
+    expect(configRootEnv).toEqual({ CODEX_HOME: own('boxed') });
+    expect(sandbox.hide).toEqual([shared]);
+    expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
+    expect(await readdir(shared)).toEqual(['projects', 'skills']);
+    // Codex may write nothing a Claude outside would obey either; and with no repo here, no `.git`.
+    expect(sandbox.keep).toEqual(expect.arrayContaining(['.codex', '.agents', '.mcp.json', '.claude', '.git'].map((name) => join(cwd, name))));
+  });
+
+  it('is the same folder at every start; a fork gets its own with the source\'s records, a side chat uses its source\'s', async () => {
+    await start({});
+    await mkdir(join(own('boxed'), 'projects'));
+    await writeFile(join(own('boxed'), 'projects/a.jsonl'), 'said');
+    expect((await start({ providerSessionId: 'native' })).sandbox.write[1]).toBe(own('boxed'));
+    expect((await start({ sessionId: 'side', sourceSessionId: 'boxed', forkFromProviderSessionId: 'native' })).sandbox.write[1]).toBe(own('boxed'));
+    fixture.sqlite.exec(`INSERT INTO sessions (id, project_id, provider, runtime, config) VALUES ('fork', 'project-1', 'codex', 'acp', '{"version":"1","type":"acp","sandbox":true,"forkedFrom":{"sessionId":"boxed"}}')`);
+    expect((await start({ sessionId: 'fork', forkFromProviderSessionId: 'native' })).sandbox.write[1]).toBe(own('fork'));
+    expect(await readFile(join(own('fork'), 'projects/a.jsonl'), 'utf8')).toBe('said');
+    // Once it has its own agent session, its records are its own.
+    await writeFile(join(own('fork'), 'projects/a.jsonl'), 'said more');
+    await start({ sessionId: 'fork', providerSessionId: 'its-own', forkFromProviderSessionId: 'native' });
+    expect(await readFile(join(own('fork'), 'projects/a.jsonl'), 'utf8')).toBe('said more');
+  });
+
+  it('leaves out the project files that the project\'s git settings run', async () => {
+    const git = (...args: string[]) => execFileSync('git', ['-C', cwd, ...args]);
+    git('init', '-q');
+    git('config', 'filter.notes.clean', 'sh tools/clean.sh %f');
+    git('config', 'filter.notes.smudge', 'smudge.sh');
+    git('config', 'core.fsmonitor', '/elsewhere/monitor');
+    git('config', 'alias.x', '!tools/alias.sh');
+    await writeFile(join(cwd, 'real.sh'), '');
+    await symlink('real.sh', join(cwd, 'smudge.sh'));
+    const { sandbox } = await start({});
+    const named = sandbox.keep.filter((path) => /(sh|monitor)$/.test(path));
+    expect(named.sort()).toEqual([join(cwd, 'real.sh'), join(cwd, 'smudge.sh'), join(cwd, 'tools/clean.sh')]);
+  });
+});
+
+it('a sandboxed session is refused the agent session of another one', async () => {
+  const { requireOwnAgentSession } = await import('../acp/sandbox-plan');
+  fixture.sqlite.exec("UPDATE sessions SET provider_session_id = id || '-native'");
+  await requireOwnAgentSession('boxed', 'boxed-native');
+  await requireOwnAgentSession('open', 'boxed-native');
+  await expect(requireOwnAgentSession('boxed', 'open-native')).rejects.toThrow('the agent session of another one');
 });

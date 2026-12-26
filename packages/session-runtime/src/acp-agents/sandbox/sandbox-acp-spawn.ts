@@ -181,12 +181,11 @@ export async function sandboxAcpSpawn(
     undefined,
     {
       filesystem: {
-        denyRead: await privateFolders(home),
+        denyRead: [...await privateFolders(home), ...existing(plan.hide)],
         allowRead: [...plan.write, ...plan.read, ...programs, ...srtOwn, ...existing(SYSTEM_IN_RUN)],
         allowWrite: [...plan.write],
         denyWrite: plan.keep.map((path) => (isWithin(path, plan.write[0]!) ? mountable(path) : path)),
       },
-      credentials: { files: plan.hide.map((path) => ({ path, mode: 'deny' as const })) },
     },
     undefined,
     spawn.cwd,

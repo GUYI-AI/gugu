@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs';
+import { openRecord } from '@gugu/core/local/files/openChecked';
 import type { ReaderState, TokenEntry, TokenLogReader } from './token-readers/types';
 import { TOKEN_CACHE_VERSION } from './token-cache-version';
 
@@ -106,7 +106,7 @@ export async function parseLogFile(
   // 只在**新到的块**里找换行 —— 每块都把整段攒着的重新拼一遍、从头找,单行越长越是平方级。
   let pending: Buffer[] = [];
 
-  const stream = createReadStream(path, { start, highWaterMark: 1 << 20 });
+  const stream = (await openRecord(path)).createReadStream({ start, highWaterMark: 1 << 20 });
   for await (const chunk of stream as AsyncIterable<Buffer>) {
     const lastNewline = chunk.lastIndexOf(NEWLINE);
     if (lastNewline < 0) {

@@ -29,6 +29,12 @@ function gitEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 const GLOBAL_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
 
 /**
+ * @@@git-own-no-hooks - a project's hooks run in what a person starts, these. What Gugu runs by itself, reads and the fetch
+ * every two minutes, runs none.
+ */
+const RUNS_HOOKS = new Set(['add', 'branch', 'checkout', 'clean', 'clone', 'commit', 'init', 'merge', 'pull', 'push', 'reset', 'switch']);
+
+/**
  * @@@git-untrusted-submodules - Gugu runs `status`/`diff` on a worktree a (sandboxed) agent can write to, by itself (the
  * changes watcher, the revalidate interval, branch changes). A submodule's own `.git/config`, or a `.gitmodules` with
  * `ignore = none`, would otherwise have git descend into the submodule's work tree and run its `fsmonitor`/filters there,
@@ -45,7 +51,7 @@ export function hardenGitArgs(args: readonly string[]): string[] {
     : subcommand === 'diff' ? ['--ignore-submodules=dirty', '--no-ext-diff', '--no-textconv']
       : [];
   const missing = add.filter((flag) => !args.includes(flag) && !args.includes(flag.split('=')[0]!));
-  return missing.length ? [...args.slice(0, i + 1), ...missing, ...args.slice(i + 1)] : [...args];
+  return [...(subcommand && !RUNS_HOOKS.has(subcommand) ? ['-c', 'core.hooksPath=/dev/null'] : []), ...args.slice(0, i + 1), ...missing, ...args.slice(i + 1)];
 }
 
 /** A git exec whose `status`/`diff` never run a submodule's or a diff driver's command on an agent-writable worktree. */

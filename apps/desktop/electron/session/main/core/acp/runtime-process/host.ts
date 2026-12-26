@@ -69,7 +69,7 @@ import { desktopWorkerPath, guguMcpStdioRelayEntryPath } from '@main/worker-mani
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
-import { planSandbox, sessionSandboxed } from '../sandbox-plan';
+import { planSandbox, requireOwnAgentSession, sessionSandboxed } from '../sandbox-plan';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
 import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
@@ -800,7 +800,7 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
  * 解析失败不在这里抛:它作为 `unresolved` 带着解析器的诊断原文进 worker,由会话边界照常报成
  * 「起不来」—— 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; cwd: string; sessionMeta?: unknown } }>(
+export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; cwd: string; sessionMeta?: unknown } }>(
   command: T,
   /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
   launchedReview?: ClaudeReviewRunContext,
@@ -831,7 +831,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
       onSettled: () => events.emit(sessionStartStageChannel, { sessionId, stage: null }),
     },
   });
-  if (sandboxed) runContext.sandbox = await planSandbox(command.input, runContext, platformModel);
+  if (sandboxed) Object.assign(runContext, await planSandbox(command.input, runContext, platformModel));
   return { ...command, input: { ...command.input,
     runContext: launchedReview && command.input.providerId === 'claude' ? withLaunchedReview(runContext, launchedReview) : runContext } };
 }
@@ -895,6 +895,7 @@ export async function persistSessionMcpServers(
 }
 
 export async function persistReturnedProviderSessionId(sessionId: string, providerSessionId: string): Promise<void> {
+  await requireOwnAgentSession(sessionId, providerSessionId);
   const result = await setProviderSessionId(sessionId, providerSessionId);
   // Unwritten, the session would run on while it is read without its agent's record, and the next start would open a
   // new agent session instead of resuming this one: the start fails, as a terminal session's does (`local-session.ts`).

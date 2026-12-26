@@ -22,6 +22,8 @@ export type SessionAction =
   | {
       action: 'spawn';
       prompt: string;
+      /** From the host, for a sandboxed caller, never from the agent: refuses a group the caller is not in now. */
+      requireSeat?: (chatId: string) => Promise<unknown>;
       source_link?: string;
       title?: string;
       /** The child's working directory on this machine, in one of its group's folders; absent = the caller's when it is one, else the group's only one. */

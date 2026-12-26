@@ -601,8 +601,8 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   }).strict().optional(),
   /** Same as above: not in the schema = stripped by zod, and the harness reads as never tried in the sandbox. */
   sandbox: z.object({
-    keep: z.object({ configRoot: z.array(z.string().min(1)), project: z.array(z.string().min(1)) }).strict(),
-    mustExist: z.array(z.string().min(1)).optional(),
+    bring: z.array(z.string().min(1)),
+    keep: z.array(z.string().min(1)),
     tmpEnv: z.array(z.string().min(1)).optional(),
     evidence: z.string().min(1),
   }).strict().optional(),

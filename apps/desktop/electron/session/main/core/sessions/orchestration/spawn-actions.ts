@@ -19,7 +19,7 @@ import { assertOfferedHarness, assertSpawnableSurface, callerChildHarnessDefault
 import { carriedPlatformModel, newSessionEngine, newSessionMemory, resolveSpawnModelSelection, spawnModelSelection } from './model-choice';
 import { SPAWN_ACTION_BUDGET_MS, createChildSession, directoryPlacement, spawnedBy } from './child-session';
 import { sessionName } from '@main/core/sessions/session-name';
-import { SANDBOX_SAME_FOLDER, sessionSandbox } from '../../../../../foundation/session-sandbox';
+import { SANDBOX_SAME_FOLDER, SANDBOX_SEAT_UNKNOWN, sessionSandbox } from '../../../../../foundation/session-sandbox';
 
 type SpawnAction = Extract<SessionAction, { action: 'spawn' }>;
 
@@ -104,6 +104,10 @@ export async function spawnSession(
   }
 
   const { chatId, parent } = await spawnPlacement(action, context.sessionId);
+  if (sessionSandbox(context.sessionId)) {
+    if (!action.requireSeat) throw new Error(SANDBOX_SEAT_UNKNOWN);
+    await action.requireSeat(chatId);
+  }
   // #5665 The child works in the caller's folder when it is one of its group's here, else the cwd named in one of them
   // (groupFolderOf); a folder other than the caller's is its root workspace, the same step as a new session on the session page.
   const callerFolder = (await resolveWorkspace(context.projectId, caller.workspaceId))?.path;

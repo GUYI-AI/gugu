@@ -1,4 +1,5 @@
-import { open, stat, type FileHandle } from 'node:fs/promises';
+import { openRecord as open } from '@gugu/core/local/files/openChecked';
+import { stat, type FileHandle } from 'node:fs/promises';
 import { constants, createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
