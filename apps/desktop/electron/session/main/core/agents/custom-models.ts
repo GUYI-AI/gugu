@@ -16,6 +16,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { loginShellEnv } from '@main/utils/userEnv';
+import { connectionLaunches } from './connection-launches';
 import { migrateCustomModels } from './custom-model-migration';
 import { describeDiscoveryIssues, discoverLocalConnections, discoveredSecret, discoveryIdentity, keyLast4, type DiscoveredConnection } from './local-connection-discovery';
 import { nativeConfigRoot } from './native-config-root';
@@ -255,6 +256,7 @@ export function saveCustomModel(input: SaveCustomModel): Promise<CustomModelConn
       displayName: input.name,
       customModel: { ...prior, ...meta, ...confirmedImportMetadata(prior, candidate, apiKey) },
     } });
+    await judgeLaunchedRoutes(id);
     return view(id);
   });
 }
@@ -297,7 +299,10 @@ function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prio
 
 /** The row stays as a removal record (bound sessions and discovery read it); the key does not. Sessions bound to it stop at "unavailable". */
 export function removeCustomModel(connectionId: string): Promise<void> {
-  return serializeCustomModelWrite(() => removeSavedCustomModel(connectionId));
+  return serializeCustomModelWrite(async () => {
+    await removeSavedCustomModel(connectionId);
+    await judgeLaunchedRoutes(connectionId);
+  });
 }
 
 async function removeSavedCustomModel(connectionId: string): Promise<void> {
@@ -428,11 +433,12 @@ export type ResolvedCustomModel = {
   /** A Claude model is known at the address: the session's own, one saved on the connection, or one in its last list. */
   servesClaude: boolean;
   routeId?: string;
-  removed?: boolean;
   /** The harness speaks another protocol and reaches this connection through a format converter. */
   converted?: boolean;
   /** The session's recorded reasoning level. */
   effort?: string;
+  /** What an engine started now keeps for its whole life (@@@connection-drift). */
+  route: string;
 };
 
 async function resolveCustomRoute(connectionId: string, protocol: ModelProtocol, routeId?: string, sessionId?: string) {
@@ -571,6 +577,7 @@ async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, 
   const meta = row?.meta?.customModel;
   if (!meta) throw new Error('Confirm this model configuration in Settings before using it');
   if (selection === 'new' && (meta.removed || meta.mergedInto)) throw new Error('The custom model no longer exists');
+  if (meta.removed) throw new Error(`Custom model unavailable: this connection was deleted. Switch to another model and try again. (${guguCatalogReasonCode('connection-removed')})`);
   const model = selectedModelEntry(meta, ref.modelId, selection);
   const apiKey = await readConnectionSecret(ref.connectionId);
   const { matched, nativeProtocol } = matchForHarness(providerId, { ...meta, keySaved: Boolean(apiKey) }, ref.modelId);
@@ -650,6 +657,25 @@ function routedCustomModelEntries(
     ? routedEntries : [{ id: modelId }, ...routedEntries]);
 }
 
+const launchRoute = (selected: Awaited<ReturnType<typeof readSelectedCustomModel>>) =>
+  [selected.endpoint.protocol, selected.routeId, selected.harnessProtocol, routeSupportsToolSearch(selected.meta, selected.endpoint)].join(' ');
+
+/** An engine of this session starts on `custom` (null = on no saved connection). */
+export async function noteConnectionLaunch(providerId: string, sessionId: string, custom: ResolvedCustomModel | null): Promise<void> {
+  if (!custom) { connectionLaunches.delete(sessionId); return; }
+  connectionLaunches.set(sessionId, { providerId, ref: { kind: 'custom', connectionId: custom.connectionId, modelId: custom.models[0] }, route: custom.route });
+  // A save or removal may have landed since the route was read. Queued with them: an older read never answers last.
+  await serializeCustomModelWrite(() => judgeLaunchedRoutes(custom.connectionId));
+}
+
+async function judgeLaunchedRoutes(connectionId: string): Promise<void> {
+  for (const launch of connectionLaunches.values()) {
+    if (launch.ref.connectionId !== connectionId) continue;
+    // A model that no longer resolves (a removed connection) is stale too: the new start says why.
+    launch.stale = await readSelectedCustomModel(launch.providerId, launch.ref, 'bound').then((now) => launchRoute(now) !== launch.route, () => true);
+  }
+}
+
 function knowsClaudeModel(meta: CustomModelMeta, modelId: string | undefined): boolean {
   const saved = [...meta.models, ...(meta.disabledModels ?? [])].map(({ id }) => id);
   return [modelId ?? '', ...saved, ...(meta.catalogModels ?? [])].some((id) => /claude/i.test(id));
@@ -686,16 +712,17 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   // A session's own key lets the forwarder find its Fast choice; a converted route is pooled per record and keeps the shared key.
   const apiKey = selected.harnessProtocol ? local.apiKey : await customModelSessionKey(resolveCustomRoute, sessionId);
   return {
-    connectionId: ref.connectionId, name,
+    connectionId: ref.connectionId, name, route: launchRoute(selected),
     apiKey, endpoint,
     models, protocol: selected.harnessProtocol ?? protocol, capabilities: selectedEntry, entries, routeId,
-    upstreamEndpoint: upstream.baseUrl, supportsToolSearch, servesClaude: knowsClaudeModel(meta, ref.modelId), removed: meta.removed, ...(selected.harnessProtocol ? { converted: true } : {}),
+    upstreamEndpoint: upstream.baseUrl, supportsToolSearch, servesClaude: knowsClaudeModel(meta, ref.modelId), ...(selected.harnessProtocol ? { converted: true } : {}),
     effort: config?.effort ? customModelSentEffort(selectedEntry ?? {}, pluginRegistry.get(providerId)?.capabilities.effort, config.effort) ?? undefined : undefined,
   };
 }
 
 export async function resolveCustomModelLaunch(providerId: string, sessionId: string, sourceSessionId?: string) {
   const connection = await resolveCustomModel(providerId, sessionId, sourceSessionId);
+  await noteConnectionLaunch(providerId, sessionId, connection);
   if (!connection) return null;
   return providerId === 'pi' ? { ...connection, piProviders: await listPiCustomModelProviders() } : connection;
 }

@@ -1,7 +1,7 @@
 // #7199 第二步:设备动作的收发规矩。被调用方:收到 / 每 15 秒还在跑 / 结果 / 没收到「结果收到」重推 /
 // 按 call_id 去重 / 授权三处各查一次;调用方:不在线不发、10 秒没收到重发一次、30 秒没进度当失联、拿到结果回「结果收到」。
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createDeviceActionHost, type DeviceActionOutcome, type DeviceActionProvider } from '@gugu/core/cloud/deviceActionHost'
+import { createDeviceActionHost, type DeviceActionHostText, type DeviceActionOutcome, type DeviceActionProvider } from '@gugu/core/cloud/deviceActionHost'
 import { createDeviceActionCaller, type DeviceActionCaller, type DeviceActionCallerText, type DeviceActionTarget } from '@gugu/core/cloud/deviceActionCaller'
 import { DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
 import { hostCatalog, hostText } from '../../../../apps/desktop/shared/host-localization'
@@ -19,6 +19,9 @@ import {
 const sayIn = (locale: 'zh-CN' | 'en-US') => (text: DeviceActionCallerText, values: Readonly<Record<string, string>> = {}) =>
   hostText(hostCatalog(locale).deviceActionCaller[text], values)
 const say = sayIn('zh-CN')
+const hostSayIn = (locale: 'zh-CN' | 'en-US') => (text: DeviceActionHostText, values: Readonly<Record<string, string>> = {}) =>
+  hostText(hostCatalog(locale).deviceActionHost[text], values)
+const hostSay = hostSayIn('zh-CN')
 
 afterEach(() => {
   vi.useRealTimers()
@@ -54,6 +57,7 @@ describe('被调用方(DeviceActionHost)', () => {
   it('preserves optional task metadata across the wire while keeping older calls compatible', async () => {
     const callers: unknown[] = []
     const host = createDeviceActionHost({
+      say: hostSay,
       provider: provider({ run: async (_action, _args, ctx) => { callers.push(ctx.caller); return { ok: true, data: null } } }),
       publishEvent: () => undefined,
     })
@@ -70,6 +74,7 @@ describe('被调用方(DeviceActionHost)', () => {
     vi.useFakeTimers()
     let remaining: (() => number) | undefined
     const host = createDeviceActionHost({
+      say: hostSay,
       provider: provider({ run: async (_action, _args, ctx) => {
         remaining = ctx.remainingMs
         return new Promise<DeviceActionOutcome>(() => undefined)
@@ -91,7 +96,7 @@ describe('被调用方(DeviceActionHost)', () => {
     const events: Array<Record<string, unknown>> = []
     const record = vi.fn<NonNullable<DeviceActionProvider['record']>>()
     const p = provider({ record })
-    const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
     const reply = await host.handleCall(call())
     expect(reply.result).toMatchObject({ state: 'accepted', call_id: 'c1' })
     await vi.advanceTimersByTimeAsync(0)
@@ -116,7 +121,7 @@ describe('被调用方(DeviceActionHost)', () => {
 
   it('开始前就没授权:直接在应答里回 not_granted,❌ 执行', async () => {
     const p = provider({ granted: () => false })
-    const host = createDeviceActionHost({ provider: p, publishEvent: () => undefined })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: () => undefined })
     const reply = await host.handleCall(call())
     expect(readDeviceActionResult(reply.result)).toMatchObject({ ok: false, code: 'not_granted' })
     expect(p.runs).toBe(0)
@@ -130,7 +135,7 @@ describe('被调用方(DeviceActionHost)', () => {
       granted: () => granted,
       run: () => new Promise<DeviceActionOutcome>(() => undefined),
     })
-    const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
     await host.handleCall(call({ timeout_ms: 120_000 }))
     await vi.advanceTimersByTimeAsync(15_000)
     expect(events.filter((e) => e.type === DEVICE_ACTION_PROGRESS_EVENT)).toHaveLength(1)
@@ -148,7 +153,7 @@ describe('被调用方(DeviceActionHost)', () => {
       const events: Array<Record<string, unknown>> = []
       let asked = 0
       const p = { ...provider({ run }), permit: () => asked++ === 0 ? { ok: true as const } : { ok: false as const, code: 'no_answer' as const, message: 'the window did not answer' } }
-      const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+      const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
       await host.handleCall(call({ timeout_ms: 120_000 }))
       await vi.advanceTimersByTimeAsync(15_000)
       const result = readDeviceActionResult(events.find((e) => e.type === DEVICE_ACTION_RESULT_EVENT)?.result)
@@ -168,7 +173,7 @@ describe('被调用方(DeviceActionHost)', () => {
         return { ok: true, data: { secret: 1 } }
       },
     })
-    const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
     await host.handleCall(call())
     await new Promise((r) => setTimeout(r, 0))
     const result = readDeviceActionResult(events.find((e) => e.type === DEVICE_ACTION_RESULT_EVENT)?.result)
@@ -181,6 +186,7 @@ describe('被调用方(DeviceActionHost)', () => {
     vi.useFakeTimers()
     const events: Array<Record<string, unknown>> = []
     const host = createDeviceActionHost({
+      say: hostSay,
       provider: provider({ run: () => new Promise<DeviceActionOutcome>(() => undefined) }),
       publishEvent: (e) => { events.push(e as Record<string, unknown>) },
     })
@@ -193,11 +199,39 @@ describe('被调用方(DeviceActionHost)', () => {
     host.dispose()
   })
 
+  it('says why it refused or stopped in the language of the app', async () => {
+    vi.useFakeTimers()
+    const HAN = /\p{Script=Han}/u
+    const messages: string[] = []
+    const permits = { gone: { ok: false, code: 'not_granted', message: 'Calendar is off' }, unknown: { ok: false, code: 'no_answer', message: 'the window did not answer' } } as const
+    const never = () => new Promise<DeviceActionOutcome>(() => undefined)
+    const done = async (): Promise<DeviceActionOutcome> => ({ ok: true, data: null })
+    for (const [run, later] of [[never, null], [never, permits.gone], [never, permits.unknown], [done, permits.gone], [done, permits.unknown]] as const) {
+      const events: Array<Record<string, unknown>> = []
+      let asked = 0
+      const host = createDeviceActionHost({ say: hostSayIn('en-US'), provider: { ...provider({ run }), permit: () => (asked++ && later) || { ok: true } }, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+      await host.handleCall(call({ timeout_ms: 20_000 }))
+      const taken = readDeviceActionResult((await host.handleCall(call({ action: 'other' }))).result)
+      await vi.advanceTimersByTimeAsync(20_000)
+      for (const result of [taken, readDeviceActionResult(events.find((e) => e.type === DEVICE_ACTION_RESULT_EVENT)?.result)]) messages.push(result?.ok === false ? result.message : '')
+      host.dispose()
+    }
+    const host = createDeviceActionHost({ say: hostSayIn('en-US'), provider: provider(), publishEvent: () => undefined })
+    for (const payload of [{}, call({ deadline_at: new Date(Date.now() - 1).toISOString() })]) {
+      const result = readDeviceActionResult((await host.handleCall(payload)).result)
+      messages.push(result?.ok === false ? result.message : '')
+    }
+    expect(new Set(messages).size).toBe(8)
+    for (const message of messages) expect(message).not.toMatch(HAN)
+    expect(messages).toContain('Not finished within 20 seconds. It was asked to stop, but part of it may be done, and the result is not confirmed. Check before trying again.')
+    expect(messages.filter((message) => message.includes('Calendar is off'))).toHaveLength(2)
+  })
+
   it('过了最晚开始时刻才收到:回 expired,❌ 执行;要确认的在应答里回 needs_confirmation', async () => {
     const p = provider({
       preflight: (_action, args) => (args.confirmed === true ? null : { ok: false, code: 'needs_confirmation', message: '要确认', confirm: { question: '建吗?' } }),
     })
-    const host = createDeviceActionHost({ provider: p, publishEvent: () => undefined })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: () => undefined })
     const late = await host.handleCall(call({ call_id: 'late', deadline_at: new Date(Date.now() - 1).toISOString() }))
     expect(readDeviceActionResult(late.result)).toMatchObject({ ok: false, code: 'expired' })
     const ask = await host.handleCall(call({ call_id: 'ask' }))
@@ -213,7 +247,7 @@ describe('被调用方(DeviceActionHost)', () => {
       preflight: () => ({ ok: false, code: 'needs_confirmation', message: '要确认', confirm: { question: '建吗?' } }),
       record: (entry) => { records.push({ ...entry }) },
     })
-    const host = createDeviceActionHost({ provider: p, publishEvent: () => undefined })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: () => undefined })
     const caller = { agent_user_id: 'a1', name: '助理' }
     await host.handleCall(call({ call_id: 'denied', caller }))
     await host.handleCall(call({ call_id: 'late', caller, deadline_at: new Date(Date.now() - 1).toISOString() }))

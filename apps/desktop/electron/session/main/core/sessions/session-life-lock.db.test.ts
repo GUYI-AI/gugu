@@ -469,6 +469,40 @@ it('retries one channel loss and records a rejection on the next loss of the sam
   await r.owner.signOut();
 });
 
+it('a connection changed again while the session restarts restarts it once more, and the row still goes', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  const changed = { result: 'channel-lost' as const, cause: { name: 'ConnectionChanged', message: 'The model connection changed' } };
+  r.dispatch.mockResolvedValueOnce(changed).mockResolvedValueOnce(changed);
+  const { seq } = r.send('after-two-changes');
+  await r.owner.quiescent('s');
+
+  expect(r.dispatch.mock.calls.map(call => call[1].seq)).toEqual([seq, seq, seq]);
+  expect(r.teardown).toHaveBeenCalledTimes(2);
+  expect(lifeStore.row('s', seq)).toMatchObject({ state: 'accepted' });
+  await r.owner.signOut();
+});
+
+it('a restart for a changed connection neither uses nor forgets the one redelivery of a lost channel', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  const changed = { result: 'channel-lost' as const, cause: { name: 'ConnectionChanged', message: 'The model connection changed' } };
+  const cause = { name: 'FixtureLoss', message: 'fixture channel lost' };
+  const lost = { result: 'channel-lost' as const, cause };
+  r.dispatch.mockResolvedValueOnce(changed).mockResolvedValueOnce(lost);
+  const redelivered = r.send('changed-then-lost');
+  await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(3);
+  expect(lifeStore.row('s', redelivered.seq)).toMatchObject({ state: 'accepted' });
+
+  r.dispatch.mockClear().mockResolvedValueOnce(lost).mockResolvedValueOnce(changed).mockResolvedValueOnce(lost);
+  const failed = r.send('lost-changed-lost');
+  await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(3);
+  expect(lifeStore.row('s', failed.seq)).toMatchObject({ state: 'failed', failure: cause });
+  await r.owner.signOut();
+});
+
 const uncovered: NativeInputLookup = async () => ({ state: 'incomplete', reason: 'native_tail_does_not_cover_history' });
 async function consent(r: ReturnType<typeof rig>, lookup = uncovered) {
   const result = await r.owner.retryUnknownRow('s', 'interrupted', lookup, { allowConfirmation: true });

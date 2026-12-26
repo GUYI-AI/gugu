@@ -65,6 +65,8 @@ export const piUserMessageId = (entryId: string): string => entryId;
 
 function decode(entry: TreeNode): RecordEntry[] {
   if (entry.raw.type === 'compaction') return decodeCompaction(entry);
+  // What an extension told the model: not drawn, but an answer after it is to that, not a failed reply tried again.
+  if (entry.raw.type === 'custom_message') return [{ key: `pi:${entry.id}#0`, event: { kind: 'ignored' } }];
   if (entry.raw.type !== 'message') return [];
   const message = asRecord(entry.raw.message);
   if (!message) return [];
@@ -114,9 +116,17 @@ function decodeCompaction(entry: TreeNode): RecordEntry[] {
 }
 
 function assistantBoundary(boundary: RecordBoundary, message: Record<string, unknown>): RecordBoundary {
-  // A failure keeps what Pi recorded the provider saying, a Gugu credit refusal included.
-  return (boundary.kind === 'turn_failed' ? failedBoundary(message.errorMessage) : null) ?? boundary;
+  // A failure keeps what Pi recorded the provider saying, a Gugu credit refusal included. Pi records each try as a reply of its own.
+  if (boundary.kind !== 'turn_failed') return boundary;
+  const failed = failedBoundary(message.errorMessage);
+  return { ...failed, retries: true, ...(REPLY_CUT.test(failed.detail ?? '') ? { replyCut: true as const } : {}) };
 }
+
+/**
+ * The errors Pi records for a reply that stopped early: pi-ai's own for a stream closed too soon, one wording per provider API
+ * (`Stream ended without finish_reason`), and Node's `terminated` for a connection that dropped while the reply was coming in.
+ */
+const REPLY_CUT = /^(?:terminated$|[\w .-]*\bstream (?:ended|closed) (?:before|without) )/i;
 
 function assistantBlock(block: Record<string, unknown> | null, messageId: string): NormalizedEvent | null {
   if (block?.type === 'text' && typeof block.text === 'string' && block.text) {
