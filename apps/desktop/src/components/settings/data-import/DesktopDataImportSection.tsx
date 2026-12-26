@@ -18,7 +18,7 @@ export const DesktopDataImportSection = observer(function DesktopDataImportSecti
   // The machine in use, as the rest of the page reads it. null = not known yet (the machine list is not read): only this
   // computer's homes are read, and DataImportSection draws nothing below the picker until it is known.
   const machine = settingsDeviceStore.effective(machineRoster)
-  const terminals = useTerminalApps(machine === LOCAL_DEVICE_SCOPE ? null : machine)
+  const { terminals, inventory } = useTerminalApps(machine === LOCAL_DEVICE_SCOPE ? null : machine)
   const providers = useMemo(() => [...terminals, ...external], [terminals, external])
   const models = useReplica(customModels, [null])
   const [importing, setImporting] = useState<readonly CustomModelConnection[] | null>(null)
@@ -30,7 +30,7 @@ export const DesktopDataImportSection = observer(function DesktopDataImportSecti
   } : undefined
   return (
     <>
-      <DataImportSection modelImports={modelImports} extraProviders={providers} />
+      <DataImportSection modelImports={modelImports} extraProviders={providers} terminalInventory={inventory} />
       {historyDialog}
       {importing?.length ? <ModelImportDialog connections={importing} onClose={() => setImporting(null)} /> : null}
     </>
@@ -43,7 +43,11 @@ export const DesktopDataImportSection = observer(function DesktopDataImportSecti
  */
 function useTerminalApps(machine: string | null) {
   const homes = useReplicas(agentConfigImportHomes, machine ? [[null], [machine]] : [[null]])
-  const available = homes.flatMap(reading => reading.state === 'value' ? reading.value : [])
+  // Keep the rows of a machine that answered while the other is loading or unavailable.
+  const available = homes.filter(reading => reading.state === 'value').flatMap(reading => reading.value)
+  const failed = homes.some(reading => reading.state === 'error' || (reading.state === 'value' && reading.error))
+  const pending = homes.some(reading => reading.state === 'unknown')
   const key = JSON.stringify(additionalTerminalApps(available, importProviders))
-  return useMemo(() => (JSON.parse(key) as [string, string][]).map(([cli, name]) => terminalAppProvider(cli, name)), [key])
+  const terminals = useMemo(() => (JSON.parse(key) as [string, string][]).map(([cli, name]) => terminalAppProvider(cli, name)), [key])
+  return { terminals, inventory: { failed, pending, refresh: () => agentConfigImportHomes.refresh() } }
 }
