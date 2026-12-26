@@ -5,6 +5,7 @@ import { buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx } from '@session-chat/core/define';
 import type { ChatMessage } from '@session-chat/model';
 import { defaultChatTranslator } from '@session-chat/localization';
+import { receiptText } from '@session-chat/state/message-presentation';
 import { describe, expect, it, vi } from 'vitest';
 import { measureMessage, messageUnitDef, normalizeMessage, messageFromItem } from './message.def';
 
@@ -61,9 +62,17 @@ describe('message measurement dispatch', () => {
     const parseText = vi.spyOn(ctx.caches, 'parseBlocks');
     const row = normalizeMessage({ ...sample, text: '<gugu_question_answer>\n{"state":"answered","answers":[{"selected":["Yes"]}]}\n</gugu_question_answer>' });
 
-    expect(row.receipt).toEqual({ kind: 'question-answer', key: 'transcript.questionAnswered', values: { answer: 'Yes' } });
+    expect(row.receipt).toEqual({ kind: 'question-answer', key: 'transcript.questionAnswered', answers: ['Yes'] });
     expect(measureMessage(row, ctx, messageUnitDef.vars!)).toBe(24);
     expect(parseText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['"state":"answered","answers":[{"selected":["Yes"]},{"selected":[],"skipped":true}]', 'You answered: Yes / (skipped)'],
+    ['"state":"discuss"', 'You answered: Discuss first'],
+  ])('words a skip and a put-off in the reader\'s language (%s)', (fact, line) => {
+    const row = normalizeMessage({ ...sample, text: `<gugu_question_answer>\n{${fact}}\n</gugu_question_answer>` });
+    expect(receiptText(row.receipt!, defaultChatTranslator)).toBe(line);
   });
 
   const instructions = 'This is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.';

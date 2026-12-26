@@ -2917,7 +2917,7 @@ describe('session timeline service', () => {
         + '{"answer":"面","question":"午饭吃什么？","questionItemId":"[\\"request_user_input_async\\",\\"call_1\\",0]"},'
         + '{"answer":"Skipped: the user gave no answer to this question.","question":"问 \\u0040shuxue：预算 \\u00245 够吗？","questionItemId":"[\\"request_user_input_async\\",\\"call_1\\",1]"}'
         + ']\n</send_user_message_question_reply>');
-      expect(readQuestionAnswerDelivery(text)).toEqual({ answer: '面 / （已跳过）' });
+      expect(readQuestionAnswerDelivery(text)).toEqual({ state: 'answered', words: ['面', null] });
       // Reported again after it was answered (a reconnect): still the one settled card.
       await postHarnessQuestion('conv-1', harnessAsked);
       expect(persistedQuestions.get('conv-1')).toMatchObject([{ itemId: harnessCard, state: 'resolved' }]);
@@ -2951,7 +2951,7 @@ describe('session timeline service', () => {
       expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', discuss: true, by: 'desktop' }))
         .toMatchObject({ ok: true, value: { accepted: true } });
       await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
-      expect(readQuestionAnswerDelivery((state.questionSend.mock.calls[0]![0] as { text: string }).text)).toEqual({ answer: '先讨论' });
+      expect(readQuestionAnswerDelivery((state.questionSend.mock.calls[0]![0] as { text: string }).text)).toEqual({ state: 'discuss' });
     });
 
     it('replays only versioned resolved cards through the same outbox id; cancelled and legacy resolved cards stay closed', async () => {
