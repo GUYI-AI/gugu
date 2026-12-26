@@ -9,7 +9,7 @@ import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatClose, PhoneChatCollapse, PhoneChatExpand, Plus, ShieldCheck, type IconComponent } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ComboboxPopover } from '../combobox-popover';
 import { PromptEditor } from '../prompt-editor/prompt-editor';
 import type {
@@ -77,6 +77,8 @@ export {
   ComposerModelMenu,
   modelMatchesSearch,
   resolveComposerModelPanel,
+  composerModelTriggerLabel,
+  composerTriggerEffort,
 } from './composer-model-menu';
 export { ComposerAgentSelector } from './composer-agent-selector';
 export type { ComposerAgentSelectorProps } from './composer-agent-selector';
@@ -141,6 +143,11 @@ export interface ChatComposerProps {
   agentOptions?: ComposerAgentOption[] | null;
   /** 智能体名单(或这一框选中的那一家)还在路上:选择器的位置画占位(ComposerAgentLoading),❌ 先画「智能体」再换成名字。 */
   agentOptionsLoading?: boolean;
+  /**
+   * What the agent and model controls read the last time: words and marks drawn where their placeholders would be while
+   * `agentOptionsLoading` / `modelUnknown`. Nothing is chosen or sent from it.
+   */
+  lastShown?: { agent: { name: string; icon?: ReactNode }; model?: { name: string; icon?: ReactNode; effort?: string } };
   selectedAgent?: string;
   onAgentChange?: (agentId: string) => void;
   /** The host handles an agent row's action, such as installing it. */
@@ -685,6 +692,7 @@ function renderComposerModel(
       modelItems={modelItems}
       selectedModel={selectedModel}
       modelUnknown={modelUnknown}
+      lastShown={props.lastShown?.model}
       onModelChange={onModelChange}
       effortOptionsForModel={effortOptionsForModel}
       openRequest={modelMenuOpenRequest}
@@ -1112,7 +1120,7 @@ function renderComposerAgent(
     agentOptionsLoading = false, agentOptions, agentLocked = false, hideLockedAgent = false,
     selectedAgent, onAgentChange, onAgentAction,
   } = props;
-  if (agentOptionsLoading) return <ComposerAgentLoading title={translate('composer.agentsLoading')} />;
+  if (agentOptionsLoading) return <ComposerAgentLoading title={translate('composer.agentsLoading')} lastShown={props.lastShown?.agent} />;
   return agentOptions && agentOptions.length > 0 && !(agentLocked && hideLockedAgent) && (
     <ComposerAgentSelector
       options={agentOptions}

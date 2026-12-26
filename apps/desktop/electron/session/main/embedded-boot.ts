@@ -38,7 +38,7 @@ import './core/apps/app-session-snapshot' // load order only: used by ./core/app
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
 // import 只会拿到复制品。
-import '@main/core/secrets/encrypted-app-secrets-store' // load order only: used by ./boot-services
+import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
 import { interruptTuiTurn } from '@main/core/sessions/interrupt-tui-turn'
 import '../../foundation/egress/harness-proxy' // load order only: used by ./boot-lifecycle
 export { setUserPathRefresher } from './utils/userEnv'
@@ -405,6 +405,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER, installAppBridgeRelay)
 
   await initializeSessionHostDatabase()
+  void encryptedAppSecretsStore.resealByWindow()
   installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.

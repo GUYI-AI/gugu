@@ -652,7 +652,6 @@ export default {
     },
     "link": {
       "afterVerify": "独立核对指纹后，在本机移除这台设备的旧记录，再重新连接。",
-      "startService": "请在设备上运行 gugu-server start，然后重新连接。",
       "deviceGone": "这台设备已从你的设备列表移除。",
       "connectFailed": "未能重新连接这台设备。",
       "disconnectFailed": "未能断开设备连接。",
@@ -687,14 +686,14 @@ export default {
       "user": "系统用户",
       "from": "从这个地址发起",
       "code": "短码",
-      "warning": "仅当你本人刚在该设备上执行了 gugu-server login 时才点击允许。请勿批准他人发来的链接。",
+      "warning": "仅当你本人刚在该设备上执行了 {{command}} login 时才点击允许。请勿批准他人发来的链接。",
       "allow": "允许 {{host}} 登录",
       "deny": "不是我，拒绝",
       "close": "关闭",
       "final": {
         "approved": { "title": "已允许", "body": "{{host}} 将在几秒内完成登录，随后显示在设备列表和「在哪跑」中。" },
         "denied": { "title": "已拒绝", "body": "此登录请求已被拒绝，该设备不会登录你的账号。" },
-        "expired": { "title": "短码已过期", "body": "短码 15 分钟内有效。请在该设备上重新执行 gugu-server login。" },
+        "expired": { "title": "短码已过期", "body": "短码 15 分钟内有效。请在该设备上重新执行 {{command}} login。" },
         "refused": { "title": "已达机器上限" }
       }
     },
@@ -809,7 +808,7 @@ export default {
       },
       "warnings": {
         "lingerMissing": "请管理员运行下面这条命令，否则断开 SSH 或重启后咕咕 server 会停。",
-        "noReboot": "没有可用的 crontab，重启后需运行 gugu-server service install。",
+        "noReboot": "没有可用的 crontab，重启后需运行 {{command}} service install。",
         "runsAsRoot": "正以 root 连接，智能体将能改动整台机器的文件。建议改用普通用户。"
       },
       "failedAt": "在「{{step}}」步骤失败",
@@ -832,6 +831,7 @@ export default {
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
         "noDownloadSite": "请先为自己的后端构建咕咕 server 安装包，放到自己的下载站。构建桌面端时，用 GUGU_SERVER_DOWNLOAD_BASE 指定该站点。",
         "otherBackend": "下载站提供的咕咕 server 连的是另一个后端。请发布为当前后端构建的安装包。",
+        "installerOutdated": "下载站上的安装脚本太旧。请先更新下载站上的 install.sh，然后重试。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",
         "uploadFailed": "传输到该设备失败，请重试。",
         "installFailed": "安装未完成，请重试。",
@@ -960,7 +960,6 @@ export default {
       "sshHostKeyChanged": "SSH 主机指纹已变更",
       "sshOldEntry": "旧记录：{{location}}",
       "expired": "登录已失效（{{time}}起）",
-      "offlineHint": "请在该设备上运行 gugu-server status 查看原因。",
       "relogin": "重新登录",
       "reloginHint": "经 SSH 重新登录，智能体和文件保留",
       "signedOut": "已退出登录"
@@ -1314,6 +1313,15 @@ export default {
     "secretOffHint": "不保密：已授权的智能体可读取该值。点击改为保密",
     "add": "添加",
     "intro": "安全存储密码以供你的智能体使用。",
+    "missing": "找不到以前存的密码",
+    "missingInstruction": "这台电脑上的密码文件不见了。如果是你移走的，把整个密码文件夹放回原处再重试；找不回来，就从空白开始。",
+    "missingSynced": "这台电脑上的密码文件不见了。连上网络后会自动从云端恢复。",
+    "missingUnopened": "云端存有你的密码，但暂时恢复不了。请稍后重试，或把咕咕更新到最新版本。",
+    "missingRetry": "重试",
+    "startEmpty": "从空白开始",
+    "startEmptyTitle": "从空白开始？",
+    "startEmptyBody": "这台电脑上将没有任何已存的密码。以后找回原来的文件，把整个密码文件夹放回去仍能使用，但会换掉这期间新存的密码。",
+    "startEmptyAction": "从空白开始",
     "search": "搜索密码",
     "searchPlaceholder": "搜索名称、网站或账号",
     "clearSearch": "清除搜索",
@@ -1424,6 +1432,8 @@ export default {
       "invalidInput": "请填写 https 网址、账号和密码；字段名不能重复。",
       "stale": "该密码已被修改，请返回后重试。",
       "recoveryInvalid": "恢复码不正确，请核对后重新输入。",
+      "replaced": "这台电脑上的密码文件被换成了另一份，刚才的改动没有保存。请再试一次。",
+      "syncing": "正在同步这台电脑上的密码，刚才的改动没有保存。请保持联网，稍等后再试。",
       "generic": "暂时无法完成，请稍后重试。"
     }
   }

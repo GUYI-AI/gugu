@@ -4268,6 +4268,20 @@ describe('Q540 person Stop does not replay native steering', () => {
     } finally { r.cell.dispose(); }
   });
 
+  it('a turn ended for a restart leaves its unread steer in the queue the stop keeps, and starts no other turn', async () => {
+    const r = rig('codex');
+    try {
+      await r.start();
+      await r.cell.prompt({ text: 'not read yet', origin: 'manual' }, { steerIfBusy: true });
+      await r.cell.cancel(undefined, undefined, undefined, true);
+      await r.stopped();
+      await flushDrains();
+      expect(r.cell.sessionState).toMatchObject({ lifecycle: 'ready', lastStopReason: 'cancelled' });
+      expect(r.cell.sessionState.queuedPrompts.map(prompt => prompt.text)).toEqual(['not read yet']);
+      expect(r.agent.prompt).toHaveBeenCalledOnce();
+    } finally { r.cell.dispose(); }
+  });
+
   it.each(['internal cancel', 'close'])('%s keeps existing admission preservation', async kind => {
     const r = rig('codex');
     try {

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
-import type { TranscriptTurn } from '../acp/models/turns/turn';
+import { transcriptTurnSchema, type TranscriptTurn } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES } from '../acp/recent-actions';
 import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineTurnStore } from './index';
 import { memoryTurnStore } from './test-support';
@@ -160,6 +160,47 @@ it('shows an undelivered message where it was sent, in a whole read and by pagin
   expect(expected.map((turn) => turn.seq)).toEqual([...expected.map((turn) => turn.seq)].sort((a, b) => a - b));
   expect(await allPages(stored)).toEqual(expected);
   expect(await scrolledBack(stored, 20)).toEqual(expected);
+});
+
+it('keeps several messages waiting at one place in order, by whole numbers, however the pages fall', async () => {
+  const { root } = await stage(300);
+  // Turn 63 ends its stored segment: two were sent while it ran and one after it, before the segment that follows.
+  const sent = [10 * 60_000 + 30_001, 10 * 60_000 + 30_002, 10 * 60_000 + 30_003, 63 * 60_000 + 2_500, 63 * 60_000 + 3_000, 63 * 60_000 + 30_000, 299 * 60_000 + 30_000, 299 * 60_000 + 30_001];
+  const stored = await open(root, { store: memoryStore() });
+  stored.syncInserts(sent.map((at) => ({ place: null, insert: { id: `waiting-${at}`, text: 'not sent', sentAt: START + at, delivery: { state: 'awaiting-choice' as const } } })));
+  const all = await allPages(stored);
+  expect(all).toHaveLength(308);
+  expect(all.map((turn) => transcriptTurnSchema.safeParse(turn).success)).not.toContain(false);
+  expect(all.flatMap((turn, index) => (turn.id.startsWith('pending:') ? [[index, turn.id, turn.seq, turn.ahead]] : []))).toEqual(
+    [11, 12, 13, 67, 68, 69, 306, 307].map((index, order) => [index, `pending:waiting-${sent[order]}:turn`, [11, 11, 11, 64, 64, 64, 300, 300][order], order + 1]));
+  for (const size of [1, 2, 7, 64]) {
+    expect(await scrolledBack(stored, size)).toEqual(all);
+    // An App asks for the page before a number, not before a turn (`recordHistoryPage`): it is shown each once as well.
+    let page = await stored.getSnapshot({ limit: size });
+    let shown = page.turns;
+    while (page.hasOlder) {
+      const before = all.find((turn) => turn.seq === shown[0]!.seq)!;
+      page = { ...page, ...await stored.getOlder({ beforeTurnId: before.id, limit: size }) };
+      expect(page.turns.length).toBeGreaterThan(0);
+      shown = [...page.turns, ...shown];
+    }
+    expect(shown).toEqual(all);
+  }
+});
+
+it('tells an open page when a message that waits after stored turns is taken back', async () => {
+  const { root } = await stage(300);
+  const stored = await open(root, { store: memoryStore() });
+  await stored.archive!();
+  const waiting = [1, 2, 3].map((at) => ({ place: null, insert: { id: `waiting-${at}`, text: `question ${at}`, sentAt: START + 300 * 60_000 + at * 1000, delivery: { state: 'awaiting-choice' as const, returnable: true as const } } }));
+  stored.syncInserts(waiting);
+  const removed: string[] = [];
+  const stop = stored.subscribe(stored.getCursor(), (change) => { if (change.ok) removed.push(...change.batch.removedTurnIds); });
+  stored.syncInserts([waiting[0]!, waiting[2]!]);
+  await stored.getSnapshot({ limit: 5 });
+  expect(removed).toEqual(['pending:waiting-2:turn']);
+  stop();
+  expect((await stored.getSnapshot({ limit: 2 })).turns.map((turn) => turn.id)).toEqual(['pending:waiting-1:turn', 'pending:waiting-3:turn']);
 });
 
 it('drains as it reads: a record read cold with a store holds the same turns', async () => {

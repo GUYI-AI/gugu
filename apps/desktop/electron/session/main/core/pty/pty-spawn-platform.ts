@@ -31,6 +31,8 @@ export type PtySpawnIntent =
   | {
       kind: 'run-command';
       attachOnly?: boolean;
+      /** An agent: its terminal says how it ended. A shell or a script of the person's just closes. */
+      showEnd?: boolean;
       cwd: string;
       command: PtyCommandSpec;
       shellProfile?: ResolvedShellProfile;
@@ -447,6 +449,7 @@ function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): Reso
         binary: getConfiguredTmuxBinary(),
         socketLabel: getConfiguredTmuxSocketLabel(),
         attachOnly: intent.kind === 'run-command' && intent.attachOnly,
+        showEnd: intent.kind === 'run-command' && intent.showEnd,
       })
     : commandLine;
   const withSetup = (commandLine: string) => intent.shellSetup ? `${intent.shellSetup} && ${commandLine}` : commandLine;

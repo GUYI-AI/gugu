@@ -85,7 +85,7 @@ export class LiveWindowModel {
     const select = (id: string) => available().some(source => source.id === id);
     switch (action.type) {
       case 'toggle-window': {
-        const open = state.mode !== 'closed';
+        const open = state.mode !== 'closed' && available().length > 0;
         state.mode = open ? 'closed' : 'floating'; state.controlsRevealed = false;
         if (!open) {
           state.dismissedSourceIds = [];
@@ -99,7 +99,10 @@ export class LiveWindowModel {
       // Desktop has no enlarged window: the source's own tab is where the person operates it.
       case 'enlarge': if (this.platform === 'phone' && state.mode !== 'closed') { state.mode = 'enlarged'; state.controlsRevealed = false; } break;
       case 'minimize': if (state.mode !== 'closed') { state.mode = 'floating'; state.controlsRevealed = false; } break;
-      case 'close': state.mode = 'closed'; state.dismissedSourceIds = entry.sources.map(source => source.id); break;
+      case 'close':
+        if (!action.kind) state.mode = 'closed';
+        state.dismissedSourceIds = entry.sources.filter(source => !action.kind || source.kind === action.kind || !select(source.id)).map(source => source.id);
+        break;
       case 'show-from-tool': {
         const source = entry.sources.find(source => !action.kind || source.kind === action.kind);
         if (!source) return;

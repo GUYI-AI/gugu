@@ -64,6 +64,7 @@ class MemoryVault implements SyncVault {
   sync?: VaultSync
   async syncExport() { return [...this.items].map(([id, value]) => ({ id, ...structuredClone(value) })) }
   async syncApply(changes: { id: string; value?: SyncValue }[]) { for (const change of changes) change.value ? this.items.set(change.id, structuredClone(change.value)) : this.items.delete(change.id) }
+  async startEmpty() { this.items.clear() }
   /** A local edit as the real vault does it: the cloud first, then the local copy. */
   async save(id: string, value: SyncValue) { await this.sync!.publish({ kind: 'save', id, value }); this.items.set(id, value) }
   async remove(id: string) { await this.sync!.publish({ kind: 'delete', id }); this.items.delete(id) }

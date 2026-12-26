@@ -57,6 +57,7 @@ import { planFromAuthJson, type ReportedCodexPlan } from '@gugu/session-plugins/
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
 import { dataPath } from '@gugu/core/local/state/localData';
+import { readDeviceRuntimeOwner } from '@gugu/core';
 
 /** Subscription selection and credential routing for installed harnesses. */
 
@@ -481,6 +482,16 @@ export async function assertHarnessConnectionSelectable(
   throw new Error(`The selected ${providerId === 'codex' ? 'Codex' : 'Claude'} account has no saved sign-in; sign in to it again`);
 }
 
+/**
+ * An account added in Gugu that has no Claude sign-in saved: what its row says when the CLI gives no answer (not
+ * installed, timed out). Never the CLI's own configuration or a key, which save none here, nor the account in use now.
+ */
+export async function claudeConnectionSignedOut(connectionId: string): Promise<boolean> {
+  const row = await registry.getAccount(namespace('claude'), connectionId);
+  return row?.meta?.harnessConnection?.kind === 'account' && await claudeConnectionCredentialRoot(connectionId) === 'vault'
+    && !await claudeSignInSaved(claudeSlotPaths(), connectionId);
+}
+
 async function hasSelectableCodexSignIn(connectionId: string): Promise<boolean> {
   const auth = await readNativeCodexOAuth(await codexConnectionCredentialRoot(connectionId));
   const tokens = auth?.tokens as { access_token?: unknown } | undefined;
@@ -612,6 +623,7 @@ function claudeSignInHomes(): NonNullable<ClaudeAuthSlotPaths['homes']> {
   if (isAccountSessionDir(userData, account || null)) {
     const accounts = dirname(userData);
     return { shared: signIns(dirname(accounts)), mixed: async () => false,
+      sharedOwner: readDeviceRuntimeOwner({ ...process.env, GUGU_HOME: agentHomesHome(process.env) }),
       list: async () => (await accountsIn(accounts)).map((name) => ({ account: name, root: signIns(join(accounts, name)) })) };
   }
   const shared = signIns(userData);

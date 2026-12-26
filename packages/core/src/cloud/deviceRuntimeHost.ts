@@ -128,6 +128,12 @@ export interface DeviceRuntimeHostOptions {
   /** Native account-closure admission. A false value pauses this owner's work
    * without pretending its auth disappeared or stopping another owner's host. */
   ownerWorkAllowed?: (ownerId: string) => Promise<boolean>
+  /**
+   * @@@another-account - whether the data this process opened is another account's than `ownerId`. While it is, the host
+   * works for nobody: a tick only records this computer as that account's and calls `handOver`, which starts the process
+   * again on its data (asked at every tick until then).
+   */
+  anotherAccount?: { is: (ownerId: string) => boolean; handOver: (ownerId: string) => void }
   makeIdentityClient: (accessToken: string) => DeviceRuntimeIdentityClient
   nowIso?: () => string
   capabilities: DeviceCapabilitiesSource
@@ -428,7 +434,11 @@ class DeviceRuntimeLoop {
   }
 
   private async readWorkAuth() {
-    const auth = await this.options.authProvider.getAuth()
+    return this.admitted(await this.options.authProvider.getAuth())
+  }
+
+  private async admitted(auth: RuntimeAuth | null): Promise<RuntimeAuth | null> {
+    if (auth?.userId && this.options.anotherAccount?.is(auth.userId)) return null
     if (auth?.userId && this.options.ownerWorkAllowed && !await this.options.ownerWorkAllowed(auth.userId)) return null
     return auth
   }
@@ -472,11 +482,34 @@ class DeviceRuntimeLoop {
     if (reason !== 'cloud-removed') for (const agent of removed) await this.options.onAgentRosterRemoved?.(agent, reason)
   }
 
-  private readonly onGoneAgent = (agentUserId: string): Promise<void> =>
-    this.dropLocalAgentByGuguUserId(agentUserId)
+  /**
+   * A status write was refused: this account may no longer write for the agent, and the refusal does not say why. The
+   * cloud's record does. A removed identity's row stays for the reconcile, due now, which ends the agent's session with
+   * the receipt: dropped here, the row would leave that session running where no reconcile finds it. Any other answer
+   * drops the row alone. No answer drops nothing: the next write asks again.
+   */
+  private async onGoneAgent(client: DeviceRuntimeIdentityClient, agentUserId: string): Promise<void> {
+    const row = (await this.readPresences(client, [agentUserId]))[agentUserId]
+    const presence = row?.status === 'presence' ? parseAgentPresencePayload({ presence: row.presence }) : null
+    if (presence?.accountStatus !== 'removed') return this.dropLocalAgentByGuguUserId(agentUserId)
+    // One that failed is already tried again on its own beat.
+    if (this.cloudReconciled) this.reconcileNow()
+  }
+
+  /** Share the periodic reconcile, including its owner checks and one trailing pass during an active read. */
+  private reconcileNow(): void {
+    this.lastActivityReconcileAt = null
+    this.scheduleActivityPublish()
+  }
+
+  private async readPresences(client: DeviceRuntimeIdentityClient, agentUserIds: string[]): Promise<Partial<Record<string, { status?: string; presence?: unknown }>>> {
+    const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: agentUserIds })
+    if (error) throw new Error(error.message)
+    return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+  }
 
   private makeRuntimeStateReporter(client: DeviceRuntimeIdentityClient) {
-    const report = createAgentRuntimeStateReporter(client, { onGoneAgent: this.onGoneAgent }, this.options.operationTimeouts)
+    const report = createAgentRuntimeStateReporter(client, { onGoneAgent: agentUserId => this.onGoneAgent(client, agentUserId) }, this.options.operationTimeouts)
     const generation = this.lifecycleGeneration
     return (state: AgentRuntimeStateWrite) => this.publishRuntimeState(async () => {
       const recent = await this.recentActionsForAgent(state.agentUserId)
@@ -503,7 +536,8 @@ class DeviceRuntimeLoop {
     this.unsubscribeDeviceRpc()
   }
 
-  private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
+  /** What the account before left here is cleared, and this computer is recorded as `ownerUserId`'s. */
+  private async takeOverFromPreviousOwner(ownerUserId: string): Promise<void> {
     if (this.persistedOwnerUserId === undefined) {
       this.persistedOwnerUserId = readDeviceRuntimeOwner(this.env)
     }
@@ -540,6 +574,10 @@ class DeviceRuntimeLoop {
       await writeDeviceRuntimeOwner(ownerUserId, this.env)
       this.persistedOwnerUserId = ownerUserId
     }
+  }
+
+  private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
+    await this.takeOverFromPreviousOwner(ownerUserId)
     const previousActive = this.activeOwnerUserId
     this.activeOwnerUserId = ownerUserId
     if (previousActive !== ownerUserId && this.options.onOwnerEstablished) {
@@ -753,12 +791,19 @@ class DeviceRuntimeLoop {
     this.blanketAnnouncementDuringTick = false
     const preClaim = this.startPreClaimTimer(trigger)
     try {
-      const auth = await this.readWorkAuth()
+      const signedIn = await this.options.authProvider.getAuth()
+      const auth = await this.admitted(signedIn)
       if (!auth?.accessToken || !auth.userId) {
         this.unsubscribeOwner()
         this.lastAuth = null
         this.lastTickAt = this.readNowMs()
         this.queueBelievedEmpty = false
+        // Asked before whether the account may work: one being closed is closed from its own data too.
+        if (signedIn?.userId && this.options.anotherAccount?.is(signedIn.userId)) {
+          await this.takeOverFromPreviousOwner(signedIn.userId)
+          this.activeOwnerUserId = null
+          this.options.anotherAccount.handOver(signedIn.userId)
+        }
         return { skipped: true }
       }
       await this.establishOwnerBoundary(auth.userId)
@@ -1262,11 +1307,7 @@ class DeviceRuntimeLoop {
       for (let i = 0; i < agentUserIds.length; i += PRESENCE_BATCH_SIZE) chunks.push(agentUserIds.slice(i, i + PRESENCE_BATCH_SIZE))
       // The batches are read side by side; their rows are applied in order once all have answered (a failed batch
       // applies none: the reconcile is retried as a whole).
-      const replies = await mapWithConcurrency(chunks, async (chunk) => {
-        const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
-        if (error) throw new Error(error.message)
-        return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
-      })
+      const replies = await mapWithConcurrency(chunks, (chunk) => this.readPresences(client, chunk))
       if (!this.isRunningGeneration(generation)) return false
       for (const [index, chunk] of chunks.entries()) {
         const results = replies[index]!
@@ -1528,9 +1569,7 @@ class DeviceRuntimeLoop {
       },
       notifyAgentRemoval: () => {
         if (this.stopped || !this.activeOwnerUserId) return
-        // Share the periodic reconcile, including its owner checks and one trailing pass during an active read.
-        this.lastActivityReconcileAt = null
-        this.scheduleActivityPublish()
+        this.reconcileNow()
       },
       notifyHostInfoChanged: this.notifyHostInfoChanged,
       start: this.start,

@@ -652,7 +652,6 @@ export default {
     },
     "link": {
       "afterVerify": "After verifying the fingerprint independently, remove the old entry on this computer and reconnect.",
-      "startService": "Run gugu-server start on the device, then reconnect.",
       "deviceGone": "This device is no longer in your devices list.",
       "connectFailed": "Could not reconnect to this device.",
       "disconnectFailed": "Could not disconnect the device.",
@@ -687,14 +686,14 @@ export default {
       "user": "System user",
       "from": "Requested from",
       "code": "Code",
-      "warning": "Allow only if you just ran gugu-server login on the device yourself. Do not approve links sent by others.",
+      "warning": "Allow only if you just ran {{command}} login on the device yourself. Do not approve links sent by others.",
       "allow": "Allow {{host}}",
       "deny": "Not me, deny",
       "close": "Close",
       "final": {
         "approved": { "title": "Allowed", "body": "{{host}} will finish signing in within seconds, then show up in your devices and where agents run." },
         "denied": { "title": "Denied", "body": "This sign-in request was denied. The device will not sign in to your account." },
-        "expired": { "title": "Code expired", "body": "Codes are valid for 15 minutes. Run gugu-server login on the device again." },
+        "expired": { "title": "Code expired", "body": "Codes are valid for 15 minutes. Run {{command}} login on the device again." },
         "refused": { "title": "Machine limit reached" }
       }
     },
@@ -809,7 +808,7 @@ export default {
       },
       "warnings": {
         "lingerMissing": "Ask an admin to run the command below, or Gugu server stops on SSH disconnect and reboot.",
-        "noReboot": "No crontab available. After a reboot, run gugu-server service install.",
+        "noReboot": "No crontab available. After a reboot, run {{command}} service install.",
         "runsAsRoot": "Connected as root: agents can change any file on the machine. Use a regular user instead."
       },
       "failedAt": "Failed at “{{step}}”",
@@ -832,6 +831,7 @@ export default {
         "noExec": "The home folder's disk is mounted noexec. Ask an admin, or use another machine.",
         "noDownloadSite": "Build Gugu server for your backend and set GUGU_SERVER_DOWNLOAD_BASE to your download site when building the desktop app.",
         "otherBackend": "The server package is for a different backend. Publish a package built for this backend.",
+        "installerOutdated": "The install script on the download site is out of date. Update install.sh there first, then try again.",
         "desktopDownloadFailed": "Could not download Gugu server. Check this computer's network.",
         "uploadFailed": "Could not send it to the device. Try again.",
         "installFailed": "Installation did not finish. Try again.",
@@ -960,7 +960,6 @@ export default {
       "sshHostKeyChanged": "SSH host key changed",
       "sshOldEntry": "Old entry: {{location}}",
       "expired": "Sign-in expired (since {{time}})",
-      "offlineHint": "Run gugu-server status on the device to see why.",
       "relogin": "Sign in again",
       "reloginHint": "Signs in again over SSH; agents and files are kept",
       "signedOut": "Signed out"
@@ -1314,6 +1313,15 @@ export default {
     "secretOffHint": "Not secret: authorized Agents can read this value. Click to make it secret.",
     "add": "Add",
     "intro": "Store passwords securely for your Agents to use.",
+    "missing": "Your saved passwords can't be found",
+    "missingInstruction": "The password files on this computer are missing. If you moved them, put the whole password folder back and try again. If they're gone, start with no passwords.",
+    "missingSynced": "The password files on this computer are missing. They'll be restored from the cloud once you're online.",
+    "missingUnopened": "Your passwords are in the cloud, but they can't be restored right now. Try again later, or update Gugu to the latest version.",
+    "missingRetry": "Try again",
+    "startEmpty": "Start with no passwords",
+    "startEmptyTitle": "Start with no passwords?",
+    "startEmptyBody": "This computer will have no saved passwords. If you find the original files later, you can still put the whole password folder back, but it replaces the passwords saved in the meantime.",
+    "startEmptyAction": "Start with no passwords",
     "search": "Search passwords",
     "searchPlaceholder": "Search by name, website, or account",
     "clearSearch": "Clear search",
@@ -1424,6 +1432,8 @@ export default {
       "invalidInput": "Enter an https website, an account and a password. Field names must be unique.",
       "stale": "This password has been changed. Go back and try again.",
       "recoveryInvalid": "The recovery code is incorrect. Check it and enter it again.",
+      "replaced": "The password file on this computer was replaced, so your change wasn't saved. Try again.",
+      "syncing": "The passwords on this computer are syncing, so your change wasn't saved. Stay online and try again in a moment.",
       "generic": "Could not complete the operation. Try again later."
     }
   }

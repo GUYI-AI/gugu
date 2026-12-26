@@ -102,7 +102,9 @@ const targetArgs = new Set(process.argv.slice(2))
 const isWindowsOnlyBuild =
   (targetArgs.has('--win') || targetArgs.has('-w')) &&
   !(targetArgs.has('--mac') || targetArgs.has('-m') || targetArgs.has('--linux') || targetArgs.has('-l'))
-const extraResources = [{ from: 'mise-bundle/${os}-${arch}', to: 'mise-bundle', filter: ['**/*'] }]
+// @@@installer-compressed-mise - mise.exe is a quarter of the Windows installer as ZIP. The installer carries it outside
+// the ZIP under its own LZMA instead (build-resources/nsis/zip-transaction.nsh) and writes it to this same place.
+const extraResources = [{ from: 'mise-bundle/${os}-${arch}', to: 'mise-bundle', filter: isWindowsOnlyBuild ? ['**/*', '!mise/bin/mise.exe'] : ['**/*'] }]
 // 远程隧道的中转客户端 frpc(scripts/build/build-frpc-bundle.mjs,版本与哈希钉在 scripts/frpc-release.json):
 // 打包前由下面的 beforePack 按目标平台取好,运行时在 Resources/frpc-bundle/ 找(electron/server/frpc-runner.ts)。
 extraResources.push({ from: 'frpc-bundle/${os}-${arch}', to: 'frpc-bundle', filter: ['**/*', '!release.json'] })
@@ -428,14 +430,13 @@ module.exports = {
   // 连传递依赖按 npm 发布原样整包复制进 app/node_modules,与代码里怎么 import 无关。而渲染层依赖
   // (react / mermaid / framer-motion …)早被 vite 编译进 dist/,运行时只读那一份 ——
   // 留在 dependencies 里就是同一批代码装箱两次(0.2.40 实测:458 个包 / 150 MiB 没有任何主进程字符串
-  // 引用它们)。所以**渲染层依赖一律放 devDependencies**(tests/unit/packaging/rendererDepsAreDev4917
-  // 守着 dependencies 的准入名单)。dependencies 的目标是只留主进程在运行时真要从磁盘加载的东西:
+  // 引用它们)。所以**渲染层依赖一律放 devDependencies**。dependencies 的目标是只留主进程在运行时真要从磁盘加载的东西:
   //  · 原生模块及其解析链(EMDASH_EXTERNAL + bindings/detect-libc/file-uri-to-path/is-glob…,#2282);
   //  · 按字符串 require.resolve 的 ACP 适配器(@agentclientprotocol/claude-agent-acp、codex-acp),以及
   //    claude-agent-acp 自己 import 的 @anthropic-ai/claude-agent-sdk —— 后者不是谁 resolve 它,而是
   //    pnpm 严格布局下 transitive 包不在顶层、electron-builder 收集不到,只能由根声明(acpAdapterDeps.test);
   //  · engine-downloader 用 Electron 内嵌 node 跑的 npm CLI;
-  //  · rollup 没能内联、产物里仍有运行时 require 的(@supabase/* drizzle-orm @modelcontextprotocol/sdk)。
+  //  · rollup 没能内联、产物里仍有运行时 require 的(@modelcontextprotocol/sdk 带来的 ajv、ajv-formats)。
   // 「运行时真要从磁盘加载」的判据不是猜的:把真包 dist-electron 全部 js 里残留的 require/import 裸包名
   // 扫一遍(0.2.40-beta.643.1),出现的留、没出现的挪 —— 被 rollup 内联的 SDK(
   // @octokit/*、pino、ssh2 …)一个都没出现,已全部挪走。ssh2 挪走连带它 optional 的
@@ -479,17 +480,21 @@ module.exports = {
     '!**/node_modules/better-sqlite3/build/Release/test_extension.node',
     '!node_modules/**/deps/**/*.{c,h,cc,cpp,hpp}',
     '!node_modules/**/*.{ts,mts,cts}',
-    // @@@target-prebuilds - only the target's native prebuilds ship (the rebuilt Release/conpty payload stays).
+    // @@@one-native-copy - beforePack rebuilds node-pty and better-sqlite3 for the target, and both load build/Release
+    // first (Windows' conpty payload is restored into it). The other copies never load: npm's prebuilds, the
+    // bin/<platform>-<arch>-<abi> copy electron-rebuild leaves, and node-pty's vendored conpty for both architectures.
     // ❌ Never as a mac/win/linux `files` list: a platform list of only `!` patterns makes electron-builder
     // add `**/*` and pack the whole checkout (0.3.1 betas shipped the repo and the CD overlay that way).
-    '!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**',
-    // SQLite 13 prefers our verified per-arch Release build; do not ship eight unused npm prebuilds.
-    '!**/node_modules/better-sqlite3/prebuilds/**',
+    '!**/node_modules/{node-pty,better-sqlite3}/{prebuilds,bin}/**',
+    '!**/node_modules/node-pty/third_party/**',
     '!**/node_modules/@parcel/watcher-!(${platform}-${arch}*)/**',
     // sharp draws image previews in plain-Node processes only (the headless server, the phone); the desktop is Electron
     // and draws with nativeImage (main.ts), so sharp and its libvips never ship in the desktop package.
     '!**/node_modules/sharp/**',
     '!**/node_modules/@img/**',
+    // Reading matter for people: cursor-history's readme pictures and translations, and what `npm help` opens.
+    '!**/node_modules/cursor-history/docs/**',
+    '!**/node_modules/npm/{docs,man}/**',
   ],
   // @@@kill-asar (#2299 / 0.2.26 闪退治本) — asar 关闭:整个 app 落地为 Contents/Resources/app/ 一棵
   // 真实目录树,不再有 app.asar(虚拟 fs)+ app.asar.unpacked(真实旁挂)的「双世界」。原本 asarUnpack
@@ -557,6 +562,9 @@ module.exports = {
     },
     ...macSigning
   },
+  // @@@dmg-lzma - a quarter smaller to download than the default UDZO; copying the app out takes longer, once per
+  // manual install. Needs macOS 10.15, Gugu needs 13. In-place updates use the zip, which this leaves alone.
+  dmg: { format: 'ULMO' },
   win: {
     // 9 档尺寸 16→256,scripts/build/gen-app-icons.py 生成。此前这一项是空的,electron-builder 只能
     // 临时从 icns 转一份出来 —— 尺寸档位由它自己定,任务栏/开始菜单的小尺寸得不到专门优化。

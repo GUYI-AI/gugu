@@ -49,6 +49,8 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
   'team-credits-exhausted': { copy: 'transcript.sharedCreditsExhausted', action: null },
   'key-rejected': { copy: 'guguCatalog.reason.key-rejected', action: 'model-settings' },
   'key-missing': { copy: 'customModels.saveRefused.keyMissing', action: 'model-settings' },
+  'key-unreadable': { copy: 'guguCatalog.reason.key-unreadable', action: 'model-settings' },
+  'connection-removed': { copy: 'guguCatalog.reason.connection-removed', action: 'retry' },
 };
 
 export function guguReasonCopy(kind: GuguCatalogReason): GuguReasonCopy {
@@ -105,7 +107,11 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
     case 'switch-model':
       return switchModel ? [{ kind: 'switch-model', label: translate('chat.membershipSwitchModel'), run: switchModel }] : [];
     case 'model-settings':
-      return openModelSettings ? [{ kind: 'model-settings', label: translate(modelSettingsLabel(kind)), run: openModelSettings }] : [];
+      // The key is changed there; the start that failed on it is tried again here.
+      return [
+        ...(openModelSettings ? [{ kind: 'model-settings' as const, label: translate(modelSettingsLabel(kind)), run: openModelSettings }] : []),
+        ...(retry ? [{ kind: 'retry' as const, label: translate('sessionError.sessionStartRetry'), run: retry }] : []),
+      ];
     case 'sign-in':
       return retry ? [{ kind: 'signed-in', label: translate('chat.signInDone'), run: retry }] : [];
     case 'retry':
@@ -179,8 +185,11 @@ export function failureText(message: string, translate: Translate, modelName?: s
 /**
  * What a session that could not start says: a Gugu-side reason or a repairable assistant file the same as failureText;
  * anything else is the error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d, msg:54458bdc).
+ * `device`: the other computer the session runs on, whose key it is; null = this one. While it is `offline`, its key can
+ * be neither entered nor tried again: the line says so.
  */
-export function startFailureText(message: string, translate: Translate): string {
+export function startFailureText(message: string, translate: Translate, device: string | null = null, offline = false): string {
+  if (device && failureReason(message) === 'key-unreadable') return translate(offline ? 'guguCatalog.reason.key-unreadable-offline' : 'guguCatalog.reason.key-unreadable-on', { device });
   if (failureReason(message) || assistantFileFailure(message)) return failureText(message, translate);
   return message.trim() || guguReasonText('service-unavailable', translate);
 }

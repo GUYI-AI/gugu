@@ -121,9 +121,10 @@ export const app = new HeadlessApp()
 let cachedKey: Buffer | null = null
 
 /**
- * @@@host-secret-key - Every account process, a server's and the desktop's, keeps the key its credentials are encrypted
- * with in its own directory (`task-host-secret.key`, 0600), as the human sign-in and the agents' tokens beside it are
- * kept: no system keychain is asked, so an account runs on any computer, a Linux one without a keyring included.
+ * @@@host-secret-key - Every account process, a server's and the desktop's, keeps the key its own sign-in is encrypted
+ * with in its own directory (`task-host-secret.key`, 0600), as the agents' tokens beside it are kept: no system keychain
+ * is asked, so an account runs on any computer, a Linux one without a keyring or offline included. The person's secrets
+ * are another matter: a server's use this key too, the desktop's are sealed by the system (foundation/secrets/window-keys.ts).
  */
 function secretKey(): Buffer {
   if (cachedKey !== null) return cachedKey

@@ -63,7 +63,7 @@ private final class LoopFixture {
         store = try .init(root: root.appendingPathComponent("backend"), binding: binding)
         let bound = binding
         lifecycle = .init(root: root.appendingPathComponent("journal"), verifiedIdentity: { bound })
-        packaged = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0")
+        packaged = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
         for id in [agentA, agentB] {
             _ = try store.admit("agents", id: id, fingerprint: id) {
                 ["ownerId": owner, "deviceId": binding.deviceId, "agentUserId": id,

@@ -6,10 +6,11 @@ import { app, ipcMain, type WebContents } from 'electron'
 import { z } from 'zod'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
-import { type RealtimeVoiceEvent, type VoiceCallOffer, voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
+import { type RealtimeVoiceEvent, type VoiceCallEnd, type VoiceCallOffer, voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
   realtimeVoiceChannel, realtimeVoiceEvents, realtimeVoicePromptMaxLength, voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
 import { openRealtimeVoice } from './realtime'
 import { streamRealtimeReport } from './realtime-report'
+import { oneVoiceCall, VOICE_CALL_LEASE_MS } from './one-call'
 import { type CallTicket, type VoiceCallGateway, recordingWav, synthesize, transcribe } from './gateway'
 
 const id = z.uuid()
@@ -40,12 +41,13 @@ const uploadSchema = z.discriminatedUnion('type', [
 ])
 
 export function registerAgentVoiceCall(getWindow: () => WebContents | undefined, accountId: () => string | null | undefined,
-  announceVoiceCall: (sessionId: string, active: boolean, callId: string, prompt?: string) => Promise<boolean>,
+  announceVoiceCall: (sessionId: string, active: boolean, callId: string, prompt?: string) => Promise<boolean | 'replaced'>,
   gateway: VoiceCallGateway,
 ): DeviceRpcHandlers {
   const settings = localSpeechSettings()
   const devRealtime = Boolean(settings?.SPEECH_API_KEY?.trim())
   const pending = new Map<string, { owner: string; controller: AbortController }>()
+  const calls = oneVoiceCall()
   let registration = Promise.resolve()
   let call: { id: string; sessionId: string; owner: string; expires: number; started: number; activity: number; account: ReturnType<typeof accountId>; ticket?: CallTicket } | undefined
   /** The call entry: an ordinary call the gateway offers, or a developer's realtime key. */
@@ -60,7 +62,8 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     return call && active(owner) ? call.ticket : undefined
   }
 
-  function limit(owner: string, id?: string): 'idleLimit' | 'durationLimit' | undefined {
+  function limit(owner: string, id?: string): VoiceCallEnd | undefined {
+    if (id && calls.isReplaced(id)) return 'replaced'
     if (!call || call.account !== accountId() || call.owner !== owner || (id && id !== call.id)) return
     const now = Date.now()
     if (now - call.started >= 60 * 60_000) return 'durationLimit'
@@ -85,15 +88,17 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       if (sameCall && call) {
         if (!active(owner, request.id)) return false
         if (request.busy) heard(owner)
-        call.expires = Date.now() + 15_000
+        call.expires = Date.now() + VOICE_CALL_LEASE_MS
       } else {
+        // The new call has its ticket and its session: only now does the one before it end.
         release(call?.ticket)
         call = { id: request.id, sessionId: request.sessionId, owner, account,
-          expires: Date.now() + 15_000, started: Date.now(), activity: Date.now(), ticket }
+          expires: Date.now() + VOICE_CALL_LEASE_MS, started: Date.now(), activity: Date.now(), ticket }
       }
+      calls.report(request.id)
       // Reports that stop (a lost phone, a reloaded window) end the call without a hang-up.
       clearTimeout(lapse)
-      lapse = setTimeout(() => { release(call?.ticket); if (call) call.ticket = undefined }, 15_000)
+      lapse = setTimeout(() => { release(call?.ticket); if (call) call.ticket = undefined }, VOICE_CALL_LEASE_MS)
     }
     if (realtime && !active(realtime.peer.owner, realtime.id)) realtime.connection.close()
     return delivered
@@ -110,6 +115,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       clearTimeout(lapse)
       release(call?.ticket)
       call = undefined
+      calls.end(request.id)
       return {}
     }
     if (sameCall && call) {
@@ -126,17 +132,22 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       if (!authorized()) return false
       const sameCall = call?.id === request.id && call.owner === owner && call.sessionId === request.sessionId
       if (!request.active && !sameCall) return true
-      if (request.active && sameCall) {
+      // Before any ticket: a replaced call that still reports must not get a new one and end the call that replaced it.
+      if (request.active) {
         const reason = limit(owner, request.id)
         if (reason) return reason
       }
       const account = accountId()
-      if (request.active && call && (sameCall ? !active(owner, request.id) : active(call.owner))) return false
+      if (request.active && sameCall && !active(owner, request.id)) return false
       const held = await callTicket(request, sameCall)
       if (!held) return false
       const { ticket } = held
       try {
         const delivered = await announceVoiceCall(request.sessionId, request.active, request.id, request.active ? request.prompt : undefined)
+        if (delivered === 'replaced') {
+          if (!sameCall) release(ticket)
+          return delivered
+        }
         const applied = applyRegistration(request, owner, account, sameCall, delivered, authorized, ticket)
         if (!applied && !sameCall) release(ticket)
         return applied

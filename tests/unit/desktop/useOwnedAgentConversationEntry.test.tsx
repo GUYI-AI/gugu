@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useOwnedAgentConversationEntry } from '../../../apps/desktop/src/hooks/useOwnedAgentConversationEntry'
+import { OpeningSuperseded } from '../../../apps/desktop/src/lib/ownedAgentConversation'
 import { APP_SHOW_SESSION_EVENT } from '../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 
 const mocks = vi.hoisted(() => ({
   retiredId: null as string | null,
   raiseWindow: vi.fn(),
+  show: vi.fn(),
+  showBeside: vi.fn(),
   readStore: vi.fn(),
   findSession: vi.fn(),
   compose: vi.fn(),
@@ -33,7 +36,7 @@ vi.mock('@/store/chatContext', async () => ({
   useChatStoreReader: () => mocks.readStore,
 }))
 vi.mock('@/lib/composeDraft', () => ({ composeSessionDraft: mocks.compose }))
-vi.mock('@renderer/app/screen-layout-actions', () => ({ raiseWindowOf: mocks.raiseWindow }))
+vi.mock('@renderer/app/screen-layout-actions', () => ({ raiseWindowOf: mocks.raiseWindow, showOnScreen: mocks.show, showBesideOnScreen: mocks.showBeside }))
 vi.mock('@renderer/lib/machine-routing', () => ({ machineCodec: () => ({ inbound: (id: string) => `remote:${id}` }) }))
 vi.mock('@/lib/guguLinks', () => ({ openTarget: mocks.openTarget }))
 vi.mock('@/lib/sessionpageViewRequestBridge', () => ({ readSessionpageViewRequestBridge: () => ({ prepareGroupSession: mocks.prepareGroup }) }))
@@ -152,7 +155,7 @@ it('rejects a pending resource opening if the owner switches before the task is 
   expect(mocks.suspend).toHaveBeenCalledWith(owner, chatId)
   await render('another-owner')
   await act(async () => target.resolve(localSession))
-  expect(receipt.reject).toHaveBeenCalledWith(new Error('The conversation opening was superseded'))
+  expect(receipt.reject).toHaveBeenCalledExactlyOnceWith(expect.any(OpeningSuperseded))
   expect(receipt.resolve).not.toHaveBeenCalled()
   expect(mocks.openTarget).not.toHaveBeenCalled()
   expect(mocks.host).not.toHaveBeenCalled()
@@ -194,6 +197,36 @@ it('says the phone shows the agent while its draft is still on the way', async (
   await act(async () => handed.reject(new Error('no composer')))
   expect(receipt.resolve).not.toHaveBeenCalled()
   expect(mocks.notice).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error' }))
+})
+
+describe('an agent with no conversation to open', () => {
+  const gone = Object.assign(new Error('none'), { code: 'agent_conversation_missing' })
+  beforeEach(() => { mocks.findSession.mockRejectedValue(gone) })
+
+  it.each([[undefined, 'show'], ['beside', 'showBeside']] as const)('puts its own block on screen (%s), which says so, and no notice', async (place, shown) => {
+    await render()
+    await act(async () => { expect(open(chatId, agent.id, undefined, undefined, undefined, undefined, undefined, place)).toBe(true) })
+    await vi.waitFor(() => expect(mocks[shown]).toHaveBeenCalledExactlyOnceWith({ kind: 'chat', chatId }))
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(mocks.notice).not.toHaveBeenCalled()
+  })
+
+  it('is told by a notice on a phone, which has no blocks', async () => {
+    await render(owner, true)
+    await act(async () => { expect(open(chatId, agent.id)).toBe(true) })
+    await vi.waitFor(() => expect(mocks.notice).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error' })))
+    expect(mocks.show).not.toHaveBeenCalled()
+  })
+
+  it('is handed to an asker that says so itself', async () => {
+    await render()
+    const receipt = { missing: vi.fn(), reject: vi.fn() }
+    await act(async () => { expect(open(chatId, agent.id, undefined, undefined, undefined, receipt)).toBe(true) })
+    await vi.waitFor(() => expect(receipt.missing).toHaveBeenCalledExactlyOnceWith(gone))
+    expect(receipt.reject).not.toHaveBeenCalled()
+    expect(mocks.show).not.toHaveBeenCalled()
+    expect(mocks.notice).not.toHaveBeenCalled()
+  })
 })
 
 // Clicking the same sidebar entry again must raise its existing native window even when main navigation is unchanged.
