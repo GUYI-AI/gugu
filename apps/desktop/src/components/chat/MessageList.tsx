@@ -129,7 +129,7 @@ export interface MessageListRowProps {
   onOpenTopic: ((messageId: string) => void) | undefined
   topicAnchors: ReadonlyMap<string, TopicSummary[]> | null | undefined
   onOpenTopicAnchor: ((topicChatId: string) => void) | undefined
-  /** 这条线上「agent 超过 5 个已自动转 passive」的那条系统消息(每条线至多一条)。 */
+  /** 这条线上「agent 超过数量线已自动转 passive」的那条系统消息(每条线至多一条)。 */
   agentFloodNoticeMessageId: string | null | undefined
   onAgentFloodUndone: (() => void) | undefined
   onOpenFile: ((meta: ParsedAttachment, message?: MessageItem) => void) | undefined
