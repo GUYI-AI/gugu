@@ -606,7 +606,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       const response = await send
       await response.text()
       expect(issuePlatformModelAccess).toHaveBeenCalledOnce()
-      expect(response.status).toBe(signedIn ? 200 : 403)
+      expect(response.status).toBe(signedIn ? 200 : 402)
       expect(forwarded).toBe(signedIn ? 1 : 0)
       if (signedIn) expect(refuse).not.toHaveBeenCalled()
       else expect(refuse).toHaveBeenCalledWith(SESSION, 'gugu-models:signed-out')
@@ -805,12 +805,12 @@ describe('#2503 session-page sessions carry the designated model', () => {
         body: '{}',
       })
       const response = await send()
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       const body = await response.json() as { type: string; error: { type: string; code: string; message: string } }
       expect(body).toMatchObject({ type: 'error', error: { type: 'permission_error', code: 'gugu_credential_unavailable' } })
       expect(body.error.message).toMatch(/^咕咕:当前使用的咕咕模型需要开通会员/)
       // 退避窗口内的第二个请求不再打控制面。
-      expect((await send()).status).toBe(403)
+      expect((await send()).status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     } finally {
       logged.mockRestore()
@@ -836,11 +836,11 @@ describe('#2503 session-page sessions carry the designated model', () => {
         body: '{}',
       })
       const response = await send()
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       const body = await response.json() as { error: { code: string } }
       expect(body.error.code).toBe('gugu_credential_unavailable')
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
-      expect((await send()).status).toBe(403)
+      expect((await send()).status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(2)
     } finally {
       logged.mockRestore()
@@ -863,7 +863,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
         headers: { authorization: `Bearer ${platform.platformProvider!.apiKey}`, 'content-type': 'application/json' },
         body: '{}',
       })
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
       expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
       // 运行时死了、宿主自己重建这条会话:结清旧票再签 —— 还在窗口里,当场失败,❌ 打控制面(阴控)。

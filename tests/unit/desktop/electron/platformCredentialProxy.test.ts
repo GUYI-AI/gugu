@@ -245,6 +245,19 @@ describe('the host credential relay', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/platform-first|platform-next/)
   })
 
+  it('answers a refused funded request with 402, which Claude Code does not retry', async () => {
+    const upstream = await serve((_request, response) => response.writeHead(403).end())
+    const relay = await serve((request, response) => {
+      void proxyPlatformCredentialRequest(request, response, {
+        upstream: () => new URL(upstream), credential: async () => 'platform-credential', refresh: vi.fn(), warn: vi.fn(),
+        refusal: async () => ({ code: 'credits_exhausted', message: 'the team is out of credits' }),
+      })
+    })
+    const response = await fetch(relay, { method: 'POST', body: '{}' })
+    expect(response.status).toBe(402)
+    expect(await response.json()).toMatchObject({ error: { code: 'credits_exhausted', message: 'the team is out of credits' } })
+  })
+
   it('streams the request body to the gateway before the harness has sent all of it', async () => {
     // A resumed long session sends a request body of hundreds of MB; read whole first, the host held several copies.
     const received: Buffer[] = []
