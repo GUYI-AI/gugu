@@ -9,7 +9,7 @@ function fixture() {
   const entered = new Map(['A', 'B'].map(id => [id, Promise.withResolvers<void>()]))
   const dispose = vi.fn(async (_value: Account) => {})
   const lifetime = new PasswordAccountLifetime<Account>({ currentOwner: async () => owner,
-    create: id => { entered.get(id)!.resolve(); return pending.get(id)!.promise }, dispose,
+    create: id => { entered.get(id)!.resolve(); return pending.get(id)!.promise }, dispose, unclean() {},
     unavailable: () => new Error('unavailable'),
   })
   return { lifetime, dispose, pending, entered, owner: (id: string | null) => { owner = id } }
@@ -25,6 +25,14 @@ describe('password vault native account lifetime', () => {
     const value = { ownerId: 'B' }; f.pending.get('B')!.resolve(value)
     expect(await b).toBe(value)
     expect(f.dispose).toHaveBeenCalledExactlyOnceWith({ ownerId: 'A' })
+    expect(f.lifetime.current).toBe(value)
+  })
+  it('ends the account opened in between when a slow opening of the one before it comes back', async () => {
+    const f = fixture(), a = get(f.lifetime); await f.entered.get('A')!.promise
+    f.owner('B'); const b = { ownerId: 'B' }; f.pending.get('B')!.resolve(b); expect(await get(f.lifetime)).toBe(b)
+    f.owner('A'); const value = { ownerId: 'A' }; f.pending.get('A')!.resolve(value)
+    expect(await a).toBe(value)
+    expect(f.dispose).toHaveBeenCalledExactlyOnceWith(b)
     expect(f.lifetime.current).toBe(value)
   })
   it('closure waits for an unpublished A and its disposal while allowing B to finish independently', async () => {
@@ -43,6 +51,44 @@ describe('password vault native account lifetime', () => {
     expect(f.dispose).toHaveBeenCalledExactlyOnceWith({ ownerId: 'A' })
     expect(f.lifetime.current).toBe(value)
   })
+  it.each(['ends', 'fails to end'] as const)('opens anew for an account that was away for a moment, while the one made for it %s', async how => {
+    // The account is asked for twice in each call; each answer is given by hand.
+    const asked: ((owner: string | null) => void)[] = [], made: Account[] = [], ending = Promise.withResolvers<void>()
+    const lifetime = new PasswordAccountLifetime<Account>({ currentOwner: () => new Promise(resolve => { asked.push(resolve) }),
+      create: async ownerId => { const value = { ownerId }; made.push(value); return value }, dispose: () => ending.promise, unclean() {}, unavailable: () => new Error('unavailable') })
+    const answer = async (owner: string | null) => { await vi.waitFor(() => expect(asked.length).toBeGreaterThan(0)); asked.shift()!(owner); await new Promise(resolve => setImmediate(resolve)) }
+    const first = get(lifetime).catch((error: Error) => error.message)
+    await answer('A'); await answer(null)                 // made, and signed out meanwhile: it is being ended
+    const second = get(lifetime).catch((error: Error) => error.message)
+    await answer('A')                                     // signed in again; this call got the one being ended
+    how === 'ends' ? ending.resolve() : ending.reject(new Error('not left'))
+    expect(await first).toBe('unavailable')
+    const answering = setInterval(() => asked.shift()?.('A'), 0)
+    await second
+    const now = await get(lifetime).catch((error: Error) => error.message); clearInterval(answering)
+    expect(made).toHaveLength(2); expect(now).toBe(made[1])
+  })
+  it('opens anew for an account that was away while it was asked for, though the one in use then failed to end', async () => {
+    const made: Account[] = [], unclean = vi.fn(); let answers: (string | null)[] = []
+    const lifetime = new PasswordAccountLifetime<Account>({ currentOwner: async () => answers.length ? answers.shift()! : 'A',
+      create: async ownerId => { const value = { ownerId }; made.push(value); return value }, dispose: vi.fn(async () => {}).mockRejectedValueOnce(new Error('not left')), unclean, unavailable: () => new Error('unavailable') })
+    expect(await get(lifetime)).toBe(made[0])
+    answers = ['A', null]
+    await expect(get(lifetime)).rejects.toThrow('unavailable')
+    expect(unclean).toHaveBeenCalledOnce()
+    expect(await get(lifetime)).toBe(made[1])
+  })
+  it('ends the one just made when the account cannot be told, and keeps the one in use', async () => {
+    const made: Account[] = [], dispose = vi.fn(async (_value: Account) => {}); let answers: string[] = ['A', 'lost']
+    const lifetime = new PasswordAccountLifetime<Account>({ currentOwner: async () => { const owner = answers.shift() ?? 'A'; if (owner === 'lost') throw new Error('lost'); return owner },
+      create: async ownerId => { const value = { ownerId }; made.push(value); return value }, dispose, unclean() {}, unavailable: () => new Error('unavailable') })
+    await expect(get(lifetime)).rejects.toThrow('lost')
+    expect(dispose).toHaveBeenCalledExactlyOnceWith(made[0])
+    expect(await get(lifetime)).toBe(made[1])
+    answers = ['A', 'lost']
+    await expect(get(lifetime)).rejects.toThrow('lost')
+    expect(dispose).toHaveBeenCalledOnce(); expect(await get(lifetime)).toBe(made[1])
+  })
   it('does not swallow a failed disposal or forget the A account before a successful retry', async () => {
     const f = fixture(), value = { ownerId: 'A' }
     f.pending.get('A')!.resolve(value); await get(f.lifetime)
@@ -58,7 +104,7 @@ describe('password vault native account lifetime', () => {
     const entered = Promise.withResolvers<void>(), write = Promise.withResolvers<void>()
     const events: string[] = [], value = { ownerId: 'A' }
     const lifetime = new PasswordAccountLifetime<Account>({ currentOwner: async () => 'A', create: async () => value,
-      invalidate: () => { events.push('revoke') }, dispose: async () => { events.push('dispose') }, unavailable: () => new Error('unavailable') })
+      invalidate: () => { events.push('revoke') }, dispose: async () => { events.push('dispose') }, unclean() {}, unavailable: () => new Error('unavailable') })
     await get(lifetime)
     const operation = lifetime.use(async () => { entered.resolve(); await write.promise; events.push('write-finished') })
     await entered.promise

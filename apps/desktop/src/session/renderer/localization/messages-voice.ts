@@ -121,7 +121,6 @@ export const enUSVoiceMessages = {
   'voice.unavailable': 'Voice input is not available yet',
   'voice.serviceUnavailable': 'Voice service temporarily unavailable',
   'voice.serviceUnavailableDescription': 'The transcription service is down on our side and we are on it; try again later. The text already transcribed is kept.',
-  'voice.personalIdentity': 'Switch to your personal identity to use voice input.',
   'voice.failedDescription': 'The text already transcribed is kept. Please try again.',
   'voice.offlineTimeout': 'Recording stopped after two minutes offline. Your text is saved. Retry when connected.',
 } as const
@@ -248,7 +247,6 @@ export const zhCNVoiceMessages: Record<keyof typeof enUSVoiceMessages, string> =
   'voice.unavailable': '语音输入暂不可用',
   'voice.serviceUnavailable': '语音服务暂时不可用',
   'voice.serviceUnavailableDescription': '转写服务这边出了问题，我们在处理，稍后再试。已经转出的文字还在。',
-  'voice.personalIdentity': '请切换到个人身份后使用语音输入。',
   'voice.failedDescription': '已经转出的文字还在，请重试。',
   'voice.offlineTimeout': '断网已超过两分钟，已停止录音。文字已保留，联网后可重试。',
 }

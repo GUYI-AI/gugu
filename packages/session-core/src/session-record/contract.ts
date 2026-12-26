@@ -157,8 +157,10 @@ export type RecordBoundary = { messageId?: string } & (
   /**
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
+   * `retries` = this harness may try again by itself, and its record does not say so: what the agent does next, with nobody
+   * asking again, is still this turn. `replyCut` = the model's reply stopped before its end, in the harness's words and not the provider's.
    */
-  | { kind: 'turn_failed'; detail?: string; status?: number });
+  | { kind: 'turn_failed'; detail?: string; status?: number; retries?: true; replyCut?: true });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -1220,6 +1222,8 @@ export type GuguCatalogReason =
   | 'key-missing'
   /** The computer that runs the session holds a key for this model and cannot decrypt it: enter it again. */
   | 'key-unreadable'
+  /** The saved connection the session's model is on was deleted: switch the model and try again. */
+  | 'connection-removed'
   /** 认不出的串(老版本宿主送来的原文):与 `service-unavailable` 同一句,❌ 原样显示。 */
   | 'unknown';
 
@@ -1243,7 +1247,7 @@ const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
-  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable',
+  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable', 'connection-removed',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */
