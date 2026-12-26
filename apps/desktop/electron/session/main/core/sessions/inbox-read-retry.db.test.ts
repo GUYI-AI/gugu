@@ -46,7 +46,7 @@ it('an accepted message whose read receipt failed is handed to the agent once, s
   const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: row => markInboxRowsRead(AGENT, row.sources, deps), letGo: async () => {}, reportFailure: async () => {},
-    publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
 
   // The pull ends once the row is in the queue: a later read-receipt failure cannot fail the delivery.
   await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ injected: 1, verdict: 'enqueued' });

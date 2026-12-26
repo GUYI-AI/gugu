@@ -74,7 +74,7 @@ import {
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import type { LifecycleSession, Session, SessionMessage } from '@shared/core/sessions/sessions';
+import type { Session, SessionMessage } from '@shared/core/sessions/sessions';
 import { sessionDeliveryFailedChannel, sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
 import { makePtySessionId, parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionPlatformModel } from '../platform-model-selection';
@@ -177,7 +177,7 @@ function firstTurnReportedByStart(providerId: string, isResuming: boolean, first
   return !isResuming && Boolean(firstTurn?.trim()) && providerSupportsNativeStartHook(providerId);
 }
 
-function isSessionAppPageFirstTurn(session: LifecycleSession, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
+function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
   return !agentSession.isResuming
     && session.startupOrigin === 'session-page'
     && !session.taskChatId
@@ -194,7 +194,7 @@ type SessionpageOverride = Awaited<ReturnType<NonNullable<ReturnType<typeof getE
 type PtySize = { cols: number; rows: number };
 
 type LocalStart = {
-  session: LifecycleSession;
+  session: Session;
   plugin: SessionPlugin;
   ptySessionId: string;
   spawnSize: PtySize;
@@ -286,7 +286,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   async sendMessage(
-    session: LifecycleSession,
+    session: Session,
     message: SessionMessage,
     beforeAdmission?: () => void,
     engineInput?: EngineInput,
@@ -303,7 +303,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   async startSession(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize = {
       cols: DEFAULT_COLS,
       rows: DEFAULT_ROWS,
@@ -331,7 +331,7 @@ export class LocalSessionProvider implements SessionProvider {
   private readonly startsInFlight = new Map<string, Promise<void>>();
 
   private startSessionInternal(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
@@ -354,7 +354,7 @@ export class LocalSessionProvider implements SessionProvider {
     return run;
   }
 
-  private async unmintedForkSource(session: LifecycleSession): Promise<string | undefined> {
+  private async unmintedForkSource(session: Session): Promise<string | undefined> {
     if (getPlugin(session.providerId).capabilities.sessions.childId !== 'provider-minted') return undefined;
     if ((session.providerSessionId ?? session.id) !== session.id) return undefined;
     const intent = await readProviderContinuationIntent(this.sessionPath, session.id);
@@ -362,7 +362,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private async startSessionOnce(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
@@ -1375,7 +1375,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private async registerSessionpageLocalSessionDelivery(
-    session: LifecycleSession,
+    session: Session,
     ptySessionId: string,
     pty: Pty,
     admission: LocalSessionAdmission,

@@ -6,7 +6,7 @@ import { sessions } from '@main/db/schema';
 import { sessionRowInProject } from './session-row-in-project';
 import { getPlugin } from '../agents/plugin-registry';
 import { resolveSession } from '../projects/utils';
-import { mapSessionRowToLifecycle } from './utils';
+import { mapSessionRowToSession } from './utils';
 import { clearProviderSessionMissing, markProviderSessionMissing } from './mark-provider-session-missing';
 import { clearProviderSessionId, setProviderSessionId } from './set-session-id';
 import { sessionLife } from './session-life';
@@ -97,7 +97,7 @@ export async function spawnPtySession(
 
   try {
     await mount.sessions.startSession(
-      mapSessionRowToLifecycle(row, isResuming),
+      mapSessionRowToSession(row, isResuming),
       undefined,
       isResuming,
       opening ? config?.initialPrompt : undefined,
