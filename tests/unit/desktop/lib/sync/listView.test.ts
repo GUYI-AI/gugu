@@ -21,6 +21,30 @@ async function drawn(edit: (row: ListRow) => void = () => undefined) {
 }
 const own = (at: string | null) => (row: ListRow): void => { row.seat = { ...row.seat, activity: { at, revision: '1' } } }
 
+it('keeps an unread snapshot apart from later visible sends and drops it when read', async () => {
+  const { table, row } = await drawn(each => { if (each.id === 'g') each.latest_seq = 4 })
+  const first = { chatId: 'g', first: 1, through: 4, live: [] }
+  expect(row('g').unread_span).toEqual(first)
+  expect(row('d').unread_span).toBeUndefined()
+  for (const seq of [5, 6, 9, 10]) {
+    table.write([{ kind: 'message', id: 'g', message: { id: 'm' + seq, seq, head_seq: seq, mine: seq === 9,
+      call: null, whisper: false, send_group_id: seq <= 6 ? 'pair' : null, preview: null } }])
+  }
+  await Promise.resolve()
+  expect(row('g').unread_span).toEqual({ ...first, live: ['pair', 'pair', null] })
+  table.write([{ kind: 'read-here', id: 'g', seq: 6 }])
+  await Promise.resolve()
+  expect(row('g').unread_span?.live).toEqual([null])
+  table.write([{ kind: 'read-here', id: 'g', seq: 10 }])
+  await Promise.resolve()
+  expect(row('g').unread_span).toBeUndefined()
+})
+
+it('a single known unread in the snapshot needs no page read, even for a topic', async () => {
+  const { row } = await drawn()
+  expect(row('g/t').unread_span).toEqual({ chatId: 'g/t', first: 1, through: 0, live: [null] })
+})
+
 it('my own turn with my agent later than the last message: its time, and no words', async () => {
   const { row } = await drawn(own('2099-01-01T00:00:00.000Z'))
   expect(row('d')).toMatchObject({ last_message_at: '2099-01-01T00:00:00.000Z', native_personal_activity_at: '2099-01-01T00:00:00.000Z', last_message_preview: null, last_message_notice: null })

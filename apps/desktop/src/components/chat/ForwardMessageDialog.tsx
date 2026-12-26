@@ -22,6 +22,7 @@ import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 import { cn } from '@/lib/cn'
+import { TopicMark } from './TopicMark'
 import { MessageSquare } from '@/lib/icons'
 import { ForwardNoteEditor } from './ForwardNoteEditor'
 import { InRequestWindow } from '../InRequestWindow'
@@ -238,6 +239,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
   }
   const only = targets.length === 1 ? targets.at(0) : undefined
   const face = (chat: ChatItem) => {
+    if (!mobile && chat.kind === 'topic') return <TopicMark sourceId={chat.source_chat_id} size="md" />
     const avatar = chatAvatar(chat, name(chat), identitiesById)
     return avatar ? <Avatar {...avatar} size={mobile ? 32 : 'md'} /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }

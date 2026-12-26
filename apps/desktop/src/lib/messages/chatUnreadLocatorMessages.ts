@@ -2,7 +2,7 @@ import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@g
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { UnreadLocator } from '../chatUnreadLocator'
 import { applyMessageOverlays } from '../chatMessageRevalidation'
-import { chatDb } from '../supabase'
+import { streamVisibilityFilter } from './visibleStream'
 import { UNREAD_LOCATOR_ANCHOR_PAGE, UNREAD_LOCATOR_FORWARD_PAGE } from '../chatUnreadLocatorWindow'
 import { heldMessageEv, ingestMessagePage } from '../messageIngest'
 
@@ -16,14 +16,6 @@ type UnreadLocatorWindowPages = {
   reachedTail: boolean
   /** 这条 stream 对本人可见的**最大 seq**：read cursor 的上界，与窗口取到哪儿无关（#6089）。 */
   tailSeq: number
-}
-
-// 三个查询（锚点页 / forward 页 / 尾部）逐字共用这条边界：尾部若按另一套算，会把看不见的消息标成已读。
-function streamVisibilityFilter(chatId: string, userId: string, select: string) {
-  const query = chatDb.from('messages_view').select(select)
-    .eq('chat_id', chatId).is('deleted_at', null)
-    .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
-  return query.is('thread_root_id', null).eq('is_imported_history_root', false)
 }
 
 // 一条 stream 的一页。rowCount 与 items 分开报：messageItemFromRow 丢掉畸形行，拿映射后的条数判

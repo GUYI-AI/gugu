@@ -284,6 +284,7 @@ export default {
     "muted": "消息免打扰",
     "newMessage": "收到一条新消息",
     "openLatestCall": "打开最近一次点名（{{count}} 条未读提醒）",
+    "newsCountFailed": "有新消息，未能读取条数",
     "newsNotCallingYou": "有新消息，未提及你",
     "sendPreview": "[{{count}} 个附件]",
     "noResults": "未找到对话",

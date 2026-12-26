@@ -1,6 +1,6 @@
 /**
  * #7333 IM 会话列表在母版角色里:行仍是「头像 + 两行」的控件形态(ListRow,圆角 8,❌ 套胶囊 nav),
- * 名字 / 预览 = 紧凑界面 14/20,时间 = 标注 12/18,未读数 = 18 高的墨色计数(反相字),选中 = 中性 --selected,
+ * 名字 / 预览 = 紧凑界面 14/20,时间 = 标注 12/18,未读数随头像缩放,选中 = 中性 --selected,
  * 悬停 = --hover,键盘焦点有环;「添加联系人」弹层标题 16/24。
  * 渲染的是真 ChatListPanel(共享 testHarness 的会话 store);只换掉设备、agent 在线态与加人搜索体这三处外部依赖。
  */
@@ -154,7 +154,7 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
     expect(onChatSelected).toHaveBeenCalledTimes(2);
   });
 
-  it('a row is avatar + two lines: name and preview 14/20, time 12/18, the unread count an 18px red chip on the avatar top-right; corners 8, not a capsule', async () => {
+  it('a row is avatar + two lines: name and preview 14/20, time 12/18, the unread count a scaled red chip on the avatar top-right; corners 8, not a capsule', async () => {
     const root = await renderList();
     const row = root.querySelector<HTMLElement>('[data-chat-row="dm-1"]')!;
     expect(tier(row.querySelector('.gg-list-row-title'))).toEqual(COMPACT);
@@ -163,9 +163,12 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
     expect(tier(row.querySelector('.gg-list-row-meta'))).toEqual(CAPTION);
     const count = row.querySelector<HTMLElement>('.gg-list-row-leading .gg-avatar-unread-mark[data-tone="danger"]')!;
     expect(count.textContent).toBe('3');
-    expect(tier(count)).toEqual(CAPTION);
-    expect(Math.round(count.getBoundingClientRect().height)).toBe(18);
-    expect(getComputedStyle(count).backgroundColor).toBe(token('--danger-solid'));
+    const avatar = row.querySelector<HTMLElement>('.gg-avatar-unread')!.getBoundingClientRect();
+    const badge = count.getBoundingClientRect();
+    expect(Math.round(badge.height)).toBe(Math.round(avatar.width * 0.43));
+    expect(badge.right - avatar.right).toBeCloseTo(avatar.width * 0.0275, 1);
+    expect(avatar.top - badge.top).toBeCloseTo(avatar.height * 0.04, 1);
+    expect(getComputedStyle(count).backgroundColor).toBe(token('--desktop-call'));
     expect(getComputedStyle(row).borderRadius, 'the row became a capsule').toBe('8px');
     expect(row.querySelector('.gg-list-row-leading img, .gg-list-row-leading svg, .gg-list-row-leading [class*="avatar"]'), 'the row lost its avatar').not.toBeNull();
     const lines = row.querySelectorAll('.gg-list-row-line');

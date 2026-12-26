@@ -29,7 +29,7 @@ import { useDetailsPages } from './useSettingsPages'
 const OPENS_ON_MAIN = ['main'] as const
 
 /**
- * 话题(第 16 版:点话题 = 换主会话)的「详情」:圆底消息图标 + 话题名(能改的人点了改)+来源对话;话题成员块(进话题成员页);
+ * 话题(第 16 版:点话题 = 换主会话)的「详情」:来源头像加井号 + 话题名(能改的人点了改)+来源对话;话题成员块(进话题成员页);
  * 搜索聊天记录 / 文件 / 应用 / 回到来源对话;「聊天」一组;红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
  * 来源群里照样看得见,所以 ❌ 从本地列表抹掉),没有群公告那一组。
  */
@@ -88,7 +88,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
 
   const hero = (
     <DetailsHero
-      avatar={<TopicMark size={64} glyph={30} />}
+      avatar={<TopicMark sourceId={sourceChatId} size={64} />}
       name={<TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />}
       sub={sourceName ? t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName }) : null}
     />

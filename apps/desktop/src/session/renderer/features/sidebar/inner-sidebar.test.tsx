@@ -486,7 +486,7 @@ describe('inner sidebar', () => {
     expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('shop-chat', false, undefined);
   });
 
-  it('the head row carries the main chat\'s own mark: its calls as a red count, else a grey dot for its news; topics never add to it (shuxue 12-19)', async () => {
+  it('the head row carries the main chat\'s own mark: its calls as a red count, else a grey count for its news; topics never add to it (shuxue 12-19)', async () => {
     const mark = () => host.querySelector<HTMLElement>('[data-inner-head="group"] .gg-avatar-unread-mark');
     // Opened on a topic: the main chat is not on screen, so its 3 calls are only reachable from the head row.
     publishChatSummaries([
@@ -500,9 +500,12 @@ describe('inner sidebar', () => {
     await render();
     // The main chat's own calls only: the topic's 2 are on the topic row (the group's chat-list line is the one that adds them up).
     expect(mark()?.textContent).toBe('3');
-    // News that does not call me in the main chat: the list row's grey dot.
-    act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(2, 0) }]));
-    expect(mark()?.dataset.shape).toBe('dot');
+    // News in the main chat shows the same count as the list.
+    act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(2, 0),
+      unread_span: { chatId: 'group', first: 1, through: 0, live: [null, null] } }]));
+    expect(mark()?.dataset.shape).toBe('count');
+    expect(mark()?.dataset.tone).toBeUndefined();
+    expect(mark()?.textContent).toBe('2');
     // Calls only in topics, the main chat read: nothing on the head (the topic rows carry them).
     act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(2) }]));
     expect(mark()).toBeNull();

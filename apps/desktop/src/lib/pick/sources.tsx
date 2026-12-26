@@ -2,14 +2,21 @@ import { useEffect, useState } from 'react'
 import { Avatar, type AvatarProps } from '@/components/Avatar'
 import type { ChatSummary } from '@/lib/chatSummariesBridge'
 import { useHeldOrder } from '@/lib/heldOrder'
+import { TopicMark } from '@/components/chat/TopicMark'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { MessageSquare } from '@/lib/icons'
 import type { SessionTranslate } from '@renderer/localization/use-session-messages'
 import { TOPICS_SHOWN, type PickItem, type PickSection } from './pickSections'
 
 /** A row's face at the size it is drawn; without an avatar, the topic mark. */
-export const avatarFace = (avatar?: AvatarProps): PickItem['face'] => (size) => avatar
+export const avatarFace = (avatar?: AvatarProps, sourceId?: string | null): PickItem['face'] => (size) => avatar
   ? <Avatar {...avatar} size={size} />
-  : <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--faint-fg)' }} />
+  : <PickedTopic sourceId={sourceId} size={size} />
+
+function PickedTopic({ sourceId, size }: { sourceId?: string | null; size: AvatarProps['size'] }) {
+  return useMobileShell() ? <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--faint-fg)' }} />
+    : <TopicMark sourceId={sourceId} size={size} />
+}
 
 /** Conversations and topics in the chat list's order: pinned first, then the latest. */
 export function conversationItems(chats: readonly (readonly [string, ChatSummary])[], face: (id: string, chat: ChatSummary, name: string) => PickItem['face']): PickItem[] {

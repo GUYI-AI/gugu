@@ -5,6 +5,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Avatar } from '@/components/Avatar'
+import { TopicMark } from '@/components/chat/TopicMark'
+import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIdentity'
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
@@ -98,6 +100,33 @@ describe('the assistant', () => {
     expect(img?.dataset.face).toBe('agent')
     expect(img?.getAttribute('src')).toBe(face('agent-assistant'))
   })
+})
+
+it('uses the source group disc and initials for topics, following renames and custom pictures', async () => {
+  const group = { id: 'design', kind: 'group', name: '设计工作室', first_unread: null, calls: 0 }
+  publishChatSummaries([group])
+  try {
+    await drawn(<><Avatar name={group.name} seed={group.id} variant="group" /><TopicMark sourceId={group.id} size={40} /></>)
+    const faces = host.querySelectorAll('[data-group-face]')
+    expect(faces).toHaveLength(2)
+    expect(faces[1]?.innerHTML).toBe(faces[0]?.innerHTML)
+    const disc = faces[0]!.querySelector('circle')!
+    const ink = getComputedStyle(faces[0]!.querySelector('text')!).fill
+    expect(getComputedStyle(disc).stroke).toBe(ink)
+    expect(getComputedStyle(disc).fill).not.toBe('none')
+    expect(disc.getAttribute('stroke-width')).toBe('6.5')
+    const corner = host.querySelector('[data-topic-face] > span:last-child')!.getBoundingClientRect()
+    const face = host.querySelector('[data-topic-face]')!.getBoundingClientRect()
+    expect(corner.width).toBe(20)
+    expect(corner.right).toBe(face.right)
+    expect(corner.bottom).toBe(face.bottom)
+    act(() => publishChatSummaries([{ ...group, name: 'Studio Design' }]))
+    expect(host.querySelector('[data-topic-face] text')?.textContent).toBe('SD')
+    act(() => publishChatSummaries([{ ...group, avatar: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>' }]))
+    expect(host.querySelector('[data-topic-face] img')?.getAttribute('data-face')).toBe('picture')
+  } finally {
+    act(() => publishChatSummaries([]))
+  }
 })
 
 it('draws the same group initials after a failed image and accepts a replacement URL', async () => {

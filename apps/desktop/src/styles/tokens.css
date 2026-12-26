@@ -607,7 +607,18 @@
   --bg:       #0f0f0f; /* 内容表面 */
   --page:     #0a0a0a; /* 窗口底层:rail、会话列表 */
   --card:     #191919; /* 局部表面:分组卡、浮层 */
-  /* Default group/project avatars: the twelve shared identity hue families. */
+  /* Desktop chat faces and counts. */
+  --desktop-group-disc: #1b202b;
+  --desktop-group-ink-1: #6b95ff;
+  --desktop-group-ink-2: #a37bf9;
+  --desktop-group-ink-3: #2fc9b3;
+  --desktop-group-ink-4: #55bd4a;
+  --desktop-group-ink-5: #abc52f;
+  --desktop-group-ink-6: #eab43c;
+  --desktop-group-ink-7: #f09a3c;
+  --desktop-group-ink-8: #f75fb3;
+  --desktop-news: #5f6672;
+  /* Phone group avatars and sender names. */
   --avatar-group-stroke-1: #a48c5d;
   --avatar-group-text-1: #d7c198;
   --avatar-group-stroke-2: #8f9462;
@@ -679,6 +690,8 @@
   --forge-violet: #a68bff;
   --card-pop-shadow: var(--shadow-lift);
   --segment-on-shadow: none;
+  --desktop-call: #f54a45;
+  --topic-hash: #30bfab;
   --topic-mark-bg: var(--muted);
   --topic-mark-fg: var(--muted-fg);
   --press: color-mix(in oklab, var(--fg) 6%, transparent); /* @@@1787 按压反馈,比 hover 深一档才可感知 */
@@ -847,7 +860,18 @@
   --bg:       #ffffff; /* 内容表面 */
   --page:     #f9f9f9; /* 窗口底层:rail、会话列表(gray-fixed-50) */
   --card:     #ffffff;
-  /* Default group/project avatars: the twelve shared identity hue families. */
+  /* Desktop chat faces and counts. */
+  --desktop-group-disc: #fff;
+  --desktop-group-ink-1: #3370ff;
+  --desktop-group-ink-2: #7f3bf5;
+  --desktop-group-ink-3: #04b49c;
+  --desktop-group-ink-4: #2ea121;
+  --desktop-group-ink-5: #8fac02;
+  --desktop-group-ink-6: #dc9b04;
+  --desktop-group-ink-7: #de7802;
+  --desktop-group-ink-8: #f01d94;
+  --desktop-news: #bbbfc4;
+  /* Phone group avatars and sender names. */
   --avatar-group-stroke-1: #907644;
   --avatar-group-text-1: #4f3d16;
   /* D1.5.2 phone send failure and destructive menu action; dark uses the normal danger tokens. */
@@ -2354,13 +2378,32 @@ body.barcode-scanner-active #root {
 /* Textless, so it has no baseline of its own: in a text line (a menu row's meta) it would sit on the baseline and grow the
    line by the descent; top-aligned it takes the count's 18px box exactly. Flex parents ignore vertical-align. */
 .gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; vertical-align: top; background: var(--faint-fg); }
-/* A row's unread mark on its avatar's top-right corner (AvatarUnread), its top 2px above the avatar. The count's right
+/* Phone placement and pending dots. The mark starts 2px above the avatar. The count's right
    edge is fixed 6px outside the avatar and more digits grow leftwards: ❌ a fixed left edge (「99+」 covered the name, and
    the folded rail cut it off). The dot sits where a one-digit count centres. */
 .gg-avatar-unread { position: relative; display: inline-flex; flex: none; }
 .gg-avatar-unread > .gg-avatar-unread-mark { position: absolute; top: -2px; right: -6px; margin: 0; }
 .gg-avatar-unread > .gg-avatar-unread-mark[data-shape='count'] { padding: 0 4px; }
 .gg-avatar-unread > .gg-avatar-unread-mark[data-shape='dot'] { top: 3px; right: auto; left: calc(100% - 7px); }
+
+/* Desktop badges grow toward the face, including when the chip is inside a link to the latest call. */
+.gg-avatar-unread > .gg-avatar-unread-mark:is([data-chat-count], :has(> [data-chat-count])) {
+  display: inline-flex;
+  top: -4%;
+  right: -2.75%;
+}
+.gg-chip[data-chat-count][data-shape='count'] {
+  min-width: var(--chat-count-height, 17px);
+  min-height: var(--chat-count-height, 17px);
+  height: var(--chat-count-height, 17px);
+  padding: 0 calc(var(--chat-count-height, 17px) * 0.265);
+  font-size: calc(var(--chat-count-height, 17px) * 0.647);
+  line-height: 1;
+  font-weight: 500;
+  color: white;
+  background: var(--desktop-news);
+}
+.gg-chip[data-chat-count][data-tone='danger'] { background: var(--desktop-call); }
 
 /* #5111 设置→账户 头像上传钮的**内容**。钮本身是 ui/Button variant=ghost(hover/press/disabled
    全部由那份变体表出,这里不重复一遍);这三条只管钮里面那块 40px 的头像与上传中的遮罩。 */

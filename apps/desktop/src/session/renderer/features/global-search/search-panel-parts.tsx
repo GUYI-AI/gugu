@@ -7,7 +7,8 @@ import { ListRowContent } from '@/components/ui/ListRow'
 import { SessionAvatar } from '@/components/session-watch/StatusGlyph'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
-import { MessageSquare, Search } from '@/lib/icons'
+import { TopicMark } from '@/components/chat/TopicMark'
+import { Search } from '@/lib/icons'
 import { matchRanges } from '@shared/core/search'
 import { sidebarStore } from '@renderer/lib/stores/app-state'
 import { Shortcut } from '@renderer/lib/ui/shortcut'
@@ -98,11 +99,11 @@ export function useRevealSelected(list: HTMLElement | null, selected: string | u
 
 /** A conversation's face as its sidebar row draws it: a group's (initials or picture), a topic's mark, a 1:1's peer. */
 export const ChatFace = observer(function ChatFace({ chatId, name, topic, peerId, size = 'sm' }: { chatId: string; name: string; topic?: boolean; peerId?: string | null; size?: AvatarProps['size'] }) {
-  const picture = useChatSummariesSelect((summaries) => summaries.get(chatId)?.avatar ?? null)
+  const chat = useChatSummariesSelect((summaries) => summaries.get(chatId))
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  if (topic) return <span className="grid shrink-0 place-items-center" style={{ width: px, height: px }}><MessageSquare size={13} className="text-foreground/45" /></span>
+  if (topic) return <TopicMark sourceId={chat?.sourceChatId} size={px} />
   if (peerId) return <PersonFace userId={peerId} name={name} size={size} />
-  return <Avatar variant="group" name={name} seed={chatId} avatarUrl={picture} size={px} />
+  return <Avatar variant="group" name={name} seed={chatId} avatarUrl={chat?.avatar} size={px} />
 })
 
 /** A person's or an agent's face, as their row and their messages draw it. */
