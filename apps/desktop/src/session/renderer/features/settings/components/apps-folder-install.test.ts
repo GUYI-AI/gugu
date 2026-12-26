@@ -206,7 +206,7 @@ describe('Desktop marketplace tabs and app details', () => {
   let root: Root;
   let queryClient: QueryClient;
   const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 30))));
-  const source = { repo: 'OpenDCAI/gugu', path: 'extensions/x', commit: '6f46446' + 'a'.repeat(33) };
+  const source = { repo: 'GUYI-AI/gugu', path: 'extensions/x', commit: '6f46446' + 'a'.repeat(33) };
   const app = (id: string, categories: string[], network: string[] = []) => ({
     manifest: { ...h.manifest('1.0.0', network, []), id, name: `App ${id}`, categories, subtitle: `${id} 的一句话` },
     ref: { extensionId: id, version: '1.0.0' },

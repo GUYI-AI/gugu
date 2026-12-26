@@ -361,18 +361,18 @@ describe('listSessionHistory', () => {
   });
 
   it('Apps group zero-task directories with history and canonicalize registered and native origins', async () => {
-    fixture.sqlite.prepare(`INSERT INTO project_remotes (project_id, remote_name, remote_url) VALUES ('p1', 'origin', 'git@github.com:OpenDCAI/gugu.git')`).run();
+    fixture.sqlite.prepare(`INSERT INTO project_remotes (project_id, remote_name, remote_url) VALUES ('p1', 'origin', 'git@github.com:GUYI-AI/gugu.git')`).run();
     mocks.repoRoots = { '/repo': '/repo', '/wt/repo-fix': '/repo', '/tool': '/tool' };
-    mocks.remotes = { '/tool': 'ssh://git@github.com/OpenDCAI/tools.git' };
+    mocks.remotes = { '/tool': 'ssh://git@github.com/GUYI-AI/tools.git' };
     mocks.localRows = [local({ providerSessionId: 'W1', cwd: '/wt/repo-fix/pkg' }), local({ providerSessionId: 'M1', cwd: '/repo/pkg' })];
     const page = await indexSessionsForApp({ groupPaths: ['/tool/src', '/tool/docs', '/old-profile/task-home', '/scratch'] });
     expect(page.rows.map(({ group }) => group)).toEqual([
-      { key: '/repo', label: null, repositoryUrl: 'https://github.com/OpenDCAI/gugu' },
-      { key: '/repo', label: 'Repo', repositoryUrl: 'https://github.com/OpenDCAI/gugu' },
+      { key: '/repo', label: null, repositoryUrl: 'https://github.com/GUYI-AI/gugu' },
+      { key: '/repo', label: 'Repo', repositoryUrl: 'https://github.com/GUYI-AI/gugu' },
     ]);
     expect(page.groups).toEqual([
-      { path: '/tool/src', group: { key: '/tool', label: null, repositoryUrl: 'https://github.com/OpenDCAI/tools' } },
-      { path: '/tool/docs', group: { key: '/tool', label: null, repositoryUrl: 'https://github.com/OpenDCAI/tools' } },
+      { path: '/tool/src', group: { key: '/tool', label: null, repositoryUrl: 'https://github.com/GUYI-AI/tools' } },
+      { path: '/tool/docs', group: { key: '/tool', label: null, repositoryUrl: 'https://github.com/GUYI-AI/tools' } },
       { path: '/old-profile/task-home', group: { key: SESSION_HOME_SECTION_KEY, label: null } },
       { path: '/scratch', group: { key: '/scratch', label: null } },
     ]);
