@@ -35,7 +35,8 @@ export function sessionSnapshotDir(userDataDir: string, appId: string, bundleId:
 /**
  * Which install of an App a folder holds. An install that changes any file lands as a new folder, later than the one it
  * replaces (apps-service.ts `replaceInstalledBundle`), so the folder itself says it, now and after a restart, and no file
- * of the App is read. A file changed by hand inside the folder is not another install: installing it again is.
+ * of the App is read. A file changed by hand inside the folder is not noticed: only installing other files is, or
+ * uninstalling first (installing the very files that are there copies nothing).
  */
 export function installedBundleId(dir: string): string {
   const { ino, birthtimeMs, mtimeMs } = fs.statSync(dir);
