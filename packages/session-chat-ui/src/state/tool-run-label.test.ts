@@ -31,6 +31,8 @@ it.each([
   const call = (server: string) => ({ kind: 'mcp-tool-call', id: 'g', seq: 0, toolCallId: 'g', title: 'guide_read', server, tool: 'guide_read',
     status: 'done', rawInput: '{"topic":"pages"}' }) as ToolNode;
   expect(toolRunLabel(tallyToolRun([call('gugu')], true), translate)).toBe(label);
+  // An attached table worked out on a phone counts as the file it read.
+  expect(tallyToolRun([{ ...call('gugu'), title: 'phone_table', tool: 'phone_table' } as ToolNode], true)).toEqual({ read: 1 });
   // Another server's tool of the same name stays an MCP tool.
   expect(tallyToolRun([call('other')], true)).toEqual({ mcp: 1 });
 });

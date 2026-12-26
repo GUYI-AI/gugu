@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 import { createAgentSession, SessionManager, SettingsManager, DefaultResourceLoader, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createPhonePiObserver } from './phone-agent-live.mjs'
+import { fillTablePieces } from './phone-table-pieces.mjs'
 import { createRefusedCallGuard } from './phone-tool-loop.mjs'
 import { modelHistory } from './phone-model-history.mjs'
 import { phoneText } from './phone-text.mjs'
@@ -55,6 +56,7 @@ export async function runTurn(command, { emit, extraTools: tools = [], systemPro
     // Ends the turn as failed, not cancelled: nobody stopped it, and its chat is told why.
     const guard = createRefusedCallGuard((reason) => { turn.loop = reason; void turn.session.abort() })
     turn.session.subscribe((event) => {
+      fillTablePieces(event, turn.session.agent.state.messages)
       observe(event)
       guard(event)
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') output({ type: 'text', text: event.assistantMessageEvent.delta })

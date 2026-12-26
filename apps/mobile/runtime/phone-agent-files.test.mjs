@@ -568,6 +568,9 @@ test('task text reads only its registered intact artifact, with explicit Unicode
     assert.equal(first.text + next.text, text)
     assert.equal(next.eof, true)
     assert.equal(next.total_chars, Array.from(text).length)
+    // phone_table reads through the same tool, so the same file and the same permission proof.
+    const table = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async (groups, file) => { checked.push([groups, file.permissionRequirements]) }, emit: () => undefined }).find((tool) => tool.name === 'phone_table')
+    assert.deepEqual(JSON.parse((await table.execute('table', { file_path: registered.file_path })).content[0].text).columns, ['手机😀任务附件'])
     assert.ok(checked.length >= 4)
     assert.deepEqual(checked[0][1], [proof])
     assert.deepEqual(fx.job.permissionRequirements, [proof])

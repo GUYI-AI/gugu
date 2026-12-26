@@ -45,6 +45,7 @@ describe('tool row projection', () => {
     const call = (server: string): ToolNode => ({ ...fixture, kind: 'mcp-tool-call', server, tool: 'guide_read', rawInput: '{"topic":"pages"}' });
     expect(project(call('gugu'))).toMatchObject({ name: translate('transcript.guide'), inputSummary: 'pages' });
     expect(project(call('other'))).toMatchObject({ name: translate('transcript.mcp'), inputSummary: 'other, guide_read' });
+    expect(project({ ...call('gugu'), tool: 'phone_table', rawInput: '{"file_path":"sales.csv"}' } as ToolNode)).toMatchObject({ name: translate('transcript.read'), inputSummary: 'sales.csv' });
   });
 
   it('keeps provider summary and output ahead of raw fallbacks while retaining the raw request', () => {
