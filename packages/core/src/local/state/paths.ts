@@ -47,15 +47,27 @@ export async function retryWindowsFileLock<T>(
   throw new Error('Windows file-lock retry loop exhausted unexpectedly')
 }
 
-export async function atomicWriteText(path: string, text: string): Promise<void> {
+/** Written whole beside `path` and renamed over it: a reader sees the old text or the new one, never part of either. */
+export async function atomicWriteText(path: string, text: string, mode = 0o600): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const tmpPath = `${path}.${process.pid}.${randomUUID()}.tmp`
   try {
-    await writeFile(tmpPath, text, { encoding: 'utf8', mode: 0o600 })
-    await chmod(tmpPath, 0o600)
+    await writeFile(tmpPath, text, { encoding: 'utf8', mode })
+    await chmod(tmpPath, mode)
     await retryWindowsFileLock(() => rename(tmpPath, path))
   } catch (error) {
     await unlink(tmpPath).catch(() => {})
     throw error
   }
+}
+
+const fileWrites = new Map<string, Promise<void>>()
+
+/** Writes to one file, one after another in the order asked for; one that fails does not stop the next. */
+export function oneWriterAtATime(file: string, write: () => Promise<void>): Promise<void> {
+  const next = (fileWrites.get(file) ?? Promise.resolve()).catch(() => undefined).then(write)
+  fileWrites.set(file, next)
+  return next.finally(() => {
+    if (fileWrites.get(file) === next) fileWrites.delete(file)
+  })
 }

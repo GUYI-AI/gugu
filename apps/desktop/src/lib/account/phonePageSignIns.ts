@@ -10,12 +10,12 @@ import { releasePhoneHost } from './phoneHostAuth'
  * @@@phone-sign-ins - the phone keeps every signed-in account's sign-in, as the desktop window does
  * (electron/account-process/page-sign-ins.ts), so a switch (sessionCoordinator.switchAccount) signs no one out. Tokens
  * are in the native auth storage, one key per account; what the switcher lists (email, personal or which organization)
- * is kept apart, so listing reads no token. No account process runs here: one whose kept sign-in no longer renews is
+ * is kept apart, so listing reads no token. One whose kept sign-in no longer renews is
  * signed in again by the person, and only the account shown gets pushes and runs the phone's agent (`leave`).
  */
 const INDEX = 'gugu.phoneSignIns.v1'
 /** `email` is there once a sign-in is kept; a space can be said before that. */
-type Row = { email?: string | null; space?: PageSpace }
+type Row = { email?: string | null; space?: PageSpace; signedOut?: true }
 const log = rendererLogger('accounts/phone-sign-ins')
 
 const rows = (): Record<string, Row> => JSON.parse(localStorage.getItem(INDEX) ?? '{}') as Record<string, Row>
@@ -25,7 +25,7 @@ async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  next[id] = { ...next[id], email: session.user.email ?? null }
+  next[id] = { space: next[id]?.space, email: session.user.email ?? null }
   save(next)
 }
 
@@ -38,7 +38,15 @@ export const phonePageSignIns = {
     save(next)
   },
   async list(): Promise<ListedPageSignIn[]> {
-    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null }])
+    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null, signedOut: row.signedOut === true }])
+  },
+  /** The server ended this account's sign-in: its tokens go, its row stays and says so (a new `keep` clears that). */
+  async lost(accountId: string): Promise<void> {
+    await phoneSignInSecrets.remove(accountId)
+    const next = rows()
+    if (next[accountId]?.email === undefined) return
+    next[accountId] = { ...next[accountId], signedOut: true }
+    save(next)
   },
   async describe(accountId: string, space: PageSpace): Promise<void> {
     const next = rows()
@@ -48,9 +56,6 @@ export const phonePageSignIns = {
   async open(accountId: string): Promise<{ access_token: string; refresh_token: string } | null> {
     const kept = await phoneSignInSecrets.get(accountId)
     return kept === null ? null : JSON.parse(kept) as { access_token: string; refresh_token: string }
-  },
-  async renew(): Promise<never> {
-    throw new Error('A phone runs no account process that could grant a fresh sign-in')
   },
   /**
    * The account shown is being left for another, its sign-in staying: its push registration goes (the next account

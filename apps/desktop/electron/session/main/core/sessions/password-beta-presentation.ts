@@ -1,7 +1,6 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
-import type { PasswordGrantCandidate } from '@gugu/core/shared/passwordBetaProtocol'
 import { boundSessionName, knownSessionName } from './session-name'
 
 const readable = (value: string | undefined, fallback: string) => {
@@ -28,16 +27,4 @@ export function passwordGrantSubjects(ownerId: string, agentId: string, sessionI
   const bound = boundSessionName(sessionId)
   if (bound && (bound.ownerUserId !== ownerId || bound.agentUserId !== agentId)) return []
   return [`agent:${agentId}`]
-}
-
-/** Who the person can authorize on a credential: their bound task Agents. Presentation only. */
-export function passwordGrantCandidates(ownerId: string): PasswordGrantCandidate[] {
-  const out = new Map<string, PasswordGrantCandidate>()
-  for (const row of db.select({ id: sessions.id }).from(sessions).where(and(isNull(sessions.archivedAt), eq(sessions.runtime, 'acp'))).all()) {
-    const bound = boundSessionName(row.id)
-    if (!bound || bound.pending || bound.ownerUserId !== ownerId) continue
-    const subject = `agent:${bound.agentUserId}`
-    if (!out.has(subject)) out.set(subject, { subject, name: readable(bound.name, '未命名智能体') })
-  }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh'))
 }

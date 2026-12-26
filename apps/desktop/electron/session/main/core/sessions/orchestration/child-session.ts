@@ -77,6 +77,8 @@ type ChildSessionInput = {
   platformModel?: { modelId: string } | null;
   inheritPlatformModelFrom?: string;
   birthGroup?: BirthGroup;
+  /** Absent: as the session above it, else the harness's default (`sandboxAtBirth`). */
+  sandbox?: boolean;
   /** Answer once its start bound its identity: an App names the agent by it. */
   awaitStart?: boolean;
   relations: InternalSessionRelations;
@@ -117,6 +119,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
       model: input.model,
       effort,
       platformModel: input.platformModel,
+      sandbox: input.sandbox,
       origin: { kind: 'create', firstUtterance: prompt },
       ...(transport === 'acp' ? { initialQueue: [firstTurn(text)], startupOrigin: 'session-page' as const, initialMessageId: messageId } : {}),
     } },

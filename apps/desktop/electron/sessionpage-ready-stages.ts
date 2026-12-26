@@ -120,7 +120,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
-    'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' |
+    'SERVER_MODE' | 'emdash' | 'authProvider' |
     'bootOwnerWithin' | 'getSessionpageAuth'>
 }
 
@@ -420,7 +420,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, desktopAuthProvider, bootOwnerWithin, getSessionpageAuth,
+        SERVER_MODE, emdash, bootOwnerWithin, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

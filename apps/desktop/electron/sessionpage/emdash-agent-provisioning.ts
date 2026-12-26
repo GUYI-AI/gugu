@@ -118,13 +118,11 @@ export { isImplicitSessionHomeProjectId } from '@gugu/core/shared/sessionProject
 
 /**
  * The project the roster records for a conversation (PROJECT_CACHE_KEY, read back as the session's address): '' for the
- * implicit task home (readers map '' back to it) and on a cloud computer (#7199, `GUGU_CLOUD_COMPUTER=1`).
+ * implicit task home (readers map '' back to it).
  */
-function rosterProjectIdFor(rawProjectId: string | null | undefined, env: NodeJS.ProcessEnv): string {
+function rosterProjectIdFor(rawProjectId: string | null | undefined): string {
   const projectId = (rawProjectId ?? '').trim()
-  if (isImplicitSessionHomeProjectId(projectId)) return ''
-  if (env.GUGU_CLOUD_COMPUTER === '1') return ''
-  return projectId
+  return isImplicitSessionHomeProjectId(projectId) ? '' : projectId
 }
 
 export { defaultTaskAgentName, refreshAgentNamingFacts } from './agent-naming'
@@ -645,8 +643,7 @@ async function provisionLocked(
   deliveryOwnerKind: SessionpageDeliveryOwnerKind,
 ): Promise<ProvisionedSessionpageAgent> {
   const env = deps.env ?? process.env
-  // Task-home and cloud sessions record no project on the roster.
-  const projectId = rosterProjectIdFor(info.projectId, env)
+  const projectId = rosterProjectIdFor(info.projectId)
   const mark = provisionStage(`session ${info.sessionId}`, Date.now())
   mark('provision-begin', { providerId: info.providerId, surface: info.surface })
   // #5331 后台那些云端回写要等前台把名册写完(读-改-写不加锁,撞车就是「Agent 不存在」)。

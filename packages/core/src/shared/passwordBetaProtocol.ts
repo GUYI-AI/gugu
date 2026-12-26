@@ -128,7 +128,6 @@ export function passwordAskOf(origin: { source: string; payload?: unknown } | un
   return view && typeof view.requestId === 'string' && typeof view.origin === 'string' && typeof view.sessionId === 'string' && typeof view.agent === 'string'
     ? view as PasswordRequestView : null
 }
-export interface PasswordGrantCandidate { subject: string; name: string }
 /** Cross-device sync (#2481). joining: this device waits for approval on another device, `code` once both sides are
  * ready · blocked: this device joined before with a key it no longer has · ready: the account's devices and requests. */
 interface PasswordSyncDevice { deviceId: string; label: string; platform: string; current: boolean }

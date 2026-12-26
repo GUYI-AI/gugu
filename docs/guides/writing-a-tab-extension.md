@@ -11,6 +11,6 @@
 - `apps/apps-*.md` 只给已发布的旧客户端指路,不装进客户端。
 - 清单能写什么、上限多少:`apps/desktop/src/session/shared/extensions/manifest.ts` 的 zod schema。
 - 动词各要哪个能力、要不要手势:`apps/desktop/src/session/shared/extensions/bridge-protocol.ts` 的 `BRIDGE_VERBS`。
-- 能跑的样例:`examples/extensions/`(写法示例,不随包发)。
+- 完整的 App 源码:[gugu-apps 的 `sources/`](https://github.com/GUYI-AI/gugu-apps/tree/main/sources)。
 
 结构与防线见 [架构](../design/session-extensions-architecture.md);上架见 [发布到市场](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)。

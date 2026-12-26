@@ -19,6 +19,8 @@ import type { LegAdapter, LegStartStep, PendingRow } from '../sessions/session-l
 import { forkStore, type RuntimeFork } from '../sessions/session-life-forks';
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { acpAgentStatusBridge } from './agent-status-bridge';
+import { sessionSandboxed } from './sandbox-plan';
+import { endSessionSandbox, recordSessionSandbox } from '../../../../foundation/session-sandbox';
 import type { EmdashSessionIdentity } from './emdash-mcp-injector';
 import type { ClaudeReviewRunContext } from '../agents/claude-reviewer';
 import { prepareEmdashPlatformSession, releaseEmdashPlatformSession, releaseEmdashPlatformSessionForClosure } from './emdash-platform-injector';
@@ -51,7 +53,7 @@ type Worker = Awaited<ReturnType<typeof acpWorkerLease>>;
 // Branded leases: the reducer only carries them; their content belongs to this adapter.
 type Workspace = { workspaceId: string; path: string };
 type Capabilities = { injection: Awaited<ReturnType<typeof withEmdashMcpInjection<StartInput>>>; facts: Facts };
-type Platform = { command: StartInput; injected: boolean; autoReview?: ClaudeReviewRunContext };
+type Platform = { command: StartInput; injected: boolean; files?: readonly string[]; autoReview?: ClaudeReviewRunContext };
 type Cli = { command: Parameters<Worker['client']['startSession']>[0] };
 const lease = <T>(value: T) => value as unknown;
 const read = <T>(value: object): T => value as T;
@@ -266,7 +268,11 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       if (!workspace) throw new Error(`Session ${sessionId} workspace is not mounted`);
       return lease<Workspace>({ workspaceId: mounted.workspaceId, path: workspace.path }) as WorkspaceLease;
     },
-    capabilities: (have, signal) => bindAcpCapabilities(attempt, have, signal),
+    async capabilities(have, signal) {
+      // This stage gives the session its tools: from here until its plan is known (cli), a sandboxed one may call none.
+      if (await sessionSandboxed(sessionId, fork?.parentId)) recordSessionSandbox(sessionId, 'starting', attempt);
+      return bindAcpCapabilities(attempt, have, signal);
+    },
     async platform(have): Promise<PlatformTicket> {
       // The model-access ticket issued since identity is waited for here, in the stage that is the model service: the
       // page says「正在连接咕咕模型服务」for exactly this wait, and a stop is not held by it (session-life).
@@ -277,12 +283,12 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
         injection.capabilitySpawnEnv, injection.capabilitySpawnArgs, injection.platformConfigured,
         injection.platformAccessSessionId, injection.platformModel,
       );
-      return lease<Platform>({ command: platform.command, injected: platform.injected,
-        ...(platform.autoReview ? { autoReview: platform.autoReview } : {}) }) as PlatformTicket;
+      return lease<Platform>(platform) as PlatformTicket;
     },
     async cli(have, signal): Promise<ResolvedCli> {
       const platform = read<Platform>(have.platform);
-      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal);
+      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal, platform.injected ? platform.files ?? [] : null);
+      recordSessionSandbox(sessionId, resolved.input.runContext.sandbox ?? 'open', attempt);
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
     },
@@ -456,6 +462,7 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
     }
   } finally {
     attempt.startup.finish();
+    endSessionSandbox(sessionId, attempt);
   }
 }
 

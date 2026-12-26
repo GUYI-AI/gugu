@@ -6,7 +6,7 @@ describe('agentSession.<动作>:路由表上一个动作一个方法,怎么答�
   afterEach(() => setAgentSessionHost(null));
 
   it('方法就是那张表;每个方法把自己的名字、调用方、动作原样交给宿主', async () => {
-    expect(Object.keys(agentSessionController).sort()).toEqual([...AGENT_SESSION_ACTIONS, 'spawnWithThinking'].sort());
+    expect(Object.keys(agentSessionController).sort()).toEqual([...AGENT_SESSION_ACTIONS, 'spawnWithThinking', 'spawnSandboxed'].sort());
     const host = vi.fn(async () => ({ ok: true }));
     setAgentSessionHost(host);
     await expect(agentSessionController.message({ deviceId: 'dev-b' }, { action: 'message' })).resolves.toEqual({ ok: true });

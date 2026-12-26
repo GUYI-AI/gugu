@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { WINDOW_CALL } from '../foundation/server/attach-protocol';
 
-type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appNotification' | 'appMemberFaces' | 'appLink' | 'computerPage' | 'taskPage' | 'appSurface' | 'deviceActions' | 'scaleImage' | 'pagePicture';
+type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appInstallConsent' | 'appInstallConsentClose' | 'appNotification' | 'appMemberFaces' | 'appLink' | 'computerPage' | 'taskPage' | 'appSurface' | 'deviceActions' | 'scaleImage' | 'pagePicture';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 type WindowLink = { send(payload: unknown): void; pending: Map<string, Pending> };

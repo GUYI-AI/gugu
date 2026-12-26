@@ -24,6 +24,7 @@
  * 只有 Stop 钩子在回复后开启新段，由 conversation-segments 处理；其他钩子不切段。
  * 经典布局保留两条起折的既有规则。
  */
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { isGuguServer, toolCallName, type McpToolCall } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
@@ -92,6 +93,15 @@ const toolCategoryByKind = new Map<ChatItem['kind'], ToolRunCategory>([
 const guguSteps = new Map<string, 'read' | 'guide'>([['phone_file_read', 'read'], ['phone_table', 'read'], ['guide_read', 'guide']]);
 export function guguStep(item: McpToolCall): 'read' | 'guide' | undefined {
   return isGuguServer(item.server) ? guguSteps.get(item.tool) : undefined;
+}
+
+/** The chat file it opened, by its link; a path on the phone is no link. */
+export function phoneReadFile(item: McpToolCall): string | undefined {
+  if (guguStep(item) !== 'read') return undefined;
+  try {
+    const path = (JSON.parse(item.rawInput ?? '') as { file_path?: unknown }).file_path;
+    return typeof path === 'string' && parseGroupFileLink(path) ? path : undefined;
+  } catch { return undefined; }
 }
 
 function mcpCategory(item: McpToolCall, conversation: boolean): ToolRunCategory | null {

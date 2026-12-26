@@ -933,6 +933,7 @@ export default {
     "accountMenu": "账户菜单",
     "spacePersonal": "个人",
     "spaceSignInAgain": "需要重新登录",
+    "accountSignInEnded": "{{account}} 的登录已失效，请重新登录",
     "spaceSignInClose": "关闭",
     "spaceSwitchFailed": "没能切换账号",
     "spaceKept": "还在原来的账号。刚登录的账号已放进账号菜单，任务结束后可以从那里切换。",

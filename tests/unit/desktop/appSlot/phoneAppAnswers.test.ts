@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { rpcQuery } from '../../../support/rpcQuery'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import { hostAppFrame } from '../../../../apps/desktop/src/components/appSlot/phoneAppHost'
 import { phoneApps } from '../../../../apps/desktop/src/components/appSlot/phoneApps'
 import { files } from '../../../../apps/desktop/src/components/appSlot/phoneHostState'
@@ -38,6 +39,7 @@ let host: ReturnType<typeof hostAppFrame>
 const openWith = vi.fn()
 const peek = vi.fn()
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me')
   applyHostAction.mockReset()
   openWith.mockReset()
   peek.mockReset()

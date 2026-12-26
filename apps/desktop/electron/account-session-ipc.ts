@@ -21,7 +21,7 @@ interface AccountSessionIpcDeps {
     clear(reason: unknown): Promise<unknown>
   }
   /** Accounts run in their own processes (account-process-host.ts): a sign-out is decided here first (`account-sign-out:commit`). */
-  accountProcesses: { leave(next: null): Promise<void>; pageSignIn(accountId: string): Promise<{ accessToken: string; refreshToken: string }> } | null
+  accountProcesses: { leave(next: null): Promise<void> } | null
   /** Stops the Claude terminals of the account on screen before it is left; false when that did not work (the person is told). */
   terminalsStopped: () => Promise<boolean>
   /** The same for an account that is left either way: a few seconds at most, and nothing is asked or said. */
@@ -69,8 +69,8 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     // The sign-in is lost whether or not its terminals stop.
     if (reason === 'lost' && deps.accountProcesses) await deps.terminalsGivenTimeToStop()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
-    // Signed out or lost: no switch brings it back.
-    if (leaving) deps.pageSignIns?.forget(leaving)
+    // Signed out: the account leaves this computer. Lost: its row stays, to be signed in again.
+    if (leaving) deps.pageSignIns?.[reason === 'lost' ? 'lost' : 'forget'](leaving)
     // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
     if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-revisions').warn({ error: String(error) }, 'File records not forgotten at sign-out'))
     return cleared
@@ -105,6 +105,12 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (typeof accountId !== 'string') throw new Error('Which account to describe is not given')
     deps.pageSignIns?.describe(accountId, readPageSpace(space))
   })
+  // A switch found the account's sign-in no longer taken.
+  ipcMain.handle('page-sign-ins:lost', async (event, accountId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account lost its sign-in is not given')
+    deps.pageSignIns?.lost(accountId)
+  })
   ipcMain.handle('page-sign-ins:open', async (event, accountId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     if (typeof accountId !== 'string') throw new Error('Which account to open is not given')
@@ -118,14 +124,6 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (await deps.mayLeaveAccount()) return true
     keep(next as SessionMirror)
     return false
-  })
-  // The kept one no longer renews (design §2): the account's process, signed in on its own, grants the page a new one.
-  ipcMain.handle('page-sign-ins:renew', async (event, accountId: unknown) => {
-    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
-    if (typeof accountId !== 'string') throw new Error('Which account to sign in is not given')
-    if (!deps.accountProcesses) throw new Error('Accounts run in this window: no process grants a sign-in')
-    const fresh = await deps.accountProcesses.pageSignIn(accountId)
-    return { access_token: fresh.accessToken, refresh_token: fresh.refreshToken }
   })
   // @@@local-device-self - The renderer should not ask the cloud whether its own machine
   ipcMain.handle('device:get-self-snapshot', () => deps.getLocalDeviceSelfSnapshot())

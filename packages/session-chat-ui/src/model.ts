@@ -202,6 +202,8 @@ export type ChatToolCall = {
   error?: string;
   /** Short one-line synopsis shown alongside the tool name. */
   inputSummary?: string;
+  /** The chat file (`gugu-file://…`) the call opened: the row shows its name in place of a synopsis. */
+  file?: string;
   /**
    * The arguments the agent handed the tool, shown in the expanded request
    * panel. Absent when the provider reported none — the row then has nothing to

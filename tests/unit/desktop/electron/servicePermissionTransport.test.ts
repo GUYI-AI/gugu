@@ -12,6 +12,7 @@ import { registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/
 import { defaultPermissionPolicy, type PermissionPolicy } from '../../../../apps/desktop/electron/permissions/rules'
 import { PrivatePermissionRecords } from '../../../../apps/desktop/electron/permissions/private-records'
 import { ServicePermissionRuntime } from '../../../../apps/desktop/electron/permissions/runtime'
+import type { AdmitCall } from '../../../../apps/desktop/electron/permissions/transport'
 import type { PermissionCaller } from '../../../../apps/desktop/electron/permissions/operation'
 
 const cleanup: (() => Promise<unknown>)[] = []
@@ -20,7 +21,7 @@ const person = { kind: 'person' as const, userId: 'owner' }
 const invariant = { ownerId: 'owner', subjectId: 'agent-a', toolScope: 'gugu+session' }
 const content = (text: string) => ({ content: [{ type: 'text' as const, text }] })
 
-async function fixture(options: { enforce?: boolean; scope?: string; custom?: boolean; beforeResult?: () => void | Promise<void>; failure?: boolean; unresolved?: boolean } = {}) {
+async function fixture(options: { enforce?: boolean; scope?: string; custom?: boolean; beforeResult?: () => void | Promise<void>; failure?: boolean; unresolved?: boolean; admit?: AdmitCall } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'gugu-permission-'))
   cleanup.push(() => rm(directory, { recursive: true, force: true }))
   const records = new PrivatePermissionRecords(directory)
@@ -53,7 +54,7 @@ async function fixture(options: { enforce?: boolean; scope?: string; custom?: bo
         inputSchema: { type: 'object' as const }, run: args => perform('arbitrary_read', args) }])
     }
     return server
-  }, () => ({ ...invariant, toolScope: options.scope ?? invariant.toolScope }), undefined, runtime)
+  }, () => ({ ...invariant, toolScope: options.scope ?? invariant.toolScope }), undefined, runtime, undefined, options.admit && ((_context, tool, args) => options.admit!(tool, args)))
   cleanup.push(() => host.dispose())
   await host.start()
   const grant = await host.grant('task-a', null)
@@ -212,4 +213,12 @@ describe('actual authenticated MCP permission boundary', () => {
     expect((await pending).execute).toBe(false)
     expect(f.effects).toEqual([])
   })
+})
+
+it('a call its session may not make never runs, and says why; any other runs as it came', async () => {
+  const f = await fixture({ admit: async (tool) => { if (tool === 'message_send') throw new Error('not here') } })
+  expect(await f.call('message_send', { text: 'hi' })).toMatchObject({ isError: true, content: [{ text: 'error: not here' }] })
+  expect(f.effects).toEqual([])
+  await f.call('message_history', { chat_id: 'c' })
+  expect(f.effects).toEqual([{ name: 'message_history', args: { chat_id: 'c' } }])
 })
