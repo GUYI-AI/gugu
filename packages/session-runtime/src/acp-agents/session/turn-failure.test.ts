@@ -20,6 +20,13 @@ describe('a missing DSH API key after send', () => {
   });
 });
 
+it('keeps a refusal the harness recorded a page for from being reworded by a later process exit', () => {
+  const cause = { name: 'AntigravityExecutorError', message: 'Verify your account to continue.' };
+  const helpLink = { label: 'Verify your account', url: 'https://accounts.google.com/verify' };
+  expect(classifyTurnFailure({ at: 'prompt', cause, helpLink })).toMatchObject({ outcome: { helpLink }, provisional: false });
+  expect(classifyTurnFailure({ at: 'prompt', cause }).provisional).toBe(true);
+});
+
 describe('a model reply that stopped before its end', () => {
   const pi = (words: string) => classifyTurnFailure({ at: 'prompt', providerId: 'pi', cause: { name: 'RequestError', code: -32603, message: words, data: { details: words } } }).outcome;
 

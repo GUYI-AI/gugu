@@ -21,6 +21,7 @@ describe('redactSecrets', () => {
     JSON.stringify({ output: `A=1\ntoken=${VALUE}` }),
     `https://example.test/mcp?key=${VALUE}`,
     `https://example.test/mcp?v=1&token=${VALUE}`,
+    `https://accounts.google.com/v3/signin/continue?plt=${VALUE}&flowName=GlifWebSignIn`,
   ])('removes the value from %s', (line) => {
     const out = redactSecrets(line);
     expect(out).toContain('[REDACTED]');
