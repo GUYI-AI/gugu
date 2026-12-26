@@ -3,6 +3,8 @@ import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { createSharePosterCanvas, copyPosterToClipboard, downloadPoster } from './sharePosterCanvas'
 import { Sheet } from './ui/Sheet'
+import { IconButton } from './ui/IconButton'
+import { X } from '@/lib/icons'
 import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
@@ -144,20 +146,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
           <span style={{ fontSize: 'var(--font-title)', fontWeight: 600, color: 'var(--fg)' }}>
             {heading ?? t('sharing.posterTitle')}
           </span>
-          <button
-            onClick={onClose}
-            aria-label={t('sharing.closePoster')}
-            // @@@2322 Keep the shared ghost button's hover and press feedback.
-            className="gg-ghost"
-            data-tone="strong"
-            style={{
-              fontSize: 18,
-              lineHeight: 1,
-              padding: '0 4px',
-            }}
-          >
-            ×
-          </button>
+          <IconButton size="sm" tone="strong" aria-label={t('sharing.closePoster')} onClick={onClose}><X /></IconButton>
         </div>
 
         {headerContent}
