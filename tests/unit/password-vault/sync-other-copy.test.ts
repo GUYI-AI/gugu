@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cp, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { hostname, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { VaultError, type CredentialInput } from '../../../apps/desktop/electron/password-vault/contracts'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
+import { computerName } from '../../../apps/desktop/electron/server/ssh-key-install'
 import { HostLocaleStore, installHostLocaleStore } from '../../../apps/desktop/electron/host-locale-store'
 import { hash } from '../../../apps/desktop/electron/password-vault/schema'
 import { passwordCloud } from './passwordCloud'
@@ -144,7 +145,7 @@ describe('a synced vault whose files are swapped', () => {
     const alone = start(files); await alone.vault.save(person, randomUUID(), login('only', 'here')); await alone.vault.save(person, randomUUID(), login('a', 'a-other')); await alone.stop()
     await back('account', files)
     const app = start(); await app.sync.refresh()
-    const all = ['a=a-old', `a.example (from ${hostname()})=a-other`, 'b=b-old', 'only=here'].sort()
+    const all = ['a=a-old', `a.example (from ${computerName()})=a-other`, 'b=b-old', 'only=here'].sort()
     expect(await passwords(app)).toEqual(all); expect(await cloudHolds()).toEqual(all)
   })
   it('counts a cloud write whose local one was cut off as another vault too', async () => {
@@ -460,7 +461,7 @@ describe('the same website and account, saved here and in the cloud', () => {
   })
   it('names one without a name by its website, in the language here, and by the system where the computer has no name', async () => {
     expect((await met([{}], [{ password: 'two' }], '办公室电脑', 'zh-CN')).result).toEqual(['=one', 'site.example（来自 办公室电脑）=two'])
-    expect((await met([{}], [{ password: 'two' }], null)).result).toEqual(['=one', `site.example (from ${hostname()})=two`])
+    expect((await met([{}], [{ password: 'two' }], null)).result).toEqual(['=one', `site.example (from ${computerName()})=two`])
   })
   it('keeps the whole addition in a name of 200, and cuts no character', async () => {
     const name = `${'n'.repeat(186)}👩‍💻${'n'.repeat(9)}`, { app } = await met([{ name }], [{ name, password: 'two' }])
