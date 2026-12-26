@@ -8,6 +8,7 @@ import {
 } from '@gugu/session-plugins/integrations';
 import { readAppSkills } from '../../agents/app-skills';
 import { batchLinesInUtf8 } from '../../pty/windows-batch';
+import { cliHomeEnv } from './cli-home';
 import { cliLauncherDir } from './cli-paths';
 import { installedCliTool, isCliToolInstalled, type InstalledCliTool } from './cli-tool-installer';
 import { cliToolRecipe, type CliToolRecipe } from './cli-tools';
@@ -34,10 +35,10 @@ function cliLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool, p
       if (/[\r\n"]/.test(value)) throw new Error('命令行工具的目录包含无效字符。');
       return value.replace(/%/g, '%%');
     };
-    const env = Object.entries(recipe.env(installed.homeDir)).map(([key, value]) => `set "${key}=${quote(value)}"`);
+    const env = Object.entries(cliHomeEnv(recipe, installed)).map(([key, value]) => `set "${key}=${quote(value)}"`);
     return ['@echo off', 'setlocal DisableDelayedExpansion', ...batchLinesInUtf8(env, `"${quote(installed.binPath)}" %*`), ''].join('\r\n');
   }
-  const env = Object.entries(recipe.env(installed.homeDir))
+  const env = Object.entries(cliHomeEnv(recipe, installed))
     .map(([key, value]) => `export ${key}=${shellQuote(value)}`)
     .join('\n');
   return `#!/bin/sh\n# 咕咕资源库里连上的 ${recipe.bin} ${installed.version}\n${env}\nexec ${shellQuote(installed.binPath)} "$@"\n`;
@@ -45,7 +46,7 @@ function cliLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool, p
 
 function powershellLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool): string {
   const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
-  const entries = Object.entries(recipe.env(installed.homeDir));
+  const entries = Object.entries(cliHomeEnv(recipe, installed));
   const previous = entries.map(([key]) => `${quote(key)}=[Environment]::GetEnvironmentVariable(${quote(key)},'Process')`).join(';');
   const env = entries.map(([key, value]) => `$env:${key}=${quote(value)}`).join('\r\n');
   // Windows PowerShell 5.1 reads a script with no BOM in the system's ANSI code page, which garbles a non-ASCII path.

@@ -4,7 +4,7 @@ import { followSessionIndex } from '../session-index/session-index';
 import {
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
-import { mapSessionRowToLifecycle } from '@main/core/sessions/utils';
+import { mapSessionRowToSession } from '@main/core/sessions/utils';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import {
@@ -258,7 +258,7 @@ function rowCreatedAt(row: SessionRow): number | null {
  * turn as already run and its status line steps back (gd#2493). A terminal leg has no pending rows: its stand-in says it.
  */
 function firstMessageOf(row: SessionRow): string | null {
-  const session = mapSessionRowToLifecycle(row);
+  const session = mapSessionRowToSession(row);
   const chat = session.runtime === 'acp';
   const text = session.initialQueue?.[0]?.text ?? (chat && !session.providerSessionId ? null : session.firstUtterance) ?? null;
   if (!text || !chat) return text;
@@ -282,7 +282,7 @@ function standInEntry(row: SessionRow): TimelineEntry {
       sessionId: row.id,
       firstMessage,
       // The same id this message has everywhere else, so a viewer drawing it already cannot draw it twice.
-      firstMessageId: creationMessageId(mapSessionRowToLifecycle(row), 0),
+      firstMessageId: creationMessageId(mapSessionRowToSession(row), 0),
       createdAt: rowCreatedAt(row),
     }),
     refs: 1,
