@@ -16,3 +16,7 @@ test('the standing sentence names the tool and a topic that exists', async () =>
   assert.equal(tool, phoneGuideTool().name)
   assert.match(await read({ topic }), /html-render/)
 })
+
+test('the tool says what each guide is for: a model picks a tool by its own line', async () => {
+  for (const { topic, about } of JSON.parse(await read({}))) assert.ok(phoneGuideTool().description.includes(`${topic}: ${about}`), topic)
+})
