@@ -599,11 +599,8 @@ async function launchEntries(providerId: string, entries: CustomModelEntry[], co
   if (!entries.some(({ persistent }) => persistent)) return entries;
   const effort = pluginRegistry.get(providerId)?.capabilities.effort;
   if (!converted && effort?.kind === 'selectable' && effort.declaredOnlyOptions) {
-    const { installedEffortCapability } = await import('./installed-effort');
-    const { localDependencyManager } = await import('@main/core/dependencies/dependency-managers');
-    if (!localDependencyManager.get(providerId as never)) await localDependencyManager.probe(providerId as never, { waitForInstallations: true });
-    const state = localDependencyManager.get(providerId as never);
-    const installed = await installedEffortCapability(providerId, effort, { path: state?.path, version: state?.version });
+    const { installedBinary, installedEffortCapability } = await import('./installed-effort');
+    const installed = await installedEffortCapability(providerId, effort, await installedBinary(providerId));
     if (installed?.declaredOnlyOptions?.persistent) return entries;
   }
   return entries.map((entry) => ({ ...entry, persistent: undefined }));

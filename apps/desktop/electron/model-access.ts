@@ -73,6 +73,7 @@ interface PlatformModelCatalogItem {
    * 推理档是平台模型的模型规格,人在中台填;models.dev ❌ 来源(中台只把它当填写时的参考)。
    */
   reasoningEfforts: readonly string[] | null
+  codexPersistent?: true
   /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;旧服务端不带。 */
   defaultReasoningEffort?: string
   /** 这一档用不了、要开会员(目录 `requires_membership`,#7056)。旧服务端不带 ⇒ false。 */
@@ -113,6 +114,7 @@ export interface IssuedModelAccess {
     /** 这一条自己的模型规格(gugu-cloud#259):窗口、推理档([] = 没有)、收不收图。服务端必带,缺了就整单报错。 */
     contextWindow: number
     reasoningEfforts: readonly string[]
+    codexPersistent?: true
     inputImage: boolean
   }[]
   /** Stable platform model id used to reissue an expired Claude lease. Older edge functions omit it. */
@@ -297,6 +299,11 @@ export async function assertAgentModelSelectionOpen(input: {
   }
 }
 
+// Persistent describes Codex behavior, never an effort to send verbatim to an upstream.
+function upstreamEfforts(value: unknown): string[] | null {
+  return parsePlatformReasoningEfforts(value)?.filter(level => level !== 'persistent') ?? null
+}
+
 export async function listPlatformModels(authProvider: RuntimeAuthProvider): Promise<PlatformModelCatalogItem[]> {
   if (!await capabilityOffered('platform_models')) return []
   const payload = await invokeModelAccess(authProvider, { action: 'catalog' }, 'model catalog')
@@ -310,6 +317,7 @@ export async function listPlatformModels(authProvider: RuntimeAuthProvider): Pro
     const protocols = Array.isArray(row.protocols)
       ? row.protocols.filter(isModelAccessProtocol)
       : []
+    const reasoningEfforts = upstreamEfforts(row.reasoning_efforts)
     return id && displayName && protocols.length > 0
       ? [{
         id,
@@ -319,8 +327,9 @@ export async function listPlatformModels(authProvider: RuntimeAuthProvider): Pro
         creditMultipliers: parsePlatformCreditMultipliers(row.credit_multipliers),
         contextWindow: positiveIntOrNull(row.context_window),
         ...modelContextLengths(row.context_lengths, row.default_context_length, positiveIntOrNull(row.context_window)),
-        reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
-        ...platformDefaultReasoningEffort(row.default_reasoning_effort, parsePlatformReasoningEfforts(row.reasoning_efforts)),
+        reasoningEfforts,
+        ...(row.codex_persistent === true ? { codexPersistent: true as const } : {}),
+        ...platformDefaultReasoningEffort(row.default_reasoning_effort, reasoningEfforts),
         requiresMembership: row.requires_membership === true,
         hidden: row.hidden === true,
       }]
@@ -355,7 +364,7 @@ function specWindow(value: unknown, id: string): number {
 }
 
 function specEfforts(value: unknown, id: string): string[] {
-  const efforts = parsePlatformReasoningEfforts(value)
+  const efforts = upstreamEfforts(value)
   if (efforts === null) throw new Error(`model access response is malformed: ${id} is missing model spec value reasoning_efforts`)
   return efforts
 }
@@ -473,6 +482,7 @@ function switchableModels(
       id, displayName, alias,
       contextWindow: specWindow(row.context_window, id),
       reasoningEfforts: specEfforts(row.reasoning_efforts, id),
+      ...(row.codex_persistent === true ? { codexPersistent: true as const } : {}),
       inputImage: specImage(row.input_image, id),
     })
   }

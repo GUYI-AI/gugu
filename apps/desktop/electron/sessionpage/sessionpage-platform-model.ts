@@ -1,3 +1,5 @@
+import { customModelEffortCapability } from '@gugu/session-core/models/custom-model'
+import { platformTicketEfforts } from './platform-efforts'
 import { egress } from '@gugu/core/shared/egress'
 import { modelRoute } from '@gugu/core/region'
 import { PlatformClosureReleaseProofs, performPlatformRelease } from './platform-release-proof'
@@ -1750,7 +1752,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   const staged: string[] = []
   const id = launch.access.accessSessionId
   try {
-    return await activatePlatformLaunch(connected, { ...launch, access: launch.access },
+    return await activatePlatformLaunch(connected, { ...launch, access: await platformTicketEfforts(input.providerId, launch.access) },
       { agentUserId, issuedAt, recordedEffort, selection, staged })
   } catch (error) {
     // Until publication, release by session would find nothing. Only roll back this issue's own files and lease.
@@ -1780,7 +1782,7 @@ async function activatePlatformLaunch(
   // 起始推理档 = 记录里那一档 ∩ 该模型在目录里认的档 ∩ 这家引擎的词表(与 composer 能选的档同一个交集)。
   // 不在交集里的(旧存档、换模型留下的旧档)不武装、harness 用默认 —— 原样交给 OpenCode 家族的物化器会抛错,
   // 会话就开不起来。
-  const effortCapability = pluginRegistry.get(input.providerId)?.capabilities.effort
+  const effortCapability = customModelEffortCapability(pluginRegistry.get(input.providerId)?.capabilities.effort, launch.access.reasoningEfforts)
   const configuredEffort = platformArmedEffort(
     recordedEffort,
     launch.access.reasoningEfforts,

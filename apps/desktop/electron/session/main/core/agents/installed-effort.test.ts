@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { agentCapabilitiesChangedChannel } from '@shared/core/agents/agentEvents';
-import { installedEffortCapability, listedEffortCapability } from './installed-effort';
+import { installedEffortCapability, installedPersistentModel, listedEffortCapability } from './installed-effort';
 
 const emit = vi.hoisted(() => vi.fn());
 vi.mock('@main/lib/events', () => ({ events: { emit } }));
@@ -80,4 +80,17 @@ describe('declared-only levels of the installed codex', () => {
     expect(emit).toHaveBeenCalledWith(agentCapabilitiesChangedChannel, { providerId: 'codex' });
     expect(await listed(false)).toEqual(['persistent']);
   });
+});
+
+it('checks the exact installed model while sharing the CLI read with custom connections', async () => {
+  const binary = { path: '/bin/codex', version: 'platform' };
+  const read = vi.fn(async () => JSON.stringify({ models: [
+    { slug: 'gpt-6.3-astra', supported_reasoning_levels: [{ effort: 'persistent' }] },
+    { slug: 'other', supported_reasoning_levels: [{ effort: 'high' }] },
+  ] }));
+  expect(await installedPersistentModel('other', binary, read)).toBe(false);
+  expect(await installedPersistentModel('gpt-6.3-astra-alias', binary, read)).toBe(false);
+  expect(await installedPersistentModel('gpt-6.3-astra', binary, read)).toBe(true);
+  expect(await declared('platform', read)).toEqual(['persistent']);
+  expect(read).toHaveBeenCalledTimes(1);
 });

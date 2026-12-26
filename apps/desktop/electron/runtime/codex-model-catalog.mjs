@@ -13,7 +13,7 @@ import { codexStartupKind, tagCodexStartupFailure } from '../../../../packages/c
 // directory). The launcher renders them into a `model_catalog_json` file it owns for the
 // lifetime of the app-server. That file REPLACES codex's bundled catalog, so:
 //  · a platform model codex already knows (same longest-prefix lookup codex does, e.g. `gpt-5.5`)
-//    keeps codex's own entry — prompt, tools, effort ladder — plus the declared levels that ladder
+//    keeps the native ladder (Persistent requires opt-in) plus the declared levels that ladder
 //    lacks; its slug is the platform id. The launcher asks the installed codex for that catalog
 //    (`codex debug models --bundled`, codex ≥ 0.122), so the entry always matches the binary.
 //  · a model codex has no metadata for gets the gateway's facts over codex's own fallback
@@ -115,9 +115,10 @@ export function codexAutoCompactLimits(model, configuredWindow) {
 // The directory declares the levels the gateway takes, and codex refuses a change to one its entry does not list: GPT-5.6's
 // own ladder has no `none`, so switching thinking off did not take and the session ran on medium.
 function knownModelEntry(known, efforts) {
-  const listed = known.supported_reasoning_levels ?? []
+  const native = known.supported_reasoning_levels ?? []
+  const listed = native.filter(level => level.effort !== 'persistent' || efforts.includes('persistent'))
   const missing = efforts.filter((effort) => !listed.some((level) => level.effort === effort))
-  return missing.length ? { ...known, supported_reasoning_levels: [...listed, ...missing.map(reasoningLevel)] } : known
+  return missing.length || listed.length !== native.length ? { ...known, supported_reasoning_levels: [...listed, ...missing.map(reasoningLevel)] } : known
 }
 
 function reasoningLevel(effort) {
