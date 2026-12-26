@@ -282,11 +282,11 @@ it.each([
 ] as const)('a session %s: shellSetup runs', async (_, around, resuming, byPerson, runs) => {
   setSessionHostCopy(hostCatalog('en-US').sessionHost);
   vi.mocked(sandboxedAround).mockResolvedValue(around);
-  vi.mocked(spawnLocalPty).mockReturnValue({ isWritable: () => true, write: () => {}, resize: () => {}, kill: () => {}, onData: () => {}, onExit: (end) => { setTimeout(() => end({ exitCode: 127 })); } });
+  vi.mocked(spawnLocalPty).mockReturnValue({ isWritable: () => true, write: () => {}, resize: () => {}, kill: () => {}, onData: () => {}, onExit: (end: (info: { exitCode: number }) => void) => { setTimeout(() => end({ exitCode: 127 })); } } as never);
   await provider(false, 'prepare-shell').startSession({ ...session, providerSessionId: 'native' }, undefined, resuming, undefined, undefined, byPerson).catch(() => {});
   expect(vi.mocked(spawnLocalPty).mock.calls[0]![0].args.join(' ').includes('prepare-shell')).toBe(runs);
   // What the person reads when it does not come up says so, and what to do.
   const said = vi.mocked(events.emit).mock.calls.map(([, payload]) => (payload as { message?: string }).message).find(Boolean);
   if (runs) expect(said).not.toContain('shellSetup');
-  else expect(said).toMatch(/exit code 127.*shellSetup uses, so it was not run.*choose Retry, which runs it/);
+  else expect(said).toMatch(/shellSetup uses, so it was not run.*choose Retry, which runs it/);
 });

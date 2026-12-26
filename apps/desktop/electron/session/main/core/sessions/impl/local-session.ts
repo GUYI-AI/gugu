@@ -102,7 +102,6 @@ import {
 import { ptyEngineExited } from '../pty-engine-life';
 import { sessionSandboxed } from '@main/core/acp/sandbox-plan';
 import { sessionHostCopy } from '@main/core/host-copy';
-import { hostText } from '../../../../../../shared/host-localization';
 import { LocalSessionAdmission } from './local-session-admission';
 import { guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV, resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
@@ -153,7 +152,7 @@ function describeStartupExit({ exitCode, signal }: PtyExitInfo, { isResuming, sh
         ? `exit code ${exitCode}`
         : 'an unknown exit status';
   if (!isResuming) return new HarnessStartupError(`The agent exited (${reason}).`);
-  if (shellSetupHeld) return new HarnessStartupError(hostText(sessionHostCopy().resumedWithoutShellSetup, { reason }));
+  if (shellSetupHeld) return new HarnessStartupError(sessionHostCopy().resumedWithoutShellSetup);
   return new HarnessStartupError(
     `Agent session failed to resume${providerSessionId ? ` thread ${providerSessionId}` : ''} (${reason}).`
       + ' Retry restoring this task; if the original thread was deleted, start a new task.',

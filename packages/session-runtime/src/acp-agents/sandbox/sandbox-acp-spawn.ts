@@ -30,13 +30,13 @@ const loadSrt: SrtLoader = async () => (await import('@anthropic-ai/sandbox-runt
 let ready: Promise<Srt> | undefined;
 
 type Words = AgentSandboxPlan['failed'];
-const failure = (text: string, values: Readonly<Record<string, string>>) => new HarnessStartupError(text.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole));
+const failure = (text: string, values: Readonly<Record<string, string>>, cause?: unknown) => new HarnessStartupError(text.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole), { cause });
 
 function startSrt(load: SrtLoader, words: Words): Promise<Srt> {
   ready ??= (async () => {
     const srt = await load();
     const missing = srt.isSupportedPlatform() ? srt.checkDependencies().errors : [process.platform];
-    if (missing.length) throw failure(words.missing, { detail: missing.join('; ') });
+    if (missing.length) throw failure(words.missing, { missing: missing.join('; ') });
     await srt.initialize(
       {
         // Only local ports are ever allowed: none of them goes through the person's own proxy.
@@ -63,9 +63,9 @@ async function tryOnce(srt: Srt, words: Words): Promise<void> {
   try {
     await promisify(execFile)(argv[0]!, argv.slice(1));
   } catch (error) {
-    const said = String((error as { stderr?: unknown }).stderr ?? error).trim();
+    console.warn('sandbox: a first try did not start', String((error as { stderr?: unknown }).stderr ?? error).trim());
     const ubuntu = await readFile('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').then((on) => on.trim() === '1', () => false);
-    throw failure(ubuntu ? words.ubuntu : words.denied, { command: ALLOW_BWRAP, detail: said });
+    throw failure(ubuntu ? words.ubuntu : words.denied, { command: ALLOW_BWRAP }, error);
   } finally {
     srt.cleanupAfterCommand();
   }

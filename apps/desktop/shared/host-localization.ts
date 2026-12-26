@@ -200,14 +200,14 @@ const HOST_CATALOG = {
         terminalDefault: '终端还不支持沙盒。请改用聊天，或者在 市场 → 智能体 → 高级 里关掉这个智能体的沙盒。',
         /** 起沙盒的那个进程说的,随这一次的计划带过去。 */
         start: {
-          missing: '沙盒没能启动：这台电脑缺少它要的东西（{detail}）。请装好再重试。',
-          ubuntu: '沙盒没能启动：这台 Ubuntu 默认不让程序建立沙盒。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行沙盒用的 bwrap，并且一直有效；代价是别的程序也能借 bwrap 建立隔离环境。\n\n{command}\n\n如果咕咕跑在容器里，请让管理容器的人放开这个限制。（{detail}）',
-          denied: '沙盒没能启动：系统不让程序建立沙盒。这在容器里常见，请让管理容器的人放开。（{detail}）',
+          missing: '沙盒没能启动：这台电脑缺少它要的东西（{missing}）。请装好再重试。',
+          ubuntu: '沙盒没能启动：这台 Ubuntu 默认不让程序建立沙盒。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行沙盒用的 bwrap，并且一直有效；代价是别的程序也能借 bwrap 建立隔离环境。\n\n{command}\n\n如果咕咕跑在容器里，请让管理容器的人放开这个限制。',
+          denied: '沙盒没能启动：系统不让程序建立沙盒。这在容器里常见，请让管理容器的人放开。',
           linkedFolder: '沙盒没能启动：智能体要用的程序 {file} 装在一个软链接文件夹里，沙盒里找不到它。请把它装到普通文件夹里，或者在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
         },
       },
       /** 恢复终端会话时没跑 shellSetup,而引擎没起来(`@@@scripts-by-hand`)。 */
-      resumedWithoutShellSetup: '智能体没有恢复起来（{reason}）。沙盒里的智能体可能改过项目 shellSetup 用到的文件，所以这次恢复没有运行它；没起来可能就是因为这个。请先检查 shellSetup 和它用到的文件，确认没问题再点「重试」，重试时会运行它。',
+      resumedWithoutShellSetup: '智能体没有恢复起来。沙盒里的智能体可能改过项目 shellSetup 用到的文件，所以这次恢复没有运行它；没起来可能就是因为这个。请先检查 shellSetup 和它用到的文件，确认没问题再点「重试」，重试时会运行它。',
       sessionOptions: {
         noRuntime: '这台机器上没有运行中的 ACP 会话，无法修改选项。',
         notRunning: '这条会话未在运行，运行后才能修改选项。',
@@ -723,13 +723,13 @@ const HOST_CATALOG = {
         chatOnly: 'Terminals do not support the sandbox yet, so a sandboxed session can only be a chat.',
         terminalDefault: 'Terminals do not support the sandbox yet. Use a chat instead, or turn off the sandbox for this agent in Apps → Agents → Advanced.',
         start: {
-          missing: 'The sandbox could not start: this computer is missing something it needs ({detail}). Install it, then try again.',
-          ubuntu: 'The sandbox could not start: this Ubuntu does not let programs make a sandbox by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which the sandbox uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this. ({detail})',
-          denied: 'The sandbox could not start: the system does not let programs make one. This is common in containers. Ask whoever manages it to allow this. ({detail})',
+          missing: 'The sandbox could not start: this computer is missing something it needs ({missing}). Install it, then try again.',
+          ubuntu: 'The sandbox could not start: this Ubuntu does not let programs make a sandbox by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which the sandbox uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this.',
+          denied: 'The sandbox could not start: the system does not let programs make one. This is common in containers. Ask whoever manages it to allow this.',
           linkedFolder: 'The sandbox could not start: the agent needs {file}, which is installed in a linked folder and cannot be found in the sandbox. Install it in an ordinary folder, or turn the sandbox off in Apps → Agents → Advanced, then start a new session.',
         },
       },
-      resumedWithoutShellSetup: 'The agent did not come back ({reason}). A sandboxed agent may have changed files that the project\'s shellSetup uses, so it was not run this time. That may be why. Check shellSetup and those files first, then choose Retry, which runs it.',
+      resumedWithoutShellSetup: 'The agent did not come back. A sandboxed agent may have changed files that the project\'s shellSetup uses, so it was not run this time. That may be why. Check shellSetup and those files first, then choose Retry, which runs it.',
       sessionOptions: {
         noRuntime: 'No ACP session is running on this machine, so options cannot be changed.',
         notRunning: 'This session is not running. Its options can be changed once it runs.',
