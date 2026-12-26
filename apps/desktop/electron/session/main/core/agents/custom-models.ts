@@ -82,12 +82,8 @@ export async function lookupCustomModelEfforts(ids: readonly string[]) {
 
 async function enrichModelEntries(entries: readonly CustomModelEntry[]): Promise<CustomModelEntry[]> {
   if (!getCustomModelEffortResolver()) return [...entries];
-  const facts = await modelEffortFacts(entries.flatMap(({ id, modelsDevId }) => modelsDevId ? [id, modelsDevId] : [id]));
-  return entries.map((entry) => {
-    const direct = facts.get(entry.id) ?? unavailable;
-    const chosen = entry.modelsDevId ? facts.get(entry.modelsDevId) : undefined;
-    return { ...entry, effortCatalog: direct.kind === 'found' ? direct : chosen ?? direct };
-  });
+  const facts = await modelEffortFacts(entries.map(({ id }) => id));
+  return entries.map((entry) => ({ ...entry, effortCatalog: facts.get(entry.id) ?? unavailable }));
 }
 
 /** A key this device stores but cannot read right now (the system keychain refused it): not the same as no key (#4043). */
