@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -97,9 +97,50 @@ describe('a finished vault that lost something is still reported, not set up aga
     await expect(pc.run(vault => vault.save(person, randomUUID(), login))).rejects.toMatchObject({ code })
     expect(await readdir(pc.root, { recursive: true })).toEqual(before)
   })
-  it.each(['notes.tmp', 'installation.json.tmp', `notes.${randomUUID()}.tmp`, `installation.json.${randomUUID()}`])('a file no write of ours leaves (%s) is not an unfinished one', async name => {
-    const pc = await computer()
-    await mkdir(pc.root, { mode: 0o700 }); await writeFile(join(pc.root, name), 'x', { mode: 0o600 })
-    await expect(pc.run(vault => vault.list(person))).rejects.toMatchObject({ code: 'DATA_DAMAGED' })
+  // Whatever became of its name, a file of ours is not set up over: it may be the passwords.
+  it.each(['installation.json.tmp', `installation.json.${randomUUID()}`, 'installation (1).json', 'vault.json.bak', '.vault.json.icloud', '._vault.json'])('nor beside a copy of its files (%s)', async name => {
+    const first = await computer(), later = await finished()
+    await mkdir(first.root, { mode: 0o700 }); await writeFile(join(first.root, name), 'x', { mode: 0o600 })
+    await expect(first.run(vault => vault.list(person))).rejects.toMatchObject({ code: 'DATA_DAMAGED' })
+    await rm(join(later.vault, 'audit'), { recursive: true }); await rename(join(later.vault, 'vault.json'), join(later.vault, name))
+    await expect(later.run(vault => vault.save(person, randomUUID(), login))).rejects.toMatchObject({ code: 'DATA_MISSING' })
+    expect(await readdir(later.vault)).toEqual([name])
+  })
+})
+
+describe('files in the vault\'s folders that are not ours', () => {
+  const put = (directory: string, name: string) => writeFile(join(directory, name), 'x', { mode: 0o644 })
+  const works = async (pc: Awaited<ReturnType<typeof computer>>, saved: number) => {
+    expect(await pc.run(vault => vault.list(person))).toHaveLength(saved)
+    await pc.run(vault => vault.save(person, randomUUID(), login))
+    expect(await pc.run(vault => vault.list(person))).toHaveLength(saved + 1)
+  }
+  describe.each(['.DS_Store', 'Thumbs.db', 'desktop.ini', '._audit', 'notes.txt'])('%s', name => {
+    it('does not keep the first vault from being set up', async () => {
+      const pc = await computer()
+      await mkdir(pc.root, { mode: 0o700 }); await put(pc.root, name)
+      await works(pc, 0)
+    })
+    it('is no vault in a folder where the setup stopped', async () => {
+      let pc = await computer()
+      for (let at = 1; await pc.first(at) !== 'rename to vault.json'; at++) pc = await computer()
+      await put(pc.vault, name)
+      await works(pc, 0)
+    })
+    it('beside saved passwords and their records changes nothing, and stays', async () => {
+      const pc = await computer(), folders = [pc.root, pc.vault, join(pc.vault, 'audit')]
+      await works(pc, 0)
+      for (const folder of folders) await put(folder, name)
+      await works(pc, 1)
+      for (const folder of folders) expect(await readdir(folder)).toContain(name)
+    })
+  })
+  it('records of another vault, copied in with its files, stay and keep nothing from being saved', async () => {
+    const pc = await computer(), other = await computer(), audit = join(pc.vault, 'audit')
+    await works(pc, 0); await works(other, 0)
+    const [theirs] = await readdir(join(other.vault, 'audit')), old = theirs!.replace(/^\d{13}/, '1500000000000')
+    await cp(join(other.vault, 'audit'), audit, { recursive: true }); await cp(join(audit, theirs!), join(audit, old))
+    await works(pc, 1)
+    expect(await readdir(audit)).toEqual(expect.arrayContaining([theirs, old]))
   })
 })

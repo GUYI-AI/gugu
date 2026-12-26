@@ -15,6 +15,9 @@ import { createWindowActions } from '../../../../apps/desktop/electron/device-ac
 import type { ActionFamily, FamilyContext, Outcome } from '../../../../apps/desktop/electron/device-actions/catalog'
 import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
 import { ACCOUNT, accountProcess, DEVICE, TIMEOUT, windowOf } from './accountWindowRig'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 const log = { info: vi.fn(), warn: vi.fn() }
 let home: string
