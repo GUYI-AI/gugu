@@ -11,7 +11,6 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite-plugin-electron'
-import { assertRegionOutput, clearOutputForRegion } from '../region/region.mjs'
 
 const require = createRequire(import.meta.url)
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
@@ -65,9 +64,6 @@ async function mainStage() {
   console.log(`[build-electron-app] main stage done at ${elapsed()}`)
 }
 
-// The renderer stage empties dist/ itself; the entries of stage 2 share this directory and empty nothing.
-clearOutputForRegion(join(repoRoot, 'apps/desktop/dist-electron'))
-
 // Serialize the independent heaps on small hosted runners, retaining both stages and failures.
 const results = process.env.GUGU_BUILD_SERIAL === '1'
   ? [...await Promise.allSettled([rendererStage()]), ...await Promise.allSettled([mainStage()])]
@@ -75,5 +71,4 @@ const results = process.env.GUGU_BUILD_SERIAL === '1'
 const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
 for (const failure of failures) console.error('[build-electron-app]', failure.reason)
 // exitCode 而非 exit():macOS 上 stdout 接管道时是异步写,exit() 会截掉尾部日志。
-if (!failures.length) assertRegionOutput(['dist', 'apps/desktop/dist-electron'].map((dir) => join(repoRoot, dir)))
 process.exitCode = failures.length > 0 ? 1 : 0

@@ -10,8 +10,6 @@
 
 **Gugu is an open-source enterprise platform for AI digital employees. Each one is powered by an agent such as Claude Code or Codex, runs on your own computer or server, reads and writes files, operates a browser and desktop apps, and works with your team in one place.**
 
-For example: you say one sentence in a group, and return entry, the R&D weekly and regression testing go to separate digital employees. They hand work to each other in the group by @mention, and a return over ¥500 waits for your decision.
-
 **English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [FAQ](#faq) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
 
 [Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
