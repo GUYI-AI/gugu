@@ -96,13 +96,18 @@ export class TmuxBackend {
     if (this.logPath) rmSync(this.logPath, { force: true })
   }
 
+  /** The shell that leads the group can be gone while the engine it started is still ending. */
+  private groupAlive(): boolean {
+    return this.deps.isPidAlive(-this.pid)
+  }
+
   private async waitGone(timeoutMs: number): Promise<boolean> {
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
-      if (!this.isAlive()) return true
+      if (!this.groupAlive()) return true
       await this.deps.sleep(50)
     }
-    return !this.isAlive()
+    return !this.groupAlive()
   }
 }
 
@@ -228,9 +233,29 @@ export async function findTmuxBackend(
   return backend
 }
 
+/**
+ * tmux clients cannot attach to a server of another version, and the server outlives the app. So a server that an
+ * earlier app left running with a tmux other than ours is ended here, before anything reads which terminals are alive:
+ * their sessions then start again from their own history. The engines are proven gone first, so no two ever write one
+ * conversation. Only on Gugu's own socket.
+ */
+export async function endTmuxServerOfAnotherVersion(deps: TmuxBackendDeps = defaultTmuxBackendDeps): Promise<void> {
+  if (!deps.ownServer()) return
+  const sessions = await listSessions(deps)
+  if (!sessions?.length) return
+  const running = (await deps.tmux(['display-message', '-p', '#{version}'])).trim()
+  const ours = (await deps.tmux(['-V'])).trim().replace(/^tmux /, '')
+  if (running === ours) return
+  log().info({ running, ours, sessions: sessions.length }, 'tmux server of another version: ending it')
+  const ended = await Promise.allSettled(sessions.map((session) =>
+    new TmuxBackend(session.name, 'codex-app-server', '', session.pid, session.logPath, deps).terminate()))
+  for (const result of ended) if (result.status === 'rejected') log().warn({ err: String(result.reason) }, 'tmux session did not end')
+  await deps.tmux(['kill-server']).catch(() => undefined) // it leaves by itself with its last session
+}
+
 /** 宿主启动时那一次清扫(只发起一次)。失败只记 warn:清扫是尽力而为,❌ 拦启动。 */
 export function startTmuxBackendStartupSweep(): void {
-  setTmuxBackendStartupSweep(sweepOrphanTmuxBackends().catch((error: unknown) => {
+  setTmuxBackendStartupSweep(endTmuxServerOfAnotherVersion().then(() => sweepOrphanTmuxBackends()).catch((error: unknown) => {
     log().warn({ err: error }, 'startup sweep of tmux backends failed')
   }))
 }

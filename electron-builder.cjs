@@ -85,10 +85,9 @@ if (!t) {
   throw new Error(`Unknown GUGU_TIER '${tier}' — expected one of: ${Object.keys(TIERS).join(', ')} or acceptance[-<tag>]`)
 }
 
-// @@@bundle-tmux - ship the vendored tmux (scripts/build/build-tmux-bundle.mjs → tmux-bundle/) so agent
+// @@@bundle-tmux - ship tmux's pinned static build (scripts/build/build-tmux-bundle.mjs → tmux-bundle/) so agent
 // hosting defaults to tmux without a system tmux. Mac: beforePack fetches the target's own build and mac.extraResources
-// ships it. Linux: gated on existence so a build machine without tmux (where build:tmux skips) still packages; desktop
-// main sets GUGU_TMUX_BIN only when it is present. Windows ships psmux's tmux-compatible entrypoint from
+// ships it. Linux: build:tmux fetched it. Windows ships psmux's tmux-compatible entrypoint from
 // scripts/build-psmux-bundle.mjs instead of the POSIX tmux bundle.
 const fs = require('node:fs')
 const path = require('node:path')
@@ -110,7 +109,7 @@ extraResources.push({ from: 'frpc-bundle/${os}-${arch}', to: 'frpc-bundle', filt
 // scripts/cc-switch-release.json). beforePack fetches it per target; at run time it is found in Resources/cc-switch-bundle/
 // (electron/session/main/core/agents/conversion-router.ts). Windows arm64 has no upstream binary, so the folder may be absent.
 extraResources.push({ from: 'cc-switch-bundle/${os}-${arch}', to: 'cc-switch-bundle', filter: ['**/*', '!release.json'] })
-if (process.platform === 'linux' && !isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'tmux-bundle', 'tmux'))) {
+if (process.platform === 'linux' && !isWindowsOnlyBuild) {
   extraResources.push({ from: 'tmux-bundle', to: 'tmux-bundle', filter: ['**/*'] })
 }
 if (isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'psmux-bundle', 'tmux.exe'))) {
@@ -586,8 +585,7 @@ module.exports = {
     ...(t.nsisInclude ? { include: t.nsisInclude } : {})
   },
   // @@@linux-target - AppImage x64 (single-file, no install). Build ON Linux (native amd64), not
-  // cross-built from macOS: the vendored tmux (@@@bundle-tmux) is platform-specific, so a macOS host
-  // would bundle the macOS tmux into the Linux artifact. Linux needs a PNG icon (icns is rejected).
+  // cross-built from macOS: tmux-bundle/ (@@@bundle-tmux) and the native modules are the build machine's platform. Linux needs a PNG icon (icns is rejected).
   linux: {
     icon: 'public/assets/app/gugu-icon-512.png',
     syncDesktopName: true,

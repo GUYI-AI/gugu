@@ -10,6 +10,7 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import {
   backendSessionNameFor,
   buildLaunchScript,
+  endTmuxServerOfAnotherVersion,
   findTmuxBackend,
   launchTmuxBackend,
   sweepOrphanTmuxBackends,
@@ -46,7 +47,7 @@ function fakeDeps(overrides: Partial<TmuxBackendDeps> & { alive?: Set<number> } 
     signals,
     tmux: overrides.tmux ?? (async (args) => { calls.push(args); return '' }),
     ownServer: overrides.ownServer ?? (() => true),
-    isPidAlive: overrides.isPidAlive ?? ((pid) => alive.has(pid)),
+    isPidAlive: overrides.isPidAlive ?? ((pid) => alive.has(Math.abs(pid))),
     signalGroup: overrides.signalGroup ?? ((pid, signal) => {
       signals.push([pid, signal])
       if (signal === 'SIGTERM' || signal === 'SIGKILL') alive.delete(pid)
@@ -181,6 +182,43 @@ describe('#6264 按名字接回 / 启动对账', () => {
     expect(deps.signals).toEqual([])
   })
 
+  describe('a tmux server an earlier app left running', () => {
+    const left = (running: string, ownServer = true) => {
+      const alive = new Set([31, 32])
+      const deps = fakeDeps({
+        alive,
+        ownServer: () => ownServer,
+        tmux: async (args) => {
+          deps.calls.push(args)
+          if (args[0] === 'list-sessions') return [row('gugu-a', 31, ''), row('gugubk-a', 32, 'codex-app-server')].join('\n')
+          if (args[0] === 'display-message') return `${running}\n`
+          return args[0] === '-V' ? 'tmux 3.7c\n' : ''
+        },
+      })
+      return deps
+    }
+
+    it('of another version: every engine is ended, then the server', async () => {
+      const deps = left('3.3a')
+      await endTmuxServerOfAnotherVersion(deps)
+      expect(deps.signals).toEqual([[31, 'SIGTERM'], [32, 'SIGTERM']])
+      expect(deps.calls.at(-1)).toEqual(['kill-server'])
+    })
+
+    it('of our version: untouched', async () => {
+      const deps = left('3.7c')
+      await endTmuxServerOfAnotherVersion(deps)
+      expect(deps.signals).toEqual([])
+      expect(deps.calls.map(([verb]) => verb)).toEqual(['list-sessions', 'display-message', '-V'])
+    })
+
+    it("never the person's own tmux", async () => {
+      const deps = left('3.3a', false)
+      await endTmuxServerOfAnotherVersion(deps)
+      expect(deps.calls).toEqual([])
+    })
+  })
+
   it('收尾:TERM 不走就 KILL;证明整组没了才关会话', async () => {
     const alive = new Set([9])
     const deps = fakeDeps({
@@ -190,6 +228,17 @@ describe('#6264 按名字接回 / 启动对账', () => {
     await new TmuxBackend('gugubk-z', 'codex-app-server', 'unix:///z', 9, '', deps).terminate(10, 10)
     expect(deps.signals).toEqual([[9, 'SIGTERM'], [9, 'SIGKILL']])
     expect(deps.calls).toEqual([['kill-session', '-t', 'gugubk-z']])
+  })
+
+  it('an engine that outlives the shell leading its group is waited for, then killed', async () => {
+    const group = new Set([-9])
+    const deps = fakeDeps({
+      isPidAlive: (pid) => group.has(pid),
+      signalGroup: (pid, signal) => { deps.signals.push([pid, signal]); if (signal === 'SIGKILL') group.clear() },
+    })
+    await new TmuxBackend('gugubk-z', 'codex-app-server', 'unix:///z', 9, '', { ...deps, isPidAlive: (pid) => pid === 9 || group.has(pid) }).terminate(10, 10)
+      .catch(() => undefined)
+    expect(deps.signals).toEqual([[9, 'SIGTERM'], [9, 'SIGKILL']])
   })
 })
 
