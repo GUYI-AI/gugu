@@ -24,7 +24,7 @@ vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitor
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: null, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
-vi.mock('@/lib/groupRunningTokenModels', async original => ({ ...await original<object>(), groupRunningTokens: () => Array.from({ length: activity.count }, (_, i) => ({ id: `gap-agent-${i}`, name: `${activity.namePrefix} ${i}`, avatarUrl: null, avatarSeed: String(i), stateKey: 'running', toolCount: 0, lastActiveAt: null })) }))
+vi.mock('@/lib/groupRunningTokenModels', async original => ({ ...await original<object>(), groupRunningTokens: () => Array.from({ length: activity.count }, (_, i) => ({ id: `gap-agent-${i}`, name: `${activity.namePrefix} ${i}`, avatarUrl: null, avatarSeed: String(i) })) }))
 
 const initialTextScale = document.documentElement.style.getPropertyValue('--text-scale')
 let harness: ReturnType<typeof createReactHarness> | undefined
