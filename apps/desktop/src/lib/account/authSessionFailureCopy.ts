@@ -8,7 +8,9 @@ export function authSessionFailureCopy(error: unknown): string | null {
   const detail = typeof error === 'object' && error !== null ? error as { code?: unknown; message?: unknown; name?: unknown } : {}
   const code = typeof detail.code === 'string' ? detail.code.toLowerCase() : ''
   const message = typeof detail.message === 'string' ? detail.message : typeof error === 'string' ? error : ''
-  if ((PERMANENT_AUTH_CODES.has(code) && code !== 'user_banned' && code !== 'user_not_found') || detail.name === 'AuthSessionMissingError' || ['jwt_expired', 'auth_expired'].includes(code)
+  // Said by its code: the sign-in service's own words are English.
+  if (code === 'user_banned') return i18n.t('auth.accountSuspended', { ns: 'main' })
+  if ((PERMANENT_AUTH_CODES.has(code) && code !== 'user_not_found') || detail.name === 'AuthSessionMissingError' || ['jwt_expired', 'auth_expired'].includes(code)
     || /\bjwt\s+(?:has\s+)?expired\b|Committed access token has expired/i.test(message)) {
     return i18n.t('auth.sessionExpired', { ns: 'main' })
   }

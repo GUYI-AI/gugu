@@ -153,7 +153,7 @@ function refusalNotice(reason: string | null, translate: SessionTranslate): Pick
   }
   if (reason === 'membership_required') return { description: () => translate('composer.platformModelUpgradeTitle'),
     action: billingLinksAvailable() ? { label: () => translate('chat.membershipJoin'), onClick: openMembershipPage } : undefined }
-  return reason === 'forbidden' ? { description: () => translate('voice.call.personalIdentity') } : {}
+  return reason === 'forbidden' ? { description: () => translate('voice.call.accountRefused') } : {}
 }
 
 /** What the session's computer says it offers. A phone asks that computer, so not while it is offline; this one answers for itself. */

@@ -102,9 +102,7 @@ const targetArgs = new Set(process.argv.slice(2))
 const isWindowsOnlyBuild =
   (targetArgs.has('--win') || targetArgs.has('-w')) &&
   !(targetArgs.has('--mac') || targetArgs.has('-m') || targetArgs.has('--linux') || targetArgs.has('-l'))
-// @@@installer-compressed-mise - mise.exe is a quarter of the Windows installer as ZIP. The installer carries it outside
-// the ZIP under its own LZMA instead (build-resources/nsis/zip-transaction.nsh) and writes it to this same place.
-const extraResources = [{ from: 'mise-bundle/${os}-${arch}', to: 'mise-bundle', filter: isWindowsOnlyBuild ? ['**/*', '!mise/bin/mise.exe'] : ['**/*'] }]
+const extraResources = [{ from: 'mise-bundle/${os}-${arch}', to: 'mise-bundle', filter: ['**/*'] }]
 // 远程隧道的中转客户端 frpc(scripts/build/build-frpc-bundle.mjs,版本与哈希钉在 scripts/frpc-release.json):
 // 打包前由下面的 beforePack 按目标平台取好,运行时在 Resources/frpc-bundle/ 找(electron/server/frpc-runner.ts)。
 extraResources.push({ from: 'frpc-bundle/${os}-${arch}', to: 'frpc-bundle', filter: ['**/*', '!release.json'] })
@@ -562,6 +560,9 @@ module.exports = {
     },
     ...macSigning
   },
+  // @@@dmg-lzma - a quarter smaller to download than the default UDZO; copying the app out takes longer, once per
+  // manual install. Needs macOS 10.15, Gugu needs 13. In-place updates use the zip, which this leaves alone.
+  dmg: { format: 'ULMO' },
   win: {
     // 9 档尺寸 16→256,scripts/build/gen-app-icons.py 生成。此前这一项是空的,electron-builder 只能
     // 临时从 icns 转一份出来 —— 尺寸档位由它自己定,任务栏/开始菜单的小尺寸得不到专门优化。
