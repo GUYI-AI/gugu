@@ -349,7 +349,6 @@ export default {
     },
   },
   "agentWatch": {
-    "backgroundWatch": "咕咕正在监控 {{count}} 台机器",
     "projects": {
       "title": "文件夹",
       "loading": "正在读取文件夹…",
@@ -724,7 +723,6 @@ export default {
       "notificationsTurnOn": "开启通知",
       "notificationsSound": "提示音",
       "notificationsSoundAria": "开启通知提示音",
-      "notificationsAndroidReceiving": "咕咕正在接收新消息",
       "notificationsTest": "系统横幅",
       "notificationsTestAction": "发送测试通知",
       "notificationsTestAria": "发送一条测试通知",
