@@ -14,8 +14,8 @@ Missing client_message_id, identity or private-file reference columns reject
 an incompatible row. Invalid machine IDs and a whisper with no exact recipient
 fail closed. A sender-less whisper is a server notice to this Agent and must name
 only it. An attachment is delivered as the shared reader writes it (name, type,
-caption) with a line saying this iPhone cannot open files: the native host has no
-tool that reads attachment bytes. A webhook post (no sender) carries its webhook,
+caption) with the link `phone_file_read` takes and a line saying that only text of
+up to 1 MB opens on this iPhone. A webhook post (no sender) carries its webhook,
 as on other hosts.
 
 No row may hold the ones behind it. A row the projection refuses (it would be
