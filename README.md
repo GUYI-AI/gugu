@@ -113,6 +113,10 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 
 [Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux, Android and iOS (TestFlight beta)
 
+On a Mac with an Apple chip, choose **macOS → Apple Silicon**. [Install an agent](https://gugu.nextmind.space/help/en/quickstart/install-agent/) and [start a task](https://gugu.nextmind.space/help/en/quickstart/new-agent/) by choosing your device, folder, engine and model.
+
+[FAQ](docs/faq.md) / [Latest version and release date](https://gugu.nextmind.space/en/changelog/) / [Platform release notes](CHANGELOG.md)
+
 ### Self-hosting and local development
 
 <a href="https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
@@ -154,7 +158,18 @@ Ask a question or share what you’ve built on Discord or Reddit. English and Ch
 
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="Gugu group QR code, opens gugu.nextmind.space to join in the gugu app or download it">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="gugu WeChat group QR code, opens gugu.nextmind.space"></p>
 
+In [Discussions Q&A](https://github.com/GUYI-AI/gugu/discussions/categories/q-a), include your OS, Gugu version, steps, expected result and what happened.
+
 ## Contributing
+
+Branch from `dev` and target `dev` in your pull request. [Find files and tests by task](docs/repository-map.md)
+
+```text
+apps/desktop/src/       Desktop UI
+apps/desktop/electron/  Windows and main process
+packages/session-core/  Agent sessions
+docs/                   Developer guides
+```
 
 Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
 

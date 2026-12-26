@@ -29,3 +29,5 @@ Permission to edit or test does not authorize merging, releases or production de
 2. Read the [client state model](docs/design/client-state-model.md). Give each fact one source of truth and one path to the screen.
 3. Do not maintain backward compatibility with older clients or servers. When fixing a bug, find and remove its cause. Do not add a fallback branch.
 4. Before changing how an agent pauses for a human answer, read [the Ask contract and its exceptions](apps/desktop/electron/session/main/core/asks/index.ts). Check which sources use the session timeline and which confirmations have their own flow.
+
+For a desktop UI change, start in [apps/desktop/src](apps/desktop/src/). The [repository map](docs/repository-map.md) connects components to tests and the [contribution guide](CONTRIBUTING.md) covers pull requests to `dev`.

@@ -113,6 +113,10 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 [快速开始](https://gugu.nextmind.space/help/quickstart/) · [文档](https://gugu.nextmind.space/help/) · [与其他产品的比较](https://gugu.nextmind.space/help/comparison/overview/) · macOS、Windows、Linux、Android 和 iOS（TestFlight 测试版）
 
+Apple 芯片的 Mac 选 **macOS → Apple Silicon**。[安装智能体](https://gugu.nextmind.space/help/quickstart/install-agent/)后，[新建任务](https://gugu.nextmind.space/help/quickstart/new-agent/)，选择设备、文件夹、引擎和模型。
+
+[常见问题](docs/faq.zh-CN.md) / [最新版本和发布日期](https://gugu.nextmind.space/zh/changelog/)
+
 ### 自己部署与本地开发
 
 <a href="docs/guides/self-hosting.zh-CN.md"><img src="https://img.shields.io/badge/%E9%83%A8%E7%BD%B2%E5%88%B0%E4%BD%A0%E8%87%AA%E5%B7%B1%E7%9A%84_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="部署到你自己的 Supabase"></a>
@@ -154,7 +158,18 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 <p><img src="docs/assets/gugu-group-qr.svg" width="240" alt="咕咕群二维码，打开 gugu.nextmind.space，在咕咕里加入或去下载">&nbsp;&nbsp;<img src="docs/assets/gugu-wechat-qr.svg" width="240" alt="咕咕微信群二维码，打开 gugu.nextmind.space"></p>
 
+在[问答区](https://github.com/GUYI-AI/gugu/discussions/categories/q-a)提问时，写明系统、咕咕版本、重现步骤、预期和实际结果。
+
 ## 参与贡献
+
+从 `dev` 建分支，向 `dev` 提交改动。[按功能找文件和测试](docs/repository-map.zh-CN.md)
+
+```text
+apps/desktop/src/       桌面界面
+apps/desktop/electron/  窗口和主进程
+packages/session-core/  智能体会话
+docs/                   开发文档
+```
 
 欢迎贡献代码、文档、翻译和 App：[贡献指南](CONTRIBUTING.zh-CN.md) · [问题与建议](https://github.com/GUYI-AI/gugu/discussions) · [App 开发](docs/guides/writing-a-tab-extension.md)。
 
