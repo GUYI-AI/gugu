@@ -36,9 +36,15 @@ describe('headless device usage sync', () => {
     stop = startServerUsageSync(options)
     return { options, requests, snapshot }
   }
+  /** Let the real disk work go on until `done`. Bounded by time, not by turns of the loop: a busy machine takes more turns
+   * than any count chosen here. `performance` is not faked. */
+  const until = async (done: () => boolean) => {
+    const end = performance.now() + 10_000
+    while (!done() && performance.now() < end) await new Promise(resolve => setImmediate(resolve))
+  }
   /** Wait until this many rounds have reported: a round reports once its checkpoint is written. */
   const reported = async (report: ReturnType<typeof setup>['options']['report'], rounds: number) => {
-    for (let i = 0; i < 500 && report.mock.calls.length < rounds; i++) await new Promise(resolve => setImmediate(resolve))
+    await until(() => report.mock.calls.length >= rounds)
     expect(report).toHaveBeenCalledTimes(rounds)
   }
   const span = (r: { from: string; to: string }) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1
@@ -119,7 +125,7 @@ describe('headless device usage sync', () => {
     disk.before = () => new Promise(resolve => { finish = resolve })
     const { options, requests } = setup()
     await vi.advanceTimersByTimeAsync(USAGE_FIRST_DELAY_MS)
-    for (let i = 0; i < 500 && !finish; i++) await new Promise(resolve => setImmediate(resolve))
+    await until(() => !!finish)
     await vi.advanceTimersByTimeAsync(USAGE_SYNC_INTERVAL_MS * 2)
     expect(options.report).not.toHaveBeenCalled() // Not done until it is written.
     expect(requests.map(span)).toEqual([400]) // No second round beside it.
