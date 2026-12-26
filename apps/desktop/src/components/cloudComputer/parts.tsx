@@ -1,15 +1,8 @@
-// 云电脑两页共用的几样:页的架子、图标、配置的名字、日期,和「办一件事」时的忙与错。
-import { useState, type ReactNode } from 'react'
+// 云电脑两页共用的几块:页的架子、图标、页首那一行。
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
-import { useToast } from '@/components/toastContext'
-import { formatDate } from '@/i18n/format'
 import { Check, ChevronLeft, Cloud } from '@/lib/icons'
-import type { CloudComputerSpec } from '@/lib/billing/myCloudComputer'
-import { messageForUser } from '@/lib/userFacingError'
-import { rendererLogger } from '@/lib/log'
-
-const log = rendererLogger('cloud-computer/pane')
 
 /** 标题行、正文、底栏。首页(没有 `back`)不画标题:页签已经说了这是哪儿。 */
 export function Page({ back, title, side, foot, narrow = true, children }: {
@@ -75,40 +68,4 @@ export function Hero({ art, title, bad, description, control }: {
       {control}
     </header>
   )
-}
-
-export function usePlanWords() {
-  const { t } = useTranslation('cloudComputers')
-  return {
-    // 库里新加的配置没有写名字时,照它的代号说。
-    name: (planId: string) => t(`plan.${planId}.name`, { defaultValue: planId }),
-    fit: (planId: string) => t(`plan.${planId}.fit`, { defaultValue: '' }),
-    spec: (spec: CloudComputerSpec) => t('spec', { cores: spec.cpuCores, memory: spec.memoryGb, disk: spec.diskGb }),
-  }
-}
-
-export function day(value: string): string {
-  return formatDate(value, { month: 'short', day: 'numeric' })
-}
-
-/** 小时和积分都写到一位小数。 */
-export function tenth(value: number): string {
-  return String(Math.round(value * 10) / 10)
-}
-
-/** 办一件要等回话的事:办着的时候按钮灰掉,没办成说一句为什么。 */
-export function useAction(): { busy: boolean; run: (action: () => Promise<unknown>) => void } {
-  const { t } = useTranslation('cloudComputers')
-  const { toast } = useToast()
-  const [busy, setBusy] = useState(false)
-  const run = (action: () => Promise<unknown>) => {
-    setBusy(true)
-    void action()
-      .catch((error: unknown) => {
-        log.warn({ error }, 'cloud computer action failed')
-        toast(t('actionFailed'), 'error', messageForUser(error))
-      })
-      .finally(() => setBusy(false))
-  }
-  return { busy, run }
 }

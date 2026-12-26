@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/Button'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { provisionCloudComputer } from '@/lib/billing/myCloudComputer'
 import { daysLeft, type CloudComputerData } from './data'
-import { Hero, Page, day, tenth, useAction, usePlanWords } from './parts'
+import { Hero, Page } from './parts'
+import { day, tenth, useAction, usePlanWords } from './words'
 
 export function SparePage({ data, onBack }: { data: CloudComputerData; onBack: () => void }) {
   const { t } = useTranslation('cloudComputers')

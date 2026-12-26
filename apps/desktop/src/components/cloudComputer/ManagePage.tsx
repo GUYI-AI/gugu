@@ -1,5 +1,5 @@
 // 管理:醒没醒、时长和到期、上面的智能体、删除;以及挡在前面的事(收回、到期、积分用完、叫不醒)怎么办。
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { AskSheet, AskText } from '@/components/ui/Ask'
@@ -16,7 +16,8 @@ import { openDashboard } from '@/lib/session/openDashboard'
 import { useAuth } from '@/store/auth'
 import { useAgentsOn, type AgentOnComputer } from './agents'
 import { daysLeft, expiresSoon, offerOf, type CloudComputerData } from './data'
-import { Hero, Page, day, tenth, useAction, usePlanWords } from './parts'
+import { Hero, Page } from './parts'
+import { day, tenth, useAction, usePlanWords } from './words'
 
 type Props = {
   data: CloudComputerData
@@ -108,87 +109,129 @@ function Lost({ data }: { data: CloudComputerData }) {
   )
 }
 
-export function ManagePage({ data, onBack, onNewAgent, onOpenAgent }: Props) {
+type ComputerView = Extract<CloudComputerData['view'], { kind: 'computer' }>
+
+/** 页首说什么:挡在前面的事优先,没有就说醒没醒。 */
+function useHero({ trouble, power }: ComputerView, period: CloudComputerPeriod, reason: string | null | undefined): { title: string; description: string } {
   const { t } = useTranslation('cloudComputers')
   const { t: common } = useTranslation('common')
-  const words = usePlanWords()
+  switch (trouble) {
+    case 'lost': return { title: t('manage.lostTitle'), description: t('manage.lostDesc') }
+    case 'gone': return { title: t('status.gone'), description: period.filesUntil ? t('manage.goneDesc', { date: day(period.filesUntil) }) : t('manage.goneDescPlain') }
+    case 'out': return { title: t('status.out'), description: t(billingLinksAvailable() ? 'manage.outDesc' : 'manage.outDescNoBuy') }
+    case 'blocked': return { title: t('status.blocked'), description: common(`cloudComputer.reason.${reason as 'account_banned'}`) }
+    case 'wakefail': return { title: t('status.wakefail'), description: common('cloudComputer.reason.timeout') }
+    case null: break
+  }
+  if (power === 'awake') return { title: t('status.on'), description: t('manage.onDesc') }
+  if (power === 'waking') return { title: t('status.waking'), description: t('manage.wakingDesc') }
+  return { title: t('status.asleep'), description: t('manage.asleepDesc') }
+}
+
+/** 页首右边:休眠 / 唤醒。有事挡着时没有。 */
+function Nap({ power }: { power: ComputerView['power'] }) {
+  const { t } = useTranslation('cloudComputers')
   const { busy, run } = useAction()
-  const [asking, setAsking] = useState(false)
-  const agents = useAgentsOn(data.snapshot.deviceId)
-  const agentLine = useAgentLine()
-  const { view, billing, snapshot } = data
-  if (view.kind !== 'computer' || !billing.mine) return null
-  const period = billing.mine
-  const { trouble, power, planId } = view
-  const links = billingLinksAvailable()
-  const gone = trouble === 'gone'
-  const offer = offerOf(billing, planId)
-  const schedules = agents.reduce((count, agent) => count + (agent.schedule?.count ?? 0), 0)
-
-  const hero = trouble === 'lost' ? { title: t('manage.lostTitle'), description: t('manage.lostDesc') }
-    : gone ? { title: t('status.gone'), description: period.filesUntil ? t('manage.goneDesc', { date: day(period.filesUntil) }) : t('manage.goneDescPlain') }
-    : trouble === 'out' ? { title: t('status.out'), description: t(links ? 'manage.outDesc' : 'manage.outDescNoBuy') }
-    : trouble === 'blocked' ? { title: t('status.blocked'), description: common(`cloudComputer.reason.${snapshot.reason as 'account_banned'}`) }
-    : trouble === 'wakefail' ? { title: t('status.wakefail'), description: common('cloudComputer.reason.timeout') }
-    : power === 'awake' ? { title: t('status.on'), description: t('manage.onDesc') }
-    : power === 'waking' ? { title: t('status.waking'), description: t('manage.wakingDesc') }
-    : { title: t('status.asleep'), description: t('manage.asleepDesc') }
-
-  const nap = trouble ? undefined : power === 'awake'
+  return power === 'awake'
     ? <Button disabled={busy} onClick={() => run(sleepCloudComputer)}>{t('manage.sleep')}</Button>
     : <Button disabled={busy || power === 'waking'} onClick={() => run(() => wakeCloudComputer())}>{t('manage.wake')}</Button>
+}
 
-  const foot = trouble === 'lost' || trouble === 'blocked' ? null
-    : gone ? links && <Button variant="primary" onClick={() => openDashboard({ computer: planId })}>{offer ? t('manage.renewPrice', { price: offer.priceCny }) : t('manage.renew')}</Button>
-    : trouble === 'out' ? links && <Button variant="primary" onClick={() => openDashboard('topup')}>{t('manage.topup')}</Button>
-    : trouble === 'wakefail' ? <Button variant="primary" disabled={busy} onClick={() => run(() => wakeCloudComputer())}>{t('retry')}</Button>
-    : onNewAgent && <Button variant="primary" onClick={() => onNewAgent()}>{t('delivery.newAgent')}</Button>
+/** 底栏那一个按钮;没有可做的 = 不给底栏。 */
+function useFoot({ trouble, planId }: ComputerView, price: number | undefined, onNewAgent?: () => void): ReactNode {
+  const { t } = useTranslation('cloudComputers')
+  const { busy, run } = useAction()
+  const links = billingLinksAvailable()
+  switch (trouble) {
+    case 'lost':
+    case 'blocked': return undefined
+    case 'gone': return links ? <Button variant="primary" onClick={() => openDashboard({ computer: planId })}>{price === undefined ? t('manage.renew') : t('manage.renewPrice', { price })}</Button> : undefined
+    case 'out': return links ? <Button variant="primary" onClick={() => openDashboard('topup')}>{t('manage.topup')}</Button> : undefined
+    case 'wakefail': return <Button variant="primary" disabled={busy} onClick={() => run(() => wakeCloudComputer())}>{t('retry')}</Button>
+    case null: return onNewAgent ? <Button variant="primary" onClick={() => onNewAgent()}>{t('delivery.newAgent')}</Button> : undefined
+  }
+}
 
+function DeleteDialog({ agents, until, onClose, onDeleted }: {
+  agents: AgentOnComputer[]
+  /** 到这天前删了还能免费重开;null = 已经到期。 */
+  until: string | null
+  onClose: () => void
+  onDeleted: () => void
+}) {
+  const { t } = useTranslation('cloudComputers')
+  const { busy, run } = useAction()
+  const schedules = agents.reduce((count, agent) => count + (agent.schedule?.count ?? 0), 0)
   return (
-    <Page back={onBack} title={t('title')} foot={foot || undefined}>
-      <Hero title={hero.title} bad={!!trouble} description={hero.description} control={nap} />
-      {trouble === 'lost' ? <Lost data={data} /> : (
+    <AskSheet
+      onClose={onClose}
+      zIndex="var(--z-settings-modal)"
+      testId="cloud-computer-delete-dialog"
+      title={t('deleteDialog.title')}
+      actions={<>
+        <Button onClick={onClose}>{t('cancel')}</Button>
+        <Button variant="danger" disabled={busy} onClick={() => run(async () => { await deleteCloudComputer(); onDeleted() })}>{t('manage.delete')}</Button>
+      </>}
+    >
+      <AskText>{t('deleteDialog.body')}</AskText>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        <li className="flex items-center gap-2"><Files className="size-4" aria-hidden />{t('deleteDialog.files')}</li>
+        {agents.length > 0 && <li className="flex items-center gap-2"><SquareTerminal className="size-4" aria-hidden />{t('deleteDialog.agents', { count: agents.length })}</li>}
+        {schedules > 0 && <li className="flex items-center gap-2"><CalendarClock className="size-4" aria-hidden />{t('deleteDialog.schedules', { count: schedules })}</li>}
+      </ul>
+      {until && <AskText>{t('deleteDialog.note', { date: day(until) })}</AskText>}
+    </AskSheet>
+  )
+}
+
+function Agents({ agents, onOpen }: { agents: AgentOnComputer[]; onOpen?: (agent: AgentOnComputer) => void }) {
+  const { t } = useTranslation('cloudComputers')
+  const line = useAgentLine()
+  return (
+    <SettingsGroup title={t('manage.agents')}>
+      {agents.length === 0
+        ? <SettingsRow title={t('manage.noAgents')} description={t('manage.noAgentsHint')} />
+        : agents.map((agent) => (
+          <SettingsRow key={agent.conversationId} title={agent.title} description={line(agent) ?? undefined}
+            onClick={onOpen ? () => onOpen(agent) : undefined}
+            control={onOpen ? <ChevronRight className="size-4 text-[var(--muted-fg)]" aria-hidden /> : undefined} />
+        ))}
+    </SettingsGroup>
+  )
+}
+
+function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props & { view: ComputerView; period: CloudComputerPeriod }) {
+  const { t } = useTranslation('cloudComputers')
+  const words = usePlanWords()
+  const [asking, setAsking] = useState(false)
+  const agents = useAgentsOn(data.snapshot.deviceId)
+  const gone = view.trouble === 'gone'
+  const hero = useHero(view, period, data.snapshot.reason)
+  const foot = useFoot(view, offerOf(data.billing, view.planId)?.priceCny, onNewAgent)
+  return (
+    <Page back={onBack} title={t('title')} foot={foot}>
+      <Hero title={hero.title} bad={!!view.trouble} description={hero.description} control={view.trouble ? undefined : <Nap power={view.power} />} />
+      {view.trouble === 'lost' ? <Lost data={data} /> : (
         <>
           <SettingsGroup title={t('manage.hoursGroup')}>
             <Hours data={data} />
             <Until period={period} gone={gone} />
           </SettingsGroup>
-          <SettingsGroup title={t('manage.agents')}>
-            {agents.length === 0
-              ? <SettingsRow title={t('manage.noAgents')} description={t('manage.noAgentsHint')} />
-              : agents.map((agent) => (
-                <SettingsRow key={agent.conversationId} title={agent.title} description={agentLine(agent) ?? undefined}
-                  onClick={onOpenAgent ? () => onOpenAgent(agent) : undefined}
-                  control={onOpenAgent ? <ChevronRight className="size-4 text-[var(--muted-fg)]" aria-hidden /> : undefined} />
-              ))}
-          </SettingsGroup>
+          <Agents agents={agents} onOpen={onOpenAgent} />
           <SettingsGroup title={t('manage.machine')}>
-            <SettingsRow title={words.name(planId)} description={words.spec(period)} />
+            <SettingsRow title={words.name(view.planId)} description={words.spec(period)} />
             <SettingsRow title={t('manage.deleteTitle')} description={t(gone ? 'manage.deleteHintExpired' : 'manage.deleteHint')}
               control={<Button size="sm" variant="ghost" onClick={() => setAsking(true)} data-testid="cloud-computer-delete">{t('manage.delete')}</Button>} />
           </SettingsGroup>
         </>
       )}
-      {asking && (
-        <AskSheet
-          onClose={() => setAsking(false)}
-          zIndex="var(--z-settings-modal)"
-          testId="cloud-computer-delete-dialog"
-          title={t('deleteDialog.title')}
-          actions={<>
-            <Button onClick={() => setAsking(false)}>{t('cancel')}</Button>
-            <Button variant="danger" disabled={busy} onClick={() => run(async () => { await deleteCloudComputer(); setAsking(false); onBack() })}>{t('manage.delete')}</Button>
-          </>}
-        >
-          <AskText>{t('deleteDialog.body')}</AskText>
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            <li className="flex items-center gap-2"><Files className="size-4" aria-hidden />{t('deleteDialog.files')}</li>
-            {agents.length > 0 && <li className="flex items-center gap-2"><SquareTerminal className="size-4" aria-hidden />{t('deleteDialog.agents', { count: agents.length })}</li>}
-            {schedules > 0 && <li className="flex items-center gap-2"><CalendarClock className="size-4" aria-hidden />{t('deleteDialog.schedules', { count: schedules })}</li>}
-          </ul>
-          {!gone && period.endsAt && <AskText>{t('deleteDialog.note', { date: day(period.endsAt) })}</AskText>}
-        </AskSheet>
-      )}
+      {asking && <DeleteDialog agents={agents} until={gone ? null : period.endsAt} onClose={() => setAsking(false)} onDeleted={() => { setAsking(false); onBack() }} />}
     </Page>
   )
+}
+
+export function ManagePage(props: Props) {
+  const { view, billing } = props.data
+  if (view.kind !== 'computer' || !billing.mine) return null
+  return <Computer {...props} view={view} period={billing.mine} />
 }
