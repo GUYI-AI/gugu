@@ -24,7 +24,7 @@ import { sessionComposerDockedWidthClassName } from '../../session/renderer/feat
 import { useChatSessionDrop } from './useChatSessionDrop'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
-import { useChatDraftState, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
+import { useChatDraftState, makeDraftAttachment } from './useChatDraft'
 import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
 import { draftPhoto, useDraftPhotos } from './draftPhotos'
@@ -126,7 +126,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const enqueueFiles = useCallback((files: File[], recentPhotoId?: string) => {
     const picked = fileSelection.choose(files)
     if (picked.length) setAttachments((pending) => [...pending, ...picked.map(({ file, id }) => ({
-      ...makePendingAttachment(file, id), recentPhotoId,
+      ...makeDraftAttachment(file, id), recentPhotoId,
     }))])
     return picked
   }, [fileSelection, setAttachments])
@@ -140,10 +140,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const currentAttachments = useRef(attachments)
   currentAttachments.current = attachments
   const replaceAttachment = (id: string, file: File, caption: string) => {
-    const previous = currentAttachments.current.find((item) => item.id === id)
-    if (!previous) return
-    revokeAttachmentPreviewUrls([previous])
-    setAttachments((pending) => pending.map((item) => item.id === id ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly, onlyTo: item.onlyTo,
+    if (!currentAttachments.current.some((item) => item.id === id)) return
+    setAttachments((pending) => pending.map((item) => item.id === id ? { ...makeDraftAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly, onlyTo: item.onlyTo,
       ...(item.photo ? { photo: draftPhoto(file, item.photo.asOriginal) } : {}) } : item))
     if (caption) editorApiRef.current?.insertText(caption, 'end')
   }
@@ -233,7 +231,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           onInputChange={setText} onSubmit={handleSend} onMentionInsert={onMentionInsert}
           mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} onCommand={runPromptCommand} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages onDirectoriesDropped={onDirectoriesDropped}
-          attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
+          attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => setAttachments((pending) => pending.filter((file) => next.some((item) => item.id === file.id)))}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
           beforeSubmit={<DraftNotification key={chatId} live={draft.live} planFor={planFor}
@@ -252,11 +250,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
         {draftPreview.panel}
         {tray.panel({ expressions: expressionPicker,
           recent: !hidden && !disabled ? { key: chatId ?? '', selected: new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : [])),
-            onRemove: (photo) => {
-              const removed = currentAttachments.current.filter(item => item.recentPhotoId === photo.id)
-              revokeAttachmentPreviewUrls(removed)
-              setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id))
-            } } : undefined })}
+            onRemove: (photo) => setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id)) } : undefined })}
       </div>
     </MessageProvider>
   </SessionUiTheme>
