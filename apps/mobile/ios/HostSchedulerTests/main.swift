@@ -397,7 +397,7 @@ private final class Fixture {
             let whole = try shown()
             try require(["book the private dinner", "calendarAccessChanged", "first word after", "third word after"].allSatisfy(whole.contains), "The session lost a part of itself")
             let stopped: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try stopped.get()
-            scheduler = try lost.scheduler()
+            try lost.lifecycle.activate(binding: lost.binding); scheduler = try lost.scheduler()
             let restarted = try say("after a restart"); try lost.waitStatus(restarted, "done")
             try require((try lost.agent["endedEpochs"] as? [String])?.count == 1 && lost.model.asked.last!.contains("third word after") && !lost.model.asked.last!.contains("private dinner"), "A restart renewed the context again or revived the ended one")
             let closed: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try closed.get()
