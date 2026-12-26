@@ -718,10 +718,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   );
 
 
-  /** 用户在 `/mcp` 面板里改完开关、点了应用,等他在确认框里确认重开。 */
-  const [pendingMcp, setPendingMcp] = useState<
-    { disabled: string[]; label: string } | null
-  >(null);
+  /** 用户在 `/mcp` 面板里改完开关、点了应用,等他在确认框里确认重开;值是要关掉的那几台。 */
+  const [pendingMcp, setPendingMcp] = useState<string[] | null>(null);
   const [mcpPanel, setMcpPanel] = useState<{
     live?: AcpMcpStatus | { kind: 'loading' };
     servers: McpSessionPanelAdapterServer[];
@@ -980,30 +978,24 @@ export const ComposerForStore = observer(function ComposerForStore({
     (enabled: string[]) => {
       if (!mcpPanel) return;
       const keep = new Set(enabled);
-      // 只读的那几台(咕咕自己那台、扩展带的)本来就不在 `enabled` 里 —— ❌ 把它们算成「关掉」
-      // (10-07 资源库体检:只关了 1 台,确认框写「关掉 2 台」)。
-      const disabled = mcpPanel.servers
+      // 只读的那几台(咕咕自己那台、扩展带的)本来就不在 `enabled` 里 —— ❌ 把它们算成「关掉」。
+      setPendingMcp(mcpPanel.servers
         .filter((server) => !server.readOnly && !keep.has(server.name))
-        .map((server) => server.name);
-      setPendingMcp({
-        disabled,
-        label: translate('mcpSession.applyTarget', { count: String(disabled.length) }),
-      });
+        .map((server) => server.name));
     },
-    [mcpPanel, translate]
+    [mcpPanel]
   );
 
   /** 用户确认之后才动:开关集合交给宿主,由它保证「先写记录、再停、再起」。 */
   const confirmMcpReload = useCallback(async () => {
-    const pending = pendingMcp;
-    if (!pending) return;
+    if (!pendingMcp) return;
     setReloading(true);
     try {
       const result = await requestSessionReload({
         sessionId: store.sessionId,
         reason: 'mcp-toggle',
         // ⚠️ 原样传,`[]` 也传 —— 它表示「决定过、一台没关」,与「没碰过」不是一回事。
-        mcpDisabledServers: pending.disabled,
+        mcpDisabledServers: pendingMcp,
       });
       if (!result.ok) {
         reportInputFailure(translate('mcpSession.title'), result.error ?? '');
@@ -1134,7 +1126,6 @@ export const ComposerForStore = observer(function ComposerForStore({
           if (!next && !reloading) setPendingMcp(null);
         }}
         reason="mcp-toggle"
-        target={pendingMcp?.label ?? ''}
         isReloading={reloading}
         onConfirm={confirmMcpReload}
       />
