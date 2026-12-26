@@ -4,7 +4,6 @@ import { mapSessionRowToSession } from '@main/core/sessions/utils';
 import type { SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import type { Session } from '@shared/core/sessions/sessions';
-import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * 一行会话落库之后的出生,四条建行的路(新建、派生、两种外部分叉)同一份:状态写入者记下出生 —— 排在这条
@@ -12,7 +11,7 @@ import { sessionName } from '@main/core/sessions/session-name';
  * 渲染层那一声(`sessionCreatedChannel`)各路自己发:派生要等首次启动之后。
  */
 export function sessionBorn(row: SessionRow, by: string): Session {
-  const session = mapSessionRowToSession(row, false, sessionName(row));
+  const session = mapSessionRowToSession(row);
   void agentStatusWriter.birth(session).catch((error: unknown) => {
     log.error(`${by}: the status writer could not record the birth`, { sessionId: session.id, error: String(error) });
   });
