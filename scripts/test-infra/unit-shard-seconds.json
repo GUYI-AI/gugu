@@ -74,7 +74,6 @@
     "gugu:tests/unit/desktop/components/aboutUpdateDownloading.test.ts": 2.0,
     "gugu:tests/unit/desktop/components/accountLoginMethods.test.tsx": 1.1,
     "gugu:tests/unit/desktop/components/agentNamingAddressing.test.tsx": 3.8,
-    "gugu:tests/unit/desktop/components/agentRuntimeCapabilityVisibility.test.ts": 5.0,
     "gugu:tests/unit/desktop/components/annotateCanvas.test.tsx": 1.2,
     "gugu:tests/unit/desktop/components/annotateCompletion.test.tsx": 2.1,
     "gugu:tests/unit/desktop/components/announcementsFirstFrame.test.tsx": 1.2,

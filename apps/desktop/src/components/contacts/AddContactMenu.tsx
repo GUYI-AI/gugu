@@ -20,11 +20,9 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
  * 形状照会话列表那颗「+」（ChatListPanel 的 PlusMenuItems），❌ 别另发明一套下拉。
  */
 function AddContactMenu({
-  mobile,
   onAddContact,
   onJoinGroup,
 }: {
-  mobile?: boolean
   onAddContact: () => void
   onJoinGroup: () => void
 }) {
@@ -43,7 +41,6 @@ function AddContactMenu({
       <DropdownMenu.Trigger
         className="gg-icon-btn gg-ghost gg-pressable window-no-drag-region"
         data-size="md"
-        data-mobile={mobile || undefined}
         data-on={open || undefined}
         data-testid="contacts-add-menu-button"
         aria-label={t('panel.addContact')}
@@ -90,14 +87,12 @@ function AddContactMenu({
  * 抽的边界是「头部动作区」这一个内聚单元，❌ 不是为了凑行数随手切一刀。
  */
 export function ContactsHeaderActions({
-  mobile,
   selectionMode,
   labels,
   onFinishSelectionMode,
   onEnterSelectionMode,
   onSelectAddFriend,
 }: {
-  mobile?: boolean
   selectionMode: boolean
   labels: { selectModeDone: string; selectMode: string }
   onFinishSelectionMode: () => void
@@ -143,7 +138,6 @@ export function ContactsHeaderActions({
         <ListChecks />
       </UiIconButton>
       <AddContactMenu
-        mobile={mobile}
         onAddContact={() => onSelectAddFriend('contact')}
         onJoinGroup={() => onSelectAddFriend('group')}
       />

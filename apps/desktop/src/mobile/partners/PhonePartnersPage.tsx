@@ -40,7 +40,7 @@ type PartnersPage =
   | { kind: 'friend'; contactId: string }
   | { kind: 'device'; key: string }
 
-/** 入口行:ContactsPanel NavButton 的手机几何(44 高、20 图标、16 字、计数、尾部 ›)。 */
+/** 入口行:44 高、20 图标、16 字、计数、尾部 ›。 */
 // The phone's mark for a row that pushes a page of its own (NavRow, a device row).
 const pushMark = <ChevronRight size={16} aria-hidden className="gg-partners-navrow-chevron" />
 
@@ -144,7 +144,7 @@ export function PhonePartnersPage({
   const pop = useCallback(() => navigateMobile(() => setStack((current) => current.slice(0, -1)), 'pop'), [])
 
   useEffect(() => { onPushedChange(stack.length > 0) }, [stack.length, onPushedChange])
-  // 常驻在横滑分页器里:切走这一格就回到首页(同 ContactsPanel #6730)。
+  // 常驻在横滑分页器里:切走这一格就回到首页(#6730)。
   useEffect(() => { if (!active) setStack([]) }, [active])
   useEffect(() => {
     if (!externalContact) return
@@ -189,8 +189,6 @@ export function PhonePartnersPage({
           <ContactDetail
             contact={contact}
             groupChats={groupChats}
-            mobile
-            phoneDirectory
             onBack={pop}
             onSwitchToChat={onSwitchToChat}
             onOpenGroupChat={onOpenGroupChat}

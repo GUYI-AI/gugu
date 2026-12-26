@@ -10,24 +10,11 @@ export const ct = i18n.getFixedT(null, 'contacts')
 export const nameClampClass = 'line-clamp-2 [overflow-wrap:anywhere]'
 // 资料卡所在的那块(Agent / 人 / 群同一张卡):居中、上方留白一致,三种对象打开时卡片落在同一处。
 export const profileBodyClass = 'flex flex-1 items-start justify-center overflow-y-auto !px-6 !pb-6 !pt-[calc(var(--spacing-2xl)*2)]'
-// 行内改名/备注输入:控件高与 Button/Field 同一把尺子(--control-h-md)。
-export const inlineInputClass =
-  'h-[var(--control-h-md)] min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)] !px-2 text-sm text-[var(--fg)] outline-none'
 // 详情面里的说明/分节标题(内容读文,--font-body)。
 export const detailCaptionClass = 'text-[length:var(--font-body)] text-[var(--muted-fg)]'
 export const detailBlockClass = '!mt-6 max-w-[620px]'
-// 详情面里的一行提示条(加载中/为空/出错):控件高一档,圆角与卡片同 --r。
-export const detailNoticeClass =
-  'flex min-h-[var(--control-h-lg)] items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)] !px-3 text-[length:var(--font-body)] text-[var(--muted-fg)]'
-// 详情面里的标题(群名 / Agent 名)。
-export const detailTitleTypeClass = 'text-lg font-semibold text-[var(--fg)]'
-export const detailTitleClass = `${detailTitleTypeClass} ${nameClampClass}`
 export const detailPlaceholderClass = 'flex flex-1 items-center justify-center text-sm text-[var(--muted-fg)]'
-export const detailBodyClass = (mobile?: boolean) =>
-  cn(
-    'flex-1 overflow-y-auto overflow-x-hidden',
-    mobile ? '!px-4 !pt-4 !pb-[max(24px,env(safe-area-inset-bottom))]' : '!px-6 !py-6',
-  )
+export const detailBodyClass = 'flex-1 overflow-y-auto overflow-x-hidden !px-4 !pt-4 !pb-[max(24px,env(safe-area-inset-bottom))]'
 
 /** ListRow 的根是 div(行里要嵌删除钮,按钮不能嵌按钮),键盘可达性靠 role/tabIndex + Enter/Space 补齐。 */
 export const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
@@ -53,20 +40,6 @@ export function getAgentProjectPath(contact: ContactWithProfile): string | null 
   if (contact.project_path) return contact.project_path
   const match = contact.bio?.match(/项目目录：\s*([^·]+)/)
   return match?.[1]?.trim() || null
-}
-
-// @@@1514 channel 概念已抹除(并入 group)：agent 分享会话即普通 group。
-// @@@1787 分组措辞统一用「群组」(桌面三段 sidebar: Agent/个人/群组)。
-export function groupChatListTitle(): string {
-  return ct('panel.groupSectionTitle')
-}
-
-export function groupChatListCountLabel(count: number | undefined): string | undefined {
-  return count === undefined ? undefined : ct('panel.groupCount', { count })
-}
-
-export function groupChatSummaryLabel(count: number | undefined): string | undefined {
-  return count === undefined ? undefined : ct('panel.groupCountSummary', { count })
 }
 
 // @@@ui-ruler 资料卡只吃尺子:头像 --avatar-xl(96)、名字 --font-size-xl、状态/号码 --font-body、

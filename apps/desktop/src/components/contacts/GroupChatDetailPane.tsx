@@ -20,7 +20,7 @@ import { Avatar } from '../Avatar'
 import { CopyValue } from '../CopyValue'
 import { Pane, PaneHeader } from '../ui/Pane'
 import { Unknown } from '../ui/Unknown'
-import { GroupMemberCount, PaneBackButton } from './ContactDetail'
+import { GroupMemberCount } from './ContactDetail'
 import { ContactGroupAvatar } from './ContactSearch'
 import { GroupInviteRow } from './GroupInvite'
 import { ct, detailCaptionClass, detailPlaceholderClass, nameClampClass, profileBodyClass, profileCardStyles as card } from './contactsPanelStyles'
@@ -34,27 +34,23 @@ type RosterMember = { id: string; type: 'human' | 'agent'; role: string }
 
 export function GroupChatDetailPane({
   group,
-  mobile = false,
-  onBack,
   onOpenGroupChat
 }: {
   group: ContactGroupChat | null
-  mobile?: boolean
-  onBack?: () => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
   if (!group) {
     return (
-      <Pane paneRole="detail" mobile={mobile}>
-        <PaneHeader divider mobile={mobile} title={ct('groupDetail.title')} />
+      <Pane paneRole="detail">
+        <PaneHeader divider title={ct('groupDetail.title')} />
         <div className={detailPlaceholderClass}>{ct('panel.selectGroupDetail')}</div>
       </Pane>
     )
   }
-  return <GroupDetail group={group} mobile={mobile} onBack={onBack} onOpenGroupChat={onOpenGroupChat} />
+  return <GroupDetail group={group} onOpenGroupChat={onOpenGroupChat} />
 }
 
-function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: ContactGroupChat; mobile: boolean; onBack?: () => void; onOpenGroupChat?: (group: ContactGroupChat) => void }) {
+function GroupDetail({ group, onOpenGroupChat }: { group: ContactGroupChat; onOpenGroupChat?: (group: ContactGroupChat) => void }) {
   // The chat's roster replica (the stored roster cell first, then the cell): ❌ a loader of its own (open-flicker CH22).
   const roster = useReplica(groupRoster, [group.id, 'group'])
   const members: RosterMember[] | null = roster.state === 'value' ? [...roster.value.humans, ...roster.value.agents] : null
@@ -62,19 +58,13 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
 
 
   return (
-    <Pane paneRole="detail" mobile={mobile}>
+    <Pane paneRole="detail">
       {/* @@@1238-top 群详情列头与会话头同高同线,标题字阶来自 PaneHeader。 */}
-      <PaneHeader
-        divider
-        mobile={mobile}
-        data-phone-header-row={mobile ? '' : undefined}
-        title={ct('groupDetail.title')}
-        leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToGroupList')} onBack={onBack} /> : undefined}
-      />
+      <PaneHeader divider title={ct('groupDetail.title')} />
 
       {/* The same card as an agent's or a person's (profileCardStyles): centred avatar, name, count, one faint line for the
           number, one row of light actions; members below under their section titles only. */}
-      <div className={cn(profileBodyClass, mobile && '!pb-[max(24px,env(safe-area-inset-bottom))]')}>
+      <div className={profileBodyClass}>
         <div className="w-full max-w-[480px]">
           <div className={card.card}>
             <ContactGroupAvatar group={group} size={96} />

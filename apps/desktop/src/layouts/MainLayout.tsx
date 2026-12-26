@@ -1068,7 +1068,7 @@ function renderContactsDialog({
         {/* The ✕ takes the modal's top-right corner (--pane-corner-reserve): headers at the edge and the drawer's close leave
             it that room (tokens.css, ContactsPageFrame). */}
         <div data-contacts-modal="" className="relative flex min-h-0 flex-1 flex-col [--pane-corner-reserve:calc(var(--control-h-lg)+var(--spacing-lg)+4px-var(--pane-pad-x))]">
-          <ContactsPanel externalContactId={externalContact?.id} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
+          <ContactsPanel externalContactId={externalContact?.id} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
           <ModalClose floating onClose={() => selectTab(pageUnderContacts.current)} />
         </div>
       </Sheet>

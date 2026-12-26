@@ -32,21 +32,6 @@ const avatarClass = () => cn(styles.avatarBase, styles.avatarRound)
 const statusClass = (tone: AgentContactTone) =>
   cn(styles.statusBase, (tone === 'pending' || tone === 'offline') && styles.statusStandby)
 
-// @@@2166① 文案与其它每一面同一张表(common:agentStatus.*):offline「待命」→「离线」(owner 拍板,11-24 定为「离线」)。
-export function RemovedAgentContactBadge() {
-  const { t } = useTranslation('contacts')
-  return (
-    // 颜色留在 inline:它是这个「已移除」状态面的可观测判据(单测按 style.color 判)。几何走类。
-    <span
-      data-agent-status-surface="contact-index"
-      className="inline-flex items-center gap-1 text-xs"
-      style={{ color: 'var(--danger-fg)' }}
-    >
-      {t('profile.removed')}
-    </span>
-  )
-}
-
 /** gugu-dev#2745 The viewer's own group bot opens as a bot (BotContactCard); every other agent as below. */
 export function AgentContactProfileCard(props: Parameters<typeof AgentProfileCard>[0]) {
   const bot = useMyBot(props.contact.id)

@@ -95,8 +95,6 @@ export const AUTOMATION_TEST_IDS = {
   messageTargetingBadge: 'message-targeting-badge',
   messageForwardedBadge: 'message-forwarded-badge',
   messageViaAppBadge: 'message-via-app-badge',
-  chatHeaderAgentRuntimeOpenButton: 'chat-header-agent-runtime-open-button',
-  contactAgentRuntimeOpenButton: 'contact-agent-runtime-open-button',
   settingsDeviceCapabilities: 'settings-device-capabilities',
   createAgentModal: 'create-agent-modal',
   // #2525/#2558 — 对话页原地创建的草稿态根。Electron 下点「新建 Agent」开的是它,不是

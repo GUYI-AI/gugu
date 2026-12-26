@@ -1,7 +1,7 @@
 import type { RequestItem } from '../lib/requests/requestItems'
 import { createContext, useContext } from 'react'
 import { createSelectStore, useSelect, type SelectStore } from '../lib/selectStore'
-import type { ContactGroup, ContactGroupChat, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
+import type { ContactGroupChat, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
 
 // #2118 — 每个列表的加载态真值:空态 CTA 只能在成功的权威快照为空时出现;idle/loading 不能闪假空,
 // error 必须 fail-loud(不能把基础设施失败伪装成「没有对象」)。
@@ -16,7 +16,6 @@ export interface RequestFailure {
 
 export interface ContactsContextValue {
   contacts: ContactUser[]
-  groups: ContactGroup[]
   groupChats: ContactGroupChat[]
   /** 「新的请求」: every request from every source, as one kind of item (lib/requests/requestItems). */
   requests: readonly RequestItem[]
@@ -27,17 +26,12 @@ export interface ContactsContextValue {
   requestsStatus: ContactsLoadStatus
   sentRequests: FriendRequest[]
   loadingContacts: boolean
-  loadingGroups: boolean
-  // #2118 — contacts / groupChats 各自的三态(注意 loadingGroups 是联系人标签 groups,≠ 群聊 groupChats)。
+  // #2118 — contacts / groupChats 各自的三态。
   contactsStatus: ContactsLoadStatus
   groupChatsStatus: ContactsLoadStatus
   sendRequest: (targetUserId: string, message?: string | null) => Promise<void>
   refreshContacts: () => Promise<void>
-  refreshGroups: () => Promise<void>
   refreshRequests: () => Promise<void>
-  createGroup: (name: string) => Promise<string | null>
-  renameGroup: (groupId: string, name: string) => Promise<void>
-  deleteGroup: (groupId: string) => Promise<void>
   updateContactAlias: (contactId: string, alias: string) => Promise<void>
   setAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
   updateAgentProfile: (agentId: string, fields: { name?: string; bio?: string; avatar?: string | null }) => Promise<void>
@@ -49,7 +43,6 @@ export interface ContactsContextValue {
 
 const EMPTY_CONTACTS: ContactsContextValue = {
   contacts: [],
-  groups: [],
   groupChats: [],
   requests: [],
   requestFailures: [],
@@ -57,16 +50,11 @@ const EMPTY_CONTACTS: ContactsContextValue = {
   requestsStatus: 'idle',
   sentRequests: [],
   loadingContacts: false,
-  loadingGroups: false,
   contactsStatus: 'idle',
   groupChatsStatus: 'idle',
   sendRequest: async () => {},
   refreshContacts: async () => {},
-  refreshGroups: async () => {},
   refreshRequests: async () => {},
-  createGroup: async () => null,
-  renameGroup: async () => {},
-  deleteGroup: async () => {},
   updateContactAlias: async () => {},
   setAgentDesiredStatus: async () => {},
   updateAgentProfile: async () => {},

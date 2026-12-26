@@ -4,8 +4,7 @@ import { BotContactCard } from './BotContactCard'
 import { Unknown } from '../ui/Unknown'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
-// 联系人详情(人 / Agent)和它用到的几块:原样从 ContactsPanel.tsx 搬出(那个文件行数冻结、只减不增),
-// 手机「伙伴」点一个朋友也开这一页(#446)。
+// 手机「伙伴」点一个朋友开的那一页(人 / Agent,#446),和别处也用的返回键、群行、人数。
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerAgentsCatalog'
@@ -17,10 +16,9 @@ import { Pane, PaneHeader } from '../ui/Pane'
 import { ListRow } from '../ui/ListRow'
 import { IconButton as UiIconButton } from '../ui/IconButton'
 import { useBackLayer } from '../ui/sheetStack'
-import { Chip } from '../ui/Chip'
-import { BellOff, ChevronLeft, ChevronRight, Mail, MessageCircle, Power, SquareTerminal } from '@/lib/icons'
+import { BellOff, ChevronLeft, ChevronRight, Power } from '@/lib/icons'
 import { useAuth } from '../../store/auth'
-import { ActionButton, AgentContactStatusChip, FieldList, FieldRow } from '../contactsDetailControls'
+import { ActionButton, FieldList, FieldRow } from '../contactsDetailControls'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
 import { DetailsHero, DetailsTile } from '../details/DetailsParts'
 import { Avatar } from '../Avatar'
@@ -31,15 +29,12 @@ import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
 import { useGroupMemberships } from './groupMemberships'
-import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
-import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { cn } from '@/lib/cn'
 import { chatPublicId, displayName, userPublicId } from '../../lib/contactsListSort'
 import {
-  ct, detailBlockClass, detailBodyClass, detailCaptionClass, detailNoticeClass, detailPlaceholderClass, detailTitleClass, detailTitleTypeClass,
+  ct, detailBlockClass, detailBodyClass, detailCaptionClass, detailNoticeClass, detailPlaceholderClass,
   formatDateTime, getAgentProjectPath, rowKeyActivate
 } from './contactsPanelStyles'
 
@@ -53,13 +48,11 @@ export function PaneBackButton({ label, onBack, phonePage = false }: { label: st
 function CommonGroups({
   own = false,
   contactId,
-  phoneDirectory,
   onOpenGroupChat
 }: {
   /** My own agent: these are the groups it is in, not groups we share. */
   own?: boolean
   contactId: string
-  phoneDirectory: boolean
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
   // My groups whose roster holds the contact (@@@roster-cell): the same rows the contacts list draws.
@@ -71,19 +64,16 @@ function CommonGroups({
     <div className={detailBlockClass}>
       <div className={cn(detailCaptionClass, 'gg-common-groups-label !mb-2')}>{ct(own ? 'commonGroups.ownTitle' : 'commonGroups.title')}</div>
       {groups.length === 0 ? (
-        <div className={phoneDirectory ? detailCaptionClass : detailNoticeClass}>
+        <div className={detailCaptionClass}>
           {memberships.state === 'ready' ? ct('commonGroups.empty') : <RosterNotice state={memberships.state} />}
         </div>
       ) : (
-        <div className={phoneDirectory ? undefined : 'overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)]'}>
+        <div>
           {groups.map((group) => (
             <GroupChatRow
               key={group.id}
               group={group}
-              selected={false}
               onSelect={() => onOpenGroupChat?.(group)}
-              cardId={group.id}
-              directoryMobile={phoneDirectory}
             />
           ))}
         </div>
@@ -94,48 +84,26 @@ function CommonGroups({
 
 function HumanDetail({
   contact,
-  phoneDirectory,
   onSwitchToChat,
   onOpenGroupChat,
 }: {
   contact: ContactUser
-  phoneDirectory: boolean
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
-  const hasFields = Boolean(contact.email || bio)
 
   return (
     <>
-      {phoneDirectory ? <DetailsHero
+      <DetailsHero
         avatar={<Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent={false} />}
         name={<h2 className="line-clamp-2 text-center [overflow-wrap:anywhere]">{name}</h2>}
         sub={contact.alias ? <>{ct('profile.originalName')} {contact.display_name}</> : undefined}
-      /> : <div className="flex items-start gap-4">
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent={false} />
-        <div className="min-w-0 flex-1">
-          <h2 className={detailTitleClass}>{name}</h2>
-          {contact.alias ? (
-            <div className={cn(detailCaptionClass, '!mt-1')}>
-              {ct('profile.originalName')}：{contact.display_name}
-            </div>
-          ) : null}
-          {contact.email ? (
-            <div className="!mt-2 flex items-center gap-2 text-sm text-[var(--muted-fg)]">
-              <Mail size={14} />
-              <span>{contact.email}</span>
-            </div>
-          ) : null}
-          <PersonAliasField contact={contact} />
-        </div>
-      </div>}
+      />
 
       <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
         <ActionButton
-          primary
-          icon={phoneDirectory ? null : <MessageCircle size={15} />}
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
         />
@@ -152,14 +120,13 @@ function HumanDetail({
             )
           }
         />
-        {phoneDirectory ? <PersonAliasField contact={contact} /> : null}
-        {hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
-        {hasFields && bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
+        <PersonAliasField contact={contact} />
+        {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
+        {bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
       </FieldList>
 
       <CommonGroups
         contactId={contact.id}
-        phoneDirectory={phoneDirectory}
         onOpenGroupChat={onOpenGroupChat}
       />
     </>
@@ -174,14 +141,12 @@ function AgentDetail(props: Parameters<typeof AgentDetailPage>[0]) {
 
 function AgentDetailPage({
   contact,
-  phoneDirectory,
   onSwitchToChat,
   onOpenGroupChat,
   onSetAgentDesiredStatus,
   commonGroup,
 }: {
   contact: ContactUser
-  phoneDirectory: boolean
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
   onSetAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
@@ -191,7 +156,7 @@ function AgentDetailPage({
 
   const { user } = useAuth()
   const { t: tAgents } = useTranslation('agents')
-  const { status, presence, opening, openRuntime: handleOpenRuntime } = useAgentDisplayStatus(contact.id)
+  const { status, presence } = useAgentDisplayStatus(contact.id)
   const { tone: statusTone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199
   // Not read yet = null: what it would say is left out, and so are the two switches that write its opposite.
   const profile = hasProfile(contact) ? contact : null
@@ -217,66 +182,31 @@ function AgentDetailPage({
     }
   }
 
-  // On the phone what else the owner can do is one row of tiles under 「发消息」, as on a chat's page (DetailsTile).
-  const action = (props: { icon: ReactNode; label: string; disabled?: boolean; onClick: () => void; testId?: string }) =>
-    phoneDirectory ? <DetailsTile {...props} /> : <ActionButton {...props} />
-  const secondary = isOwned ? <>
-    {profile ? action({
-      icon: <Power size={15} />,
-      label: desiredStatusSaving ? ct('profile.saving') : desiredStatus === 'offline' ? ct('profile.setOnline') : ct('profile.setOffline'),
-      disabled: desiredStatusSaving, onClick: toggleDesiredStatus,
-    }) : null}
-    {platform.capabilities.agentRuntime ? action({
-      icon: <SquareTerminal size={15} />,
-      label: opening ? ct('profile.opening') : ct('profile.openRuntime'),
-      disabled: opening, onClick: handleOpenRuntime, testId: AUTOMATION_TEST_IDS.contactAgentRuntimeOpenButton,
-    }) : null}
-  </> : null
-  const primaryIcon = (icon: ReactNode) => phoneDirectory ? null : icon
-
   return (
     <>
-      {phoneDirectory ? <>
-        <DetailsHero
-          avatar={<Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent />}
-          name={<OwnedAgentNameEditor key={contact.id} agentId={contact.id} name={contact.display_name} ownerUserId={contact.owner_user_id} status={status} className="text-center"><h2>{shownName}</h2></OwnedAgentNameEditor>}
-          sub={statusTone && statusLabel ? <span data-agent-status-surface="contact-detail" data-agent-id={contact.id} className="flex items-center gap-[6px]"><AgentContactStatusMark tone={statusTone} />{statusLabel}</span> : undefined}
-        />
-        {profile?.bio ? <p className="-mt-2 mb-[18px] text-center text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--muted-fg)] [text-wrap:balance]">{profile.bio}</p> : null}
-      </> : <div className="flex items-start gap-4">
-        <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <OwnedAgentNameEditor key={contact.id} agentId={contact.id} name={contact.display_name} ownerUserId={contact.owner_user_id} status={status} className={detailTitleTypeClass}>
-              <h2>{shownName}</h2>
-            </OwnedAgentNameEditor>
-            <Chip>{ct('common.agent')}</Chip>
-            <AgentContactStatusChip agentId={contact.id} tone={statusTone} label={statusLabel} />
-          </div>
-          {profile?.bio ? (
-            <p className="!mt-2 max-w-[620px] text-sm text-[var(--muted-fg)]">
-              {profile.bio}
-            </p>
-          ) : null}
-        </div>
-      </div>}
+      <DetailsHero
+        avatar={<Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent />}
+        name={<OwnedAgentNameEditor key={contact.id} agentId={contact.id} name={contact.display_name} ownerUserId={contact.owner_user_id} status={status} className="text-center"><h2>{shownName}</h2></OwnedAgentNameEditor>}
+        sub={statusTone && statusLabel ? <span data-agent-status-surface="contact-detail" data-agent-id={contact.id} className="flex items-center gap-[6px]"><AgentContactStatusMark tone={statusTone} />{statusLabel}</span> : undefined}
+      />
+      {profile?.bio ? <p className="-mt-2 mb-[18px] text-center text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--muted-fg)] [text-wrap:balance]">{profile.bio}</p> : null}
 
       {(allowsLiveActions && isOwned) || canOpenCommonGroup ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
         {allowsLiveActions && isOwned ? <ActionButton
-          primary
-          icon={primaryIcon(<MessageCircle size={15} />)}
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
         /> : null}
         {!isOwned && commonGroup && onOpenGroupChat ? (
           <ActionButton
-            primary
-            icon={primaryIcon(<MessageCircle size={15} />)}
             label={ct('commonGroups.open')}
             onClick={() => onOpenGroupChat?.(commonGroup)}
           />
         ) : null}
-        {phoneDirectory && secondary ? <div className="grid w-full auto-cols-fr grid-flow-col gap-2">{secondary}</div> : secondary}
+        {isOwned && profile ? <div className="grid w-full"><DetailsTile
+          icon={<Power size={15} />}
+          label={desiredStatusSaving ? ct('profile.saving') : desiredStatus === 'offline' ? ct('profile.setOnline') : ct('profile.setOffline')}
+          disabled={desiredStatusSaving} onClick={toggleDesiredStatus}
+        /></div> : null}
       </div> : null}
 
       {desiredStatusFailed && <div role="alert" className={cn(detailNoticeClass, 'text-[var(--danger-fg)]')}>
@@ -294,35 +224,30 @@ function AgentDetailPage({
             )
           }
         />
-        {statusLabel && !phoneDirectory ? <FieldRow label={ct('profile.currentStatus')} value={statusLabel} /> : null}
         {allowsLiveActions && profile ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
         <FieldRow label={ct('profile.source')} value={sourceText} />
         <FieldRow label={ct('profile.createdAt')} value={formatDateTime(contact.created_at)} />
         {profile ? <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(profile) ?? ct('profile.unconfigured')} /> : null}
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
-        {profile?.bio && !phoneDirectory ? <FieldRow label={ct('profile.bio')} value={profile.bio} /> : null}
       </FieldList>
       <CommonGroups
         own={isOwned}
         contactId={contact.id}
-        phoneDirectory={phoneDirectory}
         onOpenGroupChat={onOpenGroupChat}
       />
     </>
   )
 }
 
-// The phone's profile page says whose profile it is under the face; its header says what the page is.
-function headerTitle(contact: ContactUser | null, phoneDirectory: boolean | undefined, name: string) {
-  if (!phoneDirectory || !contact) return name
+// The page says whose profile it is under the face; its header says what the page is.
+function headerTitle(contact: ContactUser | null, name: string) {
+  if (!contact) return name
   return ct(contact.type === 'agent' ? 'profile.agentProfile' : 'profile.personProfile')
 }
 
 export function ContactDetail({
   contact,
   groupChats,
-  mobile = false,
-  phoneDirectory = false,
   onBack,
   onSwitchToChat,
   onOpenGroupChat,
@@ -330,15 +255,13 @@ export function ContactDetail({
 }: {
   contact: ContactUser | null
   groupChats: ContactGroupChat[]
-  mobile?: boolean
-  phoneDirectory?: boolean
-  onBack?: () => void
+  onBack: () => void
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
   onSetAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
 }) {
   const shownName = useShownAgentName({ name: contact ? displayName(contact) : ct('panel.contactDetail'), createdAt: contact?.type === 'agent' ? contact.created_at ?? undefined : undefined })
-  const title = headerTitle(contact, phoneDirectory, shownName)
+  const title = headerTitle(contact, shownName)
 
   const { user } = useAuth()
   const memberships = useGroupMemberships(groupChats)
@@ -349,22 +272,20 @@ export function ContactDetail({
   useReadShownProfiles(othersAgent ? [contact.id] : [])
   useGroupBot(othersAgent ? commonAgentGroup?.id : null, contact?.id)
   return (
-    <Pane paneRole="detail" mobile={mobile} data-phone-directory-profile={phoneDirectory ? '' : undefined}>
-      {/* @@@1238-top 详情列头与会话头同高同线(--pane-header-h + divider),标题走 PaneHeader 的字阶。 */}
+    <Pane paneRole="detail" mobile data-phone-directory-profile="">
+      {/* @@@1238-top 详情列头与会话头同高同线(--pane-header-h),标题走 PaneHeader 的字阶。 */}
       <PaneHeader
-        divider={!phoneDirectory}
-        data-phone-header-row={mobile && phoneDirectory ? '' : undefined}
-        mobile={mobile}
+        data-phone-header-row=""
+        mobile
         title={title}
-        leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} phonePage={phoneDirectory} /> : undefined}
+        leading={<PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} phonePage />}
       />
 
       {contact ? (
-        <div className={cn(detailBodyClass(mobile), phoneDirectory && '!px-5 !pt-2')}>
+        <div className={cn(detailBodyClass, '!px-5 !pt-2')}>
           {contact.type === 'agent' ? (
             <AgentDetail
               contact={contact}
-              phoneDirectory={phoneDirectory}
               onSwitchToChat={onSwitchToChat}
               onOpenGroupChat={onOpenGroupChat}
               onSetAgentDesiredStatus={onSetAgentDesiredStatus}
@@ -373,7 +294,6 @@ export function ContactDetail({
           ) : (
             <HumanDetail
               contact={contact}
-              phoneDirectory={phoneDirectory}
               onSwitchToChat={onSwitchToChat}
               onOpenGroupChat={onOpenGroupChat}
             />
@@ -398,24 +318,14 @@ export function GroupMemberCount({ id }: { id: string }) {
 
 export function GroupChatRow({
   group,
-  selected,
-  pinned = false,
   onSelect,
-  cardId,
-  directoryMobile = false,
-  menu,
   detail,
   checked,
-  className,
+  className = 'gg-directory-group-row',
   avatarSize = 'sm',
 }: {
   group: ContactGroupChat
-  selected: boolean
-  pinned?: boolean
   onSelect: () => void
-  cardId?: string
-  directoryMobile?: boolean
-  menu?: ContactRowMenuActions
   /** The second line, in place of the group's number and size; such a row ends with nothing of its own. */
   detail?: ReactNode
   /** Given, the row is one choice of several: a check circle at its end. */
@@ -423,47 +333,35 @@ export function GroupChatRow({
   className?: string
   avatarSize?: 'sm' | number
 }) {
-  const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
-  const kindLabel = ct('common.groupChat')
   const publicId = chatPublicId(group)
   const mutedLabel = ct('groupDetail.muted')
-  const mutedIndicator = group.is_muted ? (
-    <span aria-label={mutedLabel} title={mutedLabel} className="flex text-[var(--muted-fg)]">
-      <BellOff size={14} strokeWidth={1.8} aria-hidden="true" />
-    </span>
-  ) : null
   return (
-    <>
-      <ListRow
-        role={checked === undefined ? 'button' : 'checkbox'}
-        aria-checked={checked}
-        tabIndex={0}
-        data-common-group-card={cardId}
-        className={className ?? (directoryMobile ? 'gg-directory-group-row' : '!rounded-none border-b border-[var(--border)]')}
-        selected={selected}
-        pinned={pinned}
-        emphasis={selected}
-        leading={<ContactGroupAvatar group={group} size={avatarSize} />}
-        title={groupDisplayName(group)}
-        subtitle={detail ?? (
-          <>
-            {directoryMobile ? null : <>{kindLabel}  </>}{publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} ` : ''}
-            <GroupMemberCount id={group.id} />
-          </>
-        )}
-        trailing={checked !== undefined ? <SelectionCheckbox checked={checked} /> : detail !== undefined ? undefined : directoryMobile ? (
-          <span className="flex items-center gap-2 text-[var(--muted-fg)]">
-            {mutedIndicator}
-            <ChevronRight size={16} aria-hidden="true" />
-          </span>
-        ) : mutedIndicator ?? undefined}
-        onClick={onSelect}
-        onKeyDown={rowKeyActivate(onSelect)}
-        onContextMenu={menu ? onContextMenu : undefined}
-      />
-      {menu && menuPos ? (
-        <ContactRowContextMenu x={menuPos.x} y={menuPos.y} onClose={closeMenu} {...menu} />
-      ) : null}
-    </>
+    <ListRow
+      role={checked === undefined ? 'button' : 'checkbox'}
+      aria-checked={checked}
+      tabIndex={0}
+      data-common-group-card={group.id}
+      className={className}
+      leading={<ContactGroupAvatar group={group} size={avatarSize} />}
+      title={groupDisplayName(group)}
+      subtitle={detail ?? (
+        <>
+          {publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} ` : ''}
+          <GroupMemberCount id={group.id} />
+        </>
+      )}
+      trailing={checked !== undefined ? <SelectionCheckbox checked={checked} /> : detail !== undefined ? undefined : (
+        <span className="flex items-center gap-2 text-[var(--muted-fg)]">
+          {group.is_muted ? (
+            <span aria-label={mutedLabel} title={mutedLabel} className="flex text-[var(--muted-fg)]">
+              <BellOff size={14} strokeWidth={1.8} aria-hidden="true" />
+            </span>
+          ) : null}
+          <ChevronRight size={16} aria-hidden="true" />
+        </span>
+      )}
+      onClick={onSelect}
+      onKeyDown={rowKeyActivate(onSelect)}
+    />
   )
 }

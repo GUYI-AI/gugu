@@ -40,7 +40,7 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
   const { t: messaging } = useTranslation('messaging')
   const { toast } = useToast()
   const mobile = useMobileShell()
-  const { groupChats, refreshGroups } = useContactsStore()
+  const { groupChats } = useContactsStore()
   const memberships = useGroupMemberships(groupChats)
   const groups = memberships.all(agent.id)
   const rooms = useRosterCells(groups.map((group) => group.id))
@@ -113,7 +113,6 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
   }
 
   const retry = () => {
-    void refreshGroups()
     for (const group of groupChats) void groupRoster.refresh(group.id)
   }
 
@@ -131,7 +130,7 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
         {memberships.state === 'error' ? <ReadFailed kind="block" message={ct('common.loadFailed')} onRetry={retry} /> : null}
         {!groups.length && memberships.state === 'unknown' ? <div className="px-3 py-2"><Unknown className="w-1/2" /></div> : null}
         {groups.map((group) => (
-          <GroupChatRow key={group.id} group={group} selected={false} cardId={group.id} avatarSize={mobile ? 44 : 36}
+          <GroupChatRow key={group.id} group={group} avatarSize={mobile ? 44 : 36}
             className={`${mobile ? 'min-h-16' : 'min-h-14'} rounded-[var(--radius-control)]`} detail={detail(group.id)}
             checked={managing ? chosen.has(group.id) : undefined}
             onSelect={() => (managing ? toggle(group.id) : open(group.id))} />
