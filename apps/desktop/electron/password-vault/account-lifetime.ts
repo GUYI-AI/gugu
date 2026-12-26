@@ -62,16 +62,18 @@ export class PasswordAccountLifetime<T extends { ownerId: string }> {
         throw this.ports.unavailable()
       }
       // The account was away for a moment and another call ended this one: ❌ made current, it would never open again.
-      if (!this.ended.has(value)) {
-        // Another account's may have been made current meanwhile: ❌ written over, open and held by no one.
-        const other = this.current
-        this.current = value
-        if (other && other !== value) await this.leave(other)
-        return value
-      }
+      if (!this.ended.has(value)) return await this.publish(value)
       await this.disposing.get(value)?.catch(() => undefined)
     } finally { if (this.creating.get(ownerId) === pending) this.creating.delete(ownerId) }
     return this.get()
+  }
+
+  /** Another account's may have been made current while this one was opening: ❌ written over, open and held by no one. */
+  private async publish(value: T): Promise<T> {
+    const other = this.current
+    this.current = value
+    if (other && other !== value) await this.leave(other)
+    return value
   }
 
   private dispose(value: T): Promise<void> {
