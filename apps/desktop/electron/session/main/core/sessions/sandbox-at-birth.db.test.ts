@@ -1,6 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -10,8 +8,6 @@ import type { AppDb } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { setSessionHostCopy } from '@main/core/host-copy';
 import { hostCatalog } from '../../../../../shared/host-localization';
-import { events } from '@main/lib/events';
-import { scriptsHeldChannel } from '@shared/core/sessions/provisionEvents';
 import { setSessionNamer } from './session-name';
 
 setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
@@ -43,7 +39,6 @@ vi.mock('@main/core/agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp
 vi.mock('@main/core/agents/plugin-registry', () => ({ getPlugin: (id: string) => ({
   metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'] } : undefined } },
 }) }));
-vi.mock('@main/core/dependencies/installed-offered-agents', () => ({ installedOfferedAgents: () => ['claude', 'codex'] }));
 vi.mock('@main/core/agents/agent-spawn-env', () => ({ readProviderSettings: async (id: string) => ({ sandbox: mocks.on.has(id) || undefined }) }));
 
 const { createSessionStartingNow } = await import('./operations/createSession');
@@ -158,28 +153,6 @@ it('an agent created with its own identity (agent.create) follows the switch', a
   expect(await marked()).toBe(true);
 });
 
-it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', async () => {
-  const [{ planSandbox }, { KEPT_IN_GIT }] = await Promise.all([import('../acp/sandbox-plan'), import('../acp/project-guard')]);
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-git-')));
-  vi.stubEnv('GUGU_HOME', join(root, 'gugu'));
-  const plan = async (cwd: string) => (await planSandbox({ providerId: 'claude', cwd, sessionId: 'boxed' }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CLAUDE_CONFIG_DIR: join(root, 'config') } } as never, false)).sandbox!;
-  try {
-    const repo = join(root, 'repo'); await mkdir(repo); execFileSync('git', ['init', '-q', repo]);
-    const { keep } = await plan(repo);
-    // A real repo: the redirect files are kept read-only. Planning a start changes nothing in the project.
-    for (const name of KEPT_IN_GIT) expect(keep).toContain(join(repo, '.git', name));
-    expect(keep).not.toContain(join(repo, '.git'));
-    expect(existsSync(join(repo, '.git', 'commondir'))).toBe(false);
-    // A linked-worktree .git (a file) or no repo: the whole .git is kept.
-    const wtfile = join(root, 'wt'); await mkdir(wtfile); await writeFile(join(wtfile, '.git'), 'gitdir: /elsewhere');
-    expect((await plan(wtfile)).keep).toContain(join(wtfile, '.git'));
-    expect((await lstat(join(wtfile, '.git'))).isFile()).toBe(true);
-  } finally {
-    vi.unstubAllEnvs();
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
 describe('what a sandboxed start may write', () => {
   let root: string, shared: string, cwd: string;
   beforeEach(async () => {
@@ -204,34 +177,8 @@ describe('what a sandboxed start may write', () => {
     expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
-    // Codex may write nothing a Claude outside would obey either; and with no repo here, no `.git`.
-    expect(sandbox.keep).toEqual(expect.arrayContaining(['.codex', '.agents', '.mcp.json', '.claude', '.git', '.gugu.json', '.emdash.json'].map((name) => join(cwd, name))));
-  });
-
-  it('says so when it is the first in its project, for the pages that are open there', async () => {
-    const said = () => vi.mocked(events.emit).mock.calls.filter(([channel]) => channel === scriptsHeldChannel).length;
-    const before = said();
-    await start({});
-    expect(said()).toBe(before + 1);
-    await start({ sessionId: 'next' });
-    expect(said()).toBe(before + 1);
-  });
-
-  it('is nothing any harness runs from in the project: one that is not on this computer needs no stand-in, but what is there is kept', async () => {
-    await mkdir(join(cwd, '.gemini'));
-    const { sandbox: { keep } } = await start({});
-    expect(keep).toContain(join(cwd, '.gemini'));
-    expect(keep).not.toContain(join(cwd, '.qwen'));
-  });
-
-  it('is nothing of the kind in a folder inside it that is open in Gugu too', async () => {
-    const inside = join(cwd, 'packages/web');
-    await mkdir(join(root, 'elsewhere'));
-    await mkdir(inside, { recursive: true });
-    fixture.sqlite.prepare('INSERT INTO projects (id, name, path) VALUES (?, ?, ?), (?, ?, ?)').run('inside', 'Web', inside, 'other', 'Other', join(root, 'elsewhere'));
-    const { sandbox: { keep } } = await start({});
-    expect(keep).toEqual(expect.arrayContaining(['.claude', '.gugu.json', '.git'].map((name) => join(inside, name))));
-    expect(keep.filter((path) => path.startsWith(join(root, 'elsewhere')))).toEqual([]);
+    // Codex may write nothing a Claude outside would obey either.
+    expect(sandbox.keep).toEqual(expect.arrayContaining(['.codex', '.agents', '.mcp.json', '.claude', '.git/config', '.git/hooks', '.gugu.json', '.emdash.json'].map((name) => join(cwd, name))));
   });
 
   it('reads of what Gugu laid out for sessions only what this start names', async () => {
@@ -253,41 +200,6 @@ describe('what a sandboxed start may write', () => {
     await writeFile(join(own('fork'), 'projects/a.jsonl'), 'said more');
     await start({ sessionId: 'fork', providerSessionId: 'its-own', forkFromProviderSessionId: 'native' });
     expect(await readFile(join(own('fork'), 'projects/a.jsonl'), 'utf8')).toBe('said more');
-  });
-
-  it('leaves out the project files that the project\'s git settings run', async () => {
-    const git = (...args: string[]) => execFileSync('git', ['-C', cwd, ...args]);
-    git('init', '-q');
-    git('config', 'filter.notes.clean', 'sh tools/clean.sh %f');
-    git('config', 'filter.notes.smudge', 'smudge.sh');
-    git('config', 'core.fsmonitor', '/elsewhere/monitor');
-    git('config', 'alias.x', '!tools/alias.sh');
-    await writeFile(join(cwd, 'real.sh'), '');
-    await symlink('real.sh', join(cwd, 'smudge.sh'));
-    const { sandbox } = await start({});
-    const named = sandbox.keep.filter((path) => /(sh|monitor)$/.test(path));
-    expect(named.sort()).toEqual([join(cwd, 'real.sh'), join(cwd, 'smudge.sh'), join(cwd, 'tools/clean.sh')]);
-  });
-
-  it('leaves out the settings files that git\'s settings include, met condition or not, and what those name', async () => {
-    const git = (...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' });
-    const kept = async () => (await start({})).sandbox.keep;
-    git('init', '-q');
-    git('config', 'include.path', '../.gitconfig');
-    git('config', 'includeIf.onbranch:later.path', '../later.conf');
-    await writeFile(join(cwd, '.gitconfig'), '[include]\n\tpath = tools/more.conf\n');
-    await writeFile(join(cwd, 'later.conf'), '[core]\n\tfsmonitor = tools/later.sh\n');
-    expect(await kept()).toEqual(expect.arrayContaining(['.gitconfig', 'tools/more.conf', 'later.conf', 'tools/later.sh'].map((name) => join(cwd, name))));
-    // Those of a submodule, and of a bigger repository around the project.
-    await mkdir(join(cwd, '.git/modules/lib'), { recursive: true });
-    await writeFile(join(cwd, '.git/modules/lib/HEAD'), 'ref: refs/heads/main');
-    await writeFile(join(cwd, '.git/modules/lib/config'), '[core]\n\tworktree = ../../../lib\n\tfsmonitor = ./watch.sh\n[include]\n\tpath = ../../../lib/own.conf\n');
-    expect(await kept()).toEqual(expect.arrayContaining(['lib/watch.sh', 'lib/own.conf'].map((name) => join(cwd, name))));
-    await rm(join(cwd, '.git'), { recursive: true });
-    execFileSync('git', ['init', '-q', root]);
-    execFileSync('git', ['-C', root, 'config', 'include.path', '../project/up.conf']);
-    execFileSync('git', ['-C', root, 'config', 'filter.z.clean', 'project/tools/z.sh']);
-    expect(await kept()).toEqual(expect.arrayContaining([join(cwd, 'up.conf'), join(cwd, 'tools/z.sh')]));
   });
 });
 

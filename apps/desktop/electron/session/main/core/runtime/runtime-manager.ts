@@ -3,13 +3,14 @@ import { app } from 'electron';
 import { windowControlsPath } from '../../../../foundation/mac-native';
 import { createGitStatusClient } from '@gugu/session-core/git/status-worker';
 import {
+  createBoundExec,
   type BoundExec,
   type ExecBufferResult,
   type ExecOptions,
   type ExecResult,
 } from '@gugu/session-core/exec';
 import { contains, FilesRuntime } from '@gugu/session-core/files';
-import { GitRuntime, createGitExec } from '@gugu/session-core/git';
+import { GitRuntime } from '@gugu/session-core/git';
 import { ResourceMap } from '@gugu/session-core/lib';
 import { spawnFsWatchWorker } from '@gugu/session-core/services/fs-watch/worker';
 import type { Lease } from '@gugu/session-shared';
@@ -17,7 +18,6 @@ import { appScope } from '@main/app/app-scope';
 import {
   getDependencyManager,
 } from '@main/core/dependencies/dependency-managers';
-import { requireTrustedGit } from '@main/core/acp/sandboxed-projects';
 import { reviewGitEnv } from './review-git-env';
 import { getGitExecutable } from '@main/core/utils/exec';
 import { detectSshAuthSock } from '@main/utils/shellEnv';
@@ -52,31 +52,32 @@ class DynamicGitExec implements BoundExec {
     private readonly connectionId?: string
   ) {}
 
-  async exec(args: string[], options?: ExecOptions): Promise<ExecResult> {
-    return (await this.current(args)).exec(args, options);
+  exec(args: string[], options?: ExecOptions): Promise<ExecResult> {
+    return this.current().exec(args, options);
   }
 
-  async execStreaming(
+  execStreaming(
     args: string[],
     onStdout: (chunk: string) => boolean | void,
     options?: ExecOptions
   ): Promise<void> {
-    return (await this.current(args)).execStreaming(args, onStdout, options);
+    return this.current().execStreaming(args, onStdout, options);
   }
 
-  async execBuffer(args: string[], options?: ExecOptions): Promise<ExecBufferResult> {
-    return (await this.current(args)).execBuffer(args, options);
+  execBuffer(args: string[], options?: ExecOptions): Promise<ExecBufferResult> {
+    return this.current().execBuffer(args, options);
   }
 
   withCwd(cwd: string): BoundExec {
     return new DynamicGitExec(cwd, this.connectionId);
   }
 
-  /** The git that runs `args` here, once it may (`requireTrustedGit`). */
-  private async current(args: readonly string[]): Promise<BoundExec> {
-    const options = { executable: getGitExecutable(this.connectionId), cwd: this.cwd, env: this.env };
-    const git = createGitExec(options);
-    return await requireTrustedGit(git, args) ? createGitExec({ ...options, sandboxed: true }) : git;
+  private current(): BoundExec {
+    return createBoundExec({
+      file: getGitExecutable(this.connectionId),
+      cwd: this.cwd,
+      env: this.env,
+    });
   }
 }
 
@@ -103,11 +104,9 @@ class LocalMachineRuntime implements MachineRuntime {
     startDesktopWorker('git-status')
   );
   readonly git = new GitRuntime({
-    statusReader: async (worktree, exec) => {
-      const file = getGitExecutable(), { env } = exec;
-      const sandboxed = await requireTrustedGit(createGitExec({ executable: file, cwd: worktree, env }), ['status']);
-      return this.gitStatus.read({ worktree, file, env, sandboxed });
-    },
+    statusReader: (worktree, exec) => this.gitStatus.read({
+      worktree, file: getGitExecutable(), env: exec.env,
+    }),
     exec: new DynamicGitExec(process.cwd()),
     watcher: this.watcher,
     onError: (context, error) =>

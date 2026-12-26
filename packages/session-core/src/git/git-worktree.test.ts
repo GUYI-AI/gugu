@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -148,33 +148,6 @@ function createReplayWatchService() {
 }
 
 describe('GitWorktree', () => {
-  it('names every kind of change, and nothing that was only touched', async () => {
-    const repo = await makeRepo();
-    const runtime = new GitRuntime();
-    const git = (...args: string[]) => execFileAsync('git', args, { cwd: repo });
-    try {
-      for (const name of ['moved', 'mode', 'link', 'touched', 'gone']) await writeFile(path.join(repo, name), `${name}\n`.repeat(5));
-      await writeFile(path.join(repo, 'binary'), Buffer.from([0, 1]));
-      await git('add', '-A');
-      await git('commit', '-m', 'more');
-      await git('mv', 'moved', 'new name');
-      await chmod(path.join(repo, 'mode'), 0o755);
-      await rm(path.join(repo, 'link'));
-      await symlink('mode', path.join(repo, 'link'));
-      await utimes(path.join(repo, 'touched'), 5, 5);
-      await rm(path.join(repo, 'gone'));
-      await writeFile(path.join(repo, 'binary'), Buffer.from([0, 2, 2]));
-      const lease = await runtime.openWorktree(repo);
-      const said = (await lease.value.getChangedFiles({ kind: 'head' })).map((one) => `${path.basename(one.path)} ${one.status} +${one.additions} -${one.deletions}`);
-      expect(said.sort()).toEqual(['binary modified +0 -0', 'gone deleted +0 -5', 'link modified +1 -5', 'mode modified +0 -0', 'new name renamed +0 -0']);
-      await expect(Promise.all(['touched', 'mode', 'link'].map((name) => lease.value.isFileCleanlyTracked(name)))).resolves.toEqual([true, false, false]);
-      await lease.release();
-    } finally {
-      await runtime.dispose();
-      await rm(repo, { recursive: true, force: true });
-    }
-  });
-
   it('watches only the config name for a PR reader and sees the first added remote', async () => {
     const repo = await makeRepo();
     const { watcher, change } = createReplayWatchService();

@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { openRecord as open } from '@gugu/core/local/files/openChecked';
-import { realpath, stat } from 'node:fs/promises';
+import { open, realpath, stat } from 'node:fs/promises';
 import type { WindowByteSource } from './types';
 
 /** Pin the descriptor and validate the pathname; fstat alone misses atomic replacement. */
 export async function openWindowByteSource(path: string, pathStat = (target: string) => stat(target, { bigint: true })): Promise<WindowByteSource & { close(): Promise<void> }> {
   const canonical = await realpath(path);
-  const file = await open(path, 'r');
+  const file = await open(canonical, 'r');
   const digest = (value: string) => createHash('sha256').update(value).digest('hex');
   const sourceId = digest(canonical);
   return {

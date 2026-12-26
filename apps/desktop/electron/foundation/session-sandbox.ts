@@ -1,5 +1,5 @@
 import { copyFile, mkdtemp } from 'node:fs/promises'
-import { basename, join, sep } from 'node:path'
+import { basename, join } from 'node:path'
 import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context'
 
 /**
@@ -30,10 +30,6 @@ export function recordSessionSandbox(sessionId: string, sandbox: SessionSandbox 
   launches.set(sessionId, { sandbox, launch })
 }
 
-/** Whether a sandboxed engine runs now that can write this folder. */
-export const sandboxRunsIn = (folder: string): boolean => [...launches.values()].some(({ sandbox }) =>
-  typeof sandbox === 'object' && (folder === sandbox.write[0] || folder.startsWith(sandbox.write[0] + sep)))
-
 /** The launch is over. A sandboxed session's tools stay shut until its next start has a plan. */
 export function endSessionSandbox(sessionId: string, launch: object): void {
   const last = launches.get(sessionId)
@@ -49,7 +45,6 @@ export const sandboxServices = (): string[] => [...services]
 
 export const SANDBOX_STAYS_ON = '这个智能体开着沙盒，它开的会话也必须开，不能关。'
 export const SANDBOX_SAME_FOLDER = '这个智能体开着沙盒，它开的会话只能在它自己的文件夹里，也不能开在别的电脑上。'
-export const SANDBOX_SEAT_UNKNOWN = '这个智能体开着沙盒，没查到它在不在那个群，所以没有开会话。请稍后再试，或者请主人来开。'
 
 /** A new place for a file of this name in the folder a sandboxed session can read and never write. */
 export const handedPlace = async (plan: AgentSandboxPlan, file: string): Promise<string> => join(await mkdtemp(join(plan.handed, 'file-')), basename(file))

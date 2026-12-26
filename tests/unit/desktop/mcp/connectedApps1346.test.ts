@@ -70,7 +70,7 @@ describe('permanent connected-apps MCP', () => {
     const client = new Client({ name: 'fixture', version: '1' })
     cleanup.push(() => client.close())
     await client.connect(new StreamableHTTPClientTransport(new URL(config.url!), { requestInit: { headers: Object.fromEntries(config.headers!.map(({ name, value }) => [name, value])) } }))
-    recordSessionSandbox('boxed', { write: ['/project'], read: [], keep: [], hide: [], standIns: '/s', loopback: [], tmp: '/t', handed: '/h', tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }, {})
+    recordSessionSandbox('boxed', { write: ['/project'], read: [], keep: [], hide: [], loopback: [], tmp: '/t', handed: '/h', tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }, {})
     expect(await client.callTool({ name: 'message_send', arguments: {} })).toMatchObject({ isError: true })
     expect(call).not.toHaveBeenCalled()
     recordSessionSandbox('boxed', 'open', {})

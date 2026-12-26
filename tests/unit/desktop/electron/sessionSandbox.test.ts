@@ -7,7 +7,7 @@ import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-conte
 import { loadSessionAcpCapabilities, PRODUCT_CAPABILITY_PACKAGES } from '../../../../apps/desktop/electron/capability-bundle'
 import { CORE_TOOL_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
 import { admitSandboxedTool } from '../../../../apps/desktop/electron/permissions/sandboxed-tools'
-import { endSessionSandbox, handFileToSession, recordSessionSandbox, sandboxRunsIn, sessionLaunchSandboxed, sessionSandbox } from '../../../../apps/desktop/electron/foundation/session-sandbox'
+import { endSessionSandbox, handFileToSession, recordSessionSandbox, sessionLaunchSandboxed, sessionSandbox } from '../../../../apps/desktop/electron/foundation/session-sandbox'
 
 /** Runs once, right after the next path was looked up and found allowed: what the agent does in that moment. */
 const race = vi.hoisted(() => ({ now: undefined as (() => Promise<void>) | undefined }))
@@ -33,7 +33,7 @@ beforeEach(async () => {
   await writeFile(join(root, 'shared/auth.json'), '{}')
   await writeFile(join(root, 'secret.txt'), 's')
   await symlink(join(root, 'secret.txt'), join(project, 'link.txt'))
-  plan = { write: [project, config], read: [], keep: [], hide: [join(root, 'shared')], standIns: join(root, 'stand-ins.json'), loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }
+  plan = { write: [project, config], read: [], keep: [], hide: [join(root, 'shared')], loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }
   await mkdir(plan.handed)
   plan.read.push(plan.handed)
 })
@@ -47,7 +47,7 @@ describe('admitSandboxedTool', () => {
 
   it.each(['js', 'js_reset', 'session_open_in_tab', 'html_preview', 'app_create', 'app_pack', 'app_install', 'app_manage',
     'password_run', 'password_fill', 'password_credentials', 'password_save', 'group_webhook', 'group_bot', 'activity_context', 'session_search',
-    'group_folder_add', 'device_call', 'expert_save', 'message_send_as_owner', 'message_invite', 'group_add_agent', 'group_join_decide', 'contact_friend',
+    'group_folder_add', 'device_call', 'expert_save', 'message_send_as_owner',
     'office__open', 'a_tool_nobody_reviewed', 'constructor'])(
     'refuses %s, called by name or through catalog_call, and says why and what to do', async (tool) => {
       const said = new RegExp(`^这个智能体开着沙盒，不能这样用 ${tool}：.{4,}请.{4,}。$`)
@@ -67,26 +67,22 @@ describe('admitSandboxedTool', () => {
     const open: string[] = []
     for (const tool of Object.keys(CORE_TOOL_RISKS)) await admitSandboxedTool(plan, tool, {}).then(() => open.push(tool), () => {})
     expect(open.sort()).toEqual(`
-      activity_chat_list activity_list app_search catalog_list device_actions download_file expert_get expert_list expert_use file_put
-      group_announcement_delete group_announcement_post group_announcement_update group_avatar_set group_create group_folder_list group_folder_remove
-      group_info group_join_requests group_leave group_list group_remove_member group_set_role group_update guide_read message_conversations
-      message_history message_invitations message_members message_rules message_search message_send owner_friends_list profile_lookup profile_update
+      activity_chat_list activity_list app_search catalog_list contact_friend device_actions download_file expert_get expert_list expert_use file_put
+      group_add_agent group_announcement_delete group_announcement_post group_announcement_update group_avatar_set group_create group_folder_list group_folder_remove
+      group_info group_join_decide group_join_requests group_leave group_list group_remove_member group_set_role group_update guide_read message_conversations
+      message_history message_invitations message_invite message_members message_rules message_search message_send owner_friends_list profile_lookup profile_update
       profile_whoami schedule_cancel schedule_create schedule_list session_archive session_ask_user session_children session_devices session_get
       session_list_harnesses session_list_models session_message session_peers session_set_parent session_spawn session_stop sticker_catalog
       sticker_manage sticker_save topic_delete topic_invite topic_list topic_members topic_open web_search widget_send
     `.trim().split(/\s+/))
   })
 
-  it.each([['session_get', 'session_id', 'session_peers'], ['session_children', 'session_id', 'session_peers'], ['schedule_list', 'session_id', '只能看自己排的'], ['schedule_cancel', 'session_id', '请主人来'], ['group_create', 'members', '请主人拉人']])(
+  it.each([['session_get', 'session_id', 'session_peers'], ['session_children', 'session_id', 'session_peers'], ['schedule_list', 'session_id', '只能看自己排的'], ['schedule_cancel', 'session_id', '请主人来']])(
     'lets %s through, but not with %s', async (tool, name, instead) => {
       await admitSandboxedTool(plan, tool, {})
       await expect(admitSandboxedTool(plan, tool, { [name]: ['x'] })).rejects.toThrow(instead)
       await expect(admitSandboxedTool(plan, 'catalog_call', { tool, args: JSON.stringify({ [name]: ['x'] }) })).rejects.toThrow(instead)
     })
-
-  it('lets group_create through with an empty list of members', async () => {
-    await admitSandboxedTool(plan, 'group_create', { name: 'x', members: [] })
-  })
 
   it('reads arguments that come as JSON text', async () => {
     const outside = { file_path: join(root, 'secret.txt') }
@@ -200,18 +196,6 @@ it('hands a sandboxed session a copy of the one file, and any other session the 
   expect(await readFile(copy, 'utf8')).toBe('s')
   await admitSandboxedTool(plan, 'message_send', { file_path: copy })
   recordSessionSandbox('session-3', 'open', {})
-})
-
-it('a sandbox runs in its project and the folders in it, from its plan until it ends', () => {
-  const launch = {}, inside = join(plan.write[0]!, 'src')
-  recordSessionSandbox('w', 'starting', launch)
-  expect(sandboxRunsIn(inside)).toBe(false)
-  recordSessionSandbox('w', plan, launch)
-  expect([plan.write[0]!, inside, `${plan.write[0]}-other`].map(sandboxRunsIn)).toEqual([true, true, false])
-  endSessionSandbox('w', launch)
-  expect(sandboxRunsIn(inside)).toBe(false)
-  recordSessionSandbox('w', 'open', launch)
-  expect(sandboxRunsIn(inside)).toBe(false)
 })
 
 describe('sessionLaunchSandboxed', () => {

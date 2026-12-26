@@ -32,7 +32,6 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
     read: [handed, join(root, 'packages')],
     keep: [join(root, 'project/.git/hooks')],
     hide: [join(root, 'shared')],
-    standIns: join(root, 'stand-ins.json'),
     loopback: ['127.0.0.1:34201'],
     tmp,
     handed,
@@ -56,9 +55,6 @@ function fakeSrt(errors: string[] = [], wrapped = ['/usr/bin/env', '--']) {
   const load: SrtLoader = vi.fn(async () => srt as never);
   return { srt, load };
 }
-
-/** Clearing looks at the mounts of every process there is: on a busy computer that takes seconds. */
-const CLEARED = { timeout: 15_000 };
 
 describe('sandboxAcpSpawn', () => {
   it('with the sandbox off returns the very launch it was given and never loads srt', async () => {
@@ -122,57 +118,16 @@ describe('sandboxAcpSpawn', () => {
     await expect(stat(plan.handed)).rejects.toThrow('ENOENT');
   });
 
-  it.runIf(process.platform === 'linux')('mounts what a project lacks as a stand-in, until the engine has exited', async () => {
+  it('git inside knows the person\'s name', async () => {
     const plan = await sandboxPlan();
     const project = join(root, 'project');
-    await mkdir(join(project, '.git'), { recursive: true });
-    plan.keep = ['.git/commondir', '.git/config.worktree', '.mcp.json', '.agents'].map((name) => join(project, name));
-    const { srt, load } = fakeSrt();
-    vi.resetModules();
-    const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
-    const result = await sandboxAcpSpawn(launch(), plan, createScope(), load);
-    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { denyWrite: string[] } };
-    expect(filesystem.denyWrite).toEqual(plan.keep);
-    expect((await readdir(project)).sort()).toEqual(['.agents', '.git', '.mcp.json']);
-    result.release?.();
-    await vi.waitFor(async () => expect([await readdir(project), await readdir(join(project, '.git'))]).toEqual([['.git'], []]), CLEARED);
-  }, 30_000);
-
-  it.runIf(process.platform === 'linux')('takes them back when the launch fails', async () => {
-    const plan = await sandboxPlan();
-    await mkdir(join(root, 'project'));
-    plan.keep = [join(root, 'project/.mcp.json')];
-    const { srt, load } = fakeSrt();
-    vi.resetModules();
-    const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
-    (await sandboxAcpSpawn(launch(), { ...plan, keep: [] }, createScope(), load)).release?.();
-    srt.wrapWithSandboxArgv.mockRejectedValueOnce(new Error('no'));
-    await expect(sandboxAcpSpawn(launch(), plan, createScope(), load)).rejects.toThrow('no');
-    await vi.waitFor(async () => expect(await readdir(join(root, 'project'))).toEqual([]), CLEARED);
-  }, 30_000);
-
-  it('git inside knows the person\'s name, and nothing of the folders that stand for missing files', async () => {
-    const plan = await sandboxPlan();
-    const project = join(root, 'project');
-    const git = (...args: string[]) => execFileSync('git', ['-C', project, ...args], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: join(plan.handed, 'gitconfig') } });
-    await mkdir(join(project, '.claude'), { recursive: true });
-    await mkdir(join(project, '.idea'));
-    await writeFile(join(project, '.claude/CLAUDE.md'), '');
-    execFileSync('git', ['-C', project, 'init', '-q']);
+    execFileSync('git', ['init', '-q', project]);
     execFileSync('git', ['-C', project, 'config', 'user.name', 'Zoë "Z" O\\Neil']);
-    plan.keep = ['.git/hooks', '.mcp.json', '.claude', '.idea'].map((name) => join(project, name));
-    const { srt, load } = fakeSrt();
     vi.resetModules();
     const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
-    await sandboxAcpSpawn(launch(), plan, createScope(), load);
+    await sandboxAcpSpawn(launch(), plan, createScope(), fakeSrt().load);
     execFileSync('git', ['-C', project, 'config', '--unset', 'user.name']);
-    expect(git('config', 'user.name').trim()).toBe('Zoë "Z" O\\Neil');
-    // A folder with something in it is the person's own; an empty one, a stand-in among them, git inside does not see.
-    await mkdir(join(project, '.mcp.json'), { recursive: true });
-    expect(git('status', '--short', '--untracked-files=all').trim()).toBe('?? .claude/CLAUDE.md');
-    expect(git('clean', '-nd').trim()).toBe('Would remove .claude/');
-    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { denyWrite: string[] } };
-    expect(filesystem.denyWrite).toEqual([plan.keep[0], plan.keep[1], plan.keep[2], plan.keep[3]]);
+    expect(execFileSync('git', ['-C', project, 'config', 'user.name'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: join(plan.handed, 'gitconfig') } }).trim()).toBe('Zoë "Z" O\\Neil');
   });
 
   it('an engine Gugu installed can be read behind its launcher: that version, not the ones beside it', async () => {

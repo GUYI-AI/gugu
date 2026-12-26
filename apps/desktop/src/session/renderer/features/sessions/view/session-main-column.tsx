@@ -27,7 +27,6 @@ import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { isSessionOwnedTab } from '../../apps/session-owned-tab';
 import { openSessionInSessionWhenReady } from '../open-session-in-session';
 import { PaneEmptyState } from '../pane-empty-state';
-import { HeldScripts } from './held-scripts';
 import { keepBlockFilled } from './keep-block-filled';
 import { ChatWorkspaceNewTab } from '@renderer/features/tabs/chat-workspace-new-tab';
 import { SplitPaneHotkey, TabBarAddMenu } from '../tab-bar-actions';
@@ -147,16 +146,13 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
         onDragEnd={drag.onDragEnd}
         onDragCancel={drag.onDragCancel}
       >
-        <div className="flex h-full min-h-0 min-w-0 flex-col">
-        <HeldScripts />
-        <div className="min-h-0 min-w-0 flex-1" data-session-panes="">
+        <div className="h-full min-h-0 min-w-0" data-session-panes="">
           <PaneTreeView layout={paneLayout} chatChrome={{
             actions: <SessionBlockActions />,
             addTab: <ChatWorkspaceNewTab layout={paneLayout} />,
             reserveShellRestoreLane: screenColumnRestoreLane(place.blockId),
             leadingReservePx: windowId ? auxLeadingReserve() : undefined,
           }} renderPane={(paneId, first, last, part) => <PaneCell paneId={paneId} part={part} atLeftEdge={first} atBlockEdge={last} draggingTabId={drag.dragging} />} />
-        </div>
         </div>
         <TabDragOverlay />
       </DndContext>

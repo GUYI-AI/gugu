@@ -19,13 +19,7 @@ const bus = vi.hoisted(() => {
 
 // This computer's disk, as the process drawing the page reads it.
 const disk = vi.hoisted(() => ({ readBytes: undefined as undefined | ((path: string, options?: unknown) => unknown) }));
-vi.mock('@gugu/session-core/files', async (original) => ({ ...await original<object>(), FileSystem: class { readBytes(path: string, options?: unknown) { return disk.readBytes!(path, options); } } }));
-// The same disk for what is read inside a project; how a link there is met: preview-inside.test.ts.
-vi.mock('@gugu/core/local/files/openChecked', () => ({ openChecked: async (path: string) => {
-  const result = await disk.readBytes!(path) as { success: boolean; data: { bytes: Uint8Array; totalSize: number } };
-  if (!result.success) throw Object.assign(new Error('unreadable'), { code: 'ENOENT' });
-  return { stat: async () => ({ size: result.data.totalSize }), readFile: async () => result.data.bytes, close: async () => {} };
-} }));
+vi.mock('@gugu/session-core/files', () => ({ FileSystem: class { readBytes(path: string, options?: unknown) { return disk.readBytes!(path, options); } } }));
 vi.mock('electron', () => ({ protocol: { isProtocolHandled: () => false, handle: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 // The chat folder a document is in, as the signed-in person reads it (app-files.ts): one document and the files beside it.
@@ -549,7 +543,7 @@ function workspaceFilesFromRpc() {
   const exports = {} as { workspace: typeof import('../../rpc').rpcRouter.workspace };
   runInNewContext(outputText, {
     exports, createRPCNamespace, createWorkspaceFileSystemController,
-    gitWorktreeController: {}, editorBufferController: {}, heldScriptsController: {},
+    gitWorktreeController: {}, editorBufferController: {},
     require: (specifier: string) => {
       if (specifier === './core/apps/app-files') return chatFiles;
       throw new Error(`Unexpected workspace RPC dependency: ${specifier}`);

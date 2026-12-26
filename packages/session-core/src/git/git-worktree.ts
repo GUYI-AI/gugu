@@ -266,8 +266,9 @@ export class GitWorktree implements IGitWorktree {
     const relativePath = this.toRelativePath(filePath);
     try {
       await this.exec.exec(['ls-files', '--error-unmatch', '--', relativePath]);
-      const changed = await Promise.all([[], ['--cached']].map((where) => this.exec.exec(['diff', ...where, '--numstat', '--', relativePath])));
-      return changed.every(({ stdout }) => !stdout);
+      await this.exec.exec(['diff', '--quiet', '--', relativePath]);
+      await this.exec.exec(['diff', '--cached', '--quiet', '--', relativePath]);
+      return true;
     } catch {
       return false;
     }
@@ -307,10 +308,10 @@ export class GitWorktree implements IGitWorktree {
       : ['diff', '--name-status', '-z', resolved.ref];
 
     const [numstatResult, nameStatusResult] = await Promise.all([
-      this.exec.exec(diffArgs).catch(() => null),
+      this.exec.exec(diffArgs).catch(() => ({ stdout: '' })),
       this.exec.exec(nameArgs).catch(() => ({ stdout: '' })),
     ]);
-    const numstat = numstatResult && parseNumstat(numstatResult.stdout);
+    const numstat = parseNumstat(numstatResult.stdout);
     const changes: GitChange[] = [];
 
     const entries = nameStatusResult.stdout.split('\0');
@@ -319,9 +320,7 @@ export class GitWorktree implements IGitWorktree {
       const original = entries[i++];
       const filePath = /^[RC]/.test(code) ? entries[i++] : original;
       if (!filePath) continue;
-      const stat = numstat?.get(filePath);
-      // Only touched, not changed (`@@@git-sandboxed-project`).
-      if (numstat && !stat) continue;
+      const stat = numstat.get(filePath);
       changes.push({
         path: this.toAbsolutePath(filePath),
         status: mapGitChangeStatus(code),

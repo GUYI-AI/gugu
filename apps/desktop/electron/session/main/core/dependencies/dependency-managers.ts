@@ -1,4 +1,3 @@
-import { answerInstalledOfferedAgents } from './installed-offered-agents';
 import type { Platform } from '@gugu/session-core/deps';
 import {
   CORE_DEPENDENCIES,
@@ -187,7 +186,6 @@ export function installedOfferedAgents(): string[] | null {
     .filter((dependency) => localDependencyManager.get(dependency.id)?.status === 'available')
     .map((dependency) => dependency.id);
 }
-answerInstalledOfferedAgents(installedOfferedAgents);
 
 function noteOfferedAgentsInventoried(startedAt: number): void {
   if (offeredAgentsInventoryFinished) return;

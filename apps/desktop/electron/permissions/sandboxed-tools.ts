@@ -16,8 +16,7 @@ import type { AdmittedCall } from './transport'
  *
  * Refused is any tool nobody has reviewed, an App's (`<app>__<tool>`) or a connected service's too; and of the others only
  * what goes round the sandbox: it has something outside run a program or open a page, reads or writes files outside the
- * project, hands over keys, works another computer, speaks as the owner, or brings anyone into a group (what writes to a
- * group is held to that in `requireSeat`, gugu-im-server.mjs). Each refusal says why and what to do instead.
+ * project, hands over keys, works another computer, or speaks as the owner. Each refusal says why and what to do instead.
  */
 const REFUSED: Readonly<Record<string, string>> = Object.fromEntries(([
   ['js js_reset', '它操作的是沙盒外的页面和软件。需要的话，请主人自己操作，或者交给没开沙盒的智能体'],
@@ -31,7 +30,6 @@ const REFUSED: Readonly<Record<string, string>> = Object.fromEntries(([
   ['device_call', '它直接操作电脑。请主人自己操作，或者交给没开沙盒的智能体'],
   ['expert_save', '存下的专家会在沙盒外用。请把内容写成项目里的文件，请主人来存'],
   ['message_send_as_owner', '它不经主人确认就用主人的名义发消息。请把要说的话给主人，由主人来发'],
-  ['message_invite group_add_agent group_join_decide contact_friend', '沙盒里的智能体不能让谁进群，包括它自己。请主人自己拉'],
 ] as const).flatMap(([tools, why]) => tools.split(' ').map((tool) => [tool, why])))
 /** Reviewed, and not in the inventory: what they make goes through Gugu. */
 const MEDIA = new Set(['generate_image', 'generate_video', 'transcribe_audio'])
@@ -41,7 +39,6 @@ const REFUSED_WITH: Readonly<Record<string, readonly [name: string, why: string]
   session_children: ['session_id', '会看到别的会话说过的话。名字和状态可以用 session_peers 看'],
   schedule_list: ['session_id', '会看到别的会话排了什么。只能看自己排的'],
   schedule_cancel: ['session_id', '会取消别的会话排的事。只能取消自己排的，别的请主人来'],
-  group_create: ['members', '沙盒里的智能体不能拉人进群。请先建只有主人和你的群，再请主人拉人'],
 }
 
 function requireAllowed(tool: string, args: Record<string, unknown>): void {

@@ -57,7 +57,7 @@ describe('carrying the machine\'s home into an account\'s', () => {
 
   it('leaves exactly what is not an account\'s, and carries a name the list does not know', async () => {
     const left = ['acp-bridges', 'agent-homes', 'agents', 'attachments', 'auth.json', 'bin', 'bots', 'cache', 'capability-packages', 'desktop-user-data-path',
-      'device-reads', 'device-runtime-owner.json', 'devices', 'engine-pids', 'file-cache', 'file-store', 'private', 'project-files', 'sandboxed-projects', 'terminal-starts']
+      'device-reads', 'device-runtime-owner.json', 'devices', 'engine-pids', 'file-cache', 'file-store', 'private', 'project-files', 'terminal-starts']
     // The roster and the sign-ins are carried agent by agent (above).
     const names = [...Object.keys(HOME).filter(name => name !== 'agents.json'), 'from-another-version']
     rmSync(machine, { recursive: true })

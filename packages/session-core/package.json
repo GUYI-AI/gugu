@@ -65,7 +65,6 @@
     "./mcp": "./src/mcp/index.ts",
     "./git": "./src/git/index.ts",
     "./git/status-reader": "./src/git/status-reader.ts",
-    "./git/git-env": "./src/git/git-env.ts",
     "./git/status-worker": "./src/git/status-worker.ts",
     "./lib": "./src/lib/index.ts",
     "./pty": "./src/pty/index.ts",

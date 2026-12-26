@@ -15,9 +15,7 @@ export class GitRepositoryFetchService {
 
   constructor(
     private readonly gitRepository: GitRepositoryFetchTarget,
-    private readonly getRemote: () => Promise<string | undefined>,
-    /** A sandbox runs in this repository now: its agent could put a link where the fetch writes. */
-    private readonly sandboxed: () => boolean
+    private readonly getRemote: () => Promise<string | undefined>
   ) {}
 
   /** Start the background fetch loop: immediate fetch, then every `intervalMs`. */
@@ -73,9 +71,8 @@ export class GitRepositoryFetchService {
     }, this.intervalMs);
   }
 
-  /** The background loop skips a repository with no remote, and one a sandbox runs in (an explicit fetch() still runs). */
+  /** A repository with no remote has nothing to fetch: the background loop skips it (an explicit fetch() still runs). */
   private async _canBackgroundFetchWithoutPrompt(): Promise<boolean> {
-    if (this.sandboxed()) return false;
     try {
       return (await this.gitRepository.getRemotes()).length > 0;
     } catch {

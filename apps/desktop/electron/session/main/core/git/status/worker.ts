@@ -1,5 +1,5 @@
 import { parentPort } from 'node:worker_threads'
-import { createGitExec } from '@gugu/session-core/git/git-env'
+import { createBoundExec } from '@gugu/session-core/exec'
 import { readGitStatus } from '@gugu/session-core/git/status-reader'
 import type { GitStatusWorkerRequest } from '@gugu/session-core/git/status-worker'
 
@@ -20,9 +20,7 @@ port.on('message', (request: GitStatusWorkerRequest) => {
     return
   }
   const abort = new AbortController()
-  // @@@git-untrusted-submodules - the same hardened git exec as everywhere else, so an agent-writable worktree's
-  // submodule configs never run during the status this worker computes.
-  const exec = createGitExec({ executable: request.file, cwd: request.worktree, env: request.env, sandboxed: request.sandboxed })
+  const exec = createBoundExec({ file: request.file, cwd: request.worktree, env: request.env })
   const done = readGitStatus(request.worktree, exec, abort.signal)
     .then(
       (result) => port.postMessage({ id: request.id, result }),

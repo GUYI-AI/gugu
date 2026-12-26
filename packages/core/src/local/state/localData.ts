@@ -42,7 +42,7 @@ export const HOME = {
   'private-service-permissions': 'account',
   'reaped-agents.json': 'account',
   'runtime-fork-ownership': 'account',
-  // One folder per sandboxed session, its engine's own config folder and records; and what Gugu made in projects for them.
+  // One folder per sandboxed session, its engine's own config folder and records.
   'sandbox-homes': 'account',
   'skill-library': 'account',
   'task-funding': 'account',
@@ -53,8 +53,6 @@ export const HOME = {
   // One per harness, not per account: account processes use the machine's where it is (config-root.ts @@@agent-homes-shared).
   'agent-homes': 'computer',
   'auth.json': 'computer',
-  // The projects a sandbox has run in: what its agent left there is there for every account.
-  'sandboxed-projects': 'computer',
   'desktop-user-data-path': 'computer',
   'device-runtime-owner.json': 'computer',
   devices: 'computer',

@@ -3,11 +3,10 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '@gugu/core/local/childProcess';
 import { HarnessStartupError } from '@gugu/session-core/agents/plugins';
-import { holdStandIns } from '@gugu/core/local/files/standIns';
 import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { diskWindowsShimReader, resolvePosixNodeScriptEntry } from '@gugu/session-core/exec';
 import type { AgentHostAcpSpawn } from '@gugu/session-core/agents/plugins';
@@ -119,19 +118,12 @@ async function programFolders(files: readonly (string | undefined)[], home: stri
   return [...new Set(folders)].filter((folder) => !isWithin(home, folder));
 }
 
-/**
- * git's own settings inside. The person's are hidden with their home folder, so the name for a commit comes along; and
- * git may not try to delete the empty folders above, which `stash -u` and `clean -d` would, and fail.
- */
-async function gitSettings(plan: AgentSandboxPlan, kept: readonly string[]): Promise<string> {
-  const [project] = plan.write as [string];
-  const own = (key: string) => promisify(execFile)('git', ['-C', project, 'config', key]).then(({ stdout }) => stdout.trim(), () => '');
+/** git's own settings inside: the person's are hidden with their home folder, so the name for a commit comes along. */
+async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
+  const own = (key: string) => promisify(execFile)('git', ['-C', plan.write[0]!, 'config', key]).then(({ stdout }) => stdout.trim(), () => '');
   const [name, email] = await Promise.all([own('user.name'), own('user.email')]);
-  const [file, ignored] = [join(plan.handed, 'gitconfig'), join(plan.handed, 'gitignore')];
-  const empty = async (path: string) => !(await readdir(path).catch(() => [path])).length;
-  const folders = await Promise.all(kept.filter((path) => isWithin(path, project)).map(async (path) => (await empty(path) ? `**/${relative(project, path)}/\n` : '')));
-  await writeFile(ignored, folders.join(''));
-  await writeFile(file, `[core]\nexcludesFile = ${JSON.stringify(ignored)}\n[user]\n${name && `name = ${JSON.stringify(name)}\n`}${email && `email = ${JSON.stringify(email)}\n`}`);
+  const file = join(plan.handed, 'gitconfig');
+  await writeFile(file, `[user]\n${name && `name = ${JSON.stringify(name)}\n`}${email && `email = ${JSON.stringify(email)}\n`}`);
   return file;
 }
 
@@ -158,43 +150,36 @@ export async function sandboxAcpSpawn(
     .filter((path): path is string => !!path);
   const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home, plan.failed);
 
-  // macOS refuses by path, there or not; Linux mounts, so what is missing gets a stand-in (`@@@stand-ins`) until the engine has exited.
-  const { kept, release } = process.platform === 'linux' ? await holdStandIns(plan.standIns, plan.write[0]!, plan.keep) : { kept: plan.keep, release: async () => {} };
-  const letGo = () => { void release().catch((error: unknown) => console.warn('sandbox: a stand-in was left in the project', error)); };
-  try {
-    // Set inside the sandbox, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY
-    // sends local addresses past the proxy, the only way to Gugu's ports.
-    const inside = [...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=',
-      `GIT_CONFIG_GLOBAL=${await gitSettings(plan, kept)}`];
-    const { argv } = await srt.wrapWithSandboxArgv(
-      ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '),
-      undefined,
-      {
-        filesystem: {
-          denyRead: [...await privateFolders(home), ...existing(plan.hide)],
-          allowRead: [...plan.write, ...plan.read, ...programs, ...srtOwn, ...existing(SYSTEM_IN_RUN)],
-          allowWrite: [...plan.write],
-          denyWrite: [...kept],
-        },
+  // macOS refuses by path, there or not; Linux mounts, so only what is there.
+  const kept = process.platform === 'linux' ? existing(plan.keep) : plan.keep;
+  // Set inside the sandbox, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY
+  // sends local addresses past the proxy, the only way to Gugu's ports.
+  const inside = [...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=',
+    `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
+  const { argv } = await srt.wrapWithSandboxArgv(
+    ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '),
+    undefined,
+    {
+      filesystem: {
+        denyRead: [...await privateFolders(home), ...existing(plan.hide)],
+        allowRead: [...plan.write, ...plan.read, ...programs, ...srtOwn, ...existing(SYSTEM_IN_RUN)],
+        allowWrite: [...plan.write],
+        denyWrite: kept,
       },
-      undefined,
-      spawn.cwd,
-      { commandId }
-    );
-    const [command, ...args] = argv;
-    if (!command) throw new Error('srt returned no command');
-    return {
-      ...spawn,
-      command,
-      args,
-      release: () => {
-        spawn.release?.();
-        srt.cleanupAfterCommand();
-        letGo();
-      },
-    };
-  } catch (error) {
-    letGo();
-    throw error;
-  }
+    },
+    undefined,
+    spawn.cwd,
+    { commandId }
+  );
+  const [command, ...args] = argv;
+  if (!command) throw new Error('srt returned no command');
+  return {
+    ...spawn,
+    command,
+    args,
+    release: () => {
+      spawn.release?.();
+      srt.cleanupAfterCommand();
+    },
+  };
 }

@@ -33,8 +33,6 @@ export const agentSandboxPlanSchema = z.object({
   keep: z.array(z.string()),
   /** Never readable but for what `read` names in them, wherever they are: the person's config folder of this harness, with its sign-in. */
   hide: z.array(z.string()),
-  /** Where Gugu writes down what it made in the project for `keep` (`@@@stand-ins`). */
-  standIns: z.string(),
   /** `host:port` of Gugu's own local services; nothing else is reachable. */
   loopback: z.array(z.string()),
   tmp: z.string(),

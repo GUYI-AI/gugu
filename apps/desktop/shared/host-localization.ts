@@ -185,21 +185,12 @@ const HOST_CATALOG = {
         feishuPersonalUnconfirmed: '飞书未能确认个人账号的授权，请重新连接。',
         authorizationInvalid: '授权已失效，请重新连接。',
       },
-      /** 开过沙盒的项目里,咕咕不跑的 git(`@@@sandboxed-projects`)。 */
-      gitNotRun: {
-        project: '咕咕没有运行这条 git 命令：这里的 .git 不是普通文件夹，在 {project} 里用沙盒跑过的智能体能改它的设置。请先看一下设置，再到终端里自己运行。',
-        folder: '咕咕没有运行这条 git 命令：{folder} 有自己单独的 git 设置，在 {project} 里用沙盒跑过的智能体能改它。要在咕咕里用，请把它移到 {project} 外面；或者先看一下设置，再到终端里自己运行。',
-        link: '咕咕没有运行这条 git 命令：{link} 是指向 {to} 的链接，是这里第一次用沙盒之后才出现的，git 会顺着它写到那边。如果不是你放的，删掉它再试。',
-      },
       /** 沙盒开不起来、会话不能进沙盒时给人看的话。 */
       sandbox: {
         untested: '{agent} 还没在沙盒里测过，所以不能在沙盒里运行。请换一个智能体，或者在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
         root: '咕咕现在以 root 身份运行，沙盒拦不住智能体读只有 root 能读的系统文件，所以不能开。请用普通用户运行咕咕，或者在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
         account: '沙盒还不支持用账号登录的智能体。请让这个会话改用咕咕额度，或你自己添加的模型；不需要沙盒的话，在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
         homeFolder: '这个会话的文件夹包含你的整个主目录，所以不能在沙盒里运行。请换一个项目文件夹。',
-        recordTooLarge: '不能从这个会话分叉：它的记录太大了（超过 {size} MB）。请新建一个会话，把需要的内容告诉它。',
-        diskFull: '不能从这个会话分叉：磁盘空间不够，放不下它的记录。请清出一些空间再试。',
-        recordUnreadable: '不能从这个会话分叉：它的记录有一部分读不出来。请再试一次，还是不行就新建一个会话。',
         chatOnly: '终端还不支持沙盒，所以开着沙盒的会话只能用聊天。',
         terminalDefault: '终端还不支持沙盒。请改用聊天，或者在 市场 → 智能体 → 高级 里关掉这个智能体的沙盒。',
         /** 起沙盒的那个进程说的,随这一次的计划带过去。 */
@@ -210,8 +201,6 @@ const HOST_CATALOG = {
           linkedFolder: '沙盒没能启动：智能体要用的程序 {file} 装在一个软链接文件夹里，沙盒里找不到它。请把它装到普通文件夹里，或者在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
         },
       },
-      /** 起终端会话时没跑 shellSetup,而引擎没起来(`@@@scripts-by-hand`)。 */
-      startedWithoutShellSetup: '沙盒里的智能体可能改过项目 shellSetup 用到的文件，所以这次没有运行它；没起来可能就是因为这个。请先检查 shellSetup 和它用到的文件，确认没问题再点「重试」，重试时会运行它。',
       sessionOptions: {
         noRuntime: '这台机器上没有运行中的 ACP 会话，无法修改选项。',
         notRunning: '这条会话未在运行，运行后才能修改选项。',
@@ -711,19 +700,11 @@ const HOST_CATALOG = {
         feishuPersonalUnconfirmed: 'Feishu could not confirm the authorization of your personal account. Connect again.',
         authorizationInvalid: 'The authorization is no longer valid. Connect again.',
       },
-      gitNotRun: {
-        project: 'Gugu did not run this git command. The .git here is not an ordinary folder, so an agent that ran in a sandbox in {project} can change its settings. Check them, then run git yourself in a terminal.',
-        folder: 'Gugu did not run this git command. {folder} has git settings of its own, and an agent that ran in a sandbox in {project} can change them. To use it in Gugu, move it out of {project}. Or check its settings, then run git yourself in a terminal.',
-        link: 'Gugu did not run this git command. {link} is a link to {to}. It was not there before a sandbox first ran here, and git would write through it. If you did not put it there, delete it and try again.',
-      },
       sandbox: {
         untested: '{agent} has not been tested in the sandbox, so it cannot run there. Choose another agent, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
         root: 'Gugu is running as root, and the sandbox cannot keep an agent away from system files that only root can read. Run Gugu as an ordinary user, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
         account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, turn it off in Marketplace → Agents → Advanced, then start a new session.',
         homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run in the sandbox. Choose a project folder instead.',
-        recordTooLarge: 'This session cannot be forked: its record is too large (over {size} MB). Start a new session and tell it what it needs to know.',
-        diskFull: 'This session cannot be forked: there is not enough disk space for its record. Free some space, then try again.',
-        recordUnreadable: 'This session cannot be forked: part of its record cannot be read. Try again. If that fails, start a new session.',
         chatOnly: 'Terminals do not support the sandbox yet, so a sandboxed session can only be a chat.',
         terminalDefault: 'Terminals do not support the sandbox yet. Use a chat instead, or turn off the sandbox for this agent in Marketplace → Agents → Advanced.',
         start: {
@@ -733,7 +714,6 @@ const HOST_CATALOG = {
           linkedFolder: 'The sandbox could not start: the agent needs {file}, which is installed in a linked folder and cannot be found in the sandbox. Install it in an ordinary folder, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
         },
       },
-      startedWithoutShellSetup: 'A sandboxed agent may have changed files that the project\'s shellSetup uses, so it was not run this time. That may be why the agent did not start. Check shellSetup and those files first, then choose Retry, which runs it.',
       sessionOptions: {
         noRuntime: 'No ACP session is running on this machine, so options cannot be changed.',
         notRunning: 'This session is not running. Its options can be changed once it runs.',

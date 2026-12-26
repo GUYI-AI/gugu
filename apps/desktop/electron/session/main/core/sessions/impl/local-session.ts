@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { diskWindowsShimReader } from '@gugu/session-core/exec';
 import { isAutoApproveIntent, resolveSessionPermissionMode } from '@gugu/session-core/acp';
-import { sandboxedAround } from '@main/core/acp/sandboxed-projects';
 import { agentHookService, providerSupportsNativeStartHook } from '@main/core/agent-hooks/agent-hook-service';
 import { SCREEN_LINES, firstTurnNotTakenMessage, watchFirstTurnTaken } from './pty-first-turn-watch';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
@@ -144,14 +143,13 @@ function describeCancelledStart(
   );
 }
 
-function describeStartupExit({ exitCode, signal }: PtyExitInfo, { isResuming, shellSetupHeld }: LocalStart, providerSessionId: string | undefined): Error {
+function describeStartupExit({ exitCode, signal }: PtyExitInfo, isResuming: boolean, providerSessionId: string | undefined): Error {
   const reason =
     signal !== undefined
       ? `signal ${String(signal)}`
       : exitCode !== undefined
         ? `exit code ${exitCode}`
         : 'an unknown exit status';
-  if (shellSetupHeld) return new HarnessStartupError(sessionHostCopy().startedWithoutShellSetup);
   if (!isResuming) return new HarnessStartupError(`The agent exited (${reason}).`);
   return new HarnessStartupError(
     `Agent session failed to resume${providerSessionId ? ` thread ${providerSessionId}` : ''} (${reason}).`
@@ -205,10 +203,6 @@ type LocalStart = {
   spawnSize: PtySize;
   spawnToken: SessionSpawnToken;
   isResuming: boolean;
-  /** A person asked for this very start. */
-  byPerson: boolean;
-  /** The project has a shellSetup and this start did not run it (`@@@scripts-by-hand`). */
-  shellSetupHeld?: boolean;
   forkFromProviderSessionId?: string;
   initialPrompt?: string;
   startedAt: number;
@@ -319,15 +313,13 @@ export class LocalSessionProvider implements SessionProvider {
     },
     isResuming: boolean = false,
     initialPrompt?: string,
-    forkFromProviderSessionId?: string,
-    byPerson = false
+    forkFromProviderSessionId?: string
   ): Promise<void> {
     return this.startSessionInternal(
       session,
       initialSize,
       isResuming,
       initialPrompt,
-      byPerson,
       forkFromProviderSessionId
     );
   }
@@ -346,7 +338,6 @@ export class LocalSessionProvider implements SessionProvider {
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
-    byPerson: boolean,
     forkFromProviderSessionId?: string
   ): Promise<void> {
     const ptySessionId = makePtySessionId(session.projectId, session.id, session.id);
@@ -358,7 +349,6 @@ export class LocalSessionProvider implements SessionProvider {
       initialSize,
       isResuming,
       initialPrompt,
-      byPerson,
       forkFromProviderSessionId
     ).finally(() => {
       if (this.startsInFlight.get(ptySessionId) === run) this.startsInFlight.delete(ptySessionId);
@@ -379,7 +369,6 @@ export class LocalSessionProvider implements SessionProvider {
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
-    byPerson: boolean,
     // Only the initial fork spawn carries the source id; later spawns resume the child id.
     forkFromProviderSessionId?: string
   ): Promise<void> {
@@ -412,7 +401,7 @@ export class LocalSessionProvider implements SessionProvider {
       lastMark = at;
     };
     const attempt: LocalStart = {
-      session, plugin, ptySessionId, spawnSize, spawnToken, isResuming, byPerson,
+      session, plugin, ptySessionId, spawnSize, spawnToken, isResuming,
       forkFromProviderSessionId, initialPrompt, startedAt, marks, mark,
       tmuxEnabled: false,
       sessionpageHostLifecycleStarted: false,
@@ -566,10 +555,6 @@ export class LocalSessionProvider implements SessionProvider {
     // #5331 台账:平台模型这一发从前是 sessionpage hook 的**参数表达式**,无法单独计时。
     const platformModelForSpawn = await sessionPlatformModel(session.id);
     mark('platform-model');
-    // `@@@scripts-by-hand`: one that was there before starts by itself, when its page is there or a message comes; so does a
-    // new one that an automation, an agent or an App made.
-    const byItself = !attempt.byPerson && (isResuming || !!(session.automationRunId || session.spawnedBySessionId || session.spawnedByExtensionId));
-    attempt.shellSetupHeld = !!this.shellSetup && byItself && await sandboxedAround(this.sessionPath) !== null;
     return {
       workspaceTrust, sessionpageHook, agentSession, runContext, executableCli, compatibleRuntime,
       ...startup, storageForkedProviderSessionId, commandResuming, platformModelForSpawn,
@@ -983,7 +968,7 @@ export class LocalSessionProvider implements SessionProvider {
         cwd: this.sessionPath,
         command: { kind: 'argv', command: agentCommand.command, args: agentCommand.args },
         shellProfile: this.shellProfile,
-        shellSetup: attempt.shellSetupHeld ? undefined : this.shellSetup,
+        shellSetup: this.shellSetup,
         tmuxEnabled,
         tmuxSessionName,
         attachOnly: start === 'reattach',
@@ -1170,8 +1155,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   /** Life decides what an ended engine means (rest, start again, or a failed start): nothing restarts here. */
-  private settleExitedEngine(attempt: LocalStart, info: PtyExitInfo, resumeProviderSessionId: Session['providerSessionId']): void {
-    const { session, ptySessionId } = attempt;
+  private settleExitedEngine({ session, ptySessionId, isResuming }: LocalStart, info: PtyExitInfo, resumeProviderSessionId: Session['providerSessionId']): void {
     this.supervisor.stop(ptySessionId);
     // @@@exit-settles-in-process (#6380) —— 进程真的没了,harness 不会再打回任何一条 hook 边沿 ⇒ 这一轮在不在跑
     // 交给唯一的写入者落 idle,与 stopSession 同一条进程内调用。
@@ -1186,7 +1170,7 @@ export class LocalSessionProvider implements SessionProvider {
     }
     // A crash is shown where a failed spawn is, whether Life starts it again or rests it, and the open task page
     // gets the failure with its retry (its start already answered at the channel stage, before this exit).
-    const failure = describeStartupExit(info, attempt, resumeProviderSessionId);
+    const failure = describeStartupExit(info, isResuming, resumeProviderSessionId);
     emitSessionSpawnFailure(session, failure);
     events.emit(sessionDeliveryFailedChannel, { sessionId: session.id, projectId: session.projectId, message: failure.message });
     engineExited(session.id, info, failure);

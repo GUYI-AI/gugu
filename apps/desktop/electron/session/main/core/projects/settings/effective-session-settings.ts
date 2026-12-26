@@ -1,4 +1,4 @@
-import { isFileNotFoundError, type IFileSystem } from '@gugu/session-core/files';
+import type { IFileSystem } from '@gugu/session-core/files';
 import {
   defaultShareableProjectSettings,
   shareableProjectSettingsSchema,
@@ -13,17 +13,16 @@ import type { ProjectSettingsProvider } from './provider';
  */
 export async function getEffectiveSessionSettings(args: {
   projectSettings: ProjectSettingsProvider;
-  sessionFs: Pick<IFileSystem, 'stat' | 'readText'>;
+  sessionFs: Pick<IFileSystem, 'exists' | 'readText'>;
   sessionConfigPath: string;
 }): Promise<ProjectSettings> {
   const { projectSettings, sessionFs, sessionConfigPath } = args;
   const localShareableSettings = shareableProjectSettingsSchema.parse(await projectSettings.get());
   const defaults = defaultShareableProjectSettings();
   const invalid = (reason: string) => new Error(`Invalid session config ${sessionConfigPath}: ${reason}`);
-  const found = await sessionFs.stat(sessionConfigPath);
-  if (!found.success && !isFileNotFoundError(found.error)) throw invalid(`cannot check it (${found.error.message})`);
-  // A folder there is a sandbox's stand-in (`@@@stand-ins`).
-  if (!found.success || found.data.type === 'directory') return mergeShareableProjectSettings(defaults, localShareableSettings);
+  const exists = await sessionFs.exists(sessionConfigPath);
+  if (!exists.success) throw invalid(`cannot check it (${exists.error.message})`);
+  if (!exists.data) return mergeShareableProjectSettings(defaults, localShareableSettings);
   const content = await sessionFs.readText(sessionConfigPath);
   if (!content.success) throw invalid(`cannot read it (${content.error.message})`);
   if (content.data.truncated) throw invalid(`it is larger than the readable limit (${content.data.totalSize} bytes)`);

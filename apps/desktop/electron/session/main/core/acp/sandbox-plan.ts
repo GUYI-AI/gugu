@@ -3,20 +3,16 @@ import { mkdtemp, readFile, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
-import { clearStandIns } from '@gugu/core/local/files/standIns';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { prepareSandboxHome, sandboxConfigRoot, standInRecord } from '@main/core/sessions/sandbox-home';
+import { prepareSandboxHome, sandboxConfigRoot } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
-import { projects, sessions, workspaces } from '@main/db/schema';
-import { events } from '@main/lib/events';
-import { scriptsHeldChannel } from '@shared/core/sessions/provisionEvents';
+import { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { projectGuard } from './project-guard';
-import { rememberSandboxedProject } from './sandboxed-projects';
 import { sessionHostCopy } from '@main/core/host-copy';
 import { SANDBOX_STAYS_ON, sandboxServices } from '../../../../foundation/session-sandbox';
 import { hostText } from '../../../../../shared/host-localization';
@@ -66,16 +62,6 @@ export async function sandboxAtBirth(input: {
   }
   return true;
 }
-
-/** Folders inside the project that are open in Gugu as well: their sessions and git run outside this sandbox. */
-async function openInside(project: string): Promise<string[]> {
-  const rows = [...await db.select({ path: projects.path }).from(projects), ...await db.select({ path: workspaces.path }).from(workspaces)];
-  const real = await Promise.all(rows.map(({ path }) => (path?.startsWith(sep) ? realpath(path).catch(() => null) : null)));
-  return [...new Set(real)].filter((path): path is string => !!path?.startsWith(project + sep));
-}
-
-/** What a Gugu that was killed left in projects while its sandboxes ran. */
-export const clearSandboxLeftovers = (): Promise<void> => clearStandIns(standInRecord());
 
 /** What Gugu laid out for this start in the folder it keeps such packages in: the folder has other sessions' system prompts too. */
 function packagesNamed(...start: unknown[]): string[] {
@@ -127,15 +113,12 @@ export async function planSandbox(
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
   const config = await sessionConfigRoot(input, bring);
   const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
-  const inside = await openInside(project);
-  if (await rememberSandboxedProject(project)) events.emit(scriptsHeldChannel, {});
   const sandbox: AgentSandboxPlan = {
     write: [project, config, tmp!],
     // Gugu's tools, prompts and skills for this start, the person's skills and instructions, and this start's own settings files.
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...packagesNamed(input, runContext), ...await hostFiles(input.sessionMeta)],
-    keep: (await Promise.all([project, ...inside].map(projectGuard))).flat(),
+    keep: projectGuard(project),
     hide: shared,
-    standIns: standInRecord(),
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,

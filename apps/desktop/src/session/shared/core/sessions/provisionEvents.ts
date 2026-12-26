@@ -16,8 +16,6 @@ export const sessionProvisionProgressChannel = defineEvent<{
 }>('session:provision-progress');
 
 export type LifecycleScriptType = 'setup' | 'run' | 'teardown';
-/** A sandbox runs in a project for the first time: from now on its scripts are held back (`@@@scripts-by-hand`). */
-export const scriptsHeldChannel = defineEvent<Record<string, never>>('session:scripts-held');
 export type LifecycleScriptOrigin = 'auto-setup' | 'auto-run' | 'manual' | 'workspace-destroy';
 
 type LifecycleScriptStatusEvent = {

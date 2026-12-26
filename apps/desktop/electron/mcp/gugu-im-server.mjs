@@ -369,17 +369,14 @@ function encodeImValue(value, { messageRows }) {
   return out
 }
 
-/** What lets anyone into a group stays with the owner (@@@sandbox-seat). */
-const withoutJoinToken = (key, value) => key === 'join_token' ? undefined : value
-
 /** host → agent: encode ids in whatever the handler returned (JSON text, or the `sent (id=…)` receipt). */
-function encodeImOutput(name, out, sandboxed) {
+function encodeImOutput(name, args, out) {
   if (typeof out !== 'string') return out
   const messageRows = MESSAGE_ROW_TOOLS.has(name)
   const trimmed = out.trim()
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try {
-      return JSON.stringify(encodeImValue(JSON.parse(trimmed, sandboxed ? withoutJoinToken : undefined), { messageRows }))
+      return JSON.stringify(encodeImValue(JSON.parse(trimmed), { messageRows }))
     } catch {
       return out
     }
@@ -766,29 +763,6 @@ export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
   }
   return resolved
 }
-
-/**
- * @@@sandbox-seat - a sandboxed agent brings no one into a group they are not in, itself included. The server seats an
- * agent that speaks or opens a topic where only its owner is, and one named when a topic opens, so whatever writes to a
- * chat asks here, right before the write itself: it, and whoever it names, must be in the group now (a topic's is the one
- * it grew from). Asked at every write; when that cannot be told, the answer is no. Nor does it open the group for others
- * to come in by themselves (`OPENS_GROUP`, `join_token`).
- */
-async function requireSeat(deps, chatId, named = []) {
-  if (!deps.context.sandboxed?.()) return
-  let seated
-  try {
-    const group = await folderChatIdOf(deps, chatId)
-    seated = new Set((await memberRowsOfMyChat(group, deps)).map((member) => String(member.user_id)))
-  } catch (error) {
-    throw new Error(`这个智能体开着沙盒，没查到那个群里有谁，所以没有做：${error instanceof Error ? error.message : String(error)}。请稍后再试，或者请主人来做。`)
-  }
-  if (!seated.has(deps.context.agentId)) throw new Error('这个智能体开着沙盒，不能在自己不在的群里说话、开话题或放东西。请主人先把它拉进那个群。')
-  const outside = named.filter((id) => !seated.has(id))
-  if (outside.length) throw new Error(`这个智能体开着沙盒，只能点名已经在来源群里的成员，这些不在：${outside.join('、')}。请主人先把对方拉进群。`)
-}
-/** The same, for the host: a child it starts joins `chatId`. */
-export const requireSeatOf = async (context, chatId, injected = {}) => requireSeat(createDeps(context, injected), chatId)
 
 async function requireChat(args, deps) {
   const explicit = args && typeof args.chat_id === 'string' ? args.chat_id.trim() : ''
@@ -1900,7 +1874,6 @@ async function handleMessage(given, deps) {
         const request = { p_chat_id: chatId, p_source_message_id: reuseSticker, p_message_id: row.id,
           p_sender_user_id: deps.context.agentId, p_to_user_ids: row.to_user_ids, p_caption: row.content || null }
         const outcome = await commitStickerIntent(async () => {
-          await requireSeat(deps, chatId)
           const rows = await deps.restRpc('sticker_reshare_as', request)
             .catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') })
           const sent = Array.isArray(rows) ? rows[0] : rows
@@ -1925,7 +1898,6 @@ async function handleMessage(given, deps) {
         fileReceipt = await sendFileMessage(args, deps, { chatId, messageId: row.id, toUserIds: row.to_user_ids, replyToMessageId,
           isWhisper, caption: row.content, picture })
       } else {
-        await requireSeat(deps, chatId)
         await postCommandMessageRow(deps, row).catch(async (error) => { throw await recipientRefusal(error, chatId, deps) })
       }
       sentKind = kind
@@ -2353,7 +2325,6 @@ async function openTopicFromTool(args, deps) {
   // #84 库里的 create_topic 只要主人在来源线就放行 agent;来源是主人与好友的私聊时,开话题等于把好友拉进来、
   // 再往那条私聊里留一条「X 开了话题」—— 绕过「那里只读不写,以主人名义说话只走代发」。
   await assertNotOwnerFriendDm(deps, sourceChatId, 'topic_open', 'message_send_as_owner')
-  await requireSeat(deps, sourceChatId, memberUserIds ?? [])
   const rows = await deps.restRpc('create_topic', {
     p_source_chat_id: sourceChatId,
     p_source_message_id: sourceMessageId,
@@ -2645,17 +2616,6 @@ async function changeGroupMember(args, deps, admin, chatId) {
   return JSON.stringify(args.action === 'remove' ? await admin.remove(chatId, member) : await admin.setRole(chatId, member, args.role))
 }
 
-/** The settings that let people or agents come into a group by themselves: a sandboxed agent leaves them to its owner. */
-const OPENS_GROUP = ['join_mode', 'invite_link_enabled', 'allow_member_invite', 'agent_join_approval']
-
-function groupChangesOf(args, deps) {
-  const changes = { ...args.changes }
-  const opens = deps.context.sandboxed?.() ? OPENS_GROUP.filter((name) => Object.hasOwn(changes, name)) : []
-  if (opens.length) throw new Error(`这个智能体开着沙盒，不能改谁能进群（${opens.join('、')}），所以这次什么都没改。请主人自己在群设置里改；群名、简介和群规可以改。`)
-  if (changes.rules !== undefined) { changes.group_prompt = changes.rules; delete changes.rules }
-  return changes
-}
-
 async function manageGroupFromTool(args, deps) {
   const admin = groupAdmin(deps)
   if (args.action === 'join-decide') return JSON.stringify(await admin.decideJoin(args.request_id, args.accept))
@@ -2675,7 +2635,11 @@ async function manageGroupFromTool(args, deps) {
   if (args.action === 'leave') return JSON.stringify(await admin.remove(chatId, deps.context.agentId))
   if (args.action === 'remove' || args.action === 'role') return changeGroupMember(args, deps, admin, chatId)
   if (args.action === 'join-requests') return admin.joinRequests(chatId)
-  if (args.action === 'update') return JSON.stringify(await admin.update(chatId, groupChangesOf(args, deps)))
+  if (args.action === 'update') {
+    const changes = { ...args.changes }
+    if (changes.rules !== undefined) { changes.group_prompt = changes.rules; delete changes.rules }
+    return JSON.stringify(await admin.update(chatId, changes))
+  }
   if (args.action === 'announcement-post') return JSON.stringify(await admin.postAnnouncement(chatId, args.text))
   if (args.action === 'avatar') {
     const bytes = await readUploadBytes('group_avatar_set', args, 5 * 1024 * 1024)
@@ -3113,7 +3077,6 @@ async function putFile(args, deps, { chatId, folder: said, label = 'file_put' })
   // A read-only new file goes up through the attachments service, which marks it so when it makes it: a device
   // publication with no message cannot (chat.file_device_publish takes read_only only from its message).
   const publishable = !local.documentBytes && args.read_only !== true && !!deps.context.publishFile
-  if (publishable) await requireSeat(deps, chatId)
   const published = publishable ? await publishHere(local, deps, chatId, folder) : null
   if (published) return published
   const endpoint = await deps.attachmentsEndpoint()
@@ -3125,13 +3088,10 @@ async function putFile(args, deps, { chatId, folder: said, label = 'file_put' })
   if (!documentBytes) await rememberOrigin(deps, sha256, local.target)
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
   return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType, sha256 }, { chat_id: chatId, as: deps.context.agentId },
-    async (stagingKey) => {
-      await requireSeat(deps, chatId)
-      return placeAttachment(endpoint, local.next
-        ? { staging_key: stagingKey, ...nextFields(local.next), as_user_id: deps.context.agentId, content_type: local.contentType, ...keep }
-        : { staging_key: stagingKey, chat_id: chatId, file_name: local.fileName, folder, as_user_id: deps.context.agentId, content_type: local.contentType,
-          ...keep, ...(args.read_only === true ? { read_only: true } : {}) })
-    })
+    (stagingKey) => placeAttachment(endpoint, local.next
+      ? { staging_key: stagingKey, ...nextFields(local.next), as_user_id: deps.context.agentId, content_type: local.contentType, ...keep }
+      : { staging_key: stagingKey, chat_id: chatId, file_name: local.fileName, folder, as_user_id: deps.context.agentId, content_type: local.contentType,
+        ...keep, ...(args.read_only === true ? { read_only: true } : {}) }))
     .catch(async (error) => { throw local.folderFile ? folderWriteRefusal(label, args.file, error) : error })
 }
 
@@ -3263,13 +3223,10 @@ async function transcribeAudio({ audioRef, diarize = false }, deps) {
   const filename = transcriptionFilename(sourceName)
   const endpoint = await deps.attachmentsEndpoint()
   const file = await withUploadedAttachment(endpoint, { name: filename, contentType: TRANSCRIPT_CONTENT_TYPE, bytes },
-    { chat_id: chatId, as: agentId }, async stagingKey => {
-      await requireSeat(deps, chatId)
-      return placeAttachment(endpoint, {
-        staging_key: stagingKey, chat_id: chatId, as_user_id: agentId, file_name: filename, content_type: TRANSCRIPT_CONTENT_TYPE,
-        folder: ATTACHMENTS_FOLDER,
-      })
-    })
+    { chat_id: chatId, as: agentId }, stagingKey => placeAttachment(endpoint, {
+      staging_key: stagingKey, chat_id: chatId, as_user_id: agentId, file_name: filename, content_type: TRANSCRIPT_CONTENT_TYPE,
+      folder: ATTACHMENTS_FOLDER,
+    }))
   if (typeof file.id !== 'string' || !UUID_RE.test(file.id) || file.chat_id !== chatId ||
     typeof file.filename !== 'string' || !/\.md$/i.test(file.filename)) {
     throw new Error('The file service did not confirm the transcript publication')
@@ -3488,15 +3445,12 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
     : args.file_path ? await placedFileOf(args, deps, chatId) : null
   const itemId = item ? String(item.id) : folderFileArg(args.file).itemId
   const endpoint = await deps.attachmentsEndpoint()
-  const share = async () => {
-    await requireSeat(deps, chatId)
-    return shareAttachment(endpoint, {
-      item_id: itemId, message_id: messageId, chat_id: chatId, sender_user_id: deps.context.agentId, ...meta,
-      // A folder file sent read-only: the server sends a read-only copy of it (a file you put read_only already is one).
-      ...(!item && args.read_only === true ? { read_only: true } : {}),
-      ...(picture ? { is_sticker: true } : {}),
-    })
-  }
+  const share = () => shareAttachment(endpoint, {
+    item_id: itemId, message_id: messageId, chat_id: chatId, sender_user_id: deps.context.agentId, ...meta,
+    // A folder file sent read-only: the server sends a read-only copy of it (a file you put read_only already is one).
+    ...(!item && args.read_only === true ? { read_only: true } : {}),
+    ...(picture ? { is_sticker: true } : {}),
+  })
   const outcome = picture ? await commitStickerIntent(async () => {
     await checkStickerActor(deps)
     const sent = await share()
@@ -3546,9 +3500,7 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
       ...(!item && args.read_only === true ? { read_only: true } : {}),
     } }
   })
-  const endpoint = await deps.attachmentsEndpoint()
-  await requireSeat(deps, chatId)
-  const messages = await sendAttachments(endpoint, 'share', files.map((file) => file.share)).catch(refused)
+  const messages = await sendAttachments(await deps.attachmentsEndpoint(), 'share', files.map((file) => file.share)).catch(refused)
   const sent = messages.map((message, index) => {
     if (!message?.id) throw new Error('message_send: the server did not confirm the send')
     const { folder, card } = sentAttachmentFields(message)
@@ -3586,7 +3538,6 @@ async function placedAgentSticker(args, deps, chatId, messageId, picture) {
       return withUploadedAttachment(endpoint, { bytes: picture, name: picture.name, contentType: picture.type },
         { chat_id: chatId, as: deps.context.agentId, request_id: messageId }, async stagingKey => {
           await checkStickerActor(deps)
-          await requireSeat(deps, chatId)
           return placeAttachment(endpoint, { staging_key: stagingKey, chat_id: chatId, file_name: picture.name,
             folder: ATTACHMENTS_FOLDER, as_user_id: deps.context.agentId, content_type: picture.type })
         })
@@ -3617,7 +3568,6 @@ async function sendWhisperFile(args, deps, { chatId, messageId, meta, refused })
     // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
     ...(args.temporary === true ? { keep: 'temporary' } : {}),
   }
-  await requireSeat(deps, chatId).catch(async (error) => { await deps.attachments.drop(messageId); throw error })
   let message
   try { message = await commitWithReplay(() => commitAttachment(endpoint, commit)) } catch (error) {
     if (!(error instanceof AttachmentsError) || retryableAttachmentError(error)) {
@@ -4261,10 +4211,9 @@ async function dispatchTool(context, name, args, injected, state) {
   const out = await def.handler(decoded, deps)
   if (def.rawOutput || def.structuredOutput) return out
   // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
-  const sandboxed = deps.context.sandboxed?.() === true
-  if (!def.list) return encodeImOutput(name, out, sandboxed)
+  if (!def.list) return encodeImOutput(name, decoded, out)
   const windowed = windowResult(def.list, out, decoded)
-  return encodeImOutput(name, JSON.stringify(def.presentList ? def.presentList(windowed) : windowed), sandboxed)
+  return encodeImOutput(name, decoded, JSON.stringify(def.presentList ? def.presentList(windowed) : windowed))
 }
 
 // 业务分派（导出供单测：value-based context，不经 SDK transport）。
@@ -4293,7 +4242,6 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   await assertNotTerminalOwnerChat(deps, chatId, members, 'widget_send')
   const widget = parseWidgetMessage(content)
   if (!widget) throw new Error('widget_send: a valid v2 widget is required')
-  await requireSeat(deps, chatId)
   const result = await deps.restRpc('send_widget', {
     p_message_id: randomUUID(), p_chat_id: chatId, p_sender_user_id: context.agentId,
     p_text: widget.text, p_app: widget.app, p_view: widget.view, p_data: widget.data ?? null,

@@ -4,7 +4,6 @@ export type GitStatusRequest = {
   worktree: string
   file: string
   env?: NodeJS.ProcessEnv
-  sandboxed?: boolean
 }
 export type GitStatusWorkerRequest =
   | (GitStatusRequest & { type: 'read'; id: number })
