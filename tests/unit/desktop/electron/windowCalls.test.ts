@@ -8,9 +8,12 @@ import os from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import { lookAgainWhenWindowConnects } from '../../../../apps/desktop/electron/sessionpage/owned-agents-changed'
 import { callAccountApp } from '../../../../apps/desktop/electron/server/account-app-calls'
-import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
+import { callWindow as callWindowTyped, onWindowAttached } from '../../../../apps/desktop/electron/foundation/server/window-calls'
 import { encodeJsonFrame, FRAME, FrameDecoder } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
 import { ACCOUNT, accountProcess, cleanups, DEVICE, TIMEOUT, windowOf } from './accountWindowRig'
+
+// The link carries whatever it is given; which questions there are is the types' to say (window-capabilities.ts).
+const callWindow = callWindowTyped as (method: string, params: unknown) => Promise<unknown>
 
 describe('the account process asks the window of this computer', () => {
   it('answers App requests on the local socket without exposing calls or replies to the renderer', async () => {
@@ -174,9 +177,9 @@ describe('the account process asks the window of this computer', () => {
     const ids: string[] = []
     for (let process = 0; process < 2; process += 1) {
       vi.resetModules()
-      const calls = await import('../../../../apps/desktop/electron/server/window-calls')
+      const calls = await import('../../../../apps/desktop/electron/foundation/server/window-calls')
       const link = calls.attachWindowLink((payload) => ids.push((payload as { request_id: string }).request_id))
-      const asked = calls.callWindow('act', {}).catch(() => undefined)
+      const asked = calls.callWindow('appListChanged', null).catch(() => undefined)
       link.detach()
       await asked
     }

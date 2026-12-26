@@ -334,7 +334,7 @@ export const passwordBetaAgent = Object.freeze({
 
 /**
  * The account process of this computer asks the vault for one of its Agents (`password` over the window's own link,
- * server/window-calls.ts; `account` is that link's): answered as the device RPC above, and only from that account's
+ * foundation/server/window-calls.ts; `account` is that link's): answered as the device RPC above, and only from that account's
  * vault (accounts.use). The link has already refused an account this window does not show (server/ssh-link-ipc.ts).
  * Filling in is asked only here (server-delivery.ts windowFillSchema): the Agent's tab is this window's.
  */

@@ -105,8 +105,7 @@ let lastLoginShellEnv: Record<string, string> | null = null
 /**
  * 最近一次采样到的登录 shell 环境;从未采到(Windows / 采样失败 / 没有 awk)则 null。
  *
- * 宿主把它注入给会话页(`setLoginShellEnvProvider`)—— ❌ 会话页不要相对 import 本模块:
- * 这里有模块级状态,跨 bundle 只会拿到读不到的复制品。同 `setUserPathRefresher`。
+ * 宿主把它注入给会话页(`setLoginShellEnvProvider`),同 `setUserPathRefresher`。
  */
 export function loginShellEnvSnapshot(): Record<string, string> | null {
   return lastLoginShellEnv

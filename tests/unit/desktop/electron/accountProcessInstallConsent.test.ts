@@ -1,16 +1,17 @@
 /**
  * Accounts in their own processes: an App install that asks the person is run by the account process, which has no
  * window. The window of this computer draws the sheet: the account process's half (emdash-bridge-loader.ts) asks it,
- * the window's half (app-bridge-relay.ts answerWindowCall) answers on its own channel.
+ * the window's half (app-bridge-relay.ts rendererAnswers) answers on its own channel.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { answerWindowCall, setAppHostWindowChannel, type AppHostWindowChannel } from '../../../../apps/desktop/electron/session/main/core/apps/app-bridge-relay'
+import { rendererAnswers, setAppHostWindowChannel, type AppHostWindowChannel } from '../../../../apps/desktop/electron/session/main/core/apps/app-bridge-relay'
+import { answerWith } from '../../../../apps/desktop/electron/foundation/server/window-calls'
 import { adoptEmdashBridge } from '../../../../apps/desktop/electron/emdash-bridge-loader'
 
-const callWindow = vi.hoisted(() => vi.fn<(method: string, params: unknown) => Promise<unknown>>())
+const callWindow = vi.hoisted(() => vi.fn<(method: string, params: unknown) => unknown>())
 
 vi.mock('electron', () => ({ app: {} }))
-vi.mock('../../../../apps/desktop/electron/server/window-calls', () => ({ callWindow, onWindowAttached: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/foundation/server/window-calls', async original => ({ ...await original<object>(), callWindow }))
 vi.mock('../../../../apps/desktop/shared/device-kind', () => ({ deviceKind: () => 'desktop' }))
 vi.mock('../../../../apps/desktop/electron/ipc-bridge', () => ({
   invokeRendererApps: vi.fn(), isHostWindowFocused: vi.fn(), isHostWindowFullScreen: vi.fn(),
@@ -61,7 +62,7 @@ describe('an App install asked from an account process', () => {
     }
     setAppHostWindowChannel(window as unknown as AppHostWindowChannel, { pushAppState: vi.fn(), pushContext: vi.fn() })
     // The link carries JSON.
-    callWindow.mockImplementation((method, params) => answerWindowCall(method, JSON.parse(JSON.stringify(params))))
+    callWindow.mockImplementation((method, params) => answerWith(rendererAnswers, method, JSON.parse(JSON.stringify(params)), 'account'))
     const channel = accountProcessChannel()
     const request = { requestId: 'ask-1', sourceDir: 'demo-app', manifestDigest: 'digest' } as Parameters<AppHostWindowChannel['requestExtensionInstallConsent']>[0]
 

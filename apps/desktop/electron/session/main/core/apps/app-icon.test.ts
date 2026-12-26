@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_ICON_PIXELS, ICON_PIXELS, MAX_ICON_BYTES } from '@shared/extensions/app-icon';
-import { answerAppIconCall, renderAppIcon, setAppIconHost } from './app-icon';
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
+import { answerAppIconCall, renderAppIcon } from './app-icon';
 
 const decode = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({ nativeImage: { createFromBuffer: decode } }));
@@ -16,7 +17,8 @@ function fixture() {
   return dir;
 }
 afterEach(() => {
-  setAppIconHost('server');
+  windowOverLink(null);
+  Reflect.deleteProperty(process.versions, 'electron');
   decode.mockReset();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -48,13 +50,14 @@ describe('desktop App icons', () => {
     const resize = vi.fn(() => ({ toPNG: () => Buffer.from('output') }));
     decode.mockReturnValue({ isEmpty: () => false, resize });
     const ask = vi.fn(answerAppIconCall);
-    setAppIconHost(ask);
+    windowOverLink({ appIcon: ask });
     const rendered = await renderAppIcon(dir, 'icon.png', pixels);
     expect(ask).toHaveBeenCalledWith({ base64: bytes.toString('base64'), pixels });
     expect(decode).toHaveBeenCalledWith(bytes);
     expect(resize).toHaveBeenCalledWith({ width: pixels, height: pixels, quality: 'best' });
     expect(rendered).toEqual({ dataUrl: 'data:image/png;base64,b3V0cHV0' });
-    setAppIconHost('window');
+    windowOverLink(null);
+    Object.defineProperty(process.versions, 'electron', { value: '45', configurable: true });
     expect(await renderAppIcon(dir, 'icon.png', pixels)).toEqual(rendered);
     expect(ask).toHaveBeenCalledTimes(1);
   });
@@ -62,7 +65,7 @@ describe('desktop App icons', () => {
   it('keeps file validation in the account and rejects arbitrary paths, sizes and oversized window payloads', async () => {
     const dir = fixture();
     const ask = vi.fn(answerAppIconCall);
-    setAppIconHost(ask);
+    windowOverLink({ appIcon: ask });
     const oversized = Buffer.alloc(MAX_ICON_BYTES + 1);
     writeFileSync(join(dir, 'large.png'), oversized);
     for (const path of ['icon.svg', '../app.png', 'large.png']) {
@@ -80,7 +83,7 @@ describe('desktop App icons', () => {
     const dir = fixture();
     writeFileSync(join(dir, 'icon.png'), 'input');
     const ask = vi.fn().mockRejectedValueOnce(new Error('window_absent')).mockResolvedValueOnce({ dataUrl: 'data:image/png;base64,b3V0cHV0' });
-    setAppIconHost(ask);
+    windowOverLink({ appIcon: ask });
     expect(await renderAppIcon(dir, 'icon.png')).toMatchObject({ transient: true, reason: expect.stringContaining('window_absent') });
     expect(await renderAppIcon(dir, 'icon.png')).toHaveProperty('dataUrl');
   });

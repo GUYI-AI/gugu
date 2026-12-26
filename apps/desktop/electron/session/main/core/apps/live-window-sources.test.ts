@@ -10,18 +10,19 @@ vi.mock('./live-window-activity', () => ({ liveWindowActivity: () => 'idle' }));
 vi.mock('../browser/held-task-page', () => ({ heldTaskPage: fake.held }));
 vi.mock('./session-app-page-host', () => ({ sessionTaskPage: fake.task, sessionAppPageForScreen: fake.page }));
 
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
 import { readLiveWindowSources } from './live-window-sources';
-import { setTaskPageWindow, watchTaskPageInWindow } from './task-page-window';
+import { watchTaskPageInWindow } from './task-page-window';
 
 const lease = { id: 'page', signal: new AbortController().signal };
 const titles = async (inWindow?: boolean) => (await readLiveWindowSources('task', inWindow)).map(source => source.title);
 
-afterEach(() => { setTaskPageWindow(null); vi.clearAllMocks(); });
+afterEach(() => { windowOverLink(null); vi.clearAllMocks(); });
 
 it('lists and watches the page an App leases from the account process, never asking the window', async () => {
   const window = vi.fn();
-  setTaskPageWindow(window);
+  windowOverLink({ taskPage: window });
   fake.held.mockReturnValue(undefined);
   fake.task.mockReturnValue(lease);
   fake.page.mockResolvedValue({ isDestroyed: () => false, state: () => ({ title: 'Leased' }) });
@@ -32,7 +33,7 @@ it('lists and watches the page an App leases from the account process, never ask
 });
 
 it('offers a page the window holds to this window only', async () => {
-  setTaskPageWindow(vi.fn(async () => 'Held'));
+  windowOverLink({ taskPage: vi.fn(async () => 'Held') });
   fake.held.mockReturnValue(lease);
   fake.task.mockReturnValue(lease);
 
@@ -44,9 +45,9 @@ it('keeps the rest of the list when the window refuses or is gone', async () => 
   fake.held.mockReturnValue(lease);
   fake.task.mockReturnValue(lease);
   for (const code of ['window_absent', WINDOW_ACCOUNT_NOT_SHOWN]) {
-    setTaskPageWindow(async () => { throw Object.assign(new Error('refused'), { code }); });
+    windowOverLink({ taskPage: async () => { throw Object.assign(new Error('refused'), { code }); } });
     expect(await titles()).toEqual(['Demo']);
   }
-  setTaskPageWindow(async () => { throw new Error('broken'); });
+  windowOverLink({ taskPage: async () => { throw new Error('broken'); } });
   await expect(titles()).rejects.toThrow('broken');
 });

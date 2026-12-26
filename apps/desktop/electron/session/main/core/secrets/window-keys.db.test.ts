@@ -79,7 +79,9 @@ const { forgetSignIn, saveSignIn, signInHeader } = await import('../mcp-library/
 const { mcpLibraryService } = await import('../mcp-library/service');
 const { integrationConnectionService } = await import('../integrations/integration-connection-service');
 const { GITHUB_PROVIDER_ID, upsertGitHubAccount } = await import('../github/accounts/github-accounts');
-const { answerWindowCall, setAppHostWindowChannel } = await import('../apps/app-bridge-relay');
+const { setAppHostWindowChannel } = await import('../apps/app-bridge-relay');
+const { windowAnswers } = await import('../../../../sessionpage/window-answers');
+const { answerWith } = await import('../../../../foundation/server/window-calls');
 
 const SECRET = 'fixture-secret-0123456789WXYZ';
 const URL_OF_MCP = 'https://docs.example.test/mcp';
@@ -376,7 +378,11 @@ describe('the window\'s answers', () => {
   it('come over the pipe alone: the link Apps and programs use has none of them', async () => {
     setAppHostWindowChannel(new Proxy({}, { get: () => () => () => undefined }) as never, { pushAppState() {}, pushContext() {} });
     for (const method of ['seal', 'open', 'keys'])
-      await expect(answerWindowCall(method, [SECRET])).rejects.toMatchObject({ code: 'unknown_method' });
+      await expect((async () => answerWith(windowAnswers, method, [SECRET], 'A'))()).rejects.toMatchObject({ code: 'unknown_method' });
+  });
+
+  it('over the link are taken back when it is lost where the window holds something for the account', () => {
+    expect(Object.entries(windowAnswers).flatMap(([name, { gone }]) => gone ? [name] : []).sort()).toEqual(['appSurface', 'computerPage', 'password', 'taskPage']);
   });
 
   it('are to seal and to open, nothing else', async () => {

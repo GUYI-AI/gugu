@@ -19,28 +19,9 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPass
 export { runPasswordCommand } from './password-run-exec'
 export { passwordRunRefusal } from './password-run-gate'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
-import { answerPasswordWindowCall, passwordAccountProcessLost } from '../password-vault/beta-host'
-import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
-import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
-import { takeBack } from '@main/core/lent-to-account'
-import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
-import { answerAppSurfaceRequest, answerAppWindow, answerPageLink } from '@main/core/apps/app-link-answers'
-import type { AppSurfaceRequest } from '@main/core/apps/app-surface-window'
 export { resumePageLinks } from '@main/core/apps/app-link-answers'
-export { setAppSurfaceWindow } from '@main/core/apps/app-surface-window'
-import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
-export { setNotificationWindow } from '@main/core/apps/app-notification-window'
-import { answerAppLink } from '@main/core/apps/app-link-events'
-export { setAppLinkWindow } from '@main/core/apps/app-link-events'
-export { setPageLink } from '@main/core/apps/app-page-link'
 export { syncAppBackgrounds } from '@main/core/apps/app-background'
-export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
-export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
-export { setTaskPageWindow } from '@main/core/apps/task-page-window'
-import { answerAppIconCall } from '@main/core/apps/app-icon'
-import { answerScaleImage } from '../imagePreview'
-export { setAppIconHost } from '@main/core/apps/app-icon'
-import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
+export { flushPendingAppStorage } from '@main/core/apps/app-window-link'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { accountAppWorkspace as answerAccountWorkspace } from '@main/core/session-timeline/app-workspace'
 import type { AppAccountRequest } from '@main/core/apps/app-workspace-account'
@@ -237,10 +218,7 @@ export {
   // 注入给会话页；不注入时会话页的导入入口自动隐藏。
   setEmdashLocalSessionSource,
   type LocalSessionSource,
-  // @@@2374 — 宿主把自己的 renderer 通道交给扩展 relay。❌ 别让会话页这侧相对 import
-  // `electron/ipc-bridge`:那样只会把它复制进本 bundle,复制品的窗口永不被赋值,
-  // 于是 setTabTitle / setTabBadge / openBrowserTab / reportError / compose
-  // 五个动词一律「Renderer not ready」(实机实证)。
+  // @@@2374 — 宿主把自己的 renderer 通道交给扩展 relay(app-bridge-relay.ts)。
   setAppHostWindowChannel,
   setUserPathRefresher,
   setLoginShellEnvProvider,
@@ -259,24 +237,8 @@ export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
 export const accountAppWorkspace = async (input: AppAccountRequest): Promise<unknown> =>
   input?.kind === 'passwordRun' ? mayRunPasswordCommand(input) : answerAccountWorkspace(input)
 export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
-// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
-export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
-  if (method === 'appNotification') return answerNotificationWindow(params, account)
-  if (method === 'appLink') return answerAppLink(params, account)
-  if (method === 'appBridge') return answerPageLink(params, account)
-  if (method === 'appPage') return answerAppWindow(params, account)
-  if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
-  if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest, account)
-  if (method === 'appSurface') return answerAppSurfaceRequest(params as AppSurfaceRequest, account)
-  if (method === 'appIcon') return answerAppIconCall(params)
-  if (method === 'scaleImage') return answerScaleImage(params, account)
-  return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
-}
-/** The link to an account's process of this computer is gone: what it held or waited for in this window ends. */
-export function accountLinkLost(account: string): void {
-  takeBack(account)
-  passwordAccountProcessLost(account)
-}
+// @@@window-capabilities 窗口替自己的账号进程答它问的那些事,一张表(server/window-capabilities.ts)。
+export { windowAnswers } from './window-answers'
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
 export { sessionDataOfAnotherAccount } from '@main/db/session-data-dir'
 export { onAnotherAccountShown } from '@main/core/view-state/controller'

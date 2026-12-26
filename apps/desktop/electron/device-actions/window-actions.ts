@@ -2,7 +2,7 @@
  * @@@window-device-actions - Accounts in their own processes: the clipboard, notifications, the screen, the system's
  * permissions and the person's grants are the window's. An account process keeps each call's bookkeeping
  * (core/cloud/deviceActionHost.ts) and asks the window everything else, over the one link it has to it
- * (server/window-calls.ts): which actions there are, whether one may run, to run it, to connect a group.
+ * (foundation/server/window-calls.ts): which actions there are, whether one may run, to run it, to connect a group.
  *
  * Two kinds of waiting are kept apart. A question the window answers by itself has WINDOW_ANSWER_MS. An action, or a
  * connect that waits for a person, takes as long as it takes: the call's own time limit ends it, or the link going away.
@@ -14,7 +14,6 @@ import type { DeviceActionsConnectResult } from '../../shared/device-actions-ipc
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
 import type { Outcome } from './catalog'
 
-export const DEVICE_ACTIONS_WINDOW_CALL = 'deviceActions'
 const WINDOW_ANSWER_MS = 10_000
 
 export type UngrantedGroup = { group: string; groupTitle: Record<'zh-CN' | 'en-US', string> }
@@ -29,7 +28,7 @@ export interface ComputerActions {
   connect(group: string, stopped?: AbortSignal): Promise<DeviceActionsConnectResult>
 }
 
-type Ask =
+export type DeviceActionAsk =
   /** Answered at once, or once it is no longer `known`. */
   | { op: 'capability'; known?: number }
   | { op: 'permit'; action: string }
@@ -56,7 +55,7 @@ export function createWindowActionsAnswer(actions: ComputerActions) {
     if (!run || run.account !== account) throw new Error('No such device action is running')
     return run
   }
-  const start = (ask: Extract<Ask, { op: 'run' }>, account: string): void => {
+  const start = (ask: Extract<DeviceActionAsk, { op: 'run' }>, account: string): void => {
     const run: Run = { account, controller: new AbortController() }
     runs.set(ask.run, run)
     const started = Date.now()
@@ -116,8 +115,7 @@ export function createWindowActionsAnswer(actions: ComputerActions) {
     /** The account's process, or the link to it, is gone: nobody waits for what it had running. */
     accountGone: (account: string) => stop((of) => of === account),
     stopOthers: (account: string | null) => stop((of) => of !== account),
-    async answer(params: unknown, account: string): Promise<unknown> {
-      const ask = params as Ask
+    async answer(ask: DeviceActionAsk, account: string): Promise<unknown> {
       switch (ask.op) {
         case 'capability':
           if (ask.known === version) await moved.promise
@@ -150,7 +148,7 @@ function failure(error: unknown, started: boolean): { ok: false; code: 'not_gran
 
 /** The account process's end. */
 export function createWindowActions(deps: {
-  call(ask: Ask): Promise<unknown>
+  call(ask: DeviceActionAsk): Promise<unknown>
   /** Runs each time the window's link opens. */
   onAttached(listener: () => void): () => void
   log: { warn(fields: Record<string, unknown>, msg: string): void }
@@ -160,7 +158,7 @@ export function createWindowActions(deps: {
   let known: { version: number; capability: DeviceActionsCapability | null } | null = null
   let following = 0
 
-  const ask = async <T>(question: Ask): Promise<T> => {
+  const ask = async <T>(question: DeviceActionAsk): Promise<T> => {
     const ms = deps.answerMs ?? WINDOW_ANSWER_MS
     const late = Promise.withResolvers<never>()
     const timer = setTimeout(() => late.reject(new Error(`no answer within ${ms / 1000} seconds`)), ms)

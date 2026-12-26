@@ -20,7 +20,7 @@ const h = vi.hoisted(() => {
     callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown>, stopping: undefined as Promise<void> | undefined }
 })
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (_channel: string, answer: typeof h.person) => { h.person = answer } } }))
-vi.mock('../../../apps/desktop/electron/server/window-calls', () => ({ callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }))
+vi.mock('../../../apps/desktop/electron/foundation/server/window-calls', () => ({ callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }))
 vi.mock('../../../apps/desktop/electron/password-vault/system-keys', () => ({ systemVaultKeyProtector: () => h.keys }))
 vi.mock('@gugu/core/local/state/agentFileBoundary', async original => ({ ...await original<typeof import('@gugu/core/local/state/agentFileBoundary')>(), protectedPrivateStorageStatus: async () => ({ status: 'ready' }) }))
 vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault-log', () => ({ log: { warn() {} } }))
@@ -43,7 +43,7 @@ vi.mock('../../../apps/desktop/electron/password-vault/credential/vault-agent-pa
 vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => h.stopping, openPasswordRequest: async (view: PasswordRequestView, reject: () => unknown) => { h.asks.push({ view, reject }) } }))
 import * as window from '../../../apps/desktop/electron/password-vault/beta-host'
 import { createServerPasswordAgent } from '../../../apps/desktop/electron/password-vault/server-agent'
-import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from '../../../apps/desktop/electron/password-vault/server-delivery'
+import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError } from '../../../apps/desktop/electron/password-vault/server-delivery'
 import { passwordWindowRelayHandlers } from '../../../apps/desktop/electron/password-vault/window-relay'
 
 const a = randomUUID(), b = randomUUID(), device = randomUUID(), agentId = randomUUID(), sessionId = randomUUID()
@@ -59,7 +59,7 @@ function openTab(session = sessionId, at = url) {
 }
 /** The link between the account's process and the window: what goes over it is JSON, and the window knows whose process it is. */
 const callWindow = async (method: string, payload: unknown) => {
-  expect(method).toBe(PASSWORD_WINDOW_CALL)
+  expect(method).toBe('password')
   if (!linked) throw Object.assign(new Error('No window of this computer is connected'), { code: 'window_absent' })
   // The link's own refusal (server/ssh-link-ipc.ts): the window shows another account.
   if (shown && shown !== a) throw new PasswordAccountNotShownError()
@@ -68,7 +68,7 @@ const callWindow = async (method: string, payload: unknown) => {
 /** The Agent in its account's process, whose only way to the window is that link. */
 const agent = () => createServerPasswordAgent({
   ownerId: async () => a, thisDevice: async () => device, desktops: async () => [device],
-  call: (_device, payload) => callWindow(PASSWORD_WINDOW_CALL, payload),
+  call: (_device, payload) => callWindow('password', payload),
   describe: () => ({ agentName: '研究助理', sessionTitle: '登录' }),
   deliver: async (session, requestId, status) => { expect(session).toBe(sessionId); told.push(`${requestId}:${status}`) },
   deliverSave: async (_session, requestId, status) => { told.push(`${requestId}:${status}`) },

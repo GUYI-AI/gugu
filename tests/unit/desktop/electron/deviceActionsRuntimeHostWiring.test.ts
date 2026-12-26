@@ -19,6 +19,7 @@ function setup({ accountProcess = false } = {}) {
     createDeviceActionsRuntime,
     createAccountDeviceActionsRuntime,
     deviceKind: () => kind.is,
+    windowSide: () => !accountProcess ? 'here' : kind.is === 'desktop' ? 'elsewhere' : 'none',
     nativeComponentsDir: vi.fn(),
     createLogger: vi.fn(),
     process: { platform: 'linux', env: accountProcess ? { GUGU_SERVER_MODE: '1' } : {} },

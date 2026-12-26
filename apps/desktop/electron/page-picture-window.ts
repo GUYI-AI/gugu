@@ -1,7 +1,7 @@
 /**
  * @@@page-pictures-in-window - Accounts in their own processes: a page is drawn in a hidden window, and an account process
  * can open none. It asks the window for the picture of an html-render page, of an App's card and of gugu's look
- * (`html_preview`, `guide_read apps/ui`), over the link the two have (server/window-calls.ts).
+ * (`html_preview`, `guide_read apps/ui`), over the link the two have (foundation/server/window-calls.ts).
  *
  * Which chat files a card may read is the asking session's to say: the window puts each such question in its answer, and
  * the account process answers it with its next call.
@@ -10,11 +10,9 @@ import { randomUUID } from 'node:crypto'
 import type { AppPicture } from '../src/session/shared/extensions/app-picture'
 import type { CardPreviewRequest, HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
 
-export const PAGE_PICTURE_WINDOW_CALL = 'pagePicture'
-
 type Scope = { chatId: string; itemId: string }
 export type CheckScope = (chatId: string, itemId: string) => Promise<Scope>
-type Ask =
+export type PagePictureAsk =
   | { op: 'look' }
   | { op: 'draw'; id: string; request: HtmlPreviewRequest | CardPreviewRequest; agentId?: string }
   | { op: 'scope'; id: string; scope?: Scope; error?: string }
@@ -28,7 +26,7 @@ export interface PagePictures {
 }
 
 /** The account process's end. */
-export function pagePicturesInWindow(call: (ask: Ask) => Promise<unknown>): PagePictures {
+export function pagePicturesInWindow(call: (ask: PagePictureAsk) => Promise<unknown>): PagePictures {
   const draw = async (request: HtmlPreviewRequest | CardPreviewRequest, signal: AbortSignal, card?: { agentId: string; checkScope: CheckScope }) => {
     signal.throwIfAborted()
     const id = randomUUID()
@@ -93,8 +91,7 @@ export function createPagePictureAnswer(pictures: PagePictures) {
   const accountGone = (account: string): void => {
     for (const [id, drawing] of drawings) if (drawing.account === account) end(id, drawing)
   }
-  const answer = async (params: unknown, account: string): Promise<unknown> => {
-    const ask = params as Ask
+  const answer = async (ask: PagePictureAsk, account: string): Promise<unknown> => {
     if (ask.op === 'look') return pictures.look()
     if (ask.op === 'draw') {
       const controller = new AbortController()

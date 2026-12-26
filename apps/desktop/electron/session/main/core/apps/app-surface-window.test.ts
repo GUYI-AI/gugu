@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { asWindow, windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import type { AppSurfaceEvent } from '@shared/extensions/app-surface';
 import type { BridgeCaller } from './app-bridge';
 import { closeProgramResources } from './program-resource-lifetime';
@@ -29,18 +30,22 @@ vi.mock('./projection-session', () => ({ projectionSessionProject: async () => '
 vi.mock('../sessions/session-events', () => ({ sessionEvents: { on: vi.fn() } }));
 vi.mock('../projects/project-events', () => ({ projectEvents: { on: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
-vi.mock('./app-bridge', () => ({ openAppSurfaceHere: async (input: never) => (await import('./app-surface-host')).openAppSurface(f.bridge, input) }));
+vi.mock('./app-bridge', () => ({ openAppSurfaceHere: async (input: never) => { const host = await import('./app-surface-host'); return asWindow(() => host.openAppSurface(f.bridge, input)); } }));
+
+vi.mock('./app-surface-host', async (load) => {
+  const host = await load<typeof import('./app-surface-host')>();
+  return { ...host, appSurfaceScreen: (args: unknown) => asWindow(() => host.appSurfaceScreen(args)) };
+});
 
 const { createInstalledAppSurfaces } = await import('./app-surface-host');
 const { answerAppSurfaceRequest } = await import('./app-link-answers');
-const { appSurfaceWindow, otherWindowsInUse, setAppSurfaceWindow } = await import('./app-surface-window');
+const { appSurfaceWindow, otherWindowsInUse } = await import('./app-surface-window');
 const { takeBack } = await import('../lent-to-account');
 type Window = EventEmitter & { visible: boolean; destroyed: boolean; above: string[]; bounds: unknown; webContents: EventEmitter & { id: number }; destroy(): void };
 const surfaces = createInstalledAppSurfaces(f.bridge), bounds = { x: 0, y: 40, width: 236, height: 44 };
 let heard: AppSurfaceEvent[];
 const program = () => ({ kind: 'program', pageId: -1, extensionId: 'computer-use', callingSession: 'task', signal: new AbortController().signal,
   hear: (event: { event: AppSurfaceEvent }) => heard.push(event.event) }) as unknown as BridgeCaller;
-const copy = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
 const window = (index = 0) => f.windows[index] as Window;
 const open = async () => {
   const { id } = surfaces.open(program(), { entry: 'control.html', bounds, visible: false, data: { state: 'driving' } });
@@ -49,9 +54,9 @@ const open = async () => {
 };
 beforeEach(() => {
   f.windows.length = 0; f.loading = undefined; heard = []; vi.clearAllMocks(); vi.stubEnv('GUGU_SERVER_MODE', '0');
-  setAppSurfaceWindow(async request => copy(await answerAppSurfaceRequest(copy(request), 'account-a')));
+  windowOverLink({ appSurface: request => answerAppSurfaceRequest(request, 'account-a') });
 });
-afterEach(async () => { await closeProgramResources(-1); takeBack(); setAppSurfaceWindow(null); vi.unstubAllEnvs(); });
+afterEach(async () => { await closeProgramResources(-1); takeBack(); windowOverLink(null); vi.unstubAllEnvs(); });
 
 it('opens the surface in the window, for the session that asked, and moves it where the App says', async () => {
   const id = await open();
@@ -102,7 +107,7 @@ it('leaves no window behind when the App closes it while its page still loads', 
 
 it('tells the App when the window goes away', async () => {
   const gone = Promise.withResolvers<never>();
-  setAppSurfaceWindow(async request => request.op === 'closed' ? gone.promise : copy(await answerAppSurfaceRequest(copy(request), 'account-a')));
+  windowOverLink({ appSurface: request => request.op === 'closed' ? gone.promise : answerAppSurfaceRequest(request, 'account-a') });
   const id = await open();
   gone.reject(Object.assign(new Error('The window closed its link'), { code: 'window_absent' }));
   await vi.waitFor(() => expect(heard.at(-1)).toMatchObject({ id, type: 'closed' }));
@@ -111,12 +116,12 @@ it('tells the App when the window goes away', async () => {
 describe('while Computer Use is used, windows behind this one keep being drawn', () => {
   const shown = (opacity: number) => { const win = { opacity, getOpacity: () => win.opacity, setOpacity: (value: number) => { win.opacity = value; } }; f.windows.push(win); return win; };
   const on = (platform: string) => vi.spyOn(process, 'platform', 'get').mockReturnValue(platform as NodeJS.Platform);
-  const asks = (account: string) => setAppSurfaceWindow(async request => copy(await answerAppSurfaceRequest(copy(request), account)));
+  const asks = (account: string) => windowOverLink({ appSurface: request => answerAppSurfaceRequest(request, account) });
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
   it.each(['this process', 'the account\'s process'])('from %s: every window on screen, until 30 seconds without another use', async (from) => {
-    on('darwin'); if (from === 'this process') setAppSurfaceWindow(null);
+    on('darwin'); if (from === 'this process') windowOverLink(null);
     const main = shown(1), popOut = shown(1), leaving = shown(0), now = () => [main.opacity, popOut.opacity, leaving.opacity];
     await otherWindowsInUse();
     expect(now()).toEqual([0.999, 0.999, 0]);
@@ -144,7 +149,7 @@ describe('while Computer Use is used, windows behind this one keep being drawn',
     expect(main.opacity).toBe(1);
   });
   it('does not fail the call when the window is gone', async () => {
-    on('darwin'); setAppSurfaceWindow(async () => { throw new Error('The window closed its link'); });
+    on('darwin'); windowOverLink({ appSurface: async () => { throw new Error('The window closed its link'); } });
     await expect(otherWindowsInUse()).resolves.toBeUndefined();
   });
 });

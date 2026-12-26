@@ -6,6 +6,7 @@ import { liveWindowPacketChannel, liveWindowPageStateChannel } from '@shared/eve
 import { sessionAppPageForScreen } from './session-app-page-host';
 import { absent } from './app-window-link';
 import { heldTaskPage } from '../browser/held-task-page';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { lendTo } from '../lent-to-account';
 
 export type TaskPageRequest =
@@ -15,12 +16,8 @@ export type TaskPageRequest =
   | { op: 'unwatch'; watchId: string };
 type TaskPageWindow = (request: TaskPageRequest) => Promise<unknown>;
 
-/** Set in an account's process of this computer only. */
-let taskPageWindow: TaskPageWindow | null = null;
-export function setTaskPageWindow(call: TaskPageWindow | null): void { taskPageWindow = call; }
-
 /** Where the window holds the page: one held through `js`, of an account in its own process. An App's page stays here. */
-const windowHolding = (sessionId: string): TaskPageWindow | null => heldTaskPage(sessionId) ? taskPageWindow : null;
+const windowHolding = (sessionId: string): TaskPageWindow | null => heldTaskPage(sessionId) ? windowAsker('taskPage') : null;
 
 /**
  * The title of the session's page; null while it has none to show. A viewer elsewhere (a phone, another computer) has

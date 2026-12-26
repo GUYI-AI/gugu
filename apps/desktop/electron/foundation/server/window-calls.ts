@@ -8,9 +8,9 @@
  * answered the same way. A newer window link takes the place of an older one (the window reconnected).
  */
 import { randomUUID } from 'node:crypto';
-import { WINDOW_CALL } from '../foundation/server/attach-protocol';
-
-type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appInstallConsent' | 'appInstallConsentClose' | 'appNotification' | 'appMemberFaces' | 'appLink' | 'computerPage' | 'taskPage' | 'appSurface' | 'deviceActions' | 'scaleImage' | 'pagePicture';
+import { deviceKind } from '../../../shared/device-kind';
+import { WINDOW_CALL } from './attach-protocol';
+import type { WindowAnswers, WindowCapabilities, WindowCapability } from '../../server/window-capabilities';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 type WindowLink = { send(payload: unknown): void; pending: Map<string, Pending> };
@@ -62,13 +62,38 @@ export function attachWindowLink(send: (payload: unknown) => void): { reply(payl
   };
 }
 
+/** Where this computer's window is: this process has it, another one has it, or there is none (a gugu server). */
+export function windowSide(): 'here' | 'elsewhere' | 'none' {
+  if (process.env.GUGU_SERVER_MODE !== '1') return 'here';
+  return deviceKind() === 'desktop' ? 'elsewhere' : 'none';
+}
+
+type AskWindow<K extends WindowCapability> = (ask: WindowCapabilities[K]['ask']) => Promise<WindowCapabilities[K]['answer']>;
+
+/** How an account's process of this computer asks the window for `name`; null where it does not ask: the window is here, or there is none. */
+export function windowAsker<K extends WindowCapability>(name: K): AskWindow<K> | null {
+  return windowSide() === 'elsewhere' ? ask => callWindow(name, ask) : null;
+}
+
 /** Ask the window of this computer; rejects with `window_absent` when it has no link open. */
-export function callWindow(method: WindowCallMethod, params: unknown): Promise<unknown> {
+export function callWindow<K extends WindowCapability>(method: K, params: WindowCapabilities[K]['ask']): Promise<WindowCapabilities[K]['answer']> {
   const link = current;
   if (!link) return Promise.reject(windowError('window_absent', 'No window of this computer is connected'));
   const id = `${PROCESS}-${++nextId}`;
   return new Promise((resolve, reject) => {
-    link.pending.set(id, { resolve, reject });
+    link.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
     link.send({ type: WINDOW_CALL, request_id: id, method, params });
   });
+}
+
+/** In the window: what `answers` says to one question that came over the link. */
+export function answerWith(answers: Partial<WindowAnswers>, method: string, ask: unknown, account: string): unknown {
+  const one = Object.hasOwn(answers, method) ? answers[method as WindowCapability] : undefined;
+  if (!one) throw windowError('unknown_method', `This window answers no ${method}`);
+  return (one.answer as (ask: unknown, account: string) => unknown)(ask, account);
+}
+
+/** In the window: the link to that account's process is lost. */
+export function endFor(answers: Partial<WindowAnswers>, account: string): void {
+  for (const one of Object.values(answers)) one.gone?.(account);
 }

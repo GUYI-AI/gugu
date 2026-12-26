@@ -15,6 +15,7 @@ import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
 import { holdTaskPage } from './held-task-page'
+import { windowAsker, windowSide } from '../../../../foundation/server/window-calls'
 import { lendTo } from '../lent-to-account'
 import { pageDialogsOf } from './browser-page-dialogs'
 import { leavingEnded, mayLeave } from './page-leaving'
@@ -58,7 +59,7 @@ function isWebPage(url: string): boolean {
 /**
  * @@@computer-tabs-window — accounts in their own processes: the tabs are in this computer's window, and so are their
  * pages. The account's process names the tab; the window borrows its page and works it with the code here, as it does
- * with no account process. Only what a script asks and what it gets back cross the link (server/window-calls.ts).
+ * with no account process. Only what a script asks and what it gets back cross the link (foundation/server/window-calls.ts).
  */
 export type ComputerPageRequest =
   | { op: 'panes'; request: ComputerPaneRequest }
@@ -69,15 +70,14 @@ export type ComputerPageRequest =
   | { op: 'closed' | 'release'; id: string }
 type PageWindow = (request: ComputerPageRequest) => Promise<unknown>
 
-/** Set in an account's process of this computer only. */
-let pageWindow: PageWindow | null = null
-export function setComputerPageWindow(call: PageWindow | null): void { pageWindow = call }
+const pageWindow = (): PageWindow | null => windowAsker('computerPage')
 
 /** The tabs in this computer's windows (computer-pane-read.ts); an account's process has no window of its own to ask. */
 async function readPanes(request: ComputerPaneRequest, signal: AbortSignal): Promise<ComputerPaneTab[]> {
-  if (!pageWindow) return readLocalComputerPanes(request, signal)
+  const window = pageWindow()
+  if (!window) return readLocalComputerPanes(request, signal)
   signal.throwIfAborted()
-  const rows = await pageWindow({ op: 'panes', request }) as ComputerPaneTab[]
+  const rows = await window({ op: 'panes', request }) as ComputerPaneTab[]
   signal.throwIfAborted()
   return rows
 }
@@ -108,7 +108,7 @@ const only = (projectId: string, { scope, scopeId }: ComputerPaneTab) => ({ proj
 /** The one page a session has on a Gugu server, drawn by the server's own browser. */
 const SERVER_PAGE = 'server-page'
 // An account's process of this computer is built as a server, and has a window all the same.
-const onServer = () => process.env.GUGU_SERVER_MODE === '1' && !pageWindow
+const onServer = () => windowSide() === 'none'
 const serverBrowser = async () => (await import('../apps/session-app-page-host')).accountSessionBrowser()
 
 /** On a Gugu server: its own page, and the tabs beside the session on the desktop that shows it. */
@@ -145,7 +145,8 @@ async function readTabs(caller: ComputerTabCaller, chats: Chats, signal: AbortSi
   const rows = await readPanes({ projectId, sessionId: caller.sessionId, chatIds: [...chats.keys()] }, signal)
   const mine = rows.filter(pane => ['browser', 'app', 'file'].includes(pane.kind) && /^[\w-]{1,128}$/.test(pane.tabId) && typeof pane.title === 'string'
     && (pane.scope === 'session' ? pane.scopeId === caller.sessionId : pane.scope === 'chat' && chats.has(pane.scopeId)))
-  const keys = pageWindow && mine.length ? await pageWindow({ op: 'pages', rows: mine }) as (string | null)[] : mine.map(pageKeyOf)
+  const window = pageWindow()
+  const keys = window && mine.length ? await window({ op: 'pages', rows: mine }) as (string | null)[] : mine.map(pageKeyOf)
   return mine.map((pane, at): LocalTab => ({
     address: addressOf(pane),
     kind: pane.kind as LocalTab['kind'], title: pane.title, phone: pane.phone, ...(pane.kind === 'file' ? { closeOnly: true } : {}), ...(keys[at] ? { pageKey: keys[at] } : {}),
@@ -170,7 +171,8 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
         ? 'That App did not come up here: its window may be minimized, or the App does not load'
         : 'That tab shows no page to work from here; all it can do is close()')) }
   }
-  return { closeTab, ...(pageWindow ? await borrowInWindow(pageWindow, tab as LocalTab, signal) : borrow(tab as LocalTab, signal)) }
+  const window = pageWindow()
+  return { closeTab, ...(window ? await borrowInWindow(window, tab as LocalTab, signal) : borrow(tab as LocalTab, signal)) }
 }
 
 /** A session's own web page is what its people watch while the agent works. */
@@ -326,7 +328,8 @@ const directory = createComputerTabDirectory<ComputerPageAction, unknown>({
     if (!pane || !projectId) return
     await readPanes({ ...only(projectId, pane), wake: pane.tabId }, signal)
     if (tab.kind !== 'app') return
-    const there = async () => pageWindow ? !!(await pageWindow({ op: 'pages', rows: [pane] }) as (string | null)[])[0] : !!page()
+    const window = pageWindow()
+    const there = async () => window ? !!(await window({ op: 'pages', rows: [pane] }) as (string | null)[])[0] : !!page()
     for (let tries = 0; tries < 80 && !await there(); tries++) await sleep(100, undefined, { signal })
     if (!await there()) await rest(tab as LocalTab)
   },

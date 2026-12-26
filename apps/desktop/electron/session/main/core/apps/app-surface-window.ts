@@ -5,6 +5,7 @@
 import type { AppSurfaceOptions, AppSurfaceUpdate } from '@shared/extensions/app-surface';
 import type { AppSurfaceNative, OpenAppSurface } from './installed-app-surfaces';
 import { log } from '@main/lib/logger';
+import { windowAsker, windowSide } from '../../../../foundation/server/window-calls';
 
 export type Shown = { shown: boolean; reason?: string };
 export type AppSurfaceRequest =
@@ -14,17 +15,14 @@ export type AppSurfaceRequest =
   | { op: 'update'; id: string; update: AppSurfaceUpdate }
   | { op: 'closed' | 'close'; id: string };
 type SurfaceWindow = (request: AppSurfaceRequest) => Promise<unknown>;
-
-/** Set in an account's process of this computer only. */
-let surfaceWindow: SurfaceWindow | null = null;
-export function setAppSurfaceWindow(call: SurfaceWindow | null): void { surfaceWindow = call; }
-export const appSurfaceWindow = (): SurfaceWindow | null => surfaceWindow;
+export const appSurfaceWindow = (): SurfaceWindow | null => windowAsker('appSurface');
 
 /** Before each Computer Use call, a look or an action, an agent's or its page's: see `keepCoveredWindowsDrawn`. */
 export async function otherWindowsInUse(): Promise<void> {
-  if (process.platform !== 'darwin' || !surfaceWindow && process.env.GUGU_SERVER_MODE === '1') return;
+  if (process.platform !== 'darwin' || windowSide() === 'none') return;
+  const window = appSurfaceWindow();
   try {
-    if (surfaceWindow) await surfaceWindow({ op: 'otherWindowsInUse' });
+    if (window) await window({ op: 'otherWindowsInUse' });
     else (await import('./app-covered-windows')).keepCoveredWindowsDrawn();
   } catch (error) { log.warn('Windows covered by Gugu may show old pictures', { error: String(error) }); }
 }

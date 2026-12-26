@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import type { EventEmitter } from 'node:events';
 
 const f = vi.hoisted(() => ({
@@ -35,6 +36,7 @@ const event = { type: 'notificationClicked', tag: 'due', data: { number: 3 } };
 beforeEach(() => {
   vi.resetModules();
   vi.stubEnv('GUGU_SERVER_MODE', '1');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'server');
   f.selection = { accountId: 'a' };
   f.banners.length = 0;
   f.service.get.mockReturnValue({ manifest: { name: '提醒', defaultLocale: 'zh', localized: { en: { name: 'Reminders' } }, contributes: { tabs: [{ name: 'main' }] } } });
@@ -45,12 +47,15 @@ beforeEach(() => {
   f.lookup.mockResolvedValue(chat);
   f.gate.mockResolvedValue(true);
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
+afterEach(() => { windowOverLink(null); vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
 async function setup(remote = true) {
-  const { answerNotificationWindow, setNotificationWindow, showAppNotification } = await import('./app-notification-window');
+  windowOverLink(null);
+  const { answerNotificationWindow, showAppNotification } = await import('./app-notification-window');
+  const calls = await import('../../../../foundation/server/window-calls');
+  const setWindow = (appNotification: (input: unknown) => unknown) => windowOverLink({ appNotification }, calls);
   const call = vi.fn((input: unknown) => answerNotificationWindow(JSON.parse(JSON.stringify(input)), 'a'));
-  if (remote) setNotificationWindow(call);
+  if (remote) setWindow(call);
   const notify = (open?: unknown) => showAppNotification({ extensionId: app, request: { title: ' Due ', body: 'Now', tag: 'due', data: event.data, open } }, f.background);
   async function shown(open?: unknown) {
     const index = f.banners.length;
@@ -61,7 +66,7 @@ async function setup(remote = true) {
     await expect(result).resolves.toEqual({ shown: true });
     return native;
   }
-  return { notify, shown, call, answerNotificationWindow, setNotificationWindow };
+  return { notify, shown, call, answerNotificationWindow, setWindow };
 }
 
 it('waits for the OS, then focuses and delivers one click to the opened page and the account background', async () => {
@@ -80,11 +85,15 @@ it('waits for the OS, then focuses and delivers one click to the opened page and
 });
 
 it('refuses a missing link, unknown replies and the wrong account', async () => {
-  const { notify, answerNotificationWindow, setNotificationWindow } = await setup(false);
+  const { notify, answerNotificationWindow, setWindow } = await setup(false);
   await expect(notify()).rejects.toThrow(/No window/);
   await expect(answerNotificationWindow({}, 'b')).rejects.toThrow(/not showing/);
   await expect(answerNotificationWindow({ kind: 'clicked', id: 'unknown' }, 'a')).rejects.toThrow(/Unknown/);
-  setNotificationWindow(async () => ({}));
+  const banner = { appId: app, title: 'Due', body: 'Now', silent: true, target: { kind: 'own' }, event };
+  for (const wrong of [{ appId: '../reminders' }, { title: '' }, { target: { kind: 'chat' } }, { event: { type: 'link' } }]) {
+    await expect(answerNotificationWindow({ kind: 'show', banner: { ...banner, ...wrong } }, 'a')).rejects.toThrow();
+  }
+  setWindow(async () => ({}));
   await expect(notify()).rejects.toThrow();
   expect(f.banners).toHaveLength(0);
 });
@@ -164,10 +173,10 @@ it('keeps a single process local, replaces a tag and ignores a click on the old 
 
 const waiting = { title: 'Codex — Fix it', body: 'Your agent needs your approval', silent: false };
 async function agentSetup(remote = true) {
-  const { setNotificationWindow } = await setup(false);
+  const { setWindow } = await setup(false);
   const { agentBannerClicked, answerNotificationWindow } = await import('./app-notification-window');
   const call = vi.fn((input: unknown) => answerNotificationWindow(JSON.parse(JSON.stringify(input)), 'a'));
-  if (remote) setNotificationWindow(call);
+  if (remote) setWindow(call);
   return { agentBannerClicked, call };
 }
 
@@ -234,6 +243,7 @@ it('keeps the latest hundred banners and lets the older ones go', async () => {
   await vi.waitFor(() => expect(ended).toEqual([0]));
   f.banners[1]!.emit('click');
   await expect(clicked[1]).resolves.toBe(true);
+  void Promise.allSettled(clicked); // The rest wait until this test's window goes.
 });
 
 it('says why a waiting agent could not be shown, and shows nothing on a Gugu server', async () => {

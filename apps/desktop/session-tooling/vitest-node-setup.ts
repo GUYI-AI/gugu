@@ -12,6 +12,12 @@
 // ❌ 不覆盖已经自己设了该变量的测试——这里只兜底。
 //
 // 文件本身是懒创建的:只有真的 `new Database(path)` 才会落盘,大多数测试根本不碰。
+//
+// @@@library-before-page - The interface library decides once, when it is first loaded, whether a page exists (its layout
+// effects, and those of its positioning helper), and stays loaded for every file of a worker. Loaded here, a node worker
+// always answers "no". Loaded by whichever file came first, a file that made its own page first turned the effects on for
+// the files after it: merge-ui-state.test.ts then failed on a missing `requestAnimationFrame`, or not, by file order.
+import '@base-ui/react/popover';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

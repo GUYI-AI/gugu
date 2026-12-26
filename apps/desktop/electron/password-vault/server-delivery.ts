@@ -17,13 +17,11 @@ export const PASSWORD_AGENT_RPC = 'password.agent'
 /** The one error another machine receives. Do not expose the underlying operation's failure. */
 export const passwordVaultUnavailable = () => ({ error: { code: 'PASSWORD_UNAVAILABLE', message: 'Password vault unavailable' } })
 
-/**
- * With accounts in their own processes the desktop's account process is that server and the window of this computer
- * keeps the vault: the same request goes over the window's own link (server/window-calls.ts), and the window knows the
- * account by that link. It answers only for the account it shows; for any other it refuses (WINDOW_ACCOUNT_NOT_SHOWN),
- * reading nothing of a vault, and the Agent is told why.
- */
-export const PASSWORD_WINDOW_CALL = 'password'
+// With accounts in their own processes the desktop's account process is that server and the window of this computer
+// keeps the vault: the same request goes over the window's own link (foundation/server/window-calls.ts), and the window knows the
+// account by that link. It answers only for the account it shows; for any other it refuses (WINDOW_ACCOUNT_NOT_SHOWN),
+// reading nothing of a vault, and the Agent is told why.
+
 /** A failure the Agent is told in words: `code` is the status it reads. */
 export abstract class PasswordToldError extends Error { abstract readonly code: string }
 export class PasswordAccountNotShownError extends PasswordToldError {

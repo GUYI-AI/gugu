@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SurfaceBinding } from '../app-pages/bindings';
-import { answerAppLink, sendAppLink, setAppLinkWindow } from './app-link-events';
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
+import { answerAppLink, sendAppLink } from './app-link-events';
 import { deliverToApp, flushQueuedSurfaceEvents } from './app-surface-events';
 
 const h = vi.hoisted(() => ({
@@ -12,7 +13,7 @@ vi.mock('electron', () => ({ webContents: { fromId: (id: number) => ({
   isDestroyed: () => false, send: id === 9 ? h.background : h.page,
 }) } }));
 vi.mock('./apps-root', () => ({ windowAppSelection: () => h.selection }));
-vi.mock('./app-background-registry', () => ({ appBackgroundWebContentsId: () => 9, postAppBackground: h.background }));
+vi.mock('./app-background-registry', () => ({ appBackgroundWebContentsId: () => 9, postAppBackground: (_id: number, event: unknown) => { h.background('', event); return true; } }));
 vi.mock('./app-surface-events', async (load) => ({ ...await load<typeof import('./app-surface-events')>(), deliverToSessionFilePage: h.session }));
 
 const link = { kind: 'app' as const, appId: 'notes', tab: 'main', path: 'p', query: { mark: 'one' }, opened: { chat: 'room' } };
@@ -24,9 +25,10 @@ const binding = (itemId: string | null = null) => ({
 beforeEach(() => {
   h.selection = { accountId: 'A' };
   h.send.mockImplementation((request: unknown) => answerAppLink(request, 'A'));
-  setAppLinkWindow(h.send);
+  windowOverLink({ appLink: h.send });
 });
 afterEach(() => {
+  windowOverLink(null);
   h.bindings.clear();
   vi.clearAllMocks();
 });
@@ -89,5 +91,12 @@ it('never accepts notification clicks on the link channel or replays them to the
   deliverToApp('notes', event, null);
   expect(h.background).toHaveBeenCalledExactlyOnceWith(expect.any(String), event);
   expect(h.send).not.toHaveBeenCalled();
+  expect(h.page).not.toHaveBeenCalled();
+});
+
+it("refuses a link that names no App, or a file tab of another App", async () => {
+  await expect(answerAppLink({ ...link, appId: '../notes' }, 'A')).rejects.toThrow();
+  for (const tabKind of ['mail.main', 'notes.']) await expect(answerAppLink({ ...chat, tabKind }, 'A')).rejects.toThrow('Invalid App file tab');
+  flushQueuedSurfaceEvents(1, binding('file'));
   expect(h.page).not.toHaveBeenCalled();
 });

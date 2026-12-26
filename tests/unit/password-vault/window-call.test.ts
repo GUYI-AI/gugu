@@ -22,7 +22,7 @@ vi.mock('../../../apps/desktop/electron/session/main/core/sessions/password-beta
 import { answerPasswordWindowCall, installPasswordBetaHost, passwordVaultOwnerChanged } from '../../../apps/desktop/electron/password-vault/beta-host'
 
 // With accounts in their own processes each account's process asks the window of this computer for its Agents'
-// passwords (server-delivery.ts PASSWORD_WINDOW_CALL). The window answers only for the account it shows.
+// passwords (`password`, server/window-capabilities.ts). The window answers only for the account it shows.
 const a = randomUUID(), b = randomUUID()
 let shown = a
 const caller: RemoteCaller = { deviceId: randomUUID(), sessionId: randomUUID(), agentId: randomUUID(), agentName: 'Agent', sessionTitle: 'Login' }

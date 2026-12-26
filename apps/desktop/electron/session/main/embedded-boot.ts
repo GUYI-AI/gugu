@@ -34,9 +34,7 @@ import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, 
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
 import './core/apps/auto-update-apps' // load order only: boot services and App program, background and relay dependencies
 import './core/apps/app-session-snapshot' // load order only: used by ./core/apps/host-app-management
-// 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
-// utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
-// import 只会拿到复制品。
+// 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,见 utils/userEnv.ts 的 setUserPathRefresher。
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
 import { interruptTuiTurn } from '@main/core/sessions/interrupt-tui-turn'
 import '../../foundation/egress/harness-proxy' // load order only: used by ./boot-lifecycle
@@ -46,8 +44,7 @@ export { setUserPathRefresher } from './utils/userEnv'
 export { setLoginShellEnvProvider } from './utils/userEnv'
 // #6264 这条终端会话是不是跑在咕咕平台模型上:平台令牌的持有表住宿主,由宿主注入(同上,❌ 相对 import)。
 export { setHostCredentialsProbe } from './core/agent-config/auth-expiry-from-turns'
-// 会话页这侧写给人看的字(agent 系统通知、设备答给界面的那一句)的注入口。会话页 ❌ 不 import 宿主的语言 store
-// (它有模块级状态,跨界只会拿到复制品) —— 由宿主把当下语言的那一块文案推进来(core/host-copy.ts)。
+// 会话页这侧写给人看的字(agent 系统通知、设备答给界面的那一句)的注入口:由宿主把当下语言的那一块文案推进来(core/host-copy.ts)。
 export { setSessionHostCopy } from './core/host-copy'
 export { setSystemNotificationsUsable } from './core/agent-hooks/system-notifications'
 export type { SessionHostCopy } from './core/host-copy'
@@ -67,9 +64,7 @@ import type { SessionSummary } from '@gugu/session-core/acp'
 import { sessionViewOfRuntime, type SessionView } from '@shared/core/sessions/sessions'
 
 import { registerRPCRouter } from '@shared/lib/ipc/rpc'
-// The host owns the recovery coordinator, but the session-page RPC router lives in
-// this separately bundled module graph. Re-export the setter so the host can
-// install the same gate in this bundle instead of mutating a duplicate module.
+// The host owns the recovery coordinator and installs its gate here, where the session-page RPC router reads it.
 export { setPlatformRecoveryReadyGate } from './core/sessions/platform-recovery-gate'
 export { setSessionAdmissionPreparation } from './core/sessions/session-admission-preparation'
 export { connectionLocal } from './core/app/connection-local'
@@ -276,9 +271,8 @@ export {
 export { recordFailedSessionDirectMessage } from '@main/core/sessions/sendMessage'
 // A terminal session's delivery channel: the host's channel hooks tell Life it came up, or that it never will.
 export { markDeliveryLive, failDeliveryLive } from '@main/core/sessions/session-delivery-live'
-// @@@3816 — the session-page PTY provider lives in this bundle, while the authoritative local-session
-// ownership map lives in gugu main. Pass the binding/callback contract across the module boundary; do not
-// rely on the two bundles sharing a module-level Map.
+// @@@3816 — the session-page PTY provider lives here, the authoritative local-session ownership map in gugu main, which
+// hands in the binding/callback contract.
 export {
   setLocalSessionDeliveryBridge,
   type LocalSessionDeliveryBridge,
@@ -624,16 +618,8 @@ export { emdashSessionpageSessionFacts, sessionpageSessionDigest } from './core/
 /**
  * 手机看管 agent 的设备 RPC 处理器(`taskpage.*`)。
  *
- * ⚠️ **必须从这里导出、由宿主经桥拿**,❌ 宿主别再直接
- * `import … from './session/main/core/session-timeline/device-rpc'` ——
- * 那条静态 import 会把整条 session-timeline 链一起打进 electron main 的 rollup,
- * 于是同一份模块在**两个 bundle 里各有一份实例**:
- *   · 读侧(时间线)只读磁盘,两份都能跑,看不出问题;
- *   · 写侧要运行时状态(session message router、conversation provider 手里的 pty),
- *     而那些状态只装在桥这一份里 ⇒ 手机发消息恒报
- *     `no session message router is installed`,而桌面自己发一切正常。
- * 这也是本文件顶注说的「宿主只调唯一入口 + 桥接 IPC,从不单独伸手进会话页后端的
- * DB / pty / services」那条规矩 —— 伸手进去的代价就是上面这种「读得到、发不出」。
+ * 从这里导出、由宿主经桥拿,❌ 宿主别直接静态 `import … from './session/main/core/session-timeline/device-rpc'`:
+ * 会话后端只由 main.ts 在 app.whenReady 里按需加载,静态 import 会让整条 session-timeline 链在窗口起来之前就跑。
  */
 export { createSessionpageSessionDeviceRpcHandlers } from './core/session-timeline/device-rpc'
 export { captureSessionpageProjectionViewer }
