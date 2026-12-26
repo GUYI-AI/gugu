@@ -562,6 +562,9 @@ module.exports = {
     },
     ...macSigning
   },
+  // @@@dmg-lzma - a quarter smaller to download than the default UDZO; copying the app out takes longer, once per
+  // manual install. Needs macOS 10.15, Gugu needs 13. In-place updates use the zip, which this leaves alone.
+  dmg: { format: 'ULMO' },
   win: {
     // 9 档尺寸 16→256,scripts/build/gen-app-icons.py 生成。此前这一项是空的,electron-builder 只能
     // 临时从 icns 转一份出来 —— 尺寸档位由它自己定,任务栏/开始菜单的小尺寸得不到专门优化。
