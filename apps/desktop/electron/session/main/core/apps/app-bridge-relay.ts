@@ -195,11 +195,13 @@ export function actInWindow(action: AppHostAction): Promise<AppHostActionResult>
 }
 
 /** What this window's page answers for its own account's process (sessionpage/window-answers.ts): what that process would call here if the sessions ran in this window. */
-export const rendererAnswers: Pick<WindowAnswers, 'act' | 'listedSession' | 'appListChanged' | 'appMemberFaces' | 'appRenderer'> = {
+export const rendererAnswers: Pick<WindowAnswers, 'act' | 'listedSession' | 'appListChanged' | 'appMemberFaces' | 'appRenderer' | 'appInstallConsent' | 'appInstallConsentClose'> = {
   act: { answer: async command => requireHostWindow().act(command), gone: null },
   listedSession: { answer: async ({ sessionId, hint }) => requireHostWindow().listedSession(sessionId, hint), gone: null },
   appListChanged: { answer: async () => requireHostWindow().notifyInstalledExtensionsChanged(), gone: null },
   appMemberFaces: { answer: async people => requireHostWindow().drawMemberFaces(people), gone: null },
+  appInstallConsent: { answer: async ({ request, options }) => requireHostWindow().requestExtensionInstallConsent(request, options), gone: null },
+  appInstallConsentClose: { answer: async ({ requestId }) => requireHostWindow().closeExtensionInstallConsent(requestId), gone: null },
   appRenderer: {
     async answer({ method, params, embedderId }) {
       if (![APP_PICK_DISPATCH_TARGET_METHOD, APP_CHOOSE_CREDENTIAL_METHOD, APP_HOST_ACTION_METHOD].includes(method)) {

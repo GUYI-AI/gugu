@@ -116,6 +116,8 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         ? (method, params, embedderId) => callWindow('appRenderer', { method, params, embedderId })
         : invokeRendererApps,
       requestExtensionInstallConsent: (request, options) => {
+        // An account process has no window to draw the sheet in: the window of this computer asks the person.
+        if (desktopAccount) return callWindow('appInstallConsent', { request, options })
         if (!mainWindow() || mainWindow()!.isDestroyed()) {
           return Promise.reject(new Error('Renderer not ready'))
         }
@@ -143,6 +145,10 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         ) as Promise<AppInstallConsentResult>
       },
       closeExtensionInstallConsent: async (requestId) => {
+        if (desktopAccount) {
+          await callWindow('appInstallConsentClose', { requestId })
+          return
+        }
         if (!mainWindow() || mainWindow()!.isDestroyed()) return
         await invokeRendererApps(APP_INSTALL_CONSENT_CLOSE_METHOD, { requestId }, mainWindow()!.webContents.id)
       },

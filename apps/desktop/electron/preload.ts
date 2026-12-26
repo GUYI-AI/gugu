@@ -138,6 +138,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   describePageSignIn: accountProcessModeOn()
     ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
     : undefined,
+  lostPageSignIn: accountProcessModeOn()
+    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId)
+    : undefined,
   openPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
     : undefined,

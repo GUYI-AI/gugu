@@ -7,7 +7,7 @@
  * Not here: the system keychain (foundation/secrets/window-keys.ts). It has a pipe of its own, which nothing but the
  * process it was made for can reach; this link is also what Apps and programs of the account come over.
  */
-import type { AppHostActionCommand, AppHostActionResult } from '@shared/extensions/host-actions'
+import type { AppHostActionCommand, AppHostActionResult, AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions'
 import type { AppIconResult } from '@main/core/apps/app-icon'
 import type { AppLink } from '@main/core/apps/app-link-events'
 import type { NotificationRequest } from '@main/core/apps/app-notification-window'
@@ -29,6 +29,9 @@ export type WindowCapabilities = {
   appMemberFaces: { ask: readonly { id: string; avatar: string | null }[]; answer: Record<string, string> }
   /** A choice or an action in the page an App is drawn in: the three commands in app-bridge-relay.ts, no other. */
   appRenderer: { ask: { method: string; params: unknown; embedderId: number }; answer: unknown }
+  /** The question an App's installation or update puts to the person, and taking it down again. */
+  appInstallConsent: { ask: { request: AppInstallConsentRequest; options?: { raise?: boolean } }; answer: AppInstallConsentResult }
+  appInstallConsentClose: { ask: { requestId: string }; answer: void }
   appNotification: { ask: NotificationRequest; answer: unknown }
   appLink: { ask: AppLink; answer: unknown }
   /** App pages the window draws: their events, and when each ends. */

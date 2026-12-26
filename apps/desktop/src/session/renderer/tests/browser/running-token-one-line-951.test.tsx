@@ -25,7 +25,7 @@ let layer: HTMLDivElement | undefined
 
 const tokens = (count: number, mine: (index: number) => boolean): RunningToken[] => Array.from({ length: count }, (_, index) => ({
   id: `agent-${index}`, name: `Agent ${index} with a long task name`, avatarUrl: null, avatarSeed: String(index),
-  stateKey: 'running', toolCount: 0, lastActiveAt: null, mine: mine(index),
+  mine: mine(index),
 }))
 
 const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]

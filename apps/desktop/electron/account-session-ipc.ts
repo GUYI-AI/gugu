@@ -69,8 +69,8 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     // The sign-in is lost whether or not its terminals stop.
     if (reason === 'lost' && deps.accountProcesses) await deps.terminalsGivenTimeToStop()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
-    // Signed out or lost: no switch brings it back.
-    if (leaving) deps.pageSignIns?.forget(leaving)
+    // Signed out: the account leaves this computer. Lost: its row stays, to be signed in again.
+    if (leaving) deps.pageSignIns?.[reason === 'lost' ? 'lost' : 'forget'](leaving)
     // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
     if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-revisions').warn({ error: String(error) }, 'File records not forgotten at sign-out'))
     return cleared
@@ -104,6 +104,12 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     if (typeof accountId !== 'string') throw new Error('Which account to describe is not given')
     deps.pageSignIns?.describe(accountId, readPageSpace(space))
+  })
+  // A switch found the account's sign-in no longer taken.
+  ipcMain.handle('page-sign-ins:lost', async (event, accountId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account lost its sign-in is not given')
+    deps.pageSignIns?.lost(accountId)
   })
   ipcMain.handle('page-sign-ins:open', async (event, accountId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
