@@ -38,7 +38,7 @@ function setup(headless: boolean) {
     appSourcesRoot: '/sources', appDataRoot: (id: string) => '/data/' + id, appKey: vi.fn(),
     appsService: () => service,
     appProgramRegistry: { agentToolsRefusal: (id: string) => id === 'refused' },
-    bundleContentDigest: (dir: string) => 'digest:' + dir,
+    installedBundleId: (dir: string) => 'install:' + dir,
     sessionSnapshotDir: (_root: string, id: string, _digest: string) => '/frozen/' + id,
     ensureSessionSnapshot: vi.fn((_installed: string, snapshot: string) => snapshot),
     log: { warn: vi.fn() },

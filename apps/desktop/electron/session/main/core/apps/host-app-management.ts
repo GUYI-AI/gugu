@@ -9,7 +9,7 @@ import { appAgentRoster, appLocalSessionAgent, runAppInstallForSession } from '.
 import { log } from '@main/lib/logger';
 import { appSourcesRoot, appDataRoot, appsService } from './apps-root'
 import { appProgramRegistry, stopAllAppPrograms, type AppPrograms } from './app-programs'
-import { bundleContentDigest, ensureSessionSnapshot, pruneSessionSnapshots, sessionSnapshotDir } from './app-session-snapshot'
+import { ensureSessionSnapshot, installedBundleId, pruneSessionSnapshots, sessionSnapshotDir } from './app-session-snapshot'
 import { installAppBridgeRelay, requestAppInstallConsent, setAppHostWindowChannel as configureAppHostWindowChannel, type AppHostWindowChannel } from './app-bridge-relay'
 import { pushAppStateToAllSurfaces, pushContextToAllSurfaces } from './app-bridge'
 import { runAppAgentAction } from './app-agent-actions'
@@ -99,9 +99,9 @@ export function emdashAppAgentContributions(): {
     .list()
     .extensions.map(({ manifest, rootDir: installedDir }) => {
       // 程序从这一版的副本起、技能从这里读:装、升、卸都是 rename 安装目录,程序 ❌ 能以它为 cwd(Windows 上 EBUSY)。
-      // 不能给 agent 用的扩展既不起程序也不给技能,不冻结副本。副本与程序的版本都按包的内容认:同一版本号重装了
+      // 不能给 agent 用的扩展既不起程序也不给技能,不冻结副本。副本与程序的版本都按这一次安装认:同一版本号重装了
       // 新代码,就是新副本、新程序(10-06)。
-      const bundleDigest = bundleContentDigest(installedDir)
+      const bundleId = installedBundleId(installedDir)
       let settings: Record<string, string | boolean> = {}
       let settingsInvalid: true | undefined
       try { settings = service.settings(manifest.id) }
@@ -111,7 +111,7 @@ export function emdashAppAgentContributions(): {
       }
       const rootDir = appProgramRegistry.agentToolsRefusal(manifest.id)
         ? installedDir
-        : ensureSessionSnapshot(installedDir, sessionSnapshotDir(app.getPath('userData'), manifest.id, bundleDigest))
+        : ensureSessionSnapshot(installedDir, sessionSnapshotDir(app.getPath('userData'), manifest.id, bundleId))
       return {
         extensionId: manifest.id,
         name: manifest.name,
@@ -122,7 +122,7 @@ export function emdashAppAgentContributions(): {
         enabled: service.isEnabled(manifest.id),
         rootDir,
         dataDir: appDataRoot(manifest.id),
-        digest: createHash('sha256').update(bundleDigest).update(JSON.stringify(settings)).digest('hex'),
+        digest: createHash('sha256').update(bundleId).update(JSON.stringify(settings)).digest('hex'),
         settings,
         ...(settingsInvalid ? { settingsInvalid } : {}),
         disclosure: service.disclosure(manifest.id),
@@ -158,7 +158,7 @@ export function prepareAppHostAtBoot(browserFeatures: boolean, firstRun: { start
   // 放在任何会话启动之前,才保证清的都是没人在用的。
   try {
     const { extensions: apps } = appsService().list()
-    pruneSessionSnapshots(app.getPath('userData'), new Map(apps.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
+    pruneSessionSnapshots(app.getPath('userData'), new Map(apps.map(({ manifest, rootDir }) => [manifest.id, installedBundleId(rootDir)])))
   } catch (e: unknown) {
     log.warn('extensions: failed to sweep session leftovers', { error: e })
   }
