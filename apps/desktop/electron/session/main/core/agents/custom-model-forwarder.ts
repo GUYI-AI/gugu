@@ -1,12 +1,17 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { modelProtocolSchema, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import { log } from '@main/lib/logger';
 import { proxyPlatformCredentialRequest } from '../../../../foundation/platform-credential/platform-credential-proxy';
+import { previousModelCompaction, rewriteForSwitchedModel } from './model-switch-request';
 import { reviewDivert } from './review-routes';
 
-/** `priority`: the session asked for Fast on a model and protocol that carry it. */
-type Target = { endpoint: string; apiKey: string; priority?: boolean };
-type TargetResolver = (connectionId: string, protocol: ModelProtocol, routeId?: string, sessionId?: string) => Promise<Target | null>;
+/**
+ * `priority`: the session asked for Fast on a model and protocol that carry it. `serves` and `currentModel`: what
+ * model-switch-request.ts needs, the latter only for a compaction with the previous model.
+ */
+type Target = { endpoint: string; apiKey: string; priority?: boolean; serves?: (model: string) => boolean; currentModel?: string };
+type TargetResolver = (connectionId: string, protocol: ModelProtocol, routeId?: string, sessionId?: string, compaction?: { threadId?: string }) => Promise<Target | null>;
 const reviewTarget = async (connectionId: string) => {
   const target = await pendingResolver?.(connectionId, 'anthropic-messages');
   return target ? { endpoint: target.endpoint, apiKey: target.apiKey } : null;
@@ -104,7 +109,7 @@ async function forward(request: IncomingMessage, response: ServerResponse, token
     return;
   }
   if (!route || !protocol.success || unexpected.length || (routeId !== undefined && !/^[0-9a-f-]{36}$/i.test(routeId))) { response.writeHead(404).end(); return; }
-  const target = await resolveTarget(route[1]!, protocol.data, routeId, from.sessionId);
+  const target = await resolveTarget(route[1]!, protocol.data, routeId, from.sessionId, previousModelCompaction(request.headers) ?? undefined);
   if (!target) { response.writeHead(404).end(); return; }
 
   url.searchParams.delete('key');
@@ -119,11 +124,25 @@ async function forward(request: IncomingMessage, response: ServerResponse, token
       : protocol.data === 'anthropic-messages' ? { authorization: `Bearer ${key}`, 'x-api-key': key }
         : { authorization: `Bearer ${key}` },
     maxRequestBytes: 50 * 1024 * 1024,
-    ...(target.priority ? { body: withPriorityTier } : {}),
+    ...requestBody(request, path, protocol.data, target),
     // A session's Auto mode reviewer on another of the user's connections (Anthropic wire only).
     ...(protocol.data === 'anthropic-messages' ? reviewDivert(from.sessionId, path, url.search, reviewTarget) : {}),
     warn: () => {}, // The caller receives the transport failure without logging provider data.
   });
+}
+
+/** Rewrites only what needs it: a GET has no body, and any other request passes through unread. */
+function requestBody(request: IncomingMessage, path: string, protocol: ModelProtocol, target: Target): { body?: (raw: Buffer<ArrayBuffer>) => Buffer<ArrayBuffer> } {
+  const { priority, currentModel, serves } = target;
+  const responses = protocol === 'openai-responses';
+  const switched = request.method === 'POST' && /\/(responses(\/compact)?|chat\/completions)$/.test(path) && (responses || currentModel);
+  if (!switched && !priority) return {};
+  return { body: (raw) => {
+    const sent = switched ? rewriteForSwitchedModel(raw, { responses, currentModel, serves,
+      // warn: this logger drops anything quieter.
+      onModelReplaced: (from, to) => log.warn('[custom-models] compaction sent to the current model', { from, to }) }) : raw;
+    return priority ? withPriorityTier(sent) : sent;
+  } };
 }
 
 /** The port and local token live as long as the app's generated provider catalog. */
