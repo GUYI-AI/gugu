@@ -558,6 +558,16 @@ describe('phone first-send host readiness', () => {
     expect(send().disabled).toBe(false)
   })
 
+  it('a device whose Gugu is too old is said to need an update, not to have unreadable folders', async () => {
+    using _warnings = vi.spyOn(console, 'warn')
+    rpc.options.mockRejectedValue(Object.assign(new Error('refused'), { code: 'server_outdated' }))
+    await harness.render(pageOn(device, { onCreated: vi.fn() }))
+    await act(async () => { await Promise.resolve() })
+    const notice = harness.container.querySelector('[data-testid="agent-watch-create-options-error"]')
+    expect(notice?.textContent).toContain('该设备上的咕咕版本过旧，请更新后重试。')
+    expect(notice?.textContent).not.toContain('无法读取此机器上的文件夹')
+  })
+
   it('options and models read before, a read again that fails is said with a retry; the options stay and the draft still sends', async () => {
     using warnings = vi.spyOn(console, 'warn')
     const { sessionCreateModels, sessionCreateOptions } = await import('../../../apps/desktop/src/lib/agentModelReplicas')

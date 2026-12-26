@@ -154,6 +154,7 @@ vi.mock('./app-workspace-location', async (load) => ({
 }));
 vi.mock('./apps-root', () => ({
   windowAppSelection: () => null,
+  pageStorageAccount: () => null,
   appsService: () => ({
     get: () => ({ manifest: { name: 'Notebook', ...(hooks.preview.fixture ? { contributes: { tabs: [{ name: 'card', entry: 'card.html', widget: { height: 120 } }] } } : {}), apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
@@ -833,7 +834,7 @@ describe('extension host method routing', () => {
     hooks.openSessionAppPages.mockResolvedValueOnce(['notes']);
     expect(await answerCall(caller, 'showTaskPages', {})).toEqual(ok(['notes']));
     expect(hooks.sessionProject).toHaveBeenCalledExactlyOnceWith(SESSION);
-    expect(hooks.openSessionAppPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP, signal);
+    expect(hooks.openSessionAppPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP);
 
     hooks.sessionProject.mockImplementationOnce(async () => {
       hooks.enabled = false;

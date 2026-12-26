@@ -12,6 +12,8 @@ import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
 type ResolveLocalAgentRunOptions = {
   startRuntime?: { signal?: AbortSignal; preflightOnly?: boolean };
+  /** A one-off process run as the session does, not its engine: it leaves no launch record (@@@connection-drift). */
+  besideSession?: boolean;
   /** 给哪条腿用 —— **必填**:只有聊天腿配 ACP 桥接(见 `AgentRunRole`)。 */
   role: AgentRunRole;
   shellProfile?: ResolvedShellProfile;
@@ -170,7 +172,7 @@ async function resolveRunConnection(
     const custom = await ownAccounts.read<Partial<AgentRunContext>>(async () => {
       const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
       return resolveCustomModelRunContext(providerId, sessionId, options.sourceSessionId, options.role === 'acp',
-        { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
+        { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}), besideSession: options.besideSession });
     }, {});
     Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
   }

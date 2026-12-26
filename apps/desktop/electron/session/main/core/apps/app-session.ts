@@ -13,6 +13,7 @@ import {
   setupAppProtocol,
   teardownAppProtocol,
 } from './app-protocol';
+import { pageStorageAccount } from './apps-root';
 import { configuredAppSessions as configured, type AppBundle } from '../app-pages/partitions';
 
 /**
@@ -28,7 +29,7 @@ export function configureAppSession(bundle: AppBundle): Session {
     return existing.session;
   }
 
-  const partition = appPartition(appId);
+  const partition = appPartition(appId, pageStorageAccount());
   const ses = session.fromPartition(partition);
   const entry = { session: ses, bundle };
   configured.set(appId, entry);
@@ -91,10 +92,10 @@ export async function clearAppSessionData(appId: string): Promise<void> {
   await ses.clearCache();
 }
 
-/** Drop this bundle and its grants, keeping the App's browser storage when switching accounts. */
+/** Drop this bundle and its grants, keeping what the App's pages saved for the account when another is shown. */
 export function releaseAppSession(appId: string): Session {
   const entry = configured.get(appId);
-  const ses = entry?.session ?? session.fromPartition(appPartition(appId));
+  const ses = entry?.session ?? session.fromPartition(appPartition(appId, pageStorageAccount()));
   // Retire the old documents before releasing their policy or serving a different account's bundle.
   if (entry) {
     for (const contents of webContents.getAllWebContents()) {
@@ -119,7 +120,7 @@ const SESSION_EMPTY_BYTES = 4096;
 
 /** What an App keeps in browser storage (localStorage, IndexedDB and the like), in bytes. */
 export async function appSessionBytes(appId: string): Promise<number> {
-  const folder = (configured.get(appId)?.session ?? session.fromPartition(appPartition(appId))).getStoragePath();
+  const folder = (configured.get(appId)?.session ?? session.fromPartition(appPartition(appId, pageStorageAccount()))).getStoragePath();
   if (!folder) return 0;
   const sizes = await Promise.all(SESSION_SAVED.map((name) => folderBytes(path.join(folder, name))));
   const total = sizes.reduce((sum, size) => sum + size, 0);
@@ -133,7 +134,7 @@ export async function appSessionBytes(appId: string): Promise<number> {
  */
 export async function clearAppStorage(appId: string): Promise<void> {
   const entry = configured.get(appId);
-  const ses = entry?.session ?? session.fromPartition(appPartition(appId));
+  const ses = entry?.session ?? session.fromPartition(appPartition(appId, pageStorageAccount()));
   const pages = webContents.getAllWebContents().filter((contents) => contents.session === ses && !contents.isDestroyed()).map((contents) => ({ contents, url: contents.getURL() }));
   await Promise.all(pages.map(({ contents }) => contents.loadURL('about:blank')));
   try {

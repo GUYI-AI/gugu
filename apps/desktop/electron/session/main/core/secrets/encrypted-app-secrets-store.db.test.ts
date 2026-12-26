@@ -9,7 +9,7 @@ vi.mock('@main/db/client', () => ({ db: null }));
 vi.mock('electron', () => ({ safeStorage: null }));
 
 const { EncryptedAppSecretsStore } = await import('./encrypted-app-secrets-store');
-const { SecretUnreadableError } = await import('./secret-unreadable');
+const { SecretUnreadableError } = await import('../../../../foundation/secrets/secret-unreadable');
 
 let fixture: RegistryFixture;
 let home: string;
@@ -37,7 +37,7 @@ it('says a secret is unreadable once the key it was sealed with is gone', async 
   writeFileSync(join(home, 'task-host-secret.key'), randomBytes(32));
   const store = await accountProcessStore();
   await expect(store.getSecret('model')).rejects.toBeInstanceOf(SecretUnreadableError);
-  expect(() => store.atomicSecretSnapshot(fixture.db, 'model')).toThrow(SecretUnreadableError);
+  await expect(store.openSealed(store.sealedSecret(fixture.db, 'model')!)).rejects.toBeInstanceOf(SecretUnreadableError);
 });
 
 it('says the same of bytes too short to be its own', async () => {

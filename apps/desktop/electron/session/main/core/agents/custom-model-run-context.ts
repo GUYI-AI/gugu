@@ -5,7 +5,7 @@ import { chatModel, customModelEfforts } from '@gugu/session-core/models/custom-
 import { writeSessionSettingsFile } from './session-settings-file';
 import { resolveAgentHomeEnv } from './agent-home';
 import { armReviewer, claudeReviewRunContext, resolveHostClaudeReviewer } from './claude-reviewer';
-import { resolveCustomModel, type ResolvedCustomModel } from './custom-models';
+import { noteConnectionLaunch, resolveCustomModel, type ResolvedCustomModel } from './custom-models';
 import { CLAUDE_CONNECTION_UNSET_ENV, CODEX_CONNECTION_UNSET_ENV, claudeApiKeyEnv, codexApiKeyConnectionArgs } from './harness-connection-launch';
 
 /** Where the session's Claude reads its settings: its env (the config root) and its folder (project and local files). */
@@ -16,7 +16,7 @@ async function reviewResolution(custom: ResolvedCustomModel, scope: ClaudeSettin
   return resolveHostClaudeReviewer({
     route: 'custom', mainModel: custom.models[0], platformModels: [],
     session: { connectionId: custom.connectionId, endpoint: custom.upstreamEndpoint, models: custom.entries,
-      ...(custom.removed ? { removed: true } : {}), ...(custom.converted ? { converted: true } : {}) },
+      ...(custom.converted ? { converted: true } : {}) },
     // The run context passes the env its CLI runs with; the ACP envelope resolves the same config root here.
     env: scope.env ?? { ...process.env, ...await resolveAgentHomeEnv('claude') },
     ...(scope.cwd ? { cwd: scope.cwd } : {}),
@@ -64,14 +64,16 @@ async function claudeModelSettings(custom: ResolvedCustomModel, reviewer: string
 
 export async function claudeCustomModelSessionMeta(sessionId: string, sourceSessionId?: string, scope: ClaudeSettingsScope = {}) {
   const custom = await resolveCustomModel('claude', sessionId, sourceSessionId);
+  await noteConnectionLaunch('claude', sessionId, custom);
   if (!custom) return null;
   const reviewer = armReviewer(sessionId, await reviewResolution(custom, scope));
   return claudeAcpPlatformSessionMeta({ settingsDocumentPath: await claudeModelSettings(custom, reviewer), env: {}, model: custom.models[0] });
 }
 
 /** The three native credential carriers retained by the custom-model contract. */
-export async function resolveCustomModelRunContext(providerId: string, sessionId: string, sourceSessionId?: string, acp = false, scope: ClaudeSettingsScope = {}): Promise<Partial<AgentRunContext>> {
+export async function resolveCustomModelRunContext(providerId: string, sessionId: string, sourceSessionId?: string, acp = false, scope: ClaudeSettingsScope & { besideSession?: boolean } = {}): Promise<Partial<AgentRunContext>> {
   const custom = await resolveCustomModel(providerId, sessionId, sourceSessionId);
+  if (!scope.besideSession) await noteConnectionLaunch(providerId, sessionId, custom);
   if (!custom) return {};
   const model = custom.models[0];
   const marker = { connectionId: custom.connectionId, customModel: { endpoint: custom.endpoint, ...(model ? { model } : {}) } };

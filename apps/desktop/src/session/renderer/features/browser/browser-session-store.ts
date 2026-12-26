@@ -1,4 +1,5 @@
 import { action, computed, makeObservable, observable, toJS } from 'mobx';
+import { accountProcessHome } from '@/lib/devices/accountProcessHome';
 import {
   BROWSER_DEFAULT_URL,
   BROWSER_TAB_URL_OPTIONS,
@@ -44,6 +45,9 @@ type BrowserSessionUpdate = Partial<
  */
 type BrowserUrlPresenter = (loadedUrl: string) => string | null;
 
+/** Whose sign-ins the pages use: null while the accounts' sessions run in the window. A saved tab's partition is not read back. */
+const shownAccount = () => accountProcessHome.home()?.accountId ?? null;
+
 class BrowserSessionStore {
   readonly sessions = observable.map<string, BrowserSessionSnapshot>();
   /** 不进快照、不参与观察:它只决定写进来的地址怎么记,本身不是页签状态。 */
@@ -76,6 +80,7 @@ class BrowserSessionStore {
     });
     const snapshot = createBrowserSessionSnapshot({
       identity,
+      accountId: shownAccount(),
       profileId: input.profileId,
       currentUrl: input.initialUrl,
     });
@@ -92,7 +97,7 @@ class BrowserSessionStore {
     const restored: BrowserSessionSnapshot = {
       ...snapshot,
       profileId,
-      partition: browserPartitionForProfile(snapshot, profileId),
+      partition: browserPartitionForProfile(snapshot, profileId, shownAccount()),
       currentUrl: normalized.ok ? normalized.url : BROWSER_DEFAULT_URL,
       zoomFactor: normalizeBrowserZoomFactor(snapshot.zoomFactor),
       zoomSource: normalizeBrowserZoomSource(
@@ -122,7 +127,7 @@ class BrowserSessionStore {
     const next: BrowserSessionSnapshot = {
       ...existing,
       profileId: normalized,
-      partition: browserPartitionForProfile(existing, normalized),
+      partition: browserPartitionForProfile(existing, normalized, shownAccount()),
       isLoading: false,
       loadError: undefined,
       updatedAt: Date.now(),
@@ -142,7 +147,7 @@ class BrowserSessionStore {
       this.sessions.set(browserId, {
         ...session,
         profileId,
-        partition: browserPartitionForProfile(session, profileId),
+        partition: browserPartitionForProfile(session, profileId, shownAccount()),
         isLoading: false,
         loadError: undefined,
         updatedAt: Date.now(),

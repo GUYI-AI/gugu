@@ -7,7 +7,7 @@ import path from 'node:path'
 import type { IpcMain } from 'electron'
 import { enUSDeviceActionGroups, zhCNDeviceActionGroups } from '../../shared/locale-subtables'
 import { hostText } from '../../shared/host-localization'
-import { hostCopy } from '../foundation/host-locale-store'
+import { hostCopy, hostLocaleStore } from '../foundation/host-locale-store'
 import {
   DEVICE_ACTION_RESULT_ACK_RPC_TYPE,
   DEVICE_ACTION_RPC_TYPE,
@@ -71,7 +71,7 @@ export interface WindowDeviceActionsRuntime extends DeviceActionsRuntime {
 }
 
 /**
- * 拦下调用时告诉调用方的分组名 = 设置页上的那个名字。中英都给:调用方转述给人时,人看哪种语言的界面都对得上。
+ * 拦下调用时告诉调用方的分组名 = 设置页上的那个名字。英文界面只给英文名;中文界面中英都给,因为整句是英文。
  * 名字只此一份(settings 文案表),❌ 主进程另写一份。
  */
 function groupTitles(id: string): Record<'zh-CN' | 'en-US', string> {
@@ -82,7 +82,8 @@ function groupTitles(id: string): Record<'zh-CN' | 'en-US', string> {
 }
 function groupTitle(id: string): string {
   const titles = groupTitles(id)
-  return titles['zh-CN'] === id ? id : `${titles['zh-CN']} / ${titles['en-US']}`
+  if (hostLocaleStore().current() === 'en-US' || titles['zh-CN'] === id) return titles['en-US']
+  return `${titles['zh-CN']} / ${titles['en-US']}`
 }
 
 export { nativeComponentsDir } from '../foundation/mac-native'
@@ -91,6 +92,7 @@ export { nativeComponentsDir } from '../foundation/mac-native'
 function deviceActionCalls(actions: ComputerActions, input: { deviceId(): Promise<string>; log: Log }): Omit<DeviceActionsRuntime, 'macHelper' | 'onCapabilityChanged'> {
   let localSink: ((payload: unknown) => void) | null = null
   const host: DeviceActionHost = createDeviceActionHost({
+    say: (text, values = {}) => hostText(hostCopy().deviceActionHost[text], values),
     provider: actions.provider,
     publishEvent: (payload) => localSink?.(payload),
     log: input.log,
@@ -105,7 +107,7 @@ function deviceActionCalls(actions: ComputerActions, input: { deviceId(): Promis
       [DEVICE_ACTION_RPC_TYPE]: async (payload, ctx) => {
         const action = (payload as { action?: unknown } | null)?.action
         if (typeof action === 'string' && crossDeviceAction(action)) return host.handleCall(payload, { publishEvent: ctx.publishEvent })
-        return { error: deviceScopeError(await input.deviceId()) }
+        return { error: deviceScopeError(hostText(hostCopy().deviceActionCaller.otherDevice, { id: await input.deviceId() })) }
       },
       // Only stops re-sending a finished result of a call that also came from another device.
       [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async (payload) => host.handleResultAck(payload, true),

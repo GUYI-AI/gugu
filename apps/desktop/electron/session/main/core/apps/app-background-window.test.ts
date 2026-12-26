@@ -22,7 +22,7 @@ vi.mock('./app-window-link', () => ({ windowRunsBackgrounds: () => h.account, te
 vi.mock('./app-bridge', () => ({ stopPageWatches: vi.fn() }));
 vi.mock('./apps-root', () => {
   const app = { manifest: { id: 'demo', apiVersion: 1, background: { entry: 'bg.html' } }, rootDir: '/demo' };
-  return { appsService: () => ({
+  return { pageStorageAccount: () => null, appsService: () => ({
     list: () => ({ extensions: [app] }), get: () => app,
     isInstalled: (id: string) => id === 'demo', isEnabled: () => true, grantedHosts: () => [],
   }) };

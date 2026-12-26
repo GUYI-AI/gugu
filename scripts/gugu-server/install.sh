@@ -33,13 +33,26 @@ BACKEND="${GUGU_SERVER_BACKEND:-}"
 
 # English for a person running this in a terminal whose locale is not Chinese (cliText in server/cli-text.ts reads the
 # same variables). Without a terminal it stays Chinese: desktop apps already released install over SSH without one and
-# recognise a failure by these Chinese sentences (server/ssh-install/logic.ts classifyInstallFailure, isNoInternet).
+# recognise a failure by these Chinese sentences, so the sentences and exit codes cannot change.
+# GUGU_LANG=en|zh is set by a newer desktop: it chooses the language, and the desktop recognises a failure by the mark
+# printed before the sentence (server/ssh-install/logic.ts classifyInstallFailure, isNoInternet).
 ENGLISH=0
-if [ -t 1 ]; then
-  case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in zh | zh[_-]* | zh.*) ;; *) ENGLISH=1 ;; esac
-fi
+MARKS=0
+case "${GUGU_LANG:-}" in
+  en) ENGLISH=1; MARKS=1 ;;
+  zh) MARKS=1 ;;
+  *)
+    if [ -t 1 ]; then
+      case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in zh | zh[_-]* | zh.*) ;; *) ENGLISH=1 ;; esac
+    fi ;;
+esac
 say() { if [ "$ENGLISH" = 1 ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
-die() { say "安装失败:$1" "Installation failed: $2" >&2; exit 1; }
+# die <Chinese> <English> [download|other_backend|cannot_run]
+die() {
+  [ "$MARKS" = 0 ] || printf '%s\n' "__GUGU_INSTALL_ERROR__ ${3:-other}" >&2
+  say "安装失败:$1" "Installation failed: $2" >&2
+  exit 1
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -66,9 +79,9 @@ done
 check_backend() {
   [ -n "$BACKEND" ] || return 0
   identity="$1/app/dist-electron/server-build.json"
-  [ -f "$identity" ] || die "这个包没有后端标识,核对不了它连哪个后端(要连 ${BACKEND})" "this package does not say which backend it is for (wanted ${BACKEND})"
+  [ -f "$identity" ] || die "这个包没有后端标识,核对不了它连哪个后端(要连 ${BACKEND})" "this package does not say which backend it is for (wanted ${BACKEND})" other_backend
   built="$(sed -n 's/.*"backendUrl":"\([^"]*\)".*/\1/p' "$identity")"
-  [ "$built" = "$BACKEND" ] || die "这个包连的是另一个后端(${built}),不是 ${BACKEND}。下载站给的是别的后端的包:自建后端要用自己构建的 server 包(GUGU_SERVER_DOWNLOAD_BASE)" "this package is for another backend (${built}), not ${BACKEND}. The download site serves another backend's packages; a self-hosted backend needs a server package you built (GUGU_SERVER_DOWNLOAD_BASE)"
+  [ "$built" = "$BACKEND" ] || die "这个包连的是另一个后端(${built}),不是 ${BACKEND}。下载站给的是别的后端的包:自建后端要用自己构建的 server 包(GUGU_SERVER_DOWNLOAD_BASE)" "this package is for another backend (${built}), not ${BACKEND}. The download site serves another backend's packages; a self-hosted backend needs a server package you built (GUGU_SERVER_DOWNLOAD_BASE)" other_backend
 }
 
 [ "$(id -u)" = "0" ] && say "提示:不需要 root,agent 会以安装用户的身份运行。" "Note: root is not needed. Agents run as the user who installs."
@@ -151,7 +164,7 @@ elif [ -n "$PKG_VERSION" ]; then
   [ -n "$SHA256" ] && [ -n "$URL" ] || die "版本信息格式不对:$MANIFEST" "could not read the version information: $MANIFEST"
 else
   say "正在查询最新版本($CHANNEL 通道,$OS-$ARCH)…" "Looking up the latest version ($CHANNEL channel, $OS-$ARCH)…"
-  MANIFEST="$(fetch_text "$BASE_URL/$CHANNEL/$OS-$ARCH.txt")" || die "查不到版本信息:$BASE_URL/$CHANNEL/$OS-$ARCH.txt" "could not get the version information: $BASE_URL/$CHANNEL/$OS-$ARCH.txt"
+  MANIFEST="$(fetch_text "$BASE_URL/$CHANNEL/$OS-$ARCH.txt")" || die "查不到版本信息:$BASE_URL/$CHANNEL/$OS-$ARCH.txt" "could not get the version information: $BASE_URL/$CHANNEL/$OS-$ARCH.txt" download
   VERSION="$(printf '%s' "$MANIFEST" | awk '{print $1}')"
   SHA256="$(printf '%s' "$MANIFEST" | awk '{print $2}')"
   URL="$(printf '%s' "$MANIFEST" | awk '{print $3}')"
@@ -185,7 +198,7 @@ else
     say "正在下载咕咕 server $VERSION …" "Downloading Gugu server ${VERSION}…"
     fetch "$URL" "$TMP/pkg.tar.gz" &
     FETCH_PID=$!
-    wait "$FETCH_PID" || die "下载失败:$URL" "download failed: $URL"
+    wait "$FETCH_PID" || die "下载失败:$URL" "download failed: $URL" download
     FETCH_PID=""
   fi
   say "正在校验并解包…" "Checking and unpacking…"
@@ -198,9 +211,9 @@ else
   check_backend "$INNER"
   # 试跑:认 selftest 的包(新包)真加载一遍原生模块和自带的 tmux;老包只能跑 help。
   if "$INNER/bin/gugu-server" help 2>/dev/null | grep -q selftest; then
-    "$INNER/bin/gugu-server" selftest >/dev/null 2>&1 || die "这个包在本机跑不起来,执行 $INNER/bin/gugu-server selftest 查看原因" "this package cannot run on this machine. Run $INNER/bin/gugu-server selftest to see why"
+    "$INNER/bin/gugu-server" selftest >/dev/null 2>&1 || die "这个包在本机跑不起来,执行 $INNER/bin/gugu-server selftest 查看原因" "this package cannot run on this machine. Run $INNER/bin/gugu-server selftest to see why" cannot_run
   else
-    "$INNER/bin/gugu-server" help >/dev/null 2>&1 || die "这个包在本机跑不起来(系统太旧或架构不符)" "this package cannot run on this machine (the system is too old or the architecture differs)"
+    "$INNER/bin/gugu-server" help >/dev/null 2>&1 || die "这个包在本机跑不起来(系统太旧或架构不符)" "this package cannot run on this machine (the system is too old or the architecture differs)" cannot_run
   fi
   rm -rf "$TARGET"
   mv "$INNER" "$TARGET"

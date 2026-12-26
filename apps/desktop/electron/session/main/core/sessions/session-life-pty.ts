@@ -1,3 +1,4 @@
+import { connectionDriftAdmission } from '@main/core/agents/connection-launches';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import type {
@@ -13,7 +14,7 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 import { hasStatusSource } from '@shared/core/sessions/initial-agent-status';
 import { getSessions } from './getSessions';
 import { sessionAgentDisplayName } from './agent-display-name';
-import { releaseUnusedClaim, spawnPtySession } from './hydrateSession';
+import { releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
 import { claimPtyEngine, onPtyEngineExit, releasePtyEngine } from './pty-engine-life';
 import { isDeliveryRejectedBeforeAdmission } from './delivery-rejection';
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';
@@ -51,13 +52,17 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
   let agentBusy = false;
   /** A first start whose channel has not come up yet. */
   let opening = false;
+  /** A first start, and whether its engine ended by itself: a person's stop leaves the claim. */
+  let first = false;
+  let ended = false;
   const known = () => { if (!row) throw new Error('terminal leg stage ran before identity'); return row; };
   const stages: { [K in StageName]: (have: Have<K>, signal: AbortSignal, gen: Gen) => Promise<StageOut[K]> } = {
     async identity(): Promise<BoundIdentity> {
       const current = row = await sessionRow(sessionId);
       const cwd = current.workspaceId ? persistedWorkspacePath(current.workspaceId) : null;
       if (!cwd) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE);
-      opening = !current.providerSessionId;
+      opening = first = !current.providerSessionId;
+      ended = false;
       const identity = await provisionStartIdentity(
         { sessionId, providerId: current.providerId, projectId: current.projectId, cwd, surface: 'tui' },
         current.providerSessionId ? 'resume' : 'fresh', { agentDisplayName: await sessionAgentDisplayName(sessionId) });
@@ -96,8 +101,9 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       ctx.signal.throwIfAborted();
       return (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, ctx.signal, ctx.gen);
     },
+    // A harness that never says it is idle may be in a turn now: its process is not replaced under it.
     dispatch: async (have, pending, ctx) => !ctx.steer && agentBusy ? { result: 'agent-busy' }
-      : dispatchPty(sessionId, read<Spawned>(have.process), known(), pending),
+      : (!ctx.steer && !have.channel.noIdleSignal && connectionDriftAdmission(sessionId)) || dispatchPty(sessionId, read<Spawned>(have.process), known(), pending),
     onAgent: (_have, cb) => {
       agentBusy = false;
       return agentStatusWriter.on('agent:status', change => {
@@ -115,9 +121,11 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       } finally {
         releasePtyEngine(sessionId);
         if (opening) await releaseUnusedClaim(sessionId);
+        if (first && ended) await releaseUnreportedClaim(sessionId);
       }
     },
     onExit: (_have, cb) => onPtyEngineExit(sessionId, (exit): void => {
+      ended = true;
       clearDeliveryLive(sessionId);
       const fact: ExitFact = { processExited: true, cause: { name: exit.cause.name, message: exit.cause.message }, code: exit.code, signal: exit.signal };
       cb(fact);

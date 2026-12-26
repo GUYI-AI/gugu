@@ -14,7 +14,7 @@ import { resolveAppBridgePreload } from '../app-pages/webview';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
-import { appsService, windowAppSelection } from '@main/core/apps/apps-root';
+import { appsService, pageStorageAccount, windowAppSelection } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { appIdFromUrl, appPartition, appResourceUrl } from '@shared/extensions/partition';
@@ -1436,7 +1436,7 @@ const pageDispatchHandlers = {
       await deliver(source, { kind: 'openAppModal', page: {
         id: modal.id, extensionId: appId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
-        partition: appPartition(appId), entryUrl: appResourceUrl(appId, modal.options.entry),
+        partition: appPartition(appId, pageStorageAccount()), entryUrl: appResourceUrl(appId, modal.options.entry),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));

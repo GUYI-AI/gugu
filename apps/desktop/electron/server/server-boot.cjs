@@ -93,7 +93,9 @@ function assertAccountLayoutReady(home) {
   const candidates = inspectAccountLayout(home)
   assertSingleAccount(home, candidates)
   if (candidates.some(account => account.dir !== path.join(home, 'account'))) {
-    throw new Error(`需要先执行 gugu-server start 迁移账号目录：${candidates.map(account => `${account.email ?? account.id} (${account.dir})`).join(', ')}`)
+    const accounts = candidates.map(account => `${account.email ?? account.id} (${account.dir})`).join(', ')
+    // `needsMigration` lets the command line say it in the terminal's language, with the command to run (cli-text.ts).
+    throw Object.assign(new Error(`The account directory has to be moved before signing in: ${accounts}`), { needsMigration: accounts })
   }
 }
 function migrateAccountLayout(home) {

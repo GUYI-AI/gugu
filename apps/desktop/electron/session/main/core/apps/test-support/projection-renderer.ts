@@ -15,6 +15,6 @@ const host: ProjectionHost = {
 const readiness = Promise.withResolvers<{ live: true } | { error: string }>();
 Object.assign(window, { projectionReady: readiness.promise });
 void mountProjection(host, document.getElementById('projection')!, new URLSearchParams(location.search).get('id')!, {
-  decorations: true,
+  decorations: page => page,
   state: value => { if (value === 'live') readiness.resolve({ live: true }); },
 }).catch(error => readiness.resolve({ error: String(error) }));

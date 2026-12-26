@@ -99,6 +99,22 @@ it('#2038 publishes a native mid-session model change through ACP without a mode
       option.configId === 'model' && option.currentValue === 'model-b')))
 })
 
+it.each([
+  // [the levels the model switched to lists, the one asked for]
+  [['none', 'low', 'medium', 'high', 'xhigh'], 'high'],
+  [['none', 'low', 'medium'], 'medium'],
+  [['none', 'xhigh'], 'xhigh'],
+])('moves a Persistent chat that switches to a model listing %j to %s, never to off by list order', async (levels, sent) => {
+  const { call, requests } = await startBridge(undefined, { first: { data: [
+    { id: 'model-a', supportedReasoningEfforts: ['low', 'persistent'] }, { id: 'model-b', supportedReasoningEfforts: levels },
+  ] } })
+  await call('session/new', { cwd: dir, mcpServers: [] })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'effort', value: 'persistent' })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'model', value: 'model-b' })
+  expect(requests().filter((m) => m.method === 'thread/settings/update').map((m) => m.params).at(-1))
+    .toEqual({ threadId: 'thread-permission', effort: sent })
+})
+
 it('delivers the session compaction threshold in the native thread/start JSON-RPC request', async () => {
   const { call, requests } = await startBridge('8000')
   expect((await call('session/new', { cwd: dir, mcpServers: [] })).error).toBeUndefined()

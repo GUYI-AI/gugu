@@ -17,7 +17,7 @@ import type { BesideDocument, PreviewFolders } from '@/session/shared/extensions
 import type { ServedPage } from '@gugu/session-chat-ui/markdown-figures';
 import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { registerHtmlPreview } from './html-preview-registration';
-import { phonePreviewOrigins } from './html-render-page';
+import { phonePreviewOrigins } from './phone-preview-origins';
 
 /** The machine keeping a file the page asked for is off: which one (the page around the preview says so). */
 type BesideOffline = { machine: string; deviceId: string; itemId?: string };

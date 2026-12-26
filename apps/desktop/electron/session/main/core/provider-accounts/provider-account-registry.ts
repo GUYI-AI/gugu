@@ -46,12 +46,13 @@ type ProviderAccountUpsertResult = {
 };
 
 export type ProviderAccountSecretStore = {
-  getSecret(key: string): Promise<string | null>;
+  /** `site`: the host the account is on. The vault answers only with a credential kept for it. */
+  getSecret(key: string, site: string): Promise<string | null>;
   setSecret(key: string, value: string): Promise<void>;
   deleteSecret(key: string): Promise<void>;
-  /** Stores that can read a secret with its sealed bytes and replace exactly those
-   * bytes inside a database transaction (the app's encrypted store). */
-  atomicSecretSnapshot?(db: AppDb | DrizzleTx, key: string): { sealed: string; secret: string } | null;
+  /** Stores that can replace exactly the sealed bytes they read, inside a database transaction (the app's encrypted store). */
+  sealedSecret?(db: AppDb | DrizzleTx, key: string): string | null;
+  openSealed?(sealed: string): Promise<string>;
   atomicSecretCompareAndSwap?(db: AppDb, key: string, expectedSealed: string, replacement: string): Promise<(tx: DrizzleTx) => boolean>;
 };
 
@@ -304,7 +305,7 @@ export class ProviderAccountRegistry {
    * replacement. Null for a missing or platform-kept account. Stores without
    * transactional snapshots answer null, so their callers never replace blindly. */
   async resolveSecretGeneration(providerId: string, accountId: string): Promise<{ secret: string; generation: string } | null> {
-    if (!this.secretStore.atomicSecretSnapshot) return null;
+    if (!this.secretStore.sealedSecret) return null;
     return readProviderSecretGeneration(this.db, this.secretStore, providerId, accountId);
   }
 
@@ -336,7 +337,8 @@ export class ProviderAccountRegistry {
   async resolveSecret(providerId: string, accountId?: string): Promise<string | null> {
     const account = await this.getAccount(providerId, accountId);
     if (!account) return null;
-    return this.secretStore.getSecret(account.credentialRef);
+    // An id is `<host>:<id at the host>` where the provider has hosts (GitHub); its meta says it plainly.
+    return this.secretStore.getSecret(account.credentialRef, account.meta?.host ?? account.accountId.split(':', 1)[0]!);
   }
 
   /**
@@ -353,11 +355,14 @@ export class ProviderAccountRegistry {
   }
 
   /**
-   * Remove one account and its secret. When the default account is removed,
-   * the oldest surviving account is promoted in the same transaction.
-   * Returns the removed account, or null if it did not exist.
+   * Remove one account and its secret. The secret goes first: when it cannot be removed the account stays listed and can be
+   * removed again, never gone from the list with its secret kept. When the default account is removed, the oldest surviving
+   * account is promoted in the same transaction. Returns the removed account, or null if it did not exist.
    */
   async removeAccount(providerId: string, accountId: string): Promise<ProviderAccount | null> {
+    const existing = await this.findRow(providerId, accountId);
+    if (!existing) return null;
+    await this.secretStore.deleteSecret(existing.credentialRef);
     const removed = this.db.transaction((tx) => {
       const target = tx
         .select()
@@ -370,6 +375,7 @@ export class ProviderAccountRegistry {
         )
         .get();
       if (!target) return null;
+      if (target.credentialRef !== existing.credentialRef) throw new Error('Account changed while it was being removed');
 
       tx.delete(providerAccounts).where(eq(providerAccounts.id, target.id)).run();
       if (target.isDefault) {
@@ -378,10 +384,8 @@ export class ProviderAccountRegistry {
       return target;
     });
 
-    if (!removed) return null;
-    try { await this.secretStore.deleteSecret(removed.credentialRef); }
-    finally { this.changed(); }
-    return toProviderAccount(removed);
+    this.changed();
+    return removed && toProviderAccount(removed);
   }
 
   /**
@@ -406,17 +410,7 @@ export class ProviderAccountRegistry {
 
   /** Remove every account (and secret) for a provider. */
   async removeAllAccounts(providerId: string): Promise<void> {
-    const rows = this.db.transaction((tx) => {
-      const existing = tx
-        .select()
-        .from(providerAccounts)
-        .where(eq(providerAccounts.providerId, providerId))
-        .all();
-      tx.delete(providerAccounts).where(eq(providerAccounts.providerId, providerId)).run();
-      return existing;
-    });
-    try { for (const row of rows) await this.secretStore.deleteSecret(row.credentialRef); }
-    finally { if (rows.length) this.changed(); }
+    for (const { accountId } of await this.listAccounts(providerId)) await this.removeAccount(providerId, accountId);
   }
 
   async isConfigured(providerId: string): Promise<boolean> {

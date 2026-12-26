@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
     setBounds(bounds: unknown) { this.bounds = bounds; } getContentBounds = () => ({ x: 0, y: 0, width: 236, height: 44 });
   },
 }));
-vi.mock('./apps-root', () => ({ appsService: () => ({ get: () => ({ rootDir: '/synthetic', manifest: { apiVersion: 66 } }),
+vi.mock('./apps-root', () => ({ pageStorageAccount: () => 'account-a', appsService: () => ({ get: () => ({ rootDir: '/synthetic', manifest: { apiVersion: 66 } }),
   isEnabled: () => true, hasCapability: () => true, grantedHosts: () => [] }) }));
 vi.mock('./app-session', () => ({ configureAppSession: vi.fn() }));
 vi.mock('../app-pages/webview', async (load) => ({ ...await load<typeof import('../app-pages/webview')>(), resolveAppBridgePreload: () => '/synthetic/preload.cjs' }));

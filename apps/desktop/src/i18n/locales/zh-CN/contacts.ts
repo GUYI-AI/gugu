@@ -124,6 +124,7 @@ export default {
     "add": "添加",
     "alreadyFriend": "已是好友",
     "clearSearch": "清除搜索",
+    "colleague": "同事",
     "emptyHint": "输入名字、咕咕号或邮箱，边输入边出结果。",
     "emptyTitle": "找人",
     "guguNumberUnassigned": "咕咕号未分配",

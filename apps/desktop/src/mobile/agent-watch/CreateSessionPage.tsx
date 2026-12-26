@@ -287,7 +287,9 @@ function CreateOnMachine({
   const optionsReading = useReplica(sessionCreateOptions, online && deviceId ? [deviceId, via] : null)
   const options = optionsReading.state === 'value' ? optionsReading.value : null
   const optionsReadError = optionsReading.state === 'error' ? optionsReading.error : null
-  const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: t('agentWatch.create.optionsFailed') })
+  const readFailedText = (error: unknown) => (error as { code?: unknown }).code === 'server_outdated'
+    ? t('agentWatch.create.failure.machine-outdated') : t('agentWatch.create.optionsFailed')
+  const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: readFailedText(optionsReadError) })
   // Read before, read again failed: the options stay offered, the failure is said with the same retry (❌ shown as current).
   const optionsFailure = refreshFailure(optionsReading)
   useEffect(() => {
@@ -568,7 +570,7 @@ function CreateOnMachine({
   ) : null
   const optionsNotice = folder.placeReady && online && (!options || optionsFailure) ? (
     <div className={optionsFailure ? 'gg-aw-action-error' : 'gg-aw-create-blocker gg-aw-create-birth-group'} role={optionsFailure ? 'alert' : 'status'} data-testid={optionsFailure ? 'agent-watch-create-options-error' : 'agent-watch-create-options-loading'}>
-      <span>{optionsFailure ? t('agentWatch.create.optionsFailed') : t('agentWatch.create.loadingOptions')}</span>
+      <span>{optionsFailure ? readFailedText(optionsFailure) : t('agentWatch.create.loadingOptions')}</span>
       <Button variant="ghost" size="sm" onClick={reloadOptions} data-testid="agent-watch-create-options-retry">{t('agentWatch.timeline.reload')}</Button>
     </div>
   ) : null

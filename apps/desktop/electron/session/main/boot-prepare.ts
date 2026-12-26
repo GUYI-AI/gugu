@@ -113,7 +113,7 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   setSessionAcpSessionStopper(async ({ sessionId }, mode) => {
     // Archive already went through session-life (archiveOneLocked) before the workspace is torn down.
     if (sessionRuntime(sessionId) !== 'acp' || mode === 'archive') return
-    await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' })
+    await sessionLife().stopForTeardown(sessionId)
   })
 
   // --- The half of the bridge that acts (#2374). Installed here rather than beside the attach
