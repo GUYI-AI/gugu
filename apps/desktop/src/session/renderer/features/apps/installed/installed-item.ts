@@ -21,6 +21,8 @@ export type InstalledItem = {
   update?: () => void | Promise<void | boolean>
   /** Like `update`: false when it did not happen, so a bulk removal keeps the row selected. */
   remove?: () => void | Promise<void | boolean>
+  /** What the row's button says when `update` does more than update. */
+  updateLabel?: string
   updateVersion?: string
   updateError?: string
   busyLabel?: string
