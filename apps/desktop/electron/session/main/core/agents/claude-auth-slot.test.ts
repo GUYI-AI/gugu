@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { activateClaudeAccount, claimClaudeSlot, claudeCredentialRoot, type ClaudeAuthSlotPaths } from './claude-auth-slot';
+import { activateClaudeAccount, claimClaudeSlot, claudeCredentialRoot, forgetNativeSignIn, type ClaudeAuthSlotPaths } from './claude-auth-slot';
 import { createClaudeCredentialStore } from './claude-credential-store';
 
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
@@ -84,6 +84,32 @@ describe.each([['its own directory', true], ['the app\'s directory', false]])('a
     await claimA(own);
     expect(await at(live())).toBe('ann a1');
     expect(await at(vaultOf('B', 'b-work', own))).toBe('bob b1');
+  });
+
+  it('is gone for good once the terminal sign-in is removed, and no other sign-in with it', async () => {
+    await signInBoth(own);
+    await put(live(), 'tina', 't1');
+    await writeFile(record(), JSON.stringify({ account: 'A', connectionId: 'native', identity: 'tina' }));
+    // Used, put away for another connection, and used again: a copy of it stays where it was put away.
+    await activateClaudeAccount(paths('A', own), A, 'a-work', 'native');
+    await activateClaudeAccount(paths('A', own), A, 'native', 'a-work');
+    expect(await at(live())).toBe('tina t1');
+    // Claude's own sign-out in the live root.
+    await writeFile(join(live(), '.credentials.json'), '{}');
+    await writeFile(join(live(), '.claude.json'), '{}');
+    await forgetNativeSignIn(paths('A', own));
+
+    expect(await claudeCredentialRoot(paths('A', own), A, 'native', 'native')).toBe('native');
+    expect(await at(vaultOf('A', 'native', own))).toBe('signed out');
+    expect(await at(vaultOf('A', 'a-work', own))).toBe('ann a1');
+    expect(await at(vaultOf('B', 'b-work', own))).toBe('bob b1');
+    // Neither another connection's turn nor another account's brings it back.
+    await claimB(own);
+    await claimClaudeSlot(paths('A', own), A, 'native');
+    expect(await at(live())).toBe('signed out');
+    await activateClaudeAccount(paths('A', own), A, 'a-work', 'native');
+    await activateClaudeAccount(paths('A', own), A, 'native', 'a-work', { signedOutAllowed: true });
+    expect(await at(live())).toBe('signed out');
   });
 
   it('goes back to its owner when signed in from a terminal under another name', async () => {

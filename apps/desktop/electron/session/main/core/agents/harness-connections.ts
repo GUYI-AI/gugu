@@ -27,6 +27,7 @@ import {
   claudeSignInSaved,
   claudeVaultName,
   ensureClaudeVault,
+  forgetNativeSignIn,
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
 import { createClaudeCredentialStore, type ClaudeCredentialStore } from './claude-credential-store';
@@ -540,6 +541,11 @@ export async function removeHarnessConnection(
   // 只从列表里拿掉:保管目录里的登录仍归它,用户根里要是正好是它的账号,换走时还得写回去。API Key 连接的 key 随这一步删掉。
   await registry.retireAccount(namespace(providerId), connectionId,
     { ...target.meta, harnessConnection: { ...target.meta!.harnessConnection!, removed: true } });
+}
+
+/** After the CLI's own sign-out: what Gugu kept of that sign-in while another one was in use goes too. */
+export async function forgetSignedOutNative(providerId: string): Promise<void> {
+  if (providerId === 'claude') await forgetNativeSignIn(claudeSlotPaths());
 }
 
 /**

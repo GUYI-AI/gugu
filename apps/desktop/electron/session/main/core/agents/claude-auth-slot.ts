@@ -604,6 +604,19 @@ async function swapUnderLock(
   }
 }
 
+/**
+ * 原生登录退出之后:换出时存在保管目录里的那份也去掉。只退活动根的话,那份会被当成最新的读到、换回来。
+ * 只动这个咕咕账号的原生登录,别的连接、别的咕咕账号的都不碰。
+ */
+export async function forgetNativeSignIn(paths: ClaudeAuthSlotPaths): Promise<void> {
+  await underSwapLocks(paths, paths.vaultRoot(NATIVE), async () => {
+    await paths.store.updateExisting(vault(paths, NATIVE), withoutOauth);
+    await mergeAccount(vaultConfig(paths, NATIVE), null, paths.lockRetries ?? DEFAULT_LOCK_RETRIES);
+    const recorded = await readLiveState(paths);
+    if (recorded?.account === paths.account && recorded.connectionId === NATIVE) await recordLiveState(paths, { connectionId: NATIVE, identity: '' });
+  });
+}
+
 /** 这个连接的保管目录里有没有一份能换进来的登录(切换前先问,免得白白停掉在跑的会话)。 */
 export async function claudeSignInSaved(paths: ClaudeAuthSlotPaths, connectionId: string): Promise<boolean> {
   return Boolean(oauthOf(await paths.store.read(vault(paths, connectionId)))) && Boolean(await readAccount(vaultConfig(paths, connectionId)));
