@@ -20,7 +20,7 @@ vi.mock('@renderer/features/settings/subscriptions/subscription-queries', () => 
 
 const source = { id: 'claude-code', label: 'Claude Code', iconId: 'claude' }
 const imported = (groups: string[]) => ({ sourceReadable: true, needsImport: false,
-  groups: ['settings', 'hooks', 'rules', 'skills'].map(id => ({ id, count: 1, imported: groups.includes(id) })) })
+  groups: ['settings', 'hooks', 'rules', 'skills', 'plugins'].map(id => ({ id, count: 1, imported: groups.includes(id) })) })
 const entry = (id: string, group: string, state: string) => ({ id, path: id, group, state, revision: `r-${id}` })
 beforeEach(() => { vi.clearAllMocks(); followRendererSession('SIGNED_IN', 'me') })
 
@@ -43,6 +43,22 @@ it('follows only what changed in the terminal alone, in the groups the person to
     { id: 'CLAUDE.md', title: 'CLAUDE.md', category: 'configuration', status: 'failed', reason: 'sourceChanged' },
   ])
   expect(result.failed).toBe(1)
+})
+
+it('counts a plugin the sides never agreed on neither as new nor as one to settle', async () => {
+  calls.home.mockReturnValue(imported(['plugins']))
+  calls.diff.mockResolvedValue({ issues: [], entries: [
+    { ...entry('left@market', 'plugins', 'bothChanged'), notAgreed: true }, entry('both@market', 'plugins', 'bothChanged'),
+  ] })
+  const reading = await terminalConfigurationProvider('claude', source).scan(null)
+  expect(reading).toMatchObject({ count: 0, asks: [{ id: 'both@market', reason: 'both-changed' }] })
+  expect(reading!.asks).toHaveLength(1)
+})
+
+it('asks about no plugin while Plugins has not been taken in', async () => {
+  calls.home.mockReturnValue(imported(['settings']))
+  calls.diff.mockResolvedValue({ issues: [], entries: [entry('both@market', 'plugins', 'bothChanged')] })
+  expect(await terminalConfigurationProvider('claude', source).scan(null)).toEqual({ count: 0, pending: false })
 })
 
 it('offers the first import with the ticked groups, for the person to start and automatic sync to leave', async () => {

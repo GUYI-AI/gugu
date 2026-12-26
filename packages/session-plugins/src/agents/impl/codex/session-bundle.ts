@@ -6,6 +6,7 @@ import { nativeHistoryClosure, scanNativeRollouts } from './native-history-reloc
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mcpToggleDirective } from '@gugu/session-core/mcp';
+import { marketplacePluginDirectory } from '../../helpers/marketplace-plugins';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization } from '../../helpers/session-mcp';
 import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import { codexNotifyConfigValue, isLegacyCodexTrustFile, stripLegacyCodexNotify } from './hooks';
@@ -190,10 +191,15 @@ export const codexSessionBundleDescriptor = {
     ...CODEX_NATIVE_HOME,
     credentialPaths: [{ path: 'auth.json', evidence: 'Codex file credential store; OAuth refresh tokens must not be duplicated.' }],
     importGroups: [
-      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
+      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers', 'plugins', 'marketplaces'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
       { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
+      { id: 'plugins', paths: [
+        { path: 'config.toml', entries: 'plugins', enablement: true },
+        { path: 'config.toml', entries: 'marketplaces' },
+        { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['__pycache__'] } },
+      ], evidence: 'openai/codex codex-rs/plugin-materialization/src/store.rs: an installed plugin is plugins/cache/<marketplace>/<plugin>/<version>, enabled by config.toml [plugins."<plugin>@<marketplace>"]; plugins/data is its runtime state, not imported. Codex 0.180.0: with config.toml alone, offline, no plugin skill or MCP server loads.' },
     ],
     historySession: (path: string) => {
       if (!/\.jsonl(?:\.(?:zst|gz))?$/.test(path)) return null;

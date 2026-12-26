@@ -1,7 +1,7 @@
 /** managed-config-root is the default for every harness that declares configRoot. */
 export type AgentInjectionMode = 'runtime' | 'managed-config-root';
 
-export type AgentHomeGroupId = 'settings' | 'hooks' | 'mcp' | 'rules' | 'skills' | 'agents' | 'models';
+export type AgentHomeGroupId = 'settings' | 'hooks' | 'mcp' | 'rules' | 'skills' | 'agents' | 'plugins' | 'models';
 
 /**
  * Top-level field selection separates hooks from other settings in the same file.
@@ -16,6 +16,40 @@ export type AgentHomeImportPath = string | {
   target?: string;
   /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
   isLegacyGeneratedTarget?: (existing: string) => boolean;
+  /**
+   * A plugin registry: each member of the map at this key (`''`: the document itself) belongs to the plugin it is keyed
+   * by, which is imported as one item with its other records and its directories.
+   */
+  entries?: string;
+  /**
+   * The harness loads a plugin by this registry: one whose member is gone, or says off (`false` or `enabled: false`),
+   * is not loaded. A plugin switched off or uninstalled in the terminal is switched off in Gugu through it.
+   */
+  enablement?: true;
+  /** `entries` is a list, not a map, and this field of a member is the name it belongs to. */
+  nameField?: string;
+  /** Top-level fields of a registry that a copy of it starts with (its format version). */
+  header?: readonly string[];
+  /** Fields of a registry's members that only say when the CLI wrote them: not compared. */
+  writeTimes?: readonly string[];
+  /** The plugins' own directories under this path. */
+  directories?: AgentHomePluginDirectories;
+};
+
+export type AgentHomePluginDirectories = {
+  /**
+   * Where the plugin of this name keeps its files, as path segments below the declared path; null when it keeps none
+   * here. `records` are what the registries hold under the name, for a harness whose record says where.
+   */
+  at: (name: string, records: readonly unknown[]) => readonly string[] | null;
+  /** The harness loads a directory here that no registry records: each one is a plugin, named by it. */
+  listed?: true;
+  /** Absolute directories named by the registry that must contain files in this copy. */
+  installedPaths?: (records: readonly unknown[]) => readonly string[];
+  /** Names the harness writes while running: neither compared nor copied. */
+  ignore: readonly string[];
+  /** A directory holding this file is a replaced version the harness has yet to delete: not part of the plugin. */
+  retired?: string;
 };
 
 export type AgentHomeImportGroup = {

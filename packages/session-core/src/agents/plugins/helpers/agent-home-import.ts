@@ -1,12 +1,10 @@
 import { serverCommand } from '@gugu/core/cloud/serverCommand';
 import { sha256Hex as hash } from '@gugu/core/local/sha256Hex';
 import { randomUUID } from 'node:crypto';
-import { constants, promises as fs, type Stats } from 'node:fs';
-import { createRequire } from 'node:module';
+import { constants, type Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import * as toml from 'smol-toml';
 import { parseEnv } from 'node:util';
-import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import type { ResolvedAgentHome } from '../capabilities/config-root';
 import type { AgentHomeGroupId, AgentHomeImportPath } from '../capabilities/session-bundle';
 import type { PluginFs } from '../../runtime/fs';
@@ -14,6 +12,7 @@ import { filterUserHooks } from './hooks';
 import {
   AgentHomeSensitiveLinkError,
   checkAgentHomeImportSpace,
+  followAgentHomeImportPath,
   importedLinkTarget,
   resolveAgentHomeImportLink,
   streamImportFile
@@ -21,12 +20,11 @@ import {
 export * from './agent-home-migration';
 export * from './agent-home-history';
 import { directoryLinkType } from './directory-link';
+import { disk, FILE_LIMIT, linkType, makeDirectory, missing, noLinks, object, parseDocument, replaceFile, snapshot, sorted, stable } from './agent-home-files';
+import { disabledPlugin, missingPluginFiles, pluginContains, pluginHash, pluginItemId, pluginItemName, readPlugins, switchedOn, switchState, writePlugin, type PluginPart, type PluginRoot } from './agent-home-plugins';
 import { AGENT_HOME_NOT_IMPORTED } from '../../../workspace-server/agent-config/homes';
 
-const disk: typeof fs = process.versions.electron
-  ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises : fs;
 export const AGENT_HOME_MARKER = '.gugu-agent-home.json';
-const FILE_LIMIT = 50 * 1024 * 1024;
 
 export class AgentHomeNotImported extends Error {
   readonly code = AGENT_HOME_NOT_IMPORTED;
@@ -51,7 +49,7 @@ export type AgentHomeImportIssue = {
   path: string;
   reason:
     | 'symlink' | 'sensitive' | 'database' | 'tooLarge' | 'sourceChanged' | 'unreadable'
-    | 'excluded' | 'historyLimit' | 'kept';
+    | 'excluded' | 'historyLimit' | 'kept' | 'linked';
 };
 export type AgentHistoryImportSummary = { imported: number; skipped: number; sessionBytes: number; limitBytes: number };
 export type AgentSignInSource = 'terminal' | 'gugu';
@@ -61,6 +59,8 @@ export type AgentHomeMarker = {
   sourceRoot: string;
   groups: AgentHomeGroupId[];
   files: Record<string, string>;
+  /** Each plugin's switch when Gugu last agreed with the terminal about it; see `switchesOff`. */
+  switches?: Record<string, boolean>;
   migratedFrom?: 'shared';
   skipped?: true;
   terminalNeedsSignIn?: boolean;
@@ -77,17 +77,23 @@ type Item = {
   hash: string; mode: number; count: number; mcpCount: number;
   linkTarget?: string;
   sourceFile?: string; sourceRoot?: string;
+  /** A plugin item: `path` is its name. */
+  parts?: PluginPart[];
 };
 type SnapshotItem = Item & { bytes: Buffer; source?: Buffer };
 export type AgentHomeDiffState =
   | 'unchanged' | 'userChanged' | 'guguChanged' | 'bothChanged' | 'userAdded' | 'userDeleted';
 export type AgentHomeDiffEntry = { id: string; path: string; group: AgentHomeGroupId; state: AgentHomeDiffState; uncertain?: boolean; revision: string;
+  /** Taking it only switches the plugin off in Gugu. */
+  switchOff?: true;
+  /** With `switchOff`: the terminal no longer has it. */
+  uninstalled?: true;
+  /** A plugin the terminal switched off and Gugu still has on, asked because both sides changed. */
+  switchedOff?: true;
+  /** A plugin the two sides never agreed on: listed in the review only. */
+  notAgreed?: true;
 };
 
-function missing(error: unknown): boolean { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
-function object(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 function normalize(spec: AgentHomeImportPath): PathSpec { return typeof spec === 'string' ? { path: spec } : spec; }
 function localPath(path: string, sibling = false): string {
   const allowedSibling = sibling && /^\.\.\/[^/\\]+$/.test(path);
@@ -100,24 +106,6 @@ function localPath(path: string, sibling = false): string {
 function excluded(path: string, entries: readonly string[]): boolean {
   return entries.some((entry) => path === entry.replace(/\/$/, '') || path.startsWith(`${entry.replace(/\/$/, '')}/`));
 }
-function stable(value: unknown): string {
-  return JSON.stringify(value, (_key, entry: unknown) => {
-    if (typeof entry === 'bigint') return { bigint: entry.toString() };
-    return object(entry) ? Object.fromEntries(Object.keys(entry).sort().map((key) => [key, entry[key]])) : entry;
-  });
-}
-function parseDocument(bytes: Buffer, path: string): Record<string, unknown> {
-  if (path.endsWith('.toml')) return toml.parse(bytes.toString('utf8'));
-  const errors: ParseError[] = [];
-  const parsed: unknown = parseJsonc(bytes.toString('utf8'), errors, { allowTrailingComma: true });
-  if (errors.length || !object(parsed)) throw new Error('Configuration is not a readable object');
-  return parsed;
-}
-function sorted(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sorted);
-  if (!object(value) || value instanceof Date) return value;
-  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted(value[key])]));
-}
 function project(bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId): Buffer {
   if (!spec.keys && !spec.omitKeys && group !== 'hooks') return bytes;
   const parsed = parseDocument(bytes, spec.path);
@@ -129,6 +117,10 @@ function project(bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId): Buffe
     (!spec.keys || spec.keys.includes(key)) && !spec.omitKeys?.includes(key)));
   return Buffer.from(spec.path.endsWith('.toml') ? toml.stringify(sorted(subset) as Record<string, unknown>) : stable(subset));
 }
+const contentHash = (bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId) => hash(project(bytes, spec, group));
+const isPlugin = ({ spec }: { spec: PathSpec }) => spec.entries !== undefined || spec.directories !== undefined;
+/** The path an item id names; a plugin's is its name. */
+const itemPath = (id: string) => pluginItemName(id) ?? id.split('#')[0]!;
 function itemId(path: string, spec: PathSpec): string {
   return spec.keys || spec.omitKeys ? `${path}#${stable({ keys: spec.keys, omitKeys: spec.omitKeys })}` : path;
 }
@@ -138,67 +130,47 @@ async function realSource(path: string): Promise<string> {
   catch (error) { if (missing(error)) return path; throw error; }
 }
 
-/** Reject links below the canonical source or the private destination. */
-async function noLinks(root: string, path: string): Promise<void> {
-  const rel = relative(root, path);
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error('Import path escapes its root');
-  let current = root;
-  for (const part of ['', ...rel.split(sep).filter(Boolean)]) {
-    if (part) current = join(current, part);
-    if ((await disk.lstat(current)).isSymbolicLink()) throw Object.assign(new Error('Symlink is not imported'), { code: 'ELOOP' });
-  }
+const pluginDeclarations = (home: ResolvedAgentHome) => importDeclarations(home).filter(isPlugin);
+const declaredPaths = (home: ResolvedAgentHome) => new Set(importDeclarations(home).map(({ path }) => path));
+
+/** Records that point into the person's plugin directories are to point at the same ones in Gugu's root. */
+async function pluginMoves(home: ResolvedAgentHome): Promise<PluginRoot['moves']> {
+  const roots = [...new Set([home.userConfigRoot, await realSource(home.userConfigRoot)])];
+  const published = home.publishedRoot ?? home.configRoot;
+  const moves = await Promise.all(pluginDeclarations(home).filter(({ spec }) => spec.directories).map(async ({ path }) => {
+    // A record may name a linked plugins directory by where it really is. A link to nowhere is reported when read.
+    const real = await disk.realpath(join(home.userConfigRoot, path)).catch((error: unknown) => {
+      if (missing(error) || (error as NodeJS.ErrnoException).code === 'ELOOP') return undefined;
+      throw error;
+    });
+    const from = new Set([...roots.map((root) => join(root, path)), ...(real ? [real] : [])]);
+    return [...from].map((entry) => [entry, join(published, path)] as const);
+  }));
+  return moves.flat();
 }
 
-/** Create below the private shadow home without traversing existing directory links. */
-async function makeDirectory(home: ResolvedAgentHome, path: string): Promise<void> {
-  const rel = relative(home.shadowHome, path);
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error('Import path escapes its root');
-  await disk.mkdir(dirname(home.shadowHome), { recursive: true, mode: 0o700 });
-  let current = home.shadowHome;
-  for (const part of ['', ...rel.split(sep).filter(Boolean)]) {
-    if (part) current = join(current, part);
-    try { await disk.mkdir(current, { mode: 0o700 }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-    await noLinks(home.shadowHome, current);
-    await disk.chmod(current, 0o700);
-  }
+async function personPlugins(home: ResolvedAgentHome, root: string, included: readonly string[]): Promise<PluginRoot> {
+  return { root, moves: await pluginMoves(home), link: (path) => importedLinkTarget(home, path, included, root),
+    real: (path) => followAgentHomeImportPath(home, path, root), declared: declaredPaths(home) };
+}
+
+/** Gugu's copy is compared as written: a record still pointing into the person's directories is not yet brought over. */
+function managedPlugins(home: ResolvedAgentHome): PluginRoot {
+  return { root: home.configRoot, moves: [], link: (path) => disk.readlink(path), declared: declaredPaths(home),
+    real: async (path) => { await noLinks(home.configRoot, dirname(path)); await disk.lstat(path); return path; } };
+}
+
+/** What Gugu holds of one plugin; with `moves`, its records read as pointing into Gugu where they name the terminal. */
+async function managedPlugin(home: ResolvedAgentHome, name: string, moves: PluginRoot['moves'] = []): Promise<PluginPart[]> {
+  const { plugins, failures } = await readPlugins({ ...managedPlugins(home), moves }, pluginDeclarations(home), { name });
+  if (failures.length) throw failures[0]!.error;
+  return plugins.get(name) ?? [];
 }
 
 export function initializeManagedAgentHome(home: ResolvedAgentHome): Promise<void> {
   return makeDirectory(home, home.configRoot);
 }
 
-/** One handle and bounded reads; never reopen the source by path to copy it. */
-async function snapshot(root: string, path: string, limit = FILE_LIMIT, signal?: AbortSignal): Promise<Buffer | null> {
-  try {
-    signal?.throwIfAborted();
-    await noLinks(root, path);
-    const before = await disk.lstat(path);
-    if (!before.isFile()) return null;
-    if (before.size > limit) throw Object.assign(new Error('Import file exceeds size limit'), { code: 'EFBIG' });
-    const handle = await disk.open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const opened = await handle.stat();
-      if (opened.ino !== before.ino || opened.dev !== before.dev) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
-      const bytes = Buffer.alloc(before.size + 1);
-      let read = 0;
-      while (read < bytes.length) {
-        signal?.throwIfAborted();
-        const result = await handle.read(bytes, read, bytes.length - read, null);
-        if (!result.bytesRead) break;
-        read += result.bytesRead;
-      }
-      const after = await handle.stat();
-      await noLinks(root, path);
-      const current = await disk.lstat(path);
-      if (read !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs
-        || current.ino !== before.ino || current.dev !== before.dev || current.mtimeMs !== before.mtimeMs) {
-        throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
-      }
-      return bytes.subarray(0, read);
-    } finally { await handle.close(); }
-  } catch (error) { signal?.throwIfAborted(); if (missing(error)) return null; throw error; }
-}
 function issue(path: string, error: unknown): AgentHomeImportIssue {
   if (error instanceof AgentHomeSensitiveLinkError) return { path, reason: 'sensitive' };
   const { code, syscall } = error as NodeJS.ErrnoException;
@@ -231,11 +203,14 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
   const items: Item[] = [], issues: AgentHomeImportIssue[] = [], directories: { path: string; mode: number }[] = [];
   const mcpSecrets = new Set<string>(), mcpNames = new Set<string>(), seen = new Set<string>();
   let newestMtime = 0, projectMcpCount = 0;
-  const declarations = importDeclarations(home, options.groups);
+  const selection = importDeclarations(home, options.groups);
+  const declarations = selection.filter((entry) => !isPlugin(entry)), named = selection.filter(isPlugin);
   const root = options.root ?? await realSource(home.userConfigRoot);
   const paths = [...new Set(declarations.map(entry => entry.path))].sort();
   const parent = paths.some(path => path.startsWith('../')) ? await realSource(dirname(home.userConfigRoot)) : root;
   for (const path of paths) await visit(path, path.startsWith('../') ? parent : root, 0);
+  // After the files: a plugin's records go into settings files the walk above may have just written.
+  if (named.length) await importPlugins();
   return { items, directories, issues, newestMtime, mcpSecrets: [...mcpSecrets], mcpNames: [...mcpNames], projectMcpCount };
 
   async function visit(path: string, boundary: string, depth: number): Promise<void> {
@@ -275,6 +250,21 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
       return;
     }
     return importFileSnapshots({ path, full, stat, selected, boundary, projectLink });
+  }
+
+  async function importPlugins(): Promise<void> {
+    const source = await personPlugins(home, root, selection.map(entry => entry.path));
+    const { plugins, failures } = await readPlugins(source, named, { signal: options.signal });
+    for (const { path, registry, error } of failures) {
+      const strict = registry && named.some((entry) => entry.path === path && options.strict?.({ group: entry.group, id: path }));
+      recordSourceReadFailure(path, error, strict, options, issues);
+    }
+    for (const [name, parts] of [...plugins].sort(([a], [b]) => a.localeCompare(b))) {
+      const item: Item = { id: pluginItemId(name), path: name, target: name, group: named[0]!.group, spec: { path: name },
+        mode: 0o700, hash: pluginHash(parts), count: 1, mcpCount: 0, parts };
+      items.push(item);
+      await options.consume?.([{ ...item, bytes: Buffer.alloc(0) }]);
+    }
   }
 
   function itemMetadata(path: string, stat: Stats, { group, spec }: ImportDeclarations[number]) {
@@ -404,14 +394,23 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
             ? hooks.reduce<number>((sum, entry: unknown) => sum + (object(entry) && Array.isArray(entry.hooks) ? entry.hooks.length : 1), 0) : 0), 0) : 0;
         } catch { /* Unprojected files may be arbitrary user content. */ }
       }
-      const item: Item = { ...itemMetadata(path, inputStat, entry), hash: hash(projected), count, mcpCount };
+      const item: Item = { ...itemMetadata(path, inputStat, entry), hash: contentHash(content, spec, group), count, mcpCount };
       items.push(item);
       snapshots.push({ ...item, bytes: projected, source: content });
     }
   }
 }
 
-export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AGENT_HOME_MARKER): Promise<AgentHomeMarker | null> {
+// One at a time per home: what reads the record may also rewrite it.
+const turns = new Map<string, Promise<unknown>>();
+function inTurn<T>(home: ResolvedAgentHome, run: () => Promise<T>): Promise<T> {
+  const next = (turns.get(home.shadowHome) ?? Promise.resolve()).catch(() => undefined).then(run);
+  turns.set(home.shadowHome, next);
+  return next;
+}
+export const readAgentHomeMarker = (home: ResolvedAgentHome, filename = AGENT_HOME_MARKER) => inTurn(home, () => readMarker(home, filename));
+
+async function readMarker(home: ResolvedAgentHome, filename: string): Promise<AgentHomeMarker | null> {
   try {
     const markerPath = join(home.shadowHome, filename);
     if (!(await disk.lstat(markerPath)).isFile()) throw new Error('Managed configuration import record is not a file');
@@ -422,7 +421,7 @@ export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AG
     if (filename === AGENT_HOME_MARKER && object(value) && value.seed === 'copied' && !value.importedAt) {
       const legacy: AgentHomeMarker = {
         importedAt: new Date((await disk.stat(join(home.shadowHome, AGENT_HOME_MARKER))).mtimeMs).toISOString(),
-        sourceRoot: home.userConfigRoot, groups: home.importGroups.map((group) => group.id),
+        sourceRoot: home.userConfigRoot, groups: home.importGroups.map((group) => group.id).filter((id) => id !== 'plugins'),
         files: {}, legacyBaseline: true
       };
       await writeMarker(home, legacy);
@@ -432,33 +431,99 @@ export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AG
       throw new Error('Managed configuration import record is invalid');
     }
     const marker = value as AgentHomeMarker;
-    if (filename === AGENT_HOME_MARKER && await splitWholeFileBaselines(home, marker)) await writeMarker(home, marker);
+    if (filename === AGENT_HOME_MARKER && await rebaseRecord(home, marker)) await writeMarker(home, marker);
     return marker;
   } catch (error) { if (missing(error)) return null; throw error; }
 }
 /**
- * @@@whole-file-split - a file once imported whole (Codex `config.toml`) can later be declared as key projections (settings
- * without `mcp_servers`, and `mcp_servers` on its own). The whole-file baseline still vouches for every projection while the
- * source is byte-identical to it; otherwise the projections start without a baseline, so a difference is asked, never guessed.
- * Every group the file fed counts as imported, because the whole file was.
+ * @@@redeclared-record - the record names items as they were declared when it was written. A file declared differently now
+ * takes its baseline from the side that still holds what was recorded; with neither it starts without one, and a
+ * difference is asked. What is no longer an item of its own (plugin files and registries) leaves the record.
  */
-async function splitWholeFileBaselines(home: ResolvedAgentHome, marker: AgentHomeMarker): Promise<boolean> {
-  const declared = importDeclarations(home);
-  const whole = new Set(declared.filter(({ spec }) => !spec.keys && !spec.omitKeys).map(({ path }) => path));
-  const parts = declared.filter(({ path, spec }) => (spec.keys || spec.omitKeys) && !whole.has(path)
-    && marker.files[path] !== undefined && marker.files[itemId(path, spec)] === undefined);
-  if (!parts.length) return false;
-  for (const path of new Set(parts.map((part) => part.path))) {
-    let raw: Buffer | null = null;
-    try { raw = await snapshot(home.userConfigRoot, resolve(home.userConfigRoot, path)); } catch { raw = null; }
-    const unchanged = raw !== null && hash(raw) === marker.files[path];
-    for (const { group, spec } of parts.filter((part) => part.path === path)) {
-      if (unchanged) marker.files[itemId(path, spec)] = hash(project(raw!, spec, group));
+async function rebaseRecord(home: ResolvedAgentHome, marker: AgentHomeMarker): Promise<boolean> {
+  const files = importDeclarations(home).filter((entry) => !isPlugin(entry));
+  const stale = Object.keys(marker.files).filter((id) => !pluginItemName(id)
+    && !files.some(({ path, spec }) => matchesPath(itemPath(id), path) && itemId(itemPath(id), spec) === id));
+  if (!stale.length) return false;
+  const root = await realSource(home.userConfigRoot);
+  for (const id of stale) {
+    const path = itemPath(id), now = files.filter((entry) => entry.path === path && (id === path || marker.groups.includes(entry.group)));
+    const kept = now.length ? await asRecorded(home, root, id, marker.files[id]!) : undefined;
+    for (const { group, spec } of now) {
+      if (kept) marker.files[itemId(path, spec)] ??= contentHash(kept, spec, group);
+      // A file once recorded whole was imported with every group it feeds.
       if (!marker.groups.includes(group)) marker.groups.push(group);
     }
-    delete marker.files[path];
+    delete marker.files[id];
   }
   return true;
+}
+
+/**
+ * @@@not-agreed - the baseline of a plugin the two sides never agreed on: neither side equals it, so it is never taken by
+ * itself, one removed in Gugu stays removed, and it can still be picked in the review.
+ */
+const NOT_AGREED = pluginHash([]);
+/** The baseline of a plugin uninstalled in the terminal: installed there again, it is asked, on the Import page too. */
+const UNINSTALLED = hash('uninstalled');
+
+/**
+ * @@@switch-off - what the terminal switches off or uninstalls is switched off in Gugu too while the switch Gugu last
+ * agreed with it was on, whatever else was changed there; the files and what was changed in them stay.
+ */
+function wasTurnedOff(home: ResolvedAgentHome, held: PluginPart[], parts: PluginPart[] = []): boolean {
+  const declarations = pluginDeclarations(home);
+  return switchedOn(declarations, held) && !switchedOn(declarations, parts);
+}
+
+function switchesOff(marker: AgentHomeMarker, name: string, state: AgentHomeDiffState, managed: ManagedState): boolean {
+  // A complete update includes the switch. Otherwise apply just the switch and keep the installed files.
+  return marker.switches?.[name] === true && (state !== 'userChanged' || managed.incomplete === true);
+}
+
+/** Change only the managed switches. Return whether the retained files were the last agreed copy. */
+async function switchOff(home: ResolvedAgentHome, marker: AgentHomeMarker, name: string, uninstalled: boolean): Promise<boolean> {
+  const declarations = pluginDeclarations(home).filter(({ spec }) => spec.enablement);
+  const held = await managedPlugin(home, name);
+  const disabled = disabledPlugin(declarations, held);
+  await writePlugin(home, declarations, name, disabled, held);
+  marker.switches = { ...marker.switches, [name]: false };
+  const id = pluginItemId(name);
+  if (uninstalled) marker.files[id] = UNINSTALLED;
+  else if (marker.files[id] === pluginHash(held)) marker.files[id] = pluginHash(disabled);
+  else return false;
+  return true;
+}
+
+/** Keeps each plugin's switch as just taken from the terminal. */
+function rememberSwitches(home: ResolvedAgentHome, marker: AgentHomeMarker, items: readonly Pick<Item, 'path' | 'parts'>[]): void {
+  const declarations = pluginDeclarations(home), switches = new Map(Object.entries(marker.switches ?? {}));
+  for (const { path, parts } of items) {
+    if (!parts) continue;
+    const on = switchState(declarations, parts);
+    if (on === undefined) switches.delete(path);
+    else switches.set(path, on);
+  }
+  if (switches.size || marker.switches) marker.switches = Object.fromEntries(switches);
+}
+
+/** How the file `id` names was declared when it was recorded. */
+const recordedDeclaration = (id: string): Partial<PathSpec> =>
+  id === itemPath(id) ? {} : JSON.parse(id.slice(itemPath(id).length + 1)) as Partial<PathSpec>;
+/** The file `id` names, from the side that still holds what was recorded under it: the terminal's, else Gugu's. */
+async function asRecorded(home: ResolvedAgentHome, root: string, id: string, recorded: string): Promise<Buffer | undefined> {
+  const path = itemPath(id), declared = recordedDeclaration(id);
+  const sides = [
+    async () => { const at = await followAgentHomeImportPath(home, resolve(root, path), root); return snapshot(dirname(at), at); },
+    () => snapshot(home.configRoot, resolve(home.configRoot, path)),
+  ];
+  for (const read of sides) {
+    // A file that cannot be read is not known to be as recorded; comparing it reports why.
+    try {
+      const bytes = await read();
+      if (bytes && hash(project(bytes, { ...declared, path })) === recorded) return bytes;
+    } catch { /* the other side */ }
+  }
 }
 
 async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = AGENT_HOME_MARKER): Promise<void> {
@@ -468,10 +533,6 @@ async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = 
   finally { await disk.rm(temporary, { force: true }); }
 }
 
-function linkType(source: string, target: string) {
-  return disk.stat(source).then(stat => stat.isDirectory() ? directoryLinkType(target) : 'file' as const, () => 'file' as const);
-}
-
 async function writeItem(
   home: ResolvedAgentHome, items: SnapshotItem[], mode: 'import' | 'upgrade' | 'repair' | 'reimport',
   guard?: (current: Buffer | null, currentHash?: string) => void,
@@ -479,6 +540,7 @@ async function writeItem(
 ): Promise<void> {
   signal?.throwIfAborted();
   const first = items[0]!;
+  if (first.parts) return writePluginItem(home, first, first.parts, mode, guard, signal);
   const target = join(home.configRoot, first.target);
   await makeDirectory(home, dirname(target));
   if (first.linkTarget !== undefined || first.sourceFile) {
@@ -505,8 +567,8 @@ async function writeItem(
   guard?.(existing);
   if (existing && mode !== 'reimport') {
     const conflict = items.find((item) => {
+      if (contentHash(existing, item.spec, item.group) === item.hash) return false;
       const managed = project(existing, item.spec, item.group);
-      if (hash(managed) === item.hash) return false;
       if (mode === 'upgrade' && item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8'))) return false;
       if (mode === 'repair' || !projected) return true;
       const incoming = parseDocument(item.bytes, item.spec.path);
@@ -514,7 +576,7 @@ async function writeItem(
       return Object.keys(incoming).some((key) => Object.hasOwn(current, key) && stable(current[key]) !== stable(incoming[key]));
     });
     if (conflict) throw new ManagedConfigurationDiffers(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
-    if (items.every((item) => hash(project(existing, item.spec, item.group)) === item.hash)) return;
+    if (items.every((item) => contentHash(existing, item.spec, item.group) === item.hash)) return;
   }
   let bytes = first.bytes;
   if (projected) {
@@ -536,16 +598,37 @@ async function writeItem(
     bytes = source && stable(source) === stable(current) ? first.source!
       : Buffer.from(target.endsWith('.toml') ? toml.stringify(current) : `${JSON.stringify(current, null, 2)}\n`);
   }
-  if (existing) await noLinks(home.configRoot, target).catch((error: unknown) => { if (!missing(error)) throw error; });
-  const temporary = existing ? `${target}.${randomUUID()}` : target;
-  await disk.writeFile(temporary, bytes, { mode: first.mode, flag: 'wx' });
-  if (!existing) return;
-  try {
-    const current = await snapshot(home.configRoot, target);
-    if (!current?.equals(existing)) throw new Error('Managed configuration changed; review the differences before importing');
-    await disk.rename(temporary, target);
+  await replaceFile(home, target, existing, bytes, first.mode);
+}
+async function writePluginItem(
+  home: ResolvedAgentHome, item: Item, parts: PluginPart[], mode: 'import' | 'upgrade' | 'repair' | 'reimport',
+  guard?: (current: Buffer | null, currentHash?: string) => void, signal?: AbortSignal,
+): Promise<void> {
+  const held = await managedPlugin(home, item.path);
+  if (missingPluginFiles(parts, held, pluginDeclarations(home), home.publishedRoot ?? home.configRoot))
+    throw new ManagedConfigurationDiffers('Plugin files are not available for ' + item.path);
+  const before = held.length ? pluginHash(held) : undefined;
+  guard?.(null, before);
+  if (before === item.hash) return;
+  if (before && mode !== 'reimport' && !pluginContains(parts, held))
+    throw new ManagedConfigurationDiffers('Managed configuration already differs at ' + item.path);
+  await writePlugin(home, pluginDeclarations(home), item.path, parts, held, signal);
+}
+/** What Gugu holds of a plugin, and whether the terminal's has all of it: writing that over it only adds. */
+async function managedPluginState(home: ResolvedAgentHome, name: string, parts: PluginPart[] | undefined, marker: AgentHomeMarker) {
+  const held = await managedPlugin(home, name);
+  const declarations = pluginDeclarations(home);
+  if (parts && missingPluginFiles(parts, held, declarations, home.publishedRoot ?? home.configRoot)) {
+    if (marker.switches?.[name] === true && wasTurnedOff(home, held, parts))
+      return { managedHash: pluginHash(held), onlyAdds: false, held, incomplete: true };
+    throw new Error('Plugin files are not available for ' + name);
   }
-  finally { await disk.rm(temporary, { force: true }); }
+  if (!held.length) return { managedHash: undefined, onlyAdds: false, held };
+  // Records an earlier import left naming the terminal's directories are no difference.
+  // Nor is one switched on on both sides that Gugu has no files of: it never loaded there.
+  const onlyAdds = !!parts && (pluginContains(parts, await managedPlugin(home, name, await pluginMoves(home)))
+    || !held.some((part) => part.kind === 'files') && switchedOn(declarations, held) && switchedOn(declarations, parts));
+  return { managedHash: pluginHash(held), onlyAdds, held };
 }
 async function currentItemHash(
   home: ResolvedAgentHome,
@@ -565,7 +648,7 @@ async function currentItemHash(
   if (stat.isSymbolicLink()) return hash('symlink:' + (await disk.readlink(target)));
   if (stat.size > FILE_LIMIT && !spec.keys && !spec.omitKeys) return streamImportFile(target, undefined, undefined, home.configRoot);
   const bytes = await snapshot(home.configRoot, target);
-  return bytes ? hash(project(bytes, spec, group)) : undefined;
+  return bytes ? contentHash(bytes, spec, group) : undefined;
 }
 function byTarget(items: SnapshotItem[]): SnapshotItem[][] {
   const grouped = new Map<string, SnapshotItem[]>();
@@ -663,7 +746,7 @@ export async function scanAgentHome(home: ResolvedAgentHome) {
     // Old copied homes have no hashes. Keep their signal, restricted to importable files.
     ? (await collect(home, { groups: new Set(marker.groups) })).newestMtime > Date.parse(marker.importedAt)
     : imported.some(item => marker.files[item.id] !== item.hash)
-      || Object.keys(marker.files).some(id => !source.has(id) && !issues.some(issue => matchesPath(id.split('#')[0]!, issue.path))));
+      || Object.keys(marker.files).some(id => !source.has(id) && !unread(home, id, issues)));
   return {
     providerId: home.providerId, userRoot: home.userConfigRoot, marker, newestMtime, sourceUpdated,
     groups: home.importGroups.map((group) => {
@@ -704,7 +787,8 @@ async function stageAgentHomeUpgrade<T>(home: ResolvedAgentHome, apply: (target:
     if (current) await disk.cp(home.shadowHome, temporary, {
       recursive: true, dereference: false, verbatimSymlinks: true
       });
-    const result = await apply({ ...home, shadowHome: temporary, configRoot: join(temporary, relative(home.shadowHome, home.configRoot)) });
+    const result = await apply({ ...home, shadowHome: temporary, configRoot: join(temporary, relative(home.shadowHome, home.configRoot)),
+      publishedRoot: home.configRoot });
     const latest = await stat(home.shadowHome);
     if (current?.ino !== latest?.ino || current?.dev !== latest?.dev) throw new Error('Managed configuration root changed during upgrade');
     if (current) await disk.rename(home.shadowHome, backup);
@@ -766,6 +850,8 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
         ...(options.migratedFrom ? { migratedFrom: options.migratedFrom } : {}),
         ...options.upgradeSummary?.(issues),
       };
+      for (const item of items) if (item.parts && notLinked.has(item.path)) marker.files[item.id] = NOT_AGREED;
+      rememberSwitches(target, marker, items.filter(item => !notLinked.has(item.path)));
       stage = 'marker';
       await writeMarker(target, marker);
       return { marker, issues };
@@ -952,34 +1038,104 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
   for (const path of paths) await visit(localPath(path));
   return issues;
 }
-export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSignal): Promise<{ entries: AgentHomeDiffEntry[]; issues: AgentHomeImportIssue[] }> {
+export const diffAgentHome = (home: ResolvedAgentHome, signal?: AbortSignal) => inTurn(home, () => compare(home, signal));
+async function compare(home: ResolvedAgentHome, signal?: AbortSignal): Promise<{ entries: AgentHomeDiffEntry[]; issues: AgentHomeImportIssue[] }> {
   signal?.throwIfAborted();
-  const marker = await readAgentHomeMarker(home);
+  const marker = await readMarker(home, AGENT_HOME_MARKER);
   if (!marker) throw new AgentHomeNotImported(home.providerId);
   const { items, issues } = await collect(home, { signal }), source = new Map(items.map((item) => [item.id, item]));
   const entries: AgentHomeDiffEntry[] = [];
-  const declarations = importDeclarations(home);
-  for (const id of new Set([...Object.keys(marker.files), ...source.keys()])) {
+  const declarations = importDeclarations(home), before = stable(marker);
+  for (const id of new Set([...Object.keys(marker.files), ...source.keys(), ...Object.keys(marker.switches ?? {}).map(pluginItemId)])) {
     signal?.throwIfAborted();
-    const item = source.get(id), path = item?.path ?? id.split('#')[0]!;
-    const declaration = item ?? declarations.find((entry) => matchesPath(path, entry.path) && itemId(path, entry.spec) === id);
+    const item = source.get(id), path = item?.path ?? itemPath(id), plugin = pluginItemName(id) !== undefined;
+    const declaration = item ?? declarations.find((entry) => plugin ? isPlugin(entry)
+      : matchesPath(path, entry.path) && itemId(path, entry.spec) === id);
     // Older markers can reference files which are outside the current import allowlist.
     if (!declaration) continue;
     const { group, spec } = declaration;
-    const target = localPath(item?.target ?? spec.target ?? path);
-    let managedHash: string | undefined;
+    let managed: ManagedState = { managedHash: undefined, onlyAdds: false, held: [] };
+    if (plugin && await linkedToTerminal(home)) { issues.push({ path, reason: 'linked' }); continue; }
     try {
-      managedHash = await currentItemHash(home, target, spec, group);
+      if (plugin) managed = await managedPluginState(home, path, item?.parts, marker);
+      else managed.managedHash = await currentItemHash(home, localPath(item?.target ?? spec.target ?? path), spec, group);
     } catch (error) { issues.push(issue(path, error)); continue; }
-    const base = marker.files[id];
-    // A rejected source is unreadable, never proof of a deletion.
-    if (!item && issues.some((entry) => path === entry.path || path.startsWith(`${entry.path}/`))) continue;
-    const uncertain = !base && marker.legacyBaseline === true;
-    const state = diffEntryState(item?.hash, base, managedHash, uncertain);
-    entries.push({ id, path, group, state, ...(uncertain ? { uncertain: true } : {}),
-      revision: hash(stable({ base, user: item?.hash, managed: managedHash })) });
+    if (!item && unread(home, id, issues)) continue;
+    const entry = diffEntry(home, marker, { id, path, group, plugin, item, managed });
+    if (entry) entries.push(entry);
+    if (entry?.state === 'unchanged' && item?.parts) agree(home, marker, item);
   }
+  if (stable(marker) !== before) await writeMarker(home, marker);
   return { entries, issues };
+}
+/**
+ * @@@linked-plugins - an earlier import brought a linked plugins directory as the link itself. Gugu loads the terminal's
+ * own plugins through it, and nothing is written there.
+ */
+async function linkedToTerminal(home: ResolvedAgentHome): Promise<boolean> {
+  const real = (root: string, path: string) => disk.realpath(join(root, path)).catch(() => null);
+  for (const { path, spec } of pluginDeclarations(home)) {
+    if (spec.enablement) continue;
+    const mine = await real(home.configRoot, path);
+    if (mine && mine === await real(home.userConfigRoot, path)) return true;
+  }
+  return false;
+}
+/**
+ * @@@agreed - a plugin both sides hold alike is agreed on, however each got there: what either does next is compared
+ * with this, not with what was taken in before both moved.
+ */
+function agree(home: ResolvedAgentHome, marker: AgentHomeMarker, item: Item): void {
+  marker.files[item.id] = item.hash;
+  rememberSwitches(home, marker, [item]);
+}
+/** What the review and the Import page say beside a difference. */
+function remarks(state: AgentHomeDiffState, base: string | undefined, uncertain: boolean, stillOn: boolean) {
+  const asked = state === 'bothChanged';
+  return {
+    ...(uncertain ? { uncertain: true as const } : {}),
+    ...(asked && base === NOT_AGREED ? { notAgreed: true as const } : {}),
+    ...(asked && stillOn ? { switchedOff: true as const } : {}),
+  };
+}
+// A successful read can establish a new baseline without a write to the managed files.
+function comparisonBase(marker: AgentHomeMarker, id: string, path: string, plugin: boolean, item: Item | undefined) {
+  if (plugin && !item && marker.files[id] && marker.switches?.[path] === false) marker.files[id] = UNINSTALLED;
+  return marker.files[id];
+}
+
+function diffEntry(
+  home: ResolvedAgentHome, marker: AgentHomeMarker,
+  { id, path, group, plugin, item, managed }: {
+    id: string; path: string; group: AgentHomeGroupId; plugin: boolean; item: Item | undefined; managed: ManagedState;
+  },
+): AgentHomeDiffEntry | undefined {
+  let base = comparisonBase(marker, id, path, plugin, item);
+  const uncertain = !base && marker.legacyBaseline === true;
+  const turnedOff = plugin && wasTurnedOff(home, managed.held, item?.parts);
+  const state = entryState(item?.hash, base, managed, uncertain);
+  if (plugin && state === 'bothChanged' && !base && marker.groups.includes(group)) base = marker.files[id] = NOT_AGREED;
+  const off = turnedOff && switchesOff(marker, path, state, managed);
+  // With none of these the plugin is only remembered as switched on: there is nothing to compare.
+  if (!item && !base && !off) return;
+  return { id, path, group, ...(off ? { state: 'userChanged', switchOff: true, ...(item ? {} : { uninstalled: true as const }) } : { state }),
+    ...remarks(state, base, uncertain, turnedOff && !off),
+    // A switch-off stops being one once Gugu's copy changes, so a decision on it must not outlive that.
+    revision: hash(stable({ base, user: item?.hash, managed: managed.managedHash, ...(off ? { switchOff: true } : {}) })) };
+}
+/** A rejected source is unreadable, never proof of a deletion; an unread source of names leaves every plugin unknown. */
+function unread(home: ResolvedAgentHome, id: string, issues: readonly AgentHomeImportIssue[]): boolean {
+  const naming = pluginItemName(id) === undefined ? [] : pluginDeclarations(home)
+    .filter(({ spec }) => spec.entries !== undefined || spec.directories?.listed).map(({ path }) => path);
+  return issues.some((issue) => matchesPath(itemPath(id), issue.path) || naming.includes(issue.path));
+}
+/** What Gugu holds of an item; `onlyAdds` is a plugin's. */
+type ManagedState = { managedHash: string | undefined; onlyAdds: boolean; incomplete?: boolean; held: PluginPart[] };
+function entryState(user: string | undefined, base: string | undefined, managed: ManagedState, uncertain: boolean): AgentHomeDiffState {
+  const { managedHash, onlyAdds } = managed;
+  // A plugin Gugu holds a part of and no record of: completing it replaces nothing.
+  if (!base && onlyAdds && managedHash !== user) return 'userAdded';
+  return diffEntryState(user, base, managedHash, uncertain);
 }
 function diffEntryState(user: string | undefined, base: string | undefined, managed: string | undefined, uncertain: boolean): AgentHomeDiffState {
   if (user === undefined) return 'userDeleted';
@@ -988,20 +1144,32 @@ function diffEntryState(user: string | undefined, base: string | undefined, mana
   if (user === base) return 'guguChanged';
   return managed === base ? 'userChanged' : 'bothChanged';
 }
-export async function reimportAgentHome(home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) {
+export const reimportAgentHome = (home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) =>
+  inTurn(home, () => takeChosen(home, decisions, expected, signal));
+async function takeChosen(home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const marker = await readAgentHomeMarker(home);
-  if (!marker) throw new AgentHomeNotImported(home.providerId);
-  const diff = await diffAgentHome(home, signal);
+  const diff = await compare(home, signal);
+  // Read after the comparison, which records what it asks about.
+  const marker = (await readMarker(home, AGENT_HOME_MARKER))!;
   if (expected && diff.entries.some((entry) => decisions.has(entry.id) && expected.get(entry.id) !== entry.revision)) {
     throw new Error('Configuration changed; review the differences again before importing');
   }
-  const allowed = new Set(diff.entries.filter((entry) => decisions.has(entry.id)
-    && ['userChanged', 'userAdded', 'bothChanged'].includes(entry.state)).map((entry) => entry.id));
+  const chosen = diff.entries.filter((entry) => decisions.has(entry.id)
+    && ['userChanged', 'userAdded', 'bothChanged'].includes(entry.state));
+  const allowed = new Set(chosen.filter((entry) => !entry.switchOff).map((entry) => entry.id));
+  const off = chosen.filter((entry) => entry.switchOff);
+  const edited = new Set<string>();
+  for (const entry of off) {
+    signal?.throwIfAborted();
+    if (!await switchOff(home, marker, entry.path, entry.uninstalled === true)) edited.add(entry.id);
+    await writeMarker(home, marker);
+  }
   const revisions = expected ?? new Map(diff.entries.map((entry) => [entry.id, entry.revision]));
-  const committed: Pick<Item, 'id' | 'hash' | 'group'>[] = [];
-  const commitMarker = async (selected: readonly Pick<Item, 'id' | 'hash' | 'group'>[]) => {
+  type Committed = Pick<Item, 'id' | 'hash' | 'group' | 'path' | 'parts'>;
+  const committed: Committed[] = [];
+  const commitMarker = async (selected: readonly Committed[]) => {
     for (const item of selected) marker.files[item.id] = item.hash;
+    rememberSwitches(home, marker, selected);
     marker.groups = [...new Set([...marker.groups, ...selected.map((item) => item.group)])];
     if (selected.length) delete marker.skipped;
     await writeMarker(home, marker);
@@ -1015,12 +1183,12 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
         for (const entries of byTarget(snapshots.filter((item) => allowed.has(item.id)))) {
           await writeItem(home, entries, 'reimport', (current, currentHash) => {
             for (const item of entries) {
-              const managed = currentHash ?? (current ? hash(project(current, item.spec, item.group)) : undefined);
+              const managed = currentHash ?? (current ? contentHash(current, item.spec, item.group) : undefined);
               const revision = hash(stable({ base: marker.files[item.id], user: item.hash, managed }));
               if (revisions.get(item.id) !== revision) throw new Error('Configuration changed; review the differences again before importing');
             }
           }, signal);
-          committed.push(...entries.map(({ id, hash, group }) => ({ id, hash, group })));
+          committed.push(...entries.map(({ id, hash, group, path, parts }) => ({ id, hash, group, path, parts })));
         }
       }
     });
@@ -1032,9 +1200,15 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
   }
   const { items, issues } = collected;
   const selected = items.filter((item) => allowed.has(item.id));
+  // The first time plugins are taken: what was left unticked stays unticked.
+  if (selected.some((item) => item.parts) && !marker.groups.includes('plugins')) {
+    const same = new Set(diff.entries.filter((entry) => entry.state === 'unchanged').map((entry) => entry.id));
+    for (const item of items) if (item.parts && !allowed.has(item.id)) marker.files[item.id] ??= same.has(item.id) ? item.hash : NOT_AGREED;
+  }
   if (selected.length !== allowed.size) throw new Error('Configuration changed; review the differences again before importing');
-  await commitMarker(selected);
-  return { issues: [...diff.issues, ...issues], imported: selected.length };
+  // Keep a local edit distinguishable from the terminal's disabled copy when the terminal next changes.
+  await commitMarker([...selected, ...items.filter((item) => edited.has(item.id) && marker.files[item.id] !== undefined)]);
+  return { issues: [...diff.issues, ...issues], imported: selected.length + off.length };
 }
 
 /** Migration-only edit, guarded by the same safe read and an optimistic content check. */

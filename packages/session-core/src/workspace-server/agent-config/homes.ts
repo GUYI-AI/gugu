@@ -3,10 +3,10 @@ import { z } from 'zod';
 /** Comparing or re-importing a harness that was never imported (the settings page only; sessions never wait for it). */
 export const AGENT_HOME_NOT_IMPORTED = 'AGENT_HOME_NOT_IMPORTED';
 
-export const agentHomeGroupIdSchema = z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'models']);
+export const agentHomeGroupIdSchema = z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'plugins', 'models']);
 export const agentHomeIssueSchema = z.object({
   path: z.string(),
-  reason: z.enum(['symlink', 'sensitive', 'database', 'tooLarge', 'sourceChanged', 'unreadable', 'excluded', 'historyLimit', 'kept']),
+  reason: z.enum(['symlink', 'sensitive', 'database', 'tooLarge', 'sourceChanged', 'unreadable', 'excluded', 'historyLimit', 'kept', 'linked']),
 });
 const historyImportSchema = z.object({ imported: z.number(), skipped: z.number(), sessionBytes: z.number(), limitBytes: z.number() });
 /** First run's answer for an agent: use the terminal's own sign-in, or sign in to Gugu separately. */
@@ -38,7 +38,7 @@ export const agentHomeDiffSchema = z.object({
   entries: z.array(z.object({
     id: z.string(), path: z.string(), group: agentHomeGroupIdSchema,
     state: z.enum(['unchanged', 'userChanged', 'guguChanged', 'bothChanged', 'userAdded', 'userDeleted']),
-    uncertain: z.boolean().optional(), revision: z.string(),
+    uncertain: z.boolean().optional(), switchedOff: z.boolean().optional(), notAgreed: z.boolean().optional(), revision: z.string(),
   })),
   issues: z.array(agentHomeIssueSchema),
 });

@@ -180,6 +180,7 @@ export default {
     "rules": "规则",
     "skills": "技能",
     "agents": "子代理和命令",
+    "plugins": "插件",
     "models": "模型"
   },
   "issue": {
@@ -196,6 +197,7 @@ export default {
     "database": "数据库未导入",
     "excluded": "不在所选配置范围内",
     "symlink": "符号链接，未导入",
+    "linked": "插件目录是个链接，咕咕直接用着终端那份，不用再导",
     "tooLarge": "文件太大，未导入",
     "sourceChanged": "来源已更新，请重试",
     "unreadable": "无法读取此文件"
@@ -207,6 +209,8 @@ export default {
   "apply": "导入所选修改",
   "cancel": "取消",
   "uncertain": "无法判断修改来源",
+  "switchedOff": "本机已停用，咕咕仍在使用；勾选以本机版本覆盖",
+  "notAgreed": "和咕咕里的不一样，勾选后以本机版本为准",
   "states": {
     "unchanged": "无变化",
     "userChanged": "本机已修改",
@@ -802,6 +806,8 @@ export default {
       "alreadyImported": "{{count}} 项已存在，无需重复导入",
       "outcomeImported": "已导入",
       "outcomeExists": "已存在",
+      "outcomeSwitchedOff": "本机已停用，咕咕仍在使用",
+      "outcomeBothChanged": "两处均已修改",
       "outcomeConflict": "目标已有不同内容，已保留",
       "outcomeChanged": "来源已变化，请刷新后重试",
       "outcomeMissing": "找不到原文，已跳过",

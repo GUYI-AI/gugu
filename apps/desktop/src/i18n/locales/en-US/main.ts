@@ -185,6 +185,7 @@ export default {
     "rules": "Rules",
     "skills": "Skills",
     "agents": "Agents and commands",
+    "plugins": "Plugins",
     "models": "Models"
   },
   "issue": {
@@ -207,6 +208,7 @@ export default {
     "database": "Database not imported",
     "excluded": "Outside the selected configuration scope",
     "symlink": "Symbolic link skipped",
+    "linked": "The plugins folder is a link: Gugu already uses the terminal’s copy, nothing to import",
     "tooLarge": "Too large; not imported",
     "sourceChanged": "Source changed; retry",
     "unreadable": "Could not read this file"
@@ -218,6 +220,8 @@ export default {
   "apply": "Import selected changes",
   "cancel": "Cancel",
   "uncertain": "Cannot tell which side changed",
+  "switchedOff": "Turned off on this computer, still on in Gugu; check to take this computer's version",
+  "notAgreed": "Differs from Gugu’s; ticking takes this computer’s version",
   "states": {
     "unchanged": "Unchanged",
     "userChanged": "Changed in terminal",
@@ -818,6 +822,8 @@ export default {
       "alreadyImported": "{{count}} items already exist",
       "outcomeImported": "Imported",
       "outcomeExists": "Already exists",
+      "outcomeSwitchedOff": "Turned off on this computer, still on in Gugu",
+      "outcomeBothChanged": "Changed in both places",
       "outcomeConflict": "Different target content preserved",
       "outcomeChanged": "Source changed; refresh and retry",
       "outcomeMissing": "Source missing; skipped",

@@ -27,6 +27,7 @@ import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
 } from '../../helpers/session-mcp';
+import { marketplacePluginDirectory } from '../../helpers/marketplace-plugins';
 import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 
 const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
@@ -98,12 +99,25 @@ export const claudeSessionBundleDescriptor = {
     ...CLAUDE_NATIVE_HOME,
     credentialPaths: [{ path: '.credentials.json', evidence: 'Claude file credential store; macOS uses a root-specific keychain item.' }],
     importGroups: [
-      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, { path: 'settings.local.json', omitKeys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/settings#settings-files' },
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks', 'enabledPlugins', 'extraKnownMarketplaces'] }, { path: 'settings.local.json', omitKeys: ['hooks', 'enabledPlugins', 'extraKnownMarketplaces'] }], evidence: 'https://code.claude.com/docs/en/settings#settings-files' },
       { id: 'hooks', paths: [{ path: 'settings.json', keys: ['hooks'] }, { path: 'settings.local.json', keys: ['hooks'] }], evidence: 'https://code.claude.com/docs/en/hooks#configuration' },
       { id: 'mcp', paths: [{ path: '../.claude.json', keys: ['mcpServers'], target: '.claude.json' }], evidence: 'Claude CLI mcp list with an isolated CLAUDE_CONFIG_DIR reads <root>/.claude.json.' },
       { id: 'rules', paths: ['CLAUDE.md', 'rules/'], evidence: 'https://code.claude.com/docs/en/memory' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
-      { id: 'agents', paths: ['agents/', 'commands/', 'plugins/'], evidence: 'https://code.claude.com/docs/en/sub-agents and /plugins' },
+      { id: 'agents', paths: ['agents/', 'commands/'], evidence: 'https://code.claude.com/docs/en/sub-agents' },
+      { id: 'plugins', paths: [
+        ...['settings.json', 'settings.local.json'].flatMap((path) => [{ path, entries: 'enabledPlugins', enablement: true as const }, { path, entries: 'extraKnownMarketplaces' }]),
+        // Claude rewrites these times on a marketplace refresh or a second install of the same plugin.
+        { path: 'plugins/installed_plugins.json', entries: 'plugins', header: ['version'], writeTimes: ['installedAt', 'lastUpdated'] },
+        { path: 'plugins/known_marketplaces.json', entries: '', writeTimes: ['lastUpdated'] },
+        { path: 'plugins/cache/', directories: {
+          at: marketplacePluginDirectory, ignore: ['.in_use', '__pycache__'], retired: '.orphaned_at',
+          installedPaths: (records) => records.flatMap((record) => Array.isArray(record) ? record : [])
+            .flatMap((entry) => typeof entry?.installPath === 'string' ? [entry.installPath] : []),
+        } },
+        // A marketplace is an item like a plugin: its records are keyed by its own name.
+        { path: 'plugins/marketplaces/', directories: { at: (name) => name.includes('@') ? null : [name], ignore: ['__pycache__'] } },
+      ], evidence: 'https://code.claude.com/docs/en/plugins. Claude Code 2.1.357: a plugin is its installed_plugins.json record, its enabledPlugins entry and plugins/cache/<marketplace>/<plugin>; without cache and marketplaces nothing loads and nothing is reinstalled. plugins/data, store and synced are runtime state.' },
     ],
     historySession: (path: string) => {
       const parts = path.split('/');
@@ -123,7 +137,7 @@ export const claudeSessionBundleDescriptor = {
     carryExclusions: [
       ...['projects', 'file-history', 'todos'].map((path) => ({ path, upgradeHistory: true, evidence: 'Claude session records copied when migrating existing Gugu tasks.' })),
       ...['shell-snapshots', 'statsig', 'logs', 'cache', '.cache', 'debug', 'telemetry', 'backups', 'session-env', '.last-cleanup', 'ide',
-        'history.jsonl', 'paste-cache', 'plugins/cache', 'plugins/marketplaces'].map((path) => ({ path, evidence: 'Claude runtime logs, telemetry, cached content, lockfiles or snapshots.' })),
+        'history.jsonl', 'paste-cache'].map((path) => ({ path, evidence: 'Claude runtime logs, telemetry, cached content, lockfiles or snapshots.' })),
       { path: 'sessions', evidence: 'Claude writes live process metadata and per-session key files here; resumable transcripts are in projects/.' },
     ],
     legacyCleanup: [{ path: 'settings.local.json', update: (fs, path) => stripManagedJsonHooks(fs, path, 'user') }],

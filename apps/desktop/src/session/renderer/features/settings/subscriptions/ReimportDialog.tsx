@@ -27,8 +27,9 @@ export function ReimportDialog({ providerId, machine, diff, titleId, onClose, on
       const client = await getAgentConfigRuntimeClient(machine)
       const result = await client.reimportAgentHome({ providerId, decisions: diff.entries.filter((entry) => picked.has(entry.id)).map(({ id, revision }) => ({ id, revision })) })
       if (!result.success) throw new Error(errorText(result.error))
-      if (result.data.issues.some((issue) => !['sensitive', 'database'].includes(issue.reason))) {
-        throw new Error(result.data.issues.filter((issue) => !['sensitive', 'database'].includes(issue.reason))
+      const failed = result.data.issues.filter((issue) => !['sensitive', 'database', 'linked'].includes(issue.reason))
+      if (failed.length) {
+        throw new Error(failed
           .map((issue) => `${issue.path}: ${t(`agentHome.issue.${issue.reason}`)}`).join('\n'))
       }
       onSuccess()
@@ -57,7 +58,7 @@ export function ReimportDialog({ providerId, machine, diff, titleId, onClose, on
                 <Checkbox className={`mt-0.5 ${SELECTABLE.includes(entry.state) ? '' : OFF_BOX}`} disabled={busy || !SELECTABLE.includes(entry.state)} checked={picked.has(entry.id)}
                   onCheckedChange={(checked) => pickAll([entry.id], checked)} />
                 <span className={entry.state === 'unchanged' ? 'opacity-50' : undefined}><span className="block break-all">{entry.path}</span><span data-slot="field-description" className="block text-xs text-foreground-muted">
-                  {entry.uncertain ? t('agentHome.uncertain') : t(`agentHome.states.${entry.state}`)}
+                  {entry.switchedOff ? t('agentHome.switchedOff') : entry.notAgreed ? t('agentHome.notAgreed') : entry.uncertain ? t('agentHome.uncertain') : t(`agentHome.states.${entry.state}`)}
                 </span></span>
               </label>)}
           </fieldset>

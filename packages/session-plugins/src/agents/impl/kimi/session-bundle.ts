@@ -181,6 +181,13 @@ const KIMI_SESSION_TUI_INTERRUPT = {
     + '故 Esc 不会比 Ctrl-C 多伤一格;取证 2026-08-24',
 } as const;
 
+/** Kimi's record names its own copy, which is always `plugins/managed/<folder>`. */
+function kimiManagedCopy(record: unknown): string[] | null {
+  const root = (record as { root?: unknown } | undefined)?.root;
+  const [plugins, managed, folder] = typeof root === 'string' ? root.split(/[/\\]/).slice(-3) : [];
+  return plugins === 'plugins' && managed === 'managed' && folder ? [folder] : null;
+}
+
 export const kimiSessionBundleDescriptor = {
   // 托管侧:实测证明 env 注入的模型在 kimi 内部是 `__kimi_env_model__`,
   // `support_efforts` 挂不上去 ⇒ 档位只能落 config.toml(dd0463a634)。
@@ -581,7 +588,13 @@ export const kimiSessionBundleDescriptor = {
       { id: 'hooks', paths: [{ path: 'config.toml', keys: ['hooks'] }], evidence: 'Kimi runs the hook declarations under [[hooks]] in config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'SYSTEM.md'], evidence: 'Kimi global instruction files.' },
       { id: 'skills', paths: ['skills/'], evidence: 'Kimi skills directory.' },
-      { id: 'agents', paths: ['agents/', 'plugins/'], evidence: 'Kimi agents and plugins directories.' },
+      { id: 'agents', paths: ['agents/'], evidence: 'Kimi agents directory.' },
+      { id: 'plugins', paths: [
+        { path: 'plugins/installed.json', entries: 'plugins', enablement: true, nameField: 'id', header: ['version'],
+          writeTimes: ['installedAt', 'updatedAt'] },
+        // The record says where the copy is: `managed/<id>`, or `<id>~<suffix>` when the old folder was in use.
+        { path: 'plugins/managed/', directories: { at: (_name, [record]) => kimiManagedCopy(record), ignore: ['__pycache__'] } },
+      ], evidence: 'MoonshotAI/kimi-code@3716b53 packages/agent-core-v2/src/features/plugin/app/store.ts and manager.ts. Kimi Code 2.9.1: a plugin is its record in plugins/installed.json (enablement included) and the folder its absolute root names under plugins/managed; the rest of plugins/ is download and marketplace cache.' },
     ],
     credentialPaths: [{ path: 'credentials', evidence: 'Kimi OAuth credential directory; never imported.' }],
     signIn: { link: ['credentials/', 'oauth/'], evidence: 'Kimi Code 1.53: a refresh renames a new file over the token file (a file link is replaced and the person\'s copy goes stale) and takes its lock beside it, so the two directories are linked (measured, GUYI-AI/gugu#4729).' },
