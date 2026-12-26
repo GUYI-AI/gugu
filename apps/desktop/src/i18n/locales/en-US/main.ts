@@ -361,8 +361,6 @@ export default {
     },
   },
   "agentWatch": {
-    "backgroundWatch_one": "Gugu is monitoring 1 machine",
-    "backgroundWatch_other": "Gugu is monitoring {{count}} machines",
     "projects": {
       "title": "Folders",
       "loading": "Loading folders…",
@@ -741,7 +739,6 @@ export default {
       "notificationsTurnOn": "Turn on notifications",
       "notificationsSound": "Notification sound",
       "notificationsSoundAria": "Enable notification sound",
-      "notificationsAndroidReceiving": "Gugu is receiving new messages",
       "notificationsTest": "System banners",
       "notificationsTestAction": "Send a test notification",
       "notificationsTestAria": "Send a test notification",

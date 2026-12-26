@@ -4,6 +4,7 @@ import { mkdtemp, rm, readFile, mkdir, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openPhoneAgentStore, admitPhoneJob, stableId } from './phone-agent-store.mjs'
+import { setPhoneLocale } from './phone-text.mjs'
 
 const owner = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const agent = '22a953e8-e021-4789-9fc9-e41ecb37295b'
@@ -99,5 +100,21 @@ test('a journal from before files were linked in the words opens with each file 
     assert.deepEqual(cold.state.agents[agent].fileInputs.r1, { text: linked })
     const saved = JSON.parse(await readFile(join(root, 'hosts', owner, 'host.json'), 'utf8'))
     assert.equal(JSON.stringify(saved).includes('"files"'), false)
+  } finally { await rm(root, { recursive: true }) }
+})
+
+test('a confirmation recorded with the model\'s instruction opens with what the person answered', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gugu-phone-store-'))
+  try {
+    const store = await openPhoneAgentStore(root, owner)
+    const id = stableId('confirmation', 'old')
+    store.state.jobs[id] = { id, agentUserId: agent, kind: 'confirmation', confirmationDecision: 'cancel', inputRecordId: 'r1', status: 'done',
+      prompt: 'The owner cancelled this phone action on the task page: Create the event?' }
+    store.state.agents[agent] = { agentUserId: agent }
+    await store.save()
+    setPhoneLocale('en-US')
+    const cold = await openPhoneAgentStore(root, owner)
+    assert.equal(cold.state.jobs[id].prompt, 'Declined: Create the event?')
+    assert.deepEqual(cold.state.agents[agent].fileInputs, { r1: { text: 'Declined: Create the event?' } })
   } finally { await rm(root, { recursive: true }) }
 })

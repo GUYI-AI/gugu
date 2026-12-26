@@ -166,13 +166,13 @@ export function getPhoneDeviceActionProvider(ownerId: string): DeviceActionProvi
 
 /**
  * 开始当设备(总开关开着、登录着时由 PhoneDeviceRoot 调)。同一时刻只有一份;再调一次先停旧的。
- * `noticeLabel`:常驻通知上那句话 —— 正在被调用时说调的是什么,其余时候说「助理可以用这台手机」。
+ * `noticeAction`:正在被调用的那个动作的名字,没在调用是空串;常驻通知照它写。
  */
 export function startPhoneDevice(options: {
   userId: string
   hostEnabled?: boolean
-  noticeLabel: (running: readonly PhoneActionCall[]) => string
-  claimNotice: (label: string) => () => void
+  noticeAction: (running: readonly PhoneActionCall[]) => string
+  claimNotice: (action: string) => () => void
 }): () => void {
   session?.stop()
   const beforeBoot = previousSessionDrain
@@ -187,7 +187,7 @@ export function startPhoneDevice(options: {
   let stopListening: (() => void) | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
   let releaseNotice: (() => void) | null = null
-  let noticeText: string | null = null
+  let noticedAction: string | null = null
   let beating: Promise<void> | null = null
   let joined = false
   let collecting = false
@@ -205,11 +205,11 @@ export function startPhoneDevice(options: {
   const updateNotice = () => {
     // 停了之后(在途的调用这时才结束)❌ 再把常驻通知挂回来:stop 已经放手,再挂上就没人收了。
     if (!isAlive()) return
-    const label = options.noticeLabel(recent.filter((call) => !call.finishedAt))
-    if (label === noticeText) return
+    const action = options.noticeAction(recent.filter((call) => !call.finishedAt))
+    if (action === noticedAction) return
     const previous = releaseNotice
-    noticeText = label
-    releaseNotice = options.claimNotice(label)
+    noticedAction = action
+    releaseNotice = options.claimNotice(action)
     previous?.()
   }
 
