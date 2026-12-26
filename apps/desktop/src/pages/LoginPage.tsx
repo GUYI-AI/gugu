@@ -258,7 +258,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     </div>}
     {!own.addressing && !own.server && officialNotes()}
     {!overWindow && step === 'email' && !registering && <OwnServerEntry disabled={otpBlocked || own.joining} />}
-    {!own.addressing && !own.server && other.footer}
+    {!own.addressing && other.footer}
   </div>
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
