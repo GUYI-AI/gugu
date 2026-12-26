@@ -13,7 +13,7 @@ import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
 import type { LifeView } from '@shared/core/sessions/session-life'
 import { reconcileResourceSampler } from '@main/core/resource-monitor/resource-sampler'
-import { cleanupOldManagedAgentVersionsAtLaunch, ensureAgentDependenciesProbed, localDependencyManager, offeredAgentsInventoried } from '@main/core/dependencies/dependency-managers'
+import { cleanupOldManagedAgentVersionsAtLaunch, ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
 import { log } from '@main/lib/logger'
 import { events } from '@main/lib/events'
 
@@ -57,7 +57,6 @@ export function startSessionHostReconciliation(): void {
   // @@@3130 GitHub account reconciliation stays lazy to avoid a Keychain prompt at startup.
   void reconcileResourceSampler()
   // Old managed agent versions: the ones earlier releases left and the ones a running session kept last time.
-  // After the first look at the agents: people wait for that one, and both start programs Windows may hold for long.
-  void offeredAgentsInventoried.then(cleanupOldManagedAgentVersionsAtLaunch)
+  void cleanupOldManagedAgentVersionsAtLaunch()
   void ensureAgentDependenciesProbed(localDependencyManager).catch((error: unknown) => log.error('Failed to probe dependencies:', error))
 }

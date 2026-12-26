@@ -144,7 +144,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     overrides['@main/core/agents/fork-legs'] = { loadAcpForkHandshakes: async () => record('forks') }
     overrides['../../foundation/egress/harness-proxy'] = { resolveSystemProxy: async () => record('proxy') }
     overrides['@main/core/resource-monitor/resource-sampler'] = { reconcileResourceSampler: async () => record('sampler') }
-    overrides['@main/core/dependencies/dependency-managers'] = { ensureAgentDependenciesProbed: discover, offeredAgentsInventoried: new Promise(() => {}) }
+    overrides['@main/core/dependencies/dependency-managers'] = { ensureAgentDependenciesProbed: discover }
     overrides['./core/agent-status/resume-host-update'] = { resumeHostUpdate: resume }
     overrides['@main/core/install-database-maintenance'] = {
       installDatabaseMaintenance: (browserFeatures: boolean) => {
