@@ -59,7 +59,7 @@ const mocks = vi.hoisted(() => ({
   initialPrompt: undefined as string | undefined,
   onCreated: undefined as undefined | ((result: { projectId: string; sessionId: string }) => void),
   handleCreateSession: vi.fn(),
-  sessionSettings: { state: 'value', value: { autoApproveByDefault: false, includeIssueContextByDefault: false }, stale: false, error: null } as
+  sessionSettings: { state: 'value', value: { autoApproveByDefault: false }, stale: false, error: null } as
     | { state: 'value'; value: object; stale: boolean; error: null } | { state: 'error'; error: Error },
   reloadSettings: vi.fn(),
   // The chosen agent's models are read (`InitialSessionState.modelKnown`).
@@ -138,8 +138,8 @@ vi.mock('@renderer/features/sessions/hooks/useSessionSettings', () => ({
   useSessionSettings: () => ({ settings: mocks.sessionSettings, reload: mocks.reloadSettings })
 }));
 
-vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
-  SessionField: (props: { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
+vi.mock('@renderer/features/sessions/session-config/initial-session-field', () => ({
+  InitialSessionField: (props: { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
     mocks.sessionFieldProps = props;
     return React.createElement('div', { 'data-testid': 'active-session-composer', 'data-region': 'composer' },
       React.createElement('textarea', { 'aria-label': 'Task words', defaultValue: mocks.prompt ?? mocks.initialPrompt ?? '' }));
@@ -162,16 +162,11 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
       modelKnown: mocks.modelKnown,
       providerError: mocks.providerError,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
-      issueContextEditorOpen: false,
       remoteInstall: useRemoteInstallBeforeCreate(options?.remoteInstall?.machine ?? null, provider),
       // 「这一轮带了内容」把待发附件一并算上,所以这份替身也必须有附件。
       attachments: options?.draft?.attachments ?? [],
     };
   }
-}));
-
-vi.mock('@renderer/features/sessions/session-config/session-state-context', () => ({
-  SessionStateProvider: ({ children }: { children: React.ReactNode }) => children
 }));
 
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({
@@ -333,7 +328,7 @@ describe('NewSessionPage', () => {
     mocks.initialPrompt = undefined;
     mocks.onCreated = undefined;
     mocks.handleCreateSession.mockReset();
-    mocks.sessionSettings = { state: 'value', value: { autoApproveByDefault: false, includeIssueContextByDefault: false }, stale: false, error: null };
+    mocks.sessionSettings = { state: 'value', value: { autoApproveByDefault: false }, stale: false, error: null };
     mocks.reloadSettings.mockReset();
     mocks.modelKnown = true;
     vi.mocked(openFolderProject).mockReset().mockImplementation(async (_machine, path) => {

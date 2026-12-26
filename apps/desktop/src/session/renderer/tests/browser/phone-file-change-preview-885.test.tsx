@@ -64,7 +64,7 @@ it.each(scenarios.flatMap(scenario => (['zh-CN', 'en-US'] as const).flatMap(loca
     harness = createReactHarness();
     harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column';
     await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host-device" sessionId={sessionId} agentName="Codex" nativeRecord
-      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
       onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
     const file = () => harness.container.querySelector<HTMLElement>(entry === 'edit card'
       ? '[data-slot="file-change-summary"] .gg-file-row > button' : 'a[href="src/report.md"]');

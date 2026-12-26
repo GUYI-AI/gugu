@@ -359,7 +359,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       groupChatsStatus,
       sendRequest,
       refreshContacts: loadContacts,
-      refreshGroups: loadGroups,
       refreshRequests: refreshAllRequests,
       createGroup,
       renameGroup,

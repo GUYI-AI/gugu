@@ -18,7 +18,7 @@ export function ComposerAttachButton({
   disabled,
   onPickFile,
 }: {
-  disabled: boolean
+  disabled?: boolean
   onPickFile: () => void
 }) {
   const { t } = useTranslation('messaging')

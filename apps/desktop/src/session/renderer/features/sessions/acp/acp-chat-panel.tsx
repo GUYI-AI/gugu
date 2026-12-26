@@ -421,7 +421,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                   actions: [
                     {
                       label: translate('transcript.condition.install'),
-                      // 与任务配置页里「去装这个 agent」同一条路(initial-session-section.tsx)。
+                      // 与任务配置页里「去装这个 agent」同一条路(initial-session-field.tsx)。
                       run: () => openAgentAppDetail(navigate, providerId, machine),
                     },
                   ],

@@ -88,8 +88,6 @@ it.each([false, true])(
         respondingItemId={null}
         onRespond={vi.fn()}
         onSend={vi.fn()}
-        pendingSends={[]}
-        sending={false}
         agentWorking={working}
         onStop={vi.fn()}
         stopping={false}
@@ -238,7 +236,7 @@ it('keeps the existing model menu in the phone sidebar row and omits the old har
   await renderWithAppProviders(harness, <SessionConversation
     timeline={emptyAgentWatchTimeline()} deviceId="device" sessionId="single-row" agentName="Pi" harness="pi"
     nativeRecord sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()}
-    pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
+ agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
     composerControls={model => <div data-testid="single-phone-row">智能体{model}</div>}
   />, { contacts: {} })
   await until('the same model control moved into the new row', () => !!harness.container.querySelector('[data-testid="single-phone-row"] [data-testid="composer-model-trigger"]'))

@@ -3,7 +3,8 @@ import { page } from 'vitest/browser'
 import { expectDesktopMicrophoneLower } from './composer-icon-ink'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from '@/lib/replica'
-import { InitialSessionField, type InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section'
+import { InitialSessionField } from '@renderer/features/sessions/session-config/initial-session-field'
+import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { i18n } from '@/i18n'
@@ -34,17 +35,17 @@ it('the real desktop Create Agent field gives its microphone the attachment butt
   // Only the creation data is a fixture. InitialSessionField, its composer, both buttons and their styles are real.
   const state = {
     providerKnown: true, modelKnown: true, provider: null, providerError: null, setProvider: vi.fn(),
-    prompt: '', setPrompt: vi.fn(), setMentionContext: vi.fn(), issueContext: null, setIssueContext: vi.fn(),
+    prompt: '', setPrompt: vi.fn(), setMentionContext: vi.fn(),
     permissionMode: 'full-access', setPermissionMode: vi.fn(), autoApprove: true,
     model: null, setModel: vi.fn(), platformModels: [], platformModel: null, setPlatformModel: vi.fn(),
-    platformNotice: null, harnessNotice: null, harnessNoticeDetail: null, engineOutdated: false,
+    platformNotice: null, harnessNotice: null, engineOutdated: false,
     connectionPanel: null, effortOptions: null, effortOptionsForModel: () => null, effort: null,
     setEffort: vi.fn(), defaultEffort: null, sessionView: 'general', sessionViewOffered: false,
     sessionViewLock: null, machine: null, attachments: [], attachmentEditSeq: 0, setAttachments: vi.fn(),
-    retryAttachment: vi.fn(), enqueueAttachments: vi.fn(), issueMentionContexts: {}, setIssueMentionContext: vi.fn(),
+    retryAttachment: vi.fn(), enqueueAttachments: vi.fn(),
   } as unknown as InitialSessionState
   await renderWithAppProviders(harness, <QueryClientProvider client={queryClient}><SessionUiTheme theme="light"><SessionLocalizationProvider>
-    <InitialSessionField state={state} includeIssueContextByDefault={false} onSubmit={vi.fn()} />
+    <InitialSessionField state={state} onSubmit={vi.fn()} />
   </SessionLocalizationProvider></SessionUiTheme></QueryClientProvider>, { contacts: {} })
   await until('actual creation microphone mounted', () => !!harness.container.querySelector('[data-voice-microphone]'))
   const mic = harness.container.querySelector<HTMLElement>('[data-voice-microphone]')!

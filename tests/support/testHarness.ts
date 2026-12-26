@@ -366,7 +366,6 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     groupChatsStatus: 'ready',
     sendRequest: vi.fn(async () => {}),
     refreshContacts: vi.fn(async () => {}),
-    refreshGroups: vi.fn(async () => {}),
     refreshRequests: vi.fn(async () => {}),
     createGroup: vi.fn(async () => null),
     renameGroup: vi.fn(async () => {}),

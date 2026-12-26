@@ -5,8 +5,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import type { PendingPrompt } from '@gugu/session-chat-ui';
 import { SessionConversation } from '@/components/session-watch/SessionConversation';
 import { emptyAgentWatchTimeline, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
-import { settlePendingSends } from '@/components/session-watch/pending-sends';
-import { useTimelineSession, type SessionpageTimelineClient } from '@/components/session-watch/use-timeline-session';
+import { firstPromptEchoed, useTimelineSession, type SessionpageTimelineClient } from '@/components/session-watch/use-timeline-session';
 import { state, changed, EMPTY } from '@/lib/outbox/kinds/sessionInput';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -98,7 +97,7 @@ const expectOneEntity = (run: ReturnType<typeof sampleBubbles>, id: string) =>
   expect(run.samples).toEqual(run.samples.map(sample => ({ phase: sample.phase, count: 1, sameNode: true, id })));
 
 const props = { deviceId: 'device', sessionId: SESSION, agentName: 'Agent', nativeRecord: true, sessionRuntime: 'acp' as const, respondingItemId: null,
-  onRespond: vi.fn(), onSend: vi.fn(), sending: false, agentWorking: false, onStop: vi.fn(), stopping: false, onLoadOlder: vi.fn(async () => {}) };
+  onRespond: vi.fn(), onSend: vi.fn(), agentWorking: false, onStop: vi.fn(), stopping: false, onLoadOlder: vi.fn(async () => {}) };
 
 async function mount(node: React.ReactElement) {
   await page.viewport(390, 844);
@@ -112,7 +111,7 @@ it('composer outbox: the sender row, the host row and the native message are one
   const input = { id: 'composer-client-id', sessionId: SESSION, accountId: 'owner', deviceId: 'device', text, createdAt: Date.now(), queued: false };
   Object.assign(state(), { accountId: 'owner', rows: [input], valid: () => true });
   function Page() {
-    return <SessionConversation {...props} timeline={timeline.useValue()} pendingSends={[]} />;
+    return <SessionConversation {...props} timeline={timeline.useValue()} />;
   }
   await mount(<Page />);
   await until('the sender row is drawn', () => !!harness.container.querySelector('[data-user-card]'));
@@ -134,7 +133,7 @@ it('restart startup row: the starting prompt, the host row and the native messag
   // As useSessionRestart builds it from the host row.
   const startup = store<PendingPrompt | null>({ id, text, starting: 'starting', held: true, sentAt: SENT_AT });
   function Page() {
-    return <SessionConversation {...props} timeline={timeline.useValue()} startupPrompt={startup.useValue()} pendingSends={[]} />;
+    return <SessionConversation {...props} timeline={timeline.useValue()} startupPrompt={startup.useValue()} />;
   }
   life.set(hostRow(id, text));
   await mount(<Page />);
@@ -153,19 +152,19 @@ const idle: SessionpageTimelineClient = {
   pages: {}, keeps: true,
   fetchSnapshot: () => new Promise(() => {}), fetchAfter: () => new Promise(() => {}), fetchOlder: () => new Promise(() => {}),
   subscribeSession: async () => null, unsubscribeSession: async () => null,
-  subscribeSessionEvents: () => () => {}, subscribeSessionErrors: () => () => {}, onLinkChange: () => () => {}, sendSessionText: async () => null,
+  subscribeSessionEvents: () => () => {}, subscribeSessionErrors: () => () => {}, onLinkChange: () => () => {},
   cancelSessionTurn: async () => ({ cancelled: false }), respondToSettlement: () => new Promise(() => {}),
 };
 
-it('new session first prompt: the optimistic send, the creation row and the native message are one bubble entity', async () => {
+it('new session first prompt: the optimistic prompt, the creation row and the native message are one bubble entity', async () => {
   const text = 'start the new task';
   // The id the phone sent with its create request; the host admits the creation turn under it.
   const firstPrompt = { id: 'first-prompt-client-id', text, sentAt: SENT_AT };
   function Page() {
     const current = timeline.useValue();
-    // The page's own optimistic send, settled against the same record the transcript reads.
-    const { pendingSends } = useTimelineSession(idle, 'mobile', 'device', SESSION, false, firstPrompt);
-    return <SessionConversation {...props} timeline={current} pendingSends={settlePendingSends(pendingSends, current.turns, current.queuedPrompts)} />;
+    // The page's own first prompt, settled against the same record the transcript reads.
+    const { pendingFirstPrompt } = useTimelineSession(idle, 'mobile', 'device', SESSION, false, firstPrompt);
+    return <SessionConversation {...props} timeline={current} pendingFirstPrompt={pendingFirstPrompt && firstPromptEchoed(current.turns, current.queuedPrompts, text) ? null : pendingFirstPrompt} />;
   }
   await mount(<Page />);
   await until('the first prompt is drawn at once', () => !!harness.container.querySelector('[data-user-card]'));

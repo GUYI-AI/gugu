@@ -2,9 +2,6 @@ import type { FriendRequest } from '@gugu/core/shared/types/contacts'
 
 export type FriendRequestEntry = { request: FriendRequest; direction: 'received' | 'sent' }
 
-/** 等我处理 = 收到的、还待处理的;页头的待处理数只数它。 */
-export const awaitsMe = ({ request, direction }: FriendRequestEntry) => direction === 'received' && request.status === 'pending'
-
 /**
  * 「新的请求」只有一个顺序:按申请时间,新的在前;等我处理的不提前(owner msg:c0fe0890:不同类别按时间混排,像小铃铛、像微信)。
  * 好友申请、群邀请、入群申请合成一张表后只在页面排这一次;各自的读取不排序。

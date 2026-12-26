@@ -69,7 +69,7 @@ const Conversation = observer(() => {
   const sidebar = usePhoneSessionSidebar({ sessionId: 'room-task', entry: 'chat:room' })
   return <AgentWatchScreen title="模型验收任务" testId="model-phone-work" bodyFill><SessionConversation
     timeline={emptyAgentWatchTimeline()} deviceId="qa-model-device" sessionId="room-task" agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
     composerControls={sidebar.anchor ? (modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
   /></AgentWatchScreen>

@@ -98,7 +98,7 @@ export async function previewHtmlRender({ html, width, appearance }: HtmlPreview
   }
 }
 
-export async function previewAppCard(request: CardPreviewRequest, agentId: string, signal: AbortSignal, checkScope: (chatId: string, itemId: string) => Promise<{ chatId: string; itemId: string }>): Promise<HtmlPreviewResult> {
+async function previewAppCard(request: CardPreviewRequest, agentId: string, signal: AbortSignal, checkScope: (chatId: string, itemId: string) => Promise<{ chatId: string; itemId: string }>): Promise<HtmlPreviewResult> {
   const { renderAppCardPreview } = await import('./sessionpage/host-api/app-look')
   return renderAppCardPreview(request, agentId, HTML_PREVIEW_THEMES[request.appearance].background, signal, checkScope)
 }

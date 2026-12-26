@@ -161,10 +161,6 @@ export interface PromptEditorRef {
   isComposing(): boolean;
   /** Imperatively insert a mention node at the current cursor position. */
   insertMention(item: MentionItem, options?: { keepSelection?: boolean }): void;
-  /** Ensure a mention node exists at the start of the editor, replacing duplicates. */
-  prependMention(item: MentionItem): void;
-  /** Remove all mention nodes with the given id. */
-  removeMention(id: string): void;
   /** Update the pending state for mention nodes with the given id. */
   setMentionPending(id: string, pending: boolean): void;
   /** The inline images in the document, in order (their attachment ids). */

@@ -8,7 +8,6 @@ import { hostTimeline, value } from './host-timeline'
 // ownership included. Its pages are the ones the session's own page reads (`hostTimeline`).
 const local: SessionpageTimelineClient = {
   ...hostTimeline(null),
-  sendSessionText: (_, sessionId, text) => value(rpcOn(null).sessionTimeline.sessionSend({ conversationId: sessionId, text })),
   cancelSessionTurn: (_, sessionId) => value(rpcOn(null).sessionTimeline.sessionCancel({ conversationId: sessionId })),
   // The one call for every machine, this one included: the card names the machine and `respondToSettlement` picks the pipe.
   respondToSettlement: (deviceId, input) => remote.respondToSettlement(deviceId, input),

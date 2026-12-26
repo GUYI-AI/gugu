@@ -142,7 +142,7 @@ describe('iOS local exit through the actual SDK storage and coordinator', () => 
       : session(7200, kind === 'another session' ? '55555555-5555-4555-8555-555555555555' : 'not-an-auth-session')
     const saved = JSON.stringify({ state: 'SESSION', raw: JSON.stringify(changed) })
     native.value = saved
-    await expect(h.coordinator.logout()).rejects.toThrow('Persisted auth session changed before cleanup')
+    await expect(h.coordinator.logout()).rejects.toMatchObject({ message: 'Persisted auth session changed before cleanup', code: 'auth_storage_invalid' })
     expect(native.value).toBe(saved)
   })
 })

@@ -1,8 +1,7 @@
 import { ProjectSelector } from '@renderer/features/sessions/create-session-modal/project-selector';
-import { SessionField } from '@renderer/features/sessions/session-config/session-field';
+import { InitialSessionField } from '@renderer/features/sessions/session-config/initial-session-field';
 import { SessionConfigProvider } from '@renderer/features/sessions/session-config/session-config-context';
 import { SessionConfigPanel } from '@renderer/features/sessions/session-config/session-config-panel';
-import { SessionStateProvider } from '@renderer/features/sessions/session-config/session-state-context';
 import { CronPicker } from '@renderer/lib/CronPicker';
 import { Field, FieldDescription, FieldError, FieldGroup } from '@renderer/lib/ui/field';
 import { Label } from '@renderer/lib/ui/label';
@@ -32,7 +31,6 @@ export function AutomationSettingsFields({
   const {
     initialSession,
     cronExpr,
-    workspaceConfig,
     effectiveProjectId,
     setProjectId,
   } = state;
@@ -60,50 +58,43 @@ export function AutomationSettingsFields({
           />
           {cronError && <FieldError>{cronError}</FieldError>}
         </Field>
-        <SessionStateProvider
-          workspaceConfig={workspaceConfig}
-          initialSession={initialSession}
-          projectId={effectiveProjectId}
-          hasPR={false}
-          includeIssueContextByDefault={false}
-        >
-          <SessionConfigProvider showPrPresets={false} autoBranchName={true}>
-            <SessionConfigPanel
-              tabs={[
-                {
-                  value: 'prompt',
-                  label: translate('automations.promptTab'),
-                  content: (
-                    <div className="flex flex-col gap-2">
-                      <SessionField
-                        onPromptBlur={onPromptBlur}
-                        placeholder={translate('automations.promptPlaceholder')}
-                        enableMentions={false}
-                        showAutoApproveToggle={false}
-                        enableAttachments={false}
-                      />
-                      {initialSession.provider && (
-                        <FieldDescription
-                          className={
-                            initialSession.autoApprove
-                              ? undefined
-                              : 'text-foreground-destructive'
-                          }
-                        >
-                          {translate(
-                            initialSession.autoApprove
-                              ? 'automations.unattendedAccess'
-                              : 'automations.unattendedAccessUnsupported'
-                          )}
-                        </FieldDescription>
-                      )}
-                    </div>
-                  ),
-                },
-              ]}
-            />
-          </SessionConfigProvider>
-        </SessionStateProvider>
+        <SessionConfigProvider showPrPresets={false} autoBranchName={true}>
+          <SessionConfigPanel
+            tabs={[
+              {
+                value: 'prompt',
+                label: translate('automations.promptTab'),
+                content: (
+                  <div className="flex flex-col gap-2">
+                    <InitialSessionField
+                      state={initialSession}
+                      onPromptBlur={onPromptBlur}
+                      placeholder={translate('automations.promptPlaceholder')}
+                      enableMentions={false}
+                      showAutoApproveToggle={false}
+                      enableAttachments={false}
+                    />
+                    {initialSession.provider && (
+                      <FieldDescription
+                        className={
+                          initialSession.autoApprove
+                            ? undefined
+                            : 'text-foreground-destructive'
+                        }
+                      >
+                        {translate(
+                          initialSession.autoApprove
+                            ? 'automations.unattendedAccess'
+                            : 'automations.unattendedAccessUnsupported'
+                        )}
+                      </FieldDescription>
+                    )}
+                  </div>
+                ),
+              },
+            ]}
+          />
+        </SessionConfigProvider>
       </FieldGroup>
 
       {error && <p className="text-foreground-destructive text-xs">{error}</p>}

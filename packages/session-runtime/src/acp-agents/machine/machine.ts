@@ -82,6 +82,8 @@ interface SessionMachineState {
    * (命令在自己的卡上停)。`backgroundCommandCount` 是它的长度,在投影里算 —— ❌ 另存一个数。
    */
   readonly backgroundCommandTaskIds: readonly string[];
+  /** The owner is holding the queue: no event takes anything out of it. */
+  readonly queueHeld: boolean;
 }
 
 function initialMachineState(sessionId: string): SessionMachineState {
@@ -95,6 +97,7 @@ function initialMachineState(sessionId: string): SessionMachineState {
     queuedPrompts: [],
     backgroundAgentCount: 0,
     backgroundCommandTaskIds: [],
+    queueHeld: false,
   };
 }
 
@@ -119,10 +122,10 @@ export type Command =
 
 export type DomainEvent =
   | { type: 'ReplayStarted' }
-  | { type: 'ReplayEnded'; status: 'complete' | 'error' | 'cancelled'; dequeueQueuedPrompt?: boolean }
+  | { type: 'ReplayEnded'; status: 'complete' | 'error' | 'cancelled' }
   /** #7223 重放没发生(引擎没有这条,这一次改走 session/new):回到 starting,排着的话留给 SessionReady 抽干。 */
   | { type: 'ReplayAbandoned' }
-  | { type: 'SessionReady'; dequeueQueuedPrompt?: boolean }
+  | { type: 'SessionReady' }
   | { type: 'SessionLoaded' }
   | { type: 'PromptStarted'; prompt: QueuedPrompt }
   /** Provider refused before any update; no work outcome or transcript exists. */
@@ -339,7 +342,7 @@ function evolve(s: SessionMachineState, ev: DomainEvent): Evolution {
 
     case 'SessionReady': {
       if (s.phase.kind !== 'starting') return warn(s, `SessionReady in phase '${s.phase.kind}'`);
-      const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts, ev.dequeueQueuedPrompt);
+      const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s);
       return changed(s, { phase: { kind: 'ready' }, queuedPrompts }, queueEffects);
     }
 
@@ -427,7 +430,7 @@ function evolveActivity(
 
     case 'AgentsChanged': {
       const { queuedPrompts, effects: queueEffects } =
-        dequeuePromptEffects(s.queuedPrompts, ev.runningCount === 0 && s.phase.kind === 'ready' && ev.dequeueQueuedPrompt !== false);
+        dequeuePromptEffects(s, ev.runningCount === 0 && s.phase.kind === 'ready' && ev.dequeueQueuedPrompt !== false);
       return changed(s, { backgroundAgentCount: ev.runningCount, queuedPrompts }, queueEffects);
     }
 
@@ -454,7 +457,7 @@ function evolveActivity(
 
     case 'AdmissionReady': {
       if (s.phase.kind !== 'ready') return warn(s, `AdmissionReady in phase '${s.phase.kind}'`);
-      const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts);
+      const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s);
       return changed(s, { queuedPrompts }, queueEffects);
     }
 
@@ -485,7 +488,7 @@ function evolveActivity(
 
 function evolveReplayEnd(s: SessionMachineState, ev: Extract<DomainEvent, { type: 'ReplayEnded' }>): Evolution {
   if (s.phase.kind !== 'replaying') return warn(s, `ReplayEnded in phase '${s.phase.kind}'`);
-  const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts, ev.dequeueQueuedPrompt);
+  const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s);
   const effects: Effect[] = ev.status === 'error' ? [{ type: 'agentEvent', phase: 'error' }] : [];
   effects.push({ type: 'settleAgents', scope: 'turn', status: 'completed' }, ...queueEffects);
   return changed(s, { phase: { kind: 'ready' }, queuedPrompts,
@@ -528,7 +531,7 @@ function evolveWorkEnded(s: SessionMachineState, ev: Extract<DomainEvent, { type
   if (s.phase.kind === 'ready') return changed(s, { lastStopReason: stopReason, lastTurnOutcome });
   if (s.phase.kind !== 'working' && s.phase.kind !== 'cancelling') return warn(s, `WorkEnded in phase '${s.phase.kind}'`);
   // Ending foreground work releases the next input. Background agents do not keep the foreground turn open.
-  const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s.queuedPrompts, ev.dequeueQueuedPrompt);
+  const { queuedPrompts, effects: queueEffects } = dequeuePromptEffects(s, ev.dequeueQueuedPrompt);
   const effects: Effect[] = [
     { type: 'agentEvent', phase: errored ? 'error' : 'stop' },
     { type: 'settleAgents', scope: 'turn', status: 'completed' },
@@ -575,13 +578,13 @@ function applyQueueEdit(prompt: QueuedPrompt, event: Extract<DomainEvent, { type
  * 由宿主经 cell-deps 注入。在这里复制信封语义 = #4429 删掉的第二属主。
  */
 
-function dequeuePromptEffects(queuedPrompts: readonly QueuedPrompt[], dequeue = true): {
+function dequeuePromptEffects({ queuedPrompts, queueHeld }: SessionMachineState, dequeue = true): {
   queuedPrompts: readonly QueuedPrompt[];
   effects: Effect[];
 } {
   const head = queuedPrompts.at(0);
   const ready = (row: QueuedPrompt) => !row.queueEdit && !row.queueDispatching && row.queueTiming !== 'held';
-  if (!dequeue || !head || !ready(head)) return { queuedPrompts, effects: [] };
+  if (!dequeue || queueHeld || !head || !ready(head)) return { queuedPrompts, effects: [] };
   const kind = mergeKind(head);
   let end = 1;
   if (kind !== 'alone') {
@@ -671,7 +674,7 @@ function projectSessionState(
 export class SessionMachine {
   private _state: SessionMachineState;
 
-  constructor(sessionId: string) {
+  constructor(sessionId: string, private readonly holdsQueue: () => boolean = () => false) {
     this._state = initialMachineState(sessionId);
   }
 
@@ -724,7 +727,7 @@ export class SessionMachine {
   apply(...events: DomainEvent[]): Effect[] {
     const allEffects: Effect[] = [];
     for (const event of events) {
-      const { state, effects } = evolve(this._state, event);
+      const { state, effects } = evolve({ ...this._state, queueHeld: this.holdsQueue() }, event);
       this._state = state;
       allEffects.push(...effects);
     }

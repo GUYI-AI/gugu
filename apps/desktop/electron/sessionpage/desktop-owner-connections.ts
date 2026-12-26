@@ -21,6 +21,6 @@ export function createDesktopOwnerConnectionRuntime({
     subscribeChanges: (ownerId,changed) => subscribeDesktopOwnerBroadcast({ supabase,
       warn: message => createLogger('owner-connections').warn({},message),
       topic: `gugu:user:${ownerId}:events`,event: 'connection_changed',said: 'Owner connections',onChanged: changed }),
-    failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry on the next change'),
+    failed: error => createLogger('owner-connections').warn({ error: String(error) },'Owner connection publication will retry on the next change'),
   })
 }
