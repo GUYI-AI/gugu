@@ -7,11 +7,10 @@ import type { IncomingHttpHeaders } from 'node:http';
 const OPENAI = /^(gpt-(?!oss)|o\d|codex-)/i;
 
 /**
- * Whether a request goes to an OpenAI model, by the name sent or the catalog name a relay's alias was matched to. A
- * provider prefix (`openai/…`) is skipped. A name that says neither is not guessed at.
+ * Whether a request goes to an OpenAI model, by the name sent. A provider prefix (`openai/…`) is skipped. A name that
+ * does not say so, such as a relay's own alias, is not guessed at.
  */
-export const isOpenAiModel = (...names: (string | undefined)[]): boolean =>
-  names.some((name) => name !== undefined && OPENAI.test(name.slice(name.lastIndexOf('/') + 1)));
+const isOpenAiModel = (name: string): boolean => OPENAI.test(name.slice(name.lastIndexOf('/') + 1));
 
 /**
  * Codex labels each request. These two reasons are the compactions it runs with the previous turn's model; its other
@@ -59,19 +58,19 @@ function openAiInput(input: Item[], stored: boolean): Item[] | null {
 export type ModelSwitchRewrite = {
   /** The session's model now, when this request is Codex's compaction with the previous one. */
   currentModel?: string;
-  /** Set for a Responses request: whether the model it goes to is OpenAI's. */
-  openAi?: (model: string) => boolean;
+  /** A Responses request, whose history is cleaned when it goes to an OpenAI model. */
+  responses: boolean;
   onModelReplaced?: (from: string, to: string) => void;
 };
 
 /** The body to send; the very bytes that came in when nothing needs changing. */
-export function rewriteForSwitchedModel(raw: Buffer<ArrayBuffer>, { currentModel, openAi, onModelReplaced }: ModelSwitchRewrite): Buffer<ArrayBuffer> {
+export function rewriteForSwitchedModel(raw: Buffer<ArrayBuffer>, { currentModel, responses, onModelReplaced }: ModelSwitchRewrite): Buffer<ArrayBuffer> {
   let body: { model?: unknown; input?: unknown; store?: unknown };
   try { body = JSON.parse(raw.toString('utf8')) as typeof body; } catch { return raw; }
   if (!body || typeof body.model !== 'string') return raw;
   const sent = body.model;
   const model = currentModel ?? sent;
-  const input = openAi?.(model) && Array.isArray(body.input) ? openAiInput(body.input as Item[], body.store !== false) : null;
+  const input = responses && isOpenAiModel(model) && Array.isArray(body.input) ? openAiInput(body.input as Item[], body.store !== false) : null;
   if (model === sent && !input) return raw;
   if (model !== sent) onModelReplaced?.(sent, model);
   return Buffer.from(JSON.stringify({ ...body, model, ...(input ? { input } : {}) }));

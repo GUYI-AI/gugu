@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isOpenAiModel, previousModelCompaction, rewriteForSwitchedModel } from './model-switch-request';
+import { previousModelCompaction, rewriteForSwitchedModel } from './model-switch-request';
 
 // Item shapes as Codex 0.180.0 replayed them from each engine's turns on staging (ids shortened, text replaced).
 const user = { type: 'message', role: 'user', id: 'msg_01a2', content: [{ type: 'input_text', text: 'run it' }] };
@@ -17,7 +17,7 @@ const gpt = [user, { type: 'reasoning', id: 'rs_04a6', summary: [], encrypted_co
 
 const bytes = (model: string, input: unknown[], store = false) => Buffer.from(JSON.stringify({ model, stream: true, store, input }, null, 1));
 const sent = (raw: Buffer<ArrayBuffer>, currentModel?: string) =>
-  JSON.parse(rewriteForSwitchedModel(raw, { openAi: (model) => isOpenAiModel(model), currentModel }).toString('utf8'));
+  JSON.parse(rewriteForSwitchedModel(raw, { responses: true, currentModel }).toString('utf8'));
 const answered = { type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: '42' }] };
 const bare = { type: 'function_call', call_id: 'call_1', name: 'exec_command', arguments: '{}' };
 
@@ -32,30 +32,29 @@ describe('a history replayed to an OpenAI model', () => {
     expect(sent(bytes('gpt-6-luna', converted)).input).toEqual([user, call('fc_call_1'), output, answered]);
   });
   it('rewrites one history the same way every time, so the upstream cache still matches', () => {
-    const rewrite = () => rewriteForSwitchedModel(bytes('gpt-6-luna', glm), { openAi: (model) => isOpenAiModel(model) });
+    const rewrite = () => rewriteForSwitchedModel(bytes('gpt-6-luna', glm), { responses: true });
     expect(rewrite()).toEqual(rewrite());
   });
   it('sends an OpenAI session’s own history byte for byte', () => {
     const raw = bytes('gpt-6-luna', gpt);
-    expect(rewriteForSwitchedModel(raw, { openAi: (model) => isOpenAiModel(model) })).toBe(raw);
+    expect(rewriteForSwitchedModel(raw, { responses: true })).toBe(raw);
   });
   it('leaves stored reasoning referenced by id to an upstream that stores it', () => {
     const raw = bytes('gpt-6-luna', [user, { type: 'reasoning', id: 'rs_04a6', summary: [] }], true);
-    expect(rewriteForSwitchedModel(raw, { openAi: (model) => isOpenAiModel(model) })).toBe(raw);
+    expect(rewriteForSwitchedModel(raw, { responses: true })).toBe(raw);
   });
   it('sends another model everything, its own reasoning included', () => {
     for (const [model, history] of [['glm-5.3-flash', gpt], ['glm-5.3-flash', glm], ['deepseek-v4.1-flash', deepSeek], ['gpt-oss-120b', glm]] as const) {
       const raw = bytes(model, [...history]);
-      expect(rewriteForSwitchedModel(raw, { openAi: (name) => isOpenAiModel(name) })).toBe(raw);
+      expect(rewriteForSwitchedModel(raw, { responses: true })).toBe(raw);
     }
   });
 });
 
-it('knows an OpenAI model by the name sent or the catalog name it was matched to, and guesses at no other', () => {
-  for (const name of ['gpt-6-luna', 'openai/gpt-5.5', 'o4-mini', 'codex-auto-review', 'GPT-5.6']) expect(isOpenAiModel(name)).toBe(true);
-  for (const name of ['glm-5.3', 'gpt-oss-120b', 'my-relay-model', 'claude-opus-5', 'qwen/omni']) expect(isOpenAiModel(name)).toBe(false);
-  expect(isOpenAiModel('relay-fast', 'openai/gpt-5.5')).toBe(true);
-  expect(isOpenAiModel('relay-fast', undefined)).toBe(false);
+it('knows an OpenAI model by the name sent, and guesses at no other', () => {
+  const cleaned = (model: string) => sent(bytes(model, deepSeek)).input[1].id === undefined;
+  for (const name of ['gpt-6-luna', 'openai/gpt-5.5', 'o4-mini', 'codex-auto-review', 'GPT-5.6']) expect(cleaned(name), name).toBe(true);
+  for (const name of ['glm-5.3', 'gpt-oss-120b', 'my-relay-model', 'claude-opus-5', 'qwen/omni']) expect(cleaned(name), name).toBe(false);
 });
 
 const turn = (fields: object) => ({ 'x-codex-turn-metadata': JSON.stringify({ thread_id: 'thread', thread_source: 'user', ...fields }) });
@@ -69,11 +68,11 @@ it('takes only the two compactions Codex runs with the previous model, on its ma
 
 it('sends that compaction to the current model, then cleans its history for it', () => {
   const replaced = vi.fn();
-  const out = rewriteForSwitchedModel(bytes('glm-5.3-flash', glm), { currentModel: 'gpt-6-luna', openAi: (model) => isOpenAiModel(model), onModelReplaced: replaced });
+  const out = rewriteForSwitchedModel(bytes('glm-5.3-flash', glm), { currentModel: 'gpt-6-luna', responses: true, onModelReplaced: replaced });
   expect(JSON.parse(out.toString('utf8'))).toMatchObject({ model: 'gpt-6-luna', input: [user, bare, output, answered] });
   expect(replaced).toHaveBeenCalledExactlyOnceWith('glm-5.3-flash', 'gpt-6-luna');
   // Already on the current model (switched and switched back): nothing to say and nothing to change.
   const raw = bytes('gpt-6-luna', gpt);
-  expect(rewriteForSwitchedModel(raw, { currentModel: 'gpt-6-luna', openAi: (model) => isOpenAiModel(model), onModelReplaced: replaced })).toBe(raw);
+  expect(rewriteForSwitchedModel(raw, { currentModel: 'gpt-6-luna', responses: true, onModelReplaced: replaced })).toBe(raw);
   expect(replaced).toHaveBeenCalledTimes(1);
 });

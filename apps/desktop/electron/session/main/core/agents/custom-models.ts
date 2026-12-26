@@ -1,6 +1,5 @@
 import { ownAccounts } from '@gugu/core/region';
 import { customModelForwarder, customModelRoute, customModelSessionKey } from './custom-model-forwarder';
-import { isOpenAiModel } from './model-switch-request';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
@@ -452,8 +451,6 @@ async function resolveCustomRoute(connectionId: string, protocol: ModelProtocol,
   const apiKey = await readConnectionSecret(connectionId);
   if (!apiKey) return null;
   return { endpoint, apiKey, ...(sessionId && meta && FAST_PROTOCOLS.includes(protocol) && sessionAsksFast(sessionId, connectionId, meta) ? { priority: true } : {}),
-    // A relay's own name for a model counts when the person matched it to a catalog model.
-    openAi: (model: string) => isOpenAiModel(model, meta?.models.find(({ id }) => id === model)?.modelsDevId),
     ...(compaction ? { currentModel: sessionModelOn(connectionId, sessionId, compaction.threadId) } : {}) };
 }
 
