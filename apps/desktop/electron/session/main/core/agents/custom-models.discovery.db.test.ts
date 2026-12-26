@@ -5,20 +5,28 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { providerAccounts, sessions } from '@main/db/schema';
-import { customModelOptionId } from '@gugu/session-core/models/custom-model';
+import { customModelHarnessCapabilities, customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { guguReasonInText } from '@gugu/session-core/session-record/contract';
 import { SecretUnreadableError } from '../../../../foundation/secrets/secret-unreadable';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { shownCustomEffort } from '../../../../../src/session/renderer/features/sessions/session-config/effort-options';
 
-const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null }));
+const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, cliNamesDeclared: true }));
+// The installed CLI's model table is what decides whether it may be handed a declared-only level.
+vi.mock('./installed-effort', () => ({ installedEffortCapability: async (_providerId: string, effort: object) =>
+  state.cliNamesDeclared ? effort : { ...effort, declaredOnlyOptions: {} } }));
+vi.mock('@main/core/dependencies/dependency-managers', () => ({
+  localDependencyManager: { get: () => ({ path: '/usr/bin/codex', version: '1.0.0' }), probe: vi.fn() },
+}));
 vi.mock('@main/db/client', () => ({ get db() { return state.fixture!.db; } }));
 vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () => ({ get providerAccountRegistry() { return state.fixture!.registry; } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 // The host injects the login-shell snapshot; the user's own shell must not decide what these tests find.
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
-const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys, resolveCustomModelLaunch } = await import('./custom-models');
+const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys, customModelArmedEffort, resolveCustomModelLaunch } = await import('./custom-models');
 
 const KEY = 'sk-live-0123456789abcdefWXYZ';
 const ROTATED = 'sk-live-ffffffffffffffffQRST';
@@ -466,6 +474,51 @@ it('refuses to start on a key that cannot be decrypted, by its reason, until the
   await expect(resolveCustomModel('codex', 's')).rejects.toThrow(/^LOCKED$/);
 });
 
+it('passes on a level the custom model offers to the installed CLI, never one it does not', async () => {
+  state.cliNamesDeclared = true;
+  const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
+    endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [
+      { id: 'relay', efforts: ['high'], persistent: true },
+      { id: 'chosen', efforts: ['low', 'high'], defaultEffort: 'high', persistent: true },
+      { id: 'stale-default', efforts: ['low'], defaultEffort: 'max' },
+      { id: 'only', efforts: [], persistent: true },
+    ] });
+  const armed = (modelId: string, effort: string) =>
+    customModelArmedEffort('codex', { kind: 'custom', connectionId: saved.id, modelId }, effort);
+  expect(await armed('relay', 'persistent')).toBe('persistent');
+  expect(await armed('relay', 'high')).toBe('high');
+  // Not offered, no default: the first level; with a default: the default, unless it is not offered either.
+  expect(await armed('relay', 'max')).toBe('high');
+  expect(await armed('chosen', 'max')).toBe('high');
+  expect(await armed('stale-default', 'high')).toBe('low');
+  state.cliNamesDeclared = false;
+  expect(await armed('relay', 'persistent')).toBe('high');
+  expect(await armed('chosen', 'persistent')).toBe('high');
+  expect(await armed('only', 'persistent')).toBeNull();
+});
+
+it('shows a chat that is not running the level its start will send', async () => {
+  const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
+    endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [
+      { id: 'relay', efforts: ['low', 'medium', 'high'], persistent: true },
+      { id: 'shallow', efforts: ['low', 'medium'], persistent: true },
+    ] });
+  const codex = pluginRegistry.get('codex')!;
+  // How a page's agent list says this engine reaches a connection.
+  const agent = { id: 'codex', capabilities: customModelHarnessCapabilities('codex', codex.capabilities.sessionBundle) };
+  for (const names of [true, false]) {
+    state.cliNamesDeclared = names;
+    // What a page holds: the saved connections, and the agent list's levels (declared-only ones the CLI names).
+    const customModels = await listCustomModels();
+    const effortCapability = names ? codex.capabilities.effort : { ...codex.capabilities.effort, declaredOnlyOptions: {} };
+    for (const modelId of ['relay', 'shallow']) for (const recorded of ['persistent', 'xhigh', 'medium']) {
+      const ref = { kind: 'custom' as const, connectionId: saved.id, modelId };
+      expect(shownCustomEffort({ customModels, ref, agent, effortCapability, recorded }))
+        .toBe(await customModelArmedEffort('codex', ref, recorded) ?? undefined);
+    }
+  }
+});
+
 it('starts Pi with the readable models while another saved key cannot be read', async () => {
   const locked = await saveCustomModel({ name: 'Locked', apiKey: KEY, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [{ id: 'm' }] });
   const open = await saveCustomModel({ name: 'Open', apiKey: ROTATED, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://open.example.test/v1' }], models: [{ id: 'n' }] });
@@ -477,4 +530,14 @@ it('starts Pi with the readable models while another saved key cannot be read', 
   expect(await offered()).toEqual(['m', 'n']);
   refuseKeyOf(locked.credentialRef);
   expect(await offered()).toEqual(['n']);
+});
+
+it('hands an engine that reads its level from the launch file the level the chat shows', async () => {
+  const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
+    endpoints: [{ protocol: 'openai-chat-completions', baseUrl: ACME }], models: [{ id: 'relay', efforts: ['low', 'medium'] }] });
+  const ref = { kind: 'custom' as const, connectionId: saved.id, modelId: 'relay' };
+  state.fixture!.db.insert(sessions).values({ id: 'recorded-high', projectId: 'project', provider: 'opencode', runtime: 'pty',
+    config: { version: '1', type: 'pty', model: customModelOptionId(ref), effort: 'high' } }).run();
+  expect((await resolveCustomModel('opencode', 'recorded-high'))?.effort).toBe('medium');
+  expect(await customModelArmedEffort('opencode', ref, 'high')).toBe('medium');
 });

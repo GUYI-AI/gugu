@@ -6,7 +6,7 @@ import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import { useContextThresholds } from '../session-config/use-context-thresholds';
 import { usePermissionMenu } from '@renderer/features/sessions/session-config/use-permission-menu';
 import { withAutoReviewHint } from './auto-review-permission-hint';
-import { customModelAcceptsImages, customModelEfforts, customModelOptionId, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelEffortCapability, customModelEfforts, customModelOptionId, customModelRefFromOption, customModelServedEntry, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { AnnotationTray } from '../annotations/annotation-tray';
@@ -83,6 +83,7 @@ import {
   platformEffortFacts,
   resolveComposerTargetEfforts,
   resolveEffortCatalog,
+  shownCustomEffort,
 } from '@renderer/features/sessions/session-config/effort-options';
 import {
   composerModelSelection,
@@ -441,9 +442,6 @@ export const ComposerForStore = observer(function ComposerForStore({
   const resetEffortId = providerCapabilities?.effort.kind === 'selectable'
     ? providerCapabilities.effort.resetId
     : undefined;
-  const declaredEffortOptions = providerCapabilities?.effort.kind === 'selectable'
-    ? providerCapabilities.effort.effortOptions
-    : null;
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
   // OpenCode's creation catalog includes a managed Full agent that the running session may not have loaded.
@@ -518,6 +516,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     return resolveComposerTargetEfforts({
       state: harnessCatalog.state,
       effortCapability: providerCapabilities?.effort,
+      agent: providerId && providerCapabilities ? { id: providerId, capabilities: providerCapabilities } : undefined,
       staticModelsCapability: providerCapabilities?.models,
       model: selection?.source === 'own' ? selection.modelId : null,
       platformModel: selection?.source === 'platform' ? selection.modelId : null,
@@ -525,7 +524,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       customModels: customReading.state === 'value' ? customReading.value : undefined,
       leg: 'acp',
     });
-  }, [harnessCatalog.state, providerCapabilities, platformCatalog.models, customReading]);
+  }, [harnessCatalog.state, providerId, providerCapabilities, platformCatalog.models, customReading]);
   // @@@effort-before-start - Before its agent starts (stopped, or still starting) a chat has no live levels: it offers the
   // create page's for its model, and the start arms the pick. Once the live session reports its own, those take over.
   const detached = store.session === null;
@@ -1024,9 +1023,13 @@ export const ComposerForStore = observer(function ComposerForStore({
    * disabled until a reload supplies it.
    */
   const sessionEffortOptions = useMemo(() => {
-    const customEfforts = runningCustomModel ? customModelEfforts(customFeatures, providerCapabilities?.effort) : null;
+    const connection = customReading.state === 'value' ? customReading.value.find(({ id }) => id === runningCustomModel?.connectionId) : undefined;
+    const served = customModelServedEntry(customFeatures, connection,
+      providerId && providerCapabilities ? { id: providerId, capabilities: providerCapabilities } : undefined);
+    const customEfforts = runningCustomModel ? customModelEfforts(served, providerCapabilities?.effort) : null;
     if (runningCustomModel && !customEfforts) return null;
-    const declaredOptions = declaredEffortOptions;
+    const capability = customModelEffortCapability(providerCapabilities?.effort, customEfforts);
+    const declaredOptions = capability?.kind === 'selectable' ? capability.effortOptions : null;
     const declared = declaredOptions
       ? { options: declaredOptions, defaultId: null }
       : null;
@@ -1049,7 +1052,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       ])
     );
     return liveSettingOptions(options, providerCapabilities?.acp.liveSettings?.effort);
-  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
+  }, [runningCustomModel, customFeatures, customReading, providerId, store.effort, store.effortOptions, beforeStartEfforts, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
 
   const submitCommandOrPrompt = (value: string, insert: boolean, fromMenu = false) => {
     const command = planOffered && !store.queuedPromptEdit && value.trim() === '/plan' ? 'plan' : clientSlashCommand(value);
@@ -1080,6 +1083,12 @@ export const ComposerForStore = observer(function ComposerForStore({
   const probedDefaultEffort = detached && !runningPlatformModel && harnessCatalog.state.kind === 'ready'
     ? (harnessCatalog.state.selectedEffort ?? undefined)
     : undefined;
+  // A recorded level the model cannot be given reads as the one the start sends, not as an empty box or itself.
+  const shownEffort = detached && runningCustomModel && store.effort
+    ? shownCustomEffort({ customModels: customReading.state === 'value' ? customReading.value : undefined, ref: runningCustomModel,
+        agent: providerId && providerCapabilities ? { id: providerId, capabilities: providerCapabilities } : undefined,
+        effortCapability: providerCapabilities?.effort, recorded: store.effort })
+    : store.effort ?? undefined;
   // #3973 Not live (stopped, reopened, restarting after a switch) and no level on the record: the level this session last
   // ran at, which its thread comes back with (`last-live-effort.ts`); else the harness's probed default.
   const detachedDefaultEffort = detached
@@ -1211,7 +1220,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
         {...modelFooter}
         effortOptions={localizeEffortOptions(sessionEffortOptions, translate, providerId)}
-        selectedEffort={store.effort ?? undefined}
+        selectedEffort={shownEffort}
         defaultEffort={detachedDefaultEffort}
         pickedEffort={pickedEffort(store.sessionId)}
         onEffortChange={effortId => {

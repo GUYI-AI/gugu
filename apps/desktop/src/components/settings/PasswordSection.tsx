@@ -86,8 +86,8 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     return () => window.removeEventListener(PASSWORD_FILL_EVENT, open)
   }, [clear])
   const item = 'id' in view && view.id ? snapshot?.items.find(value => value.reference.id === view.id) : undefined
-  // A credential deleted elsewhere returns to the list instead of showing a stale page.
-  useEffect(() => { if ('id' in view && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
+  // A credential deleted elsewhere returns to the list instead of showing a stale page. A form being filled in stays, and adds a new one.
+  useEffect(() => { if ('id' in view && view.kind !== 'form' && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
   const go = (next: View) => { clear(); setView(next) }
   const props = { snapshot, busy, run, go, error }
   const offer = <RecoveryOffer snapshot={snapshot} />
@@ -183,7 +183,7 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   const submit = async () => {
     const result = await run({ type: 'save', origin: origin.trim(), name: name.trim(), account, accountSecret, password,
       fields: fields.filter(field => field.name.trim()).map(field => ({ ...field, name: field.name.trim(), secret: field.secret ?? true })), sites, reference: item?.reference, requestId: request?.id })
-    setPassword('')
+    // Not saved: what was typed stays, to be saved again. Leaving the form clears it (above).
     if (!result) return
     const saved = editing ? item : result.snapshot.items.find(value => value.origin === new URL(origin.trim()).origin)
     go(saved ? { kind: 'detail', id: saved.reference.id } : { kind: 'list' })

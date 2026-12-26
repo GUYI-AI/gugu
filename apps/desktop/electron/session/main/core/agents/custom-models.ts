@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelRefFromOption, customModelSentEffort, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
@@ -16,6 +16,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { loginShellEnv } from '@main/utils/userEnv';
+import { connectionLaunches } from './connection-launches';
 import { migrateCustomModels } from './custom-model-migration';
 import { describeDiscoveryIssues, discoverLocalConnections, discoveredSecret, discoveryIdentity, keyLast4, type DiscoveredConnection } from './local-connection-discovery';
 import { nativeConfigRoot } from './native-config-root';
@@ -255,6 +256,7 @@ export function saveCustomModel(input: SaveCustomModel): Promise<CustomModelConn
       displayName: input.name,
       customModel: { ...prior, ...meta, ...confirmedImportMetadata(prior, candidate, apiKey) },
     } });
+    await judgeLaunchedRoutes(id);
     return view(id);
   });
 }
@@ -297,7 +299,10 @@ function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prio
 
 /** The row stays as a removal record (bound sessions and discovery read it); the key does not. Sessions bound to it stop at "unavailable". */
 export function removeCustomModel(connectionId: string): Promise<void> {
-  return serializeCustomModelWrite(() => removeSavedCustomModel(connectionId));
+  return serializeCustomModelWrite(async () => {
+    await removeSavedCustomModel(connectionId);
+    await judgeLaunchedRoutes(connectionId);
+  });
 }
 
 async function removeSavedCustomModel(connectionId: string): Promise<void> {
@@ -428,11 +433,12 @@ export type ResolvedCustomModel = {
   /** A Claude model is known at the address: the session's own, one saved on the connection, or one in its last list. */
   servesClaude: boolean;
   routeId?: string;
-  removed?: boolean;
   /** The harness speaks another protocol and reaches this connection through a format converter. */
   converted?: boolean;
   /** The session's recorded reasoning level. */
   effort?: string;
+  /** What an engine started now keeps for its whole life (@@@connection-drift). */
+  route: string;
 };
 
 async function resolveCustomRoute(connectionId: string, protocol: ModelProtocol, routeId?: string, sessionId?: string) {
@@ -571,6 +577,7 @@ async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, 
   const meta = row?.meta?.customModel;
   if (!meta) throw new Error('Confirm this model configuration in Settings before using it');
   if (selection === 'new' && (meta.removed || meta.mergedInto)) throw new Error('The custom model no longer exists');
+  if (meta.removed) throw new Error(`Custom model unavailable: this connection was deleted. Switch to another model and try again. (${guguCatalogReasonCode('connection-removed')})`);
   const model = selectedModelEntry(meta, ref.modelId, selection);
   const apiKey = await readConnectionSecret(ref.connectionId);
   const { matched, nativeProtocol } = matchForHarness(providerId, { ...meta, keySaved: Boolean(apiKey) }, ref.modelId);
@@ -580,6 +587,21 @@ async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, 
     // A converted record reaches the harness in its own wire protocol, through the bundled router.
     harnessProtocol: matched.converted ? nativeProtocol : undefined,
   };
+}
+
+/** `entries` as the launching harness gets them: without Persistent behind the converter or on a CLI that does not name it. */
+async function launchEntries(providerId: string, entries: CustomModelEntry[], converted: boolean): Promise<CustomModelEntry[]> {
+  if (!entries.some(({ persistent }) => persistent)) return entries;
+  const effort = pluginRegistry.get(providerId)?.capabilities.effort;
+  if (!converted && effort?.kind === 'selectable' && effort.declaredOnlyOptions) {
+    const { installedEffortCapability } = await import('./installed-effort');
+    const { localDependencyManager } = await import('@main/core/dependencies/dependency-managers');
+    if (!localDependencyManager.get(providerId as never)) await localDependencyManager.probe(providerId as never, { waitForInstallations: true });
+    const state = localDependencyManager.get(providerId as never);
+    const installed = await installedEffortCapability(providerId, effort, { path: state?.path, version: state?.version });
+    if (installed?.declaredOnlyOptions?.persistent) return entries;
+  }
+  return entries.map((entry) => ({ ...entry, persistent: undefined }));
 }
 
 /** Credential resolution runs only on the machine that will run this session. */
@@ -594,12 +616,25 @@ export async function selectedCustomModelEndpoint(providerId: string, ref: Custo
   return (await readSelectedCustomModel(providerId, ref, 'new')).endpoint.baseUrl;
 }
 
-export async function customModelArmedEffort(providerId: string, ref: CustomModelRef, effort: string) {
-  if (!ref.modelId) return undefined;
+/**
+ * A session's recorded effort as a launch passes it on. When its custom model does not offer it here (Persistent after a
+ * move to a CLI or a connection without it, or a level unchecked since), a level the model does offer is named instead:
+ * passing none leaves a resumed thread on the one codex recorded for it. `null` only when the model offers none.
+ */
+export async function customModelArmedEffort(providerId: string, ref: CustomModelRef, effort: string): Promise<string | null> {
+  if (!ref.modelId) return effort;
   const row = await registry.getAccount(namespace, ref.connectionId);
-  const entry = row?.meta?.customModel?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
-  const [entryWithCatalog] = await enrichModelEntries([entry]);
-  return customModelEfforts(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(effort) ? effort : undefined;
+  const meta = row?.meta?.customModel;
+  const entry = meta?.models.find(({ id }) => id === ref.modelId) ?? { id: ref.modelId };
+  const converted = Boolean(meta && matchForHarness(providerId, { ...meta, keySaved: true }, ref.modelId).matched.converted);
+  const [entryWithCatalog] = await launchEntries(providerId, await enrichModelEntries([entry]), converted);
+  return customModelSentEffort(entryWithCatalog, pluginRegistry.get(providerId)?.capabilities.effort, effort);
+}
+
+/** Whether a saved connection has a model with Persistent: then what the installed CLI names decides what sessions get. */
+export async function hasPersistentCustomModel(): Promise<boolean> {
+  const rows = await registry.listAccounts(namespace);
+  return rows.some((row) => row.meta?.customModel?.models.some(({ persistent }) => persistent));
 }
 
 /** Whether a new session on this custom model may start with Fast: the same rule the composer offers it by. */
@@ -620,6 +655,25 @@ function routedCustomModelEntries(
   });
   return enrichModelEntries(model || !modelId || routedEntries.some(({ id }) => id === modelId)
     ? routedEntries : [{ id: modelId }, ...routedEntries]);
+}
+
+const launchRoute = (selected: Awaited<ReturnType<typeof readSelectedCustomModel>>) =>
+  [selected.endpoint.protocol, selected.routeId, selected.harnessProtocol, routeSupportsToolSearch(selected.meta, selected.endpoint)].join(' ');
+
+/** An engine of this session starts on `custom` (null = on no saved connection). */
+export async function noteConnectionLaunch(providerId: string, sessionId: string, custom: ResolvedCustomModel | null): Promise<void> {
+  if (!custom) { connectionLaunches.delete(sessionId); return; }
+  connectionLaunches.set(sessionId, { providerId, ref: { kind: 'custom', connectionId: custom.connectionId, modelId: custom.models[0] }, route: custom.route });
+  // A save or removal may have landed since the route was read. Queued with them: an older read never answers last.
+  await serializeCustomModelWrite(() => judgeLaunchedRoutes(custom.connectionId));
+}
+
+async function judgeLaunchedRoutes(connectionId: string): Promise<void> {
+  for (const launch of connectionLaunches.values()) {
+    if (launch.ref.connectionId !== connectionId) continue;
+    // A model that no longer resolves (a removed connection) is stale too: the new start says why.
+    launch.stale = await readSelectedCustomModel(launch.providerId, launch.ref, 'bound').then((now) => launchRoute(now) !== launch.route, () => true);
+  }
 }
 
 function knowsClaudeModel(meta: CustomModelMeta, modelId: string | undefined): boolean {
@@ -645,7 +699,7 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   const supportsToolSearch = routeSupportsToolSearch(meta, upstream);
   const window = config?.contextChoice?.model === config?.model ? config?.contextChoice?.window : undefined;
   // The context tier chosen in the composer is the window this model runs with, everywhere its window is read.
-  const entries = (await routedCustomModelEntries(providerId, ref.modelId, selected)).map((entry) =>
+  const entries = (await launchEntries(providerId, await routedCustomModelEntries(providerId, ref.modelId, selected), Boolean(selected.harnessProtocol))).map((entry) =>
     entry.id === ref.modelId && window && (!entry.contextWindow || window < entry.contextWindow) ? { ...entry, contextWindow: window } : entry);
   const selectedEntry = entries.find(({ id }) => id === ref.modelId);
   const models = ref.modelId ? [ref.modelId, ...entries.map(({ id }) => id).filter((id) => id !== ref.modelId)] : [];
@@ -658,16 +712,17 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   // A session's own key lets the forwarder find its Fast choice; a converted route is pooled per record and keeps the shared key.
   const apiKey = selected.harnessProtocol ? local.apiKey : await customModelSessionKey(resolveCustomRoute, sessionId);
   return {
-    connectionId: ref.connectionId, name,
+    connectionId: ref.connectionId, name, route: launchRoute(selected),
     apiKey, endpoint,
     models, protocol: selected.harnessProtocol ?? protocol, capabilities: selectedEntry, entries, routeId,
-    upstreamEndpoint: upstream.baseUrl, supportsToolSearch, servesClaude: knowsClaudeModel(meta, ref.modelId), removed: meta.removed, ...(selected.harnessProtocol ? { converted: true } : {}),
-    ...(config?.effort && customModelEfforts(selectedEntry, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(config.effort) ? { effort: config.effort } : {}),
+    upstreamEndpoint: upstream.baseUrl, supportsToolSearch, servesClaude: knowsClaudeModel(meta, ref.modelId), ...(selected.harnessProtocol ? { converted: true } : {}),
+    effort: config?.effort ? customModelSentEffort(selectedEntry ?? {}, pluginRegistry.get(providerId)?.capabilities.effort, config.effort) ?? undefined : undefined,
   };
 }
 
 export async function resolveCustomModelLaunch(providerId: string, sessionId: string, sourceSessionId?: string) {
   const connection = await resolveCustomModel(providerId, sessionId, sourceSessionId);
+  await noteConnectionLaunch(providerId, sessionId, connection);
   if (!connection) return null;
   return providerId === 'pi' ? { ...connection, piProviders: await listPiCustomModelProviders() } : connection;
 }

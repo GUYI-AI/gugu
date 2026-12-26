@@ -481,21 +481,58 @@ function forgetAccount(id: string): void {
   try { localStorage.removeItem(SNAPSHOT_PREFIX + id) } catch { /* nothing stored */ }
 }
 
+/** The account held lost its session without a sign-out; its next one has not arrived. */
+let lapsed = false
+
+/**
+ * The same person is back after their session ended (expired, revoked, the account disabled): what was read stands, but a
+ * read the ended session was refused, or one still on its way from it, is not this session's answer. Where nothing was
+ * read the entry is read from nothing; a value is kept, its failure cleared, and marked to be read again. Returns those
+ * entries: they are read again once the account is live.
+ */
+function forgetEndedSessionReads(id: string): Query[] {
+  // A `reread` on its way holds no entry's fetch: taken out of the line, its answer is put nowhere.
+  for (const hash of rereads.keys()) if ((JSON.parse(hash) as QueryKey)[1] === id) rereads.delete(hash)
+  const ended = (query: Query) => definitions.has(String(query.queryKey[0])) && query.queryKey[1] === id
+    && (query.state.error !== null || lastFailure.has(query.queryHash) || query.state.fetchStatus !== 'idle')
+  const forgotten = queryClient.getQueryCache().findAll({ predicate: ended })
+  for (const query of forgotten) {
+    lastFailure.delete(query.queryHash)
+    failing.delete(query.queryHash)
+    readAgainAfter.get(query.queryHash)?.settle()
+    readAgainAfter.delete(query.queryHash)
+    if (query.state.data === undefined) {
+      query.reset() // stops the read on its way without an outcome
+    } else {
+      void query.cancel({ silent: true })
+      query.setState({ status: 'success', error: null, errorUpdatedAt: 0, fetchFailureCount: 0, fetchFailureReason: null, fetchStatus: 'idle' })
+      query.invalidate()
+    }
+  }
+  return forgotten
+}
+
 /** The account follows the published session: only a real sign-out or another person clears; a merely absent session holds. */
 export function followRendererSession(event: string, userId: string | null): void {
   if (userId) {
     if (account.id && account.id !== userId) forgetAccount(account.id)
+    const forgotten = account.id === userId && lapsed ? forgetEndedSessionReads(userId) : []
+    lapsed = false
     // The account moves first, then its kept entries are restored: `subscribe` followers hear them as this account's.
     const arriving = account.id !== userId
     setAccount({ id: userId, live: true })
+    // A surface reads again as the account turns live; a holder (`hold`) hears no such change, so what it holds is read here.
+    for (const { queryKey } of forgotten) void queryClient.refetchQueries({ queryKey, exact: true, type: 'active' }, { cancelRefetch: false })
     if (arriving) hydrateSnapshot(userId)
     return
   }
   if (event === 'SIGNED_OUT') {
     if (account.id) forgetAccount(account.id)
+    lapsed = false
     setAccount({ id: null, live: false })
     return
   }
+  if (account.live) lapsed = true
   setAccount({ id: account.id, live: false })
 }
 
