@@ -247,6 +247,10 @@ export class AgentConfigRuntime {
     options: { headless?: boolean; manualBrowser?: boolean } = {},
     connectionId?: string
   ): Promise<Result<void, AgentConfigAuthError>> {
+    // `message` is the finder's own diagnosis, for the log; the person is told only what to do.
+    if (runContext.cli.kind === 'unresolved' && runContext.cli.code === 'harness-not-installed') {
+      return err({ type: 'invalid-state', loginReason: 'not-installed', message: runContext.cli.message });
+    }
     // A subscription login must never reuse the native profile or overwrite a signed-in connection.
     // Check before invalidating quota or releasing a login lease: even a stale renderer must be harmless.
     const targetConnection = connectionId ?? runContext.connectionId;

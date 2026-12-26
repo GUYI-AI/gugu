@@ -3,7 +3,7 @@ import { log, projectEvents, sessionEvents } from '../session-extension-services
 import { appPartition, appResourceUrl } from '@shared/extensions/partition';
 import { surfaceScreenSchema, type AppSurfaceBounds, type AppSurfaceScreen } from '@shared/extensions/app-surface';
 import { InstalledAppSurfaces } from './installed-app-surfaces';
-import { appsService } from './apps-root';
+import { appsService, pageStorageAccount } from './apps-root';
 import { configureAppSession } from './app-session';
 import { hardenAppWebviewPreferences, isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
 import { presentAppSurface } from './app-surface-presentation';
@@ -41,7 +41,7 @@ export function createInstalledAppSurfaces(bridge: AppSurfaceBindings): Installe
     configureAppSession({ extensionId: appId, apiVersion: installed.manifest.apiVersion, rootDir: installed.rootDir,
       networkHosts: service.grantedHosts(appId), declaredHosts: installed.manifest.permissions?.network ?? [] });
     signal.throwIfAborted();
-    const preferences: WebPreferences = { partition: appPartition(appId) };
+    const preferences: WebPreferences = { partition: appPartition(appId, pageStorageAccount()) };
     hardenAppWebviewPreferences(preferences);
     preferences.preload = preload;
     preferences.focusOnNavigation = false;

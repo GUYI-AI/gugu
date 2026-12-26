@@ -6,10 +6,10 @@ export type CipherApi = Pick<SafeStorage, 'isEncryptionAvailable' | 'getSelected
 
 function assertAvailable(api: CipherApi, platform: NodeJS.Platform): void {
   if (!api.isEncryptionAvailable()) {
-    throw new SecureStorageUnavailableError('Secure secret storage is unavailable on this system.');
+    throw new SecureStorageUnavailableError();
   }
   if (platform === 'linux' && api.getSelectedStorageBackend?.() === 'basic_text') {
-    throw new SecureStorageUnavailableError('Secure secret storage is unavailable: Linux safeStorage backend is basic_text.');
+    throw new SecureStorageUnavailableError('Linux safeStorage backend is basic_text');
   }
 }
 
