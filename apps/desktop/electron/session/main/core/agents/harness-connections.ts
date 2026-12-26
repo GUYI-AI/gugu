@@ -27,6 +27,7 @@ import {
   claudeSignInSaved,
   claudeVaultName,
   ensureClaudeVault,
+  ownLiveRootForLogin,
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
 import { createClaudeCredentialStore, type ClaudeCredentialStore } from './claude-credential-store';
@@ -757,6 +758,7 @@ async function resolveClaudeConnection(
 ): Promise<Partial<AgentRunContext>> {
   const unset = details?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
   if (input.sessionId || !input.connectionId || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
+    if (input.forLogin && input.connectionId) await ownLiveRootForLogin(claudeSlotPaths(input.nativeEnv), id);
     return { connectionId: id, ...unset };
   }
   await ensureClaudeVault(vaultRoot('claude', id));
