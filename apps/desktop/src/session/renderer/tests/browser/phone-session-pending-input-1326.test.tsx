@@ -56,7 +56,7 @@ it('clears an unknown incoming marker when the phone already has its native bubb
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   await until('confirmed agent delivery is folded without its unknown receipt', () => !!harness.container.querySelector('[data-agent-activity][data-expanded="false"]') && !harness.container.querySelector('[data-send-state="unknown"]'));
   await userEvent.click(harness.container.querySelector('[data-agent-activity] button[data-collapse-id]')!);
@@ -78,7 +78,7 @@ it.each([false, true])('only resends an unmatched phone input on an explicit cli
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionConversation timeline={loaded()} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   await until('the unmatched incoming input is visible with its unknown receipt', () => !!harness.container.querySelector('[data-user-card="not-landed"]') && !!harness.container.querySelector('[data-send-state="unknown"]'));
   expect(resend).not.toHaveBeenCalled();
@@ -109,7 +109,7 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionConversation timeline={loaded()} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   await until('phone pending input appears in the transcript', () => !!harness.container.querySelector('[data-user-card="phone-send"]') && !!harness.container.querySelector('[data-send-state="sending"]'));
   const bounds = harness.container.querySelector('[data-user-card]')!.getBoundingClientRect();
@@ -152,7 +152,7 @@ it('never draws an unknown receipt at the tail while its older page is unread, a
   const latest = { id: 'latest', seq: 2, initiator: 'user' as const, startedAt: 2000, items: [{ kind: 'message' as const, id: 'latest-user', seq: 0, role: 'user' as const, text: 'Latest human input' }], outcome: { kind: 'done' as const } };
   const timeline: ReturnType<typeof loaded> = { ...loaded(), hasOlder: true, turns: [latest] };
   const view = (shown: ReturnType<typeof loaded>) => <SessionConversation deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false} onStop={vi.fn()} stopping={false}
     onLoadOlder={vi.fn()} timeline={shown} />;
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
@@ -178,7 +178,7 @@ it('retains the phone recovery label on the same ordinary sending input', async 
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionConversation timeline={loaded()} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
     startupPrompt={{ id: input.id, text: input.text, starting: 'restoring', held: true }}
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   await until('the sending bubble retains its restoration process', () => !!harness.container.querySelector('[data-send-state="sending"]') && /Restoring|恢复中/.test(harness.container.textContent ?? ''));
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
@@ -193,7 +193,7 @@ it('uses the shared failed-message disclosure on touch and the existing inline e
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionConversation timeline={loaded()} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   await until('the shared failure trigger is mounted', () => !!harness.container.querySelector('[data-testid="message-send-failed"]'));
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
@@ -211,7 +211,7 @@ it('uses the shared failed-message disclosure on touch and the existing inline e
   expect(retry).not.toHaveBeenCalled();
 });
 
-it('a first message its host refuses is drawn once, failed with its resend, and the next one, still going, once', async () => {
+it('a first message its host refuses is drawn once, failed with its resend, ❌ not by the page as still going too', async () => {
   await page.viewport(390, 844);
   const text = 'Which products fall?\n\n[sales.csv](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)';
   Object.assign(state(), { accountId: 'owner', rows: [{ id: 'first', sessionId: 'phone-task', accountId: 'owner', deviceId: 'device', text,
@@ -219,14 +219,12 @@ it('a first message its host refuses is drawn once, failed with its resend, and 
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionConversation timeline={loaded()} deviceId="device" sessionId="phone-task" agentName="Agent"
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} sending={false} agentWorking={false} phoneHost
-    pendingSends={[{ id: 'first', text: 'Which products fall?', baseline: new Set(), accepted: true, sentAt: Date.now() },
-      { id: 'second', text: 'And which rise?', baseline: new Set(), accepted: true, sentAt: Date.now() }]}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false} phoneHost
+    pendingFirstPrompt={{ id: 'first', text: 'Which products fall?', sentAt: Date.now() }}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   await until('the refusal is shown', () => !!harness.container.querySelector('[data-testid="message-send-failed"]'));
   expect(harness.container.textContent).toContain('sales.csv');
   expect(harness.container.textContent!.split('Which products fall?')).toHaveLength(2);
-  expect(harness.container.textContent!.split('And which rise?'), 'the one still going, once').toHaveLength(2);
 });
 
 it('offers resend and discard on a failed host row and discard on an unknown one, through the host commands', async () => {
@@ -239,7 +237,7 @@ it('offers resend and discard on a failed host row and discard on an unknown one
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionConversation timeline={loaded()} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   // The host rows retain durable order; both states now use the same failed-send copy.
   const trigger = (index: number) => harness.container.querySelectorAll<HTMLButtonElement>('[data-testid="message-send-failed"]')[index]!;
@@ -277,7 +275,7 @@ it.each([
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionLocalizationProvider>
     <SessionConversation timeline={loaded()} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
-      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking={false}
+      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking={false}
       onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
     <ModalRenderer />
   </SessionLocalizationProvider>, { contacts: {} });
@@ -315,7 +313,7 @@ it.each([true, false])('a stop: the held message waits in the queue, the stopped
   harness = createReactHarness();
   harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
   await until('the stopped line', () => !!harness.container.querySelector('[data-slot="turn-outcome-stopped"]'));
   expect(harness.container.querySelector('[data-slot="turn-outcome"] button'), 'a stopped turn offers no action').toBeNull();

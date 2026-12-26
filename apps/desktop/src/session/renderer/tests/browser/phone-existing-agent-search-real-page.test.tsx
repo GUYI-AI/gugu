@@ -41,8 +41,8 @@ vi.mock('@/components/session-watch/useAgentWatchSession', async original => {
   const timeline = emptyAgentWatchTimeline()
   return { ...await original<object>(), useAgentWatchSession: () => ({
     timeline, phase: 'ready', error: null, actionError: null, dismissActionError() {}, waitingForRecord: false, reload() {},
-    loadOlder: async () => undefined, pendingSends: [], respond: async () => ({ ok: true }),
-    sending: false, respondingItemId: null, cancel() {}, cancelling: false, link: 'lost', errorCode: null,
+    loadOlder: async () => undefined, respond: async () => ({ ok: true }),
+    respondingItemId: null, cancel() {}, cancelling: false, link: 'lost', errorCode: null,
   }) }
 })
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))

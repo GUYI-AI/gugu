@@ -6,11 +6,10 @@ import { useAuth } from '@/store/auth'
 import { phoneSessionSendKey, readPhoneSessionSend, restorePhoneSessionDraft, retryPhoneSessionSend, subscribePhoneSessionSend, type PhoneSessionComposer, type StoredPhoneSessionSend } from './phoneSessionSend'
 
 /** An unacknowledged request is never replayed just because this component mounted. */
-export function PhoneSessionDraftRecovery({ deviceId, sessionId, composer, sending }: {
+export function PhoneSessionDraftRecovery({ deviceId, sessionId, composer }: {
   deviceId: string
   sessionId: string
   composer: PhoneSessionComposer
-  sending: boolean
 }) {
   const { t } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id
@@ -44,11 +43,11 @@ export function PhoneSessionDraftRecovery({ deviceId, sessionId, composer, sendi
   }, [ownerId, deviceId, sessionId, key, t])
 
   useEffect(() => {
-    if (pending && key && !sending && !retrying && restorePhoneSessionDraft(composer, pending.text)) restored.current = { key, text: pending.text }
-  }, [composer, pending, sending, retrying, key])
+    if (pending && key && !retrying && restorePhoneSessionDraft(composer, pending.text)) restored.current = { key, text: pending.text }
+  }, [composer, pending, retrying, key])
 
   const retry = async () => {
-    if (!pending || !key || retrying || sending) return
+    if (!pending || !key || retrying) return
     const startedFor = key
     setRetryState({ key, busy: true, error: null })
     try {
@@ -63,7 +62,7 @@ export function PhoneSessionDraftRecovery({ deviceId, sessionId, composer, sendi
     }
   }
 
-  if ((!pending && !error) || (sending && !retrying)) return null
+  if (!pending && !error) return null
   return (
     <div className="gg-aw-action-error" data-testid="phone-session-draft-recovery">
       {error ? <p role="alert">{error}</p> : (
@@ -73,7 +72,7 @@ export function PhoneSessionDraftRecovery({ deviceId, sessionId, composer, sendi
             <summary>{t('draftRecovery.viewOriginal')}</summary>
             <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words" data-testid="phone-session-recovered-text">{pending!.text}</div>
           </details>
-          <Button size="sm" disabled={sending || retrying} data-testid="phone-session-retry-original" onClick={() => void retry()}>{retrying ? t('draftRecovery.retrying') : t('draftRecovery.retryOriginal')}</Button>
+          <Button size="sm" disabled={retrying} data-testid="phone-session-retry-original" onClick={() => void retry()}>{retrying ? t('draftRecovery.retrying') : t('draftRecovery.retryOriginal')}</Button>
           {retryError && <p role="alert">{retryError}</p>}
         </>
       )}

@@ -38,7 +38,7 @@ function conversation(overrides: Partial<ComponentProps<typeof SessionConversati
   const timeline = emptyAgentWatchTimeline();
   timeline.turns = [turn(SOURCE, 1, 'Phone original message')];
   return <SessionConversation timeline={timeline} deviceId="device" sessionId={SESSION} agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} {...overrides} />;
 }
 async function mount(node = conversation()) {

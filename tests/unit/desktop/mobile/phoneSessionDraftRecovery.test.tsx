@@ -23,7 +23,7 @@ vi.mock('../../../../apps/desktop/src/components/assistant-ui/session-transcript
 
 import { SessionConversation } from '../../../../apps/desktop/src/components/session-watch/SessionConversation'
 import { emptyAgentWatchTimeline } from '../../../../apps/desktop/src/components/session-watch/agent-watch-store'
-import { phoneSessionSendKey, readPhoneSessionSend, restorePhoneSessionDraft, sendPhoneSessionText } from '../../../../apps/desktop/src/mobile/local-agent/phoneSessionSend'
+import { phoneSessionSendKey, readPhoneSessionSend, restorePhoneSessionDraft } from '../../../../apps/desktop/src/mobile/local-agent/phoneSessionSend'
 
 let harness: ReturnType<typeof createReactHarness>
 const oldScroll = Element.prototype.scrollTo
@@ -31,15 +31,17 @@ const input = () => harness.container.querySelector<HTMLElement>('[data-testid="
 const draft = () => { const field = input(); return field ? readComposer(field) : null }
 const recovery = () => harness.container.querySelector<HTMLElement>('[data-testid="phone-session-draft-recovery"]')
 const retry = () => harness.container.querySelector<HTMLElement>('[data-testid="phone-session-retry-original"]')!
-async function leaveUnconfirmed(text: string) {
-  const invoke = vi.fn().mockRejectedValue(new Error('lost acknowledgement'))
-  await expect(sendPhoneSessionText('phone-draft', 'task-draft', text, invoke)).rejects.toThrow('lost acknowledgement')
-  return invoke.mock.calls[0][2][0]
+/** A record an earlier build left for a send its host never confirmed; nothing writes one now. */
+function leaveUnconfirmed(text: string) {
+  const clientRequestId = crypto.randomUUID()
+  const key = phoneSessionSendKey(auth.owner, 'phone-draft', 'task-draft')
+  localStorage.setItem(key, JSON.stringify({ version: 1, id: clientRequestId, text }))
+  return { clientRequestId, key, text }
 }
 async function show(onSend = async (_text: string) => undefined) {
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'phone-draft', sessionId: 'task-draft', phoneHost: true,
-    agentName: 'Test agent', agentUserId: 'phone-agent', sessionRuntime: 'acp', respondingItemId: null, onRespond: () => undefined, onSend, pendingSends: [], sending: false,
+    agentName: 'Test agent', agentUserId: 'phone-agent', sessionRuntime: 'acp', respondingItemId: null, onRespond: () => undefined, onSend,
     agentWorking: false, onStop: () => undefined, stopping: false, onLoadOlder: async () => undefined,
   }), { auth: { id: auth.owner } })
 }
@@ -89,7 +91,7 @@ it.each([false, true])('keeps phone history stable while typing with rejected in
 
 describe('the existing phone task composer recovers an unacknowledged send', () => {
   it('restores the actual empty input without replay, then an explicit retry keeps the original id', async () => {
-    const original = await leaveUnconfirmed('原来写了很长的任务内容')
+    const original = leaveUnconfirmed('原来写了很长的任务内容')
     const accepted = vi.fn().mockResolvedValue({ accepted: true })
     rpc.invoke.mockImplementation((...args: unknown[]) => args[1] === 'sessionTimeline.sessionSend' ? accepted(...args) : new Promise(() => undefined))
     const ordinarySend = vi.fn(async () => undefined)
@@ -113,8 +115,11 @@ describe('the existing phone task composer recovers an unacknowledged send', () 
     await act(async () => {
       writeComposer(input(), '我正在写的新内容')
     })
-    let original!: Awaited<ReturnType<typeof leaveUnconfirmed>>
-    await act(async () => { original = await leaveUnconfirmed('之前未确认的原稿') })
+    let original!: ReturnType<typeof leaveUnconfirmed>
+    await act(async () => {
+      original = leaveUnconfirmed('之前未确认的原稿')
+      window.dispatchEvent(new StorageEvent('storage', { key: original.key }))
+    })
     await waitForCondition(() => !!retry(), 'saved original offers retry')
     expect(draft()).toBe('我正在写的新内容')
     expect(recovery()?.textContent).toContain('之前未确认的原稿')
@@ -124,7 +129,7 @@ describe('the existing phone task composer recovers an unacknowledged send', () 
   })
 
   it('does not restore another account record and removes only its own untouched injected text on account change', async () => {
-    await leaveUnconfirmed('属于账号A的原稿')
+    leaveUnconfirmed('属于账号A的原稿')
     await show()
     await waitForCondition(() => draft() === '属于账号A的原稿', 'owner A restored')
     auth.owner = 'draft-owner-b'

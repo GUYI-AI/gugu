@@ -123,9 +123,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const native = !phoneHost && session.runtime === 'acp' && (session.nativeInputVersion === 1 || session.nativeInputVersion === 2)
   const {
     timeline, phase, error, actionError, dismissActionError, waitingForRecord,
-    reload, loadOlder, fillHeld, pendingSends, respond, sending, respondingItemId, cancel, cancelling, link, errorCode,
+    reload, loadOlder, fillHeld, pendingFirstPrompt, respond, respondingItemId, cancel, cancelling, link, errorCode,
   } =
-    useAgentWatchSession(device.device_id, session.conversationId, online, firstPrompt, phoneHost, local)
+    useAgentWatchSession(device.device_id, session.conversationId, online, firstPrompt, local)
 
   const conversation = timeline
   const recovery = useSessionRestart({ deviceId: device.device_id, projectId: session.projectId, sessionId: session.conversationId,
@@ -299,7 +299,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {(
         <SessionConversation
           permissionsInWork={mobile}
-          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
+          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
@@ -318,9 +318,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           onBeforeSend={beforeSend}
           onSend={send}
           onVoiceSend={mobile && native && !local && appKind === null ? (text, id) => send(text, undefined, id) : undefined}
-          pendingSends={pendingSends}
+          pendingFirstPrompt={pendingFirstPrompt}
           startupPrompt={recovery.pendingPrompt}
-          sending={sending}
           agentWorking={foregroundWorking}
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
