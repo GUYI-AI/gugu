@@ -40,8 +40,9 @@ export const defaultTmuxBackendDeps: TmuxBackendDeps = {
   signalGroup: (pgid, signal) => {
     try {
       // Windows has no process groups: a negative pid is only ever "no such process" there.
-      if (process.platform === 'win32') killWindowsProcessTreeReal(pgid)
-      else process.kill(-pgid, signal)
+      if (process.platform === 'win32') {
+        if (signal !== 'SIGHUP') killWindowsProcessTreeReal(pgid)
+      } else process.kill(-pgid, signal)
     } catch (error) {
       if (isProcessGroupAliveReal(pgid)) throw error
     }

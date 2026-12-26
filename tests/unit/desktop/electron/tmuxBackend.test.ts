@@ -201,10 +201,10 @@ describe('#6264 按名字接回 / 启动对账', () => {
       return deps
     }
 
-    it('of another version: every engine is ended, then the server', async () => {
+    it('of another version: terminals are hung up, every engine is ended, then the server', async () => {
       const deps = left('3.3a')
       await endTmuxServerOfAnotherVersion(deps)
-      expect(deps.signals).toEqual([[31, 'SIGTERM'], [32, 'SIGTERM']])
+      expect(deps.signals).toEqual([[31, 'SIGTERM'], [31, 'SIGHUP'], [32, 'SIGTERM']])
       expect(deps.calls.at(-1)).toEqual(['kill-server'])
     })
 

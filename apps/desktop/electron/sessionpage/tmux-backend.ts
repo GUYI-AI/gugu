@@ -87,6 +87,8 @@ export class TmuxBackend {
       // tmux would drop the session with its shell, and with it the only record of an engine that will not end.
       await this.deps.tmux(['set-option', '-t', this.name, 'remain-on-exit', 'on']).catch(() => undefined)
       this.deps.signalGroup(this.pid, 'SIGTERM')
+      // A person's shell ignores TERM. Hanging up is how a terminal closes, and the shell passes it on to its jobs.
+      if (!this.name.startsWith(BACKEND_SESSION_PREFIX)) this.deps.signalGroup(this.pid, 'SIGHUP')
       if (!(await this.waitGone(termTimeoutMs))) {
         this.deps.signalGroup(this.pid, 'SIGKILL')
         if (!(await this.waitGone(killTimeoutMs))) {
