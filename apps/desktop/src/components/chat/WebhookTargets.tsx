@@ -48,7 +48,7 @@ export function WebhookTargetSheet({ members, initial, actionLabel, busy = false
 }
 
 /** Who a webhook's messages point at (on its page, or while it is created), with the way to change it. */
-export function WebhookTargetsSummary({ ids, members, onEdit }: { ids: readonly string[]; members: readonly WebhookMember[]; onEdit: () => void }) {
+export function WebhookTargetsSummary({ ids, members, onEdit, topic = false }: { topic?: boolean; ids: readonly string[]; members: readonly WebhookMember[]; onEdit: () => void }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const aliases = useContactAliases()
@@ -70,7 +70,7 @@ export function WebhookTargetsSummary({ ids, members, onEdit }: { ids: readonly 
                     className={cn('inline-flex min-w-0 max-w-full items-center gap-2 rounded-full bg-[var(--bubble-own)] py-1 pl-1 pr-3', left && 'opacity-60')}>
                     <Avatar name={identity?.display_name ?? ''} avatarUrl={identity?.avatar ?? null} seed={id} size="xs" isAgent={identity ? identity.type === 'agent' : undefined} />
                     <span className="truncate">{shownAs(identity?.display_name ?? '', aliases[id])}</span>
-                    {left ? <span className={captionClass}>{t('group.webhooks.targetLeft')}</span> : null}
+                    {left ? <span className={captionClass}>{t(topic ? 'group.webhooks.topicTargetLeft' : 'group.webhooks.targetLeft')}</span> : null}
                   </span>
                 )
               })}
@@ -79,7 +79,7 @@ export function WebhookTargetsSummary({ ids, members, onEdit }: { ids: readonly 
         </div>
         <Button variant="secondary" size="sm" data-testid="group-webhook-targets-edit" onClick={onEdit}>{t('group.webhooks.targetsEdit')}</Button>
       </div>
-      {allLeft ? <div role="alert" className={cn(captionClass, 'mb-1 text-[var(--danger-fg)]')}>{t('group.webhooks.targetsAllLeft')}</div> : null}
+      {allLeft ? <div role="alert" className={cn(captionClass, 'mb-1 text-[var(--danger-fg)]')}>{t(topic ? 'group.webhooks.topicTargetsAllLeft' : 'group.webhooks.targetsAllLeft')}</div> : null}
       <div className={captionClass}>{t('group.webhooks.targetsHint')}</div>
     </div>
   )

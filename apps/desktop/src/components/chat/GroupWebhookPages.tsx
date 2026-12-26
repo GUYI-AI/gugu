@@ -201,7 +201,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
 
         <div style={settingsSectionLabelStyle}>{t('agentName' in destination ? 'group.webhooks.destination' : 'group.webhooks.targets')}</div>
         {'agentName' in destination ? <p>{t('group.webhooks.dmDestination', { name: destination.agentName })}</p>
-          : <WebhookTargetsSummary ids={hook.targetUserIds} members={destination.members} onEdit={() => setEditingTargets(true)} />}
+          : <WebhookTargetsSummary topic={Boolean(destination.topicName)} ids={hook.targetUserIds} members={destination.members} onEdit={() => setEditingTargets(true)} />}
 
         <div style={settingsSectionLabelStyle}>{t('group.webhooks.sectionRecord')}</div>
         <div style={recordStyle}>
@@ -267,7 +267,7 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
         <div style={hintStyle}>{t('group.webhooks.createNameHint')}</div>
         {'members' in destination ? <>
           <div style={createTargetsLabelStyle}>{t('group.webhooks.targetsOptional')}</div>
-          <WebhookTargetsSummary ids={targets} members={destination.members} onEdit={() => setPickingTargets(true)} />
+          <WebhookTargetsSummary topic={Boolean(destination.topicName)} ids={targets} members={destination.members} onEdit={() => setPickingTargets(true)} />
           {pickingTargets ? <WebhookTargetSheet members={destination.members} initial={targets} actionLabel={t('common.done')}
             onSave={(ids) => { setTargets(ids); setPickingTargets(false) }} onClose={() => setPickingTargets(false)} /> : null}
         </> : null}
