@@ -4,7 +4,7 @@ import { setComposerVerb } from '@/lib/composerVerbBridge';
 import { readProductTourTask } from '@/lib/productTourTask';
 import { cn } from '@renderer/utils/utils';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import type { ComposerVerbLook } from './session-config/initial-session-section';
+import type { ComposerVerbLook } from './session-config/initial-session-field';
 import { composerDrafts } from './composer-drafts';
 
 const TAG_TONE = {
