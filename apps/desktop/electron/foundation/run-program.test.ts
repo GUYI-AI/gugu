@@ -1,10 +1,12 @@
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { Worker } from 'node:worker_threads';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import * as desktopWorker from './desktop-worker';
 import { MiseCommandError, runMiseProcess } from './mise-process';
-import { killAllProgramsSync, runProgram } from './run-program';
+import { endHeldThreads, killAllProgramsSync, runProgram } from './run-program';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'run-program-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -74,6 +76,25 @@ describe('a program run from a thread of its own', () => {
     const run = node('setInterval(() => {}, 1000)').catch((error: { signal?: string }) => error.signal);
     killAllProgramsSync();
     expect(await run).toBe('SIGKILL');
+  });
+
+  it('does not wait at exit for a program the system is still creating, and only then ends the process hard', async () => {
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    const held = Object.assign(new EventEmitter(), { postMessage: vi.fn() }) as unknown as Worker;
+    const start = vi.spyOn(desktopWorker, 'startDesktopWorker').mockReturnValue(held);
+    try {
+      endHeldThreads();
+      expect(kill).not.toHaveBeenCalled();
+      const run = node('');
+      endHeldThreads();
+      expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, 'SIGKILL');
+      const { shared } = start.mock.calls[0]![1]!.workerData as { shared: SharedArrayBuffer };
+      Atomics.store(new Int32Array(shared), 0, 4321);
+      endHeldThreads();
+      expect(kill).toHaveBeenCalledOnce();
+      held.emit('message', { result: { stdout: '', stderr: '' } });
+      await run;
+    } finally { kill.mockRestore(); start.mockRestore(); }
   });
 });
 

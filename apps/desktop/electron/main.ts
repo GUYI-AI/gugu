@@ -32,7 +32,7 @@ import './nativeFileHost' // load order only: used by ./sessionpage/desktop-file
 import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
-import { killAllProgramsSync } from './foundation/run-program'
+import { endHeldThreads, killAllProgramsSync } from './foundation/run-program'
 import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
@@ -1065,8 +1065,10 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
     // The hard exit below skips will-quit, so the owned-process reap runs here too: whatever the bounded stop left
     // running (a worker past its grace, with the agent CLIs under it) goes now instead of outliving the app.
     killEnginesOnCrash('quit')
-    const hardExit = (): never =>
-      (process as NodeJS.Process & { reallyExit: (exitCode: number) => never }).reallyExit(code)
+    const hardExit = (): never => {
+      endHeldThreads()
+      return (process as NodeJS.Process & { reallyExit: (exitCode: number) => never }).reallyExit(code)
+    }
     squirrelHandoff.exit(updateQuit.forUpdate, hardExit)
   },
   warn: (message) => console.warn(message),

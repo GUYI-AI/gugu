@@ -17,6 +17,7 @@ export type ProgramReply =
   | { failure: { message: string; fields: Record<string, unknown> } };
 
 const running = new Set<Int32Array>();
+let watchingExit = false;
 
 /**
  * Run a program to its end and collect its output: `execInProcessGroup`, started from a thread of its own.
@@ -34,6 +35,8 @@ export async function runProgram(command: string, args: string[], { signal, onSt
   // The app's own environment, not a copy: a copy's names are case-sensitive on Windows. Its start-up preloads stay out.
   const worker = startDesktopWorker('run-program', { workerData: job, env: SHARE_ENV, execArgv: [] });
   running.add(program);
+  if (!watchingExit) process.once('exit', endHeldThreads);
+  watchingExit = true;
   const abort = () => worker.postMessage('abort');
   signal?.addEventListener('abort', abort, { once: true });
   try {
@@ -62,4 +65,14 @@ export function killAllProgramsSync(): void {
     const pid = Atomics.load(program, 0);
     if (pid) killTreeNow(pid);
   }
+}
+
+/**
+ * For the moment this process exits (its `exit` event calls it; `process.reallyExit` has none, so its caller does).
+ *
+ * @@@held-thread-at-exit - Exiting waits for every thread, also for one the system holds while it creates a program: the
+ * app would stay on, closed, for as long. Everything is saved and stopped by now, so the process ends without waiting.
+ */
+export function endHeldThreads(): void {
+  for (const program of running) if (!Atomics.load(program, 0)) process.kill(process.pid, 'SIGKILL');
 }
