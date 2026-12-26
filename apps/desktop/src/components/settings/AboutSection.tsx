@@ -96,7 +96,7 @@ export function AboutSection() {
         {/* @@@1323-m6 图标 76/20 是品牌资产的固定几何(#2964 e2e 钉死 76×76),不进入通用头像/圆角梯。 */}
         <img src={inTheme(worn.icon)} alt={t('about.iconAlt')} draggable={false} className="gg-about-icon" style={{ width: 76, height: 76, borderRadius: 20 }} />
         <div className="gg-about-brand">{name}</div>
-        <div className="gg-about-text">{t('about.tagline')}</div>
+        <div className="gg-about-text">{inLanguage(worn.tagline, i18n.language)}</div>
         <div className="gg-about-version">
           {live.state !== 'error' && <span className="gg-about-text">{t('about.currentVersion')} <span className="whitespace-nowrap">{version ?? <Unknown className="w-12" />}</span></span>}
           {/* @@@5813 更新说明在网站上那一页:装完新版第一次打开时会自己带他去一次,这里是随时回头再看的入口(product spec)。

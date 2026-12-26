@@ -97,7 +97,6 @@ export default {
     "updateDisabledDevelopment": "Development builds do not receive automatic updates",
     "updateDisabledLocal": "Local builds do not receive automatic updates; install an official release to rejoin the update channel",
     "updateDisabledNoChannel": "Acceptance builds do not receive automatic updates; for a newer build, contact the provider of this one",
-    "tagline": "Stay connected, wherever you are",
     "updateDownloaded": "The update is downloaded. Restart to install it."
   },
   "loginMethods": {

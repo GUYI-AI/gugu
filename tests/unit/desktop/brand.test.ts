@@ -31,6 +31,7 @@ describe('organization brand', () => {
     expect(inLanguage(brand().name, 'zh-CN')).toBe('咕咕')
     expect(inLanguage(brand().name, 'en-US')).toBe('Gugu')
     expect(inLanguage(brand().slogan, 'en-US')).toBe('一起交付')
+    expect(inLanguage(brand().tagline, 'en-US')).toBe('一起交付')
     expect(inLanguage(brand().subtitle, 'en-US')).toBe('')
   })
 
