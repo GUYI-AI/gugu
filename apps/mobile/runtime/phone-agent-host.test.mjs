@@ -13,6 +13,7 @@ import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
+import { PHONE_GUIDE_RULE } from './phone-guides.mjs'
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const installId = '22a953e8-e021-4789-9fc9-e41ecb37295b'
@@ -556,6 +557,8 @@ test('a local create runs its first input directly and reads the actual Pi resul
   const fx = await fixture(async (command, hooks) => {
     assert.equal(command.prompt, '直接在任务页查日程')
     assert.match(hooks.systemPrompt, /This turn's source is task/)
+    assert.ok(hooks.systemPrompt.includes(PHONE_GUIDE_RULE))
+    assert.ok(hooks.extraTools.some((tool) => tool.name === 'guide_read'))
     await recordTurn(command, hooks, '任务页真实结果')
     return { status: 'done', text: '任务页真实结果' }
   })

@@ -40,6 +40,7 @@ export type ToolRunCategory =
   | 'execute'
   | 'fetch'
   | 'mcp'
+  | 'guide'
   | 'subagentLaunch'
   | 'subagentDone'
   | 'subagentStopped'
@@ -60,6 +61,7 @@ const CATEGORY_ORDER: readonly ToolRunCategory[] = [
   'execute',
   'fetch',
   'mcp',
+  'guide',
   'subagentLaunch',
   'subagentDone',
   'subagentStopped',
@@ -86,14 +88,15 @@ const toolCategoryByKind = new Map<ChatItem['kind'], ToolRunCategory>([
   ['tool-group', 'tool'],
 ]);
 
-/** A phone agent opening a file of the message (`phone_file_read`): to a person, a file was read, not an MCP tool called. */
-export function isPhoneFileRead(item: McpToolCall): boolean {
-  return item.tool === 'phone_file_read' && isGuguServer(item.server);
+/** Gugu's own tools that a person knows by what they do, not as an MCP tool: opening a file of the message, reading a how-to guide. */
+const guguSteps = new Map<string, 'read' | 'guide'>([['phone_file_read', 'read'], ['guide_read', 'guide']]);
+export function guguStep(item: McpToolCall): 'read' | 'guide' | undefined {
+  return isGuguServer(item.server) ? guguSteps.get(item.tool) : undefined;
 }
 
 function mcpCategory(item: McpToolCall, conversation: boolean): ToolRunCategory | null {
   if (!conversation && agentSendOf(item)) return null;
-  return isPhoneFileRead(item) ? 'read' : 'mcp';
+  return guguStep(item) ?? 'mcp';
 }
 
 /** 这一行属于哪一类；`null` = 它不进段（文本），并把前面的段切断。 */
@@ -154,6 +157,7 @@ const ONE_KEYS: Record<ToolRunCategory, string> = {
   execute: 'transcript.toolRun.executeOne',
   fetch: 'transcript.toolRun.fetchOne',
   mcp: 'transcript.toolRun.mcpOne',
+  guide: 'transcript.toolRun.guideOne',
   subagentLaunch: 'transcript.toolRun.subagentLaunchOne',
   subagentDone: 'transcript.toolRun.subagentDoneOne',
   subagentStopped: 'transcript.toolRun.subagentStoppedOne',
@@ -174,6 +178,7 @@ const MANY_KEYS: Record<ToolRunCategory, string> = {
   execute: 'transcript.toolRun.execute',
   fetch: 'transcript.toolRun.fetch',
   mcp: 'transcript.toolRun.mcp',
+  guide: 'transcript.toolRun.guide',
   subagentLaunch: 'transcript.toolRun.subagentLaunch',
   subagentDone: 'transcript.toolRun.subagentDone',
   subagentStopped: 'transcript.toolRun.subagentStopped',
