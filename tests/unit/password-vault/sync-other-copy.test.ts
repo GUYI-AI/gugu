@@ -41,8 +41,11 @@ const rename = async (app: App, name: string) => code(app.vault.save(person, ran
 /** A computer whose passwords `a` and `b` are synced, a copy of its files from then, and a second computer of the account. */
 async function computer() {
   const base = await mkdtemp(join(await realpath(tmpdir()), 'gugu-vault-copy-')); roots.push(base)
-  const wrapping = randomBytes(32), deviceId = randomUUID(), cloud = passwordCloud(), here = join(base, 'here'), copy = join(base, 'copy')
-  const keys = { verifyPerson: async () => {}, wrap: async (bytes: Buffer, binding: string) => JSON.stringify(seal(wrapping, bytes, binding)), unwrap: async (wrapped: string, binding: string) => unseal(wrapping, JSON.parse(wrapped), binding) }
+  const wrapping = randomBytes(32), deviceId = randomUUID(), cloud = passwordCloud(), keyStore = { fails: false }, here = join(base, 'here'), copy = join(base, 'copy')
+  const keys = { verifyPerson: async () => {}, wrap: async (bytes: Buffer, binding: string) => JSON.stringify(seal(wrapping, bytes, binding)), unwrap: async (wrapped: string, binding: string) => {
+    if (keyStore.fails) throw new VaultError('CANNOT_UNLOCK')
+    return unseal(wrapping, JSON.parse(wrapped), binding)
+  } }
   const start = (files = here, published: () => Promise<void> = async () => {}): App => {
     const port: { sync?: VaultSync } = {}, ended: string[] = [], storage = { ready: async () => {} }
     const vault = new LocalPasswordVault({ root: join(files, owner), accountId: owner, installationBinding: 'here', assertLocalPerson() {}, assertOwnedLocalAgent() {}, assertPrivateStorageReady: () => storage.ready(),
@@ -59,7 +62,7 @@ async function computer() {
   await first.sync.refresh(); await first.stop()
   await cp(here, copy, { recursive: true })
   const parts = { folder: join(owner, hash(owner)), account: owner, everything: '' }
-  return { base, here, copy, cloud, start, mark: join(syncDirectory(here, owner), 'synced-vault'), device: join(syncDirectory(here, owner), 'sync-device.json'),
+  return { base, here, copy, cloud, keyStore, start, mark: join(syncDirectory(here, owner), 'synced-vault'), device: join(syncDirectory(here, owner), 'sync-device.json'),
     away: (part: keyof typeof parts) => rm(join(here, part === 'folder' ? parts.folder : owner), { recursive: true }),
     back: async (part: keyof typeof parts, from = copy) => { await rm(join(here, parts[part]), { recursive: true, force: true }); await cp(join(from, parts[part]), join(here, parts[part]), { recursive: true }) },
     second: async () => { const files = join(base, randomUUID()); await cp(copy, files, { recursive: true }); const app = start(files); await app.sync.refresh(); return app },
@@ -275,6 +278,12 @@ describe('a synced computer whose password files are gone', () => {
     // The next change hint, or a retry.
     await app.sync.refresh()
     expect(await list(app)).toEqual(['a', 'b']); expect(await edit(app, 'a', 'later')).toBe('saved')
+  })
+  it('waits while the system\'s key store does not answer, and gets them back at the next try', async () => {
+    const { app, cloud, keyStore } = await gone(); keyStore.fails = true
+    expect(await app.sync.cloudCopy()).toBe('unopened'); expect(await list(app)).toBe('DATA_MISSING')
+    keyStore.fails = false; await app.sync.refresh()
+    expect(await list(app)).toEqual(['a', 'b']); expect(await edit(app, 'a', 'later')).toBe('saved'); expect(cloud.writes).toEqual(['save'])
   })
   it('that never joined the sync does not ask the cloud', async () => {
     const pc = await computer(); await rm(pc.here, { recursive: true })

@@ -156,9 +156,9 @@ export class VaultSync {
     try { raw = await readFile(this.path, 'utf8') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new VaultError('STORAGE_FAILED') }
     const parsed = raw ? fileSchema.safeParse(JSON.parse(raw)) : undefined
     if (parsed?.success && parsed.data.deviceId === this.#o.deviceId) {
-      this.#file = parsed.data
+      // ❌ kept before its key opened: a key store that failed once would leave this run without the key.
       this.#secret = await this.#o.keys.unwrap(parsed.data.secret, this.binding(parsed.data.deviceId))
-      return this.#file
+      return this.#file = parsed.data
     }
     // No key yet (or one from another device id): a fresh key pair, and the device asks to join again.
     const pair = await c.createDeviceKeyPair()
@@ -242,9 +242,12 @@ export class VaultSync {
    * are, which brings them back when it can. `none`: this device never joined, was removed, or the last answer was that nothing
    * is there (its membership stays: that answer can be wrong, and the next one brings them back) · `unreached`:
    * they come back once it is · `unopened`: it answered, and they could not be opened (an answer this version does not know,
-   * no key yet). That may pass, so the person can only wait: ❌ this device's key or its membership given up for it. */
+   * no key yet), or the system's key store did not open this device's key. That may pass, so the person can only wait:
+   * ❌ this device's key or its membership given up for it. */
   async cloudCopy(): Promise<'none' | 'unreached' | 'unopened'> {
-    if (!(await this.track(() => this.load())).trusted) return 'none'
+    const file = await this.track(() => this.load()).catch(() => { this.assertOpen(); return undefined })
+    if (!file) return 'unopened'
+    if (!file.trusted) return 'none'
     await this.#queue
     if (!this.#missing) await this.refresh().catch(() => undefined)
     return !this.#file?.trusted ? 'none' : this.#unreached ? 'unreached' : this.#nothing ? 'none' : 'unopened'
