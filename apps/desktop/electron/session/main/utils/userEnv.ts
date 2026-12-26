@@ -89,11 +89,7 @@ let refresher: UserPathRefresher | undefined;
 let lastPathSource: LookupPathSource | null = null;
 
 /**
- * 宿主把 `refreshUserPath` 交进来。
- *
- * ❌ 不从这里直接 import `electron/shellPath`：会话页与宿主是两个 bundle，跨过去只会拿到
- * 复制品，而那个模块**有模块级状态**（`lastLoginShellPath`，报错时要靠它说明「当时 PATH 补
- * 没补上」）。复制品里的记录宿主永远读不到。
+ * 宿主把 `refreshUserPath`(electron/shellPath.ts)交进来。
  */
 export function setUserPathRefresher(fn: UserPathRefresher | undefined): void {
   refresher = fn;
@@ -135,11 +131,7 @@ let loginShellEnvProvider: LoginShellEnvProvider | undefined;
 let warnedMissingLoginShellEnvProvider = false;
 
 /**
- * 宿主把 `loginShellEnvSnapshot` 交进来。
- *
- * ❌ 不从这里直接 import `electron/shellPath`：理由与 `setUserPathRefresher` 一字不差 ——
- * 会话页与宿主是两个 bundle，那个模块**有模块级状态**（快照本身就存在它的模块变量里），
- * 跨过去只会拿到一份永远是空的复制品，症状与不修一模一样（会话里还是没有用户的 key）。
+ * 宿主把 `loginShellEnvSnapshot`(electron/shellPath.ts)交进来。
  */
 export function setLoginShellEnvProvider(fn: LoginShellEnvProvider | undefined): void {
   loginShellEnvProvider = fn;

@@ -124,10 +124,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     subscribeCommandWake: createDesktopDeviceCommandWakeSubscription({ supabase }),
     // 会话页会话时间线只挂**主账号**这条频道:任务本地库是这个桌面实例自己的库,
     // 而多账号 host 的频道属于另一个人的 device id —— 给它装等于把本机会话开给别的账号读写。
-    // ⚠️ 经桥拿,❌ 别静态 import `session-timeline/device-rpc`:那会把整条链一起打进
-    // electron main 的 rollup,于是同一份模块在两个 bundle 里各有一份实例。读侧(只读磁盘)
-    // 看不出问题,写侧要的运行时状态(session message router、conversation provider 手里的 pty)
-    // 只装在桥那一份里 ⇒ 手机发消息恒报 `no session message router is installed`。
+    // 经桥拿,❌ 别静态 import `session-timeline/device-rpc`:会话后端按需加载(embedded-boot.ts 的同名导出)。
     subscribeDeviceRpc: createDesktopDeviceRpcSubscription({
       supabase,
       createHandlers: (io) => createPrimaryDeviceRpcHandlers(io),
