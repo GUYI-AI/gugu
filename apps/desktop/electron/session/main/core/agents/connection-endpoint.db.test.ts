@@ -250,6 +250,51 @@ it('a save or removal made while an engine is starting is noticed by the next me
     }
   } finally { setCustomModelEffortResolver(null); }
 });
+it('sends Codex’s compaction with the previous model to the model the session is on now, direct or converted', async () => {
+  const received: { model: string; ids: (string | undefined)[] }[] = [];
+  const upstream = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; }).on('end', () => {
+      const { model, input } = JSON.parse(body) as { model: string; input?: { id?: string }[] };
+      received.push({ model, ids: (input ?? []).map(({ id }) => id) });
+      response.end('{}');
+    });
+  });
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  try {
+    const baseUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`;
+    const save = (protocol: 'openai-responses' | 'openai-chat-completions', model: string) =>
+      saveCustomModel({ name: model, apiKey: 'fixture-secret', preset: null, endpoints: [{ protocol, baseUrl }], models: [{ id: model }, { id: `${model}-large` }] });
+    const [direct, converted] = [await save('openai-responses', 'gpt-5.5'), await save('openai-chat-completions', 'relay-chat')];
+    session('a', 'codex', customModelOptionId({ connectionId: direct.id, modelId: 'gpt-5.5' }));
+    state.fixture!.db.update(sessions).set({ providerSessionId: 'thread-a' }).where(eq(sessions.id, 'a')).run();
+    await recordSessionPlatformModel('a', null);
+    const label = (reason?: string) => JSON.stringify({ thread_id: 'thread-a', thread_source: 'user', ...(reason ? { compaction: { reason } } : {}) });
+    const send = (url: string, key: string, model: string, reason?: string) => fetch(url, { method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'x-codex-turn-metadata': label(reason) },
+      body: JSON.stringify({ model, store: false, input: [{ type: 'message', role: 'assistant', id: 'item_1' }] }) }).then((response) => response.text());
+
+    const launch = (await resolveCustomModelLaunch('codex', 'a'))!;
+    await send(`${launch.endpoint}/responses`, launch.apiKey, 'glm-5.3-flash', 'comp_hash_changed');
+    // The previous model is on this connection too: it compacts its own history.
+    await send(`${launch.endpoint}/responses`, launch.apiKey, 'gpt-5.5-large', 'model_downshift');
+    // Codex's own side models and every ordinary turn keep the name they came with.
+    await send(`${launch.endpoint}/responses`, launch.apiKey, 'codex-auto-review');
+    // Now on the converted connection: the converter calls the forwarder with the shared key, so the thread names the session.
+    const row = state.fixture!.db.select().from(sessions).where(eq(sessions.id, 'a')).get()!;
+    state.fixture!.db.update(sessions).set({ config: { ...row.config, model: customModelOptionId({ connectionId: converted.id, modelId: 'relay-chat' }) } as typeof row.config })
+      .where(eq(sessions.id, 'a')).run();
+    const shared = (await resolveCustomModelLaunch('codex', 'a'))!.apiKey;
+    const route = launch.endpoint.replace(`${direct.id}/openai-responses`, `${converted.id}/openai-chat-completions`);
+    await send(`${route}/chat/completions`, shared, 'gpt-5.5', 'model_downshift');
+    expect(received).toEqual([
+      { model: 'gpt-5.5', ids: [undefined] },
+      { model: 'gpt-5.5-large', ids: [undefined] },
+      { model: 'codex-auto-review', ids: [undefined] },
+      { model: 'relay-chat', ids: ['item_1'] },
+    ]);
+  } finally { upstream.closeAllConnections(); upstream.close(); }
+});
 it('records Fast for a custom model on any harness, and still refuses it for a harness model that has none', async () => {
   const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm', fast: true }] });
   session('custom', 'opencode', customModelOptionId({ connectionId: record.id, modelId: 'm' }));

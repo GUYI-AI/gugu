@@ -1,6 +1,4 @@
 import { eq } from 'drizzle-orm';
-import { promisify } from 'node:util';
-import { execFile } from '@gugu/core/local/childProcess';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { localOsErrorFields, readAgentHomeMarker } from '@gugu/session-core/agents/plugins/helpers';
 import { db } from '@main/db/client';
@@ -8,6 +6,7 @@ import { sessions } from '@main/db/schema';
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers';
 import { log } from '@main/lib/logger';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
+import { runProgram } from '../../../../foundation/run-program';
 
 import type { NativeHistoryProvider } from '@gugu/session-plugins/agents/codex-history';
 
@@ -34,7 +33,7 @@ export function startNativeCodexHistoryRelocation(home: ResolvedAgentHome | null
     ]);
     await ensureAgentDependenciesProbed(localDependencyManager);
     const [cli, env] = await Promise.all([resolveLocalAgentCli('codex'), resolveLocalAgentSpawnEnv('codex', 'version-probe')]);
-    const version = await promisify(execFile)(env.GUGU_CODEX_BIN?.trim() || cli, ['--version'], { env: { ...env, CODEX_HOME: home.configRoot }, signal, timeout: 30_000, encoding: 'utf8' });
+    const version = await runProgram(env.GUGU_CODEX_BIN?.trim() || cli, ['--version'], { env: { ...env, CODEX_HOME: home.configRoot }, signal, timeout: 30_000 });
     const ownedIds = new Set(db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, 'codex')).all()
       .flatMap(row => row.id ? [row.id] : []));
     const result = await relocateNativeCodexHistory({

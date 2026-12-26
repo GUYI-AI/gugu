@@ -1,6 +1,6 @@
 import type { CreationFastGroup } from '@shared/core/agents/create-fast-mode';
 import { log } from '@main/lib/logger';
-import { runCodexModelRead } from '../../../../foundation/codex-model-process';
+import { runProgram } from '../../../../foundation/run-program';
 
 /** Platform GPT models use the installed Codex model metadata, without a vendor login probe. */
 export async function platformCreationFastGroup(provider: string, model: string,
@@ -20,10 +20,10 @@ export async function platformCreationFastGroup(provider: string, model: string,
   }
 }
 
-/** This computer's codex, asked for its own model table. */
-export function readCodexModelMetadata(timeoutMs = 10_000): Promise<string> {
-  return runCodexModelRead(async () => {
-    const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-    return resolveLocalAcpSpawnContext('codex');
-  }, timeoutMs);
+/** This computer's codex, asked for its own model table (`codex debug models --bundled`). */
+export async function readCodexModelMetadata(timeoutMs = 10_000): Promise<string> {
+  const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
+  const { cli, agentEnv } = await resolveLocalAcpSpawnContext('codex');
+  const { stdout } = await runProgram(cli, ['debug', 'models', '--bundled'], { env: agentEnv, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
+  return stdout;
 }

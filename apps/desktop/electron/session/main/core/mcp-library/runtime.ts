@@ -2,7 +2,7 @@
 // when a computer has none that works does Gugu put a pinned Node or uv into its own folder, once for all connectors.
 // Nothing here changes the person's PATH or their own settings: the connector's command points at Gugu's launcher.
 
-import { execInProcessGroup } from '@gugu/session-core/exec';
+import { runProgram } from '../../../../foundation/run-program';
 import { MANAGED_NODE_VERSION } from '@gugu/session-core/agents/plugins/helpers';
 import { access, chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -89,7 +89,7 @@ export function runtimeOf(command: string | undefined): ConnectorRuntime | null 
 
 async function printed(command: string, args: string[]): Promise<string | null> {
   try {
-    const { stdout } = await execInProcessGroup(command, args, { cwd: homedir(), env: ownedStdioEnv(), timeout: PROBE_MS });
+    const { stdout } = await runProgram(command, args, { cwd: homedir(), env: ownedStdioEnv(), timeout: PROBE_MS });
     return stdout.trim();
   } catch {
     return null;
@@ -240,11 +240,11 @@ async function install(runtime: ConnectorRuntime, report: Report): Promise<strin
       // It has to answer from this computer before a connector is pointed at it.
       report({ step: 'setup' });
       const onPath = { ...ownedStdioEnv(), PATH: bin + path.delimiter + ownedStdioEnv().PATH };
-      await execInProcessGroup(program, ['--version'], { cwd: homedir(), env: onPath, timeout: FIRST_RUN_MS });
+      await runProgram(program, ['--version'], { cwd: homedir(), env: onPath, timeout: FIRST_RUN_MS });
       const defaults = await launcherDefaults(runtime, source);
       if (runtime === 'uv') {
         // For uv to use only: no `python` command for the person, and nothing in the Windows registry.
-        await execInProcessGroup(path.join(bin, process.platform === 'win32' ? 'uv.exe' : 'uv'),
+        await runProgram(path.join(bin, process.platform === 'win32' ? 'uv.exe' : 'uv'),
           ['python', 'install', PYTHON_VERSION, '--no-bin', '--no-registry'],
           { cwd: homedir(), env: { ...defaults, ...onPath }, timeout: PYTHON_MS });
       }
