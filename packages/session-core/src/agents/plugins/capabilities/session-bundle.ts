@@ -279,6 +279,7 @@ const agentConfigRootSchema = z
         directories: z.object({
           at: z.custom<AgentHomePluginDirectories['at']>((value) => typeof value === 'function'),
           listed: z.literal(true).optional(),
+          installedPaths: z.custom<NonNullable<AgentHomePluginDirectories['installedPaths']>>((value) => typeof value === 'function').optional(),
           ignore: z.array(z.string().min(1)),
           retired: z.string().min(1).optional(),
         }).strict().optional(),

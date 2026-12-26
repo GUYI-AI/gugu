@@ -70,9 +70,30 @@ export const pluginContains = (parts: readonly PluginPart[], held: readonly Plug
   held.every((mine) => parts.some((part) => part.key === mine.key && digest(part) === digest(mine)));
 
 /** A registered plugin can be between downloads. A folder with only empty directories has no payload either. */
-export function missingPluginFiles(parts: readonly PluginPart[], held: readonly PluginPart[]): boolean {
-  const populated = (part: PluginPart) => part.kind === 'files' && compared(part.entries).some(entry => entry.hash !== 'directory');
-  return held.some(current => populated(current) && !parts.some(part => part.key === current.key && populated(part)));
+function populated(part: PluginPart, prefix = ''): boolean {
+  return part.kind === 'files' && compared(part.entries).some(({ path, hash, linkTarget }) =>
+    hash !== 'directory' && (path.startsWith(prefix) || (linkTarget !== undefined && (!path || prefix.startsWith(path + '/')))));
+}
+
+/** Compare with the snapshot only. Registry paths never authorize a filesystem read. */
+export function missingPluginFiles(
+  parts: readonly PluginPart[], held: readonly PluginPart[], declarations: readonly PluginDeclaration[], published: string,
+): boolean {
+  if (held.some(current => populated(current) && !parts.some(part => part.key === current.key && populated(part)))) return true;
+  const records = parts.flatMap(part => part.kind === 'record' ? [part.value] : []);
+  for (const declaration of declarations) {
+    const paths = declaration.spec.directories?.installedPaths?.(records);
+    if (!paths?.length) continue;
+    const files = parts.find(part => part.key === partKey(declaration));
+    if (files?.kind !== 'files') return true;
+    const root = join(published, declaration.path, ...files.at);
+    for (const installed of paths) {
+      const path = resolve(installed);
+      if (path === root && populated(files)) continue;
+      if (!path.startsWith(root + sep) || !populated(files, path.slice(root.length + 1).split(sep).join('/') + '/')) return true;
+    }
+  }
+  return false;
 }
 
 function repoint(value: unknown, moves: PluginRoot['moves']): unknown {
@@ -105,6 +126,12 @@ export function switchState(declarations: readonly PluginDeclaration[], parts: r
   const last = parts.filter((part) => part.kind === 'record' && keys.has(part.key)).at(-1) as Record_ | undefined;
   return last && last.value !== false && !(object(last.value) && last.value.enabled === false);
 }
+export function disabledPlugin(enablement: readonly PluginDeclaration[], parts: readonly PluginPart[]): PluginPart[] {
+  const keys = new Set(enablement.map(partKey));
+  return parts.map(part => part.kind === 'record' && keys.has(part.key)
+    ? { ...part, value: object(part.value) ? { ...part.value, enabled: false } : false } : part);
+}
+
 /** Whether the harness would load a plugin that holds these parts. */
 export const switchedOn = (declarations: readonly PluginDeclaration[], parts: readonly PluginPart[]) =>
   switchState(declarations, parts) === true;

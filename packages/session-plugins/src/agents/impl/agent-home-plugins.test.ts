@@ -907,6 +907,45 @@ describe('a plugin switched off in the terminal is switched off in Gugu', () => 
     expect(await loaded(home, engine)).toEqual(['tool']);
   });
 
+  describe.each(['claude', 'codex', 'kimi'] as const)('%s temporary download gaps', engine => {
+    it.each([true, false])('retains the last complete copy when disabled beforehand: %s', async beforehand => {
+      const home = await current(engine);
+      const folder = engine === 'kimi' ? 'plugins/managed/tool' : 'plugins/cache/market/tool/1.0.0';
+      const skill = folder + '/skills/use/SKILL.md';
+      const original = await text(home.configRoot, skill);
+      await install(home, engine, { tool: false });
+      if (beforehand) await sync(home);
+      const away = join(dirname(home.userConfigRoot), 'away');
+      await rename(join(home.userConfigRoot, folder), away);
+      await sync(home);
+      await sync(home);
+      expect(await loaded(home, engine)).toEqual([]);
+      expect(await text(home.configRoot, skill)).toBe(original);
+      expect((await diffAgentHome(home)).issues).toContainEqual({ path: engine === 'kimi' ? 'tool' : 'tool@market', reason: 'unreadable' });
+      await install(home, engine, { tool: true });
+      await put(home.userConfigRoot, skill, 'updated');
+      await sync(home);
+      expect(await loaded(home, engine)).toEqual(['tool']);
+      expect(await text(home.configRoot, skill)).toBe('updated');
+    });
+  });
+
+  it('waits for the registered copy even if the previous version is still cached', async () => {
+    const home = await current('claude');
+    await claudePlugins(home.userConfigRoot, { 'tool@market': '2.0.0' });
+    const version = join(home.userConfigRoot, 'plugins/cache/market/tool/2.0.0');
+    const away = join(dirname(home.userConfigRoot), 'away');
+    await rename(version, away);
+    await sync(home);
+    const installed = async () => (await json(home.configRoot, 'plugins/installed_plugins.json')).plugins['tool@market'][0];
+    expect((await installed()).version).toBe('1.0.0');
+    expect((await diffAgentHome(home)).issues).toContainEqual({ path: 'tool@market', reason: 'unreadable' });
+    await rename(away, version);
+    await sync(home);
+    expect((await installed()).version).toBe('2.0.0');
+    expect(await exists((await installed()).installPath, 'skills/use/SKILL.md')).toBe(true);
+  });
+
   it.each(['folder', 'version', 'content'])('keeps the installed files until the terminal %s is available again', async part => {
     const home = await current('codex');
     const directory = 'plugins/cache/market/tool';

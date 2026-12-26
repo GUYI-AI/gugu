@@ -109,7 +109,11 @@ export const claudeSessionBundleDescriptor = {
         // Claude rewrites these times on a marketplace refresh or a second install of the same plugin.
         { path: 'plugins/installed_plugins.json', entries: 'plugins', header: ['version'], writeTimes: ['installedAt', 'lastUpdated'] },
         { path: 'plugins/known_marketplaces.json', entries: '', writeTimes: ['lastUpdated'] },
-        { path: 'plugins/cache/', directories: { at: marketplacePluginDirectory, ignore: ['.in_use', '__pycache__'], retired: '.orphaned_at' } },
+        { path: 'plugins/cache/', directories: {
+          at: marketplacePluginDirectory, ignore: ['.in_use', '__pycache__'], retired: '.orphaned_at',
+          installedPaths: (records) => records.flatMap((record) => Array.isArray(record) ? record : [])
+            .flatMap((entry) => typeof entry?.installPath === 'string' ? [entry.installPath] : []),
+        } },
         // A marketplace is an item like a plugin: its records are keyed by its own name.
         { path: 'plugins/marketplaces/', directories: { at: (name) => name.includes('@') ? null : [name], ignore: ['__pycache__'] } },
       ], evidence: 'https://code.claude.com/docs/en/plugins. Claude Code 2.1.357: a plugin is its installed_plugins.json record, its enabledPlugins entry and plugins/cache/<marketplace>/<plugin>; without cache and marketplaces nothing loads and nothing is reinstalled. plugins/data, store and synced are runtime state.' },

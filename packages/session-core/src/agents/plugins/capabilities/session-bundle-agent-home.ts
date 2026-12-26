@@ -44,6 +44,8 @@ export type AgentHomePluginDirectories = {
   at: (name: string, records: readonly unknown[]) => readonly string[] | null;
   /** The harness loads a directory here that no registry records: each one is a plugin, named by it. */
   listed?: true;
+  /** Absolute directories named by the registry that must contain files in this copy. */
+  installedPaths?: (records: readonly unknown[]) => readonly string[];
   /** Names the harness writes while running: neither compared nor copied. */
   ignore: readonly string[];
   /** A directory holding this file is a replaced version the harness has yet to delete: not part of the plugin. */
