@@ -30,8 +30,8 @@ export interface BoxSystem {
   temp: readonly string[];
   /** What programs need in the others. */
   needed: readonly string[];
-  /** Of what may not be written, what this system can refuse. */
-  keep(paths: readonly string[]): readonly string[];
+  /** Of these paths, those this system can have a rule for. */
+  ruled(paths: readonly string[]): readonly string[];
   /** A program that could not be found inside. */
   lostProgram(files: Iterable<string>): Promise<string | undefined>;
   /** The app a program is a part of. */
@@ -133,6 +133,14 @@ async function programFolders(files: readonly (string | undefined)[], home: stri
   return [...new Set(folders)].filter((folder) => !isWithin(home, folder));
 }
 
+/** What a project is worked on with. nvm, fnm, corepack and pyenv keep these in the home folder; the rest of it stays hidden. */
+const TOOLS = ['node', 'npm', 'pnpm', 'yarn', 'bun', 'python3', 'git'];
+async function toolFolders(path: string, home: string): Promise<string[]> {
+  const found = existing(path.split(':').filter(isAbsolute).flatMap((folder) => TOOLS.map((tool) => join(folder, tool))));
+  const folders = await Promise.all(found.map(async (tool) => [dirname(tool), programFolder(await realpath(tool), home)]));
+  return [...new Set(folders.flat())].filter((folder) => !isWithin(home, folder));
+}
+
 /**
  * git's own settings inside: the person's are hidden with their home folder, so the name for a commit comes along; what keeps
  * their passwords stays out.
@@ -156,7 +164,7 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, ke
     denyRead: [...await privateFolders(await realpath(homedir())), ...existing(hide)],
     allowRead: [...write, ...read, ...srtOwn, ...existing(here().needed)],
     allowWrite: [...write],
-    denyWrite: [...here().keep(keep)],
+    denyWrite: [...here().ruled(keep)],
   } }, undefined, cwd, commandId ? { commandId } : undefined);
   const [program, ...args] = here().closed(argv);
   if (!program) throw new Error('srt returned no command');
@@ -169,7 +177,7 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, ke
  */
 export async function boxedGit(launcher: string, git: string, place: Pick<AgentSandboxPlan, 'write' | 'read' | 'keep'>, words: Words, load: SrtLoader = loadSrt): Promise<string> {
   const srt = await startSrt(load, words), home = homedir();
-  const settings = existing([join(home, '.gitconfig'), join(home, '.config/git')]);
+  const settings = here().ruled([join(home, '.gitconfig'), join(home, '.config/git')]);
   const argv = await wrapped(srt, `eval "exec ${quote(git)} $GUGU_GIT_ARGS"`, home,
     { ...place, read: [...place.read, ...settings, ...await programFolders([git], home, words)], hide: [] });
   await writeFile(launcher, `#!/bin/bash
@@ -198,12 +206,13 @@ export async function boxed(
 
   const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home, plan.failed);
 
-  // Set inside, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY sends local
-  // addresses past the proxy, the only way to Gugu's ports. Node and electron's installer use a proxy only when told to.
-  const inside = [...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=', 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
+  // Set inside, over what srt sets there. The home folder is the session's own: npm and others keep caches in it. srt's temp
+  // folder is one for all sessions, and its NO_PROXY sends local addresses past the proxy, the only way to Gugu's ports.
+  // Node and electron's installer use a proxy only when told to.
+  const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=', 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
     `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
   const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '), spawn.cwd,
-    { ...plan, read: [...plan.read, ...programs] }, commandId);
+    { ...plan, read: [...plan.read, ...programs, ...await toolFolders(spawn.env.PATH ?? '', home)] }, commandId);
   return {
     ...spawn,
     command,

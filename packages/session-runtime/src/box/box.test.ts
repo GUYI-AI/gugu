@@ -91,7 +91,7 @@ describe('boxed', () => {
     expect(result.command).toBe('/usr/bin/env');
     expect(result.cwd).toBe(spawn.cwd);
     expect(result.env).toBe(spawn.env);
-    expect(result.args.at(-1)).toBe(`exec env 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.handed}/gitconfig' `
+    expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.handed}/gitconfig' `
       + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;
@@ -128,6 +128,22 @@ describe('boxed', () => {
     await boxed(launch(), plan, createScope(), fakeSrt().load);
     execFileSync('git', ['-C', project, 'config', '--unset', 'user.name']);
     expect(execFileSync('git', ['-C', project, 'config', 'user.name'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: join(plan.handed, 'gitconfig') } }).trim()).toBe('Zoë "Z" O\\Neil');
+  });
+
+  it('the tools of a project can be read where nvm keeps them, and nothing else there', async () => {
+    const version = join(root, 'nvm/versions/node/v24'), npm = join(version, 'lib/node_modules/npm/bin/npm-cli.js');
+    await mkdir(join(version, 'bin'), { recursive: true });
+    await mkdir(join(npm, '..'), { recursive: true });
+    await writeFile(join(version, 'bin/node'), '');
+    await writeFile(npm, '');
+    await symlink(npm, join(version, 'bin/npm'));
+    const { srt, load } = fakeSrt();
+    vi.resetModules();
+    const { boxed } = await import('./box');
+    await boxed({ ...launch(), args: [], env: { PATH: `${join(version, 'bin')}:/usr/bin:relative:${join(root, 'missing')}` } }, await sandboxPlan(), createScope(), load);
+    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowRead: string[] } };
+    expect(filesystem.allowRead).toEqual(expect.arrayContaining([join(version, 'bin'), join(version, 'lib/node_modules')]));
+    for (const tooWide of [version, join(root, 'nvm'), join(root, 'missing'), root]) expect(filesystem.allowRead).not.toContain(tooWide);
   });
 
   it('makes a git of its own for a folder: every argument arrives as given, and the settings of other agents stay as they are', async () => {

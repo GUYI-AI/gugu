@@ -13,8 +13,8 @@ export const linux: BoxSystem = {
   temp: [],
   // NixOS keeps its programs in the first; /etc/resolv.conf often points into the second.
   needed: ['/run/current-system', '/run/systemd/resolve'],
-  // It mounts, so it can only refuse what is there.
-  keep: (paths) => paths.filter((path) => existsSync(path)),
+  // It mounts, so only for what is there.
+  ruled: (paths) => paths.filter((path) => existsSync(path)),
   // What is hidden is mounted over, links with it: a program named through a linked folder would not be found.
   async lostProgram(files) {
     for (const file of files) if (!SYSTEM.has(file.split(sep)[1]!) && await realpath(dirname(file)) !== dirname(file)) return file;
