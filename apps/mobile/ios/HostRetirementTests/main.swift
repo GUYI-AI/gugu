@@ -50,6 +50,8 @@ private final class Fixture {
             self.sent.append(action)
             if action == "checkpoint", self.failCheckpoint { status = 503 }
             if action == "revoke", self.revokeAfterLease { self.allowed = false }
+        } else if request.url!.lastPathComponent == "capabilities" {
+            raw = ["release": "fixture", "capabilities": ["platform_models"]] as [String: Any]
         } else {
             guard request.url!.lastPathComponent == "gugu_devices" else { fatalError("Unexpected cleanup endpoint") }
             // Model HTTP form query decoding, rather than Foundation's queryItems

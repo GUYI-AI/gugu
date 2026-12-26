@@ -96,6 +96,7 @@ private final class RecoveryServiceFixture {
                 let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
                 var value: Any = NSNull()
                 switch name {
+                case "capabilities": value = ["release": "fixture", "capabilities": ["platform_models"]] as [String: Any]
                 case "set_agent_runtime_state": break
                 case "runtime_instance_heartbeat": break
                 case "recover_orphaned_device_commands": value = 0

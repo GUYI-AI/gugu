@@ -16,7 +16,8 @@ describe('Android texts', () => {
   it('are English by default and all have a Chinese version', () => {
     expect(Object.entries(base).filter(([, text]) => HAN.test(text))).toEqual([])
     expect(Object.keys(chinese).sort()).toEqual(Object.keys(base).filter(name => !NOT_TEXT.includes(name)).sort())
-    expect(Object.entries(chinese).filter(([, text]) => !HAN.test(text))).toEqual([])
+    // A text without words (the list separator) is punctuation, which Chinese writes without a Han character.
+    expect(Object.entries(chinese).filter(([name, text]) => /[A-Za-z]/.test(base[name]!) && !HAN.test(text))).toEqual([])
   })
 
   it('keep the same placeholders in both languages', () => {
@@ -24,7 +25,9 @@ describe('Android texts', () => {
     for (const name of Object.keys(chinese)) expect(slots(base[name]!), name).toEqual(slots(chinese[name]!))
   })
 
-  it('word the phone agent notification from these', () => {
-    expect(readFileSync(path.join(app, 'src/main/java/app/gugu/chat/PhoneAgentNotificationPolicy.java'), 'utf8')).not.toMatch(HAN)
+  it('word the ongoing notification from these', () => {
+    for (const source of ['OngoingNotificationPolicy', 'GuguOngoingNotification']) {
+      expect(readFileSync(path.join(app, `src/main/java/app/gugu/chat/${source}.java`), 'utf8')).not.toMatch(HAN)
+    }
   })
 })

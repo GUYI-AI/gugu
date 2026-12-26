@@ -36,21 +36,5 @@ public class PhoneAgentNotificationPolicyTest {
     @Test public void stoppingExecutionCannotBeStoppedAgain() {
         PhoneAgentNotificationPolicy.Execution current = PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "tool");
         assertFalse(PhoneAgentNotificationPolicy.canStop(current.stopping(), OWNER, HOST, SESSION, JOB));
-        assertEquals(R.string.phone_agent_stopping, PhoneAgentNotificationPolicy.title("ready", true, current.stopping(), 0));
-    }
-
-    @Test public void notificationUsesOnlyRealPhaseAndAggregateWaitingState() {
-        assertEquals(R.string.phone_agent_preparing, PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "preparing"), 0));
-        assertEquals(R.string.phone_agent_replying, PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "model"), 0));
-        assertEquals(R.string.phone_agent_using_tool, PhoneAgentNotificationPolicy.title("ready", true, PhoneAgentNotificationPolicy.execution(OWNER, HOST, SESSION, JOB, "tool"), 0));
-        assertEquals(R.string.phone_agent_idle_hint, PhoneAgentNotificationPolicy.detail("ready", true, null, 0));
-        assertEquals(R.string.phone_agent_waiting, PhoneAgentNotificationPolicy.title("ready", true, null, 2));
-        assertEquals(R.string.phone_agent_waiting_hint, PhoneAgentNotificationPolicy.detail("ready", true, null, 2));
-    }
-
-    @Test public void connectionFailureNeverLooksLikeIdleSuccess() {
-        assertEquals(R.string.phone_agent_failed, PhoneAgentNotificationPolicy.title("failed", false, null, 0));
-        assertEquals(R.string.phone_agent_connecting, PhoneAgentNotificationPolicy.title("starting", false, null, 0));
-        assertEquals(R.string.phone_agent_stopped, PhoneAgentNotificationPolicy.title("stopped", false, null, 0));
     }
 }

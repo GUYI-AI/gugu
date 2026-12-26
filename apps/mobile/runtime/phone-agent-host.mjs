@@ -875,8 +875,8 @@ function rememberPhoneInputRecord(host, agent, job, event) {
       if (agent.inputIdentities?.epoch !== agent.contextEpoch) agent.inputIdentities = { epoch: agent.contextEpoch, records: {} }
       agent.inputIdentities.records[event.recordId] = job.clientMessageId
     }
-    // What the person sent, in place of the record's prompt: their words and comments.
-    if (job.annotations?.length) {
+    // What the person sent, in place of the record's prompt: their words and comments, without what the host added.
+    if (job.annotations?.length || job.kind === 'confirmation') {
       agent.fileInputs ??= {}
       agent.fileInputs[event.recordId] = { text: job.prompt, annotations: job.annotations }
     }
