@@ -8,7 +8,7 @@ import { homePath } from '@gugu/core/local/state/localData';
  * Its engine writes there and never in the one all other sessions of that engine share. It stays for as long as the
  * session does and goes with it when that is permanently deleted.
  */
-function sandboxFolder(sessionId: string): string {
+export function sandboxFolder(sessionId: string): string {
   if (!/^[\w-]+$/.test(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
   return homePath(resolveGuguHome(process.env), 'sandbox-homes', sessionId);
 }

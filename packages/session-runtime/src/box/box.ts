@@ -147,6 +147,35 @@ async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
 
 const quote = (part: string) => `'${part.replaceAll("'", `'\\''`)}'`;
 
+/** The command that runs this one inside. */
+async function wrapped(srt: Srt, command: string, cwd: string, { write, read, keep, hide }: Pick<AgentSandboxPlan, 'write' | 'read' | 'keep' | 'hide'>, commandId?: string): Promise<readonly [string, ...string[]]> {
+  // srt runs helpers of its own inside: from its package folder, and through sockets in the temp folder.
+  const srtEntry = createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime');
+  const srtOwn = [srtEntry.slice(0, srtEntry.lastIndexOf(`${sep}dist${sep}`)), srt.getLinuxHttpSocketPath(), srt.getLinuxSocksSocketPath()].filter((path): path is string => !!path);
+  const { argv } = await srt.wrapWithSandboxArgv(command, undefined, { filesystem: {
+    denyRead: [...await privateFolders(await realpath(homedir())), ...existing(hide)],
+    allowRead: [...write, ...read, ...srtOwn, ...existing(here().needed)],
+    allowWrite: [...write],
+    denyWrite: [...here().keep(keep)],
+  } }, undefined, cwd, commandId ? { commandId } : undefined);
+  const [program, ...args] = here().closed(argv);
+  if (!program) throw new Error('srt returned no command');
+  return [program, ...args];
+}
+
+/**
+ * Makes `launcher`: a program that is this git, inside. What the project's settings have git run then runs inside too, and can
+ * do there what the agent can (git-lfs writes in the repository), with the person's own git settings to read.
+ */
+export async function boxedGit(launcher: string, git: string, { folder, repository, keep }: { folder: string; repository: string; keep: readonly string[] }, words: Words, load: SrtLoader = loadSrt): Promise<string> {
+  const srt = await startSrt(load, words), home = homedir();
+  const settings = existing([join(home, '.gitconfig'), join(home, '.config/git')]);
+  const argv = await wrapped(srt, `eval "exec ${quote(git)} $GUGU_GIT_ARGS"`, folder,
+    { write: [folder], read: [...isWithin(repository, folder) ? [] : [repository], ...settings, ...await programFolders([git], home, words)], keep: [...keep], hide: [] });
+  await writeFile(launcher, `#!/bin/bash\nexport GUGU_GIT_ARGS="$(printf '%q ' "$@")"\nexec ${argv.map(quote).join(' ')}\n`, { mode: 0o700 });
+  return launcher;
+}
+
 export async function boxed(
   spawn: AgentHostAcpSpawn,
   plan: AgentSandboxPlan | undefined,
@@ -162,33 +191,14 @@ export async function boxed(
   srt.registerCommandNetworkLists(commandId, { allowedDomains: [...plan.loopback] });
   scope.add(() => srt.unregisterCommandNetworkLists(commandId));
 
-  // srt runs helpers of its own inside the sandbox: from its package folder, and through sockets in the temp folder.
-  const srtEntry = createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime');
-  const srtOwn = [srtEntry.slice(0, srtEntry.lastIndexOf(`${sep}dist${sep}`)), srt.getLinuxHttpSocketPath(), srt.getLinuxSocksSocketPath()]
-    .filter((path): path is string => !!path);
   const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home, plan.failed);
 
   // Set inside, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY sends local
   // addresses past the proxy, the only way to Gugu's ports. Node and electron's installer use a proxy only when told to.
   const inside = [...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=', 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
     `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
-  const { argv } = await srt.wrapWithSandboxArgv(
-    ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '),
-    undefined,
-    {
-      filesystem: {
-        denyRead: [...await privateFolders(home), ...existing(plan.hide)],
-        allowRead: [...plan.write, ...plan.read, ...programs, ...srtOwn, ...existing(here().needed)],
-        allowWrite: [...plan.write],
-        denyWrite: [...here().keep(plan.keep)],
-      },
-    },
-    undefined,
-    spawn.cwd,
-    { commandId }
-  );
-  const [command, ...args] = here().closed(argv);
-  if (!command) throw new Error('srt returned no command');
+  const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '), spawn.cwd,
+    { ...plan, read: [...plan.read, ...programs] }, commandId);
   return {
     ...spawn,
     command,
