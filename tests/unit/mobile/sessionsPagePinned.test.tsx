@@ -18,7 +18,7 @@ import { readInterface, writeInterface } from '../../../apps/desktop/src/lib/wor
 const rpc = vi.hoisted(() => ({
   list: { projects: [], sessions: [] } as SessionpageSessionsListResult,
   updateSession: vi.fn(),
-  cancelPhoneSessionTurn: vi.fn(),
+  cancelSessionTurn: vi.fn(),
 }))
 /** 设备 store 的读数(「项目」页自己读它,不再由路由交一台机器进来)。 */
 const store = vi.hoisted(() => ({ devices: [] as Device[], phones: [] as Device[] }))
@@ -34,7 +34,7 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   onLinkChange: vi.fn(() => () => undefined),
   deleteSession: vi.fn(),
   updateSession: rpc.updateSession,
-  cancelPhoneSessionTurn: rpc.cancelPhoneSessionTurn,
+  cancelSessionTurn: rpc.cancelSessionTurn,
 }))
 /** 通讯录里自己的 agent(显示名只有 identity.users 那一份,手机上就在这里)。 */
 const contacts = vi.hoisted(() => ({ list: [{ id: 'agent-1', display_name: 'Codex 3' }, { id: 'agent-7', display_name: 'Claude 7' }] }))
@@ -84,7 +84,7 @@ beforeEach(() => {
   harness = createReactHarness()
   localStorage.clear(); viewStateCache.forget('view:'); viewStateCache.forget('workspace:'); viewStateCache.forgetMemory('workspace:')
   rpc.updateSession.mockReset()
-  rpc.cancelPhoneSessionTurn.mockReset().mockResolvedValue({ cancelled: true })
+  rpc.cancelSessionTurn.mockReset().mockResolvedValue({ cancelled: true })
   store.devices = []
   store.phones = []
 })
@@ -359,7 +359,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     expect(document.querySelector('[data-testid="agent-watch-session-rename"]')).toBeNull()
     expect(document.querySelector('[data-testid="agent-watch-session-archive"]')).toBeNull()
     await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-session-stop"]')!.click())
-    expect(rpc.cancelPhoneSessionTurn).toHaveBeenCalledWith('phone', 'phone-task')
+    expect(rpc.cancelSessionTurn).toHaveBeenCalledWith('phone', 'phone-task', undefined, true)
     expect(rpc.updateSession).not.toHaveBeenCalled()
   })
 

@@ -40,7 +40,11 @@ vi.mock('@/lib/supabase', () => ({
 }))
 vi.mock('@/lib/chat', () => ({ chatService: { listDevices: mocks.listDevices } }))
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: mocks.rpcOn }))
-vi.mock('@/components/session-watch/sessionpage-rpc', () => ({ machineRpc: mocks.machineRpc }))
+// A phone's host is reached through the real line (only its transport is stood in for); a computer's is the stand-in.
+vi.mock('@/components/session-watch/sessionpage-rpc', async () => {
+  const { phoneRpc } = await import('@/mobile/local-agent/phoneRpc')
+  return { machineRpc: (deviceId: string, _local?: boolean, phoneHost?: boolean) => phoneHost ? phoneRpc(deviceId) : mocks.machineRpc(deviceId) }
+})
 vi.mock('@/mobile/local-agent/phoneHostRpc', () => ({ invokePhoneHost: mocks.phone }))
 vi.mock('@/platform', () => ({ platform: mocks.platform }))
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ confirmArchive: mocks.confirmArchive }))

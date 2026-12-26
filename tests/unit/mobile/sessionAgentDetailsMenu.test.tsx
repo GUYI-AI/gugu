@@ -12,7 +12,7 @@ import { createReactHarness } from '../../support/testHarness'
 // the shell for the same details as desktop (UI_EVENTS.openAgentDetails → AgentDetailsHost).
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   updateSession: vi.fn(),
-  cancelPhoneSessionTurn: vi.fn(),
+  cancelSessionTurn: vi.fn(),
 }))
 
 const session = { conversationId: 's1', projectId: 'p1', title: 'Codex 3', harness: 'codex', runtime: 'acp', agentStatus: null, lastInteractedAt: '2026-12-06T10:00:00.000Z', supported: true } as SessionpageSessionSummary

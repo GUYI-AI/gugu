@@ -28,7 +28,7 @@ import { chatService } from '../chat'
 import type { SessionpageSessionCreateModels, SessionpageSessionView } from '@gugu/session-core/session-record/contract'
 import { rpcOn } from '@/session/renderer/lib/ipc'
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
-import { fetchCreateModels, fetchPhoneCreateModels } from '@/components/session-watch/sessionpage-rpc'
+import { fetchCreateModels } from '@/components/session-watch/sessionpage-rpc'
 
 export interface PlatformCatalogModel {
   id: string
@@ -191,8 +191,7 @@ export type SessionCreateVia = 'local' | 'machine' | 'phone'
 
 /** 一台机器上某个 harness 能跑哪些模型:目录与订阅凭据都问那台实际所在的设备。`sessionView` null = 那台按自己的「终端」开关定。 */
 export async function fetchSessionCreateModels(deviceId: string, harness: string, sessionView: SessionpageSessionView | null, model: string | null, via: SessionCreateVia): Promise<SessionpageSessionCreateModels> {
-  if (via === 'machine') return fetchCreateModels(deviceId, harness, sessionView, model)
-  if (via === 'phone') return fetchPhoneCreateModels(deviceId, harness, sessionView, model)
+  if (via !== 'local') return fetchCreateModels(deviceId, harness, sessionView, model, via === 'phone')
   const result = await rpcOn(null).sessionTimeline.sessionCreateModels({ harness, ...(sessionView ? { sessionView } : {}), ...(model ? { model } : {}) })
   if (!result.ok) throw new Error(result.error.message)
   return result.value

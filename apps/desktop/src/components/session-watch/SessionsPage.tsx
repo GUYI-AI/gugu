@@ -23,7 +23,7 @@ import { SessionAvatar } from './StatusGlyph'
 import { ScheduleMetaPart } from './schedule-meta'
 import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
-import { cancelPhoneSessionTurn, updateSession } from './sessionpage-rpc'
+import { cancelSessionTurn, updateSession } from './sessionpage-rpc'
 import { rowOpens } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useLongPress } from '@/hooks/useLongPress'
 import './session-flow-catalog'
@@ -101,7 +101,7 @@ export function SessionActions({
             {appItems}
             {appItems && canManage ? <MenuSeparator /> : null}
             {canManage && (target.phoneHost ? (
-              <MenuItem data-testid="agent-watch-session-stop" onClick={() => { void cancelPhoneSessionTurn(target.deviceId, target.session.conversationId).catch(failed) }}>
+              <MenuItem data-testid="agent-watch-session-stop" onClick={() => { void cancelSessionTurn(target.deviceId, target.session.conversationId, undefined, true).catch(failed) }}>
                 {t('agentWatch.sessions.stop')}
               </MenuItem>
             ) : <MenuTableItems testIdPrefix="agent-watch-session" onAction={(id) => phoneMenuRun(target)[id]!()}

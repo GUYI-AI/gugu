@@ -3,6 +3,7 @@ import { observeHostClock } from './devices/hostClocks'
 import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { invokePhoneHost, localPhoneHostRoute } from '../mobile/local-agent/phoneHostRpc'
+import { phoneRpc } from '../mobile/local-agent/phoneRpc'
 import { rendererLogger } from '@/lib/log'
 import { FOLDED, type TimelinePages } from '@/components/session-watch/folded-pages'
 import { devicesModel, readCachedDevices } from '@/store/devicesCache'
@@ -170,8 +171,8 @@ const reopenClosed = () => {
 link.onBack(reopenClosed)
 link.onReturn(reopenClosed)
 
-function rpc(deviceId: string) {
-  return createRPCClient<RpcRouter>((channel, ...args) => host(deviceId).api.invoke(channel, ...args))
+function rpc(deviceId: string, phoneHost = false) {
+  return phoneHost ? phoneRpc(deviceId) : createRPCClient<RpcRouter>((channel, ...args) => host(deviceId).api.invoke(channel, ...args))
 }
 
 /**
@@ -179,8 +180,8 @@ function rpc(deviceId: string) {
  * ❌ 为它另开协议。
  */
 /** `local`: the session lives on this computer, so its own host answers over IPC (assistant task pane on the desktop). */
-export function machineRpc(deviceId: string, local = false) {
-  return local ? rpcOn(null) : rpc(deviceId)
+export function machineRpc(deviceId: string, local = false, phoneHost = false) {
+  return local ? rpcOn(null) : rpc(deviceId, phoneHost)
 }
 
 /** Marketplace and task screens use the same authenticated phone pipe to the selected computer. */
@@ -276,8 +277,8 @@ export function sendSessionText(deviceId: string, sessionId: string, text: strin
 }
 
 /** One input to a session on that machine, as its host takes it (`SessionpageSessionSendRequest`). */
-export async function sendSessionInput(deviceId: string, request: import('@gugu/session-core/session-record/contract').SessionpageSessionSendRequest) {
-  const result = await rpc(deviceId).sessionTimeline.sessionSend(request)
+export async function sendSessionInput(deviceId: string, request: import('@gugu/session-core/session-record/contract').SessionpageSessionSendRequest, phoneHost = false) {
+  const result = await rpc(deviceId, phoneHost).sessionTimeline.sessionSend(request)
   if (!result.ok) throw new SessionInputAdmissionError(result.error.message, sessionInputAdmission(result.error), result.error.code)
   const receipt = result.value
   const { clientMessageId } = request
@@ -291,8 +292,8 @@ export function readOpenedFileChunk(deviceId: string, request: SessionpageOpened
 }
 
 /** 停掉正在飞的一轮。受理即返回,停没停下来看时间线。 */
-export function cancelSessionTurn(deviceId: string, sessionId: string, turnId?: string): Promise<SessionpageSessionCancelResult> {
-  return value(rpc(deviceId).sessionTimeline.sessionCancel({ conversationId: sessionId, ...(turnId !== undefined && { turnId }) }))
+export function cancelSessionTurn(deviceId: string, sessionId: string, turnId?: string, phoneHost = false): Promise<SessionpageSessionCancelResult> {
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionCancel({ conversationId: sessionId, ...(turnId !== undefined && { turnId }) }))
 }
 
 /**
@@ -350,24 +351,20 @@ export function subscribeSessionErrors(deviceId: string, subscriptionId: string,
 }
 
 export function fetchSessionOptions(deviceId: string, sessionId: string, phoneHost = false, options?: Omit<SessionpageSessionOptionsRequest, 'conversationId'>): Promise<SessionpageSessionOptionsWithMenu> {
-  const input = { conversationId: sessionId, ...options }
-  if (phoneHost) return invokePhoneHost(deviceId, 'sessionTimeline.sessionOptions', [input])
-  return value(rpc(deviceId).sessionTimeline.sessionOptions(input))
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionOptions({ conversationId: sessionId, ...options }))
 }
 
 export function setSessionOption(deviceId: string, input: SessionpageSessionSetOptionRequest, phoneHost = false): Promise<SessionpageSessionOptionsWithMenu> {
-  if (phoneHost) return invokePhoneHost(deviceId, 'sessionTimeline.sessionSetOption', [input])
-  return value(rpc(deviceId).sessionTimeline.sessionSetOption(input))
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionSetOption(input))
 }
 
 export function reloadSessionModel(deviceId: string, input: SessionpageSessionReloadModelRequest, phoneHost = false): Promise<SessionpageSessionOptionsWithMenu> {
-  if (phoneHost) return invokePhoneHost(deviceId, 'sessionTimeline.sessionReloadModel', [input])
-  return value(rpc(deviceId).sessionTimeline.sessionReloadModel(input))
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionReloadModel(input))
 }
 
 /** 新建会话前先问那台机器:有哪些项目、装了哪几家 harness。 */
-export function fetchCreateOptions(deviceId: string): Promise<SessionpageSessionCreateOptions> {
-  return value(rpc(deviceId).sessionTimeline.sessionCreateOptions())
+export function fetchCreateOptions(deviceId: string, phoneHost = false): Promise<SessionpageSessionCreateOptions> {
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionCreateOptions())
 }
 
 /** 选定 harness 在那台机器上能跑哪些模型。`sessionView` 给 null = 那台电脑按自己的「终端」开关定。 */
@@ -376,8 +373,9 @@ export function fetchCreateModels(
   harness: string,
   sessionView: SessionpageSessionView | null,
   model: string | null,
+  phoneHost = false,
 ): Promise<SessionpageSessionCreateModels> {
-  return value(rpc(deviceId).sessionTimeline.sessionCreateModels({
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionCreateModels({
     harness,
     ...(sessionView ? { sessionView } : {}),
     ...(model ? { model } : {}),
@@ -385,8 +383,8 @@ export function fetchCreateModels(
 }
 
 /** **在那台机器上开一条新会话。**只在用户点了发送之后调 —— 它会在对方机器上起一个 agent 进程。 */
-export function createSession(deviceId: string, request: SessionpageSessionCreateRequest): Promise<SessionpageSessionCreateResult> {
-  return value(rpc(deviceId).sessionTimeline.sessionCreate(request))
+export function createSession(deviceId: string, request: SessionpageSessionCreateRequest, phoneHost = false): Promise<SessionpageSessionCreateResult> {
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionCreate(request))
 }
 
 /**
@@ -406,22 +404,6 @@ export function fetchSessionsList(deviceId: string) {
 
 export function fetchPhoneSessions(deviceId: string): Promise<{ projects: SessionpageProjectSummary[]; sessions: SessionpageSessionSummary[] }> {
   return invokePhoneHost(deviceId, 'sessionTimeline.sessionsList', [])
-}
-
-export function cancelPhoneSessionTurn(deviceId: string, sessionId: string): Promise<{ cancelled: boolean }> {
-  return invokePhoneHost(deviceId, 'sessionTimeline.sessionCancel', [{ conversationId: sessionId }])
-}
-
-export function fetchPhoneCreateOptions(deviceId: string): Promise<SessionpageSessionCreateOptions> {
-  return invokePhoneHost(deviceId, 'sessionTimeline.sessionCreateOptions', [])
-}
-
-export function fetchPhoneCreateModels(deviceId: string, harness: string, sessionView: SessionpageSessionView | null, model: string | null): Promise<SessionpageSessionCreateModels> {
-  return invokePhoneHost(deviceId, 'sessionTimeline.sessionCreateModels', [{ harness, ...(sessionView ? { sessionView } : {}), ...(model ? { model } : {}) }])
-}
-
-export function createPhoneSession(deviceId: string, request: SessionpageSessionCreateRequest): Promise<SessionpageSessionCreateResult> {
-  return invokePhoneHost(deviceId, 'sessionTimeline.sessionCreate', [request], request.clientRequestId)
 }
 
 export function subscribeSessionsList(deviceId: string, subscriptionId: string): Promise<unknown> {
@@ -461,6 +443,5 @@ export function onMachineEvent<T>(deviceId: string, event: { name: string; _data
 }
 
 export function changeSessionQueue(deviceId: string, conversationId: string, action: import('@gugu/session-core/session-record/contract').SessionpageQueueAction, phoneHost = false): Promise<null> {
-  if (phoneHost) return invokePhoneHost(deviceId, 'sessionTimeline.sessionQueue', [{ conversationId, action }])
-  return value(rpc(deviceId).sessionTimeline.sessionQueue({ conversationId, action }))
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionQueue({ conversationId, action }))
 }

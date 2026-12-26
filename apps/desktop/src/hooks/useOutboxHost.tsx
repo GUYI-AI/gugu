@@ -106,11 +106,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
             if (![1, 2].some(supported => supported === version)) throw new SessionInputFailureError({ code: 'host-not-ready' })
           }
           const request = wireRequest(input)
-          if (phone) {
-            const { invokePhoneHost } = await import('@/mobile/local-agent/phoneHostRpc')
-            const result = await invokePhoneHost<{ accepted?: boolean }>(device.device_id, 'sessionTimeline.sessionSend', [{ ...request, clientRequestId: id }])
-            if (!result.accepted) throw new SessionInputFailureError({ code: 'phone-unconfirmed' })
-          } else if (platform.kind === 'electron') {
+          if (platform.kind === 'electron' && !phone) {
             const { rpcOn } = await import('@/session/renderer/lib/ipc')
             const result = await rpcOn(remoteId).sessionTimeline.sessionSend({ ...request, clientMessageId: id })
             if (!result.ok) throw new SessionInputAdmissionError(result.error.message, sessionInputAdmission(result.error), result.error.code)
@@ -118,7 +114,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           } else {
             const { sendSessionInput } = await import('@/components/session-watch/sessionpage-rpc')
             if (!deviceId) throw new Error('Remote session input has no device')
-            await sendSessionInput(deviceId, { ...request, clientMessageId: id })
+            await sendSessionInput(deviceId, { ...request, clientMessageId: id }, phone)
           }
         },
       })),

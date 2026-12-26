@@ -45,7 +45,7 @@ import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { SessionpageRpcError, createSession, createPhoneSession, ensureAgentChatOn, machineRpc } from '../../components/session-watch/sessionpage-rpc'
+import { SessionpageRpcError, createSession, ensureAgentChatOn, machineRpc } from '../../components/session-watch/sessionpage-rpc'
 import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { openFolderProjectOnHost } from '@renderer/features/sessions/open-folder-project'
@@ -439,7 +439,7 @@ function CreateOnMachine({
           submittedPhoneRequest = request
           setPhoneAttempt(request)
         }
-        const result = awaiting?.result ?? await (phone ? createPhoneSession : createSession)(device.device_id, request)
+        const result = awaiting?.result ?? await createSession(device.device_id, request, phone)
         // That machine's last-used set changed: the next new session there starts from it.
         void sessionCreateOptions.refresh(device.device_id)
         if (phone && !awaiting) {
