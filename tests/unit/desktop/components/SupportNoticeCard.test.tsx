@@ -40,12 +40,13 @@ it('writes an amount as the account page does: at most two decimals', async () =
   await show(noticeOf('credits:9.16666667:invite'))
   expect(card('credits')!.textContent).toContain('+9.17 积分')
   await show(noticeOf('credits:1200:grant'))
-  expect(card('credits')!.textContent).toContain('+1,200 积分')
+  expect(card('credits')!.textContent).toMatch(/\+1,200 积分查看积分$/)
 })
 
 it('draws an ended membership and a fixed problem, in the reader\'s language', async () => {
   await show(noticeOf('expired:1798000000', '会员'))
-  expect(card('expired')!.textContent).toContain('查看会员')
+  expect(card('expired')!.textContent).toMatch(/你的会员已在.*查看会员$/)
+  expect(card('expired')!.textContent).not.toContain('开通')
   await show(noticeOf('fixed:1798000000', FIXED))
   expect(card('fixed')!.textContent).toContain('「导出时一直转圈」已经修好')
   act(() => setLocalePreference('en-US'))

@@ -46,17 +46,23 @@ export type SupportNotice =
 
 // @@@support-notice-marker - `support-notice:<message id>:` in client_message_id, then `credits:<amount>:<invite|grant>`,
 // `expired:<seconds>` or `fixed:<seconds of the feedback>`, whose words are the quoted last line of the content. Read only
-// here, on what the support identity wrote in this account's own conversation with it. Everywhere else a message is its words.
+// here, on what the support identity wrote in this account's own conversation with it: there the card draws it and the list
+// says its title. Everywhere else a message is its words.
 export function supportNotice(support: CustomerSupport | null, message: MessageItem): SupportNotice | null {
-  const head = `support-notice:${message.id}:`
-  if (!fromSupport(support, message) || !message.client_message_id?.startsWith(head)) return null
-  const payload = message.client_message_id.slice(head.length)
+  return fromSupport(support, message) ? readNotice(message.id, message.client_message_id, message.content) : null
+}
+
+/** What the marker says, whoever wrote it: only for a caller that then asks whether support did. */
+export function readNotice(messageId: string, marker: string | null | undefined, content?: string | null): SupportNotice | null {
+  const head = `support-notice:${messageId}:`
+  if (!marker?.startsWith(head)) return null
+  const payload = marker.slice(head.length)
   const credits = payload.match(/^credits:(\d+(?:\.\d+)?):(invite|grant)$/)
   if (credits) return { kind: 'credits', amount: Number(credits[1]), invite: credits[2] === 'invite' }
   const [, kind, seconds] = payload.match(/^(expired|fixed):(\d{1,12})$/) ?? []
   if (!kind) return null
   const at = Number(seconds) * 1000
-  return kind === 'expired' ? { kind, at } : { kind: 'fixed', at, words: message.content?.split('\n> ')[1] ?? '' }
+  return kind === 'expired' ? { kind, at } : { kind: 'fixed', at, words: content?.split('\n> ')[1] ?? '' }
 }
 
 // The server names the text message each submitted feedback starts with; a section opens there.

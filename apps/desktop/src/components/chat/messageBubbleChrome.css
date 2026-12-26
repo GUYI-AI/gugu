@@ -141,9 +141,11 @@
 [data-message-bubble]:has(.gg-md-html-render) { --gg-message-bubble-width: 100cqw; }
 [data-message-bubble] .gg-md:has(.gg-md-html-render) { align-self: stretch; }
 
-/* Ordinary bubbles and cards both place the bookmark after their timestamp. On desktop the slot stays when empty. */
+/* Ordinary bubbles and cards both place the bookmark after their timestamp. On desktop a bubble's slot stays when empty;
+   a card's time ends at the card's inset until there is a bookmark. */
 /* The sibling shares the card header's end inset (border + p-3) and vertical center (half of h-6). */
 .msg-card-with-star { position: relative; max-width: 100%; }
+.msg-card-with-star:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
 .msg-card-with-star .msg-composer-card-time { padding-inline-end: var(--msg-star-space); }
 .msg-card-with-star > .msg-star-slot {
   position: absolute;

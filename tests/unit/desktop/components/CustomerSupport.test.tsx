@@ -10,7 +10,7 @@ import { i18n } from '@/i18n/runtime'
 import { support } from '@/features/support/supportApi'
 import { useContactVisibility, useConversationPeer } from '@/lib/messages/conversationPeer'
 import { SupportProvider } from '@/features/support/SupportProvider'
-import { SupportContext, useSupport } from '@/features/support/supportContext'
+import { SupportContext, supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { SupportReplies } from '@/features/support/SupportReplies'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../support/testHarness'
 
@@ -80,6 +80,16 @@ describe('a notice from the support identity', () => {
     expect(parseSystemNotice(ordinary)).toBeNull()
     expect(chatPreviewText({ last_message_preview: ordinary.content, last_message_notice: parseSystemNotice(ordinary), last_message_send_group_size: null })).toBe('hello')
   })
+})
+
+it('the list says a notice by its title in the reader\'s language, only in the support conversation', async () => {
+  const row = { ...dm, last_message_support_notice: 'fixed' as const }
+  await i18n.changeLanguage('zh-CN')
+  expect(supportNoticeTitle(row, state)).toBe('反馈修好了')
+  await i18n.changeLanguage('en-US')
+  expect(supportNoticeTitle(row, state)).not.toMatch(/[\u4e00-\u9fff]/)
+  await i18n.changeLanguage('zh-CN')
+  for (const [other, known] of [[{ ...row, id: 'ordinary' }, state], [row, null], [dm, state]] as const) expect(supportNoticeTitle(other, known)).toBeNull()
 })
 
 function Identity() {

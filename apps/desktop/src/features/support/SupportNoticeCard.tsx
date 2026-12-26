@@ -18,16 +18,18 @@ export function SupportNoticeCard({ notice, time, star }: { notice: SupportNotic
   const text = notice.kind === 'credits' ? t('customerSupport.notice.creditsText', { amount: formatCredits(notice.amount) })
     : notice.kind === 'expired' ? t('customerSupport.notice.expiredText', { date })
       : t('customerSupport.notice.fixedText', { date, words: notice.words })
-  const note = notice.kind === 'credits' ? (notice.invite ? t('customerSupport.notice.invite') : '')
-    : notice.kind === 'expired' ? t('customerSupport.notice.renew') : t('customerSupport.notice.update')
+  const note = notice.kind === 'fixed' ? t('customerSupport.notice.update')
+    : notice.kind === 'credits' && notice.invite ? t('customerSupport.notice.invite') : ''
+  const action = notice.kind !== 'fixed' && <span className="ml-auto shrink-0 text-[length:var(--font-caption)]">
+    <InlineAction onClick={openCreditSettings}>{t(notice.kind === 'credits' ? 'customerSupport.notice.seeCredits' : 'customerSupport.notice.seeMembership')}</InlineAction>
+  </span>
   return (
-    <ComposerCardFrame cardType={notice.kind} mark={<Mark size={13} />} title={t(`customerSupport.notice.${notice.kind}`)} time={time} star={star} text={text} links>
-      <span className="flex min-h-5 min-w-0 items-center gap-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
+    <ComposerCardFrame cardType={notice.kind} mark={<Mark size={13} />} title={t(`customerSupport.notice.${notice.kind}`)} time={time} star={star} links wholeText
+      text={note ? text : <span className="flex flex-wrap items-center gap-x-2"><span className="min-w-0">{text}</span>{action}</span>}>
+      {note && <span className="flex min-h-5 min-w-0 items-center gap-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
         <span className="min-w-0">{note}</span>
-        {notice.kind !== 'fixed' && <span className="ml-auto shrink-0">
-          <InlineAction onClick={openCreditSettings}>{t(notice.kind === 'credits' ? 'customerSupport.notice.seeCredits' : 'customerSupport.notice.seeMembership')}</InlineAction>
-        </span>}
-      </span>
+        {action}
+      </span>}
     </ComposerCardFrame>
   )
 }

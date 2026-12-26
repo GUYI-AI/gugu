@@ -62,9 +62,14 @@ it('a message my agent has not taken yet is not the last one shown', async () =>
   expect(row('d')).toMatchObject({ last_message_preview: null, last_message_notice: null })
 })
 
-it('the list shows the words of a text message, a notice from the support identity included', async () => {
+it('marks a support notice only when the peer wrote it, and keeps its words', async () => {
   const { row } = await drawn((each) => { each.preview = { ...each.preview!, preview: 'hello', content_type: 'text', client_message_id: `support-notice:${each.preview!.id}:credits:5:grant` } as unknown as Preview })
   expect(row('g')).toMatchObject({ last_message_preview: 'hello', last_message_notice: null })
+  expect(row('g').last_message_support_notice).toBeFalsy()
+  const from = async (sender: 'peer' | 'other', retracted_at: string | null = null) => (await drawn((each) => { each.preview = { ...each.preview!, content_type: 'text', sender_user_id: sender === 'peer' ? each.peer_user_id : 'someone', retracted_at, client_message_id: `support-notice:${each.preview!.id}:credits:5:grant` } as unknown as Preview })).row('d').last_message_support_notice
+  expect(await from('peer')).toBe('credits')
+  expect(await from('other')).toBeFalsy()
+  expect(await from('peer', '2026-12-26T00:00:00Z')).toBeFalsy()
 })
 
 it.each([
