@@ -154,6 +154,7 @@ vi.mock('./app-workspace-location', async (load) => ({
 }));
 vi.mock('./apps-root', () => ({
   windowAppSelection: () => null,
+  pageStorageAccount: () => null,
   appsService: () => ({
     get: () => ({ manifest: { name: 'Notebook', ...(hooks.preview.fixture ? { contributes: { tabs: [{ name: 'card', entry: 'card.html', widget: { height: 120 } }] } } : {}), apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],

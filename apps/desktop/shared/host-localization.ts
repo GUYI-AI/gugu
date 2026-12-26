@@ -38,7 +38,7 @@ const HOST_CATALOG = {
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
       secretsAway: '暂时读不出保存的密钥，请重试。',
-      signInNotKept: '这台电脑没有系统钥匙串，存不了登录。装好并解锁钥匙串，再重启咕咕。',
+      noKeychain: '这台电脑没有系统钥匙串，存不了密钥和登录信息。请装好并解锁钥匙串，再重启咕咕。',
       agentNotOnDevice: '这个智能体不在当前设备上运行。',
       modelSessionUnknown: '模型默认已更新，但暂时无法确定该智能体的当前会话（{detail}）。请稍后重试。',
       modelRuntimeUnavailable: '模型默认已更新，但任务页运行时不可用，当前会话未能切换。',
@@ -254,7 +254,6 @@ const HOST_CATALOG = {
       requestReused: '原请求编号不能更换内容',
       resultUnverifiable: '本机任务没有返回可核验结果',
       requestUnreadable: '本机任务请求无法编码',
-      calendarPermission: '允许这次手机日历操作？',
       calendarAccessChanged: '日历连接有变动，智能体看不到上面的对话了。可以接着发消息。',
       skillsMax: '每个任务最多配置 {count} 个 Skill',
       skillsTotal: 'Skill 配置总量不能超过 {count} 字节',
@@ -562,7 +561,7 @@ const HOST_CATALOG = {
     },
     hostErrors: {
       secretsAway: 'The saved keys cannot be reached right now. Try again.',
-      signInNotKept: 'This computer has no system keyring, so the sign-in cannot be saved. Install and unlock one, then restart Gugu.',
+      noKeychain: 'This computer has no system keyring, so keys and sign-ins cannot be saved. Install and unlock one, then restart Gugu.',
       agentNotOnDevice: 'This agent does not run on this device.',
       modelSessionUnknown: "The default model was updated, but the agent's current session could not be determined ({detail}). Try again later.",
       modelRuntimeUnavailable: 'The default model was updated, but the task runtime is not available, so the current session was not switched.',
@@ -757,7 +756,6 @@ const HOST_CATALOG = {
       requestReused: 'This request ID was already used for something else',
       resultUnverifiable: 'The task on this phone returned no result that could be verified',
       requestUnreadable: 'The request to this phone could not be read',
-      calendarPermission: 'Allow this calendar action on this phone?',
       calendarAccessChanged: 'Your calendar connection changed, so the agent can no longer see the messages above. You can keep chatting.',
       skillsMax: 'A task can have at most {count} skills',
       skillsTotal: 'The skills of a task cannot be larger than {count} bytes',

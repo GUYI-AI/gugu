@@ -41,6 +41,11 @@ const CODEX_UNCLASSIFIED_401 = /\bunauthorized \(401\)/i;
 
 const AUTH_ERROR_TYPE = /auth|credential|sign.?in|login/i;
 
+/** The same 401 when it refuses a request instead of a turn: the message alone, with no classification beside it. */
+export function isCodexRoutingRefused(cause: SerializedError): boolean {
+  return /^workspace routing discovery unauthorized \(401\)$/i.test(cause.message);
+}
+
 /** Codex can report this refresh failure without an HTTP/auth classification. */
 export function isCodexRefreshTokenRevoked(cause: SerializedError): boolean {
   const data = cause.data;
@@ -68,7 +73,7 @@ export function isAcpAuthRequired(cause: { code?: unknown; data?: unknown }): bo
  * claude 有「Not logged in」「Session expired」),而协议码与错误分类是对方明确给出的契约。
  */
 export function isSignInFailure(cause: SerializedError): boolean {
-  if (isCodexRefreshTokenRevoked(cause)) return true;
+  if (isCodexRefreshTokenRevoked(cause) || isCodexRoutingRefused(cause)) return true;
   if (isAcpAuthRequired(cause)) return true;
   const data = cause.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;

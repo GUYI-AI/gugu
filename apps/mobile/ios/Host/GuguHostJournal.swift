@@ -212,7 +212,7 @@ final class GuguHostJournal {
     }
 
     func admitTool(_ context: GuguHostContext, toolCallId: String, action: String,
-                   arguments: [String: Any], deadlineAtMs: Int64) throws -> (GuguNativeToolRequest, [String: Any]?) {
+                   arguments: [String: Any], confirmation: [String: String]? = nil, deadlineAtMs: Int64) throws -> (GuguNativeToolRequest, [String: Any]?) {
         try lock.lock(); defer { lock.unlock() }
         try checkActive(context)
         guard ["calendar.events.list", "calendar.events.create", "calendar.events.update", "calendar.events.delete"].contains(action), !toolCallId.isEmpty else {
@@ -235,6 +235,8 @@ final class GuguHostJournal {
                 "toolCallId": toolCallId, "actionName": action, "argumentsJSON": argumentsJSON,
                 "argumentsSHA256": digest, "deadlineAtMs": deadlineAtMs,
                 "status": action == "calendar.events.list" ? "admitted" : "needs_confirmation", "mutationClaimed": false]
+            // What the card shows. Only the arguments above are approved and run.
+            calls[requestId]!["confirmation"] = confirmation
             next["calls"] = calls
             return nil
         }

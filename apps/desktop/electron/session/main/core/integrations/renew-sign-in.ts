@@ -1,8 +1,6 @@
 import type { McpOAuthCredentials } from '@gugu/session-plugins/integrations';
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store';
 import { log } from '@main/lib/logger';
-import { hostCopy } from '../../../../foundation/host-locale-store';
-import { SecureStorageUnavailableError } from '../../../../foundation/secrets/secure-storage-unavailable';
 import { refreshMcpCredentials } from './mcp-oauth-flow';
 
 /** A sign-in as stored; `replace` is false when that changed since (disconnected, signed in again): theirs stays. */
@@ -30,9 +28,7 @@ export function renewSignIn(key: string, read: () => Promise<StoredSignIn | null
 }
 
 async function renew(key: string, read: () => Promise<StoredSignIn | null>): Promise<McpOAuthCredentials | null> {
-  await encryptedAppSecretsStore.readyToSave().catch((error: unknown) => {
-    throw error instanceof SecureStorageUnavailableError ? new SecureStorageUnavailableError(hostCopy().hostErrors.signInNotKept) : error;
-  });
+  await encryptedAppSecretsStore.readyToSave();
   // A save of the one before that is under way ends first: from here to the end of this renewal nothing else writes.
   await unsaved.get(key)?.saving?.catch(() => false);
   const stored = await read();

@@ -12,6 +12,7 @@ import { carryMachineHome } from './account-home-carry'
 import { carryWindowData, endWindowTerminals, usedBefore } from './window-data-carry'
 import type { WindowAppearance } from '../foundation/window-appearance'
 import { answerWindowKeys } from './window-keys-host'
+import { VOICE_CALL_LEASE_MS } from '../agent-voice-call/one-call'
 
 /**
  * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
@@ -22,8 +23,6 @@ const START_AGAIN_MS = [1_000, 5_000, 30_000]
 const ENDING_TOLD_MS = 15_000
 /** A person who waits this long for the account's data is told that it is being moved. */
 const MOVING_TOLD_MS = 3_000
-/** A voice call is said again every few seconds, and is over when it has not been for this long (agent-voice-call). */
-const VOICE_CALL_LEASE_MS = 15_000
 /** A process that served this long and then ended starts the row afresh. */
 const STEADY_MS = 60_000
 
@@ -237,11 +236,15 @@ export function createAccountProcessHost(
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
     /** A voice call of a session of the account on screen, told to its process; false while signed out. */
-    announceVoiceCall(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> {
-      if (current === null) return Promise.resolve(false)
+    async announceVoiceCall(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean | 'replaced'> {
+      if (current === null) return false
       if (active) calls.set(callId, { sessionId, until: Date.now() + VOICE_CALL_LEASE_MS })
       else calls.delete(callId)
-      return processes.announceVoiceCall(current, { sessionId, active, callId, ...(prompt ? { prompt } : {}) })
+      const taken = await processes.announceVoiceCall(current, { sessionId, active, callId, ...(prompt ? { prompt } : {}) })
+      // One call at a time: a call that is taken ended the others, which report no end of their own.
+      if (taken === 'replaced') calls.delete(callId)
+      else if (active && taken) for (const id of calls.keys()) if (id !== callId) calls.delete(id)
+      return taken
     },
     /** The sessions leaving the account on screen (or quitting) would interrupt: the working ones, and one on a call. */
     async busySessions(): Promise<string[]> {
