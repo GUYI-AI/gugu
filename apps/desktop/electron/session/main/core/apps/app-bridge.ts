@@ -85,6 +85,7 @@ import {
   sendEvent,
 } from './app-surface-events';
 import type { createInstalledAppSurfaces } from './app-surface-host';
+import { releaseEach } from '../release-each';
 import type { OpenAppSurface } from './installed-app-surfaces';
 import { appSurfaceWindow } from './app-surface-window';
 export type { BridgeCaller } from './app-bridge-types';
@@ -274,6 +275,11 @@ export function stopPageWatches(pageId: number): void {
   pageWatches.delete(pageId);
   if (workingCopyPages.delete(pageId)) void import('@main/core/apps/working-copy-files').then(({ releaseWorkingCopies }) => releaseWorkingCopies(pageId));
   for (const { resource, caller } of watching?.values() ?? []) forgetUnheard(resource, caller);
+}
+
+/** Every page's, at quit: the pages are still open, and a folder one watches or lists holds the local runtime. */
+export function stopAllPageWatches(): void {
+  releaseEach(new Set([...pageWatches.keys(), ...cloudWatches.keys(), ...scheduleWatches.keys(), ...workingCopyPages]), stopPageWatches, 'Failed to stop what the App pages watch');
 }
 
 /** Start (or stop) telling a caller that files changed in one place. Rides on `files:read`, re-read at every batch. */

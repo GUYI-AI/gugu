@@ -18,11 +18,12 @@ import { flushLogWrites } from '@main/lib/file-logger'
 import { stopResourceSampler } from '@main/core/resource-monitor/resource-sampler'
 import { projectManager } from '@main/core/projects/project-manager'
 import { runtimeManager } from '@main/core/runtime/runtime-manager'
+import { releaseWatchingSenders } from '@main/core/sender-subscriptions'
 import { appScope } from '@main/app/app-scope'
 import { log } from '@main/lib/logger'
 import { beginSessionLifeHostQuit } from '@main/core/sessions/session-life'
 
-export function createSessionHostShutdown(stopAllAppBackgrounds: () => void, stopAllAppPrograms: () => void | Promise<void>) {
+export function createSessionHostShutdown(stopAllAppBackgrounds: () => void, stopAllAppPrograms: () => void | Promise<void>, stopAllPageWatches: () => void) {
   let stopActivityCollector: (() => void) | null = null
 
   /**
@@ -64,6 +65,9 @@ export function createSessionHostShutdown(stopAllAppBackgrounds: () => void, sto
     await runPhase('resource-sampler', stopResourceSampler)
     await runPhase('pr-sync', () => prSyncScheduler.dispose())
     await runPhase('acp-agent-status', () => acpAgentStatusBridge.dispose())
+    // The window and its App pages are still open: what they watch holds the projects and the runtime closed below.
+    await runPhase('window-watches', releaseWatchingSenders)
+    await runPhase('app-page-watches', stopAllPageWatches)
     await runPhase('project-release', () => projectManager.release())
     await runPhase('project-dispose', () => projectManager.dispose())
     await runPhase('runtime-manager', () => runtimeManager.dispose())

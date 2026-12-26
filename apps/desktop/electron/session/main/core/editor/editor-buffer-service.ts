@@ -7,15 +7,16 @@ export class EditorBufferService {
     projectId: string,
     workspaceId: string,
     filePath: string,
-    content: string
+    content: string,
+    base: string | null = null
   ): Promise<void> {
     const id = `${projectId}:${workspaceId}:${filePath}`;
     await db
       .insert(editorBuffers)
-      .values({ id, projectId, workspaceId, filePath, content, updatedAt: Date.now() })
+      .values({ id, projectId, workspaceId, filePath, content, base, updatedAt: Date.now() })
       .onConflictDoUpdate({
         target: editorBuffers.id,
-        set: { content, updatedAt: Date.now() },
+        set: { content, base, updatedAt: Date.now() },
       });
   }
 
@@ -31,9 +32,9 @@ export class EditorBufferService {
   async listBuffers(
     projectId: string,
     workspaceId: string
-  ): Promise<{ filePath: string; content: string }[]> {
+  ): Promise<{ filePath: string; content: string; base: string | null }[]> {
     const rows = await db
-      .select({ filePath: editorBuffers.filePath, content: editorBuffers.content })
+      .select({ filePath: editorBuffers.filePath, content: editorBuffers.content, base: editorBuffers.base })
       .from(editorBuffers)
       .where(
         and(eq(editorBuffers.projectId, projectId), eq(editorBuffers.workspaceId, workspaceId))

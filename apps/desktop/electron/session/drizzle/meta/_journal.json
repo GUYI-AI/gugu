@@ -505,6 +505,13 @@
       "when": 1797184579506,
       "tag": "0072_message_cache_wakes",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1798280400000,
+      "tag": "0073_editor_buffer_base",
+      "breakpoints": true
     }
   ]
 }

@@ -68,7 +68,10 @@ const changedGroupFiles = vi.fn(async (chatId: string, _reader: string | null, w
   ({ entries: (wanted.all ? [] : wanted.ids).map((id) => ({ id, chat: chatId, name: 'board.json', updatedAt: STAMP })), gone: [] as string[] }));
 const chatsOf = vi.fn(async () => []);
 const chatMembersOf = vi.fn(async () => []);
+const watchAppFolder = vi.fn();
 vi.mock('@main/core/apps/app-files', () => ({
+  watchAppFile: vi.fn(),
+  watchAppFolder,
   resourceChatOf: async (chatId: string) => chatId === TOPIC ? FOLDER_CHAT : chatId,
   changedGroupFiles,
   chatsOf,
@@ -87,7 +90,7 @@ const messagesHistory = vi.fn(async () => ({ messages: [], next: null }));
 vi.mock('@main/core/apps/app-send', () => ({ dispatchForApp, messagesForApp: { history: messagesHistory, search: vi.fn() } }));
 
 const { attachProgramSurface, endCallsIn, setProgramSurfaceBridge } = await import('./app-program-surface');
-const { answerCall, notifyGroupWorkspaceChanged, stopPageWatches } = await import('./app-bridge');
+const { answerCall, notifyGroupWorkspaceChanged, stopAllPageWatches, stopPageWatches } = await import('./app-bridge');
 setProgramSurfaceBridge({ answerCall, stopPageWatches });
 const { APP_FRAME_MARKER } = await import('@shared/extensions/app-runtime-protocol');
 
@@ -662,6 +665,19 @@ describe('an App program as a caller of its App (F16)', () => {
       t: 'event',
       event: { type: 'filesChanged', watchId: 'board-watch', place: { chat: BOARD_CHAT }, change: { kind: 'entries', entries: [{ id: 'board-1', chat: BOARD_CHAT, name: 'board.json', updatedAt: STAMP }], gone: [] } },
     });
+  });
+
+  it('at quit every page still open lets go of the folder it watches', async () => {
+    granted.add('files:read');
+    const stops = [vi.fn(() => { throw new Error('already closed'); }), vi.fn()];
+    for (const [i, stop] of stops.entries()) {
+      watchAppFolder.mockResolvedValueOnce(stop);
+      const child = fakeChild();
+      attachProgramSurface('board', child as unknown as ChildProcess);
+      expect(await call(child, 13 + i, 'filesWatch', { watchId: 'folder', place: { workspace: `session:s${i}` }, on: true })).toMatchObject({ ok: true });
+    }
+    expect(() => stopAllPageWatches()).toThrow('already closed');
+    for (const stop of stops) expect(stop).toHaveBeenCalledOnce();
   });
 
   it('file sync frames go both ways on the IPC channel, as a page\'s port carries them', () => {

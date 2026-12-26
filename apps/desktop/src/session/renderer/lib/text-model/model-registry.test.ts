@@ -26,6 +26,7 @@ const fileMocks = vi.hoisted(() => ({
   writeFile: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ success: true, data: { success: true, bytesWritten: 1 } })),
   saveBuffer: vi.fn(async (..._args: unknown[]): Promise<void> => {}),
   clearBuffer: vi.fn(async (..._args: unknown[]): Promise<void> => {}),
+  listBuffers: vi.fn(async (..._args: unknown[]): Promise<{ filePath: string; content: string; base: string | null }[]> => []),
   fileExists: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ success: true, data: { exists: true, isDirectory: false } })),
 }));
 
@@ -57,6 +58,7 @@ vi.mock('@renderer/lib/ipc', () => ({
       editor: {
         saveBuffer: fileMocks.saveBuffer,
         clearBuffer: fileMocks.clearBuffer,
+        listBuffers: fileMocks.listBuffers,
       },
     },
   },
@@ -635,8 +637,70 @@ describe('TextModelRegistry', () => {
     fileMocks.saveBuffer.mockClear();
     const { registry, uri } = await openDirty('closing.md', 'old\n', 'last edit\n');
     registry.unregisterModel(uri);
-    await vi.waitFor(() => expect(fileMocks.saveBuffer).toHaveBeenCalledWith('project', 'workspace', 'closing.md', 'last edit\n'));
+    await vi.waitFor(() => expect(fileMocks.saveBuffer).toHaveBeenCalledWith('project', 'workspace', 'closing.md', 'last edit\n', 'old\n'));
     expect(registry.isDirty(uri)).toBe(true);
+  });
+
+  it('keeps edits for recovery while the person goes on typing, one write at a time', async () => {
+    vi.useFakeTimers();
+    fileMocks.saveBuffer.mockClear();
+    const { registry, uri } = await openDirty('typing.md', 'old\n', '');
+    const model = registry.getModelByUri(uri)!;
+    const type = async (times: number) => { for (let i = 0; i < times; i += 1) { model.edit({ from: model.doc.length, insert: 'x' }); await vi.advanceTimersByTimeAsync(100); } };
+    await type(12);
+    expect(fileMocks.saveBuffer).toHaveBeenCalledTimes(2);
+    let finish!: () => void;
+    fileMocks.saveBuffer.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await type(20);
+    expect(fileMocks.saveBuffer).toHaveBeenCalledTimes(3);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'typing.md', 'x'.repeat(32), 'old\n');
+  });
+
+  describe('text kept from before the app was closed', () => {
+    const open = async (name: string, onDisk: string, kept: { content: string; base: string | null }) => {
+      vi.useFakeTimers();
+      fileMocks.saveBuffer.mockClear();
+      fileMocks.clearBuffer.mockClear();
+      fileMocks.listBuffers.mockResolvedValueOnce([{ filePath: 'another.md', content: 'not this', base: '' }, { filePath: name, ...kept }]);
+      fileMocks.readFile.mockImplementationOnce(async () => disk(onDisk));
+      const registry = new TextModelRegistry();
+      const uri = await registry.registerModel('project', 'workspace', '/ws', name, 'markdown', 'disk');
+      await Promise.all([0, 1].map(() => registry.registerModel('project', 'workspace', '/ws', name, 'markdown', 'buffer')));
+      return { registry, uri };
+    };
+
+    it('is there again as unsaved edits, and saved it is written', async () => {
+      const { registry, uri } = await open('again.md', 'one\n', { content: 'typed one\n', base: 'one\n' });
+      expect([registry.getValue(uri), registry.getDiskValue(uri), registry.isDirty(uri)]).toEqual(['typed one\n', 'one\n', true]);
+      expect(await registry.saveFileToDisk(uri)).toBe('typed one\n');
+      expect(fileMocks.clearBuffer).toHaveBeenCalledWith('project', 'workspace', 'again.md');
+    });
+
+    it('stands beside what someone else changed in the file meanwhile, and is kept anew against that', async () => {
+      const { registry, uri } = await open('changed.md', 'one\r\ntwo\r\nthree, theirs\r\n', { content: 'typed one\r\ntwo\r\nthree\r\n', base: 'one\r\ntwo\r\nthree\r\n' });
+      const both = 'typed one\r\ntwo\r\nthree, theirs\r\n';
+      expect([registry.getValue(uri), registry.isDirty(uri)]).toEqual([both, true]);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'changed.md', both, 'one\r\ntwo\r\nthree, theirs\r\n');
+    });
+
+    it.each([['put back', 'one\n'], ['kept without what it was typed against', null]])('is still kept after the file was only looked at: %s', async (_name, base) => {
+      const { registry, uri } = await open('looked-at.md', 'one\n', { content: 'typed one\n', base });
+      if (base === null) expect([registry.getValue(uri), registry.isDirty(uri)]).toEqual(['one\n', false]);
+      registry.unregisterModel(uri);
+      registry.unregisterModel(uri);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(fileMocks.clearBuffer).not.toHaveBeenCalled();
+    });
+
+    it('is cleared once the file says the same', async () => {
+      const { registry, uri } = await open('same.md', 'typed one\n', { content: 'typed one\n', base: 'one\n' });
+      expect(registry.isDirty(uri)).toBe(false);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(fileMocks.clearBuffer).toHaveBeenCalledWith('project', 'workspace', 'same.md');
+    });
   });
 
   it('keeps recovery writes ordered behind an older in-flight autosave', async () => {
@@ -652,7 +716,7 @@ describe('TextModelRegistry', () => {
     registry.unregisterModel(uri);
     finish();
     await vi.advanceTimersByTimeAsync(0);
-    expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'recovery.md', 'latest edit\n');
+    expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'recovery.md', 'latest edit\n', 'old\n');
   });
 
   it('clears an older recovery write only after it completes and the disk save is acknowledged', async () => {
@@ -698,7 +762,7 @@ describe('TextModelRegistry', () => {
     expect(await saving).toBe('saved\n');
     expect(registry.getDiskValue(uri)).toBe('saved\n');
     expect(registry.isDirty(uri)).toBe(true);
-    expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'late-edit.md', 'saved\nnew edit\n');
+    expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'late-edit.md', 'saved\nnew edit\n', 'saved\n');
   });
 
   it('a disk reload is not an undo step: undo takes back only your own edit', async () => {

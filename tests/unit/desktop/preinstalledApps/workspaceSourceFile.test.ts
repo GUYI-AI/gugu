@@ -187,7 +187,7 @@ describe('a file edited as a whole', () => {
     expect(r.file.deleted).toBe(false)
   })
 
-  test('edits survive a crash: kept after a pause, or as the page goes; a save or discarding clears them', async () => {
+  test('edits survive a crash: kept soon after, or as the page goes; a save or discarding clears them', async () => {
     vi.useFakeTimers()
     try {
       const r = rig('a\n')
@@ -203,6 +203,65 @@ describe('a file edited as a whole', () => {
       r.type('d\n')
       r.file.flush()
       r.file.discard()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(r.drafts.value).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('edits are kept while the person goes on typing, one draft on its way at a time; a save clears the draft on its way', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig('')
+      let typed = ''
+      const type = async (times: number) => { for (let i = 0; i < times; i += 1) { r.type(typed += 'x'); await vi.advanceTimersByTimeAsync(100) } }
+      await type(12)
+      expect(r.drafts.value).toBe('x'.repeat(10))
+      let finish!: () => void
+      const put = r.io.draft.put.getMockImplementation()!
+      r.io.draft.put.mockImplementationOnce(async (text) => { await new Promise<void>((resolve) => { finish = resolve }); await put(text) })
+      r.io.draft.put.mockClear()
+      await type(20)
+      expect(r.io.draft.put).toHaveBeenCalledOnce()
+      await r.file.save()
+      finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(r.drafts.value).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('typed back to what the file says: the draft of what was typed before goes too', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig('a\n')
+      r.type('ax\n')
+      await vi.advanceTimersByTimeAsync(600)
+      expect(r.drafts.value).toBe('ax\n')
+      r.type('a\n')
+      r.file.flush()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(r.drafts.value).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('someone changes the file under unsaved edits: the draft holds both, and goes when nothing is left unsaved', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig('one\ntwo\nthree\nfour\nfive\n')
+      r.type('ONE\ntwo\nthree\nfour\nfive\n')
+      await vi.advanceTimersByTimeAsync(600)
+      r.onDisk.value = 'one\ntwo\nthree\nfour\nFIVE\n'
+      await r.file.refresh()
+      await vi.advanceTimersByTimeAsync(600)
+      expect(r.drafts.value).toBe('ONE\ntwo\nthree\nfour\nFIVE\n')
+      r.onDisk.value = 'ONE\ntwo\nthree\nfour\nFIVE\n'
+      await r.file.refresh()
+      await vi.advanceTimersByTimeAsync(600)
       expect(r.drafts.value).toBeNull()
     } finally {
       vi.useRealTimers()

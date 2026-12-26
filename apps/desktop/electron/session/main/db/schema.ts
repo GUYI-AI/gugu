@@ -691,6 +691,8 @@ export const editorBuffers = sqliteTable(
     filePath: text('file_path').notNull(),
     content: text('content').notNull(),
     updatedAt: integer('updated_at').notNull(),
+    /** The file as the edits were made against it; none where the editor did not say. */
+    base: text('base'),
   },
   (table) => ({
     workspaceFileIdx: index('idx_editor_buffers_workspace_file').on(

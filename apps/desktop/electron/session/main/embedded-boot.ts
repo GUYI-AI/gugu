@@ -432,7 +432,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   setStopDatabaseMaintenance(installDatabaseMaintenance(browserFeatures))
 }
 
-const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown(appHostShutdown.stopBackgrounds, appHostShutdown.stopPrograms)
+const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown(appHostShutdown.stopBackgrounds, appHostShutdown.stopPrograms, appHostShutdown.stopPageWatches)
 export { disposeEmdashModule }
 
 // @@@sessionpage TASKPAGE-FUSION — module-boundary CONTROL-CHANNEL entries (owner #43: the host reaches
