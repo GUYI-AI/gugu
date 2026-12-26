@@ -1,5 +1,6 @@
 import { nativeIOSAccountClosure } from './iosAccountClosure'
 import { saveStreamToDevice, saveToDevice, shareToApps } from './capacitorShare'
+import { subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
 import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -75,6 +76,8 @@ export const iosPlatform: AppPlatform = {
   shareToApps,
   getAppVersion: async () => readIOSAppVersion(),
   readDeviceFreeCreditsStatus: readPhoneFreeCreditsStatus,
+  watchOpenedLinks: watchNativeOpenedLinks,
+  subscribeOpenedLinks: (listener, onError) => subscribeNativeOpenedLinks('navigation', listener, onError),
   writeClipboardText: async (string) => { await Clipboard.write({ string }) },
   subscribeAppForeground(listener, onError) {
     let active = true

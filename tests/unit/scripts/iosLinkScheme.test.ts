@@ -10,7 +10,7 @@ it('the iPhone app registers the link scheme of its tier, production and Beta ap
   const project = readFileSync(`${app}/App.xcodeproj/project.pbxproj`, 'utf8')
   const settings = [...project.matchAll(/GUGU_IOS_LINK_SCHEME(_\w*)? = "?([^";]+)"?;/g)].map(([, tier, value]) => [tier ?? '', value])
   const once = [
-    ['_', guguLinkScheme({ devLaunch: false })],
+    ['_', guguLinkScheme({ tier: undefined, devLaunch: false })],
     ['_production', guguLinkScheme({ tier: 'production', devLaunch: false })],
     ['_beta', guguLinkScheme({ tier: 'beta', devLaunch: false })],
     ['', '$(GUGU_IOS_LINK_SCHEME_$(GUGU_TIER))'],
