@@ -9,7 +9,10 @@ import { log } from '@gugu/session-shared/logger';
 const REFUSED_REQUEST = /^I\d{4} .*\] Failed to make code assist backend request \([^)\s]+:(\w+)\): (\{\r?\n[\s\S]*?^\})\r?$/gm;
 const HELP_DETAIL = 'type.googleapis.com/google.rpc.Help';
 /** Where Google sends a person about their account. Other google.com hosts serve other people's pages and redirects. */
-const HELP_HOSTS = new Set(['accounts.google.com', 'support.google.com', 'cloud.google.com', 'console.cloud.google.com', 'developers.google.com']);
+const HELP_HOSTS = new Set([
+  'accounts.google.com', 'support.google.com', 'cloud.google.com', 'console.cloud.google.com', 'console.developers.google.com',
+  'developers.google.com',
+]);
 
 export type AgyRefusal = { method: string; message: string; helpLink?: HelpLink };
 

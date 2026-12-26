@@ -92,8 +92,7 @@ async function readJournal(sessionId: string, turn: FeedbackContext['turn']) {
   }
   if (index < 0) matchedBy = null
   const through = index >= 0 ? turns.slice(0, index + 1) : turns
-  const sent = through.slice(-JOURNAL_TURNS).map((entry) => entry.outcome ? { ...entry, outcome: withoutHelpLink(entry.outcome) } : entry)
-  return { turnId: turn?.id ?? null, matchedBy, turns: sent.map((entry) => redactAll(JSON.stringify(entry))) }
+  return { turnId: turn?.id ?? null, matchedBy, turns: through.slice(-JOURNAL_TURNS).map((entry) => redactAll(JSON.stringify(withoutHelpLink(entry)))) }
 }
 
 /** The agent's own record lines in the record window. Records kept in a database (no line timestamps) are left out. */

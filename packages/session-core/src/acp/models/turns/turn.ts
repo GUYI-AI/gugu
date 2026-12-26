@@ -142,13 +142,6 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
 ]);
 export type TranscriptTurnOutcome = z.infer<typeof transcriptTurnOutcomeSchema>;
 
-/** The outcome as it leaves the person's interface: the page that lifts a refusal is addressed to their account. */
-export function withoutHelpLink(outcome: TranscriptTurnOutcome): TranscriptTurnOutcome {
-  if (outcome.kind !== 'error') return outcome;
-  const { helpLink: _, ...shown } = outcome;
-  return shown;
-}
-
 export const transcriptTurnSchema = z.object({
   foreground: foregroundEndSchema.optional(),
   /** Reducer-generated turn id used to scope all item ids in this exchange. */
@@ -200,6 +193,24 @@ export const transcriptTurnSchema = z.object({
   hostEnd: z.object({ at: z.number() }).optional(),
 });
 export type TranscriptTurn = z.infer<typeof transcriptTurnSchema>;
+
+/**
+ * The turn as it leaves the person's interface: the page that lifts a refusal is addressed to their account. The cell
+ * keeps it on `outcome` only; turns written before that hold it in `foreground._meta` as well.
+ */
+export function withoutHelpLink(turn: TranscriptTurn): TranscriptTurn {
+  const { outcome, foreground } = turn;
+  const sent = { ...turn };
+  if (outcome?.kind === 'error') {
+    const { helpLink: _, ...shown } = outcome;
+    sent.outcome = shown;
+  }
+  if (foreground?._meta) {
+    const { helpLink: _, ...meta } = foreground._meta;
+    sent.foreground = { ...foreground, _meta: meta };
+  }
+  return sent;
+}
 
 /** Where a turn stands among a session's turns. */
 export type TurnPlace = Pick<TranscriptTurn, 'seq' | 'ahead'>;
