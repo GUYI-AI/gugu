@@ -12,6 +12,7 @@ import { followLink } from '../../lib/guguLinks'
 import { rendererLogger } from '../../lib/log'
 import { useRosterCells } from '../../lib/rosterChanges'
 import { messageForUser } from '../../lib/userFacingError'
+import { useChatStore } from '../../store/chatContext'
 import { useContactsStore } from '../../store/contactsContext'
 import { SettingsPageFrame, SettingsPageHead } from '../chat/groupSettingsUi'
 import { settingsBodyStyle, settingsMobileBodyStyle } from '../chat/groupSettingsStyles'
@@ -40,7 +41,8 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
   const { t: messaging } = useTranslation('messaging')
   const { toast } = useToast()
   const mobile = useMobileShell()
-  const { groupChats, refreshGroups } = useContactsStore()
+  const { groupChats } = useContactsStore()
+  const { refreshChats } = useChatStore('refreshChats')
   const memberships = useGroupMemberships(groupChats)
   const groups = memberships.all(agent.id)
   const rooms = useRosterCells(groups.map((group) => group.id))
@@ -112,10 +114,8 @@ export function AgentGroupsPage({ agent, onBack, onOpened }: {
       { count: room.seats.length })
   }
 
-  const retry = () => {
-    void refreshGroups()
-    for (const group of groupChats) void groupRoster.refresh(group.id)
-  }
+  // What failed is the list of my groups, or the seats of one of them.
+  const retry = () => Promise.all([refreshChats(), ...groupChats.map((group) => groupRoster.refresh(group.id))])
 
   const bar = `shrink-0 border-t border-[var(--border)] ${mobile
     ? 'flex flex-wrap gap-2 px-4 pt-2 pb-[max(24px,env(safe-area-inset-bottom))]'
