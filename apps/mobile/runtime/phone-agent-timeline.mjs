@@ -84,7 +84,8 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
   const jobsIn = (agent, epoch) => jobsOf(agent).filter((job) => epochOf(agent, job) === epoch)
   /** A turn that ended is in its record: one that is not there was lost with it. */
   const recordLost = (jobs, piEntries) => jobs.some((job) => job.status === 'done' && !piEntries.some((entry) => !job.inputRecordId || piRecordId(entry) === job.inputRecordId))
-  const line = (key, reason, title) => ({ key, event: { kind: 'context_reset', reason, title } })
+  /** A line of its own turn: a turn keeps only one. */
+  const line = (key, reason, title) => [{ key, event: { kind: 'context_reset', reason, title } }, { key: `${key}:end`, boundary: { kind: 'turn_end', stopReason: 'end_turn' } }]
   /** `contexts`: `{epoch, path, seen, broken}`, oldest first; the owner reads them all, whichever the agent still sees. */
   const sourceFor = (agent, contexts) => {
     let sink
@@ -122,10 +123,8 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
       const merged = parts.flatMap((part) => {
         const entries = entriesOf(part)
         // An ended context whose record is gone says so in its place, and the rest of the chat still opens.
-        if (part.broken) entries.push(line(`phone-record:${part.epoch}`, 'Record unreadable', phoneText().earlierUnreadable))
-        return part.seen || !entries.length ? entries : [...entries,
-          line(`phone-access:${part.epoch}`, 'Phone data access changed', phoneText().accessChanged),
-          { key: `phone-access:${part.epoch}:end`, boundary: { kind: 'turn_end', stopReason: 'end_turn' } }]
+        if (part.broken) entries.push(...line(`phone-record:${part.epoch}`, 'Record unreadable', phoneText().earlierUnreadable))
+        return part.seen || !entries.length ? entries : [...entries, ...line(`phone-access:${part.epoch}`, 'Phone data access changed', phoneText().accessChanged)]
       })
       const prefix = published.length <= merged.length && published.every((entry, i) => JSON.stringify(entry) === JSON.stringify(merged[i]))
       if (!prefix) { sink.onReset('source_replaced'); published = [] }
