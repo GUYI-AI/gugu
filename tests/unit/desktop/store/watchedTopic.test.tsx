@@ -9,8 +9,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn(async () => undefined) }))
 const topic = { id: 't-1', kind: 'topic', source_chat_id: 'g-1', name: 'plan' } as ChatItem
 vi.mock('../../../../apps/desktop/src/lib/readableTopic', () => ({ readableTopic: { refresh } }))
-vi.mock('../../../../apps/desktop/src/lib/replica', async original => ({
-  ...await original<object>(),
+vi.mock('../../../../apps/desktop/src/lib/replica', () => ({
   useReplica: (_replica: unknown, args: unknown) => args ? { state: 'value', value: topic } : { state: 'unknown' },
   valueOf: (reading: { state: string; value?: unknown }) => reading.state === 'value' ? reading.value : undefined,
 }))

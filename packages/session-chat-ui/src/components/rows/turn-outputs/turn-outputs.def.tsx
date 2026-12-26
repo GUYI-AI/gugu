@@ -66,7 +66,7 @@ function OutputFile(props: { id: string; output: OpenedOutput }) {
   const canOpen = () => !reason() && !!commands().onOpenOutput;
   return <FileCard outputId={props.id} name={look().name} title={reason() || look().name} icon={look().kind === 'page' ? <IconGlobe /> : undefined} disabled={!canOpen()}
     label={canOpen() ? t('transcript.outputOpenLabel', { name: look().name }) : undefined}
-    detail={reason() || (look().kind === 'page' ? t('transcript.outputWebsite') : commands().agentFileDetail?.(fileTypeText(look().name, t)) ?? fileTypeText(look().name, t))}
+    detail={reason() || (look().kind === 'page' ? t('transcript.outputWebsite') : fileTypeText(look().name, t))}
     onOpen={() => commands().onOpenOutput?.({ output: props.output, itemId: props.id })}
     end={<Show when={canOpen()}><OpenWithButton output={props.output} itemId={props.id} name={look().name} /></Show>} />;
 }

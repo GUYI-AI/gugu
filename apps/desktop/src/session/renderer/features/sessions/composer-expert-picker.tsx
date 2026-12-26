@@ -5,8 +5,8 @@ import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { RowHoverCard } from '@/components/ui/RowHoverCard';
 import { RowHoverCardController, useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
-import { useReplica, valueOf } from '@/lib/replica';
-import { expertCatalog, expertMatches, localizedCatalog, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { expertMatches, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { useExpertCatalog } from '@renderer/features/apps/market-experts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 
@@ -17,18 +17,8 @@ const row = 'group';
 /** A row's card beside it: the product's row hover card (its wait, its swap, its turn to the other side where there is no room). */
 const expertPreviewCard = new RowHoverCardController('composer-expert');
 
-export function useExpertCatalog(): ExpertCatalog | undefined {
-  return useLocalizedCatalog(valueOf(useReplica(expertCatalog, [])));
-}
-
-/** The catalog in the reader's UI language (`localizedCatalog`). */
-export function useLocalizedCatalog(catalog: ExpertCatalog | undefined): ExpertCatalog | undefined {
-  const { locale } = useSessionMessages();
-  return useMemo(() => catalog && localizedCatalog(catalog, locale), [catalog, locale]);
-}
-
 /** A team's lead and members, in that order, as the catalog has them. */
-export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
+function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
   return [team.teamLeadId, ...team.teamMemberIds].flatMap((id) => {
     const person = id ? catalog.byId[id] : undefined;
     return person ? [person] : [];
@@ -36,11 +26,11 @@ export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
 }
 
 /**
- * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (the market page's
- * team head drawn small; `memberSize` overrides that, as in the chip, where a small face would vanish). `ring` is the
- * surface it sits on: each member's face is cut from the one before by it.
+ * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (`memberSize` sets
+ * how small, as in the chip, where a small face would vanish). `ring` is the surface it sits on: each member's face is
+ * cut from the one before by it.
  */
-export function ExpertFace({ catalog, expert, size, members = 2, memberSize, ring = 'var(--menu-bg)' }: {
+function ExpertFace({ catalog, expert, size, members = 2, memberSize, ring = 'var(--menu-bg)' }: {
   catalog: ExpertCatalog; expert: Expert; size: number; members?: number; memberSize?: number; ring?: string;
 }) {
   if (expert.kind === 'expert') return <ExpertAvatar expert={expert} size={size} />;

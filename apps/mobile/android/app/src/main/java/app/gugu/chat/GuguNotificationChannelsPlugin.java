@@ -105,7 +105,11 @@ public class GuguNotificationChannelsPlugin extends Plugin {
         status.put("enabled", manager.areNotificationsEnabled());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = manager.getNotificationChannel(channelId(call));
-            if (channel != null) status.put("importance", channel.getImportance());
+            if (channel != null) {
+                status.put("importance", channel.getImportance());
+                status.put("vibrates", channel.shouldVibrate());
+                status.put("sounds", channel.getSound() != null);
+            }
         }
         call.resolve(status);
     }

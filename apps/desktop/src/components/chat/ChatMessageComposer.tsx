@@ -24,7 +24,7 @@ import { sessionComposerDockedWidthClassName } from '../../session/renderer/feat
 import { useChatSessionDrop } from './useChatSessionDrop'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
-import { useChatDraftState, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
+import { useChatDraftState, makeDraftAttachment } from './useChatDraft'
 import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
 import { draftPhoto, useDraftPhotos } from './draftPhotos'
@@ -39,6 +39,7 @@ import { useComposerVerbTakeover } from './useComposerVerbTakeover'
 import { ChatComposerContextBands } from './ChatComposerContextBands'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import type { ChatMessageComposerProps } from './chatComposerModels'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
 import { useGroupMentionHint } from './useGroupMentionHint'
 import { DraftNotification } from './DraftNotification'
@@ -55,21 +56,21 @@ const EMPTY_MESSAGES: NonNullable<ChatMessageComposerProps['messages']> = []
 /** Chat-specific delivery and context around the same editor used by ACP tasks. */
 export const ChatMessageComposer = observer(function ChatMessageComposer(props: ChatMessageComposerProps) {
   const { chatId, isGroupChat, groupMembers = EMPTY_MEMBERS, currentUserId, agentStatuses = EMPTY_STATUSES,
-    placeholder, mentionToInsert, onMentionInserted, quoteContent, onExitWhisper: exitWhisper,
+    placeholder, mentionToInsert, onMentionInserted, quoteContent,
     messages = EMPTY_MESSAGES, hidden = false } = props
-  const [publicQuote, setPublicQuote] = useState<typeof quoteContent>(null)
   const replySource = quoteContent?.source
   const { draftWhispers, setDraftWhisper } = useChatStore('draftWhispers', 'setDraftWhisper')
-  const whisperTo = props.whisperTarget?.userId ?? (chatId ? draftWhispers[chatId] : undefined)
-  const delivery = resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
-    toUserIds: whisperTo ? [whisperTo] : [],
-    whisper: whisperTo ? true : quoteContent && publicQuote === quoteContent ? false : undefined })
-  const privatePeer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
+  const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
+  const privatePeer = chatId ? draftWhispers[chatId] : undefined
+  // The draft alone says whom the words go to; a quoted whisper with nobody of mine to answer cannot be answered.
+  const delivery = replySource?.is_whisper && !resolveReplyDelivery({ senderUserId: currentUserId, source: replySource,
+    ownsAgent: (id) => isOwnedAgent(identitiesById[id], currentUserId) })
+    ? null : { toUserIds: privatePeer ? [privatePeer] : [], isWhisper: !!privatePeer }
   const aliases = useContactAliases()
-  const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: shownAs(groupMembers.find((member) => member.id === privatePeer)?.name
-    ?? (props.whisperTarget?.userId === privatePeer ? props.whisperTarget.displayName : quoteContent?.senderName ?? privatePeer), aliases[privatePeer]) } : null,
-  [privatePeer, groupMembers, props.whisperTarget, quoteContent?.senderName, aliases])
-  const onExitWhisper = useCallback(() => { setPublicQuote(quoteContent); if (chatId) setDraftWhisper(chatId, null); exitWhisper?.() }, [quoteContent, chatId, setDraftWhisper, exitWhisper])
+  const nameOf = useCallback((id: string) => shownAs(groupMembers.find((member) => member.id === id)?.name ?? identitiesById[id]?.display_name ?? id, aliases[id]),
+    [groupMembers, identitiesById, aliases])
+  const whisperTarget = useMemo(() => privatePeer ? { userId: privatePeer, displayName: nameOf(privatePeer) } : null, [privatePeer, nameOf])
+  const onExitWhisper = useCallback(() => { if (chatId) setDraftWhisper(chatId, null) }, [chatId, setDraftWhisper])
   const deliveryProps = { ...props, whisperTarget, onExitWhisper }
   const { t } = useTranslation('messaging')
   const replyUnavailable = !delivery || (!!quoteContent?.messageId && !replySource)
@@ -94,13 +95,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
   const inChatSlot = useInChatSlot()
   const takenOver = useComposerVerbTakeover(chatId)
-  const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
   const { members, mentionProvider, renderMentionIcon, pickOf } = useGroupMentionProvider({ chatId, isGroupChat: !!isGroupChat, groupMembers, currentUserId: currentUserId ?? null,
     agentStatuses, messages, replyToMessageId: quoteContent?.messageId, enabled: !whisperTarget })
   const activeIds = useSyncExternalStore(draft.live.subscribe, () => JSON.stringify(
     mentionTargets.length ? activeMentionPicks(draft.live.read(), mentionTargets, members).map(target => target.userId) : [],
   ))
-  const { sending, handleSend, planFor } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, annotationDraft, inputRef, mobile)
+  const strayImage = draft.attachments.find((item) => item.onlyTo && item.onlyTo !== privatePeer)?.onlyTo
+  const heldBack = strayImage ? t('composer.imageOnlyTo', { name: nameOf(strayImage) }) : undefined
+  const { sending, handleSend, planFor } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason, heldBack }, draft, members, annotationDraft, inputRef, mobile)
   const canSubmit = canSubmitDraft(hasWords, attachments.length, annotationDraft?.items ?? [], !!props.onSendAttachments)
   // Never deliver an in-flight sticker to another account, conversation, or whisper audience.
   const shelfOwner = props.personalStickerShelf && chatId ? currentUserId : null
@@ -124,7 +126,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const enqueueFiles = useCallback((files: File[], recentPhotoId?: string) => {
     const picked = fileSelection.choose(files)
     if (picked.length) setAttachments((pending) => [...pending, ...picked.map(({ file, id }) => ({
-      ...makePendingAttachment(file, id), recentPhotoId,
+      ...makeDraftAttachment(file, id), recentPhotoId,
     }))])
     return picked
   }, [fileSelection, setAttachments])
@@ -138,10 +140,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const currentAttachments = useRef(attachments)
   currentAttachments.current = attachments
   const replaceAttachment = (id: string, file: File, caption: string) => {
-    const previous = currentAttachments.current.find((item) => item.id === id)
-    if (!previous) return
-    revokeAttachmentPreviewUrls([previous])
-    setAttachments((pending) => pending.map((item) => item.id === id ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly,
+    if (!currentAttachments.current.some((item) => item.id === id)) return
+    setAttachments((pending) => pending.map((item) => item.id === id ? { ...makeDraftAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly, onlyTo: item.onlyTo,
       ...(item.photo ? { photo: draftPhoto(file, item.photo.asOriginal) } : {}) } : item))
     if (caption) editorApiRef.current?.insertText(caption, 'end')
   }
@@ -156,9 +156,16 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     editorApiRef.current?.insertMention({ id: mentionToInsert.id, label: mentionToInsert.name, name: mentionToInsert.name, kind: 'custom' }, { keepSelection: mentionToInsert.keepSelection })
     onMentionInserted?.()
   }, [mentionToInsert, onMentionInserted])
+  // The focus follows the person picking a quote, not one that comes with a chat's draft, is read again, or comes back
+  // from a failed send (the same quote as before).
+  const quoted = useRef({ chatId, quote: quoteContent, seen: new WeakSet<object>() })
   useEffect(() => {
-    if (quoteContent) scheduleComposerFocus('quote-attached', { target: () => inputRef.current })
-  }, [quoteContent])
+    const before = quoted.current
+    quoted.current = { ...before, chatId, quote: quoteContent }
+    if (!quoteContent) return
+    if (!quoteContent.stored && before.chatId === chatId && before.quote !== quoteContent && !before.seen.has(quoteContent)) scheduleComposerFocus('quote-attached', { target: () => inputRef.current })
+    before.seen.add(quoteContent)
+  }, [chatId, quoteContent])
   useEffect(() => {
     const attach = (event: Event) => {
       const files = (event as CustomEvent<{ files?: unknown }>).detail?.files
@@ -168,12 +175,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return () => window.removeEventListener(UI_EVENTS.composerAttachFiles, attach)
   }, [enqueueFiles])
 
-  const composerAttachments: ComposerAttachment[] = attachments.map((attachment) => ({
+  // A new list only when the files changed: the editor matches its pictures to each new list, and a send empties the
+  // editor one commit before the store's emptied list arrives here.
+  const composerAttachments = useMemo<ComposerAttachment[]>(() => attachments.map((attachment) => ({
     id: attachment.id, name: attachment.file.name, kind: attachment.kind === 'image' ? 'image' : 'file',
     previewUrl: attachment.previewUrl ?? undefined, mimeType: attachment.file.type, meta: formatAttachmentSize(attachment.file.size),
     hasLocalPreview: mobile,
     readOnly: attachment.readOnly === true,
-  }))
+  })), [attachments, mobile])
   const onMentionInsert = (item: MentionItem) => {
     const pick = pickOf(item)
     if (pick) setMentionTargets((picks) => picks.some((existing) => existing.userId === pick.userId) ? picks : [...picks, pick])
@@ -203,7 +212,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   }
   const stickersSendable = !!props.onSendAttachments
   const expressionPicker = (expressionsOpen || tray.expressionsShown) &&
-    <ExpressionPicker key={`${scope}:${tray.trayTurn}`} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId}
+    <ExpressionPicker key={`${scope}:${tray.trayTurn}`} mobile={mobile} anchor={() => inputRef.current?.closest('[data-slot="composer"]') ?? null} shelfUserId={shelfOwner} accountId={currentUserId}
       onClose={closePicker}
       onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
       onPackSticker={stickersSendable && chatId && currentUserId ? sendPickerSticker : undefined}
@@ -224,7 +233,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           onInputChange={setText} onSubmit={handleSend} onMentionInsert={onMentionInsert}
           mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} onCommand={runPromptCommand} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages onDirectoriesDropped={onDirectoriesDropped}
-          attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
+          attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => setAttachments((pending) => pending.filter((file) => next.some((item) => item.id === file.id)))}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
           beforeSubmit={<DraftNotification key={chatId} live={draft.live} planFor={planFor}
@@ -243,11 +252,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
         {draftPreview.panel}
         {tray.panel({ expressions: expressionPicker,
           recent: !hidden && !disabled ? { key: chatId ?? '', selected: new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : [])),
-            onRemove: (photo) => {
-              const removed = currentAttachments.current.filter(item => item.recentPhotoId === photo.id)
-              revokeAttachmentPreviewUrls(removed)
-              setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id))
-            } } : undefined })}
+            onRemove: (photo) => setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id)) } : undefined })}
       </div>
     </MessageProvider>
   </SessionUiTheme>

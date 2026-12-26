@@ -68,8 +68,6 @@ interface CodexPtyStartInfo {
   cwd: string
   /** The session page project the session runs in (the roster records it as the session's address). */
   projectId?: string | null
-  /** Product conversation owning this runtime-only fork; absent for ordinary PTY sessions. */
-  sourceSessionId?: string
   /** Plugin-owned startup prompt for fresh delivery-bridge paths; injected through app-server before TUI attach. */
   initialPrompt?: string
   /** Provider-native Codex thread to fork. The sessionpage divert replaces `codex fork <id>`, so it must
@@ -115,9 +113,6 @@ interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
     autonomy: SessionAutonomyCapability | null,
     includePromptBlocks: boolean,
     chatContext?: ProvisionedSessionpageAgent['chatContext'],
-    /** Facts already known during provisioning avoid another identity query (#5331). */
-    // #5331 Pass facts known during creation. In a test with the database 3 s away, the redundant identity read held up the Codex terminal surface.
-    identityFacts?: ProvisionedSessionpageAgent['agentIdentityFacts'],
   ) => Promise<Materialization>
   onTurnLifecycle?: (info: CodexPtyStartInfo, lifecycle: CodexTurnLifecycle) => void
 }
@@ -221,14 +216,12 @@ async function loadPtyEngineOptions(
     { permissionMode: resolveSessionPermissionMode(info) },
     !resumeThreadId,
     provisioned.chatContext,
-    provisioned.agentIdentityFacts,
   ), signal, (ms) => { codexSteps['capabilities-loaded'] = ms })
   // The bundle owns MCP, identity, model, permission and notify in threadConfig (#5380).
-  // The sidecar shares the TUI environment and thread store, including the default CODEX_HOME for runtime-only forks.
+  // The sidecar shares the TUI environment and thread store.
   const runContext = await resolveLocalAgentRunContext(info.providerId, {
     role: 'tui',
     sessionId: info.sessionId,
-    sourceSessionId: info.sourceSessionId,
   })
   // A later provider flag would override the platform route and misroute its token (#2507).
   const extraArgs = capabilities.extraArgs ?? []
@@ -379,7 +372,7 @@ async function provisionAndOverrideOnce(
   const codexSteps: Record<string, number> = {}
 
   const provisioned = await awaitStartupPhase(readSessionpageAgentBinding(
-    { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
+    { sessionId: info.sessionId, providerId: info.providerId, surface: 'tui' },
     deps,
     'codex terminal host',
   ), signal, (ms) => { codexSteps.provisioned = ms })

@@ -156,10 +156,6 @@ export interface MessageItem {
   reply_to_sender_user_id?: string | null
   reply_to_content?: string | null
   retracted_at: string | null
-  /** China edition: hidden because this person blocked its sender; it reads as taken back (@@@safety). */
-  blocked?: true
-  /** China edition: the message it answers is from someone this person blocked. */
-  reply_blocked?: true
   created_at: string
   /** Absent = a body-only row (messages_view has no reactions); it does not speak for the reactions already known. */
   reactions?: ReactionGroup[]
@@ -426,8 +422,6 @@ export interface CreateAgentOptions {
   runtimeType?: AgentRuntimeType
   // @@@1390 继承记忆开关（DB 落库；runtime 真用待记忆机制，见迁移注释）。缺省 true。
   inheritMemory?: boolean
-  // @@@1390 具体目标 Special Focus：注入 agent bootstrap 作"它是谁/做什么"指示 + DB 落库。
-  specialFocus?: string
   // 新 agent 选继承哪份全局记忆；来源仅限 Claude Code / Codex 本机 memory。
   memorySources?: ('claude-code' | 'codex')[]
   // 已读出的 owner 本机 memory 内容（按来源键），随创建命令交给目标设备。

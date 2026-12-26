@@ -10,7 +10,6 @@ import { agentBrowserStateOf } from './agent-browser-state';
 import { heldTaskPage } from './held-task-page';
 import { isExternalHttpUrl } from './browser-window-open';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
-import { appPresentation } from '../app-pages/bridge-host';
 
 function sendPointer(page: WebContents, params: Record<string, unknown>): void {
   const zoom = page.getZoomFactor();
@@ -50,12 +49,13 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   private readonly changed = () => this.emit('state');
   private readonly destroyed = () => this.emit('destroyed');
 
-  constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page, () => appPresentation().locale); }
+  constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page); }
 
   get surface(): WebContents { return this.page; }
 
   async startScreen(publish: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
-    await this.stopScreen();
+    // Not awaited: a stop that came in between would be undone by the generation taken after it.
+    void this.stopScreen();
     const generation = ++this.generation;
     const lease = acquireBrowserPage(this.page);
     this.lease = lease;

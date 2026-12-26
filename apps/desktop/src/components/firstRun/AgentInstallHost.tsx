@@ -4,11 +4,14 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { AgentProviderId } from '@gugu/session-plugins/agents'
 import { useAgentInstallationStatuses, useAgentInstallProgress } from '@renderer/lib/stores/use-agent-installation-statuses'
-import { InstallProgressRow } from '@renderer/features/settings/agents-page/InstallProgressRow'
+import { InstallProgressTrack } from '@renderer/features/settings/agents-page/InstallProgressRow'
+import { installProgressLine } from '@renderer/features/settings/agents-page/install-progress-line'
 import { getAgentInstallErrorPresentation } from '@renderer/features/settings/agents-page/agent-install'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { rpc } from '@renderer/lib/ipc'
+import { resolveActiveInstallation } from '@shared/core/agents/agent-payload'
 import { Button } from '../ui/Button'
+import { Download } from '@/lib/icons'
 import { useNotice } from '@/lib/notices'
 import { valueOf } from '@/lib/replica'
 import { fetchAppSettingValue, getAppSettingValueSnapshot } from '@renderer/features/settings/app-settings-client'
@@ -60,9 +63,9 @@ export function AgentInstallHost({ showNotification = true }: { showNotification
         return fail(getAgentInstallErrorPresentation(result.error, { translate }).message)
       }
       const status = await rpc.agents.getAgentInstallationStatus(id)
-      const managedReady = status?.used.kind === 'method' && status.used.method === 'mise'
-        && status.installations.some((copy) => copy.provenance.ours && copy.provenance.kind === 'mise' && copy.status === 'available')
-      return managedReady ? await ready(id) : fail(t('firstRun.harnessVerifyFailed'))
+      // Installing does not choose a copy: Gugu's has to be the one that runs. A program the person named keeps running.
+      const copy = status && resolveActiveInstallation(status.installations, status.used)
+      return copy?.provenance.ours && copy.status === 'available' ? await ready(id) : fail(t('firstRun.harnessVerifyFailed'))
     } catch (error) {
       fail(messageForUser(error))
     }
@@ -80,6 +83,8 @@ export function AgentInstallHost({ showNotification = true }: { showNotification
   const over = tasks.length === 0 && record.settings.state === 'value' && wanted.length === 0
   useNotice('first-run-install', showNotification && tasks.length > 0 ? {
     title: t('firstRun.backgroundInstall'), ongoing: true,
+    // One failed install is enough: it waits for a person, the others go on by themselves.
+    ...(tasks.some((task) => task.state === 'failed') ? { tier: 'error' as const } : { icon: <Download size={16} /> }),
     description: <div data-testid="first-run-install-notification">
       {tasks.map((task) => <InstallTaskRow key={task.id} task={task} name={valueOf(agents)?.find((agent) => agent.id === task.id)?.name ?? task.id}
         onRetry={() => void run(task.id)}
@@ -101,17 +106,29 @@ export function AgentInstallHost({ showNotification = true }: { showNotification
 
 function InstallTaskRow({ task, name, onRetry, onCancel }: { task: InstallTask; name: string; onRetry: () => void; onCancel: () => void }) {
   const { t } = useTranslation('main')
-  const progress = useAgentInstallProgress(task.id, task.state === 'installing')
+  const { translate } = useSessionMessages()
+  const installing = task.state === 'installing'
+  const progress = useAgentInstallProgress(task.id, installing)
   return (
     <div className="first-run-install-task">
       <div className="first-run-install-task-heading">
         <span>{name}</span>
-        {task.state === 'failed' ? <Button size="sm" variant="ghost" onClick={onRetry}>{t('firstRun.retry')}</Button> : null}
+        {task.state === 'failed' ? <Button size="sm" variant="ghost" onClick={onRetry}>{t('firstRun.retry')}</Button>
+          : installing ? <CancelInstall onCancel={onCancel} /> : null}
       </div>
-      {task.state === 'installing' ? <InstallProgressRow progress={progress} onCancel={onCancel} label={task.local && installReason(t, name, task.id, task.local)} /> : null}
-      {task.error ? <p className="ta-onb-error" role="alert">{task.error}</p> : null}
+      {installing && task.local ? <p className="first-run-install-task-line" data-testid="install-progress-heading">{installReason(t, name, task.id, task.local)}</p> : null}
+      {/* A failed task makes the whole card the alert; a Cancel that did not go through speaks for itself. */}
+      {task.error ? <p className="first-run-install-task-line" role={task.state === 'failed' ? undefined : 'alert'}>{task.error}</p> : null}
+      {task.state === 'failed' ? null : <InstallProgressTrack ratio={installProgressLine(progress, translate)?.ratio} compact className="first-run-install-task-bar mt-2 h-1" />}
     </div>
   )
+}
+
+/** Up only while installing, so a retry's Cancel can be pressed again. One press: the stop is a round trip. */
+function CancelInstall({ onCancel }: { onCancel: () => void }) {
+  const { translate } = useSessionMessages()
+  const [pressed, setPressed] = useState(false)
+  return <Button size="sm" variant="ghost" disabled={pressed} onClick={() => { setPressed(true); onCancel() }}>{translate('agentsPage.installCancel')}</Button>
 }
 
 /** The card's line while Gugu installs its own copy: why the one here was not used. */

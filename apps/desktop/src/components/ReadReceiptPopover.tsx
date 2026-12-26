@@ -166,7 +166,7 @@ function ReadReceiptList({ readers, unreaders, profileOf, closeList, testId }: {
           aria-label={t('message.receipt.title')}
           data-testid={testId}
           style={{
-            // 与 AgentSharePopover / ui/Menu 同一种浮层皮:--card 底 + --shadow-popover(hairline 在投影里),❌ 再叠一圈边框。
+            // 与 ui/Menu 同一种浮层皮:--card 底 + --shadow-popover(hairline 在投影里),❌ 再叠一圈边框。
             width: mobile ? 'min(304px, calc(100vw - 24px))' : 'max-content',
             minWidth: mobile ? 0 : 200,
             maxWidth: 'min(320px, calc(100vw - 16px))',

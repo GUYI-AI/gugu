@@ -431,7 +431,7 @@ export function parseGuguLink(raw: string, options: { supabaseUrl?: string } = {
   url = read.url
   if (host === 'app') {
     // One segment names the App detail. A tab link belongs to a build, never to a bundle or renderer origin.
-    if (/^gugu(?:-cn)?(?:-dev|-beta)?:$/.test(scheme) && !url.username && !url.password && !port && !url.hash
+    if (/^gugu(?:-dev|-beta)?:$/.test(scheme) && !url.username && !url.password && !port && !url.hash
       && /^\/[a-z0-9][a-z0-9-]{1,63}\/[a-z0-9][a-z0-9-]{0,31}(?:\/|$)/.test(url.pathname)) return readAppTabLink(raw, url)
     return readAppDetail(url, port)
   }

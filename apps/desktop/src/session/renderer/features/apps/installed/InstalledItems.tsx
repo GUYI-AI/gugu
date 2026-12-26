@@ -54,7 +54,7 @@ function ItemTile({ item, selected, managing, onSelect }: {
               if (item.busy) return
               void Promise.resolve(item.update?.()).catch((error: unknown) => notify({ tier: 'error', title: messageForUser(error) }))
             }}>
-            {item.busyLabel ?? (item.updateError ? t('staleRead.retry', { ns: 'common' }) : t('installedManager.update'))}
+            {item.busyLabel ?? (item.updateError ? t('staleRead.retry', { ns: 'common' }) : item.updateLabel ?? t('installedManager.update'))}
           </Button>}
           {item.offNote && <span className="mk-market-sub" title={item.offNote.message}>{item.offNote.label}</span>}
           {item.setEnabled && (

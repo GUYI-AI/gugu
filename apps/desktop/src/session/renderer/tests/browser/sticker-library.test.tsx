@@ -1,7 +1,10 @@
 import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
+import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ChatStoreProvider, useDraftAttachmentsStore } from '@/store/chatContext'
+import { chatStore } from '../../../../../../../tests/support/testHarness'
 import { createPortal, flushSync } from 'react-dom'
 import { expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -263,8 +266,8 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     expect(dialog.getByRole('heading', { name: 'Recently used' }).elements()).toHaveLength(0)
     expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
     const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
-    const pigeon = dialog.getByRole('tab', { name: 'Pigeon stickers', exact: true })
-    expect(dialog.getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+    const pigeon = dialog.getByRole('tab', { name: 'Gugu stickers', exact: true })
+    expect(dialog.getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Gugu stickers'])
     // Read while Emoji is still open, so Favorites opens drawn.
     await until('the first page is on its way', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
 
@@ -429,7 +432,7 @@ it.each([[392, 5], [298, 5], [239, 4], [191, 3]])('keeps the measured %i px grid
   }
 })
 
-it('renders a true empty shelf as one square dashed Add tile, not a trailing empty caption', async () => {
+it('renders a true empty shelf as one square filled Add tile, not a trailing empty caption', async () => {
   fakeLibrary()
   const fixture = await mountLibrary()
   try {
@@ -437,7 +440,7 @@ it('renders a true empty shelf as one square dashed Add tile, not a trailing emp
     const port = fixture.root.querySelector('[data-sticker-window]')!
     const { width, height, top, left } = button.getBoundingClientRect()
     expect(width).toBeCloseTo(height, 1)
-    expect(getComputedStyle(button).borderTopStyle).toBe('dashed')
+    expect(getComputedStyle(button).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
     expect(fixture.root.querySelectorAll('[data-library-card]')).toHaveLength(1)
     expect(top).toBe(port.getBoundingClientRect().top)
     expect(left).toBe(port.getBoundingClientRect().left)
@@ -470,7 +473,7 @@ it.each([[348, true], [350, false], [320, true]] as const)('fits the dark favori
     expect(page.getByRole('dialog', { name: 'Emoji & stickers', exact: true }).elements()).toHaveLength(0)
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
-    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Gugu stickers'])
     expect(buttons.map(button => button.querySelectorAll('svg, img').length)).toEqual([1, 1, 1])
     const { left, right } = picker.element().getBoundingClientRect()
     expect(left).toBeGreaterThanOrEqual(0)
@@ -497,12 +500,8 @@ it.each([[348, true], [350, false], [320, true]] as const)('fits the dark favori
     const inputBox = input.getBoundingClientRect()
     expect(cells[0]!.top - inputBox.bottom).toBe(18)
     const add = picker.element().querySelector<HTMLElement>('[data-sticker-add]')!
-    const pigeon = buttons[2]!.querySelector('img')!
-    const pigeonBox = pigeon.getBoundingClientRect()
     expect([icon.width, icon.height, inputBox.height, icon.left - search.left, inputBox.left - search.left]).toEqual([16, 16, 24, 12, 36])
-    expect([pigeonBox.width, pigeonBox.height]).toEqual([24, 24])
-    expect(pigeon.getAttribute('src')).toMatch(/^data:image\/svg/)
-    expect(getComputedStyle(pigeon).filter).toBe('invert(1)')
+    expect(buttons.map(button => button.querySelector('svg')!.getBoundingClientRect().width)).toEqual([20, 20, 20])
     expect(cells[0]!.height).toBeCloseTo(cells[0]!.width)
     expect(cells[1]!.left - cells[0]!.right).toBeCloseTo(8)
     const addStyle = getComputedStyle(add)
@@ -520,8 +519,8 @@ it.each([[348, true], [350, false], [320, true]] as const)('fits the dark favori
 
 
 
-    await picker.getByRole('tab', { name: 'Pigeon stickers' }).click()
-    const pack = picker.getByRole('toolbar', { name: 'Pigeon stickers' })
+    await picker.getByRole('tab', { name: 'Gugu stickers' }).click()
+    const pack = picker.getByRole('toolbar', { name: 'Gugu stickers' })
     await expect.element(pack).toBeVisible()
     const tile = pack.getByRole('button').first()
     await expect.element(tile).toBeVisible()
@@ -635,6 +634,11 @@ it('queues a second paste behind the in-flight one; neither batch shows a zero c
   } finally { release(); await fixture.close() }
 })
 
+/** A composer keeps its draft's files in the chat store. */
+function DraftFiles({ children }: { children: ReactNode }) {
+  return <ChatStoreProvider value={chatStore(useDraftAttachmentsStore())}>{children}</ChatStoreProvider>
+}
+
 it.each(['light', 'dark'] as const)('routes real composer clipboard events to the focused %s destination', async theme => {
   const remote = fakeLibrary(); notices.mockClear()
   const html = document.documentElement
@@ -655,8 +659,8 @@ it.each(['light', 'dark'] as const)('routes real composer clipboard events to th
     return event
   }
   try {
-    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId={'sticker-focus-' + theme} currentUserId={userId}
-      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    root.render(<LocalizationProvider><TooltipProvider><DraftFiles><ChatMessageComposer chatId={'sticker-focus-' + theme} currentUserId={userId}
+      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></DraftFiles></TooltipProvider></LocalizationProvider>)
     await page.getByTestId('chat-composer-expressions').click()
     const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
     const inactive = new DataTransfer()
@@ -747,4 +751,39 @@ it('does not write past the existing 240-sticker capacity and reports the canoni
     expect(remote.items).toHaveLength(240)
     expect(notices.mock.calls.map(([notice]) => notice.action)).toEqual([undefined])
   } finally { await fixture.close() }
+})
+
+it('opens above the composer box and keeps its height from tab to tab, with stickers or with none to show', async () => {
+  const remote = fakeLibrary()
+  await page.viewport(1000, 760)
+  const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
+  holder.style.cssText = 'position:absolute;top:600px;left:100px;width:700px'
+  const userId = 'test-sticker-panel-place'
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  remote.items.push(...stickerFixtures(3))
+  const release = remote.holdReads()
+  try {
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="panel-place" currentUserId={userId}
+      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    await page.getByTestId('chat-composer-expressions').click()
+    const picker = page.getByRole('dialog', { name: 'Emoji & stickers', exact: true })
+    await expect.element(picker).toBeVisible()
+    const place = () => { const { top, bottom, left } = picker.element().getBoundingClientRect(); return [top, bottom, left].map(Math.round) }
+    const box = holder.querySelector('[data-slot="composer"]')!.getBoundingClientRect()
+    await untilStable('the popover has settled', () => place().join())
+    const first = place()
+    expect(first.slice(1)).toEqual([Math.round(box.top) - 8, Math.round(box.left)])
+    await picker.getByRole('tab', { name: 'Favorites' }).click()
+    await until('the stickers are being read', () => !!picker.element().querySelector('[data-sticker-loading]'))
+    expect(place()).toEqual(first)
+    release()
+    await until('the stickers are listed', () => picker.element().querySelectorAll('[data-tile]').length === 4)
+    expect(place()).toEqual(first)
+    await picker.getByRole('searchbox').fill('nonexistent')
+    await until('nothing matches', () => picker.element().querySelectorAll('[data-tile]').length === 0)
+    expect(place()).toEqual(first)
+    await picker.getByRole('tab', { name: 'Gugu stickers' }).click()
+    await until('the pack is shown', () => picker.element().querySelectorAll('[data-tile]').length > 4)
+    expect(place()).toEqual(first)
+  } finally { release(); root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null) }
 })

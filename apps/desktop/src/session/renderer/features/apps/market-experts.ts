@@ -1,0 +1,119 @@
+import { useMemo } from 'react';
+import { HERE_HOST } from '@/components/appSlot/hereHost';
+import { expertCatalog, localizedCatalog, withMarket, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { replica, useReplica, valueOf, type Reading } from '@/lib/replica';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { base64ToBytes } from '@shared/lib/base64';
+import { marketExpertCopy, type MarketExpert } from '@shared/extensions/market-experts';
+import { appsApiOf, PHONE_HOST, phoneStore, unwrap, type PhoneStore } from './apps-api';
+import { MARKET } from './market-replicas';
+
+type ExpertMarketApi = Pick<PhoneStore, 'marketExperts' | 'marketExpert' | 'marketRead'>;
+
+/** This device's reader of the market. The web has none (the download site answers no page): it shows the account's experts. */
+function api(): ExpertMarketApi | null {
+  if (!HERE_HOST) return null;
+  return HERE_HOST === PHONE_HOST
+    ? { marketExperts: phoneStore('marketExperts'), marketExpert: phoneStore('marketExpert'), marketRead: phoneStore('marketRead') }
+    : appsApiOf(HERE_HOST);
+}
+
+/** The experts in the market's index, as the App market's catalog is read (`marketChanged` reads them again with it). */
+const marketExperts = replica({
+  name: 'marketExperts',
+  tags: [MARKET],
+  scope: 'device',
+  read: async (_owner: string, _hostKey: string): Promise<MarketExpert[]> => {
+    const market = api();
+    return market ? unwrap(await market.marketExperts(), 'The expert market') : [];
+  },
+  fresh: 60_000,
+});
+
+/** How many accounts installed each App and expert, as the backend rounds it (`chat.market_install_counts`). */
+export const marketInstallCounts = replica({
+  name: 'marketInstallCounts',
+  scope: 'account',
+  read: async (): Promise<Map<string, number>> => {
+    const { chatDb } = await import('@/lib/supabase');
+    const { data, error } = await chatDb.rpc('market_install_counts');
+    if (error) throw error;
+    // Under ten there is nothing to show or sort by yet.
+    return new Map(((data ?? []) as { app_id: string; installs: number }[]).filter(({ installs }) => installs >= 10).map(({ app_id, installs }) => [app_id, installs]));
+  },
+  fresh: 60_000,
+});
+/** An expert's name in the market's install counts and ranking, beside the Apps' ids. */
+export const expertInstallKey = (marketId: string) => `expert:${marketId}`;
+
+export type ExpertMarketReading = {
+  /** The account's experts and the market's; undefined until the account's were read. */
+  catalog: ExpertCatalog | undefined;
+  account: Reading<ExpertCatalog>;
+  market: Reading<MarketExpert[]>;
+};
+
+/** The catalog a person picks from, in their UI language. The market unread or unreachable leaves the account's own. */
+export function useExpertMarket(): ExpertMarketReading {
+  const { locale } = useSessionMessages();
+  const account = useReplica(expertCatalog, []);
+  const market = useReplica(marketExperts, [HERE_HOST ?? 'web']);
+  const own = valueOf(account), offered = valueOf(market);
+  const catalog = useMemo(() => own && localizedCatalog(withMarket(own, offered ?? []), locale), [own, offered, locale]);
+  return { catalog, account, market };
+}
+
+export function useExpertCatalog(): ExpertCatalog | undefined {
+  return useExpertMarket().catalog;
+}
+
+/** The market's version of an expert, whole. */
+async function marketExpertDocument(marketId: string) {
+  const market = api();
+  if (!market) throw new Error('This device does not read the market');
+  return unwrap(await market.marketExpert({ id: marketId }), 'The expert');
+}
+
+/** Installs the market's expert, or replaces the account's copy with the version there now. Every agent carrying it follows. */
+export async function installExpert(marketId: string): Promise<void> {
+  const document = await marketExpertDocument(marketId);
+  const { identityDb } = await import('@/lib/supabase');
+  const { error } = await identityDb.rpc('install_market_expert', { p_market_id: marketId, p_version: document.version, p_expert: marketExpertCopy(document) });
+  if (error) throw error;
+  await expertCatalog.refresh();
+}
+
+/** Out of the account's list. The agents carrying it keep it. */
+export async function removeExpert(expert: Expert): Promise<void> {
+  const { identityDb } = await import('@/lib/supabase');
+  const { error } = await identityDb.rpc('remove_expert', { p_expert_id: expert.id });
+  if (error) throw error;
+  await expertCatalog.refresh();
+}
+
+/** What an agent carrying it is told, by the expert's address (`market:<id>` for the market's text) and version. */
+export const expertBody = replica({
+  name: 'expertBody',
+  scope: 'account',
+  read: async (_owner: string, id: string, _version: string): Promise<string> => {
+    if (id.startsWith('market:')) return (await marketExpertDocument(id.slice('market:'.length))).body;
+    const { identityDb } = await import('@/lib/supabase');
+    const { data, error } = await identityDb.from('experts').select('body').eq('id', id).single();
+    if (error) throw error;
+    return (data as { body: string }).body;
+  },
+  fresh: 60_000,
+});
+
+/** An expert's picture as a file. The market's come through this device's reader: the download site answers no page. */
+export async function expertPicture(expert: Expert): Promise<Blob> {
+  const media = /\/market\/(media\/experts\/[\w.\-/]+)$/.exec(expert.avatar!)?.[1];
+  const market = media ? api() : null;
+  if (media && market) {
+    const { base64 } = unwrap(await market.marketRead({ path: media }), 'The expert’s picture');
+    return new Blob([new Uint8Array(base64ToBytes(base64))], { type: `image/${media.split('.').at(-1)!.replace('jpg', 'jpeg')}` });
+  }
+  const response = await fetch(expert.avatar!);
+  if (!response.ok) throw new Error(`the expert's picture answered ${response.status}`);
+  return response.blob();
+}

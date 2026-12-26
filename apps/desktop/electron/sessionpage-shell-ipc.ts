@@ -63,12 +63,8 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
     return localSessionPeers(emdash, auth, sessionId)
   })
 
-  // @@@sessionpage TASKPAGE-FUSION 分享 — 会话页头部的分享入口需要两件事,都在这:
-  //  1) `sessionpage:agent-card`:当前**会话**绑定的是哪个 agent(名字用于按钮提示;null → 入口置灰,❌ 死按钮)。
-  //  2) `sessionpage:share-agent`:请 gugu 渲染层打开它**已有的** SharePosterDialog(contact QR 名片)。分享 UI
-  //     不在会话页后端重造,也不由 main 拼装 —— main 只转达「分享这个 agent」,渲染层用自己的通讯录数据
-  //     (咕咕号 / 头像)出卡片,单一数据源。
-  // 两条都按 conversationId 查:一个 task 里 N 条会话 N 个 agent,按 task 查没有确定答案(见 sessionpage-agent-card.ts)。
+  // @@@sessionpage TASKPAGE-FUSION — 当前**会话**绑定的是哪个 agent(没有 → null)。按 conversationId 查:一个 task 里
+  // N 条会话 N 个 agent,按 task 查没有确定答案(见 sessionpage-agent-card.ts)。
   handleShellChannel(SESSION_SHELL_CHANNELS.agentCard, async (_event, sessionId: unknown) => {
     const auth = await authProvider()?.getAuth()
     if (!auth?.accessToken || !auth.userId) return null
@@ -99,29 +95,6 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
     if (!emdash) throw new Error('任务页运行时不可用')
     return agentNamesFromPeers(await localSessionPeers(emdash, auth))
   })
-  ipcMain.handle(SESSION_SHELL_CHANNELS.shareAgent, async (_event, sessionId: unknown, remoteCard?: unknown) => {
-    const auth = await authProvider()?.getAuth()
-    if (!auth?.accessToken || !auth.userId) {
-      sendUiEvent(MAIN_UI_EVENTS.sessionpageShareAgentUnavailable, hostCopy().hostErrors.shareAgentUnavailable)
-      return false
-    }
-    // #6264 会话在别的机器上:名片由那台机器答过了(绑定记在那台机器上),这里只负责画;null = 那台机器说它还没有身份。
-    const card = remoteCard !== undefined ? (remoteCard as Awaited<ReturnType<typeof resolveSessionpageAgentCard>>) : await resolveSessionpageAgentCard(
-      String(sessionId ?? ''),
-      process.env,
-      auth.userId,
-      (agentUserIds) => loadSessionpageCanonicalAgentIdentities(auth, agentUserIds),
-    )
-    if (!card) {
-      // 点了必须有反应:说明为什么不能分享,而不是一个点下去毫无动静的入口(实机反馈「点击没反应」)。
-      sendUiEvent(MAIN_UI_EVENTS.sessionpageShareAgentUnavailable, hostCopy().hostErrors.shareAgentUnavailable)
-      return false
-    }
-    // 分享浮层里要摆会话 id(#6093),而名片本身是「会话 → agent」的答案,不带问题那一半 —— 这里补上。
-    sendUiEvent(MAIN_UI_EVENTS.sessionpageShareAgent, { ...card, sessionId: String(sessionId ?? '') })
-    return true
-  })
-
   // 会话页里的「报障」入口(出错那一轮的「报告问题」、命令面板、GitHub 登录弹窗的 Having trouble)。会话页侧不自建
   // 反馈通路,main 只转达(连同那一轮的 id),由渲染层打开那一个问题反馈。
   ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
@@ -141,7 +114,7 @@ interface SessionpageAgentIpcDeps {
   deviceRuntimeHost: () => DeviceRuntimeHost | null
   readAuth: () => Promise<RuntimeAuth | null>
   /** The window's account log said one of my agents changed (@@@owned-agents-changed). */
-  ownedAgentsChanged: () => Promise<void>
+  ownedAgentsChanged: (removed: boolean) => Promise<void>
   /** main.ts's wrapper around `ipcMain.handle` that also serves the channel to other computers' device sessions. */
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
 }
@@ -156,10 +129,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     readAuth,
     ownedAgentsChanged,
   } = deps
-  ipcMain.handle('sessionpage:owned-agents-changed', (_event, change?: unknown) => {
-    if (change === 'removed') deviceRuntimeHost()?.notifyAgentRemoval()
-    return ownedAgentsChanged()
-  })
+  ipcMain.handle('sessionpage:owned-agents-changed', (_event, change?: unknown) => ownedAgentsChanged(change === 'removed'))
   deps.handleShellChannel(AGENT_CONTEXT_CHANNEL, async (_event, agentUserId: unknown) => {
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
     if (!target) return null

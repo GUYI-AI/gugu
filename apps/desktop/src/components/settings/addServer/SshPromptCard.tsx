@@ -35,7 +35,7 @@ export function SshPromptCard(props: {
   /** installKey:密码下面那个「以后连这台机器不用再输密码」勾上了(只在 prompt.offerKeyInstall 时出)。 */
   onAnswer: (value: string | null, extra?: { installKey?: boolean }) => void
   /**
-   * 卡片自己带一颗「取消」(= onAnswer(null),floating 上 Esc 同义)。添加机器 / 卸载底下已经有一颗
+   * 卡片自己带一颗「取消」(= onAnswer(null),floating 上 Esc 同义)。添加机器的头上、卸载的底下已经有一颗
    * 停掉整件事的「取消」,不带;直连终端、远端浏览器上的这张卡片没有别的出口,带上。
    */
   cancellable?: boolean
@@ -131,7 +131,7 @@ function SshPromptBody({
         <Button size="sm" variant="primary" onClick={() => answer('yes')}>{t('devices.addServer.prompt.trustHost')}</Button>
       </>
     )
-    const title = <div className={cn(text, 'font-semibold text-[var(--fg)]')}>{t('devices.addServer.prompt.hostKeyTitle')}</div>
+    const title = <div className={cn(text, !floating && 'font-semibold', 'text-[var(--fg)]')}>{t('devices.addServer.prompt.hostKeyTitle')}</div>
     const hint = <div className={cn(caption, 'text-[var(--muted-fg)]')}>{t('devices.addServer.prompt.hostKeyHint')}</div>
     if (floating) {
       return (
@@ -155,7 +155,7 @@ function SshPromptBody({
   }
 
   if (prompt.kind === 'notice') {
-    const title = <div className={cn(text, 'font-semibold text-[var(--fg)]')}>{t('devices.addServer.prompt.noticeTitle')}</div>
+    const title = <div className={cn(text, !floating && 'font-semibold', 'text-[var(--fg)]')}>{t('devices.addServer.prompt.noticeTitle')}</div>
     const label = prompt.label && <div className={cn(text, 'text-[var(--muted-fg)]')}>{prompt.label}</div>
     const waiting = (
       <span className="flex min-w-0 items-center gap-2" role="status">
@@ -216,7 +216,7 @@ function SshPromptBody({
   const eye = (
     <IconButton
       size="sm"
-      className={floating ? 'shrink-0' : 'absolute right-1 top-1/2 -translate-y-1/2'}
+      className={floating ? '-mr-1.5 shrink-0' : 'absolute right-1 top-1/2 -translate-y-1/2'}
       aria-label={visible ? t('devices.addServer.prompt.hide') : t('devices.addServer.prompt.show')}
       aria-pressed={visible}
       disabled={busy}
@@ -263,7 +263,7 @@ function SshPromptBody({
         actions={actions}
       >
         <Field.Root className="gap-1">
-          <Field.Label className={cn(text, 'font-semibold text-[var(--fg)]')}>{title}</Field.Label>
+          <Field.Label className={cn(text, 'font-normal text-[var(--fg)]')}>{title}</Field.Label>
           {subtitle && <div className={cn(caption, 'break-all text-[var(--muted-fg)]')}>{subtitle}</div>}
           {/* 输入带:光标就是焦点,❌ 框里再套一圈边框 + 主色焦点环(与命令面板的搜索行同一个做法)。 */}
           <div className="flex min-h-[var(--control-h-md)] items-center gap-2">
@@ -293,7 +293,7 @@ function SshPromptBody({
         {note && <Field.Description>{note}</Field.Description>}
       </Field.Root>
       {keyOption}
-      {/* 添加机器:不要了就点底下那颗「取消」(整次安装一起停);那里 ❌ 再摆一颗意思不同的「取消」。 */}
+      {/* 添加机器:不要了就点头上那颗「取消」(整次安装一起停);那里 ❌ 再摆一颗意思不同的「取消」。 */}
       <div className={cn(caption, 'flex items-center justify-end gap-2 text-[var(--muted-fg)]')}>
         {connecting || actions}
       </div>
@@ -306,7 +306,7 @@ function SshPromptBody({
  * 平铺:❌ 分隔线、❌ 自带内边距 —— 外壳归调用处(横幅位 = lib/notices 的常驻那一条,它的标题就是机器名,不再给 context;
  * 远端浏览器上的 RemoteFloatingCard)。两处长成同一个样子:一句话 + 一行按钮。
  */
-export function SshPromptFrame({
+function SshPromptFrame({
   context,
   children,
   status,

@@ -154,24 +154,3 @@ it('returns to the linked-account view with a notice when link notification fail
   expect(host.querySelector('[role="status"]')?.textContent).toBe('loginMethods.noticeFailed')
   expect(host.textContent).toContain('google@example.test')
 })
-
-it.each(['', 'u-alice@machine.gugu.invalid'])('shows a phone account its number, never an address it did not give: %j', async email => {
-  state.user = { id: 'alice', email, phone: '8613800138000', app_metadata: { provider: 'phone' }, user_metadata: {}, aud: 'authenticated', created_at: '', identities: [] }
-  harness = createReactHarness()
-  readModelNotify.setScheduler((callback) => { callback() }); queryClient.clear(); followRendererSession('SIGNED_IN', 'alice')
-  await harness.render(createElement(AccountLoginMethods, { userId: 'alice', onEmailChanged: vi.fn() }))
-  const text = () => harness!.container.textContent
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-  expect(text()).toContain('loginMethods.phone')
-  expect(text()).toContain('+86 138 0013 8000')
-  expect(text()).not.toContain('machine.gugu.invalid')
-  expect(text()).not.toContain('loginMethods.email')
-  expect(text()).not.toContain('Google')
-  expect(harness.container.querySelectorAll('button')).toHaveLength(0)
-  harness.cleanup()
-  queryClient.clear(); followRendererSession('SIGNED_IN', 'alice')
-  harness = createReactHarness()
-  await harness.render(createElement(AccountLoginMethods, { userId: 'alice', mobile: true, onEmailChanged: vi.fn() }))
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-  expect(text()).toContain('+86 138 **** 8000')
-})

@@ -67,7 +67,7 @@ export interface DeviceActionManifestEntry {
   input_schema: Record<string, unknown>
   available: boolean
   unavailable_reason?: DeviceActionUnavailableReason
-  /** 不可用时给人看的一句话(如「在咕咕的 设置 → 设备 → 这台电脑能做的事 里打开「日历」」)。 */
+  /** 不可用时给人看的一句话(如「在咕咕的 设置 → 本机控制 里打开「日历」」)。 */
   unavailable_detail?: string
 }
 
@@ -305,6 +305,6 @@ export function crossDeviceAction(action: string): boolean {
 }
 
 /** Built by the receiving host, never from caller-supplied device claims. */
-export function deviceScopeError(deviceId: string) {
-  return { code: 'device_scope_mismatch' as const, message: `设备能力只能由这台设备上的任务 Agent 使用。请在这台设备上创建任务 Agent：session_spawn device="device:${deviceId}"。若任务宿主未启用，请主人先到那台设备开启任务宿主；不能由其他设备代调。` }
+export function deviceScopeError(message: string) {
+  return { code: 'device_scope_mismatch' as const, message }
 }

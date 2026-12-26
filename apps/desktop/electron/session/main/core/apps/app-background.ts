@@ -5,7 +5,7 @@ import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/extensions/bridge-protocol';
 import { serverAppBackground } from './server-app-background';
 import { configureAppSession } from './app-session';
-import { appsService } from './apps-root';
+import { appsService, pageStorageAccount } from './apps-root';
 import { resolveAppBridgePreload } from '../app-pages/webview';
 import type { AppBundle } from '../app-pages/partitions';
 import { backgrounds, type BackgroundRuntime } from './app-background-registry';
@@ -129,7 +129,7 @@ function startAppBackground(manifest: ExtensionManifest, bundle: AppBundle): voi
   const win = new BrowserWindow({
     show: false,
     webPreferences: {
-      partition: appPartition(manifest.id),
+      partition: appPartition(manifest.id, pageStorageAccount()),
       preload: preloadPath,
       // Its `gugu` is the background page's: no tab, no gesture (`VerbFacts.hosts`).
       additionalArguments: [BACKGROUND_PAGE_ARG],

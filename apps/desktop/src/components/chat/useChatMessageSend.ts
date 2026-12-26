@@ -8,11 +8,12 @@ import { scheduleComposerFocus } from '@/lib/focusComposer'
 import { rendererLogger } from '@/lib/log'
 import { chatSendFailureNotice } from './chatSendFailureNotice'
 import { useToast } from '../toastContext'
-import { revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraftState } from './useChatDraft'
+import { mergeIntoDraft, type ChatDraftState } from './useChatDraft'
 import { contentWithQuote } from './messageQuoteContent'
 import { copiesToCome } from './draftPhotos'
-import type { ChatMessageComposerProps } from './chatComposerModels'
-import { useChatStore } from '../../store/chatContext'
+import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
+import { revokeAttachmentPreviewUrls, useChatStore, withPreviewUrl, type DraftAudience } from '../../store/chatContext'
+import { holdUnsent } from '@/lib/unsentNotices'
 import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -30,10 +31,10 @@ type SendSubmission = {
 }
 
 /** Chat delivery owns recipients and rollback; the shared editor only submits its document. */
-export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
-  const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, onExitWhisper, groupMembers } = props
+export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAudience, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
+  const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, groupMembers, heldBack } = props
   const { attachments, mentionTargets } = draft
-  const { writeDraft } = useChatStore('writeDraft')
+  const { takeDraftAudience, returnDraftAudience } = useChatStore('takeDraftAudience', 'returnDraftAudience')
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const { toast } = useToast()
@@ -41,8 +42,6 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
   const sendingRef = useRef(false)
   const submissions = useRef(new Map<string, SendSubmission>())
   const draftChatId = chatId ?? null
-  const activeChatIdRef = useRef(draftChatId)
-  activeChatIdRef.current = draftChatId
   const rosterNameIndex = useMemo(() => buildRosterNameIndex(groupMembers ?? []), [groupMembers])
   const annotations = annotationDraft?.items ?? EMPTY_COMMENTS
   const planFor = useCallback((text: string) => {
@@ -67,13 +66,17 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       toast(disabledReason || t('composer.disabled'), 'info')
       return
     }
+    if (heldBack) {
+      toast(heldBack, 'info')
+      return
+    }
     if (delivery.route === 'unavailable') {
       toast(translateSessionMessage('annotations.sendUnavailable'), 'info')
       return
     }
     if (!delivery.canSubmit) return
 
-    const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, senderUserId: currentUserId, whisperId: whisperTarget?.userId })
+    const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, whisperId: whisperTarget?.userId })
     // Its quotation is already as short as it goes: the comment itself is longer than a message holds. The draft stays.
     // A longer review is one send all the same: the outbox delivers it as several messages (chatOutboxWiring).
     const oversized = annotations?.find(row => !annotationFitsMessage(row))
@@ -103,17 +106,17 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       const submission = getSubmission()
       const attempt = submission.failure.begin()
       let filesOwned = false
+      let audience: DraftAudience = {}
 
       const afterSend = () => {
         annotationDraft?.submitted(annotated)
         if (attempt.succeeded() && submissions.current.get(scope) === submission) submissions.current.delete(scope)
         // The outbox now holds the sent files and their previews.
-        revokeAttachmentPreviewUrls(attachments)
+        revokeAttachmentPreviewUrls(held)
         if (!mobile && isGroupChat && currentUserId && chatId && !whisperTarget) {
           const first = firstMentionedUserId(typed, delivery.explicit, members)
           if (first !== undefined) rememberGroupMention(currentUserId, chatId, first)
         }
-        if (whisperTarget) onExitWhisper?.()
       }
 
       const restore = (error: unknown) => {
@@ -123,21 +126,39 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
         // Conversation-owned files retry there. Restore only unsent files into the original chat.
         const unsent = filesOwned ? [] : attachments
         const mentions = sendOptions.toUserIds.length ? targets : []
-        if (activeChatIdRef.current === draftChatId) {
-          // Preserve edits made while sending; the restored draft reacquires the same files' previews.
-          writeDraft(chatId, { at: 'start', text: typed })
-          draft.setMentionTargets(current => [...mentions, ...current.filter(item => !mentions.some(mention => mention.userId === item.userId))])
-          draft.setAttachments(current => [...unsent.map(withPreviewUrl), ...current])
-        } else if (chatId) {
-          draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
+        const files = unsent.map(attachment => attachment.file)
+        // Words go back only to whom they were written for: a box given another audience meanwhile keeps its own.
+        const putBack = () => {
+          if (chatId && !returnDraftAudience(chatId, audience, isWhisper)) return false
+          // Merged into the draft as it is now, so edits made while sending stay.
+          if (chatId) draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
+          return true
         }
-        // The restored draft now owns its preview. Release the submission's holder.
-        revokeAttachmentPreviewUrls(attachments)
-        if (unchanged) submission.revision = draft.revisionOf(draftChatId)
-        attempt.failed(chatSendFailureNotice(unsent.map(attachment => attachment.file), error, t))
+        const back = putBack()
+        // The restored draft holds its own previews.
+        revokeAttachmentPreviewUrls(held)
+        if (back && unchanged) submission.revision = draft.revisionOf(draftChatId)
+        if (back || (!typed && !files.length)) return attempt.failed(chatSendFailureNotice(files, error, t))
+        // What could not go back is kept in the notice until the person puts it back or closes it. It belongs to
+        // the account that wrote it, and is put back through the store as it is at that click.
+        const account = currentUserId!, chat = chatId!, key = `unsent:${submission.id}`
+        submission.failure.discard()
+        holdUnsent(account, key, (readStore, drop) => ({ ...chatSendFailureNotice(files, error, t, typed), duration: Infinity,
+          action: { label: t('composer.putBack'), onClick: (event?: { preventDefault: () => void }) => {
+            const store = readStore()
+            if (!store.returnDraftAudience(chat, audience, isWhisper)) {
+              event?.preventDefault()
+              toast(t('composer.putBackBlocked'), 'info')
+              return
+            }
+            mergeIntoDraft(store, chat, { text: typed, mentions, attachments: unsent })
+            drop()
+          } } }))
       }
 
       try {
+        // Who it is for leaves the box with the words: what is typed while it is on its way goes to whom the box says.
+        if (chatId) audience = takeDraftAudience(chatId)
         onQuoteConsumed?.()
         scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })
         if (delivery.route === 'attachments' && onSendAttachments) {
@@ -158,6 +179,8 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       }
     }
     let rollback: (() => void) | undefined
+    // Clearing the box lets go of its previews: the send holds them until the outbox does.
+    const held = attachments.map(withPreviewUrl)
     try {
       draft.clear(typed)
       rollback = await send(draft.revisionOf(draftChatId))
@@ -166,7 +189,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, heldBack, whisperTarget, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

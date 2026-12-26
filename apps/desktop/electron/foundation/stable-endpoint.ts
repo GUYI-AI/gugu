@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import type { Server } from 'node:net';
 import path from 'node:path';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 export type EndpointLog = {
   info: (message: string, fields?: Record<string, unknown>) => void;
@@ -56,7 +57,7 @@ type EndpointRecord = { ports?: Record<string, number> };
 export class EndpointPorts {
   private readonly store: PrivateJsonFile<EndpointRecord>;
   constructor(dataDir: string) {
-    this.store = new PrivateJsonFile(path.join(dataDir, ENDPOINTS_FILE));
+    this.store = new PrivateJsonFile(dataPath(dataDir, ENDPOINTS_FILE));
   }
 
   get(name: string): number | null {

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { awaitFact } from '../../../support/awaitFact'
 import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
@@ -97,6 +97,22 @@ it('#2038 publishes a native mid-session model change through ACP without a mode
   await awaitFact('native model change reaches ACP', () => updates.find(({ update }) =>
     update?.sessionUpdate === 'config_option_update' && update.configOptions?.some(option =>
       option.configId === 'model' && option.currentValue === 'model-b')))
+})
+
+it.each([
+  // [the levels the model switched to lists, the one asked for]
+  [['none', 'low', 'medium', 'high', 'xhigh'], 'high'],
+  [['none', 'low', 'medium'], 'medium'],
+  [['none', 'xhigh'], 'xhigh'],
+])('moves a Persistent chat that switches to a model listing %j to %s, never to off by list order', async (levels, sent) => {
+  const { call, requests } = await startBridge(undefined, { first: { data: [
+    { id: 'model-a', supportedReasoningEfforts: ['low', 'persistent'] }, { id: 'model-b', supportedReasoningEfforts: levels },
+  ] } })
+  await call('session/new', { cwd: dir, mcpServers: [] })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'effort', value: 'persistent' })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'model', value: 'model-b' })
+  expect(requests().filter((m) => m.method === 'thread/settings/update').map((m) => m.params).at(-1))
+    .toEqual({ threadId: 'thread-permission', effort: sent })
 })
 
 it('delivers the session compaction threshold in the native thread/start JSON-RPC request', async () => {
@@ -239,14 +255,4 @@ it('sends the catalog’s literal Persistent value and does not carry it onto an
       { threadId: 'thread-permission', model: 'model-b' },
       { threadId: 'thread-permission', effort: 'high' },
     ])
-})
-
-it('offers no reviewed mode when the launch turns review off', async () => {
-  vi.stubEnv('GUGU_CODEX_AUTO_REVIEW', '0')
-  const { call } = await startBridge()
-  vi.unstubAllEnvs()
-  expect((await call('session/new', { cwd: dir, mcpServers: [] })).error).toBeUndefined()
-  const pick = (value: string) => call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'mode', value })
-  expect((await pick('auto-review')).error?.code).toBe(-32602)
-  expect((await pick(':workspace')).error).toBeUndefined()
 })

@@ -1,36 +1,44 @@
 import { useId, useMemo, useState } from 'react';
-import { CircleAlert, Search, UserRound, Users } from '@/lib/icons';
+import { CircleAlert, Search } from '@/lib/icons';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState';
 import { Illustration } from '@/components/ui/Illustration';
+import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback';
 import { retryOf, useReplica, valueOf } from '@/lib/replica';
-import { expertCatalog, expertMatches, isInstalled, type Expert, type ExpertCatalog, type ExpertCategory } from '@/lib/experts';
+import { expertMatches, expertUpdate, isInstalled, type Expert, type ExpertCategory } from '@/lib/experts';
+import { messageForUser } from '@/lib/userFacingError';
 import { Button } from '@renderer/lib/ui/button';
+import { toast } from '@renderer/lib/hooks/use-toast';
+import { openWebLink } from '@renderer/lib/open-web-link';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
-import { MarketDetailCard, MarketDetailDialog } from './market-detail-dialog';
-import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
+import { log } from '@renderer/utils/logger';
+import { FEATURED_COUNT } from '@shared/extensions/market';
+import { expertBody, expertInstallKey, installExpert, marketInstallCounts, removeExpert, useExpertMarket } from '../market-experts';
+import { marketInstallRanking } from '../market-replicas';
+import { InstallCount } from '../skill-market/SkillMarket';
+import { MarketDetailCard, MarketDetailDialog, useMarketDetailConfirmation } from './market-detail-dialog';
+import { MarketAppIcon } from './market-app-icon';
+import { MarketFeatured } from './market-featured';
 import { ShelfSkeleton } from './app-skeletons';
 import { ExpertForge, newForging, type Forging } from './expert-forge';
 import { ForgeButton } from './forge-button';
-import { MarketList, MarketRow } from './desktop-market-list';
+import { MarketShellSlot } from './market-rail';
+import { MarketCategoryBar, MarketList, MarketRow } from './desktop-market-list';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 
-type Kind = Expert['kind'];
+type Filter = 'all' | ExpertCategory;
+const HEADING = 'mb-2 text-xs font-medium text-[var(--foreground-passive)]';
+const SOURCE = 'https://github.com/GUYI-AI/gugu-apps/tree/main/experts/';
 
 /**
- * The market's 专家 tab (dev management msg:2fdb9cd1, design 「专家市场-定稿」): the rows, and the one clicked open in the
- * market's detail dialog with 「用这个专家 / 用这个专家团」. The rail chooses 专家 / 专家团 while the market has teams. The page's search box
- * narrows by name, profession, category, description and tags; the page's 市场 / 已安装 shows only the used and the
- * account's own. 「自定义专家」 on the bar, and 「自定义」 in an expert's dialog, open the forge in place of the rows.
+ * The market's 专家 tab: the App market's rows, categories, featured card and detail dialog, for the experts of the same
+ * index (market-experts.ts). 市场 lists the market's; 已安装 the account's own and its copies of the market's. A copy
+ * changes only when the person clicks 「更新」. 「自定义专家」 on the bar, and 「自定义」 in an expert's dialog, open the forge.
  */
-export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, forging, onForge }: {
+export function ExpertMarket({ query, installedOnly, onUse, forging, onForge }: {
   query: string;
   installedOnly: boolean;
-  /** 专家 or 专家团: the page's search placeholder follows it. */
-  kind: Kind;
-  onKindChange: (kind: Kind) => void;
   /** Use it for a new agent; a quick prompt clicked in its page goes into the composer too. */
   onUse: (expert: Expert, prompt?: string) => void;
   /** The forge open, and what is in it. */
@@ -38,88 +46,100 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse, 
   onForge: (next: Forging | null) => void;
 }) {
   const { translate } = useSessionMessages();
-  const reading = useReplica(expertCatalog, []);
-  const catalog = useLocalizedCatalog(valueOf(reading));
+  const { catalog, account, market } = useExpertMarket();
+  const counts = valueOf(useReplica(marketInstallCounts, []));
+  const [category, setCategory] = useState<Filter>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const titleId = useId();
   const categoryLabel = (id: ExpertCategory) => translate(`expert.category.${id}` as 'expert.category.engineering');
-  const shown = useMemo(() => {
-    if (!catalog) return { of: () => [] as Expert[] };
-    const narrowed = (of: Kind) => catalog.experts
-      .filter((expert) => expert.kind === of && (!installedOnly || isInstalled(catalog, expert)) && expertMatches(catalog, expert, query, categoryLabel));
-    const byKind = { expert: narrowed('expert'), team: narrowed('team') };
-    return { of: (of: Kind) => byKind[of] };
-  }, [catalog, installedOnly, query]);
+  const installs = (expert: Expert) => (expert.marketId ? counts?.get(expertInstallKey(expert.marketId)) : undefined) ?? 0;
+  const listed = useMemo(() => {
+    const experts = (catalog?.experts ?? []).filter((expert) => installedOnly ? isInstalled(expert) : expert.market);
+    // The most installed first; the same count keeps the index's order.
+    return installedOnly ? experts : experts.sort((a, b) => installs(b) - installs(a));
+  }, [catalog, installedOnly, counts]);
 
-  if (!catalog) {
-    return reading.state === 'error' ? (
+  const failed = account.state === 'error' ? account : !installedOnly && market.state === 'error' ? market : null;
+  if (failed) {
+    return (
       <div className="mk-status" role="alert">
         <CircleAlert className="size-4 shrink-0" aria-hidden />
         <span>{translate('apps.expertsUnavailable')}</span>
-        <Button type="button" variant="ghost" size="sm" onClick={retryOf(reading)}>{translate('apps.retry')}</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={retryOf(failed)}>{translate('apps.retry')}</Button>
       </div>
-    ) : <div className="mk-sec"><AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork></div>;
+    );
+  }
+  if (!catalog || (!installedOnly && market.state === 'unknown')) {
+    return <div className="mk-sec"><AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork></div>;
   }
 
   if (forging) return <ExpertForge catalog={catalog} forging={forging} query={query} onForge={onForge} />;
 
-  const teams = catalog.experts.some((expert) => expert.kind === 'team');
-  const cards = shown.of(kind);
-  const open = catalog.experts.find((expert) => expert.id === openId);
-  const otherKind: Kind = kind === 'expert' ? 'team' : 'expert';
-  const otherCount = query.trim() ? shown.of(otherKind).length : 0;
-  // Description and tags are in its dialog; the row names it and says what it is.
-  const card = (expert: Expert) => (
-    <MarketRow key={expert.id} testId={`expert-market-card-${expert.slug ?? expert.id}`} name={expert.name}
-      icon={<ExpertFace catalog={catalog} expert={expert} size={36} ring="var(--background)" />}
-      description={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}
-      detail={expert.description} status={isInstalled(catalog, expert) ? translate('expert.installed') : undefined}
-      onOpen={() => setOpenId(expert.id)} />
-  );
+  const categories = [...new Set(listed.map((expert) => expert.category))];
+  const active = !installedOnly && categories.includes(category as ExpertCategory) ? category : 'all';
+  const cards = listed.filter((expert) => (active === 'all' || expert.category === active) && expertMatches(catalog, expert, query, categoryLabel));
+  const open = openId ? catalog.byId[openId] : undefined;
 
   return (
     <div className="min-h-[480px] pb-14" data-testid="expert-market-panel">
-      {teams && (
-        <MarketShellSlot slot="rail">
-          <MarketRailList label={translate('apps.infoCategory')}>
-            <MarketRailRow selected={kind === 'expert'} onSelect={() => onKindChange('expert')} icon={UserRound} label={translate('expert.tabExperts')} testId="expert-market-kind-expert">
-              {translate('expert.tabExperts')}
-            </MarketRailRow>
-            <MarketRailRow selected={kind === 'team'} onSelect={() => onKindChange('team')} icon={Users} label={translate('expert.tabTeams')} testId="expert-market-kind-team">
-              {translate('expert.tabTeams')}
-            </MarketRailRow>
-          </MarketRailList>
-        </MarketShellSlot>
+      {!installedOnly && (
+        <MarketCategoryBar testIdPrefix="expert-market-chip" selected={active} onChange={setCategory}
+          choices={[{ value: 'all' as Filter, label: translate('apps.marketCategoryAll') }, ...categories.map((value) => ({ value: value as Filter, label: categoryLabel(value) }))]} />
       )}
-      <MarketShellSlot slot="tools">
-        <ForgeButton onClick={() => onForge(newForging())} />
-      </MarketShellSlot>
-      <RefreshFailed reading={reading} />
-      {cards.length === 0 && !query.trim() ? (
-        // Nothing searched: the drawing and one line. 「换个词试试」 belongs to a search that found nothing.
-        <div className="mk-empty" data-testid="expert-market-empty">
-          <PaneEmptyState art={<Illustration name="expert-empty" />}
-            caption={translate(!installedOnly ? 'expert.nothingHere' : kind === 'team' ? 'expert.noTeamsInstalled' : 'expert.noneInstalled')} />
-        </div>
-      ) : cards.length === 0 ? (
-        <div className="mk-empty" data-testid="expert-market-empty">
-          <Search className="size-6" aria-hidden />
-          <b className="text-sm text-[var(--foreground)]">{translate('expert.noResults', { query: query.trim() })}</b>
-          <span>{translate('expert.tryOther')}</span>
-          {otherCount > 0 && (
-            <button type="button" className="text-[length:var(--font-body)] text-[var(--text-link)] hover:underline" data-testid="expert-market-other-kind" onClick={() => onKindChange(otherKind)}>
-              {translate('expert.otherKindHas', { kind: translate(otherKind === 'team' ? 'expert.tabTeams' : 'expert.tabExperts'), count: otherCount })}
-            </button>
-          )}
-        </div>
-      ) : (
-        <MarketList title={translate(kind === 'team' ? 'expert.tabTeams' : 'expert.tabExperts')} testId="expert-market-grid">{cards.map(card)}</MarketList>
+      <MarketShellSlot slot="tools"><ForgeButton onClick={() => onForge(newForging())} /></MarketShellSlot>
+      <RefreshFailed reading={account} />
+      {!installedOnly && active === 'all' && !query.trim() && <FeaturedExperts listed={listed} onOpen={setOpenId} />}
+      {cards.length === 0 ? <NoExperts query={query.trim()} installedOnly={installedOnly} /> : (
+        <MarketList title={translate('expert.tabExperts')} testId="expert-market-grid">
+          {cards.map((expert) => (
+            // Description and tags are in its dialog; the row names it and says what it is and whose.
+            <MarketRow key={expert.id} testId={`expert-market-card-${expert.marketId ?? expert.id}`} name={expert.name}
+              icon={<ExpertAvatar expert={expert} size={36} />}
+              description={`${expert.profession} · ${expert.market?.author ?? translate(expert.mine ? 'expert.mine' : 'expert.gone')}`}
+              detail={expert.description}
+              trailing={!installedOnly && installs(expert) > 0 ? <InstallCount n={installs(expert)} atLeast /> : undefined}
+              status={expertUpdate(expert) ? translate('expert.hasUpdate') : !installedOnly && isInstalled(expert) ? translate('expert.installed') : undefined}
+              onOpen={() => setOpenId(expert.id)} />
+          ))}
+        </MarketList>
       )}
       {open && (
         <MarketDetailDialog onClose={() => setOpenId(null)} titleId={titleId}>
-          <ExpertDetail catalog={catalog} expert={open} titleId={titleId} categoryLabel={categoryLabel} onUse={onUse}
-            onForge={(start) => { setOpenId(null); onForge(newForging(start)); }} />
+          <ExpertDetail expert={open} titleId={titleId} categoryLabel={categoryLabel} installs={installs(open)} onUse={onUse}
+            onClose={() => setOpenId(null)} onForge={() => { setOpenId(null); onForge(newForging(open)); }} />
         </MarketDetailDialog>
+      )}
+    </div>
+  );
+}
+
+/** The most installed lately, then those the index marks; the pictures around them are of the next ones. */
+function FeaturedExperts({ listed, onOpen }: { listed: readonly Expert[]; onOpen: (id: string) => void }) {
+  const ranking = valueOf(useReplica(marketInstallRanking, []));
+  const score = (expert: Expert) => ranking?.get(expertInstallKey(expert.marketId!)) ?? 0;
+  const scored = listed.filter((expert) => score(expert) > 0).sort((a, b) => score(b) - score(a));
+  const picks = [...new Set([...scored, ...listed.filter((expert) => expert.market?.featured)])].slice(0, FEATURED_COUNT);
+  const featured = (expert: Expert) => ({
+    id: expert.id, name: expert.name, subtitle: expert.description, icon: <MarketAppIcon name={expert.name} iconUrl={expert.avatar} round />,
+    onOpen: () => onOpen(expert.id),
+  });
+  if (!picks.length) return null;
+  return <MarketFeatured picks={picks.map(featured)} others={listed.filter((expert) => !picks.includes(expert)).slice(0, 5).map(featured)} />;
+}
+
+function NoExperts({ query, installedOnly }: { query: string; installedOnly: boolean }) {
+  const { translate } = useSessionMessages();
+  return (
+    <div className="mk-empty" data-testid="expert-market-empty">
+      {query ? (
+        <>
+          <Search className="size-6" aria-hidden />
+          <b className="text-sm text-[var(--foreground)]">{translate('expert.noResults', { query })}</b>
+          <span>{translate('expert.tryOther')}</span>
+        </>
+      ) : (
+        // Nothing searched: the drawing and one line. 「换个词试试」 belongs to a search that found nothing.
+        <PaneEmptyState art={<Illustration name="expert-empty" />} caption={translate(installedOnly ? 'expert.noneInstalled' : 'expert.nothingHere')} />
       )}
     </div>
   );
@@ -134,56 +154,75 @@ function ReturnArrow() {
   );
 }
 
-function ExpertDetail({ catalog, expert, titleId, categoryLabel, onUse, onForge }: {
-  catalog: ExpertCatalog;
+function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, onForge, onClose }: {
   expert: Expert;
   titleId: string;
   categoryLabel: (id: ExpertCategory) => string;
+  installs: number;
   onUse: (expert: Expert, prompt?: string) => void;
-  onForge: (expert: Expert) => void;
+  onForge: () => void;
+  onClose: () => void;
 }) {
-  const { translate } = useSessionMessages();
-  const team = expert.kind === 'team';
-  const people = team ? teamPeople(catalog, expert) : [];
-  const heading = 'mb-2 text-xs font-medium text-[var(--foreground-passive)]';
+  const { translate, locale } = useSessionMessages();
+  const confirm = useMarketDetailConfirmation();
+  const [busy, setBusy] = useState(false);
+  const [published, setPublished] = useState(false);
+  const { market } = expert;
+  const update = expertUpdate(expert);
+  const run = (work: Promise<void>, failed: 'expert.updateFailed' | 'expert.removeFailed', done?: () => void) => {
+    setBusy(true);
+    void work.then(done).catch((error: unknown) => {
+      log.error(`[expert-market] ${failed}`, { expert: expert.id, error });
+      toast({ title: translate(failed), description: messageForUser(error), tier: 'error' });
+    }).finally(() => setBusy(false));
+  };
+  const remove = async () => {
+    const yes = await confirm({
+      title: translate('expert.removeTitle', { name: expert.name }), description: translate(expert.mine ? 'expert.removeOwn' : 'expert.removeInstalled'),
+      confirmLabel: translate('expert.remove'), variant: 'destructive',
+    });
+    if (yes) run(removeExpert(expert), 'expert.removeFailed', onClose);
+  };
   return (
     <MarketDetailCard
       titleId={titleId}
       name={expert.name}
-      publisher={`${team ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}\u3000${categoryLabel(expert.category)}`}
-      icon={<ExpertAvatar expert={people[0] ?? expert} size={68} />}
+      publisher={`${expert.profession}\u3000${categoryLabel(expert.category)}\u3000${market?.author ?? translate(expert.mine ? 'expert.mine' : 'expert.gone')}`}
+      icon={<ExpertAvatar expert={expert} size={68} />}
       subtitle={expert.description}
+      uninstallLabel={translate('expert.remove')}
+      onUninstall={isInstalled(expert) ? () => void remove() : undefined}
+      facts={market ? [
+        ...(installs > 0 ? [{ label: translate('skillMarket.factInstalls'), value: `${installs.toLocaleString(locale)}+` }] : []),
+        { label: translate('expert.factVersion'), value: market.version },
+        { label: translate('apps.updatedOn'), value: new Date(market.publishedAt).toLocaleDateString(locale, { month: 'short', day: 'numeric' }) },
+        { label: translate('expert.factSource'), value: <button type="button" className="hover:underline" onClick={() => openWebLink(`${SOURCE}${market.id}`, 'app')}>GitHub</button> },
+      ] : undefined}
+      notice={update && <WhatsNew version={update} text={market!.whatsNew} />}
       actions={(
         <>
-          <Button type="button" data-testid="expert-market-use" onClick={() => onUse(expert)}>
-            {translate(team ? 'expert.useTeam' : 'expert.use')}
-          </Button>
-          {!team && (
-            <Button type="button" variant="outline" data-testid="expert-market-forge-with" onClick={() => onForge(expert)}>
-              {translate(expert.mine ? 'forge.update' : 'forge.with')}
+          <Button type="button" data-testid="expert-market-use" onClick={() => onUse(expert)}>{translate('expert.use')}</Button>
+          {update && (
+            <Button type="button" variant="outline" disabled={busy} data-testid="expert-market-update" onClick={() => run(installExpert(expert.marketId!), 'expert.updateFailed')}>
+              {translate('apps.updateTo', { version: update })}
+            </Button>
+          )}
+          <Button type="button" variant="outline" data-testid="expert-market-forge-with" onClick={onForge}>{translate(expert.mine ? 'forge.update' : 'forge.with')}</Button>
+          {expert.mine && (
+            <Button type="button" variant="outline" data-testid="expert-market-publish"
+              onClick={() => void copyTextWithFeedback(translate('expert.publishPrompt', { name: expert.name, id: expert.id })).then(() => setPublished(true), () => undefined)}>
+              {translate(published ? 'expert.publishCopied' : 'expert.publish')}
             </Button>
           )}
         </>
       )}
     >
+      {published && <p className="text-sm text-[var(--foreground-muted)]" role="status">{translate('expert.publishNext')}</p>}
       <div className="flex flex-wrap gap-2">
         {expert.tags.map((tag) => <span key={tag} className="rounded-md bg-row-hover px-2 py-px text-xs text-[var(--foreground-muted)]">{tag}</span>)}
       </div>
-      {team && (
-        <section>
-          <h5 className={heading}>{translate('expert.members')}</h5>
-          {people.map((person) => (
-            <div key={person.id} className="flex h-10 items-center gap-3 text-sm">
-              <ExpertAvatar expert={person} size={28} />
-              {person.name}
-              <span className="text-[length:var(--font-body)] text-[var(--foreground-muted)]">{person.profession}</span>
-              {person.id === expert.teamLeadId && <em className="rounded bg-row-hover px-2 text-xs not-italic text-[var(--foreground-muted)]">{translate('expert.lead')}</em>}
-            </div>
-          ))}
-        </section>
-      )}
       <section>
-        <h5 className={heading}>{translate('expert.askLike')}</h5>
+        <h5 className={HEADING}>{translate('expert.askLike')}</h5>
         {expert.quickPrompts.map((prompt) => (
           <button key={prompt} type="button" className="-mx-3 flex min-h-9 w-[calc(100%+24px)] items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-row-hover"
             onClick={() => onUse(expert, prompt)}>
@@ -194,10 +233,51 @@ function ExpertDetail({ catalog, expert, titleId, categoryLabel, onUse, onForge 
       </section>
       {expert.summary && (
         <section>
-          <h5 className={heading}>{translate(team ? 'expert.howTheyWork' : 'expert.howItWorks')}</h5>
+          <h5 className={HEADING}>{translate('expert.howItWorks')}</h5>
           <p className="text-sm leading-[22px]">{expert.summary}</p>
         </section>
       )}
+      {!!market?.skills.length && (
+        <section>
+          <h5 className={HEADING}>{translate('expert.skills')}</h5>
+          {market.skills.map((skill) => (
+            <p key={skill.name} className="text-sm leading-[22px]"><b className="font-medium">{skill.name}</b>{'\u3000'}<span className="text-[var(--foreground-muted)]">{skill.description}</span></p>
+          ))}
+        </section>
+      )}
+      <FullText expert={expert} />
     </MarketDetailCard>
+  );
+}
+
+function WhatsNew({ version, text }: { version: string; text: string | null }) {
+  const { translate } = useSessionMessages();
+  return (
+    <section className="rounded-2xl border border-border px-4 py-3 text-sm" data-testid="expert-market-whats-new">
+      <h5 className={HEADING}>{translate('expert.whatsNew', { version })}</h5>
+      {text && <p className="mb-1 whitespace-pre-line leading-[22px]">{text}</p>}
+      <p className="text-[var(--foreground-muted)]">{translate('expert.updateReaches')}</p>
+    </section>
+  );
+}
+
+/** What an agent carrying it is told, word for word: the installed version's, or the market's of one not installed. Read when asked for. */
+function FullText({ expert }: { expert: Expert }) {
+  const { translate } = useSessionMessages();
+  const [open, setOpen] = useState(false);
+  const reading = useReplica(expertBody, open ? [expert.id, expert.installedVersion ?? expert.market?.version ?? ''] : null);
+  const text = valueOf(reading);
+  return (
+    <section>
+      <h5 className={HEADING}>{translate('expert.fullText')}</h5>
+      <Button type="button" variant="outline" size="sm" aria-expanded={open} data-testid="expert-market-full-text" onClick={() => setOpen(!open)}>
+        {translate(open ? 'expert.hideFullText' : 'expert.showFullText')}
+      </Button>
+      {open && (text !== undefined
+        ? <div className="mt-3 whitespace-pre-wrap rounded-xl bg-row-hover px-4 py-3 text-[length:var(--font-body)] leading-[22px]" data-testid="expert-market-text">{text}</div>
+        : reading.state === 'error'
+          ? <p className="mk-status" role="alert">{translate('apps.expertsUnavailable')}<Button type="button" variant="ghost" size="sm" onClick={retryOf(reading)}>{translate('apps.retry')}</Button></p>
+          : <div className="mt-3"><ShelfSkeleton more label={translate('apps.loading')} /></div>)}
+    </section>
   );
 }

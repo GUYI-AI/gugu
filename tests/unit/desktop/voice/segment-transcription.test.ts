@@ -192,21 +192,3 @@ it('sends one warm-up when two recordings open at the same moment', async () => 
   expect(request.mock.calls.filter(([, init]) => (init.body as FormData).get('response_format') === WARM_UP_FORMAT)).toHaveLength(1)
   recording.abort()
 })
-it('uploads to the China build model, without a warm-up', async () => {
-  vi.resetModules()
-  vi.doMock('@gugu/core/shared/region', () => ({ CN_BUILD: true }))
-  const { segmentTranscriber: fresh } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
-  vi.doUnmock('@gugu/core/shared/region')
-  const request = vi.fn(async (_url: string, _options: RequestInit) => Response.json({ text: '完整' }))
-  vi.stubGlobal('fetch', request)
-  const invoke = async (body: Record<string, unknown>) => ({
-    session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
-    callable_routes: { '/v1/audio/transcriptions': ['glm-asr-2512'] }, renew_at: new Date(Date.now() + 300_000).toISOString(),
-  })
-  const transcriber = fresh('fixture', {}, invoke)
-  const recording = new AbortController()
-  await transcriber.open(recording.signal)
-  expect(await transcriber.transcribe([second()], '', recording.signal)).toBe('完整')
-  expect(request.mock.calls.map(([, init]) => (init.body as FormData).get('model'))).toEqual(['glm-asr-2512'])
-  recording.abort()
-})

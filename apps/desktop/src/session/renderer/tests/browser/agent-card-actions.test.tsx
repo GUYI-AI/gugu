@@ -39,7 +39,8 @@ const identitiesById = {
 }
 const preview = () => document.querySelector<HTMLElement>('[data-slot="message-preview"]')
 const avatar = (id: string) => document.querySelector<HTMLElement>(`[data-message-sender-id="${id}"]`)!
-const actions = () => document.querySelector<HTMLElement>('[data-agent-card-actions]')
+const mentionTile = () => document.querySelector<HTMLElement>('[data-testid="agent-card-mention"]')
+const sessionTile = () => document.querySelector<HTMLElement>('[data-testid="agent-card-open-session"]')
 const pill = (id: string) => document.querySelector<HTMLElement>(`.rtb-bar > [data-message-preview-trigger="${id}"]`)!
 const draft = () => page.getByTestId('chat-composer')
 const send = vi.fn(async () => undefined)
@@ -104,10 +105,10 @@ for (const mobile of [false, true]) {
     await until('the draft attachment is staged', () => harness!.container.textContent!.includes('notes.txt'))
     await showProfile('swift')
     await page.screenshot({ animations: 'disabled', path: `__screenshots__/agent-card/${form}-profile.png` })
-    const [mention, session] = [...actions()?.querySelectorAll('button') ?? []]
-    expect(mention?.textContent).toBe('@ Mention')
-    expect(session?.textContent).toBe('Open session')
-    await userEvent.click(mention!)
+    expect(mentionTile()?.textContent).toBe('Mention')
+    expect(sessionTile()?.textContent).toBe('Open')
+    expect(sessionTile()?.title).toBe('Open session')
+    await userEvent.click(mentionTile()!)
     await until('the scoped draft contains the mention node', () => !!draft().element().querySelector('[data-mention-id="swift"]'))
     expect(draft().element().textContent).toContain('Keep these words')
     expect(harness!.container.textContent).toContain('notes.txt')
@@ -119,11 +120,11 @@ for (const mobile of [false, true]) {
     await mount(mobile)
     await showPreview(mobile, 'swift')
     await page.screenshot({ animations: 'disabled', path: `__screenshots__/agent-card/${form}-preview.png` })
-    expect(actions()).toBeNull()
+    expect(mentionTile() ?? sessionTile()).toBeNull()
     await userEvent.click(preview()!.querySelector('[data-preview-open]')!)
     expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'swift', session: { projectId: 'p1', sessionId: 'session-swift' } }))
     await showPreview(mobile, 'tern')
-    expect(actions()).toBeNull()
+    expect(mentionTile() ?? sessionTile()).toBeNull()
     expect(preview()!.querySelector('[data-preview-open]')).toBeNull()
     await userEvent.keyboard('{Escape}')
     await userEvent.click(pill('tern'))
@@ -136,15 +137,16 @@ for (const mobile of [false, true]) {
 it('an owned agent in a private chat offers only its existing session', async () => {
   await mount(false, 'dm')
   await showProfile('swift')
-  expect(actions()?.textContent).toBe('Open session')
-  await userEvent.click(actions()!.querySelector('button')!)
+  expect(mentionTile()).toBeNull()
+  expect(sessionTile()?.textContent).toBe('Open')
+  await userEvent.click(sessionTile()!)
   expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'swift', session: { projectId: 'p1', sessionId: 'session-swift' } }))
 })
 
-it('when no draft or session navigation is offered there is no action row', async () => {
+it('when no draft or session navigation is offered neither tile is drawn', async () => {
   await mount(true, 'dm', false)
   await showProfile('swift')
-  expect(actions()).toBeNull()
+  expect(mentionTile() ?? sessionTile()).toBeNull()
 })
 
 it('a phone room roster profile mentions in the room draft and dismisses both sheets', async () => {
@@ -152,7 +154,7 @@ it('a phone room roster profile mentions in the room draft and dismisses both sh
   await page.getByTestId('phone-room-agents').click()
   await userEvent.click(page.getByTestId('phone-room-agent').elements().find(row => row.getAttribute('data-agent-id') === 'tern')!)
   await until('the roster opens Tern’s profile', () => !!document.querySelector('.gg-pop'))
-  await page.getByRole('button', { name: '@ Mention' }).click()
+  await page.getByRole('button', { name: 'Mention', exact: true }).click()
   await until('both sheets are closed and the same draft has the mention', () => !document.querySelector('.gg-pop')
     && page.getByTestId('phone-room-controls-sheet').elements().length === 0
     && draft().element().querySelector('[data-mention-id="tern"]') !== null)
@@ -175,24 +177,21 @@ it.each(desktopAppearances)('keeps equal, unclipped desktop profile actions ($lo
   })
   await until('the draft attachment is staged', () => harness!.container.textContent!.includes('notes.txt'))
   await showProfile('swift')
-  const row = actions()!
-  const [mention, session] = [...row.querySelectorAll('button')]
-  expect([mention.textContent, session.textContent]).toEqual(appearance.locale === 'zh-CN' ? ['@ TA', '打开会话'] : ['@ Mention', 'Open session'])
+  const row = document.querySelector<HTMLElement>('.gg-pop-pacts')!
+  const buttons = [...row.querySelectorAll('button')]
+  expect(buttons.map(button => button.textContent)).toEqual(appearance.locale === 'zh-CN' ? ['提及', '打开会话', '悄悄话', '查找'] : ['Mention', 'Open', 'Whisper', 'Search'])
   await page.screenshot({ animations: 'disabled', path: `__screenshots__/agent-card-insets/${appearance.locale}-${appearance.theme}.png` })
-  expect(getComputedStyle(mention).backgroundColor, 'two equal choices look equal').toBe(getComputedStyle(session).backgroundColor)
-  expect(getComputedStyle(mention).color).toBe(getComputedStyle(session).color)
-  const card = row.closest<HTMLElement>('.gg-pop')!
-  const edges = card.getBoundingClientRect()
-  const first = mention.getBoundingClientRect()
-  const second = session.getBoundingClientRect()
-  const insets = [first.left - edges.left, edges.right - second.right]
-  const padding = getComputedStyle(row.parentElement!)
-  const overflow = [mention, session].map(button => button.scrollWidth - button.clientWidth)
-  const readings = { ...appearance, widths: [first.width, second.width], insets, overflow }
-  expect.soft(Math.abs(first.width - second.width), JSON.stringify(readings)).toBeLessThan(0.5)
-  expect.soft(insets[0]).toBeCloseTo(parseFloat(padding.paddingInlineStart), 0)
-  expect.soft(insets[1]).toBeCloseTo(parseFloat(padding.paddingInlineEnd), 0)
-  expect(overflow).toEqual([0, 0])
+  for (const property of ['backgroundColor', 'color', 'height', 'borderWidth', 'fontSize'] as const) {
+    expect(new Set(buttons.map(button => getComputedStyle(button)[property])).size, `one kind of button: ${property}`).toBe(1)
+  }
+  const grid = row.firstElementChild!.getBoundingClientRect()
+  const boxes = buttons.map(button => button.getBoundingClientRect())
+  const overflow = buttons.map(button => button.scrollWidth - button.clientWidth)
+  const widths = boxes.map(box => box.width)
+  expect(new Set(boxes.map(box => box.top)).size, 'one row').toBe(1)
+  expect.soft(Math.max(...widths) - Math.min(...widths), JSON.stringify({ ...appearance, widths, overflow })).toBeLessThan(0.5)
+  expect.soft([boxes[0].left, boxes.at(-1)!.right], 'the buttons take the whole row').toEqual([grid.left, grid.right])
+  expect(overflow).toEqual([0, 0, 0, 0])
 })
 
 it.each(['single', 'overlap', 'bubble lifts first', 'second avatar hold', 'held', 'repeated start'])('avatar hold without pointerup: %s', async mode => {

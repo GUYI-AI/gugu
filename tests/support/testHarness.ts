@@ -7,7 +7,7 @@ import { hasProfile, type ContactUser, type ContactWithProfile } from '@gugu/cor
 import { ToastContext, type ToastContextValue } from '../../apps/desktop/src/components/toastContext'
 import { AuthContext, type AuthUser } from '../../apps/desktop/src/store/auth'
 import { followRendererSession, queryClient } from '../../apps/desktop/src/lib/replica'
-import { ChatStoreProvider, useDraftQuotesStore } from '../../apps/desktop/src/store/chatContext'
+import { ChatStoreProvider, useDraftAttachmentsStore, useDraftStore } from '../../apps/desktop/src/store/chatContext'
 import { createShellTabStore, ShellTabContext } from '../../apps/desktop/src/lib/shellTab'
 import type { SidebarTab } from '../../packages/core/src/shared/enums/sidebarTabModels'
 import type { ChatContextValue } from '../../apps/desktop/src/store/chatContext'
@@ -67,8 +67,11 @@ function authUser(overrides: Partial<AuthUser> = {}): AuthUser {
 }
 
 function TestChatStore({ value, children }: { value: ChatContextValue; children?: ReactNode }) {
-  const quotes = useDraftQuotesStore()
-  return createElement(ChatStoreProvider, { value: { ...value, ...quotes } }, children)
+  // What a composer keeps only in the store is the real thing: a stub would drop what it writes.
+  const { draftMentions, setDraftMentions, draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } = useDraftStore()
+  const { draftAttachments, setDraftAttachments } = useDraftAttachmentsStore()
+  return createElement(ChatStoreProvider, { value: { ...value, draftMentions, setDraftMentions, draftAttachments, setDraftAttachments,
+    draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } }, children)
 }
 
 /**
@@ -94,6 +97,8 @@ export async function renderWithAppProviders(
     auth?: Partial<AuthUser> | null
     chat?: Partial<ChatContextValue>
     contacts?: Partial<ContactsContextValue>
+    /** What 「新的请求」 lists (requestLists.ts). */
+    requests?: import('./requestLists').RequestLists
     toast?: ToastContextValue['toast']
     /** Which shell tab is shown (ShellTabContext); surfaces read it themselves instead of an activeTab prop. */
     shellTab?: SidebarTab
@@ -103,9 +108,10 @@ export async function renderWithAppProviders(
   followRendererSession(options.auth === null ? 'SIGNED_OUT' : 'SIGNED_IN', options.auth === null ? null : authUser(options.auth).id)
   const held = options.auth !== null && options.contacts?.contacts ? holdContacts(authUser(options.auth).id, options.contacts.contacts) : undefined
   let tree = node
+  if (options.requests) tree = createElement((await import('./requestLists')).WithRequestLists, { lists: options.requests, children: tree })
   tree = createElement(ShellTabContext.Provider, { value: createShellTabStore(options.shellTab ?? 'chats') }, tree)
   tree = createElement(TestChatStore, { value: chatStore({ ...chatWindowStub(options.auth?.id), ...held, ...options.chat }) }, tree)
-  if (options.contacts) {
+  if (options.contacts || options.requests) {
     tree = createElement(ContactsContext.Provider, { value: contactsStore(options.contacts) }, tree)
   }
   tree = createElement(
@@ -211,7 +217,7 @@ export function chat(overrides: Partial<ChatItem>): ChatItem {
 export function displayIdentity(id: string, overrides: Partial<DisplayIdentity> = {}): DisplayIdentity {
   return {
     id, type: 'human', display_name: id, avatar: null, gugu_number: null, bio: null,
-    owner_user_id: null, agent_public: null, desired_status: null, device_id: null,
+    owner_user_id: null, desired_status: null, device_id: null,
     category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
     ...overrides,
   }
@@ -288,6 +294,8 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     setDraftQuote: vi.fn(),
     draftWhispers: {},
     setDraftWhisper: vi.fn(),
+    takeDraftAudience: vi.fn(() => ({})),
+    returnDraftAudience: vi.fn(() => true),
     openUnreadChat: vi.fn(async () => {}),
     jumpToUnreadEntry: vi.fn(async () => {}),
     setActiveChatId: vi.fn(),
@@ -339,7 +347,7 @@ export function contact(overrides: Partial<ContactUser>): ContactUser {
 
 /** A contact whose profile was read too (@@@contact-profile). */
 export function contactWithProfile(overrides: Partial<ContactWithProfile>): ContactWithProfile {
-  return { bio: null, agent_public: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
+  return { bio: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
 }
 
 export function contactsStore(overrides: Partial<ContactsContextValue> = {}): ContactsContextValue {
@@ -347,34 +355,23 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     contacts: [],
     groups: [],
     groupChats: [],
-    friendRequests: [],
-    groupInvitations: [],
-    groupJoinRequests: [],
-    groupJoinRequestsError: null,
-    pendingRequestCount: [
-      ...(overrides.friendRequests ?? []).filter((entry) => entry.direction === 'received').map((entry) => entry.request),
-      ...(overrides.groupInvitations ?? []),
-      ...(overrides.groupJoinRequests ?? []),
-    ].filter((request) => request.status === 'pending').length,
+    requests: [],
+    requestFailures: [],
+    pendingRequestCount: 0,
     requestsStatus: 'ready',
-    requestsError: null,
     sentRequests: [],
     loadingContacts: false,
     loadingGroups: false,
     contactsStatus: 'ready',
     groupChatsStatus: 'ready',
     sendRequest: vi.fn(async () => {}),
-    acceptRequest: vi.fn(async () => ({ chatId: null, name: null, kind: null, created: false, member_count: null })),
-    rejectRequest: vi.fn(async () => {}),
     refreshContacts: vi.fn(async () => {}),
     refreshGroups: vi.fn(async () => {}),
     refreshRequests: vi.fn(async () => {}),
-    refreshGroupJoinRequests: vi.fn(async () => {}),
     createGroup: vi.fn(async () => null),
     renameGroup: vi.fn(async () => {}),
     deleteGroup: vi.fn(async () => {}),
     updateContactAlias: vi.fn(async () => {}),
-    setAgentPublic: vi.fn(async () => {}),
     setAgentDesiredStatus: vi.fn(async () => {}),
     updateAgentProfile: vi.fn(async () => {}),
     uploadAgentAvatar: vi.fn(async () => {}),

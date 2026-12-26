@@ -1,7 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import { edition } from '@gugu/edition/renderer'
 import { withheldBy } from '../../session/shared/extensions/withheld'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
@@ -685,11 +684,8 @@ const MARKET_INDEX_KEY = 'gugu.marketIndex'
  * in hand is kept here, so the 「App」 page says 「更新到 vX」 the moment it opens and asks the download site behind it.
  */
 const market = phoneMarket(
-  async (relativePath, maxBytes) => {
-    // The China build has no App market (market-catalog-root.ts is the desktop's side of this).
-    if (CN_BUILD) throw new Error('This edition has no App market')
-    return base64ToBytes((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64)
-  },
+  async (relativePath, maxBytes) =>
+    base64ToBytes((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64),
   () => currentMarketHost(__APP_VERSION__, 'phone'),
   {
     read: async () => localStorage.getItem(MARKET_INDEX_KEY),
@@ -1176,4 +1172,27 @@ definePhoneStore({
     return listed()
   },
   marketUpdates: async () => unwrap(await marketUpdates(), 'The update check'),
+  marketExperts: async () => {
+    try {
+      const { experts, invalid } = await market.experts()
+      for (const reason of invalid) log.warn({ expert: reason }, 'A market expert could not be listed')
+      return { success: true, data: experts }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
+  marketExpert: async ({ id }) => {
+    try {
+      return { success: true, data: await market.expert(id) }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
+  marketRead: async ({ path }) => {
+    try {
+      return { success: true, data: { base64: bytesToBase64(await market.media(path)) } }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
 })

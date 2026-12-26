@@ -1,5 +1,4 @@
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
-import path from 'node:path';
 import { app } from 'electron';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { applyHarnessTitle } from '@main/core/sessions/renameSession';
@@ -24,6 +23,7 @@ import { and, eq, ne, or } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /** A custom model's key is the host's to supply, as the platform ticket is (ACP: `runContext.customModel`). */
 function terminalUsesHostCredentials(sessionId: string): boolean {
@@ -278,7 +278,7 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
     if (!dataDir) return;
     this.server.usePersistence({
       ports: new EndpointPorts(dataDir),
-      sources: new PersistedRecords<PersistedHookSource>(path.join(dataDir, 'hook-sources.json')),
+      sources: new PersistedRecords<PersistedHookSource>(dataPath(dataDir, 'hook-sources.json')),
       log: { info: (message, fields) => log.info(message, fields), warn: (message, fields) => log.warn(message, fields) },
     });
   }

@@ -18,8 +18,7 @@ const state = vi.hoisted(() => {
     locale: 'zh-CN',
     toggleLeft: (() => {}) as () => void,
     navigate: (() => {}) as (view: string) => void,
-    back: (() => {}) as (canGoBack: boolean) => void,
-    canGoBack: true,
+    toggle: (() => {}) as (view: string) => void,
     dispatch: (() => true) as (id: string) => boolean,
     request: (() => {}) as (action: string) => void,
     /** `interface.sidebarIntro` as read (undefined = settings not read yet). */
@@ -45,7 +44,7 @@ const state = vi.hoisted(() => {
 });
 state.toggleLeft = vi.fn();
 state.navigate = vi.fn();
-state.back = vi.fn();
+state.toggle = vi.fn();
 state.dispatch = vi.fn(() => true);
 state.request = vi.fn();
 // The stored value moves with the write, as the settings cache does (optimistically).
@@ -95,9 +94,9 @@ vi.mock('@renderer/lib/layout/layout-provider', async () => {
   },
 };
 });
-// The task page's own back (the back button, the window's ←).
-vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: state.back }));
-vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { history: { get canGoBack() { return state.canGoBack; } } } }));
+// Where the page toggles go is tested on the real stores (nav-buttons.test.ts).
+vi.mock('@renderer/lib/components/nav-buttons', () => ({ togglePage: state.toggle }));
+vi.mock('@renderer/lib/stores/app-state', () => ({ appState: {} }));
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
 vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 // jsdom has no IntersectionObserver: the head counts as on screen whenever the bubble asks.
@@ -173,13 +172,12 @@ beforeEach(() => {
   state.progress = 1;
   state.view = 'home';
   state.locale = 'zh-CN';
-  state.canGoBack = true;
   state.intro = 'collapse';
   state.historySeen = false;
   state.notificationsOpen = false;
   state.touring = false;
   state.onOpenChange = undefined;
-  for (const fn of [state.toggleLeft, state.navigate, state.back, state.dispatch, state.request, state.update]) vi.mocked(fn).mockClear();
+  for (const fn of [state.toggleLeft, state.navigate, state.toggle, state.dispatch, state.request, state.update]) vi.mocked(fn).mockClear();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -316,38 +314,26 @@ describe('the sidebar head', () => {
     expect(foot.querySelector('[data-notification-slot="toggle"]')).not.toBeNull();
   });
 
-  it('opens the existing Scheduled page and marks its button as current', async () => {
+  it.each([
+    ['sidebar-scheduled', 'automations', 'sidebar.scheduled'],
+    ['sidebar-session-history', 'session-history', 'sidebar.sessionHistory'],
+  ])('%s is a toggle of its page: pressed and lit while the page shows', async (testId, view, label) => {
     await render(<Chrome />);
-    const scheduled = q('sidebar-scheduled')!;
-    expect(scheduled.getAttribute('aria-label')).toBe('sidebar.scheduled');
-    expect(scheduled.closest<HTMLElement>('[data-hint]')!.dataset.hint).toBe('sidebar.scheduled');
-    expect(scheduled.hasAttribute('aria-current')).toBe(false);
-    await click(scheduled);
-    expect(state.navigate).toHaveBeenCalledWith('automations');
-    state.view = 'automations';
-    await render(<Chrome key="on-scheduled" />);
-    expect(q('sidebar-scheduled')!.getAttribute('aria-current')).toBe('page');
-    expect(q('sidebar-scheduled')!.dataset.on).toBe('true');
-  });
-
-  it('会话历史 toggles: opens the existing 会话历史 page, lit while shown; clicked again it goes back to the view before', async () => {
-    await render(<Chrome />);
-    const history = q('sidebar-session-history')!;
-    expect(history.closest<HTMLElement>('[data-hint]')!.dataset.hint).toBe('sidebar.sessionHistory');
-    expect(history.dataset.on).toBeUndefined();
-    expect(history.getAttribute('aria-pressed')).toBe('false');
-    await click(history);
-    expect(state.navigate).toHaveBeenCalledWith('session-history');
-    expect(state.back).not.toHaveBeenCalled();
-    state.view = 'session-history';
+    const button = q(testId)!;
+    expect(button.getAttribute('aria-label')).toBe(label);
+    expect(button.closest<HTMLElement>('[data-hint]')!.dataset.hint).toBe(label);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(button.dataset.on).toBeUndefined();
+    await click(button);
+    expect(state.toggle).toHaveBeenLastCalledWith(view);
+    state.view = view;
     // The head is an observer (memoised); the slots hook re-renders it in the app, a new key does here.
-    await render(<Chrome key="on-history" />);
-    const lit = q('sidebar-session-history')!;
-    expect(lit.dataset.on).toBe('true');
-    expect(lit.getAttribute('aria-pressed')).toBe('true');
-    await click(lit);
-    expect(state.back).toHaveBeenCalledWith(true);
-    expect(state.navigate).toHaveBeenCalledTimes(1);
+    await render(<Chrome key="shown" />);
+    expect(q(testId)!.getAttribute('aria-pressed')).toBe('true');
+    expect(q(testId)!.dataset.on).toBe('true');
+    await click(q(testId)!);
+    expect(state.toggle).toHaveBeenCalledTimes(2);
+    expect(state.toggle).toHaveBeenLastCalledWith(view);
   });
 });
 

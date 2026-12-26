@@ -37,15 +37,18 @@ export type FeedCall =
   | { recordedPicture: { toolCallId: string; index: number } }
   | { catchUp: true };
 
+/** An error across the process boundary: its name, its words, and the link a journal could not reach (`JournalUnreachableError`). */
+export type FoldError = { name: string; message: string; link?: string };
+
 export type FoldReply =
   | { id: number; started: { fileBytes: number | null; at: number } }
   | { id: number; folded: true }
   | { id: number; opened: FeedPush }
   | { id: number; result: unknown }
-  | { id: number; error: { name: string; message: string } }
+  | { id: number; error: FoldError }
   | { feed: number; push: FeedPush }
   /** The live fold's sources failed (a record unreadable, a read that failed): its readers open it again. */
-  | { feed: number; failed: { name: string; message: string } }
+  | { feed: number; failed: FoldError }
   | { warning: string };
 
 /**

@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { PASSWORD_FILL_EVENT, takePasswordFill, type PasswordBetaUi, type PasswordField, type PasswordGrantCandidate, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import { passwordGrantCandidates, passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
+import { PASSWORD_FILL_EVENT, takePasswordFill, takePasswordItem, type PasswordBetaUi, type PasswordField, type PasswordGrantCandidate, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordGrantCandidates, passwordSaveDraft, passwordVault, PasswordVaultFailure } from '@/lib/passwordBetaNotifications'
 import { refreshFailure, useReplica, type Reading, retryOf } from '@/lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { ReadingSlot } from '../ui/ReadingSlot'
@@ -17,8 +17,8 @@ import { IconButton } from '../ui/IconButton'
 import { SearchField } from '../ui/SearchField'
 import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
-import { usePasswordCommand } from '../password/passwordModel'
-import { PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { isMissing, usePasswordCommand } from '../password/passwordModel'
+import { PasswordsMissing, PasswordUnlockGate } from '../password/PasswordUnlockGate'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 
@@ -78,14 +78,16 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     const open = () => {
       const requestId = takePasswordFill()
       if (requestId) { clear(); setView({ kind: 'request', requestId }) }
+      const id = takePasswordItem()
+      if (id) { clear(); setView({ kind: 'detail', id }) }
     }
     open()
     window.addEventListener(PASSWORD_FILL_EVENT, open)
     return () => window.removeEventListener(PASSWORD_FILL_EVENT, open)
   }, [clear])
   const item = 'id' in view && view.id ? snapshot?.items.find(value => value.reference.id === view.id) : undefined
-  // A credential deleted elsewhere returns to the list instead of showing a stale page.
-  useEffect(() => { if ('id' in view && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
+  // A credential deleted elsewhere returns to the list instead of showing a stale page. A form being filled in stays, and adds a new one.
+  useEffect(() => { if ('id' in view && view.kind !== 'form' && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
   const go = (next: View) => { clear(); setView(next) }
   const props = { snapshot, busy, run, go, error }
   const offer = <RecoveryOffer snapshot={snapshot} />
@@ -96,11 +98,13 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} />
   })()
   if (screen) return <>{screen}{offer}</>
+  const failure = refreshFailure(vault)
+  const missing = failure instanceof PasswordVaultFailure ? failure.code : ''
+  if (isMissing(missing)) return <PasswordsMissing code={missing} busy={busy} error={error} run={run} clearError={clear} />
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
   const slot = actionsHost?.()
   const hasItems = !!snapshot?.items.length
   const listed = snapshot?.items.filter(value => !query.trim() || matches(value, query))
-  const failure = refreshFailure(vault)
   return <SettingsPage data-testid="password-settings">
     <div className="flex items-center justify-between gap-3">
       <SettingsNote>{t('passwords.intro')}</SettingsNote>
@@ -181,7 +185,7 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   const submit = async () => {
     const result = await run({ type: 'save', origin: origin.trim(), name: name.trim(), account, accountSecret, password,
       fields: fields.filter(field => field.name.trim()).map(field => ({ ...field, name: field.name.trim(), secret: field.secret ?? true })), sites, reference: item?.reference, requestId: request?.id })
-    setPassword('')
+    // Not saved: what was typed stays, to be saved again. Leaving the form clears it (above).
     if (!result) return
     const saved = editing ? item : result.snapshot.items.find(value => value.origin === new URL(origin.trim()).origin)
     go(saved ? { kind: 'detail', id: saved.reference.id } : { kind: 'list' })

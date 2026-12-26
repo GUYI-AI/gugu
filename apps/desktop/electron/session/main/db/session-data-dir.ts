@@ -11,6 +11,7 @@ import { app } from 'electron';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 import { deviceKind } from '../../../../shared/device-kind';
 import { isAccountSessionDir, refuseAccountDirAsUserData, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionDataDirFor } from '../../../../shared/session-layout';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 // @@@session-data-dir - Opens this process's session directory, where shared/session-layout.ts says it is, and runs
 // every move into it; nothing else opens one or moves one. Everything else under userData belongs to the machine.
@@ -58,6 +59,11 @@ export function makeAccountDirectory(root: string, accountId: string | null): st
 /** The account whose session data this process opened; null when no account has signed in on this machine yet. */
 export function sessionDataAccountId(): string | null {
   return open().accountId;
+}
+
+/** Whether the session data this process opened is another account's than `accountId`; false while it has opened none. */
+export function sessionDataOfAnotherAccount(accountId: string): boolean {
+  return opened !== undefined && opened.accountId !== accountId;
 }
 
 export function sessionDataDir(): string {
@@ -121,7 +127,8 @@ const data = databases.flatMap(name => ['', '.session-search.sqlite'].flatMap(ex
 const journalFolders = [SESSION_JOURNAL_DIR, `${SESSION_JOURNAL_DIR}/running`, `${SESSION_JOURNAL_DIR}/held`, SESSION_ARCHIVE_DIR];
 const copyFolders = new Set(['running', 'held']);
 
-type Plan = { accounts: string[]; single: boolean; unassigned: number; files: string[] };
+/** `found`: the accounts the shared data names, whoever is signed in now (window-data-carry.ts). */
+type Plan = { accounts: string[]; found: string[]; single: boolean; unassigned: number; files: string[] };
 
 function roster() {
   const path = agentsFile();
@@ -132,7 +139,7 @@ function roster() {
 }
 
 function ownership(root: string, current: string, db: Database.Database | undefined) {
-  const accounts = new Set([current, ...(db ? messageAccounts(db) : [])]);
+  const found = new Set(db ? messageAccounts(db) : []);
   const active = new Map<string, string | null>(), parked = new Map<string, string | null>();
   function record(map: typeof active, id: unknown, owner: string) {
     if (typeof id === 'string' && id) map.set(id, map.has(id) && map.get(id) !== owner ? null : owner);
@@ -142,16 +149,17 @@ function ownership(root: string, current: string, db: Database.Database | undefi
     if (agent.cache) normalizeSessionRosterCache(agent.cache);
     const owner = agentOwnerUserId(agent);
     if (!owner) continue;
-    accounts.add(owner);
+    found.add(owner);
     record(active, agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY], owner);
     record(parked, agent.cache?.sessionpage_parked_session_id, owner);
   }
+  const accounts = new Set([current, ...found]);
   // A second user can have logs even after removing their last agent and clearing the message cache.
-  const logs = join(root, 'logs', 'users');
+  const logs = dataPath(root, 'logs', 'users');
   const single = accounts.size === 1 && (!existsSync(logs) ||
     readdirSync(logs, { withFileTypes: true }).every(entry => !entry.isDirectory() || entry.name === current));
   // The active binding supersedes a parked one. Conflicting bindings of equal rank stay in the backup.
-  return { accounts: [...accounts], single, ownerOf: (id: string) => active.has(id) ? active.get(id) : parked.get(id) };
+  return { accounts: [...accounts], found: [...found], single, ownerOf: (id: string) => active.has(id) ? active.get(id) : parked.get(id) };
 }
 
 const holdsSessions = (dir: string) => data.some(name => existsSync(join(dir, name)));
@@ -170,16 +178,18 @@ function prepare(root: string, staging: string, current: string): Omit<Plan, 'fi
   if (names.length > 1) throw new Error('Both legacy session databases exist. Keep both until the conflict is resolved.');
   const source = names.length ? new Database(join(root, names[0]), { readonly: true }) : undefined;
   try {
-    const { accounts, single, ownerOf } = ownership(root, current, source);
+    const { accounts, found, single, ownerOf } = ownership(root, current, source), last = readDeviceRuntimeOwner();
     const targets = accounts.map(account => sessionDataDirFor(root, account));
     // Every target is judged before any is made, then each is made and held before anything is copied or moved.
     for (const target of targets) if (holdsSessions(target)) throw new Error(`Session upgrade target already contains data: ${target}`);
     mkdirSync(dirname(targets[0]), { recursive: true, mode: 0o700 });
     for (const account of accounts) takeTarget(root, account);
     for (const account of accounts) mkdirSync(sessionDataDirFor(staging, account), { recursive: true });
-    const plan = { accounts, single, unassigned: 0 };
+    const plan = { accounts, found, single, unassigned: 0 };
     // A single recorded account keeps the whole store, including sessions that predate roster bindings.
     if (single) return plan;
+    // Connections and keys name no account: with nobody known to have run last (a data folder copied without the home), they stay in the backup.
+    if (last === null) log.warn('Session upgrade left the connections and keys in the backup: which account ran last is not known');
     if (source) {
       const ids = source.prepare('SELECT id FROM sessions').pluck().all() as string[];
       plan.unassigned = ids.filter(id => !ownerOf(id)).length;
@@ -189,7 +199,7 @@ function prepare(root: string, staging: string, current: string): Omit<Plan, 'fi
         for (const account of accounts) {
           const target = join(sessionDataDirFor(staging, account), CURRENT_DB_FILENAME);
           const keep = ids.filter(id => ownerOf(id) === account);
-          copyAccountDatabase(source, target, keep, account);
+          copyAccountDatabase(source, target, keep, account, account === last);
           if (index) copyAccountDatabase(index, target + '.session-search.sqlite', keep);
         }
       } finally { index?.close(); }
