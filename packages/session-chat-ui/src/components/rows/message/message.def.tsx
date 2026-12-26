@@ -26,7 +26,7 @@ import { InputSendStatus, inputSendStatusHeight } from './InputSendStatus';
 import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
-import { messageBlocks, messageReceipt, passwordRunResult } from '@session-chat/state/message-presentation';
+import { messageBlocks, messageReceipt, passwordRunResult, receiptText } from '@session-chat/state/message-presentation';
 import { passwordCardHeight } from './PasswordRequestCard';
 import { PasswordRunCard } from './PasswordRunCard';
 import {
@@ -209,7 +209,7 @@ function LegacyMessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; var
     <Show when={messageReceipt(props.data)} fallback={<MessageBodyRender data={props.data} ctx={props.ctx} vars={props.vars} />}>
       {(reading) => (
         <div class={receiptRow} data-slot={reading().kind} style={{ height: `${RECEIPT_H}px` }}>
-          {translate(reading().key, reading().values)}
+          {receiptText(reading(), translate)}
         </div>
       )}
     </Show>

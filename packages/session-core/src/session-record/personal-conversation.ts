@@ -63,11 +63,12 @@ export function personalConversationPreview(turn: TranscriptTurn, activitySource
     // What the host tells the agent of a person's answer is not a line of the conversation.
     if (item.role === 'user' && (readHumanToolResult(item.text) || isAskOutcome(item))) continue;
     if (!hasNativeMessageText(item) || at === undefined || !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) continue;
-    // An answer on a question card reaches the agent wrapped for it; the line is what the person answered, none when
-    // they withdrew the question.
+    // An answer on a question card reaches the agent wrapped for it; the line is what the person answered. This side does
+    // not know the reader's language, so it holds their words only: none when they withdrew, asked to discuss first or
+    // skipped every question.
     const answered = item.role === 'user' ? readQuestionAnswerDelivery(item.text) : undefined;
-    if (answered?.answer === null) continue;
-    const said = answered ? { ...item, text: answered.answer } : item;
+    const said = !answered ? item
+      : { ...item, text: answered.state === 'answered' ? answered.words.filter(word => word !== null).join(' / ') : '' };
     const text = /@\[[^\]]+\]\(/.test(said.text) ? '' : nativePreviewText(said);
     if (text) latest = { text, at, ...(sources ? { activityVersion: 1 as const, activity: sources.get(messageReferenceId(turn, item.id) ?? item.id) ?? null } : {}) };
   }

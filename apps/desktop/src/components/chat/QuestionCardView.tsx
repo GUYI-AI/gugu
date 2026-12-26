@@ -88,7 +88,7 @@ function renderPublishedReceipt({ agentUserId, head, time, t, settled, questions
       <p className="question-message-card__state">{t(settled.state === 'answered' ? 'answered' : settled.state === 'discuss' ? 'discuss' : 'withdrawn')}</p>
       {settled.state === 'answered' && (questions
         ? <AgentQuestionAnswers questions={questions} answers={settled.answers} />
-        : <p className="question-message-card__state">{questionAnsweredText(JSON.stringify(settled.answers))}</p>)}
+        : <p className="question-message-card__state">{questionAnsweredText(JSON.stringify(settled.answers), t('skipped'))}</p>)}
     </div>
   </div>
 }
@@ -206,7 +206,7 @@ function QuestionCardState({ settlement }: { settlement: Settlement | null }) {
       </span>
     )
   }
-  const answered = settlement.state === 'resolved' ? questionAnsweredText(settlement.optionId) : ''
+  const answered = settlement.state === 'resolved' ? questionAnsweredText(settlement.optionId, t('skipped')) : ''
   return (
     <span className="truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">
       {answered ? t('message.agentCard.questionAnswered', { ns: 'messaging', answer: answered }) : t('withdrawn')}

@@ -253,6 +253,8 @@ const fallbackMessages = {
   'transcript.deliveryViaUnnamedGroup': 'via a group',
   'transcript.deliveryFromMe': 'You',
   'transcript.questionAnswered': 'You answered: {answer}',
+  'transcript.questionDiscussed': 'You answered: Discuss first',
+  'transcript.questionSkipped': '(skipped)',
   'transcript.appInstallDeclined': 'Declined installation of {name}',
   'transcript.appInstalled': 'Installed {name}',
   'transcript.appInstallExpired': 'Installation request for {name} expired',
