@@ -119,7 +119,7 @@ it('uses the source group disc and initials for topics, following renames and cu
     expect(disc.getAttribute('stroke-width')).toBe('6.5')
     const corner = host.querySelector('[data-topic-face] > span:last-child')!.getBoundingClientRect()
     const face = host.querySelector('[data-topic-face]')!.getBoundingClientRect()
-    expect(corner.width).toBe(20)
+    expect(corner.width).toBe(16)
     expect(corner.right).toBe(face.right)
     expect(corner.bottom).toBe(face.bottom)
     act(() => publishChatSummaries([{ ...group, name: 'Studio Design' }]))

@@ -17,7 +17,7 @@ export function TopicMark({ sourceId, size = 'sm' }: { sourceId?: string | null;
   return (
     <span aria-hidden data-topic-face="" className="relative inline-flex shrink-0">
       <Avatar variant={direct ? 'default' : 'group'} seed={seed} name={source.alias || source.name || ''} avatarUrl={source.avatar} size={px} />
-      <span className="absolute bottom-0 right-0 grid size-1/2 min-h-2.5 min-w-2.5 place-items-center rounded-full bg-[var(--topic-hash)] text-[var(--color-white)]">
+      <span className="absolute bottom-0 right-0 grid size-2/5 min-h-2.5 min-w-2.5 place-items-center rounded-full bg-[var(--topic-hash)] text-[var(--color-white)]">
         <Hash className="size-[72%]" strokeWidth={3} />
       </span>
     </span>
