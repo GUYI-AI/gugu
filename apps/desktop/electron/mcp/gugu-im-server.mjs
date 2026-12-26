@@ -66,7 +66,7 @@ import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
 import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE, transcriptionArgs, transcriptionFilename } from './gugu-audio-transcription'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
+import { effectiveGroupRules, recordSessionContextRules, recordSessionRulesUnread } from '../../../../packages/core/src/local/agent/groupRules'
 import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold, recordInstructionsUntold } from '../../../../packages/core/src/local/agent/agentInstructions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { marketExpertCopy } from '../../src/session/shared/extensions/market-experts'
@@ -1005,9 +1005,9 @@ export async function sessionContextOf(context, injected = {}) {
   if (context.kind !== 'social' || context.forkOf !== undefined) return ''
   const deps = createDeps(context, injected)
   const agentId = context.agentId
-  // Until this read succeeds the session knows nothing: if it fails, the next delivery tells the rules and instructions.
+  // Until this read succeeds nothing counts as told: if it fails, the next delivery tells the rules and instructions.
   const instructionsBefore = instructionsTold(agentId)
-  recordSessionContextRules(agentId, [])
+  recordSessionRulesUnread(agentId)
   recordInstructionsUntold(agentId)
   const [rows, chats, expert, instructions] = await Promise.all([
     deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),

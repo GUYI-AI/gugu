@@ -116,10 +116,9 @@ export function instructionsInEffect(agentUserId: string, current: AgentInstruct
   return toldHash.get(agentUserId) === current.hash
 }
 
-/** The told hash, for `agentInstructionsBlock` (whether there was anything to take back, handed over or not). */
+/** The told hash, for `agentInstructionsBlock` (whether there may be anything to take back, handed over or not; `LOST` may). */
 export function instructionsTold(agentUserId: string): string | undefined {
-  const told = toldHash.get(agentUserId)
-  return queued.get(agentUserId)?.hash || (told === LOST ? undefined : told)
+  return queued.get(agentUserId)?.hash || toldHash.get(agentUserId)
 }
 
 /** Whether the agent's session context was read on this host: only then is there a session to hand instructions to. */

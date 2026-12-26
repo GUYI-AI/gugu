@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { instructionsInEffect, instructionsToTell, readAgentInstructions, resetInstructionsToldForTests, writeAgentInstructions } from '@gugu/core/local/agent/agentInstructions'
+import { agentInstructionsText, instructionsInEffect, instructionsTold, instructionsToTell, readAgentInstructions, resetInstructionsToldForTests, writeAgentInstructions } from '@gugu/core/local/agent/agentInstructions'
 import { groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests } from '@gugu/core/local/agent/groupRules'
 // @ts-expect-error — the injected MCP server is an untyped .mjs; the runtime import works.
 import { callTool, expertBlock, sessionContextOf, TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
@@ -185,5 +185,17 @@ describe('session context', () => {
 
     await expect(sessionContextOf(CONTEXT, { fetch: down })).rejects.toThrow()
     expect(untold()).toEqual({ rules: { text: 'Rule A' }, instructions: now })
+  })
+
+  it('rules and instructions cleared before a failed read are taken back afterwards: a resumed session may still follow them', async () => {
+    await writeAgentInstructions(CONTEXT.agentId, 'Answer in French.', '')
+    await sessionContextOf(CONTEXT, { fetch: rest() })
+    recordGroupRulesTold(CONTEXT.agentId, 'room', 'Rule A')
+    await writeAgentInstructions(CONTEXT.agentId, '', (await readAgentInstructions(CONTEXT.agentId)).hash)
+    await expect(sessionContextOf(CONTEXT, { fetch: async () => new Response('{"message":"down"}', { status: 500 }) })).rejects.toThrow()
+
+    expect(groupRulesToTell(CONTEXT.agentId, 'room', '')).toEqual({ text: null })
+    const cleared = instructionsToTell(CONTEXT.agentId, await readAgentInstructions(CONTEXT.agentId))
+    expect(agentInstructionsText(cleared!, instructionsTold(CONTEXT.agentId))).toContain('Your owner removed their instructions')
   })
 })

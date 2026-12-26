@@ -28,7 +28,7 @@ import {
   postDeliveryDisclosureRow,
   deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
-import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
+import { recordSessionContextRules, recordSessionRulesUnread } from '@gugu/core/local/agent/groupRules'
 import { installEgress, type Egress } from '@gugu/core/shared/egress'
 import { forgetInstructionsTold, recordInstructionsTold } from '@gugu/core/local/agent/agentInstructions'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
@@ -2027,6 +2027,16 @@ describe('group rules on the next delivery (the session context said what the se
     expect(d.told()).toEqual([null, 'Rule A', null])
     expect(recordFailure).not.toHaveBeenCalled()
     expect(postDisclosure).not.toHaveBeenCalled()
+  })
+
+  it('after a failed start read, a room whose rules are gone says so once', async () => {
+    const d = rig({ text: '' })
+    recordSessionRulesUnread(AGENT)
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['removed', null])
   })
 
   it('once the unread rows are here, no failing server request costs a message', async () => {
