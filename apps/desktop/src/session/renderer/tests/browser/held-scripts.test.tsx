@@ -10,7 +10,8 @@ import '@gugu/session-ui/theme/semantic.css';
 import '@/styles/tokens.css';
 
 const scripts = vi.hoisted(() => ({ held: vi.fn(), run: vi.fn() }));
-vi.mock('@renderer/features/sessions/session-view-context', () => ({ useSessionViewContext: () => ({ projectId: 'project', sessionId: 'session', workspaceId: 'workspace' }) }));
+const page = vi.hoisted(() => ({ projectId: 'project', sessionId: 'session', workspaceId: 'workspace' }));
+vi.mock('@renderer/features/sessions/session-view-context', () => ({ useSessionViewContext: () => page }));
 vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', () => ({ workspaceRpc: () => ({ scripts }) }));
 
 let harness: ReturnType<typeof createReactHarness> | null = null;
@@ -18,7 +19,7 @@ afterEach(() => { harness?.cleanup(); harness = null; scripts.held.mockReset(); 
 const draw = async (width = 1000) => {
   harness = createReactHarness();
   await harness.render(<SessionLocalizationProvider><div style={{ width, background: 'var(--bg)' }}><HeldScripts /></div></SessionLocalizationProvider>);
-  await act(async () => {});
+  await act(async () => { await vi.waitFor(() => expect(scripts.held).toHaveBeenCalled()); });
   return harness.container;
 };
 const buttons = (at: HTMLElement) => [...at.querySelectorAll('button')];
@@ -41,6 +42,7 @@ it('says why the scripts did not run, with a button for each, and lets one run a
 });
 
 it('is not there when no script was held back', async () => {
+  page.workspaceId = 'another';
   scripts.held.mockResolvedValue([]);
   expect((await draw()).querySelector('[data-testid="held-scripts"]')).toBeNull();
 });

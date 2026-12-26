@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { replica, useReplica, valueOf } from '@/lib/replica';
 import { log } from '@renderer/utils/logger';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -6,22 +7,19 @@ import type { LifecycleScriptType } from '@shared/core/sessions/provisionEvents'
 import { useSessionViewContext } from '../session-view-context';
 import { workspaceRpc } from '../workspace-backend/workspace-backend';
 
+const heldScripts = replica({
+  name: 'heldScripts',
+  scope: 'device',
+  read: (_owner, projectId: string, workspaceId: string) => workspaceRpc(projectId).scripts.held(projectId, workspaceId),
+});
+
 /** The project's scripts that no longer run by themselves (`@@@scripts-by-hand`): why, and a button for each. */
 export function HeldScripts() {
   const { projectId, workspaceId } = useSessionViewContext();
   const { translate } = useSessionMessages();
-  const [held, setHeld] = useState<LifecycleScriptType[]>([]);
+  const held = valueOf(useReplica(heldScripts, workspaceId ? [projectId, workspaceId] : null));
   const [running, setRunning] = useState<LifecycleScriptType | null>(null);
-  useEffect(() => {
-    let shown = true;
-    setHeld([]);
-    if (workspaceId) {
-      workspaceRpc(projectId).scripts.held(projectId, workspaceId).then((types) => { if (shown) setHeld(types); },
-        (error: unknown) => log.warn('Held scripts not read', { projectId, workspaceId, error: String(error) }));
-    }
-    return () => { shown = false; };
-  }, [projectId, workspaceId]);
-  if (!workspaceId || held.length === 0) return null;
+  if (!workspaceId || !held?.length) return null;
   const run = (type: LifecycleScriptType) => {
     setRunning(type);
     // How it failed is said by the script's own notice.
