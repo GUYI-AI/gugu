@@ -9,7 +9,8 @@ import { Button } from '../../ui/Button'
 import { useDeviceRemoval } from '../useDeviceRemoval'
 import { InlineAction } from './InlineAction'
 import { machineLimitCheck } from './machineLimitReplicas'
-import { accountCannotPurchase, useAccountCanPurchase } from '@/lib/billing/purchase'
+import { useAccountCanPurchase } from '@/lib/billing/purchase'
+import { accountCannotPurchase } from '@/lib/billing/purchaseFact'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 
 function machineLimitText(t: (key: string, values?: Record<string, unknown>) => string, refusal: MachineLimitRefusal | null): string {

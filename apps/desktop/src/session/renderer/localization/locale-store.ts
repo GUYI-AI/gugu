@@ -5,7 +5,7 @@ import {
   subscribeLocale,
 } from '@/i18n/runtime';
 import { edition } from '@gugu/edition/shared';
-import { accountCannotPurchase } from '@/lib/billing/purchase';
+import { accountCannotPurchase } from '@/lib/billing/purchaseFact';
 import { enUSMessages, type SessionMessageKey, zhCNMessages } from './messages';
 export type SessionMessageValues = Readonly<Record<string, string | number>>;
 

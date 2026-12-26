@@ -5,6 +5,7 @@ import { readCanPurchase } from '@gugu/core/cloud/canPurchase'
 import { dataClient } from '../supabase'
 import { replica, useReplica, type Reading } from '../replica'
 import { useCapability } from '../installationCapabilities'
+import { providePurchaseFact } from './purchaseFact'
 
 /** Read once per account and kept across restarts, so a returning account's entries are right from the first frame. */
 export const purchaseAccess = replica({
@@ -31,20 +32,20 @@ const atom = createAtom('purchase-access',
   () => { stopObserving?.(); stopObserving = undefined },
 )
 
-/** Ask the answer outside a component's own subscription; starts the read for an account not asked about yet. */
-export function accountCanPurchase(): boolean {
-  atom.reportObserved()
-  const reading = purchaseAccess.peek()
-  if (reading.state === 'unknown' || (reading.state === 'value' && reading.stale)) void purchaseAccess.prefetch()
-  return offered(reading)
-}
-
-/** The service said this account cannot buy: what sentences that would send a person to buy are chosen by. */
-export function accountCannotPurchase(): boolean {
-  atom.reportObserved()
-  const reading = purchaseAccess.peek()
-  return reading.state === 'value' && !reading.value
-}
+providePurchaseFact({
+  /** Outside a component's own subscription; starts the read for an account not asked about yet. */
+  offered() {
+    atom.reportObserved()
+    const reading = purchaseAccess.peek()
+    if (reading.state === 'unknown' || (reading.state === 'value' && reading.stale)) void purchaseAccess.prefetch()
+    return offered(reading)
+  },
+  refused() {
+    atom.reportObserved()
+    const reading = purchaseAccess.peek()
+    return reading.state === 'value' && !reading.value
+  },
+})
 
 /**
  * For a surface that draws a purchase entry: reads it, and draws again when the answer arrives. An installation without

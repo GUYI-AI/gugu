@@ -1,5 +1,5 @@
 import { observedCapability } from '../installationCapabilities'
-import { accountCanPurchase } from '../billing/purchase'
+import { accountCanPurchase } from '../billing/purchaseFact'
 import { Capacitor } from '@capacitor/core'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 

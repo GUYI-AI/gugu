@@ -10,7 +10,8 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', async (importOriginal) => (
 }))
 
 import { publishRendererSession } from '@/lib/sessionPublication'
-import { accountCannotPurchase, accountCanPurchase } from '@/lib/billing/purchase'
+import '@/lib/billing/purchase'
+import { accountCannotPurchase, accountCanPurchase } from '@/lib/billing/purchaseFact'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 
 const signIn = (id: string) => publishRendererSession('SIGNED_IN', { user: { id }, access_token: 'purchase-fixture' } as Session)
