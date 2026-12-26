@@ -139,3 +139,10 @@ it('rejects reclamation when an installation cannot be checked', async () => {
   await expect(answerAppWindow({ kind: 'remove', appId: 'example' }, 'A')).rejects.toBe(denied);
   expect(state.remove).not.toHaveBeenCalled();
 });
+
+it('refuses what is not a request, and a name that is no App', async () => {
+  await expect(answerAppWindow(null, 'A')).rejects.toThrow('Invalid App window request');
+  for (const kind of ['remove', 'clear', 'bytes'] as const) await expect(answerAppWindow({ kind, appId: '../notes' }, 'A')).rejects.toThrow('Invalid App id');
+  expect(state.remove).not.toHaveBeenCalled();
+  expect(state.clear).not.toHaveBeenCalled();
+});

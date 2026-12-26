@@ -91,3 +91,10 @@ it('never accepts notification clicks on the link channel or replays them to the
   expect(h.send).not.toHaveBeenCalled();
   expect(h.page).not.toHaveBeenCalled();
 });
+
+it("refuses a link that names no App, or a file tab of another App", async () => {
+  await expect(answerAppLink({ ...link, appId: '../notes' }, 'A')).rejects.toThrow();
+  for (const tabKind of ['mail.main', 'notes.']) await expect(answerAppLink({ ...chat, tabKind }, 'A')).rejects.toThrow('Invalid App file tab');
+  flushQueuedSurfaceEvents(1, binding('file'));
+  expect(h.page).not.toHaveBeenCalled();
+});

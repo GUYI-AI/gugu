@@ -85,6 +85,10 @@ it('refuses a missing link, unknown replies and the wrong account', async () => 
   await expect(notify()).rejects.toThrow(/No window/);
   await expect(answerNotificationWindow({}, 'b')).rejects.toThrow(/not showing/);
   await expect(answerNotificationWindow({ kind: 'clicked', id: 'unknown' }, 'a')).rejects.toThrow(/Unknown/);
+  const banner = { appId: app, title: 'Due', body: 'Now', silent: true, target: { kind: 'own' }, event };
+  for (const wrong of [{ appId: '../reminders' }, { title: '' }, { target: { kind: 'chat' } }, { event: { type: 'link' } }]) {
+    await expect(answerNotificationWindow({ kind: 'show', banner: { ...banner, ...wrong } }, 'a')).rejects.toThrow();
+  }
   setNotificationWindow(async () => ({}));
   await expect(notify()).rejects.toThrow();
   expect(f.banners).toHaveLength(0);
