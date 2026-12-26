@@ -53,7 +53,8 @@ onJournalWritten((conversationId) => {
   entry.timeline.catchUp().catch((error: unknown) => log.warn('sessionTimeline: journal catch-up failed', { conversationId, error: String(error) }));
 });
 
-export type SessionTimelineFailure = { code: string; message: string; admission?: SessionInputAdmission };
+/** `foldProcess`: not the record's failure, the fold process went while this was asked of it (`foldProcessEnd`). */
+export type SessionTimelineFailure = { code: string; message: string; admission?: SessionInputAdmission; foldProcess?: FoldProcessEnd };
 export type SessionTimelineResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: SessionTimelineFailure };
@@ -67,8 +68,8 @@ const opening = new Map<string, Promise<TimelineEntry>>();
 let resetCount = 0;
 
 /** How a failed record source reaches the subscriptions reading it; `subscriptions.ts` registers it (it imports this file, not the other way). */
-let recordFailed: (conversationId: string, error: unknown) => void = () => {};
-export function onRecordSourceFailed(handler: (conversationId: string, error: unknown) => void): void {
+let recordFailed: (conversationId: string, error: unknown, entry: TimelineEntry | undefined) => void = () => {};
+export function onRecordSourceFailed(handler: typeof recordFailed): void {
   recordFailed = handler;
 }
 
@@ -174,7 +175,7 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
       retainCachedEntry(entry, once);
       return { ok: true, value: entry };
     } catch (error) {
-      return openFailure(error);
+      return openFailure(conversationId, error);
     }
   }
 
@@ -185,13 +186,18 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
   // The journal made first, in the format the fold reads, and its v1 file converted (@@@convert-before-fold); one out of
   // reach fails the open as a read would.
+  const opened: Opened = {};
+  const onError = (error: unknown) => {
+    if (!opened.entry && foldProcessEnd(conversationId, error)) opened.ended ??= error;
+    else recordFailed(conversationId, error, opened.entry);
+  };
   const promise = (journal ? ensureJournal(conversationId).then(() => convertJournalOnce(conversationId)) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
-    onError: error => recordFailed(conversationId, error) })).then((timeline) => registerOpenedTimeline(timeline, conversationId, resetAt, location, row, once));
+    onError })).then((timeline) => registerOpenedTimeline(timeline, conversationId, resetAt, location, row, once, opened));
   opening.set(conversationId, promise);
   try {
     return { ok: true, value: await promise };
   } catch (error) {
-    return openFailure(error);
+    return openFailure(conversationId, error);
   } finally {
     if (opening.get(conversationId) === promise) opening.delete(conversationId);
   }
@@ -206,6 +212,9 @@ function retainCachedEntry(entry: TimelineEntry, once: boolean): void {
   }
 }
 
+/** A timeline being opened: its entry once registered, or the fold process's end that came first (`onError`). */
+type Opened = { entry?: TimelineEntry; ended?: unknown };
+
 function registerOpenedTimeline(
   timeline: Awaited<ReturnType<NonNullable<typeof timelineFactory>>>,
   conversationId: string,
@@ -213,7 +222,13 @@ function registerOpenedTimeline(
   location: ReturnType<typeof locateRow>,
   row: SessionRow,
   once: boolean,
+  opened: Opened,
 ): TimelineEntry {
+  // Its fold is gone already: an open that failed. ❌ registered: nothing would tell its readers again.
+  if (opened.ended) {
+    void timeline.dispose();
+    throw opened.ended;
+  }
   if (resetAt !== resetCount) {
     timeline.dispose();
     throw new Error('会话时间线服务在这份记录打开的过程中被重置了');
@@ -232,6 +247,7 @@ function registerOpenedTimeline(
     ...(once ? { once: true } : {}),
   };
   entries.set(conversationId, entry);
+  opened.entry = entry;
   try {
     attachInteractive(entry, row);
     if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, foldedIndexSources(row, location));
@@ -316,7 +332,7 @@ export function disposeAllEntries(): void {
   }
 }
 
-function openFailure<T>(error: unknown): SessionTimelineResult<T> {
+function openFailure<T>(conversationId: string, error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
   // A journal behind a link whose disk is not connected: the reader says where it is (its message is that link), and
@@ -327,7 +343,19 @@ function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   }
   const code =
     (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
-  return fail(code, (error as Error)?.message ?? String(error));
+  const ended = foldProcessEnd(conversationId, error);
+  return { ok: false, error: { code, message: (error as Error)?.message ?? String(error), ...(ended ? { foldProcess: ended } : {}) } };
+}
+
+/**
+ * The fold process ended (`FoldProcessError`), and whether this session may be why: it was read then, or nobody is known
+ * to have been. Null: another failure. By name: loading `fold-client.ts` here would load what it starts a process with.
+ */
+export type FoldProcessEnd = { mayBeWhy: boolean };
+export function foldProcessEnd(conversationId: string, error: unknown): FoldProcessEnd | null {
+  if ((error as Error)?.name !== 'FoldProcessError') return null;
+  const reading = (error as { reading?: readonly string[] }).reading ?? [];
+  return { mayBeWhy: reading.length === 0 || reading.includes(conversationId) };
 }
 
 /**

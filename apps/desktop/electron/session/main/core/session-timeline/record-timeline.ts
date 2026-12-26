@@ -137,12 +137,12 @@ function foldRequest(input: { locator: SessionRecordLocator | null; place?: Reco
 /**
  * The session's live fold in the fold process. Its failure, the record's own (not written yet, unreadable) or the
  * process's (it ran out of memory, or exited: `FoldProcessError`), is thrown as the fold met it; the next open starts a
- * new process. ❌ Asked again here: the host does not restart the process, and a caller must not either. ❌ The record
+ * new process. ❌ Asked again here: the subscription that reads it does, a bounded number of times (@@@fold-process-ended). ❌ The record
  * read here instead: that would put the heaviest read on the process that must not fall, at the moment memory is shortest.
  */
 async function openFeed(request: FoldRequest, hostEnds: ReturnType<typeof ptyTurnEnds> | undefined, onError?: (error: unknown) => void) {
-  // The fold failing once open (its sources, or the process) is the timeline's failure: its subscriptions end with
-  // `record_watch_failed` and its entry is evicted (`subscriptions.ts`); the page shows the error, and the next open folds again.
+  // The fold failing once open is the timeline's failure, and its entry is evicted (`subscriptions.ts`). Its sources: the
+  // subscriptions end with `record_watch_failed`, and the page shows the error. The process: they open the session again.
   return client().open(request, { ...(hostEnds ? { hostEnds } : {}), failed: (error: Error) => onError?.(error) });
 }
 
