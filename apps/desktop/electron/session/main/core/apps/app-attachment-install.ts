@@ -79,6 +79,7 @@ export async function installAppFromAttachment(
     // new. An update nobody clicked for asks nothing.
     const done = await installPrepared({
       dir,
+      unpacked: true,
       manifest,
       manifestDigest,
       origin: 'attachment',

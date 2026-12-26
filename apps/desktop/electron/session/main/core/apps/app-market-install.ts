@@ -118,7 +118,7 @@ export async function installAppFromMarket(
         // Over a copy here: only a signed release, the one thing the host trusts more than what is there.
         if (!prepared.release) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`);
       }
-      const installed = service.installFromDirectory(prepared.sourceDir, manifestDigest, 'market', undefined, variant, marketInstallRecord(prepared));
+      const installed = await service.installUnpacked(prepared.sourceDir, manifestDigest, 'market', undefined, variant, marketInstallRecord(prepared));
       const refreshed = (await (dependencies.afterInstall ?? applyInstalledApp)(installed)) !== false;
       const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged, refreshed);
       return { installed: true, outcome: 'confirmed', ...summary, manifest: installed.manifest, rootDir: installed.rootDir, asked: false, announced };
@@ -126,6 +126,7 @@ export async function installAppFromMarket(
     const consent = install.consent ?? { kind: 'here' as const };
     const done = await installPrepared({
       dir: prepared.sourceDir,
+      unpacked: true,
       // Where these bytes came from, with their verified release when they had one (#1931): what the install keeps.
       marketRecord: marketInstallRecord(prepared),
       manifest,

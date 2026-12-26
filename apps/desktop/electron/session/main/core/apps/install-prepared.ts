@@ -21,6 +21,8 @@ import { log } from '@main/lib/logger';
 interface PreparedInstall {
   variant?: import('@shared/extensions/variants').AppVariant;
   dir: string;
+  /** Gugu unpacked it itself, for this: installing takes the folder instead of copying it. */
+  unpacked?: true;
   manifest: ExtensionManifest;
   manifestDigest: string;
   origin: AppOrigin;
@@ -82,7 +84,8 @@ export async function installPrepared(prepared: PreparedInstall, consent: Instal
   let refreshed = true;
   const done = await agreeThenInstall(ask, asks, consent, () => (dependencies.requestInstallConsent ?? requestAppInstallConsent)({ sourceDir: prepared.dir, ...ask }), async () => {
     // A market install keeps where its code is (`marketSource`): the sheet's first line names it.
-    const installed = appsService().installFromDirectory(prepared.dir, manifestDigest, prepared.origin, prepared.publisher, prepared.variant, prepared.marketRecord ?? prepared.sheet.market?.source);
+    const service = appsService(), as = [manifestDigest, prepared.origin, prepared.publisher, prepared.variant, prepared.marketRecord ?? prepared.sheet.market?.source] as const;
+    const installed = prepared.unpacked ? await service.installUnpacked(prepared.dir, ...as) : service.installFromDirectory(prepared.dir, ...as);
     notGivenAt = await recordInstallGrant(installed.manifest.id, grant);
     refreshed = (await (dependencies.afterInstall ?? applyInstalledApp)(installed)) !== false;
     return installed;

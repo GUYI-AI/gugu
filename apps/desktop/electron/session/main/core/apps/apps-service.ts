@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type ConversationBindingAction, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
 import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/market';
 import { appVariantsSchema, type AppVariants, type AppVariant } from '@shared/extensions/variants';
+import { retryWindowsFileLock } from '@gugu/core/local/state/paths';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
 
 /**
@@ -213,6 +214,9 @@ function mergeInstallPermissions(previous: ExtensionManifest['permissions'], man
     network: [...new Set([...(previous?.network ?? []), ...(manifest.permissions?.network ?? [])])],
   };
 }
+
+/** Of an install, beside its files: the digest of the manifest that was agreed to, where the App comes from, and whose it is. */
+type InstallAs = [consentedDigest: string, origin: AppOrigin, publisher?: AppPublisher, variant?: AppVariant, marketSource?: MarketInstallRecord];
 
 export class AppsService {
   private readonly variantsFile: JsonFile<Record<string, AppVariants>>;
@@ -466,9 +470,53 @@ export class AppsService {
    * permission list the user agreed to. It is required rather than optional: the
    * check is only worth anything if no caller can install without it.
    */
-  installFromDirectory(sourceDir: string, consentedDigest: string, origin: AppOrigin, publisher?: AppPublisher, variant?: AppVariant, marketSource?: MarketInstallRecord): InstalledApp {
+  installFromDirectory(sourceDir: string, ...as: InstallAs): InstalledApp {
+    const { source, staging } = this.beginInstall(sourceDir, as);
+    try {
+      // Symlinks are copied as links, never followed: dereferencing would pull
+      // whatever a bundle points at — a key, someone's documents — into the
+      // extension's own origin, where it is then served to the extension.
+      fs.cpSync(source, staging, { recursive: true, dereference: false, verbatimSymlinks: true, ...(as[1] === 'fork' ? { filter: (file: string) => !BUNDLE_SKIP_NAMES.has(path.basename(file)) } : {}) });
+      return this.land(staging, as);
+    } finally {
+      removeTreeSync(staging);
+    }
+  }
+
+  /** The same for a package gugu unpacked itself, in its own data: the folder is moved in instead of copied, and is gone from where it was. */
+  async installUnpacked(sourceDir: string, ...as: InstallAs): Promise<InstalledApp> {
+    const { source, staging } = this.beginInstall(sourceDir, as);
+    try {
+      await retryWindowsFileLock(() => fs.promises.rename(source, staging));
+      return this.land(staging, as);
+    } finally {
+      removeTreeSync(staging);
+    }
+  }
+
+  /** Whether these files may be installed at all, before any is put anywhere. */
+  private beginInstall(sourceDir: string, [consentedDigest, origin, , variant]: InstallAs): { source: string; staging: string } {
     const { source, manifest, manifestDigest } = this.validateSource(sourceDir);
     requireAppPlatform(manifest, 'desktop');
+    this.requireInstallVariant(manifest.id, origin, this.origins(), this.variantsFile.read()[manifest.id], variant);
+    assertConsentedInstall(manifestDigest, consentedDigest);
+    fs.mkdirSync(this.rootDir, { recursive: true });
+    this.sweepInterruptedInstalls();
+    return { source, staging: path.join(this.rootDir, `${STAGING_PREFIX}${manifest.id}-${randomHex()}`) };
+  }
+
+  private land(staging: string, [consentedDigest, origin, publisher, variant, marketSource]: InstallAs): InstalledApp {
+    // Read what is there now, not where it came from: anything that rewrote the source since its digest was taken would
+    // otherwise land unseen. The containment check inside also catches a manifest symlinked out of the bundle.
+    //
+    // ⚠️ Scope: this covers `manifest.json` and nothing else. It ties the
+    // install to *the permissions the user agreed to*, which is what the
+    // consent was about — it is not a signature over the code. Two folders
+    // with identical manifests and different code are interchangeable here,
+    // by design: nobody was shown the code either way.
+    const text = readManifestText(staging);
+    assertConsentedInstall(createHash('sha256').update(text).digest('hex'), consentedDigest);
+    const manifest = parseExtensionManifest(parseManifestJson(text, staging));
     // Read the withdrawal record up front. It is written after the bundle lands,
     // and reading it can throw — doing that afterwards would report a failed
     // install for one that already happened: the new bundle on disk, the caller
@@ -480,17 +528,10 @@ export class AppsService {
     const approval = this.installApproval(manifest, origin, publisher);
     const variants = this.variantsFile.read();
     const variantState = variants[manifest.id];
-    this.requireInstallVariant(manifest.id, origin, origins, variantState, variant);
-    assertConsentedInstall(manifestDigest, consentedDigest);
-
-    fs.mkdirSync(this.rootDir, { recursive: true });
-    this.sweepInterruptedInstalls();
-
-    const staging = path.join(this.rootDir, `${STAGING_PREFIX}${manifest.id}-${randomHex()}`);
     const target = path.join(this.rootDir, manifest.id);
     // The first install (none of this id here) is where an App's own choices count; read up front, like the withdrawals.
     const firstInstall = fs.existsSync(target) ? null : { full: this.fullDisclosureFile.read(), dock: this.dock() };
-    this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
+    this.replaceInstalledBundle(staging, target, manifest, variantState);
     this.retainInstallRevocations(manifest, approval.approved, revocations);
     origins[manifest.id] = origin;
     this.originsFile.write(origins);
@@ -539,33 +580,9 @@ export class AppsService {
     }
   }
 
-  private replaceInstalledBundle(source: string, staging: string, target: string, manifest: ExtensionManifest,
-    consentedDigest: string, origin: AppOrigin, variantState: AppVariants | undefined): void {
+  private replaceInstalledBundle(staging: string, target: string, manifest: ExtensionManifest, variantState: AppVariants | undefined): void {
     let displaced: string | null = null;
     try {
-      // Symlinks are copied as links, never followed: dereferencing would pull
-      // whatever a bundle points at — a key, someone's documents — into the
-      // extension's own origin, where it is then served to the extension.
-      fs.cpSync(source, staging, { recursive: true, dereference: false, verbatimSymlinks: true, ...(origin === 'fork' ? { filter: (file: string) => !BUNDLE_SKIP_NAMES.has(path.basename(file)) } : {}) });
-
-      // Re-check the copy, not the folder it came from. The digest above was
-      // taken before this copy; anything that rewrote the source in between
-      // would otherwise land unseen. The containment check inside also catches a
-      // manifest symlinked out of the bundle.
-      //
-      // ⚠️ Scope: this covers `manifest.json` and nothing else. It ties the
-      // install to *the permissions the user agreed to*, which is what the
-      // consent was about — it is not a signature over the code. Two folders
-      // with identical manifests and different code are interchangeable here,
-      // by design: nobody was shown the code either way.
-      //
-      // ⚠️ No automated judge for this specific window: reproducing it means
-      // rewriting the source *during* cpSync, and `node:fs` exports cannot be
-      // spied under ESM. The symlink case and the dialog-window case next to it
-      // are both covered; this line closes a race that is argued, not measured.
-      const stagedDigest = createHash('sha256').update(readManifestText(staging)).digest('hex');
-      assertConsentedInstall(stagedDigest, consentedDigest);
-
       if (fs.existsSync(target)) {
         if (variantState) this.cacheVariant(manifest.id, variantState.active, target);
         displaced = path.join(this.rootDir, `${TRASH_PREFIX}${manifest.id}-${randomHex()}`);
@@ -581,7 +598,6 @@ export class AppsService {
       }
       throw error;
     } finally {
-      removeTreeSync(staging);
       if (displaced) removeTreeSync(displaced);
     }
   }

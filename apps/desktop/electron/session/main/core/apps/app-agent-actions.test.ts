@@ -47,6 +47,7 @@ vi.mock('@main/core/apps/apps-root', () => ({
     variants: () => ({ active: 'upstream', variants: [] }),
     inspectDirectory,
     installFromDirectory,
+    installUnpacked: installFromDirectory,
     list,
     revokedPermissions,
     origins,
