@@ -28,7 +28,8 @@ export type AuditReceipt = { status: 'recorded'; recordId: string } | {
 }
 /** Implemented by the trusted local host, never from tool arguments or a claimed principal. */
 export interface VaultKeyProtector {
-  verifyPerson(): Promise<void>
+  /** Only on a computer that can check who is at it. Without it, nothing kept is shown in plain text there. */
+  verifyPerson?(): Promise<void>
   wrap(key: Buffer, binding: string): Promise<string>
   unwrap(wrapped: string, binding: string): Promise<Buffer>
 }

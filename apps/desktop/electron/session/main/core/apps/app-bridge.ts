@@ -1803,7 +1803,7 @@ const appDispatchHandlers = {
   async notify(caller, args) {
     const { extensionId: appId } = caller;
     // What a click opens is the call's to say (`open`), wherever the page that posts it is.
-    const { showAppNotification } = await import('@main/core/apps/app-notifications');
+    const { showAppNotification } = await import('@main/core/apps/app-notification-window');
     return await showAppNotification({ extensionId: appId, request: args }, deliverToApp);
   },
   async linkTo(caller, args) {
