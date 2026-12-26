@@ -40,6 +40,7 @@ export interface ModuleGraphContext {
   getModuleInfo: (id: string) => {
     isEntry?: boolean
     importedIds?: readonly string[]
+    dynamicallyImportedIds?: readonly string[]
   } | null
 }
 
@@ -54,18 +55,20 @@ export function computeEntryReachability(
   ctx: ModuleGraphContext,
   isGuguEntry: (id: string) => boolean
 ): Set<string> {
+  return reachableFrom(ctx, [...ctx.getModuleIds()].filter((id) => ctx.getModuleInfo(id)?.isEntry && isGuguEntry(id)))
+}
+
+const staticImports = (ctx: ModuleGraphContext, id: string): readonly string[] => ctx.getModuleInfo(id)?.importedIds ?? []
+
+/** Every module the given ones load, themselves included; `importsOf` says which imports count (default: static ones). */
+export function reachableFrom(ctx: ModuleGraphContext, roots: readonly string[], importsOf = staticImports): Set<string> {
   const reachable = new Set<string>()
-  const stack: string[] = []
-  for (const id of ctx.getModuleIds()) {
-    if (ctx.getModuleInfo(id)?.isEntry && isGuguEntry(id)) stack.push(id)
-  }
+  const stack = [...roots]
   while (stack.length > 0) {
     const current = stack.pop() as string
     if (reachable.has(current)) continue
     reachable.add(current)
-    const info = ctx.getModuleInfo(current)
-    if (!info) continue
-    for (const next of info.importedIds ?? []) {
+    for (const next of importsOf(ctx, current)) {
       if (!reachable.has(next)) stack.push(next)
     }
   }

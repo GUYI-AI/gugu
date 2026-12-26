@@ -46,9 +46,31 @@ describe('the files the built app opens with', () => {
     expect(launch).toEqual([...main, 'emdash-main-bridge.js', 'session-app-C2.js']);
   });
 
+  it('rejects a server command that would load main.ts with it', () => {
+    const files = { 'main.js': ENTRY, 'main-app-C1.js': '"use strict";\n', 'emdash-main-bridge.js': HOME_READER,
+      'server-login-C3.js': '"use strict";\nconst main = require("./main-app-C1.js");\n' };
+    const load = (file: string) => `Promise.resolve().then(() => require("./${file}"));\n`;
+
+    expect(() => assertMainStaticGraph(dist('server', { ...files, 'server.js': load('main-app-C1.js') }))).not.toThrow();
+    expect(() => assertMainStaticGraph(dist('server-twice', { ...files, 'server.js': load('main-app-C1.js').repeat(2) }))).toThrowError(/main-app-C1\.js; they must/);
+    expect(() => assertMainStaticGraph(dist('server-through', { ...files, 'server.js': load('main-app-C1.js') + load('server-login-C3.js') }))).toThrowError(/through server-login-C3\.js/);
+  });
+
   it('says so when it can no longer recognise the reader', () => {
     const dir = dist('unknown', { 'main.js': ENTRY, 'main-app-C1.js': '"use strict";\n', 'emdash-main-bridge.js': '"use strict";\n' });
 
     expect(() => assertMainStaticGraph(dir)).toThrowError(/match nothing in the built app/);
+  });
+
+  it('rejects a start that is split into too many files again', () => {
+    const pieces = Array.from({ length: 270 }, (_, i) => `piece-${i}.js`);
+    const dir = dist('split', {
+      'main.js': ENTRY,
+      'main-app-C1.js': pieces.map((file) => `require("./${file}");\n`).join(''),
+      'emdash-main-bridge.js': HOME_READER,
+      ...Object.fromEntries(pieces.map((file) => [file, '"use strict";\n'])),
+    });
+
+    expect(() => assertMainStaticGraph(dir)).toThrowError(/273 files to open, 3 over the limit/);
   });
 });

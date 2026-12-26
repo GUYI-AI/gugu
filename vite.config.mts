@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, mergeConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import electron, { type ElectronOptions } from 'vite-plugin-electron'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +14,7 @@ import {
   guguEntryReachabilityPlugin,
   type EntryReachability,
 } from './scripts/build/renderer-chunking.mjs'
+import { launchCodeSplitting } from './scripts/build/main-chunking.mjs'
 import { obfuscateOwnChunks, parseObfuscateFlag } from './scripts/build/obfuscate-own-chunks.mjs'
 import { deterministicModuleSideEffects } from './scripts/build/deterministic-module-side-effects.mjs'
 import { devNodeExternals, type DependencyManifest } from './scripts/build/dev-node-externals.mjs'
@@ -365,6 +366,7 @@ export const sessionHostBuildEntries: ElectronOptions[] = [
   },
 ]
 
+const launchChunks = launchCodeSplitting()
 export const electronBuildEntries: ElectronOptions[] = [
   {
     // @@@4865 — 主进程 + 会话页主进程图 + 三个 fork worker 是**同一次** lib 构建的四个入口:
@@ -380,7 +382,10 @@ export const electronBuildEntries: ElectronOptions[] = [
     // 那是 #2274 接 vendor 时的过渡墙,#2804 融合后只剩代价(首冷启赛跑丢桥、watch 看不见、
     // 构建绿运行炸),见 sessionpage-main-build.mjs 头注。
     entry: desktopMainEntries,
-    vite: sessionMainVite,
+    vite: mergeConfig(sessionMainVite!, {
+      build: { rolldownOptions: { output: { codeSplitting: launchChunks.codeSplitting } } },
+      plugins: [launchChunks.plugin],
+    }),
     onstart(options) {
       // Playwright/external drivers own the whole Electron lifecycle; Vite only builds both entries.
       // Starting another app or reloading the controlled renderer would create a second lifecycle.

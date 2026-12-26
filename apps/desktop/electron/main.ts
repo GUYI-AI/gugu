@@ -382,7 +382,9 @@ const deviceHeartbeatLogger = createLogger('device/heartbeat')
 const assistantRetireLogger = createLogger('assistant/retire')
 // @@@2125 Crash and rejection logging share the existing handlers below so each incident is recorded once.
 // pid 已在每行的 base 里,❌ 别再显式带一次(实测落盘那行出现两个 "pid" 键 —— 合法但脏,jq 只取后一个)
-createLogger('process').info({ logFile: currentLogFile() }, '日志已就绪')
+// When the system started this process: what comes before this line is reading the app's files. Plain Node (the server) has no such call.
+const startedAt = process.getCreationTime?.()
+createLogger('process').info({ logFile: currentLogFile(), startedAt: startedAt ? new Date(startedAt) : undefined }, '日志已就绪')
 autonomyDebugLogger.info({ enabled: process.env.GUGU_DEBUG_AUTONOMY === '1' }, 'boot')
 const processGoneLogger = createLogger('process-gone')
 watchDesktopChildProcesses(app, () => state.isQuitting, processGoneLogger)

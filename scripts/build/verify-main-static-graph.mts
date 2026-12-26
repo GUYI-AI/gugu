@@ -8,6 +8,13 @@ import { join } from 'node:path'
 // 「装好了但找不到程序」。
 const LOAD_TIME_HOME_READERS = [/^(?:const|var|let) localDependencyManager = new /m, /^(?:[\w$]+\.)?ensureUserBinDirsInPath\(\);$/m]
 
+// How many files the app reads to open: main.js, what loads with main.ts, and what the session part adds. 219 when the chunks
+// were grouped (main-chunking.mts), 566 before; `node scripts/build/verify-main-static-graph.mts <dist-electron>` counts them.
+// The limit leaves a quarter for ordinary growth. Over it, look first for code that stopped being grouped: a new worker, entry or
+// server command splits `shared` further, and a renamed main.ts or emdash-main-bridge.ts groups nothing. Raising the number brings
+// back the slow first start on Windows, where every new file is examined when it is first read.
+const MAX_LAUNCH_FILES = 270
+
 const STATIC_REQUIRE = /^(?:const [\w$]+ = )?require\("\.\/([^"]+\.js)"\);$/gm
 const ANY_REQUIRE = /\brequire\("\.\/([^"]+\.js)"\)/g
 
@@ -26,6 +33,18 @@ function loadedWith(distElectronDir: string, start: readonly string[]): Map<stri
   return sources
 }
 
+// The server loads its commands with import() before it sets the account's folder, and main.ts after. A command that shares
+// main.ts's file would run the whole app with no account.
+function assertServerPartsLeaveMain(distElectronDir: string, mainFile: string | undefined): void {
+  const path = join(distElectronDir, 'server.js')
+  if (!mainFile || !existsSync(path)) return
+  const loads = [...readFileSync(path, 'utf8').matchAll(ANY_REQUIRE)].map(([, file]) => file)
+  const wrong = loads.filter((file) => file !== mainFile && loadedWith(distElectronDir, [file]).has(mainFile))
+  if (wrong.length > 0 || loads.filter((file) => file === mainFile).length > 1) {
+    throw new Error(`server.js loads parts of itself from main.ts's file ${mainFile}${wrong.length ? `, through ${wrong.join(', ')}` : ''}; they must stay out of it (main-chunking.mts)`)
+  }
+}
+
 /** main.js is window-entry.ts, whose only import() is main.ts. */
 export function assertMainStaticGraph(distElectronDir: string): { main: string[]; launch: string[] } {
   const entry = readFileSync(join(distElectronDir, 'main.js'), 'utf8')
@@ -38,10 +57,14 @@ export function assertMainStaticGraph(distElectronDir: string): { main: string[]
       )
     }
   }
+  assertServerPartsLeaveMain(distElectronDir, [...entry.matchAll(ANY_REQUIRE)][0]?.[1])
   const launch = loadedWith(distElectronDir, [...main.keys(), 'emdash-main-bridge.js'])
   // The session part is the one that reads it. Not found there, the patterns above no longer match what the bundler writes.
   if (!LOAD_TIME_HOME_READERS.every((re) => [...launch.values()].some((source) => re.test(source)))) {
     throw new Error('LOAD_TIME_HOME_READERS in verify-main-static-graph.mts match nothing in the built app any more; update them')
+  }
+  if (launch.size > MAX_LAUNCH_FILES) {
+    throw new Error(`the app reads ${launch.size} files to open, ${launch.size - MAX_LAUNCH_FILES} over the limit of ${MAX_LAUNCH_FILES}; see MAX_LAUNCH_FILES in verify-main-static-graph.mts`)
   }
   return { main: [...main.keys()], launch: [...launch.keys()] }
 }

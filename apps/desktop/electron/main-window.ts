@@ -104,6 +104,7 @@ function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
   attachTabHistorySwipe(mainWindow()!)
   mainWindow()!.once('ready-to-show', () => {
     if (!IS_TEST_MODE) mainWindow()?.show()
+    createLogger('process').info('main window ready to show')
   })
 
   // 关窗就是收进托盘,只有 isQuitting 立起来才放行。
