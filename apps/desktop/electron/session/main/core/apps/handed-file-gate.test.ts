@@ -58,7 +58,7 @@ vi.mock('@main/core/sessions/session-family', () => ({
   otherMachines: () => ({
     appCall: (app: object, _device: string, action: unknown) => across({ kind: 'app', deviceId: 'dev-here', deviceLabel: 'here', ...app }, action),
     isThisDevice: async (id: string) => id === 'dev-here',
-    sessionHome: async () => ({ found: { deviceId: 'dev-there', label: 'there', session: { conversationId: SESSION, projectId: 'p', agent: null }, listsAgents: true }, unreached: [] }),
+    sessionHome: async () => ({ found: { deviceId: 'dev-there', label: 'there', session: { conversationId: SESSION, projectId: 'p', agent: null } }, unreached: [] }),
   }),
 }));
 vi.mock('../../../../../src/components/session-watch/sessionpage-rpc', () => ({ appCallOn: (_device: string, caller: unknown, action: unknown) => across(caller, action) }));

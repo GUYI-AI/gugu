@@ -2201,7 +2201,7 @@ function useInitialSessionDirectoryDrop(
           log.warn('New task folder placement failed', { error: String(error) });
           const code = (error as { code?: string })?.code;
           toast({ title: translate('composer.attachmentUploadFailed'), description: translate(code === 'folder_too_large'
-            ? 'composer.attachmentFolderTooLarge' : code === 'host_update_required' ? 'composer.attachmentHostUpdateRequired'
+            ? 'composer.attachmentFolderTooLarge'
               : 'composer.attachmentUploadFailed', { limit: formatBytes(REMOTE_WORKSPACE_MAX_FILE_BYTES) }), variant: 'destructive' });
         });
         return;
