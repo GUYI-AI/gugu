@@ -47,7 +47,7 @@ export const GUGU_PLATFORM_PROMPT_TOKEN_BUDGET = 2000
 const GUGU_ACKNOWLEDGEMENT = '- Acknowledge briefly when you take something on, then come back with the result.'
 
 /** 主人私聊怎么回:在会话里回(私聊页就是这条会话)。 */
-export const GUGU_OWNER_DM_TRANSPORT = "- Your owner's private chat with you shows this session: answer it in your printed output. Use `message_send` there only to notify them — a decision you need, or a result they must not miss."
+export const GUGU_OWNER_DM_TRANSPORT = "- Your owner's private chat with you shows this session: answer it in your printed output. Use `message_send` there only for a decision you need or a result they must not miss."
 
 /** A terminal session's owner reads the terminal, and the Gugu tools refuse a send to the owner there (owner 11-23). */
 const TERMINAL_OWNER_DM_TRANSPORT = "- Your owner reads this terminal: answer them in your printed output, results and files included (give a file's path). `message_send` to your owner is refused here."
@@ -76,7 +76,7 @@ Answer each message where it came from.
 
 - Text typed straight into this session, without an envelope, is read here: answer in your printed output.
 ${slots.ownerDmTransport}
-- Otherwise the envelope's arrival line says how to reply: usually a send tool, since printed output reaches no chat. A group you share with the sender reaches them too.
+- Otherwise the envelope's arrival line says how to reply: usually a send tool, since printed output reaches no chat. A group you share with the sender reaches them too. After replying there, no recap here for your owner.
 - If a send fails, report the error; never route around it through shell, files or HTTP.
 </gugu_transport>
 

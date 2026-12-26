@@ -8,6 +8,8 @@ import type { MessageSenderTarget } from '../lib/sender-target';
 export type ActivityActor = { id: string; name: string; target: MessageSenderTarget };
 export type AgentActivityEvent = {
   id: string;
+  /** The message came from a group, topic or another session: whoever sent it, the whole turn is one exchange record. */
+  sharedInput?: true;
   direction: 'received' | 'sent' | 'sending';
   actors: readonly ActivityActor[];
   group?: ActivityActor;
@@ -40,7 +42,12 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   // Host custody must not expose a proven Agent input before its native echo arrives.
   if (item.role !== 'user' || (item.sendStatus && item.sendStatus.state !== 'receiving')) return null;
   const segments = (item.guguDelivery ?? readDeliveryEnvelope(item.text))?.segments;
-  if (!segments?.length || segments.some(part => {
+  if (!segments?.length) return null;
+  // 群聊/话题/别的会话里发来的消息（人和 Agent 一样）是往来记录：整轮连回复一起收成一行，展开才看原文。
+  // 待定的输入（sendStatus）可能被宿主拒绝，先照常露出来，等它落地再收。
+  const sharedInput = !item.sendStatus && segments.every(({ facts }) => facts?.fromId
+    && (facts.route === 'session-direct' || (facts.route === 'chat' && (facts.chatKind === 'group' || facts.chatKind === 'topic'))));
+  if (!sharedInput && segments.some(part => {
     const facts = part.facts;
     if (!facts?.fromId) return true;
     // Legacy session-direct envelopes omit from_type. The existing identity directory/roster
@@ -49,7 +56,8 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   })) return null;
   const actors = segments.map(part => actor(part.facts!.fromId!, ctx, part.facts!.from));
   if (actors.some(value => !value)) return null;
-  return { id: item.id, direction: 'received', actors: actors as ActivityActor[], count: segments.length, live };
+  return { id: item.id, ...(sharedInput ? { sharedInput: true as const } : {}), direction: 'received',
+    actors: actors as ActivityActor[], count: segments.length, live };
 }
 
 function sentGroup(addresses: SendAddresses, ctx: ActivityContext) {
@@ -63,19 +71,25 @@ function sentGroup(addresses: SendAddresses, ctx: ActivityContext) {
     'name', groupName, [id, (ctx.rowPresentation ?? ctx).chatName, (ctx.rowPresentation ?? ctx).translate]);
 }
 
+function addressesViewer(addresses: SendAddresses, viewerId?: string): boolean {
+  const viewer = viewerId?.replace(/^user:/, '');
+  return Boolean(viewer && addresses.recipients?.includes(`user:${viewer}`));
+}
+
 /**
  * Any human/unknown addressee keeps the output visible, except the viewer reached in a group: that answer lives in
  * the group, so here it is A2G activity like any other group send. `sentMessageId` lets its group name open that
  * exact message. A known, unaddressed group is A2A.
  */
 export function outgoingActivity(id: string, addresses: SendAddresses | undefined | null, ctx: ActivityContext, count = 1,
-  sentMessageId?: string): AgentActivityEvent | null {
+  sentMessageId?: string, sharedInput = false): AgentActivityEvent | null {
   if (!addresses) return null;
   const group = sentGroup(addresses, ctx);
-  const viewer = ctx.viewerId?.replace(/^user:/, '');
-  if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
+  const toViewer = addressesViewer(addresses, ctx.viewerId);
+  if (group && addresses.confirmed && (sharedInput || toViewer)) {
     const target = sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
-    return { id, direction: 'sent', actors: [], group: withUnitFields(group, { target }), toViewer: true, count, live: false };
+    return { id, direction: 'sent', actors: [], group: withUnitFields(group, { target }),
+      ...(toViewer ? { toViewer: true as const } : {}), count, live: false };
   }
   const recipients = addresses.recipients ?? (addresses.recipientsExplicit === false && group ? [] : null);
   if (!recipients || !recipients.length && !group) return null;
@@ -86,6 +100,27 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
     ...(group ? { group } : {}), count: addresses.confirmed ? count : 0, live: !addresses.confirmed };
 }
 
+export function answeredDelivery(reply: ChatMessage, input: AgentActivityEvent | undefined, viewerId?: string): boolean {
+  const addresses = reply.sentAddresses;
+  if (!addresses?.confirmed || !reply.id.includes(':sent:') || reply.publicationFailed) return false;
+  if (addresses.target.kind === 'session') {
+    return !!input?.sharedInput && input.actors.some(actor => addresses.recipients?.includes(actor.id));
+  }
+  if (addresses.target.whisper) return false;
+  if (addresses.chatKind === 'dm') {
+    const viewer = viewerId?.replace(/^user:/, '');
+    const sender = addresses.replyTo?.fromId ?? addresses.target.recipientUserId;
+    return !!viewer && !!sender && sender.replace(/^user:/, '') !== viewer;
+  }
+  return !!input?.sharedInput && (addresses.chatKind === 'group' || addresses.chatKind === 'topic');
+}
+
+export function replyActivityFor(reply: ChatMessage, ctx: ActivityContext, input: AgentActivityEvent | undefined): AgentActivityEvent | undefined {
+  return outgoingActivity(reply.id.replace(/:sent:[^:]+$/, ''), reply.sentAddresses, ctx,
+    reply.sentAttachments?.length ? new Set(reply.sentAttachments.map(file => file.messageId)).size : 1,
+    /:sent:([^:]+)$/.exec(reply.id)?.[1], input?.sharedInput) ?? undefined;
+}
+
 export function pendingActivity(items: readonly TranscriptItem[], inputs: TurnInputs, ctx: SegmentCtx): AgentActivityEvent | null {
   const pending = items.findLast(item => item.kind === 'mcp-tool-call' && item.status === 'running');
   return pending ? outgoingActivity(pending.id, sendAddressesOf(pending, inputs), ctx) : null;
@@ -93,7 +128,10 @@ export function pendingActivity(items: readonly TranscriptItem[], inputs: TurnIn
 
 export function hasUnconfirmedSend(items: readonly TranscriptItem[], inputs: TurnInputs): boolean {
   return items.some(item => {
-    if (item.kind !== 'mcp-tool-call' || item.status !== 'done') return false;
+    if (item.kind !== 'mcp-tool-call') return false;
+    // Failed sends have no receipt. Resolve their intended target from the call alone.
+    if (item.status === 'error') return sendAddressesOf({ ...item, status: 'running' }, inputs) !== null;
+    if (item.status !== 'done') return false;
     const addresses = sendAddressesOf(item, inputs);
     return addresses !== null && !addresses.confirmed;
   });

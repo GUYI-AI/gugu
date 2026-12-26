@@ -9,6 +9,10 @@ const chat = '22222222-2222-4222-8222-222222222222';
 const file = '33333333-3333-4333-8333-333333333333';
 const fileLink = `gugu-file://${file}`;
 
+const frame = 'Wall time: 0.2440 seconds\nOutput:\n';
+const receipt = `replied (id=msg:${id}, link=gugu-chat://${chat}/${id})`;
+const blocks = JSON.stringify([{ type: 'text', text: receipt }]);
+
 it.each([
   ['message_send', { file: fileLink }, 'A caption'],
   ['message_send', { file_path: 'note.txt' }, 'A caption'],
@@ -44,6 +48,9 @@ it.each([[' A line\n', ' A line\n'], [' \n', null], [42, null]] as const)('proje
 // server resolved, which the receipt links. A message link is built from that chat id, never from the number.
 it.each([
   ['a public number, a linked receipt', '238301', `sent (id=msg:${id}, link=gugu-chat://${chat}/${id})`, chat],
+  ['a Codex reply', '238301', frame + blocks, chat],
+  ['a truncated Codex result', '238301', frame + blocks.slice(0, -1), null],
+  ['a failed send quoting a receipt', '238301', frame + JSON.stringify([{ type: 'text', text: 'failed: ' + receipt }]), null],
   ['a public number, a linked receipt and a delivery note', '238301', `sent (id=msg:${id}, link=gugu-chat://${chat}/${id}); not verified`, chat],
   ['a chat id, a receipt from before the link', chat, `sent (id=msg:${id})`, null],
   ['a public number, a receipt from before the link', '238301', `replied (id=msg:${id})`, null],

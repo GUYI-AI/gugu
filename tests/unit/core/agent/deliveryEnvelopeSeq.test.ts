@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { buildAgentDeliveryEnvelope, foldDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
+import { arrivalHint, buildAgentDeliveryEnvelope, foldDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
+
+describe('reply guidance for shared conversations', () => {
+  it.each(['group', 'topic'] as const)('keeps working after an acknowledgement and stops with no recap in a %s', kind => {
+    const hint = arrivalHint('chat', null, kind)
+    expect(hint).toContain('reply with message_send')
+    expect(hint).toContain('After an acknowledgement, keep working and reply in the same chat')
+    expect(hint).toContain('without repeating the answer or adding a separate summary')
+    expect(hint).toContain('shown to your owner in their DM')
+    expect(hint).toContain('failed or unconfirmed send')
+  })
+
+  it('keeps the owner DM, notices and unshared routes without the recap warning', () => {
+    expect(arrivalHint('chat', null, 'dm', true)).toContain('<gugu_transport>')
+    expect(arrivalHint('chat', null, 'dm')).toContain('without repeating the answer')
+    expect(arrivalHint('session-direct')).toContain('reply with session_message')
+    expect(arrivalHint('session-direct')).toContain('without repeating the answer')
+    expect(arrivalHint('chat', 'notice', 'group')).not.toContain('separate summary')
+    expect(arrivalHint('scheduled')).not.toContain('separate summary')
+    expect(arrivalHint('system')).not.toContain('separate summary')
+  })
+})
 
 // A session's transcript keeps envelopes written before threads were removed: they still read, minus the thread.
 describe('an envelope recorded with a thread', () => {

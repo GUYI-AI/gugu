@@ -175,6 +175,9 @@ it.each([true, false])('draws the original annotated message in the recipient ti
   const view = createChatView({ context, state, parent: host, commands: { onMessageBodyMount: mount } });
   dispose = () => { stop(); view.dispose(); state.dispose(); context.dispose(); host.remove(); };
   state.transcript.history.seed([{ ...turn, items: [{ kind: 'message', role: 'user', seq: 0, id: 'input', text: envelope }] }]);
+  // A topic delivery lands folded in the agent's own conversation; open its exchange record to read the message.
+  await expect.poll(() => host.querySelector('[data-agent-activity] [data-collapse-id]')).toBeTruthy();
+  host.querySelector<HTMLButtonElement>('[data-agent-activity] [data-collapse-id]')!.click();
   await expect.poll(() => mount.mock.calls.length).toBeGreaterThan(0);
   expect(mount.mock.calls[0]![0].message).toEqual(original);
   expect(host.textContent).toContain(annotation.comment);
