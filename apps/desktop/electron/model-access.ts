@@ -1,5 +1,4 @@
 import { isUserFacingModelId } from '@gugu/session-core/acp/client'
-import { modelRoute } from '@gugu/core/region'
 import { customModelEffortResultSchema, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model'
 import { egress } from '@gugu/core/shared/egress'
 import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
@@ -822,11 +821,10 @@ export async function resolveAgentModelLaunch(input: {
   access: IssuedModelAccess | null
 }> {
   // 同上:存下来的协议可能是旧的,签令牌前按引擎重新算 —— 白名单与计费那一栏都看它。
-  const protocol = platformProtocolForEngine(input.engineId)
-  const selection = modelRoute.launchSelection(agentModelSelectionForProtocol(
+  const selection = agentModelSelectionForProtocol(
     input.selection ?? await agentLevelModelSelection(input.agentUserId, input.env),
-    protocol,
-  ), input.engineId, protocol)
+    platformProtocolForEngine(input.engineId),
+  )
   if (selection.source === 'default') return { selection, model: null, env: {}, access: null }
   if (selection.source === 'byok') return { selection, model: selection.modelId, env: {}, access: null }
 

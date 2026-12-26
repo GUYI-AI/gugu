@@ -481,12 +481,20 @@ export class GuguMcpHost<TContext> {
       if (!response.headersSent) response.writeHead(500).end()
     }
   }
-  /** The session context of the grant at `url` (a harness with no SessionStart hook gets it when its session opens). */
+  /**
+   * The session context of the grant at `url` (a harness with no SessionStart hook gets it when its session opens).
+   * A failed read answers '': the session starts without it, as one whose hook failed does, and its deliveries tell the
+   * rules. A refused one (401, 403) is no failed read: it is thrown.
+   */
   async sessionContextAt(url: string): Promise<string> {
     const record = [...this.grants.values()].find((grant) => this.grantUrl(grant.slot) === url && !grant.revoked)
     if (!record) throw new Error('session context: no live Gugu MCP grant at this URL')
     if (!this.sessionContext) throw new Error('session context: this host does not serve one')
-    return this.sessionContext(record.context)
+    return this.sessionContext(record.context).catch((error: { status?: unknown } | null) => {
+      if (error?.status === 401 || error?.status === 403) throw error
+      log.error({ err: error, grantKey: record.key }, 'session context could not be read; the session starts without it')
+      return ''
+    })
   }
   /**
    * The harness's SessionStart hook reads this on start, resume and compaction. The answer is already in the shape both

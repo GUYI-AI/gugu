@@ -2,8 +2,6 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isAccountSessionDir } from '../../../../../shared/session-layout';
 import { APP_INSTALL_DIRECTORIES } from '../../migrations/app-install-directory';
-import { KeyedMutex } from '@gugu/session-core/lib';
-import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
 import { isValidExtensionId } from '@shared/extensions/manifest';
 import { appsRoot, appsService, windowAppSelection } from './apps-root';
 import {
@@ -14,31 +12,6 @@ import {
   notifyInstalledAppsChanged, notifyWatchedChatsChanged, onLastPageClosed, unbindAppSurfaces,
 } from './app-bridge';
 import type { AppPageRequest, AppRevision } from './app-window-link';
-
-// A newly selected account must not bring up a live page while a previous
-// account's clear is in flight. A queued operation rechecks the selection after acquiring the partition.
-const partitions = new KeyedMutex();
-const notShown = (message: string) => Object.assign(new Error(message), { code: WINDOW_ACCOUNT_NOT_SHOWN });
-
-/** From this computer's own account link only. Never accept a bundle directory or a grant list over the link. */
-export async function answerAppWindow(params: unknown, account: string): Promise<unknown> {
-  const current = windowAppSelection();
-  if (!current || current.accountId !== account) throw notShown('This window is not showing that account');
-  if (!params || typeof params !== 'object') throw new Error('Invalid App window request');
-  const request = params as AppPageRequest | AppRevision;
-  const answer = async () => {
-    if (windowAppSelection() !== current) throw notShown('Account changed before App window request');
-    const result = 'appId' in request ? await applyPageRequest(request)
-      : request.kind === 'backgrounds' ? (await import('./app-background')).showWindowBackgrounds(account, request.appIds, request.from)
-        : await applyRevision(request);
-    if (windowAppSelection() !== current) throw notShown('Account changed during App window request');
-    return result ?? null;
-  };
-  // Closing the page can itself require an unbind. Never hold its lock while waiting for that notification.
-  return 'appId' in request && request.kind !== 'untilClosed'
-    ? partitions.runExclusive(request.appId, answer)
-    : answer();
-}
 
 export async function applyRevision(change: AppRevision): Promise<void> {
   switch (change.kind) {

@@ -1,5 +1,4 @@
 import { egress } from '@gugu/core/shared/egress'
-import { modelRoute } from '@gugu/core/region'
 import { PlatformClosureReleaseProofs, performPlatformRelease } from './platform-release-proof'
 import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import { writeSessionSettingsFile, SESSION_SETTINGS_FILE_PREFIX as SETTINGS_FILE_PREFIX } from './session-settings-file'
@@ -1661,7 +1660,7 @@ async function platformLaunchReviewer(
 }
 
 async function platformAgentIdentity(
-  input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider }, platformOnly: boolean,
+  input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider }, selection?: AgentModelSelection,
 ) {
   // 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
   // (provisioning 在那里拒绝别的账号的会话),❌ 拿别家的 agent 去签额度(RLS 必拒)。
@@ -1671,11 +1670,11 @@ async function platformAgentIdentity(
     input.env ?? process.env,
     currentOwnerUserId,
   )
-    ?? (platformOnly ? await input.ensureAgentUserId?.() ?? null : null)
+    ?? (selection ? await input.ensureAgentUserId?.() ?? null : null)
   if (!agentUserId) {
     // 同上:身份签不出来(这个 provider 不注册咕咕身份、或 provisioning 失败)时,选了平台模型的会话
     // 必须停下。悄悄跑 BYOK 是「界面说 A、实际跑 B」,而且用户的 Key 在他不知情时被花掉了。
-    if (platformOnly) {
+    if (selection) {
       throw platformRefusal(
         input.surface === 'cui' ? 'no-identity-chat' : 'no-identity-terminal',
         `session has no gugu identity (${input.providerId} registers none); cannot issue platform quota`,
@@ -1694,12 +1693,11 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   const env = input.env ?? process.env
   // 选了 harness 自家模型 = 这次会话不上平台。在问 agent 之前就返回:agent 级配置在这条路上已经
   // 没有发言权,读了它反而给了「即使选了 harness 也可能被盖成平台」的可乘之机。
-  const route = modelRoute.of(input.platformModel)
-  if (route === 'own') return NOT_ON_PLATFORM
+  if (input.platformModel === null) return NOT_ON_PLATFORM
   // 选了平台模型却没有运行时连接 = 拿不到平台额度。这时候**不能**返回「不上平台」——那等于把这一轮
   // 交给环境里恰好存在的用户 Key 去跑,而 composer 上写着咕咕的模型。product spec 要的是响亮失败。
   if (!input.authProvider) {
-    if (route === 'platform') {
+    if (input.platformModel) {
       throw platformRefusal('runtime-not-connected', 'agent runtime auth provider is not connected; cannot issue platform quota for this session')
     }
     return NOT_ON_PLATFORM
@@ -1712,7 +1710,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   }
 
   const connected = { ...input, authProvider: input.authProvider }
-  const agentUserId = await platformAgentIdentity(connected, route === 'platform')
+  const agentUserId = await platformAgentIdentity(connected, selection)
   if (!agentUserId) return NOT_ON_PLATFORM
 
   // The creation composer persists its selected effort in the conversation config. Read that

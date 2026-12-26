@@ -1,6 +1,4 @@
-import { ownAccounts } from '@gugu/core/region';
 import { nativeClaudeReviewEnv } from '@gugu/session-core/models/auto-review-source';
-import { CLAUDE_CONNECTION_UNSET_ENV, CODEX_CONNECTION_UNSET_ENV } from './harness-connection-launch';
 import type { AgentRunContext, AgentRunRole } from '@gugu/session-core/agents/agent-run-context';
 import { pinnedEnv, readProviderSettings } from './agent-spawn-env';
 import type { BridgeWait } from '@main/core/agents/acp-bridge';
@@ -56,12 +54,12 @@ export async function resolveLocalAgentRunContext(
 ): Promise<AgentRunContext> {
   const [chosenCli, settings, configRootEnv] = await Promise.all([
     resolveCli(providerId, providerId === 'codex' && !!options.startRuntime),
-    ownAccounts.read(() => readProviderSettings(providerId), undefined),
+    readProviderSettings(providerId),
     resolveAgentHomeEnv(providerId),
   ]);
 
   const env = buildAgentEnv({
-    agentApiVars: ownAccounts.apiVars && !options.sandboxed,
+    agentApiVars: !options.sandboxed,
     includeUserShellEnv: !options.sandboxed,
     includeShellVar: true,
     shellProfile: options.shellProfile,
@@ -69,7 +67,6 @@ export async function resolveLocalAgentRunContext(
     // 模型探针全都读不到,于是「我明明在设置里配了 base URL」在一半的界面上不成立。
     providerVars: settings?.env ?? {},
   });
-  const unsetEnv = ownAccounts.strip(env, [...CLAUDE_CONNECTION_UNSET_ENV, ...CODEX_CONNECTION_UNSET_ENV]);
   const pinned = pinnedEnv(providerId);
   let cli = chosenCli;
   if (providerId === 'codex' && options.startRuntime) {
@@ -89,7 +86,7 @@ export async function resolveLocalAgentRunContext(
   const { resolveHostAcpCliVersion } = await import('@main/core/agents/acp-bridge');
   const cliVersion = await resolveHostAcpCliVersion(providerId, cli, { ...env, ...configRootEnv, ...pinned });
 
-  const connection = await resolveRunConnection(providerId, options, env, configRootEnv, unsetEnv);
+  const connection = await resolveRunConnection(providerId, options, env, configRootEnv);
 
   return {
     cli,
@@ -156,28 +153,22 @@ async function resolveRunConnection(
   options: ResolveLocalAgentRunOptions,
   env: Record<string, string>,
   configRootEnv: Record<string, string>,
-  unsetEnv: string[],
 ): Promise<Partial<AgentRunContext>> {
   // Account credentials and the session's chosen model have separate owners.
-  const connection = await ownAccounts.read<Partial<AgentRunContext>>(async () => {
-    const { resolveHarnessConnection } = await import('./harness-connections');
-    return resolveHarnessConnection(providerId, {
+  const connection: Partial<AgentRunContext> = await import('./harness-connections').then(({ resolveHarnessConnection }) =>
+    resolveHarnessConnection(providerId, {
       connectionId: options.connectionId,
       sessionId: options.sessionId,
       sourceSessionId: options.sourceSessionId,
       forLogin: options.forLogin,
       // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
       nativeEnv: env,
-    });
-  }, { unsetEnv });
+    }));
   if (options.sandboxed) delete connection.credentialEnv;
-  const { sessionId } = options;
-  if (sessionId) {
-    const custom = await ownAccounts.read<Partial<AgentRunContext>>(async () => {
-      const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
-      return resolveCustomModelRunContext(providerId, sessionId, options.sourceSessionId, options.role === 'acp',
-        { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}), besideSession: options.besideSession });
-    }, {});
+  if (options.sessionId) {
+    const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
+    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
+      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}), besideSession: options.besideSession });
     Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
   }
   if (providerId === 'claude') await applyClaudeReviewContext(options, env, configRootEnv, connection);

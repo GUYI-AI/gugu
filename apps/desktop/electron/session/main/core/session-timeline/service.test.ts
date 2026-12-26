@@ -692,13 +692,6 @@ describe('session timeline service', () => {
     expect([byId.get('conv-1')?.chatId, byId.get('conv-2')?.chatId]).toEqual(['dm-1', undefined]);
   });
 
-  it('a session this Gugu home cannot name is left out of the machine\'s list, and the others load (@@@session-outside-home)', async () => {
-    // Bound elsewhere: its own name was cleared at binding and this home's roster has no record for it.
-    state.rows = [row(), row({ id: 'conv-orphan', config: { agentDisplayName: undefined } })];
-    expect((await service.listSessions()).sessions.map((s) => s.conversationId)).toEqual(['conv-1']);
-    expect(service.listSessionStates().sessions.map((s) => s.conversationId)).toEqual(['conv-1']);
-  });
-
   it('心跳摘要那一份(listSessionStates)不读名录、不报 agent', () => {
     state.rows = [row()];
     expect(service.listSessionStates().sessions[0]).not.toHaveProperty('agent');

@@ -383,8 +383,6 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'session-packages',
-          // A test here may start its own Node under tsx, which no alias of this file reaches.
-          env: { TSX_TSCONFIG_PATH: resolve(__dirname, 'scripts/region/tsconfig.unbundled.json') },
           ...unitModuleCache,
           ...sharedWorker('packages/session-core/vitest.setup.ts'),
           environment: 'node',

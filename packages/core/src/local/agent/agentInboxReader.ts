@@ -947,7 +947,8 @@ async function prepareMessage(
 /**
  * The room's rules, when the agent's session does not know them as they are now: they changed, or the room is new to
  * it since its session context was read (`groupRules.ts` toldRules). Read fresh each time, as `message_rules` reads
- * them: the group's owner can change them at any moment.
+ * them: the group's owner can change them at any moment. Rules that cannot be read do not hold the message back: it goes
+ * without them, nothing is recorded as told, and the room's next delivery reads them again.
  */
 async function groupRulesChangeFor(
   agentUserId: string,
@@ -960,7 +961,12 @@ async function groupRulesChangeFor(
     const rows = await identityRpc('chat_facts', { p_chat_id: chatId, p_as_user_id: agentUserId }, deps.accessToken, 'chat')
     return ((Array.isArray(rows) ? rows[0] : rows) ?? null) as ChatFactsRow | null
   })
-  const current = (await effectiveGroupRules(row.chatId, (chatId) => read(chatId, agentUserId))).trim()
+  const rules = await effectiveGroupRules(row.chatId, (chatId) => read(chatId, agentUserId)).catch((error: unknown) => {
+    log.warn({ agentUserId, chatId: row.chatId, messageId: row.id, err: errorText(error) }, 'group rules could not be read; this delivery goes without them')
+    return null
+  })
+  if (rules === null) return null
+  const current = rules.trim()
   if (rulesTold.get(row.chatId) === current) return null
   const change = groupRulesToTell(agentUserId, row.chatId, current)
   if (change) rulesTold.set(row.chatId, current)
