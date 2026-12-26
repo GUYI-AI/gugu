@@ -18,6 +18,7 @@ export function createAcpRuntimeController(
   conversationActivity: EventStreamHost<typeof acpRuntimeApiContract.conversationActivity>,
   promptSteered: EventStreamHost<typeof acpRuntimeApiContract.promptSteered>,
   forkHandshake: EventStreamHost<typeof acpRuntimeApiContract.forkHandshake>,
+  agentAsked: EventStreamHost<typeof acpRuntimeApiContract.agentAsked>,
   preparation: {
     messagePreviewChanged: EventStreamHost<typeof acpRuntimeApiContract.messagePreviewChanged>;
     requested: EventStreamHost<typeof acpRuntimeApiContract.nativePromptPreparationRequested>;
@@ -36,6 +37,7 @@ export function createAcpRuntimeController(
     messagePreviewChanged: preparation.messagePreviewChanged,
     promptSteered,
     forkHandshake,
+    agentAsked,
     nativePromptPreparationRequested: preparation.requested,
     nativePromptPreparationSettled: preparation.settled,
     enableNativePromptPreparation: () => preparation.bridge.enable(),

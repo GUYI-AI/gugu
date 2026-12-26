@@ -1793,6 +1793,7 @@ export class SessionManager implements InboundRouter {
   private createCellCallbacks(input: AcpStartInput, record: SessionRecord): SessionCellCallbacks {
     return {
       onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
+      onAsked: (ask) => this.deps.onAgentAsked?.(input.sessionId, ask),
       onSessionStateChanged: () => this.syncRecord(record),
       onTranscriptChanged: () => {
         // Queue the durable turn before an empty active-turn snapshot can release its list preview.

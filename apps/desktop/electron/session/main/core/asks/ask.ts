@@ -1,6 +1,7 @@
 import type { AskSource, Settlement, SessionTimeline, SessionpageSessionRespondRequest, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract';
 import { questionAnswerError } from '@gugu/session-core/session-record';
 import { readAgentQuestionRecords, rememberAgentQuestion, settleAgentQuestionRecord } from '../sessions/agent-question-store';
+import { harnessQuestion } from '../sessions/agent-question-delivery';
 import { sessionEvents } from '../sessions/session-events';
 import { readSessionRow } from '../session-timeline/session-rows';
 import { syncAsked } from '../session-timeline/asked-sync';
@@ -34,6 +35,19 @@ export function withdrawAll(conversationId: string | undefined, source: AskSourc
   }
   for (const [id, requests] of hostAsks) if (!conversationId || id === conversationId) {
     for (const entry of [...requests.values()]) if (entry.request.origin.source === source) entry.withdraw();
+  }
+}
+
+/**
+ * The person has spoken to the session since. A question its harness asked without waiting is answered there if it is
+ * going to be, so its card is withdrawn rather than left asking a second time. Cards the agent raised through Gugu stay.
+ */
+export function withdrawHarnessQuestions(conversationId: string, saidAt: number): void {
+  for (const item of readAgentQuestionRecords(conversationId)) {
+    if (item.state !== 'pending' || !harnessQuestion(item) || (item.askedAt ?? 0) > saidAt) continue;
+    const live = hostAsks.get(conversationId)?.get(item.itemId);
+    if (live) live.withdraw();
+    else settleAgentQuestionRecord(conversationId, item.itemId, { state: 'cancelled', optionId: null, by: null });
   }
 }
 

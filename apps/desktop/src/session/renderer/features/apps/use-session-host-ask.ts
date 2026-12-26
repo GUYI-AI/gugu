@@ -32,13 +32,15 @@ export function useSessionHostAsk(
    * and nothing more is read from the machine; over a device link a second subscription doubles every push of the session.
    */
   held?: Readonly<Record<string, Settlement>> | null,
+  /** The session is waiting on the person: read again when this changes, so a read the host refused is not the last one. */
+  waiting = false,
 ): Settlement | null {
   const [ask, setAsk] = useState<Settlement | null>(null);
   const following = held == null;
   const heldAsk = useMemo(() => held && sessionId ? askOf(held, sources, includeDiscussion) : null,
     [sessionId, held, sources, includeDiscussion]);
+  useEffect(() => setAsk(null), [sessionId, following]);
   useEffect(() => {
-    setAsk(null);
     if (!sessionId || !following) return;
     let settlements: Readonly<Record<string, Settlement>> = {};
     const take = (next: Readonly<Record<string, Settlement>>) => {
@@ -91,7 +93,7 @@ export function useSessionHostAsk(
     };
     open();
     return () => close();
-  }, [sessionId, sources, includeDiscussion, following]);
+  }, [sessionId, sources, includeDiscussion, following, waiting]);
   return following ? ask : heldAsk;
 }
 
