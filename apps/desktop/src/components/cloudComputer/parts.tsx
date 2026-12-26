@@ -8,7 +8,6 @@ import { Check, ChevronLeft, Cloud } from '@/lib/icons'
 import type { CloudComputerSpec } from '@/lib/billing/myCloudComputer'
 import { messageForUser } from '@/lib/userFacingError'
 import { rendererLogger } from '@/lib/log'
-import './cloud-computer.css'
 
 const log = rendererLogger('cloud-computer/pane')
 
@@ -48,7 +47,7 @@ const ART = { row: ['size-11', 'size-6'], hero: ['size-14', 'size-7'], empty: ['
 export function CloudArt({ size, done }: { size: keyof typeof ART; done?: boolean }) {
   const [box, icon] = ART[size]
   return (
-    <span className={`gg-cloud-art ${box}`} aria-hidden>
+    <span className={`relative grid flex-none place-items-center rounded-[24%] bg-[image:var(--gradient-cloud-computer)] text-[var(--color-white)] ${box}`} aria-hidden>
       <Cloud className={icon} />
       {done && (
         <span className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full border-2 border-[var(--card)] bg-[var(--fg)] text-[var(--card)]">

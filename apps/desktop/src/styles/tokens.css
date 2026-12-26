@@ -131,6 +131,8 @@
 /* @@@1238-titlebar-tokens — 无边框标题栏协调（#1238）。
    折叠后的侧栏宽度与布局层 SIDEBAR_RAIL_PX 一致。 */
 :root {
+  /* 云电脑的图标底:批过的稿子里那块蓝紫渐变(cloud-computer-3)。 */
+  --gradient-cloud-computer: linear-gradient(145deg, #4c8df6, #7a6be8 60%, #c68be0);
   --titlebar-traffic-lights-width: 0px;
   --sidebar-rail-width: 68px;
   --sidebar-head-height: calc(var(--block-toggle-top) + 28px);
