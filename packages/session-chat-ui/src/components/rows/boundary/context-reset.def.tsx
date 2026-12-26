@@ -35,7 +35,7 @@ const CONTEXT_RESET_ROW_H = 24;
 
 function boundaryLayout(data: TranscriptContextReset, ctx: MeasureCtx) {
   const actions = 0;
-  return readableLabel(rowTranslator(ctx)('transcript.contextReset'), ctx, ctx.width - 20 - actions, 12, 18);
+  return readableLabel(data.title ?? rowTranslator(ctx)('transcript.contextReset'), ctx, ctx.width - 20 - actions, 12, 18);
 }
 
 export const contextResetUnitDef = defineUnit<TranscriptContextReset, { rowH: number }>({
@@ -48,7 +48,7 @@ export const contextResetUnitDef = defineUnit<TranscriptContextReset, { rowH: nu
   Render(props) {
     const translate = useChatTranslator();
     const layout = () => boundaryLayout(props.data, props.ctx.measureCtx!());
-    const label = (): string => translate('transcript.contextReset');
+    const label = (): string => props.data.title ?? translate('transcript.contextReset');
 
     return (
       <div

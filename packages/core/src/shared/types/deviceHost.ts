@@ -98,6 +98,8 @@ export interface DeviceHostInfo {
   assistant_home_setup?: 1
   /** This host takes a task input's `annotations` as their own field (shown as cards, sent to the agent as their text). */
   task_annotations?: 1
+  /** This iPhone's agent reads text attachments; one from before reads no file. */
+  text_attachments?: 1
   /** This host keeps the bell's journal (`sessions.attentionEvents`): each failure and wait of its sessions, once. */
   attention_events?: 1
   /**

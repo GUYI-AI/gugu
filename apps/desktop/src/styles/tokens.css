@@ -409,8 +409,8 @@
      就指向非浮层;全仓 97 处 shadow-* 工具类里有 13 处是 shadow-none —— 「默认有阴影、个别
      关掉」,与 design.md「默认清零、只有浮层点亮」方向相反。
 
-     ⚠️ 为什么不是 `* { box-shadow: none }`:本文件那条 `*:not(.gugu-skin…)` 重置**不分层**,
-     而分层规则(Tailwind 的 @layer utilities)恒输给不分层的 —— 一条全局清零会连浮层的 lift
+     ⚠️ 为什么不是 `* { box-shadow: none }`:分层规则(Tailwind 的 @layer utilities)恒输给不分层的
+     —— 一条不分层的全局清零会连浮层的 lift
      一起压掉,且没有任何选择器权重能救回来。所以清零的做法是**把非浮层那几个名字删掉**:
      删掉之后 `var(--shadow-card)` 是 computed-value-time 无效,box-shadow 落回初始值 none,
      结果与全局清零一致,而浮层那一档照样点得亮。
@@ -1076,26 +1076,6 @@
    外层圆角归这块工作区,不再只圈右侧正文;布局处方见 desktop-shell.css。
    从既有 sidebar 档取色,渐进底色开关也只改这一份真值。 */
 :root[data-window-material] {
-}
-
-/* @@@reset-layer (#6699) — 全局清零住在最底的 `reset` 层(本文件第 9 行排的层序)。
-   它从前**不分层**:不分层的规则整体压过所有层,于是 Tailwind 工具类(`@layer utilities`)、
-   本文件自己的 `@layer components`、以及任何同权重又排在它前面的普通规则,落在 `.gugu-skin`
-   外面的元素上时 margin / padding 一律被抹成 0 —— 没有报错,样式照写,画出来是 0。挂到 body 上的浮层首当其冲:
-   看图的顶栏(`.gg-image-viewer__bar` 的 16px)贴死窗口右上角,
-   压在 Windows / Linux 的窗口按钮上(#6699);聊天里的 markdown 表格没有单元格内边距、嵌套列表被拍平、
-   菜单分隔线的 `my-1` 不生效。
-   挪进层之前在真 Electron 上逐元素比过主应用约 20 个界面(登录、会话列表、群聊/私聊、成员面板、各菜单、
-   通讯录、设置八个分区、看图、群设置、Windows 标题栏及其菜单)挪前挪后的计算 margin / padding:
-   变化只有上面这几族「写了却没生效」的间距,外加侧栏头像按钮的 2px;`.gugu-skin` 内 0 处(读数见 #6699)。
-   Tailwind 的 preflight(`@layer base`)本来就对每个元素做同样的清零,这一条留在 reset 层只为不依赖它。
-   `.gugu-skin`(会话页自带 preflight)照旧豁免。 */
-@layer reset {
-  *:not(.gugu-skin, .gugu-skin *) {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }
 }
 
 html, body {
