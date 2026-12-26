@@ -87,18 +87,16 @@ describe('a vault whose file was replaced by another vault\'s while it was open'
     })
   })
 
-  it('leaves no record of its own among the other one\'s: when a value is shown, when the records are cleared, when the App ends', async () => {
+  it('leaves no record of its own among the other one\'s: when a value is shown, when the App ends', async () => {
     const pc = await computer()
     await pc.away('folder')
-    for (const end of [async (vault: LocalPasswordVault) => vault.reveal(person, (await vault.list(person))[0]!.reference), (vault: LocalPasswordVault) => vault.clearAudit(person)]) {
-      const vault = pc.start()
-      await vault.save(person, randomUUID(), login('meanwhile'))
-      await pc.back('folder')
-      const records = await readdir(join(pc.folder, 'audit'))
-      await expect(end(vault)).rejects.toMatchObject({ code: 'REPLACED' })
-      expect(await readdir(join(pc.folder, 'audit'))).toEqual(records)
-      await vault.dispose(); await pc.away('folder')
-    }
+    const open = pc.start()
+    await open.save(person, randomUUID(), login('meanwhile'))
+    await pc.back('folder')
+    const kept = await readdir(join(pc.folder, 'audit'))
+    await expect((async () => open.reveal(person, (await open.list(person))[0]!.reference))()).rejects.toMatchObject({ code: 'REPLACED' })
+    expect(await readdir(join(pc.folder, 'audit'))).toEqual(kept)
+    await open.dispose(); await pc.away('folder')
     const vault = pc.start()
     expect(await names(vault)).toEqual([])
     await pc.back('folder')

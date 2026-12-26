@@ -284,7 +284,8 @@ export function accountLinkLost(account: string): void {
   passwordAccountProcessLost(account)
 }
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
-export { sessionDataAccountId } from '@main/db/session-data-dir'
+export { sessionDataOfAnotherAccount } from '@main/db/session-data-dir'
+export { onAnotherAccountShown } from '@main/core/view-state/controller'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
 export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。

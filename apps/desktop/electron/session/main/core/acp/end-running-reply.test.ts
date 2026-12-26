@@ -2,7 +2,7 @@ import type { SessionState } from '@gugu/session-core/acp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionMachine } from '../../../../../../../packages/session-runtime/src/acp-agents/machine/machine';
 
-const runtime = vi.hoisted(() => ({ machine: null as unknown as SessionMachine, listeners: new Set<(state: SessionState) => void>() }));
+const runtime = vi.hoisted(() => ({ ready: Promise.resolve() as Promise<void>, machine: null as unknown as SessionMachine, listeners: new Set<(state: SessionState) => void>() }));
 const state = () => runtime.machine.sessionState(null);
 function apply(...events: Parameters<SessionMachine['apply']>): void {
   runtime.machine.apply(...events);
@@ -19,7 +19,7 @@ vi.mock('./controller', () => ({
 vi.mock('@gugu/session-wire', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gugu/session-wire')>()),
   ReplicaState: class {
-    ready = Promise.resolve();
+    get ready() { return this.list ? Promise.resolve() : runtime.ready; }
     current() {
       return this.list ? { s1: { sessionId: 's1', lifecycle: state().lifecycle } } : state();
     }
@@ -40,6 +40,7 @@ import { endRunningReply } from './session-summary-reader';
 describe('a restart of a replying session', () => {
   beforeEach(() => {
     runtime.listeners.clear();
+    runtime.ready = Promise.resolve();
     runtime.machine = new SessionMachine('s1');
     apply({ type: 'SessionReady' });
   });
@@ -80,6 +81,28 @@ describe('a restart of a replying session', () => {
       return { success: true };
     })).resolves.toBe(cut);
     expect(state()).toMatchObject({ lifecycle: 'working', lastTurnOutcome: 'none', queuedPrompts: [] });
+  });
+
+  it.each([
+    ['never ends its turn', false, async () => ({ success: true })],
+    ['never answers the cancel', false, () => new Promise<never>(() => {})],
+    ['never says how it is', true, async () => ({ success: true })],
+  ] as const)('an engine that %s is restarted after 10 s, as a cut reply', async (_how, silent, answer) => {
+    vi.useFakeTimers();
+    try {
+      apply({ type: 'WorkStarted' });
+      let speak!: () => void;
+      if (silent) runtime.ready = new Promise<void>((resolve) => { speak = resolve; });
+      const cancelTurn = vi.fn(answer);
+      const settled = vi.fn();
+      void endRunningReply('s1', cancelTurn).then(settled);
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(settled).toHaveBeenCalledExactlyOnceWith(true);
+      // Heard only now, when another engine may already be replying: that reply is not cancelled.
+      if (silent) { speak(); await vi.advanceTimersByTimeAsync(0); expect(cancelTurn).not.toHaveBeenCalled(); }
+    } finally { vi.useRealTimers(); }
   });
 
   it('leaves an idle session alone, whatever its last reply ended with', async () => {
