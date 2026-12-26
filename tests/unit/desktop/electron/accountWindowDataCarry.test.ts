@@ -113,7 +113,7 @@ describe('bringing what the window kept into an account', () => {
     // The pages' storage is separated by account where it is; new tasks use the account's folder, older ones their recorded path;
     // the key file is each process's own.
     // What a terminal that outlives the app was started with is made anew: the terminals are ended before the copy.
-    const forTerminals = ['endpoints.json', 'extension-gateway-grants.json', 'gugu-mcp-grants.json', 'hook-sources.json', 'integration-mcp-grants.json',
+    const forTerminals = ['custom-model-secret.json', 'endpoints.json', 'extension-gateway-grants.json', 'gugu-mcp-grants.json', 'hook-sources.json', 'integration-mcp-grants.json',
       'platform-relay-secret.json', 'platform-relay-sessions.json']
     const elsewhere = ['Partitions', ...forTerminals, 'task-home', 'task-host-secret.key'].sort()
     for (const name of Object.keys(DATA).filter(name => !existsSync(path.join(root, name)))) write({ from: 'window' }, root, name)

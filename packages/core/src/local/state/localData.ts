@@ -89,6 +89,7 @@ export const DATA = {
   'integration-mcp-grants.json': 'account',
   // The pages of Apps and of the built-in browser: the window shows them, for whichever account is open.
   Partitions: 'account',
+  'custom-model-secret.json': 'account',
   'platform-relay-secret.json': 'account',
   'platform-relay-sessions.json': 'account',
   'task-home': 'account',
