@@ -10,6 +10,10 @@ import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutabl
 
 const ADAPTER = resolve(__dirname, '../../../../apps/desktop/electron/runtime/codex-app-server-acp.mjs')
 const FAKE_CODEX = `#!/usr/bin/env node
+if (process.argv[2] === 'debug') {
+  console.log(JSON.stringify({ models: [] }))
+  process.exit(0)
+}
 const fs = require('node:fs')
 const rl = require('node:readline').createInterface({ input: process.stdin })
 const catalogPages = JSON.parse(process.env.FIXTURE_MODEL_PAGES ?? 'null')
@@ -24,8 +28,13 @@ rl.on('line', (line) => {
   if (m.method === 'model/list') result = catalogPages
     ? catalogPages[m.params.cursor ?? 'first']
     : { data: [{ id: 'model-a', model: 'model-a', displayName: 'Model A', supportedReasoningEfforts: [] }, { id: 'codex-auto-review', model: 'codex-auto-review', displayName: 'Reviewer', supportedReasoningEfforts: [] }] }
-  if (m.method === 'thread/resume') result = { thread: { id: m.params.threadId, turns: [] }, model: 'model-b', reasoningEffort: 'high', activePermissionProfile: ':danger-full-access' }
+  if (m.method === 'thread/resume') result = { thread: { id: m.params.threadId, turns: [] }, model: 'model-b', reasoningEffort: process.env.FIXTURE_RESUMED_EFFORT ?? 'high', activePermissionProfile: ':danger-full-access' }
   if (m.method === 'permissionProfile/list') result = { data: [':read-only', ':workspace', ':danger-full-access', 'custom'].map(id => ({ id, allowed: true })) }
+  if (process.env.FIXTURE_RESUMED_EFFORT && m.method === 'thread/settings/update' && m.params.effort === 'high') {
+    process.stdout.write(JSON.stringify({ method: 'thread/settings/updated', params: {
+      threadId: 'thread-permission', threadSettings: { model: 'model-b', effort: 'persistent' },
+    } }) + '\\n')
+  }
   if (process.env.FIXTURE_MODEL_SWITCH && m.method === 'thread/settings/update' && m.params.permissions === 'custom') {
     process.stdout.write(JSON.stringify({ method: 'thread/settings/updated', params: {
       threadId: 'thread-permission', threadSettings: { model: 'model-b', modelProvider: 'openai', effort: 'low' },
@@ -46,7 +55,7 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
-async function startBridge(threshold?: string, catalogPages?: Record<string, object>, modelSwitch = false) {
+async function startBridge(threshold?: string, catalogPages?: Record<string, object>, modelSwitch = false, platformLevels?: string[]) {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'codex-permission-mode-')))
   const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
   const record = join(dir, 'requests.jsonl')
@@ -59,6 +68,8 @@ async function startBridge(threshold?: string, catalogPages?: Record<string, obj
       GUGU_USER_DATA_DIR: join(dir, 'user-data'),
       GUGU_CODEX_BIN: fake,
       FIXTURE_RECORD: record,
+      FIXTURE_RESUMED_EFFORT: platformLevels ? 'persistent' : undefined,
+      GUGU_PLATFORM_MODELS: platformLevels ? JSON.stringify([{ id: 'model-b', efforts: platformLevels }]) : undefined,
       FIXTURE_MODEL_PAGES: catalogPages ? JSON.stringify(catalogPages) : undefined,
       FIXTURE_MODEL_SWITCH: modelSwitch ? '1' : undefined,
       GUGU_MODEL_CONTEXT_THRESHOLD: threshold,
@@ -128,6 +139,16 @@ it('names no level for a model switched to that lists none', async () => {
   await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'effort', value: 'high' })
   await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'model', value: 'model-b' })
   expect(requests().filter((m) => m.method === 'thread/settings/update').map((m) => m.params).at(-1)).toEqual(CLEARED)
+})
+
+it.each([true, false])('restores Persistent only while the new ticket still offers it (%s)', async allowed => {
+  const levels = allowed ? ['medium', 'persistent'] : ['medium']
+  const { call, requests } = await startBridge(undefined, { first: { data: [
+    { id: 'model-b', supportedReasoningEfforts: levels, defaultReasoningEffort: 'medium' },
+  ] } }, false, levels)
+  expect((await call('session/resume', { sessionId: 'thread-permission', cwd: dir, mcpServers: [] })).error).toBeUndefined()
+  const updates = requests().filter(m => m.method === 'thread/settings/update').map(m => m.params)
+  expect(updates).toEqual(allowed ? [] : [CLEARED])
 })
 
 it('names no level for a thread resumed on a model that lists none', async () => {
@@ -257,7 +278,7 @@ it('sends the catalog’s literal Persistent value and does not carry it onto an
   const { call, requests } = await startBridge(undefined, { first: { data: [
     { id: 'model-a', supportedReasoningEfforts: ['medium', 'ultra', 'persistent'], defaultReasoningEffort: 'medium' },
     { id: 'model-b', supportedReasoningEfforts: ['high'], defaultReasoningEffort: 'high' },
-  ] } })
+  ] } }, false, ['high'])
   const options = (currentValue: string, values: string[]) => ({
     configOptions: expect.arrayContaining([expect.objectContaining({
       configId: 'effort', currentValue, options: values.map(value => ({ value, name: value })),

@@ -1,3 +1,4 @@
+import { customModelEffortCapability } from '@gugu/session-core/models/custom-model';
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog';
 import {
   resolveModelEfforts,
@@ -333,9 +334,10 @@ export function resolveCreateEfforts(input: CreateEffortsInput): ResolvedModelEf
 }
 
 function resolveCatalogEfforts(input: CreateEffortsInput): ResolvedModelEfforts | null {
+  const capability = customModelEffortCapability(input.effortCapability, input.platformModel?.reasoningEfforts);
   const effortOptions =
-    input.effortCapability?.kind === 'selectable'
-      ? (input.effortCapability as { effortOptions: ResolvedModelEfforts['options'] }).effortOptions
+    capability?.kind === 'selectable'
+      ? (capability as { effortOptions: ResolvedModelEfforts['options'] }).effortOptions
       : undefined;
   // 目录档位是 `selected` 那个模型的;点名了别的自家模型,它们就不是这个模型的事实(见 catalogLevelsDescribe)。
   const ownOther = !input.platformModel && !catalogLevelsDescribe(input.state, input.model);

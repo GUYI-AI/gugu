@@ -19,6 +19,7 @@ import {
   type PlatformModelOption,
 } from '../../src/session/shared/core/agents/platform-model'
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
+import { platformEffortRows } from './platform-efforts'
 import { platformProtocolForEngine } from '../engine-injection-contract'
 import { listPlatformModels, modelAccessFailureReason } from '../model-access'
 import { createLogger } from '../lib/logger'
@@ -162,12 +163,13 @@ export async function sessionpagePlatformCatalog(input: {
   let models: PlatformModelOption[] = []
   let catalogError: string | null = null
   try {
-    models = (await listPlatformModels(input.authProvider!))
+    const catalog = (await listPlatformModels(input.authProvider!))
       // ❌ 这里曾经还有一道 `model.engineIds.includes(providerId)`。它是一张**人工准入名单**,
       // 而准入与否已经被上面的 `protocol`(引擎说哪条协议,编译期完备的代码事实)和这里的
       // `protocols`(模型支持哪条协议,运营数据)完整决定 —— 名单只能让结果比事实更严,
       // 而更严的那部分没有依据。#3813 就是这么坏的:五家的方言与协议全配齐,没人记得改名单。
       .filter((model) => model.enabled && model.protocols.includes(protocol))
+    models = (await platformEffortRows(providerId, protocol, catalog))
       .map((model) => ({
         id: model.id,
         displayName: model.displayName,

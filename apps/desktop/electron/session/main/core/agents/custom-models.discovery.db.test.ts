@@ -16,8 +16,11 @@ import { shownCustomEffort } from '../../../../../src/session/renderer/features/
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, cliNamesDeclared: true }));
 // The installed CLI's model table is what decides whether it may be handed a declared-only level.
-vi.mock('./installed-effort', () => ({ installedEffortCapability: async (_providerId: string, effort: object) =>
-  state.cliNamesDeclared ? effort : { ...effort, declaredOnlyOptions: {} } }));
+vi.mock('./installed-effort', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./installed-effort')>(),
+  installedEffortCapability: async (_providerId: string, effort: object) =>
+    state.cliNamesDeclared ? effort : { ...effort, declaredOnlyOptions: {} },
+}));
 vi.mock('@main/core/dependencies/dependency-managers', () => ({
   localDependencyManager: { get: () => ({ path: '/usr/bin/codex', version: '1.0.0' }), probe: vi.fn() },
 }));

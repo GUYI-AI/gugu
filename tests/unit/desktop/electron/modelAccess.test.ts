@@ -21,6 +21,15 @@ vi.mock('@gugu/core/cloud/config', () => ({
   getSupabaseUrl: () => 'https://db.example.test',
 }))
 
+vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({ canProvisionSessionpageAgent: () => true }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-session-agent', () => ({ localAgentForSession: async () => null }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/agents/installed-effort', () => ({
+  installedBinary: async () => ({ path: '/fixture/codex', version: 'fixture' }),
+  installedPersistentModel: async (model: string) => model === 'gpt-6.3-astra',
+}))
+
+import { sessionpagePlatformCatalog } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-catalog'
+import { codexTerminalEffort, platformEffortRows, platformTicketEfforts } from '../../../../apps/desktop/electron/sessionpage/platform-efforts'
 import { listPlatformModels, resolveAgentModelLaunch, issuePlatformModelAccess } from '../../../../apps/desktop/electron/model-access'
 import { createLogger } from '../../../../apps/desktop/electron/lib/logger'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
@@ -453,4 +462,55 @@ describe('reasoning efforts from the directory (#6447)', () => {
     await expect(issuedCallableRoutes(['gpt-image-2'])).resolves.toEqual({})
     expect(warn).toHaveBeenCalledWith({ received: 'object' }, expect.stringContaining('not an object'))
   })
+})
+
+it('projects Persistent only for matching Codex, model and route on both catalog and fresh tickets', async () => {
+  coreMocks.requireRuntimeAuth.mockResolvedValue({ accessToken: 'fixture-jwt', userId: 'fixture-owner' })
+  const id = 'gpt-6.3-astra', protocol = 'openai-responses'
+  const row = { id, alias: id, display_name: 'Astra', protocols: [protocol], enabled: true, codex_persistent: true,
+    context_window: 100000, input_image: true, reasoning_efforts: ['medium', 'high', 'persistent'], default_reasoning_effort: 'medium' }
+  const ticket = { session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+    model: id, model_id: id, protocol, expires_at: '2027-01-01T00:00:00.000Z', context_window: row.context_window,
+    reasoning_efforts: row.reasoning_efforts, switchable_models: [row] }
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ models: [row, { ...row, id: id + '-other' }] }))
+    .mockResolvedValueOnce(Response.json(ticket))
+  const rows = await listPlatformModels({} as never)
+  const installed = vi.fn(async (model: string) => model === id)
+  const normal = ['medium', 'high']
+  expect(rows[0]?.reasoningEfforts).toEqual(normal)
+  expect(await platformEffortRows('other', protocol, rows, installed)).toBe(rows)
+  expect(await platformEffortRows('codex', 'openai-chat-completions', rows, installed)).toBe(rows)
+  expect(installed).not.toHaveBeenCalled()
+  const models = await platformEffortRows('codex', protocol, rows, installed)
+  expect(models.map(model => model.reasoningEfforts)).toEqual([row.reasoning_efforts, normal])
+  expect(models[0]?.defaultReasoningEffort).toBe('medium')
+  const access = await issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
+    engineId: 'codex', modelId: id, protocol: 'openai-responses' })
+  const launch = await platformTicketEfforts('codex', access, installed)
+  expect(launch.reasoningEfforts).toEqual(row.reasoning_efforts)
+  expect(codexTerminalEffort('persistent', launch)).toBe('persistent')
+  expect(codexTerminalEffort('persistent', access)).toBeUndefined()
+  expect(codexTerminalEffort('high', access)).toBe('high')
+  expect(codexTerminalEffort('persistent', { accessSessionId: null, reasoningEfforts: null })).toBe('persistent')
+  expect(launch.switchableModels[0]?.reasoningEfforts).toEqual(row.reasoning_efforts)
+  expect((await platformTicketEfforts('codex', access, async () => false)).reasoningEfforts).toEqual(normal)
+  for (const change of [{ codexPersistent: undefined }, { alias: 'different' }]) {
+    const fresh = { ...access, switchableModels: access.switchableModels.map(model => ({ ...model, ...change })) }
+    expect((await platformTicketEfforts('codex', fresh, installed)).reasoningEfforts).toEqual(normal)
+  }
+})
+
+it.each([true, false])('awaits the host catalog and offers only eligible Codex rows (route verified %s)', async verified => {
+  coreMocks.requireRuntimeAuth.mockResolvedValue({ accessToken: 'fixture-jwt', userId: 'fixture-owner' })
+  const id = 'gpt-6.3-astra'
+  const row = { id, display_name: 'Astra', protocols: ['openai-responses'], enabled: true,
+    reasoning_efforts: ['medium', 'high'], default_reasoning_effort: 'medium', codex_persistent: verified }
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ models: [
+    row, { ...row, id: 'disabled', enabled: false }, { ...row, id: 'other', protocols: ['anthropic-messages'] },
+  ] }))
+  const result = await sessionpagePlatformCatalog({ authProvider: {} as never, providerId: 'codex', surface: 'acp' })
+  expect(result.catalogError).toBeNull()
+  expect(result.models).toEqual([expect.objectContaining({
+    id, defaultReasoningEffort: 'medium', reasoningEfforts: verified ? ['medium', 'high', 'persistent'] : ['medium', 'high'],
+  })])
 })

@@ -604,6 +604,18 @@ function nearestSupportedEffort(wanted, supported) {
   }
   return best ?? supported[0] ?? null
 }
+// Codex can restore a mode that the new platform ticket no longer offers.
+/** @param {string | null} model @param {string | null | undefined} effort @param {readonly CatalogModel[]} models */
+function withdrawnPersistent(model, effort, models) {
+  return effort === 'persistent' && process.env.GUGU_PLATFORM_MODELS?.trim()
+    && !models.find(row => row.id === model)?.efforts.includes('persistent')
+}
+
+/** @param {string} model @param {string} effort @param {readonly CatalogModel[]} models */
+function shouldClearRestoredEffort(model, effort, models) {
+  return models.find(row => row.id === model)?.efforts.length === 0 || withdrawnPersistent(model, effort, models)
+}
+
 /**
  * A model that lists no levels runs with none named. Codex keeps the thread's last one across a model change and a
  * resume, and `effort: null` leaves it there (0.180.0): a collaboration mode without one is what clears it.
@@ -638,7 +650,7 @@ function effortConfigOptions(selectedModelId, selectedEffortId, models) {
   const current = models.find((model) => model.id === selectedModelId)
   const efforts = current?.efforts ?? []
   const currentEffort = selectedEffortId ?? current?.defaultEffort
-  if (efforts.length === 0 || !currentEffort) return []
+  if (efforts.length === 0 || !currentEffort || withdrawnPersistent(selectedModelId, currentEffort, models)) return []
   return [{
     configId: 'effort',
     name: 'Reasoning effort',
@@ -2656,6 +2668,7 @@ async function replyOpenedSession(id, opened, params, requestedPermission, inclu
   selectedModel = String(opened?.model ?? '').trim() || null
   selectedEffort = String(opened?.reasoningEffort ?? '').trim() || null
   const models = await modelCatalogOnce()
+  if (selectedModel && withdrawnPersistent(selectedModel, selectedEffort, models)) await dropEffort(sessionId, selectedModel)
   respond(id, {
     sessionId,
     _meta: nativeRecordMeta(opened),
@@ -2764,7 +2777,7 @@ async function resumeAcpSession(id, params) {
   }
   const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
   const models = await modelCatalogOnce()
-  if (generation === loadGeneration && resumedModel && resumedEffort && models.find((model) => model.id === resumedModel)?.efforts.length === 0) {
+  if (generation === loadGeneration && resumedModel && resumedEffort && shouldClearRestoredEffort(resumedModel, resumedEffort, models)) {
     await dropEffort(sessionId, resumedModel)
     resumedEffort = null
   }
@@ -2947,9 +2960,11 @@ async function setAcpModelOption(id, params, configId) {
     // Measured effort choices differ by model (sol/terra ultra, luna max, 5.5/5.2 xhigh). The current effort can be invalid after a switch.
     const nextEfforts = models.find((model) => model.id === wantedValue)?.efforts ?? []
     if (selectedEffort && !nextEfforts.includes(selectedEffort)) {
-      selectedEffort = nearestSupportedEffort(selectedEffort, nextEfforts)
-      if (selectedEffort) {
-        await appRequest('thread/settings/update', { threadId: sessionId, effort: selectedEffort })
+      const effort = nearestSupportedEffort(selectedEffort, nextEfforts)
+      if (effort) {
+        // A notification for the preceding model write can arrive before this reply with the old effort.
+        await appRequest('thread/settings/update', { threadId: sessionId, effort })
+        selectedEffort = effort
       } else {
         await dropEffort(sessionId, wantedValue)
       }
