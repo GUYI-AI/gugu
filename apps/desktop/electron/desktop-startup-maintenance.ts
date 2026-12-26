@@ -22,12 +22,12 @@ export async function reapDesktopStartupEngines(log: StartupMaintenanceLog): Pro
   try {
     const { info, warning } = describeReapSummary(await reapResidualEngineGroupsOnce(createReapDeps()))
     if (info) log.log(info)
-    // #6264 Sweep tmux once and leave surviving terminal sessions available for reconnect.
-    startTmuxBackendStartupSweep()
     if (warning) log.error(warning)
   } catch (error) {
     createLogger('engine-reap').error({ err: error }, '启动回收自身失败,残留留待下轮')
   }
+  // #6264 Sweep tmux once and leave surviving terminal sessions available for reconnect.
+  startTmuxBackendStartupSweep()
 }
 
 export async function removeRetiredDesktopCodexRuns(log: StartupMaintenanceLog): Promise<void> {

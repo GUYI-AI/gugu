@@ -60,8 +60,7 @@ describe('engine startup maintenance', () => {
     expect(f.describeReapSummary).toHaveBeenCalledExactlyOnceWith('summary')
     expect(f.console.log).toHaveBeenCalledExactlyOnceWith('reaped')
     expect(f.console.error).toHaveBeenCalledExactlyOnceWith('retained')
-    expect(f.console.log.mock.invocationCallOrder[0]).toBeLessThan(f.startTmuxBackendStartupSweep.mock.invocationCallOrder[0])
-    expect(f.startTmuxBackendStartupSweep.mock.invocationCallOrder[0]).toBeLessThan(f.console.error.mock.invocationCallOrder[0])
+    expect(f.startTmuxBackendStartupSweep).toHaveBeenCalledOnce()
   })
 
   it('reports failed reaping and retired-run cleanup without rejecting the startup stage', async () => {
@@ -72,7 +71,7 @@ describe('engine startup maintenance', () => {
     await reaping
     expect(f.createLogger).toHaveBeenCalledExactlyOnceWith('engine-reap')
     expect(f.error).toHaveBeenCalledExactlyOnceWith({ err: failure }, '启动回收自身失败,残留留待下轮')
-    expect(f.startTmuxBackendStartupSweep).not.toHaveBeenCalled()
+    expect(f.startTmuxBackendStartupSweep).toHaveBeenCalledOnce()
     const retirement = f.runRetirement()
     expect(f.removeRetiredCodexCapabilityRuns).toHaveBeenCalledExactlyOnceWith(f.env)
     f.retired.reject(failure)

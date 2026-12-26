@@ -311,14 +311,19 @@ function isPidAliveReal(pid: number): boolean {
   }
 }
 
-function isProcessGroupAliveReal(pgid: number): boolean {
+/**
+ * Whether an engine of ours is left in the group. A group may be signalled while it holds one process we may signal, and
+ * the engines run as this user: with EPERM only others are left (a root process an agent started), or on macOS only
+ * finished ones.
+ */
+export function isProcessGroupAliveReal(pgid: number): boolean {
   if (process.platform === 'win32') return isPidAliveReal(pgid)
   try {
     process.kill(-pgid, 0)
     return true
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    return code !== 'ESRCH'
+    return code !== 'ESRCH' && code !== 'EPERM'
   }
 }
 
@@ -428,7 +433,7 @@ export async function listLiveProcesses(platform: NodeJS.Platform = process.plat
   throw new Error(`No process table reader for ${platform}`)
 }
 
-function killWindowsProcessTreeReal(pid: number): void {
+export function killWindowsProcessTreeReal(pid: number): void {
   execFileSync(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
 }
 

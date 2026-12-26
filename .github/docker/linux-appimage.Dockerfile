@@ -1,15 +1,10 @@
 # @@@linux-appimage-image — AppImage 必须**原生 x86-64 Linux** 构建(见 electron-builder.cjs 的
-# @@@linux-target:vendored tmux 是平台相关的,macOS 宿主会把 Mach-O tmux 打进 Linux 包 ——
-# 构建全绿、产物是坏的)。gugu-vps 退租后 fleet 里已经没有这样一台机器,这个镜像就是那台机器。
+# @@@linux-target:tmux-bundle/ 和原生模块都是构建机那个平台的)。gugu-vps 退租后 fleet 里已经没有这样一台机器,这个镜像就是那台机器。
 #
-# 三件事决定了它的内容,❌ 别随手精简:
+# 两件事决定了它的内容,❌ 别随手精简:
 #  ① glibc 基底(❌ alpine/musl):锁文件里的原生 optional dep 是 @parcel/watcher-linux-x64-glibc
 #     与 @rollup/rollup-linux-x64-gnu —— musl 基底装到的是另一组包,任务页后端出厂即死(#2299 同型)。
-#  ② tmux:build:tmux 靠 `which tmux` 把宿主 tmux 打进包;镜像里没有它就 warn + skip,
-#     electron-builder 的 existsSync 守卫随即静默不带 —— 构建全绿、产物少一整个功能。
-#     实测线上已发布的 0.2.30 AppImage 里 resources/tmux-bundle/tmux 确实存在(971KB),
-#     所以「构建机要有 tmux」是既有事实,不是新要求。
-#  ③ 构建原生模块要的工具链(python3/make/g++):node-pty 与 better-sqlite3 会真编译。
+#  ② 构建原生模块要的工具链(python3/make/g++):node-pty 与 better-sqlite3 会真编译。
 #
 # ⚠️ glibc 地板:本镜像是 Debian 12(glibc 2.36),而**线上已发布包的原生模块要求 GLIBC_2.34**
 #    (实测:下载 0.2.30 AppImage → --appimage-extract → objdump -T | grep GLIBC_ | sort -Vu)。
@@ -48,7 +43,7 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g; s|security.debian.org|mirrors
       echo 'APT phase=toolchain-and-badge-extractor' && \
       apt-get install -y --no-install-recommends \
         python3 make g++ pkg-config git ca-certificates curl file xz-utils procps binutils \
-        tmux squashfs-tools && \
+        squashfs-tools && \
       echo 'APT phase=electron-libraries' && \
       apt-get install -y --no-install-recommends \
         libnss3 libnspr4 libgtk-3-0 libgbm1 libdrm2 libasound2 libcups2 libdbus-1-3 \
