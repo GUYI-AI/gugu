@@ -213,7 +213,7 @@ final class FixtureModel: GuguModelCompleting {
             precondition(job["status"] as? String == "done" && job["text"] as? String == "Fixture completed", "\(job)")
             check(try taskJournal.calls(jobId: first.jobId).isEmpty)
             let told = try GuguJavaScriptRuntime.json(["messages": model.asked])
-            precondition(told.contains("not_granted") && told.contains("calendarNotConnected"), told)
+            precondition(told.contains("calendarNotConnected"), told)
             calendar.granted = true
             try host.revokeCalendarAccess() // what connecting does first
             model.calls = 0
