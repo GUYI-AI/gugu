@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import type { hostAppFrame } from '@/components/appSlot/phoneAppHost'
 import type { ChatContextValue } from '@/store/chatContext'
-import type { AccountRevisionOperation } from '@/lib/account/accountEvents'
+import type { AccountRevisionOperation } from '@gugu/core/shared/accountLog'
 import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol'
 
 const fixtures = vi.hoisted(() => ({
