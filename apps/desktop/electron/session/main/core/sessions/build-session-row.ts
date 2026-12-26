@@ -69,7 +69,7 @@ type BuildSessionRowInput = {
   birthGroup?: BirthGroup;
   /** The expert its agent is born carrying, put on at its identity's first mint. */
   birthExpert?: BirthExpert;
-  /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
+  /** Required: the task's one name (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
   /** The identity bound before this row was written (a creation in a chat). */
   agentUserId?: string;

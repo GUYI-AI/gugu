@@ -166,6 +166,22 @@ describe('task name renames', () => {
     }
   });
 
+  it('a binding never writes over a config this version cannot read', async () => {
+    const env = { GUGU_HOME: await mkdtemp(join(tmpdir(), 'unreadable-')) };
+    const stored = '{"version":"99","type":"acp","model":"later"}';
+    fixture.sqlite.prepare("UPDATE sessions SET config = ? WHERE id = 'named'").run(stored);
+    await loadSessionNames(env);
+    try {
+      await createAgent({ name: 'Codex 7', agent_type: 'codex', path: '/w', prompt: '', gugu_user_id: 'agent-7' }, env);
+      await updateAgent({ guguUserId: 'agent-7' }, { cache: { emdash_session_id: 'named', sessionpage_owner_user_id: 'owner' } }, env);
+      expect(fixture.sqlite.prepare("SELECT config FROM sessions WHERE id = 'named'").get()).toEqual({ config: stored });
+      expect(mocks.renamed).toHaveBeenCalledWith('session:renamed', 'named', 'project-1', 'Codex 7');
+    } finally {
+      await rm(env.GUGU_HOME, { recursive: true, force: true });
+      await setSessionNameOwner(null, env);
+    }
+  });
+
   it('boot writes onto the row what was bound before the row kept it', async () => {
     const env = { GUGU_HOME: await mkdtemp(join(tmpdir(), 'boot-bound-')) };
     try {

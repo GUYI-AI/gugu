@@ -135,8 +135,9 @@ onSessionNamesChanged((changes) => {
     const row = readRow(sessionId);
     if (!row) continue;
     const name = (next ?? previous!).name;
-    if (row.config?.agentDisplayName !== name || row.config?.agentUserId !== next?.agentUserId) {
-      const config = { ...row.config!, agentDisplayName: name, agentUserId: next?.agentUserId };
+    // `config` reads as null when the stored JSON cannot be read here (a newer version wrote it): never write over it.
+    if (row.config && (row.config.agentDisplayName !== name || row.config.agentUserId !== next?.agentUserId)) {
+      const config = { ...row.config, agentDisplayName: name, agentUserId: next?.agentUserId };
       db.update(sessions).set({ config }).where(eq(sessions.id, sessionId)).run();
     }
     announceSessionName(sessionId, row.projectId, name);
