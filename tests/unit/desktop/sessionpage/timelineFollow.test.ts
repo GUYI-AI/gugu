@@ -525,6 +525,30 @@ describe('following a timeline, step by step', () => {
     expect(landed.stream.link).toBe('lost')
   })
 
+  it('the end of a subscription heard before the answer to it: the answer does not say that it stands, and it is asked for again', () => {
+    const asked = step(drop(following()).state, { kind: 'retry', run: 1 })
+    const answered = run(drop(asked.state).state, { kind: 'subscribed', run: 1, current: false }).state
+    expect(answered).toMatchObject({ dropped: true, reading: false })
+    expect(step(answered, { kind: 'retry', run: 1 }).effects).toMatchObject([{ kind: 'subscribe', run: 1, cursor: cursor(1) }])
+  })
+
+  it('a snapshot owed that is refused is asked for again as long as the page is looked at, and at once when it is looked at again', () => {
+    const gap = step(following(), { kind: 'pushed', run: 1, result: batch(4, 5) })
+    expect(gap.effects.at(-1)).toEqual({ kind: 'snapshot', run: 2 })
+    const refused = step(gap.state, { kind: 'loadFailed', run: 2, failure: { message: 'not ready', code: 'host_not_ready' } })
+    expect(refused.effects).toEqual([{ kind: 'timer', run: 2, ms: LOST_RETRY_MS, seen: true }])
+    expect(step(refused.state, { kind: 'retry', run: 2 }).effects).toEqual([{ kind: 'snapshot', run: 2 }])
+    expect(step(refused.state, { kind: 'catchUp' }).effects.at(-1)).toEqual({ kind: 'snapshot', run: 3 })
+  })
+
+  it('a read overtaken by a push still says that the machine answers, once the subscription is taken again', () => {
+    const pushed = step(step(following(), { kind: 'catchUp' }).state, { kind: 'pushed', run: 1, result: batch(1, 2) }).state
+    const taken = run(drop(pushed).state, { kind: 'retry', run: 1 }, { kind: 'subscribed', run: 1, current: false }).state
+    expect(taken).toMatchObject({ reading: true, attempt: 1, stream: { link: 'lost' } })
+    const landed = step(taken, { kind: 'after', run: 1, asked: cursor(1), result: batch(1, 1) }).state
+    expect(landed).toMatchObject({ reading: false, attempt: 0, stream: { link: 'ok', error: null, timeline: { cursor: cursor(2) } } })
+  })
+
   it('says it waits for the agent while it holds the stand-in of a record not written yet', () => {
     const waiting = run(opened().state, { kind: 'hydrated', run: 1, stored: null }, { kind: 'snapshot', run: 1, snapshot: snapshot(0, 'stand-in:S') }).state
     expect(waiting.stream.waitingForRecord).toBe(true)

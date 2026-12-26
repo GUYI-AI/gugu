@@ -34,6 +34,8 @@ export type Follow = {
   synced: boolean
   /** The subscription failed or was dropped, and was not taken again since. */
   dropped: boolean
+  /** A subscribe is asked and not answered. The host's word that it ended can be heard before the answer: that answer says nothing. */
+  subscribing: boolean
   /** Failures of this run to be subscribed, or to stay so, since a read landed with the subscription standing. */
   attempt: number
   /** A catch-up is in flight. */
@@ -92,7 +94,7 @@ const HYDRATE_BUDGET_MS = 400
 export function initialFollow(id: string, stream: SessionStreamState, options: { reconcileOnSubscribe?: boolean } = {}): Follow {
   return {
     id, reconcileOnSubscribe: options.reconcileOnSubscribe === true, run: 0, live: false, closed: false, stream,
-    fresh: false, synced: false, dropped: false, attempt: 0, reading: false, catchUpFailed: false, retired: [],
+    fresh: false, synced: false, dropped: false, subscribing: false, attempt: 0, reading: false, catchUpFailed: false, retired: [],
   }
 }
 
@@ -111,6 +113,8 @@ function awaitsRecord(stream: SessionStreamState): boolean {
 
 const subscriptionOf = (state: Follow) => `${state.id}.${state.run}`
 const holds = (timeline: AgentWatchTimeline) => timeline.cursor !== null || timeline.turns.length > 0
+/** A copy is on screen of a machine that can be asked: for the rest, or for a snapshot when one is owed. */
+const shows = (state: Follow) => state.live && holds(state.stream.timeline)
 
 function show(state: Follow, fields: Partial<SessionStreamState>): Follow {
   const stream = { ...state.stream, ...fields }
@@ -122,8 +126,9 @@ function load(state: Follow): Step {
   const cursor = state.stream.timeline.cursor
   if (!ready(state) || !cursor) return { state, effects: [{ kind: 'snapshot', run: state.run }] }
   const subscribe: Effect = { kind: 'subscribe', run: state.run, subscriptionId: subscriptionOf(state), cursor }
-  if (state.attempt > 0 || !state.reconcileOnSubscribe) return { state, effects: [subscribe] }
-  const reconciling = catchUp(state)
+  const asked = { ...state, subscribing: true }
+  if (state.attempt > 0 || !state.reconcileOnSubscribe) return { state: asked, effects: [subscribe] }
+  const reconciling = catchUp(asked)
   return { state: reconciling.state, effects: [...reconciling.effects, subscribe] }
 }
 
@@ -140,7 +145,7 @@ function start(state: Follow, live: boolean, fresh: boolean): Step {
   const cold = state.run === 0 && !holds(state.stream.timeline)
   const ended = end(state)
   const next: Follow = {
-    ...state, run: state.run + 1, live, fresh: state.fresh || fresh, synced: false, dropped: false, attempt: 0, reading: false, catchUpFailed: false, retired: [],
+    ...state, run: state.run + 1, live, fresh: state.fresh || fresh, synced: false, dropped: false, subscribing: false, attempt: 0, reading: false, catchUpFailed: false, retired: [],
   }
   if (!live) {
     return { state: show(next, { error: null, errorCode: null, link: 'lost' }), effects: [...ended, ...(cold ? [{ kind: 'hydrate', run: next.run, budgetMs: null } as const] : [])] }
@@ -153,7 +158,7 @@ function start(state: Follow, live: boolean, fresh: boolean): Step {
 
 /** Looked at again. A dropped subscription is taken again, ❌ only read once. */
 function catchUp(state: Follow): Step {
-  return ready(state) && state.dropped ? start(state, true, false) : readOn(state)
+  return shows(state) && state.dropped ? start(state, true, false) : readOn(state)
 }
 
 function readOn(state: Follow): Step {
@@ -193,7 +198,7 @@ function reconciled(state: Follow): Follow {
 
 function loadFailed(state: Follow, failure: Failure): Step {
   const attempt = state.attempt + 1
-  const counted = { ...state, dropped: true, attempt }
+  const counted = { ...state, dropped: true, subscribing: false, attempt }
   // A copy that can be continued is still true on screen: every failure is tried again before it is said.
   const delay = ready(state) ? LOAD_RETRY_DELAYS_MS.at(attempt - 1) ?? null : readRetryDelay({ code: failure.code, attempt })
   if (delay !== null) {
@@ -208,7 +213,7 @@ function loadFailed(state: Follow, failure: Failure): Step {
 
 /** The quick tries ran out: asked again as long as the page is looked at. */
 function askedLater(state: Follow, failure: Failure): Effect[] {
-  return ready(state) && comesBack(failure.code) ? [{ kind: 'timer', run: state.run, ms: LOST_RETRY_MS, seen: true }] : []
+  return shows(state) && comesBack(failure.code) ? [{ kind: 'timer', run: state.run, ms: LOST_RETRY_MS, seen: true }] : []
 }
 
 const still = (state: Follow): Step => ({ state, effects: [] })
@@ -222,13 +227,14 @@ const on: { [Kind in FollowEvent['kind']]: (state: Follow, event: Extract<Follow
     return state.live ? load(stored) : still(stored)
   },
   snapshot: (state, event) => ({
-    state: show({ ...state, fresh: false, synced: true, dropped: false, attempt: 0 }, {
+    state: show({ ...state, fresh: false, synced: true, dropped: false, subscribing: true, attempt: 0 }, {
       timeline: applySnapshot(state.stream.timeline, event.snapshot), error: null, errorCode: null, phase: 'ready',
     }),
     effects: [{ kind: 'subscribe', run: state.run, subscriptionId: subscriptionOf(state), cursor: event.snapshot.cursor }],
   }),
   subscribed: (state, event) => {
-    const subscribed = { ...state, dropped: false, synced: state.synced || (ready(state) && event.current) }
+    if (!state.subscribing) return still(state)
+    const subscribed = { ...state, dropped: false, subscribing: false, synced: state.synced || (ready(state) && event.current) }
     // Taken again after a failure: a phone answers before it reads, so only a read that lands says it stands (`attempt`).
     if (state.attempt > 0) return readOn(subscribed)
     return still(state.catchUpFailed ? subscribed : show(subscribed, { error: null, errorCode: null, link: 'ok' }))
@@ -246,7 +252,8 @@ const on: { [Kind in FollowEvent['kind']]: (state: Follow, event: Extract<Follow
     const idle = { ...state, reading: false }
     if (!ready(state) || state.stream.timeline.cursor?.epoch !== event.asked.epoch) return still(idle)
     const taken = take(idle, event.result)
-    return taken.applied ? { state: show(reconciled(taken.state), { link: state.dropped ? 'lost' : 'ok' }), effects: taken.effects } : taken
+    // Overtaken by a push it changes nothing here, and still says that the machine answers.
+    return taken.state.run === state.run ? { state: show(reconciled(taken.state), { link: state.dropped ? 'lost' : 'ok' }), effects: taken.effects } : taken
   },
   // What is on screen is still true, only not current: it stays, and the failure is said beside it.
   afterFailed: (state, event) => ({
@@ -254,7 +261,7 @@ const on: { [Kind in FollowEvent['kind']]: (state: Follow, event: Extract<Follow
     effects: state.dropped ? [] : askedLater(state, event.failure),
   }),
   hostEnded: (state, event) => (ENDED_FOR_GOOD.has(event.failure.code)
-    ? still(show({ ...state, attempt: 0 }, { error: event.failure.message, errorCode: event.failure.code, phase: 'error' }))
+    ? still(show({ ...state, subscribing: false, attempt: 0 }, { error: event.failure.message, errorCode: event.failure.code, phase: 'error' }))
     // The host dropped the subscription (a phone's, when one read of it failed): subscribed again, which reads on from the cursor.
     : loadFailed(show(state, { link: 'lost' }), event.failure)),
   link: (state, event) => {
