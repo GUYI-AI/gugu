@@ -18,7 +18,7 @@ import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { localizeEffortOptions, resolveComposerTargetEfforts } from '../session-config/effort-options';
+import { localizeEffortOptions, resolveComposerTargetEfforts, shownTerminalEffort } from '../session-config/effort-options';
 import { requestTerminalModelMenu, useTerminalModelMenuRequest } from './terminal-model-menu-request';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { sessionStartupFailureCopy } from '../session-input-failure-copy';
@@ -283,7 +283,8 @@ export function TerminalModelMenu({
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
         {...modelFooter}
         effortItems={effortItems}
-        selectedEffort={currentEffort && effortOptions?.[currentEffort] ? currentEffort : undefined}
+        selectedEffort={shownTerminalEffort({ optionId: selectedOptionId, recorded: currentEffort, options: effortOptions,
+          customModels: customConnections, providerId, capabilities })}
         onEffortChange={handleEffortChange}
         defaultEffort={efforts?.defaultId ?? undefined}
         pickedEffort={pickedEffort(sessionId)}

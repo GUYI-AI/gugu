@@ -6,7 +6,7 @@ import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { z } from 'zod'
 import { invokeVoiceCallTicket, ModelAccessHttpError } from '../model-access'
 import type { VoiceCallOffer } from '../../shared/agent-voice-call'
-import { VoiceCallIngressError, voiceFailure } from './diagnostics'
+import { speechTiming, VoiceCallIngressError, voiceFailure } from './diagnostics'
 
 /**
  * The ordinary voice call through the account gateway (gugu-dev#2826): one login ticket per call from model-access
@@ -140,22 +140,25 @@ const audioEvent = z.object({ request_id: z.string(), seq: z.number().int(), sam
 export async function synthesize(ticket: CallTicket, text: string, voice: string, speed: number, maxPcmBytes: number,
   signal: AbortSignal, onAudio: (pcm: Buffer, sampleRate: number) => void | Promise<void>): Promise<void> {
   const requestId = randomUUID()
+  const timing = speechTiming(requestId, text.length)
   const response = await egress.fetch(`${ticket.relayUrl}/v1/voice-call/speech`, {
     method: 'POST', signal, body: JSON.stringify({ request_id: requestId, text, voice, speed }),
     headers: { Authorization: `Bearer ${ticket.token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
   })
   if (!response.ok) throw await ingressFailure(response)
   if (!response.body) throw new VoiceCallIngressError('stream_interrupted')
+  timing.accepted()
   let seq = 0
   let bytes = 0
   const events = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream())
   for await (const message of events) {
     const data = JSON.parse(message.data) as Record<string, unknown>
     if (data.request_id !== requestId || data.seq !== seq++) throw new VoiceCallIngressError('stream_interrupted')
-    if (message.event === 'done') return
+    if (message.event === 'done') return timing.done()
     if (message.event === 'error') throw new VoiceCallIngressError(typeof data.code === 'string' ? data.code : 'stream_interrupted')
     if (message.event !== 'audio') continue
     const pcm = Buffer.from(audioEvent.parse(data).pcmBase64, 'base64')
+    timing.audio()
     bytes += pcm.length
     if (pcm.length % 2 || bytes > maxPcmBytes) throw new VoiceCallIngressError('stream_interrupted')
     await onAudio(pcm, 24_000)
