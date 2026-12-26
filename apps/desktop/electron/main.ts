@@ -82,6 +82,7 @@ import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import './macWebAuthn' // load order only: used by ./mac-webauthn-host
 import { installDeepLinkHost } from './deep-link-host'
+import { linkHandedOver } from './own-server-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import '../shared/update-state' // load order only: used by ./update-host
 import './renderer-protocol' // load order only: used by ./desktop-ready-stages
@@ -1169,6 +1170,7 @@ app.on('will-quit', () => {
 const { GUGU_LINK_SCHEME, openedLinks } = installDeepLinkHost({
   state,
   focusMainWindow,
+  handedOver: linkHandedOver(),
 })
 
 // The bundled session-page bridge owns its database, workers, and task runtime lifecycle. Its type is the module itself

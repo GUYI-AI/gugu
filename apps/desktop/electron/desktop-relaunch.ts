@@ -36,18 +36,26 @@ export function setRelaunchArgs(read: () => string[]): void {
   startArgs = read
 }
 
-/** `link`: one of the app's own, for the new process to open. It must come last (deep-link-host.ts). */
-export function scheduleDesktopRelaunch(relaunchLogger: ReturnType<typeof createLogger>, link?: string): Promise<void> {
+/** `env`: what the new process starts with instead (undefined: without it). This process keeps its own. */
+export function scheduleDesktopRelaunch(relaunchLogger: ReturnType<typeof createLogger>, env: ProcessEnv = {}): Promise<void> {
   // 让当前 IPC 应答先返回。
   // Let the invoke return before exiting. Otherwise the renderer waits on a dead request and the logs cannot distinguish a restart from a crash.
   return new Promise((resolve, reject) => {
     setImmediate(() => {
-      try { relaunchDesktop(relaunchLogger, link); resolve() } catch (error) { reject(error) }
+      try { relaunchDesktop(relaunchLogger, env); resolve() } catch (error) { reject(error) }
     })
   })
 }
 
-function relaunchDesktop(relaunchLogger: ReturnType<typeof createLogger>, link?: string): void {
+type ProcessEnv = Record<string, string | undefined>
+function setEnv(env: ProcessEnv): void {
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
+}
+
+function relaunchDesktop(relaunchLogger: ReturnType<typeof createLogger>, env: ProcessEnv): void {
   // Vite exits with this process, so an app.relaunch() in dev opens a window that cannot connect. dev-app.sh passes a
   // file to ask for a new run instead: the first sign-in of every account relaunches into its own data directory.
   const devRelaunchFile = process.env.VITE_DEV_SERVER_URL ? process.env.GUGU_DEV_RELAUNCH_FILE : undefined
@@ -60,7 +68,12 @@ function relaunchDesktop(relaunchLogger: ReturnType<typeof createLogger>, link?:
   }
   relaunchLogger.info({}, 'relaunching')
   if (devRelaunchFile) writeFileSync(devRelaunchFile, '')
-  else app.relaunch({ args: link ? [...startArgs(), link] : startArgs() })
+  else {
+    // Electron starts the process that waits for this one to exit inside the call: the environment is taken then.
+    const own = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]))
+    setEnv(env)
+    try { app.relaunch({ args: startArgs() }) } finally { setEnv(own) }
+  }
   // before-quit 收尾后经 reallyExit 退出，避开活 PTY 在 Node finalize 里的 pthread_join 卡死。
   app.quit()
   // 限制退出时间，同时让正常退出不被看门狗拖住。

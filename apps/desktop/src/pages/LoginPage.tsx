@@ -113,7 +113,8 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const loginInProgress = otpBlocked || otpRequestPending
   const googleAvailable = !overWindow && googleLogin.available
   const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable,
-    brand: mobile ? <LoginBrandMark mobile label={t('brand.name')} /> : undefined })
+    brand: mobile ? <LoginBrandMark mobile label={t('brand.name')} /> : undefined,
+    ownServer: own.server && !overWindow ? { address: <OwnServerField locked />, leave: <OwnServerEntry disabled={otpBlocked || own.joining} /> } : undefined })
   const showConsent = !other.pane && needsConsent && registering && !confirmedConsent
 
   const clearErrors = () => { setError(''); setSubmitFailed(false) }

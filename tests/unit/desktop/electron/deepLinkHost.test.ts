@@ -52,12 +52,12 @@ describe('links the OS hands the desktop app', () => {
     expect(electron.relaunch.mock.calls).toEqual([[{ args: ['--flag', '--', ...links] }]])
   })
 
-  it('puts the link another server is to open last, after the ones not opened yet', async () => {
-    start('gugu-beta://app/notes')
-    vi.useFakeTimers({ toFake: ['setTimeout'] })
-    const invitation = 'gugu-beta://team/invite?region=cn#invitation_token=x'
-    await scheduleDesktopRelaunch({ info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never, invitation)
-    expect(electron.relaunch.mock.calls).toEqual([[{ args: ['--flag', '--', 'gugu-beta://app/notes', invitation] }]])
+  it('opens the link the last run handed over, as one of its arguments', () => {
+    const invitation = 'gugu-beta://team/invite?region=cn#invitation_token=x', state = { mainWindow: null }
+    process.argv = ['/gugu']
+    vi.stubEnv('GUGU_TIER', 'beta')
+    expect(installDeepLinkHost({ state, focusMainWindow: vi.fn(), handedOver: invitation }).openedLinks.take()).toEqual([invitation])
+    expect(installDeepLinkHost({ state, focusMainWindow: vi.fn(), handedOver: 'https://example.com/' }).openedLinks.take()).toEqual([])
   })
 
   it('keeps one macOS hands over before there is a window', () => {
