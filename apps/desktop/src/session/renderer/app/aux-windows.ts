@@ -70,6 +70,7 @@ class AuxWindowStore {
       focusedWindowId: observable,
       add: action,
       remove: action,
+      forgetAccount: action,
       closed: action,
       setHandle: action,
       setFocused: action,
@@ -108,6 +109,13 @@ class AuxWindowStore {
     if (window?.handle && !window.handle.closed) this.closing.set(id, window);
     if (this.focusedWindowId === id) this.focusedWindowId = null;
     return window;
+  }
+
+  /** The account's page went away, and these windows with its tree: a tab's or a picture's is not opened again for the next. */
+  forgetAccount(): void {
+    for (const [id, { content }] of [...this.windows]) if (!isBlockWindow(content)) this.windows.delete(id);
+    this.closing.clear();
+    this.focusedWindowId = null;
   }
 
   /** 收掉的那扇已经不在屏上了:它的界面可以拆了。 */

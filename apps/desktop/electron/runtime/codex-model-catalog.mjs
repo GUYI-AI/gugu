@@ -93,9 +93,10 @@ export function codexModelCatalog(facts, bundled) {
   return {
     models: facts.map((model, priority) => {
       const known = bundledEntryFor(model.id, bundled)
+      const efforts = model.efforts.filter((effort) => spoken.has(effort))
       // Listed in directory order, callable over the platform provider's API key.
       const listing = { visibility: 'list', supported_in_api: true, priority }
-      return known ? { ...knownModelEntry(known, model, spoken), slug: model.id, ...listing } : unknownModelEntry(model, listing)
+      return known ? { ...knownModelEntry(known, efforts), slug: model.id, ...listing } : unknownModelEntry(model, listing, efforts)
     }),
   }
 }
@@ -113,9 +114,9 @@ export function codexAutoCompactLimits(model, configuredWindow) {
 
 // The directory declares the levels the gateway takes, and codex refuses a change to one its entry does not list: GPT-5.6's
 // own ladder has no `none`, so switching thinking off did not take and the session ran on medium.
-function knownModelEntry(known, model, spoken) {
+function knownModelEntry(known, efforts) {
   const listed = known.supported_reasoning_levels ?? []
-  const missing = model.efforts.filter((effort) => spoken.has(effort) && !listed.some((level) => level.effort === effort))
+  const missing = efforts.filter((effort) => !listed.some((level) => level.effort === effort))
   return missing.length ? { ...known, supported_reasoning_levels: [...listed, ...missing.map(reasoningLevel)] } : known
 }
 
@@ -123,14 +124,14 @@ function reasoningLevel(effort) {
   return { effort, description: `reasoning_effort=${effort}` }
 }
 
-function unknownModelEntry(model, listing) {
+function unknownModelEntry(model, listing, efforts) {
   return {
     // ── declared by the gateway directory ──
     slug: model.id,
     display_name: model.displayName,
     context_window: model.contextWindow ?? CODEX_UNKNOWN_MODEL_CONTEXT_WINDOW,
     max_context_window: model.contextWindow ?? CODEX_UNKNOWN_MODEL_CONTEXT_WINDOW,
-    supported_reasoning_levels: model.efforts.map(reasoningLevel),
+    supported_reasoning_levels: efforts.map(reasoningLevel),
     ...listing,
     // ── codex's own fallback descriptor, field for field ──
     base_instructions: CODEX_GENERIC_BASE_INSTRUCTIONS,
@@ -141,6 +142,8 @@ function unknownModelEntry(model, listing) {
     include_skills_usage_instructions: false,
     include_plugin_usage_instructions: false,
     include_apps_usage_instructions: false,
+    // Older Codex also gates sending the chosen effort on this flag.
+    supports_reasoning_summaries: efforts.length > 0,
     default_reasoning_summary: 'auto',
     support_verbosity: false,
     default_verbosity: null,

@@ -258,7 +258,7 @@ describe.each([['an MCP connector of the library', 'library'], ['a connection', 
   it('does not start without a system keychain, says so, and goes on once there is one', async () => {
     const before = rows();
     keychain.available = false;
-    await expect(use()).rejects.toThrow('This computer has no system keyring, so the sign-in cannot be saved.');
+    await expect(use()).rejects.toThrow('This computer has no system keyring, so keys and sign-ins cannot be saved.');
     if (kind === 'connection') {
       await expect(integrationConnectionService.checkConnection(KEPT_AT, {} as never, 'me')).resolves.toMatchObject({ connected: false, errorType: 'secure_storage_unavailable' });
     }

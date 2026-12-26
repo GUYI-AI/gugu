@@ -121,18 +121,19 @@ vi.mock('../sessions/agent-question-store', () => ({
   },
 }));
 
-vi.mock('../sessions/session-conversation-read', () => ({ nativeConversationUnread: () => state.nativeUnread, nativeConversationAliases: () => ({}), nativeOwnerNotificationUnread: () => [] }));
+vi.mock('../sessions/session-conversation-read', () => ({ nativeConversationReadSummary: () => ({ nativeUnreadKeys: state.nativeUnread, nativeUnreadAliases: {}, nativeOwnerNotificationUnreadCount: 0, nativeOwnerNotifications: [] }) }));
 const notificationFiles = vi.hoisted(() => new Map<string, string[]>());
 vi.mock('../sessions/owner-notifications', () => ({ ownerNotificationFile: async (sessionId: string, path: string) => notificationFiles.get(sessionId)?.includes(path) ?? false }));
 vi.mock('../sessions/session-conversation-activity', () => ({ nativeConversationActivity: () => null }));
 
 
 // The session index has tests of its own (session-index.db.test.ts); here the timelines it follows are fakes.
-const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0) }));
+const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0), fold: vi.fn(async () => {}) }));
 vi.mock('../session-index/session-index', () => ({
   followSessionIndex: () => () => {},
   prepareSessionIndex: index.prepare,
   indexedTurnCount: index.count,
+  indexFoldedRecord: index.fold,
 }));
 vi.mock('@main/db/client', () => ({
   db: {
@@ -547,6 +548,21 @@ describe('session timeline service', () => {
     const opened = await service.snapshot({ conversationId: 'conv-1' });
     expect(opened.ok).toBe(true);
     await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
+  });
+
+  it('an open timeline without a turn asks the record as it is now, and a record that cannot be read is not "never ran"', async () => {
+    const { timeline } = makeTimeline();
+    const base = await timeline.getSnapshot();
+    timeline.getSnapshot = async () => ({ ...base, turns: [] });
+    service.setSessionTimelineFactory(async () => timeline);
+    expect((await service.snapshot({ conversationId: 'conv-1' })).ok).toBe(true);
+
+    index.count.mockReturnValue(0);
+    index.fold.mockImplementationOnce(async () => { index.count.mockReturnValue(1); });
+    await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
+    index.count.mockReturnValue(0);
+    index.fold.mockRejectedValueOnce(new Error('database is locked'));
+    await expect(service.sessionHasRecordedTurn('conv-1')).rejects.toThrow('database is locked');
   });
 
   it('a reader that merges terminals by id gets only the changed ones and ends up holding what the whole list says', async () => {

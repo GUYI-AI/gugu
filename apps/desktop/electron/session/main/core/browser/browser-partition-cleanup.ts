@@ -1,9 +1,9 @@
-import { existsSync, readdirSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
-import { BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX } from '@shared/browser';
+import { ACCOUNT_BROWSER_PREFIX, accountBrowserPrefix, BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX } from '@shared/browser';
 import { dataPath } from '@gugu/core/local/state/localData';
 
 const PERSIST_PREFIX = 'persist:';
@@ -57,12 +57,20 @@ export function migrateLegacyBrowserPartitionDirs(partitionsDir: string = defaul
   }
 }
 
+function signedInBefore(): unknown {
+  const file = dataPath(app.getPath('userData'), 'accounts-before.json');
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { signedIn?: unknown }).signedIn : undefined;
+}
+
 /**
  * Existing browser partitions, including retired per-tab ones. Enumerating is
  * read-only: old partitions can contain unsaved site data. The explicit browsing
  * data controls may clear them; startup never removes them by their old name.
+ * Of an account, its own. Those from before accounts had theirs went to the one signed in then (window-data-carry.ts): it
+ * clears them too, but for a session's, which can be another account's that has not opened since.
  */
 export async function listPersistedBrowserPartitions(
+  accountId: string | null,
   partitionsDir: string = defaultPartitionsDir()
 ): Promise<string[]> {
   let entries;
@@ -72,9 +80,10 @@ export async function listPersistedBrowserPartitions(
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
-  return entries.filter((entry) => entry.isDirectory() &&
-    [CURRENT_DIR_PREFIX, LEGACY_DIR_PREFIX].some((prefix) =>
-      entry.name.startsWith(`${prefix}-`)
-    )
-  ).map((entry) => `${PERSIST_PREFIX}${entry.name}`);
+  const older = accountId === null || signedInBefore() === accountId;
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => `${PERSIST_PREFIX}${entry.name}`).filter((partition) => {
+    if (partition.startsWith(ACCOUNT_BROWSER_PREFIX)) return accountId !== null && partition.startsWith(accountBrowserPrefix(accountId));
+    return older && [BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX].some((prefix) => partition.startsWith(`${prefix}-`)
+      && !(accountId !== null && partition.startsWith(`${prefix}-isolated-`)));
+  });
 }

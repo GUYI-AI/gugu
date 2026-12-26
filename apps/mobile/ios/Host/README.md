@@ -44,7 +44,7 @@ The Swift sources for the first bridge slice are `GuguHostContracts.swift` and `
 
 ## Native state slice
 
-Compile all five files in `Host/`: contracts, JavaScript runtime, journal, native coordinator and model transport. `GuguInProcessHost` is the native entry point. Its executor is the calendar adapter; its `currentIdentity` closure must read the native account and no-backup installation identity. A native model lease can be installed only after the real account/budget authorization is available. This library does not mint identities or model credit.
+Compile these six files in `Host/`: contracts, JavaScript runtime, journal, native coordinator, phone text and model transport. `GuguInProcessHost` is the native entry point. Its executor is the calendar adapter; its `currentIdentity` closure must read the native account and no-backup installation identity. A native model lease can be installed only after the real account/budget authorization is available. This library does not mint identities or model credit.
 
 The coordinator admits a job durably before starting Pi. It supports exact-turn cancellation, local native owner approval, gated task reads and explicit continuation with a new job ID after process restart. Initialization never resumes work. Missing tool results in a continuation are reconstructed from actual native receipts or explicit unknown/interrupted recovery records; the original Pi event stream is not rewritten. `HostStateTests/main.swift` tests the real journal and JSC with deterministic native/model fixtures. It is separate from a real model/EventKit/App test.
 
