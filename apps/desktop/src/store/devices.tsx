@@ -13,7 +13,8 @@ import { useChatStore } from './chatContext'
 import { DevicesContext } from './devicesContext'
 import { publishDirectoryDevices } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { readDeviceRevision, type AccountRevisionOperation } from '../lib/account/accountEvents'
+import type { AccountRevisionOperation } from '@gugu/core/shared/accountLog'
+import { readDeviceRevision } from '../lib/account/accountEvents'
 import { cachedDevicesAccount, devicesModel, readCachedDevices } from './devicesCache'
 import { replica, useReplica } from '../lib/replica'
 import { myMounts } from '../lib/groups/groupMounts'
@@ -204,9 +205,9 @@ export function DevicesProvider({ children, active = true }: { children: React.R
 
   // #7199 手机(只被调动作,不是运行位置)单独一份:设置 → 设备列它,「在哪跑」、侧栏、各处机器选择只读 machines。
   // 在手机上,这台手机自己那一行标成本机。
-  const { ios, deviceId: thisPhoneId } = usePhoneHostIdentity(userId)
+  const { deviceId: thisPhoneId } = usePhoneHostIdentity(userId)
   const phoneAgents = usePhoneAgentsOffered()
-  const { machines, phones } = useMemo(() => partitionPhones(listedHere, thisPhoneId, ios, phoneAgents), [listedHere, thisPhoneId, ios, phoneAgents])
+  const { machines, phones } = useMemo(() => partitionPhones(listedHere, thisPhoneId, phoneAgents), [listedHere, thisPhoneId, phoneAgents])
   const directoryDevices = useMemo(() => [...machines, ...phones], [machines, phones])
   // 布局期发布:头像角标、收回着与否从这份读,首帧就要是这份,❌ 先画一帧旧的再翻。
   useLayoutEffect(() => { publishDirectoryDevices(directoryDevices) }, [directoryDevices])

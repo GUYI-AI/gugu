@@ -2,6 +2,7 @@ import { useCapability } from '@/lib/installationCapabilities'
 import { metadataSeparator } from '@/i18n/format'
 import { Button } from '@/components/ui/Button'
 import { billingLinksAvailable } from '@/lib/appLinks'
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact'
 import { openDashboard } from '@/lib/session/openDashboard'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
@@ -24,7 +25,9 @@ export function ModelMenuFooter({
   /** The machine the models run on (null = this computer). */
   machine: string | null
 }) {
-  const showUpgrade = useCapability('billing') && lockedModels.length > 0 && billingLinksAvailable()
+  const billing = useCapability('billing')
+  useAccountCanPurchase()
+  const showUpgrade = billing && lockedModels.length > 0 && billingLinksAvailable()
   return (
     <div className="gg-aw-model-footer" data-testid="agent-watch-model-footer">
       <div className="gg-aw-model-footer-actions">

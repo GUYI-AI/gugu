@@ -56,7 +56,6 @@ import { classifyCreateFailure } from './create-failure';
 import { launchCreatedSession } from './launch-created-session';
 import { sessionRecordHarnessForProvider } from './locate';
 import { clearStartFailure, recordStartFailure } from './start-failures';
-import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * 手机在**这台机器上**开一条新会话。
@@ -700,7 +699,7 @@ export async function startSession(sessionId: string): Promise<CreateSessionResu
     import('@main/core/sessions/utils'),
     import('@main/core/sessions/session-service'),
   ]);
-  const session = mapSessionRowToSession(row, false, sessionName(row));
+  const session = mapSessionRowToSession(row);
   // ACP: the creation turns are already pending rows; retrying is session-life's explicit start (its LifeView
   // carries the outcome and any failure).
   if (session.runtime === 'acp') {

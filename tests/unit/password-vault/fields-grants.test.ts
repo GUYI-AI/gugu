@@ -13,11 +13,11 @@ afterEach(async () => {
   for (const vault of vaults.splice(0)) await vault.dispose().catch(() => undefined)
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
-async function fixture() {
+async function fixture(verifies = true) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gugu-vault-fields-')); roots.push(root)
   const wrappingKey = randomBytes(32)
   const keys: VaultKeyProtector = {
-    verifyPerson: vi.fn(async () => undefined),
+    ...(verifies ? { verifyPerson: vi.fn(async () => undefined) } : {}),
     wrap: vi.fn(async (key, binding) => JSON.stringify(seal(wrappingKey, key, binding))),
     unwrap: vi.fn(async (wrapped, binding) => unseal(wrappingKey, JSON.parse(wrapped), binding)),
   }
@@ -61,11 +61,18 @@ describe('key-value credentials, grants and person-only reveal', () => {
     expect(key.fields[0]).not.toHaveProperty('value')
     await expect(vault.save(person, randomUUID(), { origin: 'https://a.example.test', account: 'a', password: 'x', fields: [field('K', '1'), field('K', '2')] })).rejects.toMatchObject({ code: 'INVALID_INPUT' })
   })
+  it('shows nothing kept where the computer cannot check the person, and says beforehand that it cannot', async () => {
+    const saved = { origin: 'https://a.example.test', account: 'a@example.test', password: 'secret' }
+    const there = await fixture(), here = await fixture(false)
+    expect([there.vault.canReveal, here.vault.canReveal]).toEqual([true, false])
+    const { reference } = await here.vault.save(person, randomUUID(), saved)
+    await expect(here.vault.reveal(person, reference)).rejects.toMatchObject({ code: 'UNAVAILABLE' })
+  })
   it('requires local verification for every reveal and returns nothing when it fails', async () => {
     const { vault, keys } = await fixture()
     const saved = await vault.save(person, randomUUID(), { origin: 'https://a.example.test', account: 'a@example.test', password: 'secret' })
     expect(keys.verifyPerson).not.toHaveBeenCalled()
-    vi.mocked(keys.verifyPerson).mockRejectedValueOnce(new VaultError('CANNOT_UNLOCK'))
+    vi.mocked(keys.verifyPerson!).mockRejectedValueOnce(new VaultError('CANNOT_UNLOCK'))
     await expect(vault.reveal(person, saved.reference)).rejects.toMatchObject({ code: 'CANNOT_UNLOCK' })
     expect((await vault.reveal(person, saved.reference)).password).toBe('secret')
     expect(keys.verifyPerson).toHaveBeenCalledTimes(2)

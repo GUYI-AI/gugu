@@ -48,7 +48,7 @@ function rig() {
       views.push(view);
       places.hold(lifeInserts(view), null, view.pending.items.filter(row => waitingMessage(row, view.hold)).map(row => row.messageId));
     },
-    removed: () => {}, failed, refuseOutsideHome: () => {}, now: Date.now });
+    removed: () => {}, failed, now: Date.now });
   return { owner, dispatch, failed, views, places,
     idle: () => agent!(false),
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };

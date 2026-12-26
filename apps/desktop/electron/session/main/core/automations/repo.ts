@@ -43,7 +43,7 @@ import {
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
 import { parseRunError } from './utils';
-import { listedSessionRows } from '../sessions/session-row-readers';
+import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * The one way this module inserts or updates automation_runs rows. `write` performs the write and returns the rows it
@@ -140,12 +140,10 @@ export async function withAgentSessions(list: Automation[]): Promise<Automation[
     .from(sessions)
     .where(inArray(sessions.id, ids));
   const byId = new Map(rows.map((row) => [row.id, row]));
-  // Through the one listing source: a session this home cannot name has no name here (@@@session-outside-home).
-  const names = new Map(listedSessionRows(rows).map(({ row, name }) => [row.id, name]));
   return list.map((automation) => {
     if (!automation.agentSessionId) return automation;
     const row = byId.get(automation.agentSessionId);
-    const name = names.get(automation.agentSessionId) ?? null;
+    const name = row ? sessionName(row) : null;
     return { ...automation, agentSession: { name, gone: !row, ...(row?.archivedAt != null ? { archived: true } : {}) } };
   });
 }

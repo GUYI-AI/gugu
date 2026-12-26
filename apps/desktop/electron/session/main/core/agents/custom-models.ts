@@ -1,4 +1,3 @@
-import { ownAccounts } from '@gugu/core/region';
 import { customModelForwarder, customModelRoute, customModelSessionKey } from './custom-model-forwarder';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -206,11 +205,7 @@ async function pendingCandidate(id: string): Promise<DiscoveredConnection | unde
   return (await unstoredCandidates(await registry.listAccounts(namespace), secretReader())).find(candidate => candidate.id === id);
 }
 
-export function listCustomModels(): Promise<CustomModelConnection[]> {
-  return ownAccounts.read(readCustomModels, []);
-}
-
-async function readCustomModels(): Promise<CustomModelConnection[]> {
+export async function listCustomModels(): Promise<CustomModelConnection[]> {
   migrateCustomModelConnections();
   return serializeCustomModelWrite(async () => {
     const candidates = await scanLocal();
