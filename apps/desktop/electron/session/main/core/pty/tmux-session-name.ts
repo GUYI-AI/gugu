@@ -104,10 +104,21 @@ export function tmuxExecArgs(
   return { command: invocation.command, args: [...invocation.argsPrefix, ...args] };
 }
 
+/** Terminals whose engine could not be ended when their tmux server was closed, each with whether it still runs. */
+const stillRunning = new Map<string, () => boolean>();
+
+export function holdTmuxSessionWhile(sessionName: string, engineRuns: () => boolean): void {
+  stillRunning.set(sessionName, engineRuns);
+}
+
+/** Asked before every start in tmux. A second engine on a conversation the first may still write is refused. */
 export async function assertTmuxAvailable(
   ctx: Pick<IExecutionContext, 'supportsLocalSpawn' | 'exec'>,
-  context: string
+  context: string,
+  sessionName: string
 ): Promise<void> {
+  if (stillRunning.get(sessionName)?.()) throw new Error(`${context}: its earlier engine is still running`);
+  stillRunning.delete(sessionName);
   const { command, args } = tmuxExecArgs(ctx, ['-V']);
   try {
     await ctx.exec(command, args);

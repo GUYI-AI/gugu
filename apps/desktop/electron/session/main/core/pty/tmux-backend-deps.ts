@@ -14,6 +14,7 @@ export type TmuxBackendDeps = {
   tmux: (args: string[]) => Promise<string>
   /** 挂不挂 session-closed 钩子:只在咕咕自己的 tmux 服务器(有套接字标签)上挂,❌ 动用户自己的 tmux。 */
   ownServer: () => boolean
+  /** Negative: whether anything of ours is left in that process group. */
   isPidAlive: (pid: number) => boolean
   signalGroup: (pgid: number, signal: NodeJS.Signals) => void
   scratchDir: () => string
@@ -31,7 +32,8 @@ export const defaultTmuxBackendDeps: TmuxBackendDeps = {
       process.kill(pid, 0)
       return true
     } catch (error) {
-      return (error as NodeJS.ErrnoException).code === 'EPERM'
+      // For a group: all that is left belongs to another user, so it is no engine of ours.
+      return (error as NodeJS.ErrnoException).code === 'EPERM' && pid > 0
     }
   },
   signalGroup: (pgid, signal) => {

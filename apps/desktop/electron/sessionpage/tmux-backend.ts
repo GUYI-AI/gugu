@@ -17,7 +17,7 @@
 import crypto from 'node:crypto'
 import { closeSync, openSync, readSync, fstatSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { TMUX_SESSION_PREFIX } from '../session/main/core/pty/tmux-session-name'
+import { holdTmuxSessionWhile, TMUX_SESSION_PREFIX } from '../session/main/core/pty/tmux-session-name'
 import { quoteShellArg } from '../foundation/shell-escape'
 import { setTmuxBackendStartupSweep } from '../session/main/core/pty/tmux-backend-startup-sweep'
 import { BACKEND_SESSION_PREFIX, defaultTmuxBackendDeps, type TmuxBackendDeps } from '../session/main/core/pty/tmux-backend-deps'
@@ -97,7 +97,7 @@ export class TmuxBackend {
   }
 
   /** The shell that leads the group can be gone while the engine it started is still ending. */
-  private groupAlive(): boolean {
+  groupAlive(): boolean {
     return this.deps.isPidAlive(-this.pid)
   }
 
@@ -236,8 +236,8 @@ export async function findTmuxBackend(
 /**
  * tmux clients cannot attach to a server of another version, and the server outlives the app. So a server that an
  * earlier app left running with a tmux other than ours is ended here, before anything reads which terminals are alive:
- * their sessions then start again from their own history. The engines are proven gone first, so no two ever write one
- * conversation. Only on Gugu's own socket.
+ * their sessions then start again from their own history. A session whose engine will not end is held back, so no two ever
+ * write one conversation. Only on Gugu's own socket.
  */
 export async function endTmuxServerOfAnotherVersion(deps: TmuxBackendDeps = defaultTmuxBackendDeps): Promise<void> {
   if (!deps.ownServer()) return
@@ -247,9 +247,14 @@ export async function endTmuxServerOfAnotherVersion(deps: TmuxBackendDeps = defa
   const ours = (await deps.tmux(['-V'])).trim().replace(/^tmux /, '')
   if (running === ours) return
   log().info({ running, ours, sessions: sessions.length }, 'tmux server of another version: ending it')
-  const ended = await Promise.allSettled(sessions.map((session) =>
-    new TmuxBackend(session.name, 'codex-app-server', '', session.pid, session.logPath, deps).terminate()))
-  for (const result of ended) if (result.status === 'rejected') log().warn({ err: String(result.reason) }, 'tmux session did not end')
+  await Promise.all(sessions.map(async (session) => {
+    const engine = new TmuxBackend(session.name, 'codex-app-server', '', session.pid, session.logPath, deps)
+    await engine.terminate().catch((error: unknown) => {
+      log().error({ err: String(error) }, 'tmux session did not end; it will not start again while its engine runs')
+      const terminal = session.name.startsWith(BACKEND_SESSION_PREFIX) ? tuiSessionNameFor(session.name) : session.name
+      holdTmuxSessionWhile(terminal, () => engine.groupAlive())
+    })
+  }))
   await deps.tmux(['kill-server']).catch(() => undefined) // it leaves by itself with its last session
 }
 

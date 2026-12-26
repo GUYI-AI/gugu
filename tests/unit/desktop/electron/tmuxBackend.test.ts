@@ -17,6 +17,7 @@ import {
   TmuxBackend,
   type TmuxBackendDeps,
 } from '../../../../apps/desktop/electron/sessionpage/tmux-backend'
+import { assertTmuxAvailable } from '../../../../apps/desktop/electron/session/main/core/pty/tmux-session-name'
 import {
   CodexAppServerSession,
   disposeAllCodexAppServerSessions,
@@ -203,6 +204,23 @@ describe('#6264 按名字接回 / 启动对账', () => {
       await endTmuxServerOfAnotherVersion(deps)
       expect(deps.signals).toEqual([[31, 'SIGTERM'], [32, 'SIGTERM']])
       expect(deps.calls.at(-1)).toEqual(['kill-server'])
+    })
+
+    it('one engine will not end: its session does not start again until it has, the other does', async () => {
+      const deps = left('3.3a')
+      const killed = new Set<number>()
+      deps.isPidAlive = (pid) => !killed.has(Math.abs(pid))
+      deps.signalGroup = (pid) => { if (pid === 41) killed.add(pid) }
+      const tmux = deps.tmux
+      deps.tmux = async (args) => args[0] === 'list-sessions' ? [row('gugu-ends', 41, ''), row('gugubk-stays', 42, 'codex-app-server')].join('\n') : tmux(args)
+      vi.useFakeTimers()
+      deps.sleep = async () => { vi.setSystemTime(Date.now() + 1000) }
+      await endTmuxServerOfAnotherVersion(deps).finally(() => vi.useRealTimers())
+      const start = (name: string) => assertTmuxAvailable({ supportsLocalSpawn: true, exec: async () => ({ stdout: '', stderr: '' }) }, 'session', name)
+      await expect(start('gugu-ends')).resolves.toBeUndefined()
+      await expect(start('gugu-stays')).rejects.toThrow('its earlier engine is still running')
+      killed.add(42)
+      await expect(start('gugu-stays')).resolves.toBeUndefined()
     })
 
     it('of our version: untouched', async () => {
