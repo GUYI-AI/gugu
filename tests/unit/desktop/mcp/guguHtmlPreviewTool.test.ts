@@ -74,13 +74,13 @@ describe('html_preview', () => {
 })
 
 describe('html_preview themes', () => {
-  it('draws with the window theme colours tokens.css defines (dark :root, [data-theme="light"])', async () => {
+  it('draws with the window theme colours tokens.css defines (dark :root, light [data-theme="light"])', async () => {
     const { HTML_PREVIEW_THEMES } = await import('../../../../apps/desktop/electron/html-render-preview')
     const tokens = readFileSync(join(__dirname, '../../../../apps/desktop/src/styles/tokens.css'), 'utf8')
     // The theme's own rule: of the rules with this selector, the one that defines the chart colours.
     const block = (selector: string) => tokens.split(/\n}/).find(rule => rule.includes(`\n${selector} {`) && rule.includes('--chart-1:'))!
     const read = (css: string, token: string) => new RegExp(`--${token}:\\s*(#[0-9a-f]{6})`, 'i').exec(css)?.[1]
-    for (const [theme, css] of [['dark', block(':root')], ['light', block('[data-theme="light"]')]] as const) {
+    for (const [theme, css] of [['dark', block(':root, [data-theme="dark"]')], ['light', block('[data-theme="light"]')]] as const) {
       const expected = HTML_PREVIEW_THEMES[theme]
       expect(read(css, 'fg'), theme).toBe(expected.fg)
       expect(read(css, 'bg'), theme).toBe(expected.background)

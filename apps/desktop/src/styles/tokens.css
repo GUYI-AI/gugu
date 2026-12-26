@@ -257,7 +257,7 @@
   --pane-corner-reserve: 0px;
 }
 
-:root {
+:root, [data-theme="dark"] {
   /* Colors */
   /* @@@one-knob — 这一族全部改成引用 canonical token,❌ 不再各抄一份 hex。
      ⚠️ 唯一的例外是 --color-white:它**不是**中性族的一员,而是「绝对白」这个名字本身 ——

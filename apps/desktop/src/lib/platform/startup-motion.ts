@@ -1,6 +1,30 @@
+import { startupPicture, type StartupPicture } from '@gugu/edition/boot'
 import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@gugu/session-shared/animation-visibility'
-import motionDocument from '../startup-motion.html?raw'
+import { brand } from '../brand'
+import { startupWordDocument } from '../startupWord'
+import { rendererLogger } from './log'
 import { mountStartupSlogan } from './startup-slogan'
+
+/** Puts the edition's file over the still first frame index.html painted; a file that does not open leaves that frame. */
+async function showPicture(host: HTMLElement, picture: StartupPicture): Promise<void> {
+  const blob = await picture.read()
+  if (!blob || !host.isConnected) return
+  const video = blob.type.startsWith('video/')
+  const element = document.createElement(video ? 'video' : 'img')
+  const opened = new Promise<boolean>(resolve => {
+    element.addEventListener(video ? 'loadeddata' : 'load', () => resolve(true), { once: true })
+    element.addEventListener('error', () => resolve(false), { once: true })
+  })
+  const src = URL.createObjectURL(blob)
+  element.setAttribute('data-startup-brand-picture', '')
+  if (element instanceof HTMLVideoElement) Object.assign(element, { muted: true, loop: true, playsInline: true, preload: 'auto', src })
+  else Object.assign(element, { alt: '', src })
+  if (!await opened) return URL.revokeObjectURL(src)
+  if (!host.isConnected) return
+  host.querySelector(':scope > [data-startup-brand-picture]')?.remove()
+  host.append(element)
+  if (element instanceof HTMLVideoElement) void element.play().catch(() => {})
+}
 
 type StartupMotionOptions = {
   initialPhase?: 'assemble' | 'settled'
@@ -9,13 +33,15 @@ type StartupMotionOptions = {
   palette?: { background: string; foregroundRgb: string }
 }
 type StartupMotionHandle = {
-  frame: HTMLIFrameElement
+  /** null = the edition drew its own picture instead of the dot letters. */
+  frame: HTMLIFrameElement | null
   frameReady: Promise<void>
   reveal(): void
 }
 type StartupState = {
   host: HTMLElement
   frame: HTMLIFrameElement | null
+  picture: boolean
   owners: Set<symbol>
   committed: boolean
   deferred: boolean
@@ -34,6 +60,10 @@ type StartupState = {
   brand: HTMLElement | null
 }
 type StartupDocument = Document & { startupContinuity?: StartupState }
+declare global {
+  /** Defined by index.html: swaps the gugu poster for a team's before the first paint. */
+  interface Window { guguStartupBrand?: (host: Element) => void }
+}
 
 function current(): StartupState | null {
   const doc = document as StartupDocument
@@ -46,7 +76,7 @@ function current(): StartupState | null {
   // fast content commit may cancel it before that consumer has attached.
   void readyPromise.catch(() => {})
   return doc.startupContinuity = {
-    host, frame: null, owners: new Set(), committed: false, deferred: false,
+    host, frame: null, picture: false, owners: new Set(), committed: false, deferred: false,
     discarded: false, contentReady: false, ready: false, revealed: false, held: false, attemptId: '',
     readyPromise, resolveReady, rejectReady, onContent: new Set(), onChange: new Set(),
     cleanup: [], brand: null,
@@ -78,6 +108,7 @@ export function deferStartupMotion(): void {
     host.setAttribute('data-gugu-boot', '')
     host.setAttribute('aria-hidden', 'true')
     document.body.prepend(host)
+    window.guguStartupBrand?.(host)
   }
   const state = current()
   if (!available(state) || state.frame) return
@@ -95,7 +126,7 @@ function paletteFor(element: HTMLElement): { background: string; foregroundRgb: 
 export function startStartupMotion(options: StartupMotionOptions = {}): StartupMotionHandle | null {
   const state = current()
   if (!available(state)) return null
-  if (!state.frame) {
+  if (!state.frame && !state.picture) {
     const removeSlogan = mountStartupSlogan(state.host)
     state.onContent.add(removeSlogan)
     state.cleanup.push(removeSlogan)
@@ -103,54 +134,72 @@ export function startStartupMotion(options: StartupMotionOptions = {}): StartupM
     state.deferred = false
     state.held = Boolean(options.hold)
     state.attemptId = options.attemptId ?? crypto.randomUUID()
-    const frame = document.createElement('iframe')
-    state.frame = frame
-    Object.assign(frame, { title: 'gugu', tabIndex: -1, name: 'gugu-startup-' + state.attemptId })
-    frame.setAttribute('sandbox', 'allow-scripts')
-    // Keep the source's 640px viewport (592px wordmark) intact. Shrinking that
-    // viewport before applying .6 would scale a phone's wordmark twice.
-    const sizeFrame = () => {
-      if (!state.contentReady || !state.brand)
-        frame.style.transform = `scale(${Math.min(.6, Math.max(0, (window.innerWidth - 48) / 592))})`
-    }
-    sizeFrame()
-    window.addEventListener('resize', sizeFrame)
-    state.cleanup.push(() => window.removeEventListener('resize', sizeFrame))
-    frame.srcdoc = motionDocument
-      .replaceAll('__MOTION_RGB__', palette.foregroundRgb)
-      .replaceAll('__MOTION_BG__', palette.background)
-      .replaceAll('__STARTUP_PHASE__', options.initialPhase ?? 'assemble')
-      .replaceAll('__STARTUP_HOLD__', options.hold ? 'true' : 'false')
-      .replaceAll('__STARTUP_ATTEMPT__', state.attemptId)
     state.host.style.backgroundColor = palette.background
-    const onMessage = (event: MessageEvent<Partial<Record<'attemptId' | 'type' | 'message', unknown>> | null>) => {
-      if (event.source !== frame.contentWindow || event.data?.attemptId !== state.attemptId || state.discarded || !state.host.isConnected) return
-      if (event.data.type === 'gugu-startup-error') {
-        const error = new Error('Startup motion: ' + String(event.data.message))
-        state.host.dataset.startupFailure = error.message
-        state.rejectReady(error)
-        discardStartupMotion()
-        return
-      }
-      if (event.data.type !== 'gugu-startup-painted' || state.ready) return
-      state.ready = true
-      frame.style.opacity = '1'
-      state.host.querySelector(':scope > svg')?.remove()
-      state.resolveReady()
-      finishHeldBrand(state)
+    const picture = startupPicture()
+    state.picture = Boolean(picture)
+    if (!picture) mountDotLetters(state, options, palette)
+    else {
+      if (!(picture.moves && matchMedia('(prefers-reduced-motion: reduce)').matches))
+        void showPicture(state.host, picture).catch(error => rendererLogger('startup').warn({ error: String(error) }, 'the startup picture could not be read'))
+      reportPictureReady(state)
     }
-    window.addEventListener('message', onMessage)
-    state.cleanup.push(() => window.removeEventListener('message', onMessage))
-    state.cleanup.push(subscribeAnimationWindowVisibility(() => tellFrame(state)))
-    frame.addEventListener('load', () => tellFrame(state))
-    state.host.append(frame)
   }
   return { frame: state.frame, frameReady: state.readyPromise, reveal: () => {
     if (!state.ready || state.revealed || state.discarded || !state.host.isConnected) return
     state.revealed = true
     state.held = false
-    state.frame!.contentWindow?.postMessage({ type: 'gugu-startup-reveal', attemptId: state.attemptId }, '*')
+    state.frame?.contentWindow?.postMessage({ type: 'gugu-startup-reveal', attemptId: state.attemptId }, '*')
   } }
+}
+/** Android's native splash leaves only once the edition's still picture is on screen. */
+function reportPictureReady(state: StartupState): void {
+  const painted = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (state.ready || state.discarded || !state.host.isConnected) return
+    state.ready = true
+    state.resolveReady()
+  }))
+  const still = state.host.querySelector('img')
+  if (still) void still.decode().then(painted, painted)
+  else painted()
+}
+function mountDotLetters(state: StartupState, options: StartupMotionOptions, palette: { background: string; foregroundRgb: string }): void {
+  const { word } = brand()
+  const frame = document.createElement('iframe')
+  state.frame = frame
+  Object.assign(frame, { title: word, tabIndex: -1, name: 'gugu-startup-' + state.attemptId })
+  frame.setAttribute('sandbox', 'allow-scripts')
+  // Keep the source's 640px viewport (592px wordmark) intact. Shrinking that
+  // viewport before applying .6 would scale a phone's wordmark twice.
+  const sizeFrame = () => {
+    if (!state.contentReady || !state.brand)
+      frame.style.transform = `scale(${Math.min(.6, Math.max(0, (window.innerWidth - 48) / 592))})`
+  }
+  sizeFrame()
+  window.addEventListener('resize', sizeFrame)
+  state.cleanup.push(() => window.removeEventListener('resize', sizeFrame))
+  frame.srcdoc = startupWordDocument(word, palette.foregroundRgb, { background: palette.background, phase: options.initialPhase, hold: options.hold, attemptId: state.attemptId })
+  const onMessage = (event: MessageEvent<Partial<Record<'attemptId' | 'type' | 'message', unknown>> | null>) => {
+    if (event.source !== frame.contentWindow || event.data?.attemptId !== state.attemptId || state.discarded || !state.host.isConnected) return
+    if (event.data.type === 'gugu-startup-error') {
+      const error = new Error('Startup motion: ' + String(event.data.message))
+      state.host.dataset.startupFailure = error.message
+      state.rejectReady(error)
+      discardStartupMotion()
+      return
+    }
+    if (event.data.type !== 'gugu-startup-painted' || state.ready) return
+    state.ready = true
+    frame.style.opacity = '1'
+    state.host.querySelector(':scope > svg')?.remove()
+    state.host.querySelector(':scope > [data-startup-brand-picture]')?.remove()
+    state.resolveReady()
+    finishHeldBrand(state)
+  }
+  window.addEventListener('message', onMessage)
+  state.cleanup.push(() => window.removeEventListener('message', onMessage))
+  state.cleanup.push(subscribeAnimationWindowVisibility(() => tellFrame(state)))
+  frame.addEventListener('load', () => tellFrame(state))
+  state.host.append(frame)
 }
 function releaseFrame(state: StartupState): void {
   for (const cleanup of state.cleanup.splice(0)) cleanup()
@@ -230,7 +279,7 @@ function finishHeldBrand(state: StartupState): void {
 /** Keep the original frame in place in the DOM; moving an iframe would reload it. */
 export function claimStartupBrand(element: HTMLElement): (() => void) | null {
   const state = current()
-  if (!available(state) || element.getBoundingClientRect().width <= 0) return null
+  if (!available(state) || state.picture || element.getBoundingClientRect().width <= 0) return null
   state.brand = element
   const update = () => positionInBrand(state)
   let resizeFrame = 0

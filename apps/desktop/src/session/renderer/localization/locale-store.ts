@@ -17,6 +17,8 @@ export function registerSessionLocaleResources(): void {
     'zh-CN': { ...zhCNMessages, ...edition.sessionCopy['zh-CN'] },
     'en-US': { ...enUSMessages, ...edition.sessionCopy['en-US'] },
   });
+  // Said for a new language and for a new product name (i18n/runtime.ts).
+  i18n.on('languageChanged', () => { plain = null; });
   registered = true;
 }
 

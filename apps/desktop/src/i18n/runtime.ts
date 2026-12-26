@@ -2,6 +2,7 @@ import { createInstance, type Resource, type ResourceKey } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import enUSCommon from './locales/en-US/common'
 import zhCNCommon from './locales/zh-CN/common'
+import { brand, DEFAULT_BRAND, inLanguage, subscribeBrand } from '../lib/brand'
 import { firstDevicePreferences } from '../../shared/device-preferences'
 import {
   FALLBACK_LOCALE,
@@ -56,12 +57,29 @@ void i18n.use(initReactI18next).init({
   supportedLngs: ['zh-CN', 'en-US'],
   defaultNS: 'common',
   ns: ['common'],
+  // @@@product-name - a sentence that means the app itself says {{brand}} (session messages: {brand}), read at each lookup.
+  // One about our own services or the installed program writes 咕咕 / Gugu out: those keep their name under any brand.
   // No sentence nests another, and a filled-in value may hold any text: the nesting mark is one nobody can type.
-  interpolation: { escapeValue: false, nestingPrefix: '\u0000$t(' },
+  interpolation: {
+    escapeValue: false,
+    nestingPrefix: '\u0000$t(',
+    defaultVariables: {
+      get brand() { return inLanguage(brand().name, i18n.language) },
+      // Some English labels spell the built-in name in lowercase. A custom name keeps its spelling.
+      get brandLowercaseDefault() {
+        const { name } = brand()
+        const label = inLanguage(name, i18n.language)
+        return name === DEFAULT_BRAND.name ? label.toLowerCase() : label
+      },
+    },
+  },
   returnNull: false,
   initAsync: false,
   react: { useSuspense: false },
 })
+
+// The words change with the language unchanged: whoever draws them draws again.
+subscribeBrand(() => { i18n.emit('languageChanged', i18n.language) })
 
 const listeners = new Set<() => void>()
 

@@ -2,6 +2,7 @@ import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useState } from 'react'
 import { TOUR_GROUP_CREATED } from '@/lib/productTourTask'
 import { useTranslation } from 'react-i18next'
+import { brand, inLanguage } from '@/lib/brand'
 import { isImeComposing } from '@/lib/ime'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
@@ -32,7 +33,7 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   /** 通讯录多选建群:选人那一步预先勾上。 */
   initialSelectedIds?: readonly string[]
 }) {
-  const { t } = useTranslation('contacts')
+  const { t, i18n } = useTranslation('contacts')
   const { createGroupChat } = useChatStore('createGroupChat')
   const { toast } = useToast()
   const mobile = useMobileShell()
@@ -40,7 +41,7 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   const [creating, setCreating] = useState(false)
   const name = draft.name.trim()
   // The brand is only the blank phone preview, never a name in the editable draft.
-  const avatarName = mobile && !name ? t('brand.name', { ns: 'main' }) : name
+  const avatarName = mobile && !name ? inLanguage(brand().name, i18n.language) : name
 
   const create = async (ids: string[]) => {
     setCreating(true)

@@ -4,7 +4,7 @@ export default {
   "save": {
     "running": "正在下载…",
     "done": "已保存",
-    "keepOpen": "请让咕咕留在前台",
+    "keepOpen": "请让{{brand}}留在前台",
     "cancel": "取消"
   },
   "composerExpressions": {
@@ -33,7 +33,7 @@ export default {
     },
     "fallbackName": "智能体",
     "hostStale": {
-      "hint": "智能体所在设备的咕咕版本较旧，部分运行信息可能缺失。",
+      "hint": "智能体所在设备的{{brand}}版本较旧，部分运行信息可能缺失。",
       "label": "主机旧"
     },
     "offlineWarning": "当前离线，可能无法及时回复",
@@ -86,7 +86,7 @@ export default {
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },
-      "undelivered": "消息暂未送达：没有运行中的咕咕实例承载该智能体。打开对应实例后，消息将被读取。"
+      "undelivered": "消息暂未送达：没有运行中的{{brand}}实例承载该智能体。打开对应实例后，消息将被读取。"
     }
   },
   "announcement": {
@@ -336,7 +336,7 @@ export default {
 
     "fileUnavailable": "文件暂时无法打开",
     "fileIntegrity": "文件校验没通过：内容和它的校验值对不上，没有打开",
-    "fileServerOutdated": "文件所在设备的咕咕版本过旧，请先在该设备上更新咕咕。",
+    "fileServerOutdated": "文件所在设备的{{brand}}版本过旧，请先在该设备上更新{{brand}}。",
     "fileNoAccess": "你已无权访问这个文件",
     "fileUpdated": "文件已更新，请重新打开",
     "holderOffline": "{{machine}} 离线，上线后才能打开这个文件。",
@@ -410,7 +410,7 @@ export default {
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后再新建智能体。"
+        "host_outdated": "{{machine}} 上的{{brand}}版本过旧，请更新后再新建智能体。"
       }
     },
     "notInGroup": "不在本群",
@@ -661,7 +661,7 @@ export default {
       "copyInstructions": "复制接入说明",
       "instructionsCopied": "接入说明已复制",
       "tokenPlaceholder": "（新建或重新生成时显示的密钥）",
-      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种地址都要登记，登记到密钥前面为止、带上 bot：{{root}}/bot 和 {{root}}/file/bot 。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 发文件和图片都用 sendDocument（multipart/form-data，文件放在 document 字段），没有 sendPhoto。\n6. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "你要接进{{brand}}的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种地址都要登记，登记到密钥前面为止、带上 bot：{{root}}/bot 和 {{root}}/file/bot 。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 发文件和图片都用 sendDocument（multipart/form-data，文件放在 document 字段），没有 sendPhoto。\n6. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "资料",
       "lastPoll": "最近连接",
       "neverPolled": "还没连上",
@@ -900,7 +900,7 @@ export default {
       "saveSticker": "存为表情包",
       "copy": "复制",
       "copyLink": "复制链接",
-      "openLink": "在咕咕浏览器中打开",
+      "openLink": "在{{brand}}浏览器中打开",
       "openLinkSystem": "在系统浏览器中打开",
       "selectText": "选择文本",
       "delete": "删除",
@@ -1036,7 +1036,7 @@ export default {
     "noResults": "没有匹配的对话",
     "nothingToSend": "没有可以发送的内容",
     "reason": {
-      "refused": "不能分享咕咕自己的文件",
+      "refused": "不能分享{{brand}}自己的文件",
       "tooLarge": "超过 100 MB",
       "unreadable": "无法读取"
     },

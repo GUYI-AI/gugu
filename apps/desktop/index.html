@@ -15,6 +15,8 @@
       [data-theme="dark"] [data-gugu-boot] { background: #0f0f0f; color: #f0f0f2; }
       [data-gugu-boot] > svg { position: absolute; width: min(355.2px, calc(100vw - 48px)); height: auto; }
       [data-gugu-boot] [data-startup-poster-settled] { display: none; }
+      [data-gugu-boot] > [data-startup-brand-picture] { position: absolute; top: 26%; left: 24%; width: 52%; height: 48%; object-fit: contain; }
+      @media (max-width: 720px) { [data-gugu-boot] > [data-startup-brand-picture] { top: 30%; left: 20%; width: 60%; height: 40%; } }
       [data-gugu-boot] > iframe { width: 640px; max-width: none; height: 100vh; border: 0; transform: scale(.6); opacity: 0; }
       [data-startup-slogan] { position: absolute; inset-inline: 24px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); margin: 0; color: var(--muted-fg, #68696b); font-family: var(--font-family-system, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif); font-size: 12px; line-height: 18px; text-align: center; text-wrap: balance; }
       [data-theme="dark"] [data-startup-slogan] { color: var(--muted-fg, #a1a1a1); }
@@ -64,6 +66,21 @@
   </head>
   <body>
     <div data-gugu-boot aria-hidden="true"><!--gugu-startup-poster--></div>
+    <!-- A team's own look (`lib/brand.ts`) is read before the first paint, so the gugu bird never flashes ahead of it:
+         its still picture when there is one, otherwise nothing until its own dot letters are drawn. -->
+    <script>
+      (window.guguStartupBrand = function (host) {
+        if (!host || !localStorage.getItem('gugu.brand')) return;
+        var poster = localStorage.getItem('gugu.brand.poster');
+        host.textContent = '';
+        if (!poster) return;
+        var picture = new Image();
+        picture.alt = '';
+        picture.setAttribute('data-startup-brand-picture', '');
+        picture.src = poster;
+        host.appendChild(picture);
+      })(document.querySelector('[data-gugu-boot]'));
+    </script>
     <div id="root"></div>
     <!-- @@@root-stays-put: portals append to <body>. With this fixed sibling #root is never :last-child or :only-child, so opening any portal cannot restyle the whole app. -->
     <div data-root-sibling hidden></div>

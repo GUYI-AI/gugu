@@ -65,6 +65,22 @@ export function setUnchosenThemePack(id: string | null): void {
   unchosenSlots = id ? { dark: id, light: id } : {};
 }
 
+export type HostAccent = Record<ThemeMode, { fill: string; ink: string }>;
+let hostAccent: HostAccent | null = null;
+
+/** The host's main colour for people who never chose a theme (an organization's); null = ours. */
+export function setUnchosenAccent(accent: HostAccent | null): void {
+  hostAccent = accent
+}
+
+function accentStylesheet(): string {
+  // Only for someone who never chose a theme: a choice, ours included, is theirs.
+  if (!hostAccent || readStoredThemePackSlots() !== null) return '';
+  return (['dark', 'light'] as const)
+    .map((mode) => `:root[data-theme='${mode}'] { --primary: ${hostAccent![mode].fill}; --primary-fg: ${hostAccent![mode].ink}; }`)
+    .join('\n');
+}
+
 /** 本机存下的选择;null = 从没选过(连「咕咕默认」也没点过)。存坏了按「选过咕咕默认」读,下一次写入覆盖。 */
 export function readStoredThemePackSlots(): ThemePackSlots | null {
   if (typeof localStorage === 'undefined' || localStorage.getItem(THEME_PACK_SLOTS_KEY) === null) return null;
@@ -81,7 +97,8 @@ export function readThemePackSlots(): ThemePackSlots {
 
 /** 把槽位落成样式表,插进(或更新)head 里那一个 style。 */
 export function applyThemePackSlots(slots: ThemePackSlots = readThemePackSlots()): void {
-  const css = themePackStylesheet({ dark: findThemePack(slots.dark), light: findThemePack(slots.light) });
+  const css = [themePackStylesheet({ dark: findThemePack(slots.dark), light: findThemePack(slots.light) }), accentStylesheet()]
+    .filter(Boolean).join('\n');
   if (typeof localStorage !== 'undefined') {
     if (css) localStorage.setItem(THEME_PACK_CSS_KEY, css);
     else localStorage.removeItem(THEME_PACK_CSS_KEY);

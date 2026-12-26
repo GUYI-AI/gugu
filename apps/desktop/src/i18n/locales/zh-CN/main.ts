@@ -157,18 +157,18 @@ export default {
     "importedFrom": { "chatgpt": "ChatGPT", "grok-bot": "Grok Bot", "workbuddy": "WorkBuddy", "unknown": "外部来源" }
   },
   "agentHome": {
-  "nativeHistorySummary": "旧咕咕会话：已移走 {{removed}} 条，待重试 {{pending}} 条，保留 {{retained}} 条；另有 {{unowned}} 条不属于当前档案",
+  "nativeHistorySummary": "旧{{brand}}会话：已移走 {{removed}} 条，待重试 {{pending}} 条，保留 {{retained}} 条；另有 {{unowned}} 条不属于当前档案",
   "preparation": { "preparing": "正在准备迁移", "copying": "正在导入配置和会话", "history": "正在整理历史", "elapsedLabel_other": "{{label}}，已用 {{count}} 秒" },
 
   "migrationDeferredTitle": "配置迁移暂缓",
   "migrationSpaceNotice": "磁盘空间不足。释放 {{size}} GB 后，将在下次启动时自动迁移。原有会话仍可使用。",
   "migrationNoticeTitle": "配置迁移完成",
-  "migrationNoticeCopied": "本次更新已将 {{names}} 的配置迁移至咕咕管理，登录信息、Skills 和会话记录已一并迁移。",
-  "migrationNotice": "本次更新已将 {{names}} 的配置迁移至咕咕管理。",
+  "migrationNoticeCopied": "本次更新已将 {{names}} 的配置迁移至{{brand}}管理，登录信息、Skills 和会话记录已一并迁移。",
+  "migrationNotice": "本次更新已将 {{names}} 的配置迁移至{{brand}}管理。",
   "migrationSkipped_other": "{{count}} 项未迁移，查看",
   "migrationView": "查看",
   "codexUpgradeReloginTitle": "{{name}} 需要重新登录",
-  "codexUpgradeRelogin": "咕咕与其他客户端无法共用 ChatGPT 登录。请在咕咕中重新登录，以免登录被其他客户端取代。",
+  "codexUpgradeRelogin": "{{brand}}与其他客户端无法共用 ChatGPT 登录。请在{{brand}}中重新登录，以免登录被其他客户端取代。",
   "signInSettings": "登录设置",
   "configurationImportFailed": "配置导入未完成，请重试。",
   "migrationReadFailed": "无法读取配置迁移结果。",
@@ -183,7 +183,7 @@ export default {
     "models": "模型"
   },
   "issue": {
-    "kept": "咕咕里的这一份已经改过，保留，未覆盖",
+    "kept": "{{brand}}里的这一份已经改过，保留，未覆盖",
     "historyLimit": "超出最近 4 GiB 会话范围，原件仍在原处",
     "groupHistoryLimitSummary_other": "{{count}} 条较早会话未迁移，原件仍在原处",
 
@@ -210,10 +210,10 @@ export default {
   "states": {
     "unchanged": "无变化",
     "userChanged": "本机已修改",
-    "guguChanged": "咕咕已修改",
+    "guguChanged": "{{brand}}已修改",
     "bothChanged": "两处均已修改，勾选以本机版本覆盖",
     "userAdded": "本机新增",
-    "userDeleted": "本机已删除 · 咕咕中保留"
+    "userDeleted": "本机已删除 · {{brand}}中保留"
   }
 },
   "controlWatch": {
@@ -229,7 +229,7 @@ export default {
   },
   "referralPreview": {
     "contactCaption": "扫码加我为联系人",
-    "contactFooter": "用咕咕连接你的 AI 协作网络",
+    "contactFooter": "用{{brand}}连接你的 AI 协作网络",
     "noNumber": "咕咕号尚未分配，暂不能生成联系人名片。",
     "invite": "邀请朋友",
     "code": "我的邀请码",
@@ -237,7 +237,7 @@ export default {
     "copyLink": "复制邀请链接",
     "sharePurpose": "分享方式",
     "myCard": "我的名片",
-    "inviteToGugu": "邀请朋友加入咕咕",
+    "inviteToGugu": "邀请朋友加入{{brand}}",
     "optionalCode": "邀请码（选填）",
     "placeholder": "输入邀请码（如有）"
 },
@@ -349,7 +349,7 @@ export default {
     },
   },
   "agentWatch": {
-    "backgroundWatch": "咕咕正在监控 {{count}} 台机器",
+    "backgroundWatch": "{{brand}}正在监控 {{count}} 台机器",
     "projects": {
       "title": "文件夹",
       "loading": "正在读取文件夹…",
@@ -395,7 +395,7 @@ export default {
       "fileMissing": "该文件已不在该设备上。",
       "fileChanged": "读取期间文件已被修改，请重试。",
       "tooLarge": "文件超过 {{limit}}，手机上不能直接预览。下载后可以用手机上的应用打开。",
-      "computerOutdated": "那台电脑上的咕咕版本较旧，更新后才能下载大文件。",
+      "computerOutdated": "那台电脑上的{{brand}}版本较旧，更新后才能下载大文件。",
       "readFailed": "无法从该设备读取此文件，请重试。",
       "modePreview": "预览",
       "modeBrowser": "浏览器",
@@ -480,9 +480,9 @@ export default {
       "failed": "智能体创建失败",
       "failure": {
         "agent-install-failed": "该设备未能安装智能体，请重试。",
-        "agent-runtime-missing": "该设备上的咕咕缺少此智能体所需的组件，请更新后重试。",
+        "agent-runtime-missing": "该设备上的{{brand}}缺少此智能体所需的组件，请更新后重试。",
         "machine-sign-in-required": "请先在电脑上通过 SSH 登录该设备，然后重试。",
-        "machine-outdated": "该设备上的咕咕版本过旧，请更新后重试。",
+        "machine-outdated": "该设备上的{{brand}}版本过旧，请更新后重试。",
         "model-service-unreachable": "该设备无法连接咕咕模型服务。请检查网络，或改用智能体自带模型。",
         "agent-signed-out": "此智能体在该设备上未登录，请登录后重试。",
         "agent-not-found": "该设备上没有此智能体，请选择其他智能体。",
@@ -541,26 +541,24 @@ export default {
       "browser": "无法打开授权浏览器，请重试",
       "exchange": "无法完成 Google 登录，请检查网络后重试",
       "storage": "无法保存或读取本次登录，请重试",
-      "callbackUnavailable": "无法接收登录回调，请重新打开咕咕后重试"
+      "callbackUnavailable": "无法接收登录回调，请重新打开{{brand}}后重试"
     },
     "changeEmail": "换邮箱",
     "continue": "继续",
     "emailPlaceholder": "邮箱地址",
     "emailRequired": "请填写邮箱地址",
     "failed": "操作失败，请稍后重试",
-    "headline": "别自己做，<break />让 AI 来。",
-    "welcome": "欢迎来到咕咕",
+    "welcome": "欢迎来到{{brand}}",
     "subtitle": "登录你的账号，开始与 AI 协作",
-    "brandSubtitle": "你想做的，咕咕帮你做到。",
     "emailLabel": "邮箱",
     "signup": {
       "start": "新用户注册",
       "back": "返回登录",
       "agree": "同意并继续",
       "disagree": "不同意",
-      "declined": "不同意将无法使用咕咕。你的邮箱不会发送给我们。",
+      "declined": "不同意将无法使用{{brand}}。你的邮箱不会发送给我们。",
       "saveFailed": "无法保存同意记录，请重试。",
-      "consentRequired": "请升级到新版咕咕后再注册。",
+      "consentRequired": "请升级到新版{{brand}}后再注册。",
       "notRegistered": "此邮箱尚未注册。请点击「换邮箱」返回，再点击「新用户注册」。"
     },
     "otpLabel": "验证码",
@@ -590,9 +588,6 @@ export default {
     "resendCountdown": "重新发送 ({{seconds}}s)",
     "retry": "重试",
     "verifyFailed": "验证失败，请重试"
-  },
-  "brand": {
-    "name": "咕咕"
   },
   "buildArtifact": {
     "expand": "展开构建标签与测试说明",
@@ -697,7 +692,7 @@ export default {
       "notificationsChatDescription": "私聊的新消息，和群里叫到你的消息",
       "notificationsAgentGroup": "{{count}} 个智能体",
       "notificationsGoToSession": "去会话",
-      "notificationsGugu": "咕咕",
+      "notificationsGugu": "{{brand}}",
       "notificationsHandled": "已处理",
       "notificationsRejected": "已拒绝",
       "notificationsUndeliveredOne": "有一条消息未送达",
@@ -718,24 +713,24 @@ export default {
       "notificationsUpdated": "已更新",
       "notificationsUpdating": "更新中",
       "notificationsEmpty": { "title": "暂无通知", "hint": "等你处理的事和最近的提醒会显示在这里。" },
-      "notificationsScope": "此处仅设置咕咕消息的通知。智能体的通知请在「智能体」页设置。",
-      "notificationsBlocked": "系统已阻止咕咕的通知。",
-      "notificationsOff": "咕咕的通知还没有开启。",
+      "notificationsScope": "此处仅设置{{brand}}消息的通知。智能体的通知请在「智能体」页设置。",
+      "notificationsBlocked": "系统已阻止{{brand}}的通知。",
+      "notificationsOff": "{{brand}}的通知还没有开启。",
       "notificationsTurnOn": "开启通知",
       "notificationsSound": "提示音",
       "notificationsSoundAria": "开启通知提示音",
-      "notificationsAndroidReceiving": "咕咕正在接收新消息",
+      "notificationsAndroidReceiving": "{{brand}}正在接收新消息",
       "notificationsTest": "系统横幅",
       "notificationsTestAction": "发送测试通知",
       "notificationsTestAria": "发送一条测试通知",
-      "notificationsTestTitle": "咕咕",
+      "notificationsTestTitle": "{{brand}}",
       "notificationsTestBody": "这是一条测试通知。显示此横幅表示通知功能正常。",
       "notificationsTestSent": "系统已接收此通知。如未显示横幅，表示提醒样式为「无」。请在「我的 → 本机控制 → 通知」中打开系统设置，改为「横幅」或「提醒」。",
-      "notificationsTestRejected": "系统未显示此通知：咕咕尚未获得通知权限。请在「我的 → 本机控制 → 通知」中开启。",
+      "notificationsTestRejected": "系统未显示此通知：{{brand}}尚未获得通知权限。请在「我的 → 本机控制 → 通知」中开启。",
       "notificationsTestFailed": "此设备不支持系统通知。",
       "notificationsTestSentMobile": "系统已接收此通知。如未显示，请看上面的「允许通知」和「横幅」有没有打开。",
-      "notificationsTestRejectedMobile": "系统未显示此通知：咕咕尚未获得通知权限。请打开上面的「允许通知」。",
-      "notificationsAndroidAppDisabled": "系统已关闭咕咕的通知。",
+      "notificationsTestRejectedMobile": "系统未显示此通知：{{brand}}尚未获得通知权限。请打开上面的「允许通知」。",
+      "notificationsAndroidAppDisabled": "系统已关闭{{brand}}的通知。",
       "notificationsAndroidChannelDisabled": "系统已关闭这类聊天消息通知。",
       "notificationsAndroidChannelQuiet": "系统把这类聊天消息设成了非横幅提醒。",
       "notificationsAndroidAsk": "是否显示了横幅？",
@@ -762,7 +757,7 @@ export default {
     "guguNumberUnassigned": "咕咕号未分配",
     "my": "我的",
     "apps": {
-      "intro": "此手机上从聊天卡片或市场安装的应用。咕咕内置应用不在此列。",
+      "intro": "此手机上从聊天卡片或市场安装的应用。{{brand}}内置应用不在此列。",
       "empty": "暂无已安装应用。",
       "from": "版本 {{version}}，来自 {{name}}",
       "fromMarket": "版本 {{version}}，来自咕咕市场",
@@ -926,7 +921,7 @@ export default {
         "fullScreen": "全屏",
         "feedback": "问题反馈",
         "releaseNotes": "更新说明",
-        "about": "关于咕咕"
+        "about": "关于{{brand}}"
       }
     },
     "loading": "正在恢复登录状态",
@@ -980,9 +975,9 @@ export default {
     "accountDataRetry": "重试",
     "accountDataSignOut": "回到登录页",
     "accountSwitching": "正在切换账号…",
-    "accountSwitchingHint": "咕咕会自动重启。",
+    "accountSwitchingHint": "{{brand}}会自动重启。",
     "accountNotSwitched": "没能切换账号",
-    "accountNotSwitchedHint": "请重试；还不行就退出咕咕再打开。",
+    "accountNotSwitchedHint": "请重试；还不行就退出{{brand}}再打开。",
     "accountSwitchSignOut": "退出登录",
     "taskFrame": {
       "hostDisconnectedTitle": "会话页宿主未连接",
@@ -1005,7 +1000,7 @@ export default {
     "appQuitFailed": "退出失败",
     "cameraPermission": {
       "title": "相机权限未开启",
-      "description": "扫码需要相机权限。开启后请返回咕咕重新扫码。",
+      "description": "扫码需要相机权限。开启后请返回{{brand}}重新扫码。",
       "open": "开启",
       "cancel": "取消",
       "unreachable": "无法打开系统设置。请在系统「设置 → 应用 → 咕咕 → 权限」中开启相机。"

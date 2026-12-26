@@ -455,7 +455,7 @@ div.gg-settings-identity {
    already sits 20 below its title) → name 12 → tagline 4 →
    version line 4 → actions 20 → status 8 → icon credit 32. */
 .gg-about { display: flex; flex-direction: column; align-items: center; text-align: center; }
-.gg-about-icon { display: block; object-fit: cover; margin-top: var(--spacing-md); }
+.gg-about-icon { display: block; object-fit: contain; margin-top: var(--spacing-md); }
 .gg-about-brand {
   margin-top: var(--spacing-md);
   font-size: var(--font-heading);
