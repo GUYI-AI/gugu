@@ -90,9 +90,9 @@ describe('session platform recovery startup', () => {
   it('forwards refusals to the live session and membership changes to every session view over the host bus', async () => {
     const { globals: g } = setup()
     const [refusal] = g.configurePlatformCredentialRefusalSink.mock.calls[0]
-    await refusal('session', 'expired')
+    await refusal('session', { code: 'expired', said: 'Expired' })
     expect(g.emdash.announceEmdashSession).toHaveBeenCalledExactlyOnceWith({
-      sessionId: 'session', credentialRefusal: 'expired',
+      sessionId: 'session', credentialRefusal: { code: 'expired', said: 'Expired' },
     })
     const [membership] = g.configurePlatformMembershipListener.mock.calls[0]
     membership({ sessionId: 'session' })

@@ -847,7 +847,7 @@ function credentialUnavailableMessage(error: unknown): string | null {
  * **送到了才回 403** —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
  * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠 403 正文那一句。
  */
-type CredentialRefusalSink = (sessionId: string, code: string | null) => Promise<unknown>
+type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
 let credentialRefusalSink: CredentialRefusalSink | null = null
 const refusalTold = new Set<string>()
 
@@ -859,15 +859,16 @@ export function configurePlatformCredentialRefusalSink(sink: CredentialRefusalSi
 const REFUSAL_DELIVERY_TIMEOUT_MS = 2_000
 
 async function tellCredentialRefusal(sessionId: string, error: unknown): Promise<void> {
-  const code = error instanceof PlatformCredentialUnavailableError ? guguCatalogReasonCode(error.reason) : null
-  if (!credentialRefusalSink || (code === null && !refusalTold.delete(sessionId))) return
-  if (code !== null) refusalTold.add(sessionId)
+  const refusal = error instanceof PlatformCredentialUnavailableError
+    ? { code: guguCatalogReasonCode(error.reason), said: credentialUnavailableMessage(error)! } : null
+  if (!credentialRefusalSink || (refusal === null && !refusalTold.delete(sessionId))) return
+  if (refusal) refusalTold.add(sessionId)
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), REFUSAL_DELIVERY_TIMEOUT_MS) })
-  const outcome = await Promise.race([credentialRefusalSink(sessionId, code), timedOut]).catch((err: unknown) => err)
+  const outcome = await Promise.race([credentialRefusalSink(sessionId, refusal), timedOut]).catch((err: unknown) => err)
   clearTimeout(timer)
   if (outcome === 'timeout' || outcome instanceof Error) {
-    log.error({ sessionId, code, err: outcome }, '取票被拒的原因没递进会话;照旧回 403')
+    log.error({ sessionId, code: refusal?.code, err: outcome }, '取票被拒的原因没递进会话;照旧回 403')
   }
 }
 

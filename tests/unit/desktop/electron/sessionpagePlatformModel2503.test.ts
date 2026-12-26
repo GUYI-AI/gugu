@@ -234,11 +234,11 @@ describe('#2503 session-page sessions carry the designated model', () => {
     await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
     // The edition's side of the seam: the payer check now fails, and the edition calls that failure a stop.
     const verify = vi.spyOn(edition.funding, 'verify').mockRejectedValue(new Error('no credit left'))
-    const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => '' })
-    const delivered: Array<[string, string | null]> = []
-    configurePlatformCredentialRefusalSink(async (sessionId, code) => {
+    const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => 'The team has no credits left' })
+    const delivered: Array<[string, { code: string; said: string } | null]> = []
+    configurePlatformCredentialRefusalSink(async (sessionId, refusal) => {
       await new Promise(resolve => setTimeout(resolve, 20))
-      delivered.push([sessionId, code])
+      delivered.push([sessionId, refusal])
     })
     // Its own conversation: what was told to a session is remembered for the life of the process.
     const sessionId = 'conv-funded'
@@ -250,7 +250,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId, providerId: 'codex', authProvider })
       const response = await fetch(`${local!.baseUrl}/responses`, { method: 'POST', headers: { authorization: `Bearer ${local!.apiKey}`, connection: 'close' }, body: '{}' })
       // Already delivered when the harness gets its answer: the turn settles with the reason in hand.
-      expect(delivered).toContainEqual([sessionId, 'gugu-models:team-credits-exhausted'])
+      expect(delivered).toContainEqual([sessionId, { code: 'gugu-models:team-credits-exhausted', said: 'The team has no credits left' }])
       expect(response.ok).toBe(false)
     } finally {
       verify.mockRestore()
@@ -609,7 +609,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(response.status).toBe(signedIn ? 200 : 403)
       expect(forwarded).toBe(signedIn ? 1 : 0)
       if (signedIn) expect(refuse).not.toHaveBeenCalled()
-      else expect(refuse).toHaveBeenCalledWith(SESSION, 'gugu-models:signed-out')
+      else expect(refuse).toHaveBeenCalledWith(SESSION, { code: 'gugu-models:signed-out', said: expect.stringMatching(/^咕咕:登录已失效/) })
     } finally {
       initialAuth.resolve()
       await send?.then(response => response.body?.cancel()).catch(() => undefined)
@@ -1992,11 +1992,11 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
   }
   it('取票被咕咕拒:原因先递进会话,送到了才回 403;同一轮后来签出来了先撤掉再交票', async () => {
     const { statuses, restore } = recordStatuses()
-    const told: Array<string | null> = []
+    const told: Array<{ code: string; said: string } | null> = []
     let called = deferred<void>()
     let held = deferred<{ delivered: boolean }>()
-    configurePlatformCredentialRefusalSink(async (_sessionId, code) => {
-      told.push(code)
+    configurePlatformCredentialRefusalSink(async (_sessionId, refusal) => {
+      told.push(refusal)
       called.resolve()
       return held.promise
     })
@@ -2007,7 +2007,8 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       issuePlatformModelAccess.mockRejectedValue(new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'))
       const failure = helperFailure(helper)
       await called.promise
-      expect(told).toEqual(['gugu-models:membership-required'])
+      const membership = { code: 'gugu-models:membership-required', said: expect.stringMatching(/^咕咕:当前使用的咕咕模型需要开通会员/) }
+      expect(told).toEqual([membership])
       expect(statuses, '递送还挂着,403 不能先出去').toEqual([])
       held.resolve({ delivered: true })
       const failed = await failure
@@ -2020,7 +2021,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       issuePlatformModelAccess.mockResolvedValue(replacementLease('sess-2', 'sk-recovered'))
       const recovered = runApiKeyHelper(helper)
       await called.promise
-      expect(told).toEqual(['gugu-models:membership-required', null])
+      expect(told).toEqual([membership, null])
       expect(statuses, '撤掉还挂着,票不能先交出去').toEqual([403])
       held.resolve({ delivered: true })
       await expect(recovered).resolves.toMatchObject({ stdout: ticketOutput('sk-recovered') })

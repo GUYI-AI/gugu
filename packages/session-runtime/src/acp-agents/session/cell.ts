@@ -60,7 +60,7 @@ import { GOAL_TOKENS_FLAG, commandToken, goalAcceptsTokenBudget, invokesCommand,
 import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
-import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
+import { classifyTurnFailure, refusedTurnOutcome, type CredentialRefusal } from './turn-failure';
 import {
   type Command,
   type DomainEvent,
@@ -257,8 +257,8 @@ export class SessionCell {
   private providerStderrFailure: string | null = null;
   /** 那一家自己的报错说明是凭据不能用(见 `acp.turnFailure.fromStderrLine`)。 */
   private providerTurnSignIn = false;
-  /** 这一轮来要票、咕咕没签出来的原因码(见 `noteCredentialRefusal`)。 */
-  private credentialRefusal: string | null = null;
+  /** 这一轮来要票、咕咕没签出来(见 `noteCredentialRefusal`)。 */
+  private credentialRefusal: CredentialRefusal | null = null;
   private turnHadAgentOutput = false;
   /** Live settings and prompt admission share this barrier. */
   private readonly liveSettings: LiveSettingsCapability | undefined;
@@ -804,7 +804,7 @@ export class SessionCell {
       this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
         sessionId: this.sessionId,
         providerId: this.deps.providerId,
-        refusal: this.credentialRefusal,
+        refusal: this.credentialRefusal.code,
         text: event.text,
       });
       return true;
@@ -2176,10 +2176,10 @@ export class SessionCell {
    * 结算时按原因说(`guguReason`);在它之后这一家自己写进回复的那块报错(claude 的「apiKeyHelper is failing」)
    * 不是拒绝方的话,❌ 进转录。`null` = 同一轮里后来签出来了,撤掉。只在回合进行中认,回合结束时清。
    */
-  noteCredentialRefusal(code: string | null): void {
+  noteCredentialRefusal(refusal: CredentialRefusal | null): void {
     const phase = this.machine.phase.kind;
     if (phase !== 'working' && phase !== 'cancelling') return;
-    this.credentialRefusal = code;
+    this.credentialRefusal = refusal;
   }
 
   /** 见 `acp.turnFailure.fromStderrLine`:只在回合进行中认;记下,结算时这一轮一个字都没出才算(见 `providerStderrFailure`)。 */
