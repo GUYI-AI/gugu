@@ -232,6 +232,35 @@ it('opens the existing requests destination from a group join row and reads only
 })
 
 
+it('a request with one button shows its whole word, in the column of the other rows\u2019 accept', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  await i18n.changeLanguage('zh-CN')
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  const run = vi.fn()
+  const sender = { id: 'sender-1', display_name: '杜衡', type: 'human' as const, avatar: null, gugu_number: 1 }
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>, { requests: {
+    friendRequests: [{ direction: 'received', request: { id: 'friend-1', sender_id: sender.id, receiver_id: 'user-1', sender, receiver: undefined, status: 'pending', message: null, created_at: '2026-12-24T01:00:00Z' } }],
+    editionRequests: [{ id: 'one', createdAt: '2026-12-24T02:00:00Z', from: { id: 'from-1', name: '周宁' }, line: '邀请你加入', action: { label: '查看', run } }],
+  } })
+  await act(async () => {
+    setRequestNotifications('user-1', [
+      { key: 'friend-request:friend-1', at: Date.now() - 1000, title: '杜衡', detail: '想加你为联系人', outcome: null },
+      { key: 'edition-request:one', at: Date.now(), title: '周宁', detail: '邀请你加入', outcome: null },
+    ])
+  })
+  await userEvent.click(page.getByTestId('notification-toggle'))
+  const view = page.getByRole('button', { name: '查看', exact: true })
+  await expect.element(view).toBeVisible()
+  const lone = view.element() as HTMLElement
+  const paired = [...document.querySelectorAll<HTMLElement>('[data-testid="notification-accept"]')].find((button) => button !== lone)!
+  expect(lone.scrollWidth).toBeLessThanOrEqual(lone.clientWidth)
+  const a = lone.getBoundingClientRect(), b = paired.getBoundingClientRect()
+  expect([a.left, a.width]).toEqual([b.left, b.width])
+  await userEvent.click(view)
+  expect(run).toHaveBeenCalledTimes(1)
+})
+
 function DesktopContactsRouteHarness() {
   const [tab, setTab] = useState<SidebarTab>('chats')
   const { toast } = useToast()
