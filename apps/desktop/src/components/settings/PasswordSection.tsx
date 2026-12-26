@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { PASSWORD_FILL_EVENT, takePasswordFill, takePasswordItem, type PasswordBetaUi, type PasswordField, type PasswordGrantCandidate, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import { passwordGrantCandidates, passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
+import { passwordGrantCandidates, passwordSaveDraft, passwordVault, PasswordVaultFailure } from '@/lib/passwordBetaNotifications'
 import { refreshFailure, useReplica, type Reading, retryOf } from '@/lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { ReadingSlot } from '../ui/ReadingSlot'
@@ -17,8 +17,8 @@ import { IconButton } from '../ui/IconButton'
 import { SearchField } from '../ui/SearchField'
 import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
-import { usePasswordCommand } from '../password/passwordModel'
-import { PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { isMissing, usePasswordCommand } from '../password/passwordModel'
+import { PasswordsMissing, PasswordUnlockGate } from '../password/PasswordUnlockGate'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 
@@ -98,11 +98,13 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} />
   })()
   if (screen) return <>{screen}{offer}</>
+  const failure = refreshFailure(vault)
+  const missing = failure instanceof PasswordVaultFailure ? failure.code : ''
+  if (isMissing(missing)) return <PasswordsMissing code={missing} busy={busy} error={error} run={run} clearError={clear} />
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
   const slot = actionsHost?.()
   const hasItems = !!snapshot?.items.length
   const listed = snapshot?.items.filter(value => !query.trim() || matches(value, query))
-  const failure = refreshFailure(vault)
   return <SettingsPage data-testid="password-settings">
     <div className="flex items-center justify-between gap-3">
       <SettingsNote>{t('passwords.intro')}</SettingsNote>

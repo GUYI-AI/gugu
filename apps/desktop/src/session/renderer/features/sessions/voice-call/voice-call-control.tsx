@@ -17,7 +17,7 @@ import { App } from '@capacitor/app'
 import { createPortal } from 'react-dom'
 import { Phone } from '@/lib/icons'
 import { Hint } from '@/components/ui/Tooltip'
-import type { VoiceCallOffer } from '../../../../../../shared/agent-voice-call'
+import type { VoiceCallEnd, VoiceCallOffer } from '../../../../../../shared/agent-voice-call'
 import { VoiceCallToolbar } from './voice-call-toolbar'
 import { CallDialog } from './call-dialog'
 import { useVoiceCallSlot } from './voice-call-slot'
@@ -65,7 +65,7 @@ const realtimeAvailability = replica({
   },
 })
 
-type CallError = 'mic' | 'connect' | 'realtimeFailed' | 'idleLimit' | 'durationLimit' | 'transcribe' | 'playback' | 'send' | CallSessionFailure
+type CallError = 'mic' | 'connect' | 'realtimeFailed' | VoiceCallEnd | 'transcribe' | 'playback' | 'send' | CallSessionFailure
 
 export function VoiceCallControl({ store, eligible, reachable, anchor }: { store: AcpChatStore; eligible: boolean; reachable: boolean; anchor: HTMLElement }) {
   return <VoiceCallEntry key={store.runtimeSessionId} eligible={eligible} reachable={reachable} sessionId={store.runtimeSessionId}
@@ -153,7 +153,7 @@ function refusalNotice(reason: string | null, translate: SessionTranslate): Pick
   }
   if (reason === 'membership_required') return { description: () => translate('composer.platformModelUpgradeTitle'),
     action: billingLinksAvailable() ? { label: () => translate('chat.membershipJoin'), onClick: openMembershipPage } : undefined }
-  return reason === 'forbidden' ? { description: () => translate('voice.call.personalIdentity') } : {}
+  return reason === 'forbidden' ? { description: () => translate('voice.call.accountRefused') } : {}
 }
 
 /** What the session's computer says it offers. A phone asks that computer, so not while it is offline; this one answers for itself. */
