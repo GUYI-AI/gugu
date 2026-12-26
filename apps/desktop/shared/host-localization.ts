@@ -89,6 +89,7 @@ const HOST_CATALOG = {
       closeToTray: {
         title: '咕咕 仍在后台运行',
         body: '点击咕咕图标或重新打开应用以恢复窗口；如需退出，请在图标菜单中选择「退出咕咕」。',
+        macBody: '点击菜单栏里的咕咕图标恢复窗口。要退出，请右键点击程序坞里的咕咕图标，选择「退出」。',
       },
       authExpired: {
         title: '咕咕登录已失效，请在该设备重新登录',
@@ -618,6 +619,7 @@ const HOST_CATALOG = {
       closeToTray: {
         title: 'Gugu is still running in the background',
         body: 'Click the Gugu icon or reopen the app to restore it; to quit, choose Quit Gugu from the icon menu.',
+        macBody: 'Click the Gugu icon in the menu bar to restore the window. To quit, right-click Gugu in the Dock and choose Quit.',
       },
       authExpired: {
         title: 'Your Gugu sign-in expired',
