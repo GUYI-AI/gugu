@@ -131,6 +131,22 @@ it('uses the source group disc and initials for topics, following renames and cu
   }
 })
 
+it("wears the peer's picture for a topic of a 1:1, and keeps the plain disc on the phone", async () => {
+  await page.viewport(1280, 800)
+  publishChatSummaries([{ id: 'direct', kind: 'dm', peer_user_id: 'human-with-look', name: 'h', first_unread: null, calls: 0 }])
+  try {
+    const img = await drawn(<TopicMark sourceId="direct" size={40} />)
+    expect(img?.getAttribute('src')).toBe(LOOK)
+    await page.viewport(390, 844)
+    await drawn(<TopicMark key="phone" sourceId="direct" size={40} />)
+    expect(host.querySelector('[data-topic-face]')).toBeNull()
+    expect(host.querySelector('svg')).not.toBeNull()
+  } finally {
+    act(() => publishChatSummaries([]))
+    await page.viewport(1280, 800)
+  }
+})
+
 it('draws the same group initials after a failed image and accepts a replacement URL', async () => {
   const group = (avatarUrl?: string) => <Avatar name="设计工作室" seed="design" variant="group" avatarUrl={avatarUrl} size={32} />
   await drawn(group())

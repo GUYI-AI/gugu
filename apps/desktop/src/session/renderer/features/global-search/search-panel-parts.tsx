@@ -7,7 +7,7 @@ import { ListRowContent } from '@/components/ui/ListRow'
 import { SessionAvatar } from '@/components/session-watch/StatusGlyph'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
-import { TopicMark } from '@/components/chat/TopicMark'
+import { PickedTopic } from '@/components/chat/TopicMark'
 import { Search } from '@/lib/icons'
 import { matchRanges } from '@shared/core/search'
 import { sidebarStore } from '@renderer/lib/stores/app-state'
@@ -101,7 +101,7 @@ export function useRevealSelected(list: HTMLElement | null, selected: string | u
 export const ChatFace = observer(function ChatFace({ chatId, name, topic, peerId, size = 'sm' }: { chatId: string; name: string; topic?: boolean; peerId?: string | null; size?: AvatarProps['size'] }) {
   const chat = useChatSummariesSelect((summaries) => summaries.get(chatId))
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  if (topic) return <TopicMark sourceId={chat?.sourceChatId} size={px} />
+  if (topic) return <PickedTopic sourceId={chat?.sourceChatId} size={px} box={px} />
   if (peerId) return <PersonFace userId={peerId} name={name} size={size} />
   return <Avatar variant="group" name={name} seed={chatId} avatarUrl={chat?.avatar} size={px} />
 })

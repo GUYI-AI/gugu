@@ -88,7 +88,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
 
   const hero = (
     <DetailsHero
-      avatar={<TopicMark sourceId={sourceChatId} size={64} />}
+      avatar={<TopicMark sourceId={sourceChatId} size={64} glyph={30} />}
       name={<TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />}
       sub={sourceName ? t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName }) : null}
     />
