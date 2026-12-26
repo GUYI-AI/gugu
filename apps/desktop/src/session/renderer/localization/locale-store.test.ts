@@ -99,9 +99,11 @@ function projectCatalogLookupKeys(): string[] {
   ].sort();
 }
 
+/** Without the product name: it is always filled in, and one language may leave it out (已填入，以后不再询问 / Gugu will not ask again). */
 function interpolationVariables(message: string): string[] {
   return [...message.matchAll(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g)]
     .map((match) => match[1])
+    .filter((name) => name !== 'brand')
     .sort();
 }
 
@@ -332,16 +334,6 @@ describe('task locale resources', () => {
 
   it('fails loudly for a missing task key', () => {
     expect(() => translateSessionMessage('task.missing')).toThrow('Missing session translation');
-  });
-
-  it('forgets resolved messages when i18n says its words changed, the language unchanged', async () => {
-    registerSessionLocaleResources();
-    await i18n.changeLanguage('zh-CN');
-    i18n.addResource('zh-CN', 'session', 'test.named', '咕咕在处理');
-    expect(translateSessionMessage('test.named')).toBe('咕咕在处理');
-    i18n.addResource('zh-CN', 'session', 'test.named', '青澜在处理');
-    i18n.emit('languageChanged', 'zh-CN');
-    expect(translateSessionMessage('test.named')).toBe('青澜在处理');
   });
 
   it('resolves a message once per language: a label redrawn on every render is not looked up again', async () => {

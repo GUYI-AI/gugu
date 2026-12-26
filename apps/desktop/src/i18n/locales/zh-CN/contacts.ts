@@ -131,10 +131,10 @@ export default {
     "guguNumberValue": "咕咕号 {{number}}",
     "myGuguId": "我的咕咕号",
     "noResultsFor": "没有找到「{{query}}」",
-    "noResultsHint": "请检查拼写，或向对方索取咕咕号。对方尚未使用咕咕？邀请对方加入。",
+    "noResultsHint": "请检查拼写，或向对方索取咕咕号。对方尚未使用{{brand}}？邀请对方加入。",
     "noteHint": "附言可以不写",
     "notePlaceholder": "附言：说明申请理由（选填）",
-    "qrSubtitle": "咕咕",
+    "qrSubtitle": "{{brand}}",
     "requestSent": "已发送申请",
     "requestTitle": "发送好友申请",
     "searchAnother": "再找一个人",
@@ -238,7 +238,7 @@ export default {
     "count_other": "{{count}} 个结果",
     "empty": "没有找到「{{query}}」",
     "emptyHint": "你还可以搜索联系人列表以外的用户。",
-    "searchEveryone": "在咕咕中搜索",
+    "searchEveryone": "在{{brand}}中搜索",
     "title": "搜索「{{query}}」"
   },
   "sectionPane": {
@@ -357,7 +357,7 @@ export default {
   },
   "sharing": {
     "closePoster": "关闭分享海报",
-    "connectCta": "用 咕咕 连接你的 AI 协作网络",
+    "connectCta": "用 {{brand}} 连接你的 AI 协作网络",
     "copied": "已复制",
     "copyImage": "复制图片",
     "copying": "复制中…",
@@ -367,7 +367,7 @@ export default {
     "generatingQr": "生成中…",
     "posterFailed": "海报生成失败，请重试",
     "posterTitle": "分享海报",
-    "scanToJoinGugu": "扫码加入 咕咕"
+    "scanToJoinGugu": "扫码加入 {{brand}}"
   },
   "tags": {
     "countSummary": "共 {{count}} 个对象",

@@ -74,7 +74,7 @@ export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
   'commandHelp.app.settings': '打开应用设置',
   'commandHelp.app.library': '打开市场',
   'commandHelp.app.newSession': '在这个群里新建智能体',
-  'commandHelp.app.sessionHistory': '在一个列表里查看咕咕智能体和本机 Claude Code、Codex 会话：打开、恢复已归档的，或导入还没导入的',
+  'commandHelp.app.sessionHistory': '在一个列表里查看{brand}智能体和本机 Claude Code、Codex 会话：打开、恢复已归档的，或导入还没导入的',
   'commandHelp.app.newGroupChat': '新建一个群聊',
   'commandHelp.app.addContact': '添加一位联系人',
   'commandHelp.app.scheduled': '打开自动化',

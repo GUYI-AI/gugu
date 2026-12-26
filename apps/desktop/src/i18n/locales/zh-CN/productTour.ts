@@ -41,7 +41,7 @@ export default {
     "installingOnDevice": "正在 {{device}} 上装 {{name}}，装好就接着建"
   },
   "firstAgent": {
-    "offline": {"title": "等电脑上线", "body": "运行它的电脑离线了。电脑开机、打开咕咕后，它会自动接着做。"},
+    "offline": {"title": "等电脑上线", "body": "运行它的电脑离线了。电脑开机、打开{{brand}}后，它会自动接着做。"},
     "task": {"title": "发送任务，新建智能体", "body": "选择文件夹，确认任务内容后点击发送按钮。"},
     "working": {"title": "等待智能体回复", "body": "智能体已建好，完成任务后会在群里回复。"},
     "result": {"title": "结果到了", "body": "结果就在这条回复里。还有事，在群里 @ {{name}}。", "fileBody": "{{file}} 就在这条回复里，点开就能看。还有事，在群里 @ {{name}}。"},
