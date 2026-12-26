@@ -57,6 +57,8 @@ export type ResolvedAgentHome = {
   shadowHome: string;
   /** 咕咕这一份配置根 —— `envVar` 的值。 */
   configRoot: string;
+  /** While `configRoot` is a staging copy: where it will be, which is what paths written into it must name. */
+  publishedRoot?: string;
   /** 用户那一份 —— 仅供显式导入、重新导入与以前会话读取。 */
   userConfigRoot: string;
   /**

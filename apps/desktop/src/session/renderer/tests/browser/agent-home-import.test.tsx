@@ -6,6 +6,8 @@ import { AgentHomePreparationStatus } from '@/components/settings/data-import/Ag
 import { AgentHomeSkippedFiles } from '@/components/settings/data-import/AgentHomeSkippedFiles'
 import { QwenConfigImport } from '@/components/settings/data-import/QwenConfigImport'
 import { AgentConfigImport } from '@/components/settings/data-import/AgentConfigImport'
+import { ReimportDialog } from '@renderer/features/settings/subscriptions/ReimportDialog'
+import { i18n } from '@/i18n'
 import { firstInstallImportHomes, holdFirstInstallImportNotices, showFirstInstallImportNotice, watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
 import { Sheet } from '@/components/ui/Sheet'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
@@ -90,6 +92,23 @@ it('lets a person choose Qwen configuration groups and keeps hooks unchecked ini
     providerId: 'qwen', decisions: [{ id: 'hook', revision: 'hooks-v2' }],
   })
   await expect.poll(() => dialog()).toBeNull()
+})
+
+it('lists in the review only what differs, and says so when nothing does', async () => {
+  const entry = (path: string, group: 'skills' | 'rules', state: 'unchanged' | 'userChanged') => ({ id: path, path, group, state, revision: '1' })
+  const same = entry('RULES.md', 'rules', 'unchanged')
+  const dialog = () => document.querySelector('[data-testid="agent-home-reimport-dialog"]')!
+  const review = (entries: ReturnType<typeof entry>[]) => <Sheet ariaLabel="Review" onClose={() => undefined} zIndex="var(--z-settings)">
+    <ReimportDialog key={entries.length} providerId="codex" machine={null} diff={{ entries, issues: [] }} onClose={() => undefined} onSuccess={() => undefined} />
+  </Sheet>
+  harness = createReactHarness()
+  await harness.render(review([same, entry('skills/new/SKILL.md', 'skills', 'userChanged')]))
+  await expect.poll(() => dialog()?.textContent).toContain('skills/new/SKILL.md')
+  expect(dialog().textContent).not.toContain('RULES.md')
+  expect(dialog().querySelectorAll('fieldset').length).toBe(1)
+  await harness.render(review([same]))
+  await expect.poll(() => dialog().querySelectorAll('fieldset').length).toBe(0)
+  expect(dialog().textContent).toContain(i18n.t('agentHome.states.unchanged', { ns: 'main' }))
 })
 
 it.each([null, 'remote-headless'])('opens Data Import for %s without copying data', machine => {

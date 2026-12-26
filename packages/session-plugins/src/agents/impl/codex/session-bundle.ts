@@ -193,7 +193,7 @@ export const codexSessionBundleDescriptor = {
       { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
       { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
-      { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
+      { id: 'skills', paths: ['skills/', 'plugins/cache/'], evidence: 'https://developers.openai.com/codex/skills/; installed plugins, their skills among them, are plugins/cache.' },
     ],
     historySession: (path: string) => {
       if (!/\.jsonl(?:\.(?:zst|gz))?$/.test(path)) return null;

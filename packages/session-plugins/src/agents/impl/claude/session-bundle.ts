@@ -103,7 +103,13 @@ export const claudeSessionBundleDescriptor = {
       { id: 'mcp', paths: [{ path: '../.claude.json', keys: ['mcpServers'], target: '.claude.json' }], evidence: 'Claude CLI mcp list with an isolated CLAUDE_CONFIG_DIR reads <root>/.claude.json.' },
       { id: 'rules', paths: ['CLAUDE.md', 'rules/'], evidence: 'https://code.claude.com/docs/en/memory' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://code.claude.com/docs/en/skills' },
-      { id: 'agents', paths: ['agents/', 'commands/', 'plugins/'], evidence: 'https://code.claude.com/docs/en/sub-agents and /plugins' },
+      { id: 'agents', paths: ['agents/', 'commands/',
+        // Of a marketplace clone Claude needs only the listing to load what is installed from it; .in_use names running processes.
+        { path: 'plugins/', skip: /^plugins\/(?:marketplaces\/[^/]+\/(?!\.claude-plugin(\/marketplace\.json)?$)|cache\/.*\/\.in_use$)/ },
+        // Claude rewrites these times on a marketplace refresh or a second install of the same plugin.
+        { path: 'plugins/installed_plugins.json', repoint: true, writeTimes: ['installedAt', 'lastUpdated'] },
+        { path: 'plugins/known_marketplaces.json', repoint: true, writeTimes: ['lastUpdated'] },
+      ], evidence: 'https://code.claude.com/docs/en/sub-agents and /plugins' },
     ],
     historySession: (path: string) => {
       const parts = path.split('/');
@@ -123,7 +129,7 @@ export const claudeSessionBundleDescriptor = {
     carryExclusions: [
       ...['projects', 'file-history', 'todos'].map((path) => ({ path, upgradeHistory: true, evidence: 'Claude session records copied when migrating existing Gugu tasks.' })),
       ...['shell-snapshots', 'statsig', 'logs', 'cache', '.cache', 'debug', 'telemetry', 'backups', 'session-env', '.last-cleanup', 'ide',
-        'history.jsonl', 'paste-cache', 'plugins/cache', 'plugins/marketplaces'].map((path) => ({ path, evidence: 'Claude runtime logs, telemetry, cached content, lockfiles or snapshots.' })),
+        'history.jsonl', 'paste-cache'].map((path) => ({ path, evidence: 'Claude runtime logs, telemetry, cached content, lockfiles or snapshots.' })),
       { path: 'sessions', evidence: 'Claude writes live process metadata and per-session key files here; resumable transcripts are in projects/.' },
     ],
     legacyCleanup: [{ path: 'settings.local.json', update: (fs, path) => stripManagedJsonHooks(fs, path, 'user') }],

@@ -129,6 +129,21 @@ function project(bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId): Buffe
     (!spec.keys || spec.keys.includes(key)) && !spec.omitKeys?.includes(key)));
   return Buffer.from(spec.path.endsWith('.toml') ? toml.stringify(sorted(subset) as Record<string, unknown>) : stable(subset));
 }
+/** What two copies of a file are compared by: without the fields that only say when the CLI wrote it. */
+function contentHash(bytes: Buffer, spec: PathSpec, group?: AgentHomeGroupId): string {
+  const projected = project(bytes, spec, group), times = spec.writeTimes;
+  if (!times) return hash(projected);
+  const dated = stable(parseDocument(projected, spec.path));
+  return hash(JSON.stringify(JSON.parse(dated, (key, value: unknown) => times.includes(key) ? undefined : value)));
+}
+/** A registry holds absolute paths: the ones into the person's root are to name the same place in Gugu's. */
+function repointed(bytes: Buffer, path: string, from: readonly string[], to: string): Buffer {
+  const moved = JSON.stringify(parseDocument(bytes, path), (_key, value: unknown) => {
+    const root = typeof value === 'string' && from.find((entry) => value === entry || value.startsWith(entry + sep));
+    return root ? to + (value as string).slice(root.length) : value;
+  }, 2);
+  return Buffer.from(`${moved}\n`);
+}
 function itemId(path: string, spec: PathSpec): string {
   return spec.keys || spec.omitKeys ? `${path}#${stable({ keys: spec.keys, omitKeys: spec.omitKeys })}` : path;
 }
@@ -238,9 +253,14 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
   for (const path of paths) await visit(path, path.startsWith('../') ? parent : root, 0);
   return { items, directories, issues, newestMtime, mcpSecrets: [...mcpSecrets], mcpNames: [...mcpNames], projectMcpCount };
 
+  /** Already walked, or declared inside a folder that came along as a link: what is inside came with it. */
+  function covered(path: string, depth: number): boolean {
+    return seen.has(path) || (depth === 0 && items.some((item) => path.startsWith(`${item.path}/`)));
+  }
+
   async function visit(path: string, boundary: string, depth: number): Promise<void> {
     options.signal?.throwIfAborted();
-    if (seen.has(path)) return;
+    if (covered(path, depth)) return;
     seen.add(path);
     const full = resolve(boundary, path.startsWith('../') ? basename(path) : path);
     if (excluded(path, home.credentialPaths)) {
@@ -256,7 +276,10 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
       if (depth > 0) issues.push({ path, reason: 'sourceChanged' });
       return;
     }
-    const selected = declarations.filter((entry) => matchesPath(path, entry.path));
+    // A file declared by itself is read as declared there, not as part of the directory around it.
+    const within = declarations.filter((entry) => matchesPath(path, entry.path) && !entry.spec.skip?.test(path));
+    if (!within.length) return;
+    const exact = within.filter((entry) => entry.path === path), selected = exact.length ? exact : within;
     const projectLink = stat.isSymbolicLink() && selected.some(({ spec }) => spec.keys || spec.omitKeys);
     if (stat.isSymbolicLink() && !projectLink) return importLinkSnapshot(path, full, stat, selected);
     if (stat.isDirectory()) {
@@ -392,7 +415,8 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
   ): void {
     for (const entry of selected) {
       const { group, spec } = entry;
-      const projected = project(content, spec, group);
+      const source = spec.repoint ? repointed(content, path, [home.userConfigRoot, root], home.publishedRoot ?? home.configRoot) : content;
+      const projected = project(source, spec, group);
       let count = (!spec.keys && !spec.omitKeys) || projected.toString('utf8') !== '{}' ? 1 : 0;
       let mcpCount = 0;
       if (/\.(?:json|toml)$/.test(path)) {
@@ -404,9 +428,9 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
             ? hooks.reduce<number>((sum, entry: unknown) => sum + (object(entry) && Array.isArray(entry.hooks) ? entry.hooks.length : 1), 0) : 0), 0) : 0;
         } catch { /* Unprojected files may be arbitrary user content. */ }
       }
-      const item: Item = { ...itemMetadata(path, inputStat, entry), hash: hash(projected), count, mcpCount };
+      const item: Item = { ...itemMetadata(path, inputStat, entry), hash: contentHash(source, spec, group), count, mcpCount };
       items.push(item);
-      snapshots.push({ ...item, bytes: projected, source: content });
+      snapshots.push({ ...item, bytes: projected, source });
     }
   }
 }
@@ -505,8 +529,8 @@ async function writeItem(
   guard?.(existing);
   if (existing && mode !== 'reimport') {
     const conflict = items.find((item) => {
+      if (contentHash(existing, item.spec, item.group) === item.hash) return false;
       const managed = project(existing, item.spec, item.group);
-      if (hash(managed) === item.hash) return false;
       if (mode === 'upgrade' && item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8'))) return false;
       if (mode === 'repair' || !projected) return true;
       const incoming = parseDocument(item.bytes, item.spec.path);
@@ -514,7 +538,7 @@ async function writeItem(
       return Object.keys(incoming).some((key) => Object.hasOwn(current, key) && stable(current[key]) !== stable(incoming[key]));
     });
     if (conflict) throw new ManagedConfigurationDiffers(`Managed configuration already differs at ${conflict.target}; review the differences in Settings → Subscriptions before importing`);
-    if (items.every((item) => hash(project(existing, item.spec, item.group)) === item.hash)) return;
+    if (items.every((item) => contentHash(existing, item.spec, item.group) === item.hash)) return;
   }
   let bytes = first.bytes;
   if (projected) {
@@ -565,7 +589,7 @@ async function currentItemHash(
   if (stat.isSymbolicLink()) return hash('symlink:' + (await disk.readlink(target)));
   if (stat.size > FILE_LIMIT && !spec.keys && !spec.omitKeys) return streamImportFile(target, undefined, undefined, home.configRoot);
   const bytes = await snapshot(home.configRoot, target);
-  return bytes ? hash(project(bytes, spec, group)) : undefined;
+  return bytes ? contentHash(bytes, spec, group) : undefined;
 }
 function byTarget(items: SnapshotItem[]): SnapshotItem[][] {
   const grouped = new Map<string, SnapshotItem[]>();
@@ -704,7 +728,8 @@ async function stageAgentHomeUpgrade<T>(home: ResolvedAgentHome, apply: (target:
     if (current) await disk.cp(home.shadowHome, temporary, {
       recursive: true, dereference: false, verbatimSymlinks: true
       });
-    const result = await apply({ ...home, shadowHome: temporary, configRoot: join(temporary, relative(home.shadowHome, home.configRoot)) });
+    const result = await apply({ ...home, shadowHome: temporary, configRoot: join(temporary, relative(home.shadowHome, home.configRoot)),
+      publishedRoot: home.configRoot });
     const latest = await stat(home.shadowHome);
     if (current?.ino !== latest?.ino || current?.dev !== latest?.dev) throw new Error('Managed configuration root changed during upgrade');
     if (current) await disk.rename(home.shadowHome, backup);
@@ -975,7 +1000,9 @@ export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSigna
     // A rejected source is unreadable, never proof of a deletion.
     if (!item && issues.some((entry) => path === entry.path || path.startsWith(`${entry.path}/`))) continue;
     const uncertain = !base && marker.legacyBaseline === true;
-    const state = diffEntryState(item?.hash, base, managedHash, uncertain);
+    // A record made before write times were left out holds the whole file's hash: still that, Gugu's copy is as imported.
+    const imported = spec.writeTimes && base === await currentItemHash(home, target, { ...spec, writeTimes: undefined }, group) ? managedHash : base;
+    const state = diffEntryState(item?.hash, imported, managedHash, uncertain);
     entries.push({ id, path, group, state, ...(uncertain ? { uncertain: true } : {}),
       revision: hash(stable({ base, user: item?.hash, managed: managedHash })) });
   }
@@ -1015,7 +1042,7 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
         for (const entries of byTarget(snapshots.filter((item) => allowed.has(item.id)))) {
           await writeItem(home, entries, 'reimport', (current, currentHash) => {
             for (const item of entries) {
-              const managed = currentHash ?? (current ? hash(project(current, item.spec, item.group)) : undefined);
+              const managed = currentHash ?? (current ? contentHash(current, item.spec, item.group) : undefined);
               const revision = hash(stable({ base: marker.files[item.id], user: item.hash, managed }));
               if (revisions.get(item.id) !== revision) throw new Error('Configuration changed; review the differences again before importing');
             }
