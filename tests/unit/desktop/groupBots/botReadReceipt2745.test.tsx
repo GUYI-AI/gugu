@@ -34,7 +34,7 @@ async function draw({ readSeq, hoursAgo = 0, wakes = ['bot-1'], mobile = false }
   const sent = message({ id: 'sent', seq: 10, is_mine: true, sender_user_id: 'me', content: 'hello', wakes, created_at: new Date(Date.now() - hoursAgo * HOUR).toISOString() })
   // The agent's host wrote that it holds messages for both: true of an agent, never said of a bot.
   const messages = [sent, ...wakes.map((agent, index) => message({ id: `held-${agent}`, seq: 11 + index, content_type: 'system',
-    sender_user_id: agent, client_message_id: turnFailureMarker(agent, 'undelivered') }))]
+    sender_user_id: agent, client_message_id: turnFailureMarker(`held-${agent}`, 'undelivered') }))]
   const seqs = { 'bot-1': readSeq, 'agent-1': 0 }
   let receipt: ReturnType<ReturnType<typeof useReadReceiptPanel>['receiptOf']> = null
   function View() {
