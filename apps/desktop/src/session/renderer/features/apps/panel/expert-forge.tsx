@@ -4,6 +4,7 @@ import { compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
 import { Avatar } from '@/components/Avatar';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
+import { IconButton } from '@/components/ui/IconButton';
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs';
 import { useAgentDisplayStatuses } from '@/hooks/useAgentDisplayStatus';
@@ -165,9 +166,9 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
         {!shown.length && words && <div className="mk-empty">{translate('expert.noResults', { query: query.trim() })}</div>}
       </div>
       <aside ref={page} className="mk-forge-page" data-testid="expert-forge-page">
-        <button type="button" className="absolute right-3 top-3 z-[1] rounded p-1 text-[var(--foreground-muted)] hover:bg-[var(--mk-field)]" aria-label={translate('common.close')} onClick={() => onForge(null)}>
-          <X className="size-4" aria-hidden />
-        </button>
+        <IconButton size="sm" tone="strong" className="absolute right-3 top-3 z-[1]" aria-label={translate('common.close')} onClick={() => onForge(null)}>
+          <X />
+        </IconButton>
         <div className="min-h-0 flex-1 overflow-auto">
           <FaceCollage faces={faces} joined={done && faces.length > 0} onRemove={toggle} />
           <pre className="mk-forge-prompt" data-testid="expert-forge-prompt">{text}</pre>

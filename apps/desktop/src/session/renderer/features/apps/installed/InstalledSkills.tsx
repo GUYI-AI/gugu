@@ -1,6 +1,6 @@
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, ChevronLeft, Ellipsis, FileText, Plus } from '@/lib/icons'
+import { BookOpen, Ellipsis, FileText, Plus } from '@/lib/icons'
 import { platform } from '@/platform'
 import { Button as MarketButton } from '@renderer/lib/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu'
@@ -15,6 +15,7 @@ import { useOpenWebLink } from '@/hooks/useOpenWebLink'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
+import { AppProductBack } from '@renderer/features/apps/panel/app-product-header'
 import { openAppsLocation } from '@renderer/features/apps/apps-location'
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
@@ -83,7 +84,7 @@ export function SkillFileView({ skill, projectId, meta, onBack }: Opened & { pro
   return (
     <article className="gg-installed-skill-file" data-testid="skill-file-view">
       <MarketShellSlot slot="search">
-        <button type="button" className="mk-back" onClick={onBack}><ChevronLeft className="size-3.5" aria-hidden />{t('common.back')}</button>
+        <AppProductBack label={t('common.back')} onBack={onBack} />
       </MarketShellSlot>
       <header>
         <div className="flex flex-wrap items-center justify-between gap-2">
