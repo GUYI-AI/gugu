@@ -617,6 +617,7 @@
   --desktop-group-ink-6: #eab43c;
   --desktop-group-ink-7: #f09a3c;
   --desktop-group-ink-8: #f75fb3;
+  --desktop-news: #5f6672;
   /* Phone group avatars and sender names. */
   --avatar-group-stroke-1: #a48c5d;
   --avatar-group-text-1: #d7c198;
@@ -869,6 +870,7 @@
   --desktop-group-ink-6: #dc9b04;
   --desktop-group-ink-7: #de7802;
   --desktop-group-ink-8: #f01d94;
+  --desktop-news: #bbbfc4;
   /* Phone group avatars and sender names. */
   --avatar-group-stroke-1: #907644;
   --avatar-group-text-1: #4f3d16;
@@ -2398,8 +2400,9 @@ body.barcode-scanner-active #root {
   padding: 0 4.5px;
   line-height: 17px;
   color: var(--color-white);
-  background: var(--desktop-call);
+  background: var(--desktop-news);
 }
+.gg-chip[data-chat-count][data-tone='danger'] { background: var(--desktop-call); }
 
 /* #5111 设置→账户 头像上传钮的**内容**。钮本身是 ui/Button variant=ghost(hover/press/disabled
    全部由那份变体表出,这里不重复一遍);这三条只管钮里面那块 40px 的头像与上传中的遮罩。 */

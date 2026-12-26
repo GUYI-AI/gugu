@@ -65,7 +65,7 @@ import { PhoneSelectionHeader } from './chat/selection/PhoneSelectionHeader'
 const chatListLog = rendererLogger('chat/list')
 
 // 一行头像上的状态点只属于 agent 行:就是那张 agent 表里那个 agent 的态。群和话题的头像不画状态点 ——
-// 头像右上角在群上只说未读(红数字 / 小灰点),群里在跑几个由右下角那枚数说(PhoneProjectChatAvatar)。
+// 头像右上角在群上只说未读(红数字 / 新消息提示),群里在跑几个由右下角那枚数说(PhoneProjectChatAvatar)。
 function rowAgentStatus(
   chat: ChatItem,
   identities: Readonly<Record<string, { type: 'human' | 'agent' }>>,
@@ -307,7 +307,7 @@ export function ChatListPanel({
     setFocusedChatId(activeChatId && visibleChatIds.includes(activeChatId) ? activeChatId : (visibleChatIds[0] ?? null))
   }, [activeChatId, focusedChatId, visibleChatIds])
 
-  // 话题并进来源行,只数叫到你的,其余新消息挂小灰点(手机、桌面同一个口径,owner 11-24)。
+  // 话题并进来源行,只数叫到你的,其余新消息另行提示(手机、桌面同一个口径,owner 11-24)。
   const latestCalls = useMemo(() => latestLineCalls(chats), [chats])
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
   const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))

@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react'
+import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/cn'
 
 /**
@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn'
  * 中性附属文字默认透明;计数与有语义的状态保留填充。tone 只表达含义,不拿它当装饰色。
  */
 interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
+  ref?: Ref<HTMLSpanElement>
   /** dot 没有字。 */
   children?: ReactNode
   tone?: 'default' | 'accent' | 'danger' | 'ok' | 'warn'

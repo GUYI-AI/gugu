@@ -62,7 +62,7 @@ export interface ChatRowActions {
 
 interface ChatRowProps {
   chat: ChatItem
-  /** 这一行叫到你的数(chatLineCalls,话题并进来源行);其余新消息是头像右上的小灰点(chatLineNews)。 */
+  /** 这一行叫到你的数(chatLineCalls,话题并进来源行);其余新消息挂灰色数字(chatLineNews)。 */
   unreadCount: number
   latestCall?: ChatItem['latest_call']
   /** #2548 the desktop one list's layout: the bigger avatar, no time. */
@@ -104,7 +104,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
-  const newsDot = chatLineNews(chat, unreadCount)
+  const news = chatLineNews(chat, unreadCount)
   const faceSize = mobile || oneList ? ONE_LIST_AVATAR_PX : AVATAR_PX.sm
   // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
 
@@ -119,7 +119,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
         selected={picking ? picked : isActive && !mobile}
         pinned={chat.is_pinned}
-        emphasis={unreadCount > 0 || newsDot}
+        emphasis={unreadCount > 0 || news}
         mobile={mobile}
         role="option"
         aria-selected={picking ? picked : isActive}
@@ -136,7 +136,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
           // top-right dot was consolidated into it (#793 follow-up).
           <SelectableLeading picked={picked}>
-            <AvatarUnread calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}>
+            <AvatarUnread calls={unreadCount} news={news} unreadOf={chat} marked={chat.marked_unread} latest={latestCall}>
               {!mobile && chat.kind === 'topic' ? <TopicMark sourceId={chat.source_chat_id} size={faceSize} /> : <Avatar
                 name={shownName}
                 avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}

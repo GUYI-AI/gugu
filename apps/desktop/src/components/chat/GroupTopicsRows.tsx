@@ -27,8 +27,8 @@ import { useChatPreviewHover } from '../chatPreviewHover'
 const topicMenuPreviewCard = new RowHoverCardController('topic-menu', undefined, { modifier: true })
 
 /** Only a real call in a topic carries the @ prefix. */
-export function TopicAttention({ calls, unread, marked, latest }: { calls: number; unread: boolean; marked?: boolean; latest?: ChatItem['latest_call'] }) {
-  return <UnreadMark calls={calls} news={unread} marked={marked} latest={latest} at />
+export function TopicAttention({ calls, unread, unreadOf, marked, latest }: { calls: number; unread: boolean; unreadOf?: ChatItem; marked?: boolean; latest?: ChatItem['latest_call'] }) {
+  return <UnreadMark calls={calls} news={unread} unreadOf={unreadOf} marked={marked} latest={latest} at />
 }
 
 /** A topic in the menu: its chat-list row when the reader has one (`chat`), else only what the group lists of it. */
@@ -98,7 +98,7 @@ function OwnTopicMenuRow({ chat, chats, ...row }: TopicRowProps & { chat: ChatIt
       run={{ 'mark-read': () => markRead(chat.id), 'mark-unread': () => markChatUnread(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
     <TopicMenuItem {...row}
       row={{ ...(mobile ? longPress : preview.hover), onContextMenu: (event) => { preview.dismiss(); menu.onContextMenu(event) } }}
-      mark={<><TopicAttention calls={chatAttention(chat).callsYou} unread={hasUnreadInRows([chat])} marked={chat.marked_unread} latest={chat.latest_call} />{mobile && pinned && <PinnedMark />}</>} />
+      mark={<><TopicAttention calls={chatAttention(chat).callsYou} unread={hasUnreadInRows([chat])} unreadOf={chat} marked={chat.marked_unread} latest={chat.latest_call} />{mobile && pinned && <PinnedMark />}</>} />
     {preview.card}
   </>
 }
