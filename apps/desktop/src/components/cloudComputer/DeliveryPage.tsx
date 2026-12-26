@@ -69,7 +69,7 @@ export function DeliveryPage({ data, onBack, onBuy, onNewAgent }: {
 
   const under = (title: string, lines: string[], extra?: React.ReactNode) => (
     <section className="mt-3 border-t border-[var(--border)] pt-4">
-      <b className="mb-1.5 block font-semibold">{title}</b>
+      <b className="mb-2 block font-semibold">{title}</b>
       {lines.map((line) => <p key={line} className="m-0 text-[var(--text-secondary)]">{line}</p>)}
       {extra}
     </section>
@@ -83,7 +83,7 @@ export function DeliveryPage({ data, onBack, onBuy, onNewAgent }: {
 
   return (
     <Page back={onBack} title={t('delivery.heading')} foot={foot || undefined}>
-      <Hero art={<CloudArt size={56} done={stage === 'ready'} />} title={heading} description={[words.name(planId), detail].filter(Boolean).join(' · ')} />
+      <Hero art={<CloudArt size="hero" done={stage === 'ready'} />} title={heading} description={[words.name(planId), detail].filter(Boolean).join(' · ')} />
       <StepList steps={steps} />
       {stage === 'paying' && under(t('delivery.paidTitle'), [t('delivery.paidBody')], (
         <Button size="sm" className="mt-2" onClick={() => { setPayingCloudComputer(null); onBack() }}>{t('delivery.notPaying')}</Button>
