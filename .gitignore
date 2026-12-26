@@ -126,8 +126,7 @@ __pycache__/
 # 内容是真机开发会话(PR、文件索引、safeStorage 密文 token),不该进咕咕的树。这条防它被提交(WAL 的 -shm/-wal 只要读一次就会生成)。
 apps/desktop/session-tooling/db/
 
-# @@@storybook-gate (#3526) — storybook build 的产物目录。CI 的 storybook job 用 `clean: false`
-# 复用 slot,产物就留在 checkout 里;不忽略的话它们随时可能被顺手 commit 进来。
+# Storybook build output
 storybook-static/
 storybook-static-chat/
 # 本地取证/实验草稿目录(不入库)

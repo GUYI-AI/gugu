@@ -166,9 +166,7 @@ module.exports = {
     'release',
     'playwright-report',
     'test-results',
-    // @@@storybook-gate (#3526) — storybook build 的产物。它是编译输出而不是源码,lint 带
-    // --max-warnings 0,不排除的话本地跑过一次 storybook build 就有 35 个产物文件把整道门刷红,
-    // 而真实源码里一条问题都没有 —— 那样的红读起来像「这次改动破坏了 lint」。
+    // Local Storybook builds generate JavaScript here.
     'storybook-static',
     'storybook-static-chat',
     '.eslintrc.cjs',
