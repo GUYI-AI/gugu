@@ -725,6 +725,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
   ensureServerTunnelEndpoint,
   watchOwnerConnections: () => state.watchOwnerConnections,
+  followStatusLines: () => statusLines.follow(),
   desktopClosureBootReady: () => state.desktopClosureBootReady,
   desktopClosureHost,
   createPrimaryDeviceRpcHandlers,
@@ -1275,7 +1276,7 @@ function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? 
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
 installSessionTitleNaming(desktopAuthProvider)
-installSessionStatusLines(desktopAuthProvider)
+const statusLines = installSessionStatusLines(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   emdashBridge: () => state.emdashBridge,
   onSessionpageSessionLive,

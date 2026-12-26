@@ -19,14 +19,11 @@ import {
 
 const log = createLogger('session-status-line')
 
-/** 这么久里新出现的智能体一起问一次。 */
-const NEW_AGENTS_MS = 1_000
-
 export interface SessionStatusLineDeps {
   /** 登录着的、且 edition 要给它写的账号;否则 null。 */
   owner: () => Promise<string | null>
-  /** 本机的智能体和各自绑的会话。 */
-  agents: () => ReadonlyMap<string, string>
+  /** 这个账号在本机的智能体和各自绑的会话(花名册;没开着的会话也在内)。 */
+  agents: (ownerId: string) => Promise<ReadonlyMap<string, string>>
   /** 订主人的频道:每来一声、每次(重新)订上都调 `asked`;返回停止。 */
   listen: (ownerId: string, asked: () => Promise<void>) => Promise<() => Promise<void>>
   /** 这些智能体里此刻被要的。 */
@@ -50,7 +47,6 @@ export interface SessionStatusLineDeps {
 
 export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   let listening: { ownerId: string; stop: Promise<() => Promise<void>> } | null = null
-  let soon: ReturnType<typeof setTimeout> | null = null
 
   async function write(agentUserId: string, sessionId: string): Promise<void> {
     const modelId = await deps.model()
@@ -72,8 +68,8 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     log.warn({ sessionId, modelId, contentLength: answer.content?.length ?? null }, 'session status: the model did not answer as asked')
   }
 
-  async function answer(): Promise<void> {
-    const agents = deps.agents()
+  async function answer(ownerId: string): Promise<void> {
+    const agents = await deps.agents(ownerId)
     if (!agents.size) return
     const asked = await deps.take([...agents.keys()])
     await Promise.all(asked.map((agentUserId) => write(agentUserId, agents.get(agentUserId)!).catch((error: unknown) =>
@@ -85,32 +81,26 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     const ownerId = await deps.owner()
     if (ownerId === (listening?.ownerId ?? null)) return
     void listening?.stop.then((stop) => stop(), () => {})
-    const next = ownerId ? { ownerId, stop: deps.listen(ownerId, answer) } : null
+    const next = ownerId ? { ownerId, stop: deps.listen(ownerId, () => answer(ownerId)) } : null
     listening = next
-    // 没订上:下一次智能体有动静时再订。
+    // 没订上:下一次续租再订。
     await next?.stop.catch((error: unknown) => {
       if (listening === next) listening = null
       throw error
     })
   }
 
-  const warn = (error: unknown) => log.warn({ err: error }, 'session status: could not read what is asked for')
-
   return {
-    /** 本机的智能体有动静(`appeared` = 多了一个):订阅跟着账号走,新出现的可能正被要着。 */
-    agentsChanged(appeared: boolean): void {
-      void follow().catch(warn)
-      if (!appeared || soon) return
-      soon = setTimeout(() => {
-        soon = null
-        if (listening) void answer().catch(warn)
-      }, NEW_AGENTS_MS)
-      soon.unref?.()
+    /** 这台设备每次续上在线租约时叫一次(头一次即开机、登录后):订阅跟着账号走。 */
+    follow(): void {
+      void follow().catch((error: unknown) => log.warn({ err: error }, 'session status: could not listen for what is asked for'))
     },
     /** 设置改过:关掉了就把本机智能体存着的那一句都撤掉。 */
     async settingsChanged(): Promise<void> {
-      if (await deps.model() || !(await deps.owner())) return
-      await Promise.all([...deps.agents().keys()].map((agentUserId) => deps.publish(agentUserId, '')))
+      if (await deps.model()) return
+      const ownerId = await deps.owner()
+      if (!ownerId) return
+      await Promise.all([...(await deps.agents(ownerId)).keys()].map((agentUserId) => deps.publish(agentUserId, '')))
     },
   }
 }

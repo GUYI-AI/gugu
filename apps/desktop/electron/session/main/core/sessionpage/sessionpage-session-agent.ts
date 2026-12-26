@@ -88,6 +88,14 @@ export async function boundAppScheduleSession(ownerId: string, agentId: string, 
   return [...found][0] ?? null;
 }
 
+/** The owner's agents that live on this computer, each with its session, by the roster's binding. */
+export async function boundAgentSessions(ownerId: string, env: NodeJS.ProcessEnv): Promise<Map<string, string>> {
+  return new Map(agentsForOwner(await listAgents(env, { includeGuests: true }), ownerId).flatMap((agent) => {
+    const sessionId = cached(agent, SESSIONPAGE_SESSION_CACHE_KEY)
+    return sessionId && agent.gugu_user_id ? [[agent.gugu_user_id, sessionId] as const] : []
+  }))
+}
+
 /**
  * Exact canonical owner (session-life hydrate): the session's active binding names exactly this account.
  * Unknown owner is not "possibly this account" here — that wide reading stays with agentsForOwner.

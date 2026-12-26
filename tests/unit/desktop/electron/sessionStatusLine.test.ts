@@ -179,7 +179,7 @@ describe('when a line is written', () => {
 
   const lines = () => createSessionStatusLines({
     owner: async () => owner,
-    agents: () => agents,
+    agents: async (ownerId) => ownerId === 'owner-1' ? agents : new Map(),
     listen,
     take,
     model: async () => model,
@@ -193,7 +193,7 @@ describe('when a line is written', () => {
   /** Signed in and listening; `ask()` is then a word on the owner's topic. */
   async function listening() {
     const host = lines()
-    host.agentsChanged(false)
+    host.follow()
     await settle()
     return host
   }
@@ -222,13 +222,13 @@ describe('when a line is written', () => {
     const host = await listening()
     expect(listen).not.toHaveBeenCalled()
     owner = 'owner-1'
-    host.agentsChanged(false)
-    host.agentsChanged(false)
+    host.follow()
+    host.follow()
     await settle()
     expect(listen.mock.calls.map(([ownerId]) => ownerId)).toEqual(['owner-1'])
     expect(generate).not.toHaveBeenCalled()
     owner = 'owner-2'
-    host.agentsChanged(false)
+    host.follow()
     await settle()
     expect(stop).toHaveBeenCalledTimes(1)
     expect(listen).toHaveBeenLastCalledWith('owner-2', expect.any(Function))
@@ -237,7 +237,7 @@ describe('when a line is written', () => {
   it('subscribes again at the next change when subscribing failed', async () => {
     listen.mockRejectedValueOnce(new Error('unavailable'))
     const host = await listening()
-    host.agentsChanged(false)
+    host.follow()
     await settle()
     expect(listen).toHaveBeenCalledTimes(2)
   })
@@ -249,16 +249,6 @@ describe('when a line is written', () => {
     expect(take).toHaveBeenLastCalledWith(['agent-1', 'agent-2'])
     expect(bodies).toEqual(['指令：查日志\n工具调用：\n- Bash: grep login'])
     expect(publish.mock.calls).toEqual([['agent-1', '查第1处']])
-  })
-
-  it('asks again when an agent appears, which may already be asked for', async () => {
-    const host = await listening()
-    pending = ['agent-2']
-    host.agentsChanged(true)
-    host.agentsChanged(true)
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(take).toHaveBeenCalledTimes(1)
-    expect(publish.mock.calls).toEqual([['agent-2', '查第1处']])
   })
 
   it('keeps the stored line when the call is refused, fails or answers uselessly', async () => {

@@ -7,9 +7,9 @@ import { edition } from '@gugu/edition/main'
 import { createLogger } from '../lib/logger'
 import { subscribeDesktopOwnerBroadcast } from '../owned-agent-changes'
 import { callUtilityModel } from '../platform-utility-model'
+import { boundAgentSessions } from '../session/main/core/sessionpage/sessionpage-session-agent'
 import { createSessionStatusLines, type SessionStatusLineDeps } from '../session-status-line'
 import { supabase } from '../supabase'
-import { agentStatusFeed } from './agent-status-feed'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage-agent-identity'
 import { appSettingsService, sessionHostLocale } from './host-api/session-state'
 
@@ -71,7 +71,7 @@ function sessionStatusLineDeps(
       const auth = await signedIn()
       return auth && statusLines.wanted(auth.accessToken) ? auth.userId : null
     },
-    agents: () => new Map(agentStatusFeed.snapshot().entries.map((entry) => [entry.agentUserId, entry.sessionId])),
+    agents: (ownerId) => boundAgentSessions(ownerId, process.env),
     listen: (ownerId, asked) => subscribeDesktopOwnerBroadcast({ supabase, warn: (message) => log.warn({}, message),
       topic: `gugu:user:${ownerId}:events`, event: statusLines.event, said: 'Session status', onChanged: asked }),
     take: async (agentUserIds) => statusLines.take({ ...(await cloud()), agentUserIds }),
@@ -99,13 +99,13 @@ function sessionStatusLineDeps(
   }
 }
 
-/** 有人要看时,给本机被要的智能体写「在干什么」的那一句(edition 要的账号才订)。 */
-export function installSessionStatusLines(desktopAuthProvider: () => RuntimeAuthProvider | null): void {
-  if (!edition.statusLines) return
+/** 有人要看时,给本机被要的智能体写「在干什么」的那一句(edition 要的账号才订)。返回的 `follow` 在设备续上租约时叫。 */
+export function installSessionStatusLines(desktopAuthProvider: () => RuntimeAuthProvider | null): { follow: () => void } {
+  if (!edition.statusLines) return { follow: () => {} }
   const lines = createSessionStatusLines(sessionStatusLineDeps(edition.statusLines, desktopAuthProvider))
-  agentStatusFeed.subscribe((_agentUserId, entry, previous) => lines.agentsChanged(!!entry && !previous))
   appSettingsService.onChange((key) => {
     if (key !== 'sessions') return
     void lines.settingsChanged().catch((error: unknown) => log.warn({ err: error }, 'session status: could not take the lines down'))
   })
+  return lines
 }
