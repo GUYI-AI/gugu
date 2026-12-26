@@ -7,7 +7,7 @@ import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { sessionEvents } from './session-events';
-import { boundSessionName, onSessionNamesChanged, sessionName, sessionNamer } from './session-name';
+import { boundSessionName, knownSessionName, onSessionNamesChanged, sessionName, sessionNamer } from './session-name';
 
 /**
  * Renaming a task renames its one name (session-name.ts): a bound session's identity, otherwise its
