@@ -1022,7 +1022,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   if (tab === 'computer' && sellsComputers) {
     return (
       <div className="mk flex flex-col" data-testid="apps-computer" ref={rootRef}>
-        {tabsRow}
+        {/* The line the other tabs have under this row (`.mk-shell > .mk-market-header`): this one has no shell. */}
+        <div className="mk-bar mk-market-header border-b border-[var(--border)]">{tabs}</div>
         <Suspense fallback={null}><CloudComputerPane
           onNewAgent={(deviceId, prompt) => {
             if (prompt) composerDrafts.set(NEW_SESSION_DRAFT_KEY, prompt);
