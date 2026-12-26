@@ -23,6 +23,7 @@ import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 import { log } from '@main/lib/logger';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
+import { sandboxedAround } from '@main/core/acp/sandboxed-projects';
 import type { Terminal } from '@shared/core/terminals/terminals';
 import {
   type LifecycleScriptSpawnRequest,
@@ -35,6 +36,8 @@ const DEFAULT_ROWS = 24;
 const MAX_RESPAWNS = 2;
 
 type SpawnPolicy = {
+  /** False: Gugu opens it again by itself. */
+  startedByPerson: boolean;
   respawnOnExit: boolean;
   preserveBufferOnExit: boolean;
   watchDevServer: boolean;
@@ -102,6 +105,7 @@ export class LocalTerminalProvider implements TerminalProvider {
       options.shell ?? terminal.shellId,
       { terminalName: terminal.name },
       {
+        startedByPerson: !options.restored,
         respawnOnExit: true,
         preserveBufferOnExit: false,
         watchDevServer: true,
@@ -126,6 +130,7 @@ export class LocalTerminalProvider implements TerminalProvider {
       'system',
       undefined,
       {
+        startedByPerson: true,
         respawnOnExit,
         preserveBufferOnExit,
         watchDevServer,
@@ -157,13 +162,15 @@ export class LocalTerminalProvider implements TerminalProvider {
     }
     const shellProfile = await this.getSessionShellProfile(ptySessionId, shellIntent);
 
+    // Its commands can be the project's own, which a sandboxed agent there may have changed.
+    const setup = policy.startedByPerson || !await sandboxedAround(this.sessionPath) ? shellSetup ?? this.shellSetup : undefined;
     const intent: PtySpawnIntent = command
       ? {
           kind: 'run-command',
           cwd: this.sessionPath,
           command,
           shellProfile,
-          shellSetup: shellSetup ?? this.shellSetup,
+          shellSetup: setup,
           tmuxEnabled,
           tmuxSessionName: tmuxEnabled ? makeTmuxSessionName(ptySessionId) : undefined,
         }
@@ -171,7 +178,7 @@ export class LocalTerminalProvider implements TerminalProvider {
           kind: 'interactive-shell',
           cwd: this.sessionPath,
           shellProfile,
-          shellSetup: shellSetup ?? this.shellSetup,
+          shellSetup: setup,
           tmuxEnabled,
           tmuxSessionName: tmuxEnabled ? makeTmuxSessionName(ptySessionId) : undefined,
         };
@@ -269,7 +276,7 @@ export class LocalTerminalProvider implements TerminalProvider {
             shellSetup,
             shellIntent,
             metadata,
-            policy
+            { ...policy, startedByPerson: false }
           ).catch((e: unknown) => {
             log.error('LocalTerminalProvider: respawn failed', {
               terminalId: terminal.id,

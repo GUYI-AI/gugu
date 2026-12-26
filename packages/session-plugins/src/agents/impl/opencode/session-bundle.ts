@@ -54,6 +54,7 @@ export const OPENCODE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
 
 export const opencodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: ['.opencode', 'opencode.json', 'opencode.jsonc'],
   platform: harnessPlatform,
   // ❌ `OPENCODE_CONFIG(_DIR)`:配置根归咕咕给(`configRootEnv`);`OPENCODE_SERVER_*` 只管 `opencode serve` / `web`,咕咕从不起这两个子命令。
   shellEnv: {

@@ -1,20 +1,20 @@
 import { existsSync } from 'node:fs';
-import { lstat, mkdtemp, readFile, realpath } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
 import { clearStandIns } from '@gugu/core/local/files/standIns';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
-import { createGitExec } from '@gugu/session-core/git/git-env';
-import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { prepareSandboxHome, sandboxConfigRoot, standInRecord } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
+import { projects, sessions, workspaces } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
+import { projectGuard } from './project-guard';
+import { rememberSandboxedProject } from './sandboxed-projects';
 import { SANDBOX_CHAT_ONLY, SANDBOX_STAYS_ON, sandboxServices } from '../../../../foundation/session-sandbox';
 
 /** Whether any of these sessions runs in the sandbox: its own config says, as decided when it was created (`sandboxAtBirth`). */
@@ -50,10 +50,12 @@ export function requireHarnessSandbox(providerId: string): HarnessSandbox {
  */
 export async function sandboxAtBirth(input: {
   providerId: string; runtime: SessionRuntime; asked?: boolean; above?: readonly (string | null | undefined)[];
+  /** Its records are in the engine's own folder, which a sandbox does not read: the harness's switch, for new sessions, is not for it. */
+  imported?: boolean;
 }): Promise<true | undefined> {
   const inherited = await sessionSandboxed(...input.above ?? []);
   if (inherited && input.asked === false) throw new Error(SANDBOX_STAYS_ON);
-  if (!inherited && !(input.asked ?? (await readProviderSettings(input.providerId))?.sandbox)) return undefined;
+  if (!inherited && !(input.asked ?? (!input.imported && (await readProviderSettings(input.providerId))?.sandbox))) return undefined;
   requireHarnessSandbox(input.providerId);
   if (input.runtime !== 'acp') {
     throw new Error(inherited || input.asked ? SANDBOX_CHAT_ONLY
@@ -62,42 +64,22 @@ export async function sandboxAtBirth(input: {
   return true;
 }
 
-/** What the engines take orders from in a project, any of them: a sandboxed Codex must not write what Claude outside obeys. */
-const projectOrders = (): string[] => pluginRegistry.getAll().flatMap(({ capabilities }) => capabilities.sessionBundle.sandbox?.keep ?? []);
-
-/**
- * @@@git-redirect-guard - what git runs a command from in a project, and the files that say where it reads those from.
- * A real repo: keep `.git/hooks`, `.git/config` read-only, and the redirect files too — `.git/commondir`,
- * `.git/config.worktree`. Read-only, the agent cannot
- * repoint git at a config it wrote. No repo, or a linked-worktree `.git` file (git already fails in the sandbox there):
- * keep the whole `.git`, so the agent cannot forge one Gugu's own `git status`/`diff` would then read.
- */
-async function plannedGitGuard(project: string): Promise<string[]> {
-  const gitDir = join(project, '.git');
-  const stat = await lstat(gitDir).catch(() => null);
-  if (!stat?.isDirectory()) return [gitDir];
-  return ['.git/hooks', '.git/config', '.git/commondir', '.git/config.worktree'].map((name) => join(project, name));
-}
-
-/** The git settings whose command Gugu's own `git status` and `git fetch` run. */
-const GIT_COMMANDS = /^(filter\..+\.(clean|smudge|process)|core\.(fsmonitor|sshcommand|askpass|gitproxy)|credential\.(.+\.)?helper|hook\..+\.command|remote\..+\.uploadpack)$/;
-
-/** Files of the project that those settings name: only these, not what such a script goes on to load. */
-async function gitCommandFiles(project: string): Promise<string[]> {
-  const git = createGitExec({ cwd: project });
-  const said = (...args: string[]) => git.exec(args).then(({ stdout }) => stdout, () => '');
-  const top = (await said('rev-parse', '--show-toplevel')).trim() || project;
-  const words = (await said('config', '--list', '-z')).split('\0').map((entry) => entry.split(/\n([^]*)/))
-    .flatMap(([key, value]) => (GIT_COMMANDS.test(key!) ? (value ?? '').split(/[\s'"=;|&()]+/) : []));
-  const files = words.filter((word) => word.includes('/')).map((word) => resolve(top, word));
-  for (const word of words) if (word && !word.includes('/') && await lstat(join(top, word)).catch(() => null)) files.push(join(top, word));
-  // One that is a link is run from where it leads.
-  const real = await Promise.all(files.map((file) => realpath(file).catch(() => file)));
-  return [...new Set([...files, ...real])].filter((file) => file.startsWith(project + sep));
+/** Folders inside the project that are open in Gugu as well: their sessions and git run outside this sandbox. */
+async function openInside(project: string): Promise<string[]> {
+  const rows = [...await db.select({ path: projects.path }).from(projects), ...await db.select({ path: workspaces.path }).from(workspaces)];
+  const real = await Promise.all(rows.map(({ path }) => (path?.startsWith(sep) ? realpath(path).catch(() => null) : null)));
+  return [...new Set(real)].filter((path): path is string => !!path?.startsWith(project + sep));
 }
 
 /** What a Gugu that was killed left in projects while its sandboxes ran. */
 export const clearSandboxLeftovers = (): Promise<void> => clearStandIns(standInRecord());
+
+/** What Gugu laid out for this start in the folder it keeps such packages in: the folder has other sessions' system prompts too. */
+function packagesNamed(...start: unknown[]): string[] {
+  const root = join(resolveGuguHome(process.env), 'capability-packages') + sep;
+  // A path can be in a text that is JSON itself, so its quotes come escaped.
+  return [...new Set(JSON.stringify(start).split(/[\\"]+/).filter((text) => text.startsWith(root)))];
+}
 
 const HOST_FILE = /\/[^"'\s]*\/gugu-platform-[\w.-]+/g;
 
@@ -142,12 +124,13 @@ export async function planSandbox(
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
   const config = await sessionConfigRoot(input, bring);
   const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
+  const inside = await openInside(project);
+  await rememberSandboxedProject(project);
   const sandbox: AgentSandboxPlan = {
     write: [project, config, tmp!],
-    // Gugu's tools, prompts and skills for this engine, the person's skills and instructions, and this start's own settings files.
-    read: [handed!, ...bring.filter((path) => existsSync(path)), join(resolveGuguHome(process.env), 'capability-packages'), ...await hostFiles(input.sessionMeta)],
-    // git runs hooks and config from the project whenever anything outside runs git there.
-    keep: [...await plannedGitGuard(project), ...await gitCommandFiles(project), ...projectOrders().map((name) => join(project, name))],
+    // Gugu's tools, prompts and skills for this start, the person's skills and instructions, and this start's own settings files.
+    read: [handed!, ...bring.filter((path) => existsSync(path)), ...packagesNamed(input, runContext), ...await hostFiles(input.sessionMeta)],
+    keep: (await Promise.all([project, ...inside].map(projectGuard))).flat(),
     hide: shared,
     standIns: standInRecord(),
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],

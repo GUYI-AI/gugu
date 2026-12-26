@@ -17,7 +17,7 @@ export async function hydrateTerminal({
   if (scope.open) {
     const open = scope.open.get(terminalId);
     if (!open) throw new Error('Terminal not found');
-    return scope.provider.spawnTerminal(open);
+    return scope.provider.spawnTerminal(open, undefined, { restored: true });
   }
 
   const [row] = await db
@@ -33,5 +33,5 @@ export async function hydrateTerminal({
     .limit(1);
   if (!row) throw new Error('Terminal not found');
 
-  await scope.provider.spawnTerminal(mapTerminalRowToTerminal(row));
+  await scope.provider.spawnTerminal(mapTerminalRowToTerminal(row), undefined, { restored: true });
 }

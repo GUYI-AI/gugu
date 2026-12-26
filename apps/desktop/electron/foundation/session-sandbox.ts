@@ -1,5 +1,5 @@
 import { copyFile, mkdtemp } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context'
 
 /**
@@ -29,6 +29,10 @@ export function sessionLaunchSandboxed(sessionId: string): boolean | null {
 export function recordSessionSandbox(sessionId: string, sandbox: SessionSandbox | 'open', launch: object): void {
   launches.set(sessionId, { sandbox, launch })
 }
+
+/** Whether a sandboxed engine runs now that can write this folder. */
+export const sandboxRunsIn = (folder: string): boolean => [...launches.values()].some(({ sandbox }) =>
+  typeof sandbox === 'object' && (folder === sandbox.write[0] || folder.startsWith(sandbox.write[0] + sep)))
 
 /** The launch is over. A sandboxed session's tools stay shut until its next start has a plan. */
 export function endSessionSandbox(sessionId: string, launch: object): void {

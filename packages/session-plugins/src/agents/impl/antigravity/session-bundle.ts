@@ -245,6 +245,7 @@ export const antigravitySessionBundleDescriptor = {
    * ⇒ 咕咕要往这家的 skill / hook 里放任何东西,唯一的门就是它读的那一整根。
    */
   injectionMode: 'managed-config-root',
+  projectSettings: ['.agents', '.gemini'],
   // owner 2026-09-24:只能走订阅 —— 咕咕没有 Gemini 原生上游,格式转换又被禁止(见上面 platformModelUnnameable)。
   platform: { kind: 'unsupported', reason: '只能走用户自己的订阅:咕咕没有 Gemini 原生上游' },
   // 品牌数据根,与 `KIMI_CODE_HOME` 同类:咕咕托管配置根的那把钥匙(`configRoot.envVar`),也是用户自己挪过家时唯一的告知方式 ——

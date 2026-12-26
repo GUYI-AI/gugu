@@ -28,6 +28,7 @@ import type { ProjectSettingsProvider } from '../projects/settings/provider';
 import { resolveTmuxEnabled } from '../projects/settings/resolve-tmux-enabled';
 import { TEARDOWN_SCRIPT_WAIT_MS } from '../sessions/provision-session-error';
 import { getSessionEnvVars } from './workspace-env';
+import { sandboxedAround } from '../acp/sandboxed-projects';
 
 // 导出给 workspace-git-context(#7341:挂上来的文件夹按它自己的目录判 git)。
 export type WorkspaceFactoryContext = {
@@ -170,6 +171,8 @@ export function createWorkspaceFactory(
           },
         });
         void (async () => {
+          // `@@@scripts-by-hand`: the project's code is its agent's to change, and so is whatever these run.
+          if (await sandboxedAround(ws.path)) return;
           if (scripts?.setup && (projectSettings.autoRunSetupScriptOnSessionCreation ?? true)) {
             const setupResult = await runLifecycleScriptWithPolicy({
               workspace: ws,
@@ -224,7 +227,7 @@ export function createWorkspaceFactory(
         const latestShellSetup = latestSessionSettings.shellSetup ?? latestProjectSettings.shellSetup;
         const teardownScript = latestSessionSettings.scripts?.teardown;
 
-        if (teardownScript) {
+        if (teardownScript && !await sandboxedAround(ws.path)) {
           await runLifecycleScriptWithPolicy({
             workspace: ws,
             projectId: context.projectId,
@@ -336,13 +339,14 @@ export async function resolveSessionEnv(
 }
 
 async function resolveWorkspaceConfigPath(
-  fileSystem: Pick<IFileSystem, 'exists'>,
+  fileSystem: Pick<IFileSystem, 'stat'>,
   join: (name: string) => string
 ): Promise<string> {
   for (const name of PROJECT_CONFIG_FILE_NAMES) {
     const candidate = join(name);
-    const found = await fileSystem.exists(candidate);
-    if (found.success && found.data) return candidate;
+    const found = await fileSystem.stat(candidate);
+    // A folder there is a sandbox's stand-in (`@@@stand-ins`).
+    if (found.success && found.data.type !== 'directory') return candidate;
   }
   return join(PROJECT_CONFIG_FILE);
 }

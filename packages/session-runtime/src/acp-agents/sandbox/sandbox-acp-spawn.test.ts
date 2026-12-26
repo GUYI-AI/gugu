@@ -141,7 +141,7 @@ describe('sandboxAcpSpawn', () => {
     const { srt, load } = fakeSrt();
     vi.resetModules();
     const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
-    await sandboxAcpSpawn(launch(), { ...plan, keep: [] }, createScope(), load);
+    (await sandboxAcpSpawn(launch(), { ...plan, keep: [] }, createScope(), load)).release?.();
     srt.wrapWithSandboxArgv.mockRejectedValueOnce(new Error('no'));
     await expect(sandboxAcpSpawn(launch(), plan, createScope(), load)).rejects.toThrow('no');
     await vi.waitFor(async () => expect(await readdir(join(root, 'project'))).toEqual([]));

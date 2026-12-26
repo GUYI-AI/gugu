@@ -77,11 +77,7 @@ describe('admitSandboxedTool', () => {
     `.trim().split(/\s+/))
   })
 
-  it.each(['schedule_list', 'schedule_cancel'])('lets %s through, for another session too', async (tool) => {
-    await admitSandboxedTool(plan, tool, { session_id: 'x' })
-  })
-
-  it.each([['session_get', 'session_id', 'session_peers'], ['session_children', 'session_id', 'session_peers'], ['group_create', 'members', '请主人拉人']])(
+  it.each([['session_get', 'session_id', 'session_peers'], ['session_children', 'session_id', 'session_peers'], ['schedule_list', 'session_id', '只能看自己排的'], ['schedule_cancel', 'session_id', '请主人来'], ['group_create', 'members', '请主人拉人']])(
     'lets %s through, but not with %s', async (tool, name, instead) => {
       await admitSandboxedTool(plan, tool, {})
       await expect(admitSandboxedTool(plan, tool, { [name]: ['x'] })).rejects.toThrow(instead)

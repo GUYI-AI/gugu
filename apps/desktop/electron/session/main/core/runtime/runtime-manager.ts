@@ -17,6 +17,7 @@ import { appScope } from '@main/app/app-scope';
 import {
   getDependencyManager,
 } from '@main/core/dependencies/dependency-managers';
+import { requireTrustedGit } from '@main/core/acp/sandboxed-projects';
 import { reviewGitEnv } from './review-git-env';
 import { getGitExecutable } from '@main/core/utils/exec';
 import { detectSshAuthSock } from '@main/utils/shellEnv';
@@ -51,32 +52,31 @@ class DynamicGitExec implements BoundExec {
     private readonly connectionId?: string
   ) {}
 
-  exec(args: string[], options?: ExecOptions): Promise<ExecResult> {
-    return this.current().exec(args, options);
+  async exec(args: string[], options?: ExecOptions): Promise<ExecResult> {
+    return (await this.current(args)).exec(args, options);
   }
 
-  execStreaming(
+  async execStreaming(
     args: string[],
     onStdout: (chunk: string) => boolean | void,
     options?: ExecOptions
   ): Promise<void> {
-    return this.current().execStreaming(args, onStdout, options);
+    return (await this.current(args)).execStreaming(args, onStdout, options);
   }
 
-  execBuffer(args: string[], options?: ExecOptions): Promise<ExecBufferResult> {
-    return this.current().execBuffer(args, options);
+  async execBuffer(args: string[], options?: ExecOptions): Promise<ExecBufferResult> {
+    return (await this.current(args)).execBuffer(args, options);
   }
 
   withCwd(cwd: string): BoundExec {
     return new DynamicGitExec(cwd, this.connectionId);
   }
 
-  private current(): BoundExec {
-    return createGitExec({
-      executable: getGitExecutable(this.connectionId),
-      cwd: this.cwd,
-      env: this.env,
-    });
+  /** The git that runs `args` here, once it may (`requireTrustedGit`). */
+  private async current(args: readonly string[]): Promise<BoundExec> {
+    const options = { executable: getGitExecutable(this.connectionId), cwd: this.cwd, env: this.env };
+    const git = createGitExec(options);
+    return await requireTrustedGit(git, args) ? createGitExec({ ...options, sandboxed: true }) : git;
   }
 }
 
@@ -103,9 +103,11 @@ class LocalMachineRuntime implements MachineRuntime {
     startDesktopWorker('git-status')
   );
   readonly git = new GitRuntime({
-    statusReader: (worktree, exec) => this.gitStatus.read({
-      worktree, file: getGitExecutable(), env: exec.env,
-    }),
+    statusReader: async (worktree, exec) => {
+      const file = getGitExecutable(), { env } = exec;
+      const sandboxed = await requireTrustedGit(createGitExec({ executable: file, cwd: worktree, env }), ['status']);
+      return this.gitStatus.read({ worktree, file, env, sandboxed });
+    },
     exec: new DynamicGitExec(process.cwd()),
     watcher: this.watcher,
     onError: (context, error) =>

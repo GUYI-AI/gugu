@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '@gugu/core/local/childProcess';
+import { HarnessStartupError } from '@gugu/session-core/agents/plugins';
 import { holdStandIns } from '@gugu/core/local/files/standIns';
 import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { diskWindowsShimReader, resolvePosixNodeScriptEntry } from '@gugu/session-core/exec';
@@ -32,7 +33,7 @@ function startSrt(load: SrtLoader): Promise<Srt> {
   ready ??= (async () => {
     const srt = await load();
     const missing = srt.isSupportedPlatform() ? srt.checkDependencies().errors : [process.platform];
-    if (missing.length) throw new Error(`沙盒没能启动，这台电脑缺少它要的东西：${missing.join('；')}`);
+    if (missing.length) throw new HarnessStartupError(`沙盒没能启动，这台电脑缺少它要的东西：${missing.join('；')}`);
     await srt.initialize(
       {
         // Only local ports are ever allowed: none of them goes through the person's own proxy.
@@ -61,7 +62,7 @@ async function tryOnce(srt: Srt): Promise<void> {
   } catch (error) {
     const said = String((error as { stderr?: unknown }).stderr ?? error).trim();
     const ubuntu = await readFile('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').then((on) => on.trim() === '1', () => false);
-    throw new Error(ubuntu
+    throw new HarnessStartupError(ubuntu
       ? `沙盒没能启动：这台 Ubuntu 默认不让程序建立沙盒。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行沙盒用的 bwrap，代价是别的程序也能借 bwrap 建立隔离环境。\n\n${ALLOW_BWRAP}\n\n如果这是容器，要由管理容器的人放开。（${said}）`
       : `沙盒没能启动：系统不让程序建立沙盒。这在容器里常见，要由管理容器的人放开。（${said}）`);
   } finally {
@@ -157,7 +158,7 @@ export async function sandboxAcpSpawn(
   const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home);
 
   // macOS refuses by path, there or not; Linux mounts, so what is missing gets a stand-in (`@@@stand-ins`) until the engine has exited.
-  const { kept, release } = process.platform === 'linux' ? await holdStandIns(plan.standIns, plan.keep) : { kept: plan.keep, release: async () => {} };
+  const { kept, release } = process.platform === 'linux' ? await holdStandIns(plan.standIns, plan.write[0]!, plan.keep) : { kept: plan.keep, release: async () => {} };
   const letGo = () => { void release().catch((error: unknown) => console.warn('sandbox: a stand-in was left in the project', error)); };
   try {
     // Set inside the sandbox, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY

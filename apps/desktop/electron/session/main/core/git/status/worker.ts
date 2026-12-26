@@ -20,9 +20,9 @@ port.on('message', (request: GitStatusWorkerRequest) => {
     return
   }
   const abort = new AbortController()
-  // @@@git-untrusted-submodules — the same hardened git exec as everywhere else, so an agent-writable worktree's
+  // @@@git-untrusted-submodules - the same hardened git exec as everywhere else, so an agent-writable worktree's
   // submodule configs never run during the status this worker computes.
-  const exec = createGitExec({ executable: request.file, cwd: request.worktree, env: request.env })
+  const exec = createGitExec({ executable: request.file, cwd: request.worktree, env: request.env, sandboxed: request.sandboxed })
   const done = readGitStatus(request.worktree, exec, abort.signal)
     .then(
       (result) => port.postMessage({ id: request.id, result }),

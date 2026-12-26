@@ -45,7 +45,7 @@ async function preflightCreation(
   if (unavailable) return err(unavailable);
   try {
     return ok({ sandbox: await sandboxAtBirth({
-      providerId: ic.provider, runtime: ic.type ?? 'pty', asked: ic.sandbox, above: [above?.spawnedBySessionId, above?.parentSessionId],
+      providerId: ic.provider, runtime: ic.type ?? 'pty', asked: ic.sandbox, imported: ic.origin?.kind === 'import', above: [above?.spawnedBySessionId, above?.parentSessionId],
     }) });
   } catch (error) {
     return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });

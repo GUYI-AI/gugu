@@ -51,6 +51,12 @@ export interface SessionBundleDescriptor {
    *    就得声明成托管，于是整份复制被夹带进来（#4834 实测：一夜 70 GB）。
    */
   injectionMode: AgentInjectionMode;
+  /**
+   * Files and folders of a project this harness runs something from: its settings, hooks, plugins, MCP servers. A sandboxed
+   * agent of any harness may not write them, since this one, started outside, would act on them. Always answered; `[]` = none
+   * known. Instructions (`AGENTS.md`) are not here: they are words, and the project's own.
+   */
+  projectSettings: readonly string[];
   /** 平台额度怎么送进这一家(见 `HarnessPlatform`)。**必答**:没接的给 `{ kind: 'unsupported' }`。 */
   platform: HarnessPlatform;
   /** The legacy custom connection can supply credentials while the CLI selects its own model. */

@@ -18,6 +18,8 @@ export type LifecycleScriptSpawnRequest = {
 export type TerminalSpawnOptions = {
   command?: { command: string; args: string[] };
   shell?: TerminalShellId;
+  /** Opened again with the app, not just now by the person. */
+  restored?: boolean;
 };
 
 export interface TerminalProvider {

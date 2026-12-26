@@ -33,6 +33,7 @@ import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session
  */
 export const zcodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: [],
   platform: harnessPlatform,
   // 桥进程环境里那份 provider 表写的是宿主回环中转与宿主口令(桥启动时落成它自己的 0600 文件);网关令牌留在宿主,
   // 到期在中转上续 / 换,桥与后端都不重开。

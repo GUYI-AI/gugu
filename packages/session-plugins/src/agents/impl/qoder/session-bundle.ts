@@ -60,6 +60,7 @@ const unverifiedExtension = unverified('extension');
 
 export const qoderSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: ['.qoder'],
   platform: harnessPlatform,
   // 只有终端腿拿得到平台模型(ACP 腿的注入契约 `wired: false`,信封没有 argv 载体)。会话级 0600 BYOK settings
   // 文档里写的是宿主回环中转与宿主口令,经 `--settings <path>` 指过去;网关令牌留在宿主,到期在中转上续 / 换。

@@ -161,8 +161,6 @@ export interface ShellEnv {
 export interface HarnessSandbox {
   /** Files and folders of the person's config root that come along, read-only: skills and instructions, never settings, plugins, MCP servers or hooks. */
   bring: readonly string[];
-  /** Files in a project it runs commands from or takes orders from: written by a sandboxed agent, they would act outside later. */
-  keep: readonly string[];
   /** Variables it takes its temp folder from, besides TMPDIR. */
   tmpEnv?: readonly string[];
   evidence: string;

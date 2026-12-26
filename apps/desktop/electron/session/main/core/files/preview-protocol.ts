@@ -4,7 +4,10 @@
 
 import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
-import { FileSystem } from '@gugu/session-core/files';
+import { realpath } from 'node:fs/promises';
+import { sep } from 'node:path';
+import { openChecked } from '@gugu/core/local/files/openChecked';
+import { FileSystem, isAbsentOrDenied } from '@gugu/session-core/files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import { previewAssetChannel } from '@shared/core/fs/fsEvents';
 import { events } from '@main/lib/events';
@@ -565,6 +568,36 @@ function trackServedAsset(url: URL, registration: PreviewRegistration, resolved:
   };
 }
 
+/** A page can use the internet, so a link in its project never hands it a file from elsewhere: the file read is the one checked. */
+async function readInside(root: string, path: string): ReturnType<typeof readPreviewBytes> {
+  const outside = new Error('Preview resource outside its project');
+  try {
+    const file = await openChecked(path, async (named) => {
+      const [folder, real] = await Promise.all([realpath(root), realpath(named)]);
+      if (!real.startsWith(folder.endsWith(sep) ? folder : folder + sep)) throw outside;
+      return real;
+    });
+    try {
+      const { size } = await file.stat();
+      return size > MAX_PREVIEW_BYTES ? tooLarge(size) : { ok: true, bytes: await file.readFile() };
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    if (error !== outside) {
+      if (!isAbsentOrDenied(error)) throw error;
+      return { ok: false, response: notFound('unreadable') };
+    }
+    log.warn('Preview request outside its root', { path });
+    return { ok: false, response: new Response('forbidden', { status: 403 }) };
+  }
+}
+
+function tooLarge(totalSize: number): { ok: false; response: Response } {
+  log.warn('Preview resource too large to serve', { totalSize, limit: MAX_PREVIEW_BYTES });
+  return { ok: false, response: new Response('too large', { status: 413 }) };
+}
+
 /** 取一份资源的字节:本机读盘,别的机器经渲染层按块取。失败时直接给出该答的那个响应。 */
 async function readPreviewBytes(
   registration: PreviewRegistration,
@@ -594,15 +627,13 @@ async function readPreviewBytes(
   }
 
   if (source.kind === 'chat') return { ok: false, response: notFound('a chat document is served by its own path') };
+  if ('root' in registration && registration.root.kind === 'workspace') {
+    const { prefix, segments } = registration.root;
+    return readInside(prefix + segments.join('/'), resolved);
+  }
   const result = await localFiles.readBytes(resolved, { maxBytes: MAX_PREVIEW_BYTES });
   if (!result.success) return { ok: false, response: notFound('unreadable') };
-  if (result.data.truncated) {
-    log.warn('Preview resource too large to serve', {
-      totalSize: result.data.totalSize,
-      limit: MAX_PREVIEW_BYTES,
-    });
-    return { ok: false, response: new Response('too large', { status: 413 }) };
-  }
+  if (result.data.truncated) return tooLarge(result.data.totalSize);
   return { ok: true, bytes: result.data.bytes };
 }
 

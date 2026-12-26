@@ -15,7 +15,8 @@ export async function openChecked(path: string, allowed: (path: string) => Promi
   // Not waiting: opening a pipe would wait for its other end.
   const file = await open(await allowed(path), constants.O_RDONLY | constants.O_NONBLOCK | (mac ? NO_LINK_ANYWHERE : 0))
   try {
-    if (!mac) await allowed(await readlink(`/proc/self/fd/${file.fd}`))
+    // Windows does not say; no sandbox runs there.
+    if (process.platform === 'linux') await allowed(await readlink(`/proc/self/fd/${file.fd}`))
     return file
   } catch (error) {
     await file.close()
