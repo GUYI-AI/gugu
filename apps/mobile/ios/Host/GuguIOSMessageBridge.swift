@@ -155,9 +155,19 @@ final class GuguIOSMessageBridge {
         let reply = source?["id"] as? String
         self.resolveRecipients(args["to_user_ids"] as? [String], authorize) { response in self.queue.async {
             do {
-                let recipients = try response.get()
+                var recipients = try response.get()
                 if let value = args["whisper"] { guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { throw Self.failure("invalid_args", "Whisper must be a boolean") } }
-                let whisper = args["whisper"] as? Bool == true
+                var whisper = args["whisper"] as? Bool == true
+                // A reply keeps the whisper setting of the message it replies to, by the desktop's rule
+                // (packages/core/src/shared/replyDelivery.ts): it goes to the other end, unless it says whisper: false.
+                if let source, source["is_whisper"] as? Bool == true, args["whisper"] as? Bool != false {
+                    let to = source["to_user_ids"] as? [String] ?? []
+                    let ends = [source["sender_user_id"] as? String, to.first].compactMap { $0 }
+                    guard to.count == 1, ends.contains(context.agentUserId), let peer = ends.first(where: { $0 != context.agentUserId }) else {
+                        throw Self.failure("invalid_args", "Cannot resolve the participants of this whisper reply")
+                    }
+                    recipients = [peer]; whisper = true
+                }
                 guard !whisper || recipients?.count == 1 else { throw Self.failure("invalid_args", "Whisper requires exactly one recipient") }
                 self.perform(.chatFacts(chatId: chat, agentId: context.agentUserId), authorize) { response in self.queue.async {
                     do {
