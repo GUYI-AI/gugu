@@ -17,7 +17,7 @@ import { App } from '@capacitor/app'
 import { createPortal } from 'react-dom'
 import { Phone } from '@/lib/icons'
 import { Hint } from '@/components/ui/Tooltip'
-import type { VoiceCallOffer } from '../../../../../../shared/agent-voice-call'
+import type { VoiceCallEnd, VoiceCallOffer } from '../../../../../../shared/agent-voice-call'
 import { VoiceCallToolbar } from './voice-call-toolbar'
 import { CallDialog } from './call-dialog'
 import { useVoiceCallSlot } from './voice-call-slot'
@@ -65,7 +65,7 @@ const realtimeAvailability = replica({
   },
 })
 
-type CallError = 'mic' | 'connect' | 'realtimeFailed' | 'idleLimit' | 'durationLimit' | 'transcribe' | 'playback' | 'send' | CallSessionFailure
+type CallError = 'mic' | 'connect' | 'realtimeFailed' | VoiceCallEnd | 'transcribe' | 'playback' | 'send' | CallSessionFailure
 
 export function VoiceCallControl({ store, eligible, reachable, anchor }: { store: AcpChatStore; eligible: boolean; reachable: boolean; anchor: HTMLElement }) {
   return <VoiceCallEntry key={store.runtimeSessionId} eligible={eligible} reachable={reachable} sessionId={store.runtimeSessionId}

@@ -21,8 +21,11 @@ export type VoiceCallAnnouncement = { sessionId: string; active: boolean; callId
  * (server/server-electron-shim.ts ServerPowerMonitor). The window does (main.ts).
  */
 export type AccountWindowCalls = {
-  /** Tells the session that a voice call started, goes on or ended; false when the session did not take it. */
-  announceVoiceCall(call: VoiceCallAnnouncement): Promise<boolean>
+  /**
+   * Tells the session that a voice call started, goes on or ended: false when the session did not take it, `replaced`
+   * when another call on this computer took its place.
+   */
+  announceVoiceCall(call: VoiceCallAnnouncement): Promise<boolean | 'replaced'>
   /** The computer was asleep for this interval. */
   deviceSlept(sleep: ConfirmedSleep): void
   /** The computer woke up. */
