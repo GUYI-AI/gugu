@@ -55,6 +55,7 @@ export default {
     "going": "正在把云电脑交给你",
     "until": "用到 {{date}}",
     "refundSub": "付的钱会全额退给你",
+    "paid": "已付款 ¥{{price}}",
     "paidTitle": "付过了就不用管",
     "paidBody": "到账后自己开始交付，也会通知你，不用再付一次。",
     "notPaying": "没付，不买了",

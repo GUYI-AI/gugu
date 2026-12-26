@@ -55,6 +55,7 @@ export default {
     "going": "Getting your cloud computer ready",
     "until": "yours until {{date}}",
     "refundSub": "What you paid is being refunded in full",
+    "paid": "Paid ¥{{price}}",
     "paidTitle": "Already paid? Nothing more to do",
     "paidBody": "Delivery starts by itself when the payment arrives, and we notify you. Do not pay twice.",
     "notPaying": "I did not pay. Cancel",
