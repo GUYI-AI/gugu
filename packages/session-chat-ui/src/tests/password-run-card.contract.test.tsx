@@ -8,7 +8,9 @@ import { PASSWORD_RUN_RESULT_PREFIX, type PasswordRunResult } from '@gugu/core/s
 import { DEFAULT_CONFIG } from '@session-chat/core/config'
 import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
 import { messageUnitDef, normalizeMessage } from '@session-chat/components/rows/message/message.def'
+import { defaultChatTranslator } from '@session-chat/localization'
 import type { ChatMessage } from '@session-chat/model'
+import { mountPasswordRequestCard } from '@session-chat/password-card-mount'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import '../../../../apps/desktop/src/session/renderer/index.css'
@@ -51,20 +53,20 @@ describe('password_run card at every text size', () => {
   for (const scale of [1, 1.25, 2]) for (const width of [340, 640]) for (const open of [false, true])
     it(`${scale}x, ${width}px wide, command ${open ? 'shown' : 'folded'}`, async () => {
       document.documentElement.style.setProperty('--text-scale', String(scale))
-      const reading = await renderAndMeasureUnit(messageUnitDef, row(), makeContractCtx({ width, isCollapsed: () => open }), cut)
+      const reading = await renderAndMeasureUnit(messageUnitDef, row(), makeContractCtx({ width, isCollapsed: () => !open }), cut)
       expect(reading.inspected).toEqual(whole)
       expect(reading.dom).toBe(Math.round(reading.computed))
     })
   it.each([1, 1.25, 2])('an ordinary card has no red words on it (%sx)', async (scale) => {
     document.documentElement.style.setProperty('--text-scale', String(scale))
     const reading = await renderAndMeasureUnit(messageUnitDef, row({ name: 'Check the key', description: 'Says whether the key works.', command: 'echo ok', cwd: '/work' }),
-      makeContractCtx({ width: 640, isCollapsed: () => true }), host => ({ ...cut(host), alerts: host.querySelectorAll('[role=alert]').length }))
+      makeContractCtx({ width: 640, isCollapsed: () => false }), host => ({ ...cut(host), alerts: host.querySelectorAll('[role=alert]').length }))
     expect(reading.inspected).toEqual({ ...whole, alerts: 0 })
     expect(reading.dom).toBe(Math.round(reading.computed))
   })
   it.each([340, 640])('shows what follows a tab, a long run of spaces or a blank character in a command (%spx)', async (width) => {
     for (const gap of ['\t'.repeat(60), ' '.repeat(400), '\u2800'.repeat(60)]) {
-      const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: `echo a${gap}; echo tail` }), makeContractCtx({ width, isCollapsed: () => true }), host => {
+      const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: `echo a${gap}; echo tail` }), makeContractCtx({ width, isCollapsed: () => false }), host => {
         const pre = host.querySelector('[data-run-command]')!, lines = pre.querySelectorAll('[data-code-line] > span:last-child > div'), last = lines[lines.length - 1]!
         const box = last.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(last.lastChild!)
         const ink = range.getBoundingClientRect()
@@ -78,7 +80,7 @@ describe('password_run card at every text size', () => {
    * it sits for the picture. */
   const picture = async (width: number, changed: Partial<typeof request>) => {
     let copy!: HTMLElement
-    const reading = await renderAndMeasureUnit(messageUnitDef, row(changed), makeContractCtx({ width, isCollapsed: () => true }), host => {
+    const reading = await renderAndMeasureUnit(messageUnitDef, row(changed), makeContractCtx({ width, isCollapsed: () => false }), host => {
       copy = host.cloneNode(true) as HTMLElement
       const box = host.querySelector('[data-run-command]')?.parentElement, selection = getSelection()!
       if (box) selection.selectAllChildren(box)
@@ -131,7 +133,7 @@ describe('password_run card at every text size', () => {
     const text = '检查“演示密钥”，能用吗？“能”，就列出模型（“只读”）；“不能”，就说明原因。'.repeat(4), off: string[] = []
     for (let width = 184; width <= 640; width += 12) {
       const secrets = [{ ...request.secrets[0]!, credential: text }]
-      const reading = await renderAndMeasureUnit(messageUnitDef, row({ name: text, description: text, secrets }), makeContractCtx({ width, isCollapsed: () => true }), cut)
+      const reading = await renderAndMeasureUnit(messageUnitDef, row({ name: text, description: text, secrets }), makeContractCtx({ width, isCollapsed: () => false }), cut)
       if (reading.dom !== Math.round(reading.computed)) off.push(`${width}px: ${reading.dom - reading.computed}`)
       expect(reading.inspected, `${width}px`).toEqual(whole)
     }
@@ -140,7 +142,7 @@ describe('password_run card at every text size', () => {
   it('breaks kana and CJK punctuation where it measured them, in the font the app gives it', async () => {
     const name = 'アプリの設定とログのバックアップデータをまとめてテストサーバーのフォルダへコピーするためのスクリプト'
     for (let width = 184; width <= 896; width += 8) {
-      const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: `echo ${name}/new-old_builds\necho ${name}、（${name}）/new- old_builds`, cwd: `/work/${name}` }), makeContractCtx({ width, isCollapsed: () => true }), cut)
+      const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: `echo ${name}/new-old_builds\necho ${name}、（${name}）/new- old_builds`, cwd: `/work/${name}` }), makeContractCtx({ width, isCollapsed: () => false }), cut)
       expect(reading.inspected, `${width}px`).toEqual(whole)
       expect(reading.dom, `${width}px`).toBe(Math.round(reading.computed))
     }
@@ -154,7 +156,7 @@ describe('password_run card at every text size', () => {
       // 184px is a split pane on a computer, where the text size is always 1; a phone's card is 296px at least.
       for (const scale of [1, 1.25, 2]) for (const width of scale === 1 ? [184, 296, 519, 896] : [296, 340, 519]) {
         document.documentElement.style.setProperty('--text-scale', String(scale))
-        const reading = await renderAndMeasureUnit(messageUnitDef, row({ secrets }), makeContractCtx({ width, isCollapsed: () => false }), host => {
+        const reading = await renderAndMeasureUnit(messageUnitDef, row({ secrets }), makeContractCtx({ width, isCollapsed: () => true }), host => {
           // A name drawn past a box that clips it is a name nobody sees; the space a line wraps at has no ink.
           let unseen = 0, found = 0; const texts = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
           while (texts.nextNode()) {
@@ -176,20 +178,37 @@ describe('password_run card at every text size', () => {
     } finally { delete vault.passwordVaultBeta }
   })
   it('marks a space only where a line broke at it', async () => {
-    const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: 'echo one two three', cwd: '/work/my notes' }), makeContractCtx({ width: 640, isCollapsed: () => true }), host => ({ marks: host.querySelectorAll('[data-hung-space]').length }))
+    const reading = await renderAndMeasureUnit(messageUnitDef, row({ command: 'echo one two three', cwd: '/work/my notes' }), makeContractCtx({ width: 640, isCollapsed: () => false }), host => ({ marks: host.querySelectorAll('[data-hung-space]').length }))
     expect(reading.inspected).toEqual({ marks: 0 })
   })
   it('draws every code in the command red, also one that wraps', async () => {
-    const reading = await renderAndMeasureUnit(messageUnitDef, row(), makeContractCtx({ width: 340, isCollapsed: () => true }), host => {
+    const reading = await renderAndMeasureUnit(messageUnitDef, row(), makeContractCtx({ width: 340, isCollapsed: () => false }), host => {
       const plain = [...host.querySelectorAll('[data-run-command] [data-code-line] > span:last-child > div')].flatMap(line => [...line.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent!))
       return { plainCodes: plain.filter(text => /[‹›]|FF9E/.test(text)).length, red: host.querySelectorAll('[data-run-command] [data-code-escape]').length > 42 ? 1 : 0 }
     })
     expect(reading.inspected).toEqual({ plainCodes: 0, red: 1 })
   })
   it('keeps marks stacked in the name inside the name: the rows below it are not painted over', async () => {
-    const reading = await renderAndMeasureUnit(messageUnitDef, row({ name: '\u0e01' + '\u0e38'.repeat(35) }), makeContractCtx({ width: 640, isCollapsed: () => true }), host => ({
+    const reading = await renderAndMeasureUnit(messageUnitDef, row({ name: '\u0e01' + '\u0e38'.repeat(35) }), makeContractCtx({ width: 640, isCollapsed: () => false }), host => ({
       ...cut(host), clipped: getComputedStyle(host.querySelector('h3')!).overflowY === 'hidden' ? 1 : 0 }))
     expect(reading.inspected).toEqual({ ...whole, clipped: 1 })
     expect(reading.dom).toBe(Math.round(reading.computed))
+  })
+  it.each([[844, 1], [667, 2], [667, 4], [844, 8]])('keeps a running card whole in the room above the composer (%spx tall, %s saved entries)', async (height, entries) => {
+    await page.viewport(390, height)
+    const host = document.body.appendChild(document.createElement('div'))
+    host.style.width = '366px'
+    const secrets = Array.from({ length: entries }, (_, at) => ({ env: `KEY_${at}`, credential: `Entry ${at}`, credentialId: `c${at}`, field: 'API Key' }))
+    const dispose = mountPasswordRequestCard(host, { ...request, secrets, name: 'Check the key', description: 'Says whether the key works.', command: Array.from({ length: 20 }, (_, at) => `echo ${at}`).join('\n'),
+      requestId: 'r', origin: 'https://api.example.com', agent: 'a', sessionTitle: 'Task', sessionId: 's', deviceId: 'd', expiresAt: 0, running: true as const }, { translate: defaultChatTranslator, locale: () => 'en-US' })
+    try {
+      const card = host.querySelector<HTMLElement>('[data-password-run]')!
+      await expect.poll(() => card.getBoundingClientRect().height).toBeLessThanOrEqual(height * 0.6 + 1)
+      const box = card.querySelector('[data-run-command]')!.parentElement!, foot = card.querySelector('.gg-ask-foot')!.getBoundingClientRect()
+      // What the box holds ends at its own edge when it scrolls, and at the end of its content when it does not.
+      const drawn = getComputedStyle(box).overflowY === 'visible' ? box.getBoundingClientRect().top + box.scrollHeight : box.getBoundingClientRect().bottom
+      expect(drawn).toBeLessThanOrEqual(foot.top)
+      expect(card.scrollHeight - card.clientHeight).toBe(0)
+    } finally { dispose(); host.remove() }
   })
 })
