@@ -7,7 +7,7 @@ import { RELAUNCH_EXIT_WATCHDOG_MS } from '../../../../apps/desktop/shared/accou
 function setup(dev = false, devRelaunchFile?: string) {
   const relaunchLogger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() }
   const app = { relaunch: vi.fn(), quit: vi.fn() }
-  const process = { env: { VITE_DEV_SERVER_URL: dev ? 'http://localhost:5173' : undefined, GUGU_DEV_RELAUNCH_FILE: devRelaunchFile }, pid: 19, kill: vi.fn() }
+  const process = { env: { VITE_DEV_SERVER_URL: dev ? 'http://localhost:5173' : undefined, GUGU_DEV_RELAUNCH_FILE: devRelaunchFile }, pid: 19, kill: vi.fn(), argv: ['/gugu', '--flag'] }
   const writeFileSync = vi.fn()
   const unref = vi.fn()
   const setImmediate = vi.fn((_run: () => void) => {})

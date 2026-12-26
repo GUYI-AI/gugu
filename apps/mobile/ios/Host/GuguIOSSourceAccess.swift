@@ -22,7 +22,7 @@ final class GuguIOSSourceAccess {
             } catch { completion(.failure(error)) }
         }
     }
-    func authorizeSession(agentId: String, sessionId: String, contextEpoch: String, extraChats: [String] = [], completion: @escaping (Result<Void, Error>) -> Void) {
+    func authorizeSession(agentId: String, sessionId: String, contextEpoch: String, extraChats: [String] = [], rechecks: Int = 5, completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
             do {
                 try self.check()
@@ -39,7 +39,12 @@ final class GuguIOSSourceAccess {
                                 do {
                                     try self.check()
                                     let latest = try self.agent(agentId, sessionId, contextEpoch)
-                                    guard Set(try Self.chats(latest) + extraChats) == Set(chats) else { throw Self.failure("stale_context", "Task source lineage changed during authorization") }
+                                    let now = Set(try Self.chats(latest) + extraChats)
+                                    // The task read another chat meanwhile: the whole check again, over every chat it has now.
+                                    if now.isStrictSuperset(of: chats), rechecks > 0 {
+                                        self.authorizeSession(agentId: agentId, sessionId: sessionId, contextEpoch: contextEpoch, extraChats: extraChats, rechecks: rechecks - 1, completion: completion); return
+                                    }
+                                    guard now == Set(chats) else { throw Self.failure("stale_context", "Task source lineage changed during authorization") }
                                     completion(.success(()))
                                 }
                                 catch { completion(.failure(error)) }; return
