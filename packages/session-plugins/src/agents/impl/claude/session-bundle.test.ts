@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import type { SessionCapabilityBundle } from '@gugu/session-core/agents/plugins';
 import { describe, expect, it } from 'vitest';
-import { platformModel } from './platform-model';
-import { CLAUDE_GUGU_CAPABILITY_PACKAGE, materializeClaudeSessionBundle } from './session-bundle';
+import { claudeAcpPlatformSessionMeta, platformModel } from './platform-model';
+import { CLAUDE_GUGU_CAPABILITY_PACKAGE, claudeSessionBundleDescriptor, materializeClaudeSessionBundle } from './session-bundle';
 
 const home = join('fixtures', 'gugu-home');
 
@@ -19,6 +19,15 @@ function bundle(overrides: Partial<SessionCapabilityBundle> = {}): SessionCapabi
 }
 
 describe('Claude bundle materialization', () => {
+  it('says which of Gugu\'s files a start is told to read: its plugin folder, and its settings', () => {
+    const { acp, artifacts } = materializeClaudeSessionBundle({ surface: 'acp', lifecycle: 'fresh', cwd: home }, bundle({ packages: [CLAUDE_GUGU_CAPABILITY_PACKAGE] }));
+    const given = (sessionMeta?: unknown) => claudeSessionBundleDescriptor.sandbox!.given({ sessionMeta });
+    expect(given(acp?.meta)).toHaveLength(1);
+    expect(artifacts.every(({ path }) => path.startsWith(given(acp?.meta)[0]!))).toBe(true);
+    expect(given(claudeAcpPlatformSessionMeta({ settingsDocumentPath: '/given/s.json', env: {} }))).toEqual(['/given/s.json']);
+    expect(given()).toEqual([]);
+  });
+
   it('appends the private prompt file after TUI plugin arguments for fresh sessions only', () => {
     const source = bundle({
       packages: [CLAUDE_GUGU_CAPABILITY_PACKAGE],

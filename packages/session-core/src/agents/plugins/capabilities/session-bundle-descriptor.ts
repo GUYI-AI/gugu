@@ -4,6 +4,7 @@ import type {
   AgentInjectionMode,
   HarnessSkills,
   NativeHome,
+  HarnessSandbox,
   ShellEnv,
 } from './session-bundle-agent-home';
 import type { HarnessSelfUpdateControl } from './session-bundle-self-update';
@@ -50,6 +51,12 @@ export interface SessionBundleDescriptor {
    *    就得声明成托管，于是整份复制被夹带进来（#4834 实测：一夜 70 GB）。
    */
   injectionMode: AgentInjectionMode;
+  /**
+   * Files and folders of a project this harness runs something from: its settings, hooks, plugins, MCP servers. A sandboxed
+   * agent of any harness may not write them, since this one, started outside, would act on them. Always answered; `[]` = none
+   * known. Instructions (`AGENTS.md`) are not here: they are words, and the project's own.
+   */
+  projectSettings: readonly string[];
   /** 平台额度怎么送进这一家(见 `HarnessPlatform`)。**必答**:没接的给 `{ kind: 'unsupported' }`。 */
   platform: HarnessPlatform;
   /** The legacy custom connection can supply credentials while the CLI selects its own model. */
@@ -212,6 +219,8 @@ export interface SessionBundleDescriptor {
   skills?: HarnessSkills;
   /** 见 `ShellEnv`。 */
   shellEnv?: ShellEnv;
+  /** Declared once this harness has been run inside the sandbox; absent = the switch stays off for it. */
+  sandbox?: HarnessSandbox;
   /**
    * 这家怎么在**会话级**关掉一台 MCP server(spec `mcp-session-toggle`,`/mcp` 面板用)。
    *

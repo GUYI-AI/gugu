@@ -9,7 +9,7 @@ import { until } from '../../../../../../../../tests/support/awaitCondition';
 import { AppsService } from '@main/core/apps/apps-service';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import { installedApps, LOCAL_HOST } from '@renderer/features/apps/installed-apps';
-import { queryClient as replicas } from '@/lib/replica';
+import { followRendererSession, queryClient as replicas } from '@/lib/replica';
 
 const log = createLogger('test/notification-settings-card');
 const h = vi.hoisted(() => ({ service: null as unknown as AppsService, setPermission: vi.fn() }));
@@ -42,6 +42,7 @@ import { answerCall, type BridgeCaller } from '@main/core/apps/app-bridge';
 let ui: ReturnType<typeof createReactHarness>;
 let root: string;
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me');
   ui = createReactHarness();
   // Each cell installs its own App: what is installed (a host-pushed replica) is read anew.
   replicas.removeQueries({ queryKey: ['installedExtensions'] });

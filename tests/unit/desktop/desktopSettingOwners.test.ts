@@ -30,6 +30,8 @@ it('the account\'s settings read at startup leave this computer\'s preferences a
   const { of, calls } = desktop({ 'appSettings.getAll': () => ({ devicePreferences: meta(DEVICE_PREFERENCES_FACTORY) }), 'device-preferences:write': (next) => next })
   const { readDevicePreferences, writeDevicePreferences } = await import('../../../apps/desktop/src/lib/devicePreferences')
   const { prefetchAllAppSettings } = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
   await prefetchAllAppSettings()
   expect(readDevicePreferences()).toEqual(dark)
   writeDevicePreferences({ sidebarTint: true })

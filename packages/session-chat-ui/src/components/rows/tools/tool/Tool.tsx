@@ -62,6 +62,7 @@ import {
 
 type ToolProps = {
   item: ChatToolCall;
+  summary?: string;
   /** True when the row has a payload and is therefore a disclosure control. */
   collapsible: boolean;
   expanded: boolean;
@@ -149,9 +150,9 @@ export function Tool(props: ToolProps) {
         <span class={toolName} classList={{ [runningText]: isRunning() }}>
           {props.item.name}
         </span>
-        <Show when={props.item.inputSummary}>
+        <Show when={props.summary}>
           <span class={toolSummary} data-slot="tool-call-query">
-            {props.item.inputSummary}
+            {props.summary}
           </span>
         </Show>
         {/* 右侧这一格只在出错时显示记号。

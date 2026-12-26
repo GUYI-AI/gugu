@@ -195,7 +195,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
   let view: ReturnType<typeof computerPageView>
   try {
     view = computerPageView(page, runtime
-      ? { ready: runtime.ready, capture: params => runtime.capture(params), leaving: pageDialogsOf(page) }
+      ? { ready: runtime.ready, capture: params => runtime.capture(params), dialogs: pageDialogsOf(page) }
       : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
         ...(own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}) })
   } catch (error) { runtime?.dispose(); throw error }
@@ -232,8 +232,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
         if (!binding?.reports.length) return answer
         return [...binding.reports.splice(0).map(said => `App reported ${said}`), ...(answer === NO_LOGS ? [] : [answer])].join('\n')
       } finally {
-        // The call ends as soon as the page is known to ask, in the middle of the turn in which Electron asks here.
-        if (go) setImmediate(leavingEnded, page, go)
+        if (go) leavingEnded(page, go)
         runtime?.setActive(false); show('lent')
       }
     },

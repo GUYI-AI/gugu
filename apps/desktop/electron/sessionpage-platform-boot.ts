@@ -5,6 +5,7 @@ import {
   configurePlatformCredentialRefusalSink,
   configurePlatformMembershipListener,
   configurePlatformRelayPersistence,
+  keepCustomModelForwarder,
 } from './sessionpage/sessionpage-platform-model'
 import { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 import {
@@ -33,6 +34,7 @@ export function installSessionpagePlatformRecovery(deps: PlatformBootDeps) {
       warn: (message, fields) => relayLog.warn(fields ?? {}, message),
     },
   })
+  keepCustomModelForwarder(app.getPath('userData'))
   // 取票拒绝时先把原因发给正在运行的会话，文案跟随宿主当前语言。
   // #7103 Hand the refusal to the active session turn before returning 403, so the agent sees the reason.
   configurePlatformCredentialRefusalSink((sessionId, code) =>

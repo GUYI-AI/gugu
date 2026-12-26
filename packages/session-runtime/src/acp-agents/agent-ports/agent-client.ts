@@ -47,7 +47,8 @@ interface AgentPorts {
 export function buildAgentClient(
   connection: AcpConnectionContext,
   router: InboundRouter,
-  ports: AgentPorts
+  /** null = the engine is sandboxed: these calls would run outside it, so the client does not have them. */
+  ports: AgentPorts | null
 ): AcpClient {
   return {
     sessionEvent: params => {
@@ -59,6 +60,12 @@ export function buildAgentClient(
       return router.onPermissionRequest(connection, params);
     },
 
+    ...(ports ? hostPortMethods(connection, router, ports) : {}),
+  };
+}
+
+function hostPortMethods(connection: AcpConnectionContext, router: InboundRouter, ports: AgentPorts) {
+  return {
     readTextFile: async (params: ReadTextFileRequest): Promise<ReadTextFileResponse> => {
       return ports.fs.readTextFile(params);
     },

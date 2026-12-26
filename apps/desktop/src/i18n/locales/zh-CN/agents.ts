@@ -89,7 +89,6 @@ export default {
   "runtime": {
     "groupMine": "我的",
     "groupOthers": "其他人的",
-    "justNow": "刚刚",
     "messagePreview": {
       "connecting": "正在连接…",
       "done": "已完成",

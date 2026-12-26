@@ -22,6 +22,7 @@ export {
   type WindowsLauncherOverrides,
 } from './windows-launcher';
 export {
+  resolvePosixNodeScriptEntry,
   resolveWindowsNodeScriptEntry,
   resolveWindowsNodeScriptLaunch,
   type WindowsNodeScriptLaunch,

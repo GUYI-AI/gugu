@@ -63,11 +63,16 @@ it.each([800, 300])('in a %i high window: 设置 stays, a row shows under it, th
   expect(box.top).toBeGreaterThanOrEqual(0);
   expect(menu.scrollHeight, 'it scrolls').toBeGreaterThan(menu.clientHeight);
   const settings = byTestId('sidebar-settings-nav'), top = settings.getBoundingClientRect().top;
-  const contacts = byTestId('sidebar-contacts-nav').getBoundingClientRect();
-  expect(contacts.bottom, 'a whole row of the rest shows').toBeLessThanOrEqual(box.bottom);
+  const feedback = byTestId('me-feedback'), row = feedback.getBoundingClientRect();
+  expect(row.top).toBeGreaterThanOrEqual(settings.getBoundingClientRect().bottom);
+  expect(row.width).toBe(settings.getBoundingClientRect().width);
+  expect(row.height).toBe(settings.getBoundingClientRect().height);
+  expect(byTestId('sidebar-contacts-nav').getBoundingClientRect().top).toBeGreaterThanOrEqual(row.bottom);
+  expect(row.bottom, 'the whole feedback row shows').toBeLessThanOrEqual(box.bottom);
 
   await act(async () => { menu.scrollTop = menu.scrollHeight; });
   expect(settings.getBoundingClientRect().top).toBeCloseTo(top, 0);
+  expect(feedback.getBoundingClientRect().top).toBeLessThan(row.top);
   expect(document.elementFromPoint(settings.getBoundingClientRect().left + 60, top + 20)!.closest('button'), 'nothing covers it').toBe(settings);
   const last = [...document.querySelectorAll<HTMLElement>('[data-testid="me-space"]')].at(-1)!.getBoundingClientRect();
   expect(last.top).toBeGreaterThan(settings.getBoundingClientRect().bottom);
@@ -75,16 +80,16 @@ it.each([800, 300])('in a %i high window: 设置 stays, a row shows under it, th
 
   const teams = [...document.querySelectorAll<HTMLElement>('[data-testid="me-space"]')];
   expect(teams.map((row) => row.querySelector('.gg-menu-item-label')!.textContent), 'a team is its name alone').toEqual(teams.map((row) => row.title));
-  // From the last account back up to 联系人: whatever has the focus is wholly between the pinned head and the menu's foot.
+  // From the last account back up to feedback: whatever has the focus is wholly between the pinned head and the menu's foot.
   await act(async () => teams.at(-1)!.focus());
   const hidden: string[] = [];
   let steps = 0;
-  for (; document.activeElement !== byTestId('sidebar-contacts-nav') && steps < 40; steps++) {
+  for (; document.activeElement !== feedback && steps < 40; steps++) {
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
     const at = document.activeElement!.getBoundingClientRect(), head = document.querySelector('.gg-me-head')!.getBoundingClientRect();
     if (at.top < head.bottom - 1 || at.bottom > box.bottom + 1) hidden.push(document.activeElement!.getAttribute('aria-label') ?? document.activeElement!.textContent!);
   }
-  expect(document.activeElement, '联系人 is reached').toBe(byTestId('sidebar-contacts-nav'));
+  expect(document.activeElement, 'feedback is reached').toBe(feedback);
   expect(steps, 'by way of every App').toBeGreaterThan(seen.apps.length);
   expect(hidden, 'under the head or the foot').toEqual([]);
 });

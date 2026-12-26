@@ -170,36 +170,26 @@ describe('account processes', () => {
     expect(mints).toBe(1)
   })
 
-  it('keeps each account in its own process', async () => {
-    const [a, b] = await Promise.all([processes.ensure(A, mint), processes.ensure(B, mint)])
-    expect(a.pid).not.toBe(b.pid)
-    expect(processes.running().sort()).toEqual([A, B])
-  })
-
-  // Only the window knows its language and tone: every running account is told of a change, the ones in the background too;
-  // one started later reads it in its first line.
-  it('tells every running account what the window is drawn in, and a later start in its first line', async () => {
+  // Only the window knows its language and tone: the running account is told of a change; a later start reads it in its first line.
+  it('tells the running account what the window is drawn in, and a later start in its first line', async () => {
     let appearance: ReturnType<AccountProcessesDeps['appearance']> = { locale: 'zh-CN', dark: false }
-    const told = (account: string) => existsSync(path.join(dir(account), 'appearances.log')) ? readFileSync(path.join(dir(account), 'appearances.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+    const toldAppearances = () => existsSync(path.join(dir(A), 'appearances.log')) ? readFileSync(path.join(dir(A), 'appearances.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
     const processes = createAccountProcesses({ ...deps, appearance: () => appearance })
     try {
-      await Promise.all([processes.ensure(A, mint), processes.ensure(B, mint)])
+      await processes.ensure(A, mint)
       appearance = { locale: 'en-US', dark: true }
-      processes.appearanceChanged()
-      await vi.waitFor(() => expect([told(A), told(B)]).toEqual([[appearance], [appearance]]))
+      processes.appearanceChanged(A)
+      await vi.waitFor(() => expect(toldAppearances()).toEqual([appearance]))
       await processes.stop(A)
-      processes.appearanceChanged()
-      await vi.waitFor(() => expect(told(B)).toHaveLength(2))
-      expect(told(A), 'a stopped one is told nothing').toHaveLength(1)
+      processes.appearanceChanged(A)
       await processes.ensure(A, mint)
       expect(firstLine(A).appearance).toEqual(appearance)
+      expect(toldAppearances(), 'a stopped one is told nothing').toHaveLength(1)
     } finally {
       await processes.stopAll()
     }
   })
 
-  // The socket can be open before the device row is known: the device comes in its own report, from that very process.
-  // Reads never wait for it: null until it is reported, and the report is told (`deviceReported`).
   it('reports the device apart from serving, from the process that registered it, and never makes a read wait', async () => {
     const reported: string[] = []
     deps.env = { ...deps.env, FAKE_DEVICE_MS: '300' }
@@ -261,34 +251,30 @@ describe('account processes', () => {
   const told = (account: string) => existsSync(path.join(dir(account), 'told.log'))
     ? readFileSync(path.join(dir(account), 'told.log'), 'utf8').trim().split('\n').map(line => ({ ...JSON.parse(line), id: undefined })) : []
 
-  it('tells a voice call to its account\'s process alone, and answers what the session said', async () => {
+  it('tells a voice call to the account\'s process, and answers what the session said', async () => {
     await processes.ensure(A, mint)
-    await processes.ensure(B, mint)
     await expect(processes.announceVoiceCall(A, { sessionId: 'session-a', active: true, callId: 'call-1' })).resolves.toBe(true)
     await expect(processes.announceVoiceCall(A, { sessionId: 'elsewhere', active: true, callId: 'call-2' })).resolves.toBe(false)
     expect(told(A)[0]).toEqual({ op: 'voice-call', sessionId: 'session-a', active: true, callId: 'call-1' })
-    expect(told(B)).toEqual([])
     await processes.stop(A)
     await expect(processes.announceVoiceCall(A, { sessionId: 'session-a', active: false, callId: 'call-1' })).rejects.toThrow('No process of acct-a runs')
   })
 
-  it('tells every account\'s process of the computer\'s sleep and wake, one still coming up too', async () => {
-    await processes.ensure(A, mint)
-    void processes.ensure(B, mint)
-    await vi.waitFor(() => expect(starts(B)).toHaveLength(1))
-    processes.deviceSlept({ since: 1_000, until: 61_000, source: 'native-power' })
-    processes.hostResumed()
-    const both = [{ op: 'device-slept', since: 1_000, until: 61_000, source: 'native-power' }, { op: 'host-resumed' }]
-    await vi.waitFor(() => { expect(told(A)).toEqual(both); expect(told(B)).toEqual(both) })
+  it('tells the account\'s process of the computer\'s sleep and wake, one still coming up too', async () => {
+    void processes.ensure(A, mint)
+    await vi.waitFor(() => expect(starts(A)).toHaveLength(1))
+    processes.deviceSlept(A, { since: 1_000, until: 61_000, source: 'native-power' })
+    processes.hostResumed(A)
+    await vi.waitFor(() => expect(told(A)).toEqual([{ op: 'device-slept', since: 1_000, until: 61_000, source: 'native-power' }, { op: 'host-resumed' }]))
   })
 
-  // Cold review of #6082: a report is never logged as it came, since a page sign-in carries tokens.
-  it('names no part of a report it cannot take, a malformed page sign-in or a torn line', async () => {
+  // Cold review of #6082: a report is never logged as it came, since it can carry a secret.
+  it('names no part of a report it cannot take, a malformed answer or a torn line', async () => {
     const accessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret-part'
-    deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', id: 7, accessToken, refreshToken: 'refresh-secret' }) }
+    deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'voice-call', id: 7, accessToken, refreshToken: 'refresh-secret' }) }
     const malformed = await createAccountProcesses(deps).ensure(A, mint).then(() => null, (error: Error) => error.message)
-    expect(malformed).toContain('page-sign-in for no request')
-    deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'page-sign-in', accessToken }).slice(0, -5) }
+    expect(malformed).toContain('voice-call for no request')
+    deps.env = { ...deps.env, FAKE_RAW_REPORT: JSON.stringify({ event: 'voice-call', accessToken }).slice(0, -5) }
     const torn = await createAccountProcesses(deps).ensure(B, mint).then(() => null, (error: Error) => error.message)
     expect(torn).toContain('unreadable report')
     for (const message of [malformed, torn]) expect(message).not.toContain('eyJ')
@@ -602,9 +588,7 @@ describe('the window following its sign-in', () => {
       await starting
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-a-/))
       const homeA = host.home()!
-      expect(host.localSocket(homeA.deviceId!)).toBe('/run/acct-a.sock')
-      expect(host.localSocket('device-of-someone-else')).toBeNull()
-      expect(host.localAccount(homeA.deviceId!)).toBe(A)
+      expect(host.localAccount(homeA.deviceId!)).toEqual({ accountId: A, socket: '/run/acct-a.sock' })
       expect(host.localAccount('device-of-someone-else')).toBeNull()
 
       // Switching straight to B (no leave: switching does not sign A out). At once on the change, before B's process
@@ -612,10 +596,10 @@ describe('the window following its sign-in', () => {
       signedIn = B
       const switching = host.accountChanged()
       expect(host.home()).toEqual({ accountId: B, deviceId: null, down: false })
-      expect(host.localSocket(homeA.deviceId!)).toBeNull()
+      expect(host.localAccount(homeA.deviceId!)).toBeNull()
       await switching
       await vi.waitFor(() => expect(host!.home()?.deviceId).toMatch(/^device-of-acct-b-/))
-      expect(host.localSocket(host.home()!.deviceId!)).toBe('/run/acct-b.sock')
+      expect(host.localAccount(host.home()!.deviceId!)).toEqual({ accountId: B, socket: '/run/acct-b.sock' })
       expect(following.running()).toEqual([B])
       expect(homes).toEqual([{ accountId: A, deviceId: null, down: false }, homeA, { accountId: B, deviceId: null, down: false }, host.home()])
 

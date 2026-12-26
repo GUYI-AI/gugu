@@ -19,7 +19,7 @@ async function register(leave: Leave | null, clear: (reason: unknown) => Promise
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, deviceRuntimeHost: null },
     accountId: () => signedIn,
-    humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave, pageSignIn: async () => ({ accessToken: 'a', refreshToken: 'r' }) }, pageSignIns: null,
+    humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave }, pageSignIns: null,
     terminalsStopped, terminalsGivenTimeToStop, mayLeaveAccount: async () => true,
     desktopFiles: { forgetAccount }, getLocalDeviceSelfSnapshot: async () => null,
     serverMode: false, handleShellChannel: () => {},

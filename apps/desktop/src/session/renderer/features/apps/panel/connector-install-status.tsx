@@ -1,6 +1,6 @@
 import { Progress } from '@/components/ui/Progress';
 import { ExternalLink } from '@/lib/icons';
-import { replica, useReplica } from '@/lib/replica';
+import { ofMachine, replica, useReplica } from '@/lib/replica';
 import { libraryHostOf } from '@renderer/features/library/library-host';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { openWebLink } from '@renderer/lib/open-web-link';
@@ -9,7 +9,7 @@ import type { ConnectorInstallFailure } from './connector-installs';
 
 const installProgress = replica({
   name: 'connectorInstallProgress',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string, server: string): Promise<LibraryMcpInstallProgress | null> =>
     libraryHostOf(hostKey).mcpLibrary.installProgress(server),
   refreshEvery: 750,

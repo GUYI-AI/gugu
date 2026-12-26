@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
 // A creation in a chat binds its identity before the row; the chat's answer (mint + admission, one server transaction)
 // comes back as `admission`. The provisioner is the host's, so it is stubbed with both answers.
 vi.mock('@main/core/acp/emdash-mcp-injector', () => ({ getEmdashIdentityProvisioner: () => mocks.provisionIdentity }));
+// The sandbox decision has its own cases, on a real database (sandbox-at-birth.db.test.ts).
+vi.mock('@main/core/acp/sandbox-plan', () => ({ sandboxAtBirth: async () => undefined }));
 vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: mocks.resolveRun }));
 vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: async () => ({ path: '/work/repo' }) }));
 

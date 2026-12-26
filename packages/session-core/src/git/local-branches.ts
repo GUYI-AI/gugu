@@ -259,7 +259,7 @@ async function isDirty(exec: BoundExec): Promise<boolean> {
 
 /** Untracked files do not hold a merge back: git refuses by itself to overwrite one. */
 async function hasTrackedChanges(exec: BoundExec, worktree: string): Promise<boolean> {
-  const { stdout } = await exec.exec(['-C', worktree, 'status', '--porcelain', '--untracked-files=no']);
+  const { stdout } = await exec.withCwd(worktree).exec(['status', '--porcelain', '--untracked-files=no']);
   return stdout.trim() !== '';
 }
 

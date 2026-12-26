@@ -13,6 +13,7 @@ import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
+import { PHONE_GUIDE_RULE } from './phone-guides.mjs'
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const installId = '22a953e8-e021-4789-9fc9-e41ecb37295b'
@@ -556,6 +557,8 @@ test('a local create runs its first input directly and reads the actual Pi resul
   const fx = await fixture(async (command, hooks) => {
     assert.equal(command.prompt, '直接在任务页查日程')
     assert.match(hooks.systemPrompt, /This turn's source is task/)
+    assert.ok(hooks.systemPrompt.includes(PHONE_GUIDE_RULE))
+    assert.ok(hooks.extraTools.some((tool) => tool.name === 'guide_read'))
     await recordTurn(command, hooks, '任务页真实结果')
     return { status: 'done', text: '任务页真实结果' }
   })
@@ -750,8 +753,10 @@ test("a stop by the person holds their waiting follow-up until they send it now;
 test('the native task page approves a fixed phone operation once while a forged remote UI source is refused', async () => {
   let turns = 0
   const writes = []
+  const prompts = []
   const fx = await fixture(async (command, hooks) => {
     turns++
+    prompts.push(command.prompt)
     if (turns === 1) {
       const result = await hooks.extraTools.find((tool) => tool.name === 'phone_call').execute('calendar-create', { name: 'calendar.events.create', args: { title: '任务页确认日程', start: '2026-10-21T14:00:00+08:00', end: '2026-10-21T14:30:00+08:00' } })
       assert.equal(result.details.code, 'needs_confirmation')
@@ -793,6 +798,12 @@ test('the native task page approves a fixed phone operation once while a forged 
     const completed = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])
     assert.equal(completed.settlements[0].state, 'resolved')
     assert.match(JSON.stringify(completed.turns), /主人确认后已创建日程/)
+    // The model is told the trusted result; the chat shows only what the person answered.
+    const answered = `允许：${snapshot.settlements[0].title}`
+    assert.ok(prompts[1].startsWith(`${answered}\n\nThe phone host handled this action`))
+    assert.match(prompts[1], /"event_id":"42"/)
+    assert.equal(completed.turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'message' && item.role === 'user').at(-1).text, answered)
+    assert.doesNotMatch(JSON.stringify(completed.turns), /phone host handled|trusted result/)
   } finally { await fx.close() }
 })
 
