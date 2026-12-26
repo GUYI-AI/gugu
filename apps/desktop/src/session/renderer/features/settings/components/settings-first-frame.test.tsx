@@ -20,7 +20,7 @@ vi.mock('@renderer/lib/ipc', () => ({
 
 const stored = {
   autoGenerateName: true, autoApproveByDefault: true, autoTrustWorktrees: true, preserveNameCapitalization: true,
-  includeIssueContextByDefault: true, titleModel: 'glm-5.3-flash', titleInstructions: '',
+  includeIssueContextByDefault: true, titleModel: 'glm-5.3-flash', titleInstructions: '', statusModel: 'gpt-6-luna',
 };
 const meta = { value: stored, defaults: { ...stored, autoGenerateName: false }, overrides: { autoGenerateName: true } };
 

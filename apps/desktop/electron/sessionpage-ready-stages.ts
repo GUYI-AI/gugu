@@ -8,6 +8,7 @@ import { createBootOwnerReader } from './sessionpage/boot-owner'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
 import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
+import { installDirectMachines } from './server/direct-machine-host'
 import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
@@ -57,6 +58,7 @@ interface SessionReadyState {
   readonly deviceRuntimeHost: DeviceRuntimeHost | null
   readonly primaryGuguMcpHost: DesktopGuguMcpHost | null
   readonly crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null
+  readonly tunnelMachines: Parameters<typeof installDirectMachines>[0]['tunnelMachines']
   readonly emdashBridge: EmdashBridgeModule | null
   readonly isQuitting: boolean
   sessionpagePlatformRecovery: SessionpagePlatformRecoveryCoordinator | null
@@ -81,6 +83,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   desktopAuthProvider: Account['provider']
   getSessionpageAuth: Account['sessionpageAuth']
   localDeviceId: Identity['localDeviceId']
+  sshMachineStore: Parameters<typeof installDirectMachines>[0]['sshMachineStore']
   onSessionpageSessionLive: Parameters<typeof installLocalSessionLiveHooks>[1]
   setLocalSessionActionDispatcher: ReturnType<typeof createLocalSessionActionPort>['set']
   ensureSessionpageSessionReady: Parameters<typeof installCrossMachineSessionHost>[0]['ensureSessionpageSessionReady']
@@ -122,7 +125,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   const {
-    state, SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
+    state, SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
     getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
@@ -156,6 +159,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function installWindowServices(emdash: EmdashBridgeModule) {
     installOtherMachines({ emdash, readAuth, crossMachine })
+    installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
     installPasswordVault(emdash)
   }
 
@@ -186,6 +190,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       localSessionPeers,
       ensureSessionpageSessionReady,
     })
+    installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
     subscribeToLocalSessionStatus(() => state.mainWindow, kickInboxForAgent)
     installSessionLifeSourceHost(emdash, settleSessionLifeSources, async (from, spawnerId, text, delivery) => {
       if (delivery) {

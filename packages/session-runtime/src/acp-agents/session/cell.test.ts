@@ -127,6 +127,20 @@ describe('SessionCell prompts', () => {
     } finally { cell.dispose(); }
   });
 
+  it('keeps the page that lifts a refusal once, on how the turn ended', () => {
+    const { cell } = makeCell();
+    const helpLink = { label: 'Verify your account', url: 'https://accounts.google.com/verify' };
+    try {
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      cell.push({ kind: 'message', role: 'user', messageId: 'one', text: 'work' });
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: { message: 'refused' }, _meta: { helpLink, kept: 1 } });
+      const turn = cell.history().committed.at(-1);
+      expect(turn?.outcome).toMatchObject({ helpLink });
+      expect(turn?.foreground?._meta).toEqual({ kept: 1 });
+      expect(JSON.stringify(turn).split(helpLink.url)).toHaveLength(2);
+    } finally { cell.dispose(); }
+  });
+
   // @@@turn-identity: a runtime names each turn by its reference, so a restarted runtime never reuses a name.
   it('names each runtime turn by its own reference, so the same words across restarts are two turns', async () => {
     const first = makeCell().cell, restarted = makeCell().cell;
