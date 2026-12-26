@@ -42,6 +42,7 @@ import {
   type ToolItemView
 } from '../test-support';
 import { questionAnswerDelivery } from '@gugu/core/shared/questionAnswer';
+import { humanToolResultText } from '@gugu/core/shared/humanToolResult';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/claude-session.jsonl', import.meta.url));
 const SESSION_ID = 'f1b2c3d4-0000-4000-8000-000000000001';
@@ -356,6 +357,16 @@ describe('claude jsonl 记录源', () => {
     ]);
     const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(answer);
+  });
+
+  it('keeps an App install result typed into the terminal, which the transcript draws as a receipt', async () => {
+    const installed = humanToolResultText({ tool: 'app_install', request_id: 'r1', result: { installed: true, name: 'Lunch board' } });
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'install-user', timestamp: '2026-09-07T10:00:00.000Z', sessionId: SESSION_ID,
+        message: { role: 'user', content: installed } }),
+    ]);
+    const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(installed);
   });
 
   // The real line shape (claude record, 12-05): a delivery queued while the agent worked and the person's words typed
