@@ -242,18 +242,6 @@ const HOST_EDIT = 'guguHostEdit';
 
 type NodeWithAttrs<A> = Omit<ProseMirrorNode, 'attrs'> & { attrs: Partial<A> };
 
-function removeMentions(editor: Editor, id: string): void {
-  const tr = editor.state.tr;
-  const ranges: Array<{ from: number; to: number }> = [];
-  editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
-    if (node.type.name === 'mention' && node.attrs.id === id) {
-      ranges.push({ from: pos, to: pos + node.nodeSize });
-    }
-  });
-  for (const range of ranges.reverse()) tr.delete(range.from, range.to);
-  if (ranges.length > 0) editor.view.dispatch(tr);
-}
-
 function inlineImageIdsOf(doc: ProseMirrorNode): string[] {
   const ids: string[] = [];
   doc.descendants((node) => { if (node.type.name === INLINE_IMAGE_NODE) ids.push((node.attrs as InlineImageAttrs).id); });
@@ -647,14 +635,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       }
       chain?.insertContent(mentionInsertContent(item)).run();
       onMentionInsertRef.current?.(item);
-    },
-    prependMention(item) {
-      if (!editor || item.insertText !== undefined) return;
-      removeMentions(editor, item.id);
-      editor.commands.insertContentAt(1, mentionInsertContent(item));
-    },
-    removeMention(id) {
-      if (editor) removeMentions(editor, id);
     },
     inlineImageIds() {
       return editor ? inlineImageIdsOf(editor.state.doc) : [];
