@@ -183,8 +183,8 @@ describe('what a sandboxed start may write', () => {
   });
 
   it('reads of what Gugu wrote only what is this start\'s', async () => {
-    const { sandbox } = await start({}, ['/tmp/settings.json', '/tmp/key.sh']);
-    expect(sandbox.read).toEqual([sandbox.handed, join(shared, 'skills'), '/given', '/tmp/settings.json', '/tmp/key.sh']);
+    const { sandbox } = await start({}, ['/given/settings.json', '/given/key.sh']);
+    expect(sandbox.read).toEqual([sandbox.handed, join(shared, 'skills'), '/given', '/given/settings.json', '/given/key.sh']);
   });
 
   it('is the same folder at every start; a fork gets its own with the source\'s records, a side chat uses its source\'s', async () => {

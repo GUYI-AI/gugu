@@ -24,7 +24,7 @@ describe('Claude bundle materialization', () => {
     const given = (sessionMeta?: unknown) => claudeSessionBundleDescriptor.sandbox!.given({ sessionMeta });
     expect(given(acp?.meta)).toHaveLength(1);
     expect(artifacts.every(({ path }) => path.startsWith(given(acp?.meta)[0]!))).toBe(true);
-    expect(given(claudeAcpPlatformSessionMeta({ settingsDocumentPath: '/tmp/s.json', env: {} }))).toEqual(['/tmp/s.json']);
+    expect(given(claudeAcpPlatformSessionMeta({ settingsDocumentPath: '/given/s.json', env: {} }))).toEqual(['/given/s.json']);
     expect(given()).toEqual([]);
   });
 
