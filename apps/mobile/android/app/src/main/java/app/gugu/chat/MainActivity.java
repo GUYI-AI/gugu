@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.BackEventCompat;
 
+import ar.com.anura.plugins.backgroundmode.BackgroundModeService;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.PluginHandle;
 
@@ -43,6 +44,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GuguAppStorePlugin.class);
         registerPlugin(GuguPhoneActionsPlugin.class);
         registerPlugin(GuguNotificationChannelsPlugin.class);
+        registerPlugin(GuguOngoingNotificationPlugin.class);
+        // Before the bridge loads the background-mode plugin, which is what starts that service.
+        BackgroundModeService.shared = GuguOngoingNotification.KEEP_ALIVE;
         registerPlugin(GuguAndroidPushPlugin.class);
         registerPlugin(GuguChatNotificationsPlugin.class);
         registerPlugin(GuguAgentPlugin.class);

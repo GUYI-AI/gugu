@@ -1,0 +1,53 @@
+diff --git a/android/src/main/java/ar/com/anura/plugins/backgroundmode/BackgroundModeService.java b/android/src/main/java/ar/com/anura/plugins/backgroundmode/BackgroundModeService.java
+index 4a13443..9584c71 100644
+--- a/android/src/main/java/ar/com/anura/plugins/backgroundmode/BackgroundModeService.java
++++ b/android/src/main/java/ar/com/anura/plugins/backgroundmode/BackgroundModeService.java
+@@ -40,6 +40,18 @@ public class BackgroundModeService extends Service {
+     // Partial wake lock to prevent the app from going to sleep when locked
+     private PowerManager.WakeLock mWakeLock;
+ 
++    /**
++     * The embedding app owns the ongoing notification: it shares one with another foreground service of its own, so it
++     * gives the id and the content, and hears when this service leaves. Set before this service is started.
++     */
++    public interface SharedNotification {
++        int id();
++        Notification attach(Service service);
++        void detach(Service service);
++    }
++
++    public static volatile SharedNotification shared;
++
+     public BackgroundModeService() {}
+ 
+     /**
+@@ -109,9 +121,9 @@ public class BackgroundModeService extends Service {
+                 foregroundServiceType |= FOREGROUND_SERVICE_TYPE_MICROPHONE;
+             }
+ 
+-            startForeground(NOTIFICATION_ID, createNotification(settings), foregroundServiceType);
++            startForeground(shared.id(), shared.attach(this), foregroundServiceType);
+         } else {
+-            startForeground(NOTIFICATION_ID, createNotification(settings));
++            startForeground(shared.id(), shared.attach(this));
+         }
+ 
+         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+@@ -127,7 +139,7 @@ public class BackgroundModeService extends Service {
+      */
+     private void sleepWell() {
+         stopForeground(true);
+-        getNotificationManager().cancel(NOTIFICATION_ID);
++        shared.detach(this);
+ 
+         if (mWakeLock != null && mWakeLock.isHeld()) {
+             mWakeLock.release();
+@@ -252,7 +264,7 @@ public class BackgroundModeService extends Service {
+      * @param settings The config settings
+      */
+     private void updateNotification(BackgroundModeSettings settings) {
+-        getNotificationManager().notify(NOTIFICATION_ID, createNotification(settings));
++        getNotificationManager().notify(shared.id(), shared.attach(this));
+     }
+ 
+     static boolean isRunning() {

@@ -94,8 +94,8 @@ Apps are open source and reviewed before they reach the market. If the one you w
 The team building Gugu writes code, reviews changes and ships releases inside Gugu, alongside digital employees every day.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204c.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204c.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-statue-dark-20261227.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-statue-light-20261227.webp" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu bird being built dot by dot">
 </picture>
 
 <table>

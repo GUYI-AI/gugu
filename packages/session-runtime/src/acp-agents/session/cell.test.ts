@@ -1766,6 +1766,17 @@ describe('SessionCell prompts', () => {
     expect(JSON.stringify(woke?.items)).toContain('both sleeps finished');
   });
 
+  it('hands a question the harness did not wait for to the host and keeps it out of the transcript', () => {
+    const onAsked = vi.fn();
+    const { cell } = makeCell(new FakeAcpAgent(), { callbacks: { onAsked } });
+    const before = structuredClone(cell.transcript.history);
+    const ask = { key: 'call_1', questions: [{ question: '午饭吃什么？', options: [] }] };
+    cell.push({ kind: 'harness_ask', ask });
+    expect(onAsked).toHaveBeenCalledExactlyOnceWith(ask);
+    expect(cell.transcript.history).toEqual(before);
+    expect(cell.transcript.activeTurn).toBeNull();
+  });
+
   it('does not count a background command replayed from an earlier process', () => {
     const { cell } = makeCell();
     cell.beginReplay();

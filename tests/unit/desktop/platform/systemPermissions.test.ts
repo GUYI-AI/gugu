@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // bouncing the user into the exact-alarm settings screen. Native plugins are mocked; the adapter
 // logic runs in jsdom.
 
+const watching = (computers: number) => ({ computers, messages: false, phone: false, action: null })
+
 const mocks = vi.hoisted(() => ({
   appState: vi.fn(),
   notificationsCheck: vi.fn(),
@@ -25,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   batteryCheck: vi.fn(),
   batteryRequest: vi.fn(),
   bgEnable: vi.fn(),
-  bgUpdate: vi.fn(),
+  describeOngoing: vi.fn(),
   bgDisable: vi.fn(),
 }))
 
@@ -38,7 +40,7 @@ vi.mock('@capacitor/core', async importOriginal => {
       readStatus: mocks.readNotificationStatus,
       openSettings: mocks.openNotificationChannel,
       tidy: mocks.tidyChannels,
-    } : actual.registerPlugin(name),
+    } : name === 'GuguOngoingNotification' ? { describe: mocks.describeOngoing } : actual.registerPlugin(name),
   }
 })
 
@@ -54,7 +56,6 @@ vi.mock('@anuradev/capacitor-background-mode', () => ({
     checkBatteryOptimizations: mocks.batteryCheck,
     requestDisableBatteryOptimizations: mocks.batteryRequest,
     enable: mocks.bgEnable,
-    updateNotification: mocks.bgUpdate,
     disable: mocks.bgDisable,
   },
 }))
@@ -148,21 +149,17 @@ describe('Android notification categories', () => {
     const names = (call: { channels: Array<{ id: string; name: string }> }) => Object.fromEntries(call.channels.map(channel => [channel.id, channel.name]))
     expect(names(chinese)).toEqual({
       'gugu-alerts': '消息', 'gugu-alerts-quiet-v2': '静音消息',
-      'anuradev-capacitor-background-mode-id-v3-silent': '后台运行', 'phone-agent-host': '手机智能体',
+      'anuradev-capacitor-background-mode-id-v3-silent': '后台运行',
     })
     expect(names(english)).toEqual({
       'gugu-alerts': 'Messages', 'gugu-alerts-quiet-v2': 'Silent messages',
-      'anuradev-capacitor-background-mode-id-v3-silent': 'Background running', 'phone-agent-host': 'Phone agent',
+      'anuradev-capacitor-background-mode-id-v3-silent': 'Background running',
     })
-    expect(chinese.retired).toEqual(['default', 'gugu-alerts-quiet', 'anuradev-capacitor-background-mode-id-v3'])
+    expect(chinese.retired).toEqual(['default', 'gugu-alerts-quiet', 'anuradev-capacitor-background-mode-id-v3', 'phone-agent-host'])
     // A category that is in use is never removed: removing it would lose what the person chose for it.
     expect(chinese.retired.filter((id: string) => id in names(chinese))).toEqual([])
   })
 
-  it('gives the background category its name when the service starts', async () => {
-    await capacitorPlatform.setBackgroundWatch('咕咕正在看管 1 台机器')
-    expect(mocks.bgEnable).toHaveBeenCalledWith(expect.objectContaining({ channelName: '后台运行', channelDescription: '有人需要你回复时及时通知你' }))
-  })
 })
 
 describe('capacitor showNotification', () => {
@@ -253,43 +250,39 @@ it('opens the iOS app settings from the microphone denial action', async () => {
 describe('background watch', () => {
   beforeEach(async () => {
     mocks.bgEnable.mockResolvedValue(undefined)
-    mocks.bgUpdate.mockResolvedValue(undefined)
+    mocks.describeOngoing.mockResolvedValue(undefined)
     mocks.bgDisable.mockResolvedValue(undefined)
     // 适配器里的「已经生效的状态」是模块级的,跨用例会串 —— 每条用例先归零再数调用次数。
     await capacitorPlatform.setBackgroundWatch(null)
     mocks.bgEnable.mockClear()
-    mocks.bgUpdate.mockClear()
     mocks.bgDisable.mockClear()
+    mocks.describeOngoing.mockClear()
   })
 
-  it('starts once, then only rewrites the notification text, and stops on null', async () => {
-    await capacitorPlatform.setBackgroundWatch('咕咕正在看管 1 台机器')
+  it('tells the notification the facts, starts the service once, and stops on null', async () => {
+    await capacitorPlatform.setBackgroundWatch(watching(1))
+    expect(mocks.describeOngoing).toHaveBeenLastCalledWith({ ...watching(1), locale: 'zh-CN' })
     expect(mocks.bgEnable).toHaveBeenCalledTimes(1)
-    expect(mocks.bgEnable.mock.calls[0][0]).toMatchObject({
-      title: '咕咕正在看管 1 台机器',
-      silent: true,
-      // 后台时告诉 WebView「你还看得见」,否则 Chromium 把页面里的定时器冻掉,保活就断了。
-      disableWebViewOptimization: true,
-      // 小图标与着色都跟别的咕咕通知同一套 —— 不给的话是插件自带的图形与它自己的绿。
-      icon: 'ic_stat_gugu',
-      color: '07C160',
-    })
-    /*
-     * 正文与图标都必须**我们自己**给。2026-09-16 实测:只给标题时,模拟器通知栏里第二行显示的是
-     * 插件自带的默认句 "App will start faster" —— 一句英文,讲的还是它作者关心的事。
-     * 这条钉的就是那个默认值不许再漏出来。
-     */
-    const settings = mocks.bgEnable.mock.calls[0][0] as { text?: string }
-    expect(settings.text, '常驻通知第二行不能留给插件的默认值').toBeTruthy()
-    expect(settings.text).not.toMatch(/[A-Za-z]{4,}/)
+    // 后台时告诉 WebView「你还看得见」,否则 Chromium 把页面里的定时器冻掉,保活就断了。
+    expect(mocks.bgEnable.mock.calls[0][0]).toEqual({ silent: true, disableWebViewOptimization: true })
+    // 先说事实再起服务:服务一起来就照它写通知。
+    expect(mocks.describeOngoing.mock.invocationCallOrder[0]).toBeLessThan(mocks.bgEnable.mock.invocationCallOrder[0]!)
 
-    // 台数变了只改字 —— ❌ 关了再开:那会断一次连接,还让常驻通知闪一下。
-    await capacitorPlatform.setBackgroundWatch('咕咕正在看管 2 台机器')
+    // 台数变了只改事实 —— ❌ 关了再开:那会断一次连接,还让常驻通知闪一下。
+    await capacitorPlatform.setBackgroundWatch(watching(2))
+    expect(mocks.describeOngoing).toHaveBeenLastCalledWith({ ...watching(2), locale: 'zh-CN' })
     expect(mocks.bgEnable).toHaveBeenCalledTimes(1)
-    expect(mocks.bgUpdate).toHaveBeenCalledTimes(1)
 
     await capacitorPlatform.setBackgroundWatch(null)
     expect(mocks.bgDisable).toHaveBeenCalledTimes(1)
+  })
+
+  it('rewords the notification when the App language changes', async () => {
+    await capacitorPlatform.setBackgroundWatch(watching(1))
+    const { applyLocalePreference } = await import('../../../../apps/desktop/src/i18n/runtime')
+    applyLocalePreference('en-US', false)
+    await vi.waitFor(() => expect(mocks.describeOngoing).toHaveBeenLastCalledWith({ ...watching(1), locale: 'en-US' }))
+    expect(mocks.bgEnable).toHaveBeenCalledTimes(1)
   })
 
   /*
@@ -300,27 +293,27 @@ describe('background watch', () => {
    * 而且这件事在产品里没有任何地方显形。
    */
   it('survives an effect remount: a same-tick off/on pair must not reach the plugin at all', async () => {
-    await capacitorPlatform.setBackgroundWatch('咕咕正在看管 1 台机器')
+    await capacitorPlatform.setBackgroundWatch(watching(1))
     expect(mocks.bgEnable).toHaveBeenCalledTimes(1)
 
     // 清理与 setup 同一拍发出,❌ 不 await 中间那一个 —— 真实调用点就是这样。
     const off = capacitorPlatform.setBackgroundWatch(null)
-    const on = capacitorPlatform.setBackgroundWatch('咕咕正在看管 1 台机器')
+    const on = capacitorPlatform.setBackgroundWatch(watching(1))
     await Promise.all([off, on])
 
     expect(mocks.bgDisable).not.toHaveBeenCalled()
     expect(mocks.bgEnable).toHaveBeenCalledTimes(1)
-    expect(mocks.bgUpdate).not.toHaveBeenCalled()
+    expect(mocks.describeOngoing).toHaveBeenCalledTimes(1)
   })
 
   it('still ends up off when off is the last word', async () => {
-    await capacitorPlatform.setBackgroundWatch('咕咕正在看管 1 台机器')
-    const a = capacitorPlatform.setBackgroundWatch('咕咕正在看管 2 台机器')
+    await capacitorPlatform.setBackgroundWatch(watching(1))
+    const a = capacitorPlatform.setBackgroundWatch(watching(2))
     const b = capacitorPlatform.setBackgroundWatch(null)
     await Promise.all([a, b])
     expect(mocks.bgDisable).toHaveBeenCalledTimes(1)
     // 中间那个「2 台」是过路状态,人从来没看到过 —— ❌ 不必为它发一次原生调用。
-    expect(mocks.bgUpdate).not.toHaveBeenCalled()
+    expect(mocks.describeOngoing).toHaveBeenCalledTimes(1)
   })
 
   it('reads the battery row the way the user means it: not being optimized is what counts as on', async () => {

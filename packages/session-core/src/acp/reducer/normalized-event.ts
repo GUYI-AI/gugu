@@ -26,6 +26,7 @@ import type {
   ToolCallLocation,
 } from '@agentclientprotocol/sdk';
 import type { AttachmentRef } from '../models/attachments';
+import type { HarnessAsk } from '../harness-ask';
 import type { TurnAnnotation } from '../models/turn-annotations';
 import type { SessionCommandDefinition, SessionUsage } from '../models/config';
 import type { PlanEntryInput } from '../models/plan';
@@ -453,6 +454,11 @@ export type NormalizedEvent =
       /** Usage figures from usage_update. */
       kind: 'usage';
       usage: SessionUsage;
+    }
+  | {
+      /** A question the harness asked without waiting. The host raises it as a card; it is not part of the transcript. */
+      kind: 'harness_ask';
+      ask: HarnessAsk;
     }
   | {
       /** Session title from session_info_update. */

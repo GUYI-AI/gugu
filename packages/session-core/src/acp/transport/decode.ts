@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import type { SessionUpdate, SessionConfigOption, ToolCallContent, ToolCallLocation, RequestPermissionRequest } from '@agentclientprotocol/sdk';
 import { guguRevertPoint, type AcpPermissionParams } from '../../agents/plugins/capabilities/acp';
+import { harnessAskSchema } from '../harness-ask';
 import type { PermissionSubject } from '../models/permissions';
 import { normalizeToolContent } from './file-patch';
 import { sessionRetryingSchema } from '../models/session';
@@ -579,6 +580,9 @@ export function decodePermissionRequest(value: unknown): AcpPermissionParams {
 /** v2 notifications are decoded directly, never translated to v1 wire shapes. */
 export function decodeV2SessionUpdate(raw: unknown): NormalizedEvent {
   const update = raw as SessionUpdate;
+  // Gugu's own bridge: a question its harness asked without waiting, so there is no request to hold open.
+  const extension = raw as { sessionUpdate?: string; ask?: unknown };
+  if (extension.sessionUpdate === '_gugu_ask') return { kind: 'harness_ask', ask: harnessAskSchema.parse(extension.ask) };
   return decodeAsyncTaskUpdate(update, '_async_task_') ?? decodeStandardSessionUpdate(update);
 }
 

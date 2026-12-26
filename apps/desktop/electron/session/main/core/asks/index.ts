@@ -7,5 +7,6 @@
  * Register every source in sources.ts. respond() keeps the existing first-answer-wins
  * settlement and runtime delivery; it lives in session-timeline/service, the host handler in ask.ts.
  * This module owns deadlines, cancellation and archive withdrawal. Callers keep no clock.
+ * A question a harness asked with its own tool and did not wait for is also withdrawn once the person speaks to the session.
  */
-export { amend, ask, withdrawAll, type AskAnswer, type AskResult } from './ask';
+export { amend, ask, withdrawAll, withdrawHarnessQuestions, type AskAnswer, type AskResult } from './ask';
