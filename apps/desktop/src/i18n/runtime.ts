@@ -59,7 +59,12 @@ void i18n.use(initReactI18next).init({
   ns: ['common'],
   // @@@product-name - a sentence that means the app itself says {{brand}} (session messages: {brand}), read at each lookup.
   // One about our own services or the installed program writes 咕咕 / Gugu out: those keep their name under any brand.
-  interpolation: { escapeValue: false, defaultVariables: { get brand() { return inLanguage(brand().name, i18n.language) } } },
+  // No sentence nests another, and a filled-in value may hold any text: the nesting mark is one nobody can type.
+  interpolation: {
+    escapeValue: false,
+    nestingPrefix: '\u0000$t(',
+    defaultVariables: { get brand() { return inLanguage(brand().name, i18n.language) } },
+  },
   returnNull: false,
   initAsync: false,
   react: { useSuspense: false },
