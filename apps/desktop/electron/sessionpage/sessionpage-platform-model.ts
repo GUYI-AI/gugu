@@ -61,7 +61,7 @@ import {
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract'
 import { createLogger } from '../lib/logger'
 import { getSessions } from '../session/main/core/sessions/getSessions'
-import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, type EndpointLog } from '../foundation/stable-endpoint'
+import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, storedSecret, type EndpointLog } from '../foundation/stable-endpoint'
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
@@ -75,6 +75,7 @@ import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/rev
 import { previousModelCompaction, rewriteForSwitchedModel } from '../session/main/core/agents/model-switch-request'
 import { sessionPlatformModel } from '../session/main/core/sessions/platform-model-selection'
 import { releaseCustomModelForwarders } from '../session/main/core/agents/custom-model-forwarder'
+export { keepCustomModelForwarder } from '../session/main/core/agents/custom-model-forwarder'
 import { releaseConversionRouters } from '../session/main/core/agents/conversion-routers'
 import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
@@ -521,19 +522,9 @@ async function proxyPlatformRequest(
   })
 }
 
-function endpointSecret(): string {
-  const persistence = relayPersistence
-  const stored = persistence?.secret.read()?.secret
-  if (typeof stored === 'string' && /^[0-9a-f-]{72}$/i.test(stored)) return stored
-  const secret = randomUUID() + randomUUID()
-  // 写不进(磁盘满)也照常工作:只是这一代的会话活不过下一次重启。
-  persistence?.secret.write({ secret })
-  return secret
-}
-
 async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: string }> {
   if (credentialEndpoint) return credentialEndpoint.started
-  const secret = endpointSecret()
+  const secret = storedSecret(relayPersistence?.secret)
   const server = agentEndpointServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     const route = url.pathname.match(/^\/gugu-platform-credentials\/([a-f0-9-]+)$/)?.[1]
