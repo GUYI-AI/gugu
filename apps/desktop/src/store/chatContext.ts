@@ -174,8 +174,8 @@ export interface ChatContextValue {
   markRead: (chatId: string, seq: number) => Promise<void>
   /** Editor persistence sink; programmatic changes go through writeDraft. */
   setDraft: (chatId: string, content: SetStateAction<string>) => void
-  /** The editor's words and @ picks to the disk at every edit, ahead of setDraft's debounced store copy: a quit right after keeps them. */
-  keepDraft: (chatId: string, draft: { text?: string; mentions?: DraftMention[] }) => void
+  /** The editor's words to the disk at every edit, drawn later by setDraft: a quit right after keeps them. */
+  keepDraft: (chatId: string, text: string) => void
   // @@@at-mention-draft (#4304/#951)
   setDraftMentions: (chatId: string, mentions: SetStateAction<DraftMention[]>) => void
   // @@@draft-attachment (#1872)
@@ -370,7 +370,7 @@ export function useDraftStore(accountId: string | null = null) {
     latest.current = current
     setState(current)
   }
-  // A retiring composer's final mirror flush must not write after its account is gone.
+  // A retiring composer's final write must not land after its account is gone.
   const generation = useMemo(() => accountId ? {} : null, [accountId])
   const active = useRef(generation)
   useLayoutEffect(() => {
@@ -387,8 +387,8 @@ export function useDraftStore(accountId: string | null = null) {
     if (draw) setState(latest.current)
     writeChatDraft(owner, chatId, next)
   }, [generation])
-  const keepDraft = useCallback((chatId: string, { text, mentions }: { text?: string; mentions?: DraftMention[] }) =>
-    write(chatId, (draft) => ({ ...draft, ...(text !== undefined && { text }), ...(mentions && { mentions }) }), false), [write])
+  const keepDraft = useCallback((chatId: string, text: string) =>
+    write(chatId, (draft) => ({ ...draft, text }), false), [write])
   const setDraft = useCallback((chatId: string, content: SetStateAction<string>) =>
     write(chatId, (draft) => ({ ...draft, text: typeof content === 'function' ? content(draft.text ?? '') : content })), [write])
   const setDraftMentions = useCallback((chatId: string, mentions: SetStateAction<DraftMention[]>) =>
