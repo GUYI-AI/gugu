@@ -122,7 +122,8 @@ export interface AppPlatform {
   /** Bind the account captured by an explicit human action; never startup/reconciliation. */
   resumeAgentsAfterAccountClosure?: (expectedOwnerId: string) => Promise<void>
   kind: 'electron' | 'capacitor' | 'web'
-  documentTitle: string
+  /** What follows the brand's name in the window title. */
+  documentTitleSuffix: string
   textSelection?: NativeTextSelection
   capabilities: PlatformCapabilities
   /** Login callbacks arrive before the authenticated navigation tree exists. */

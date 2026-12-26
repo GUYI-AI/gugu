@@ -1,6 +1,7 @@
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { useBrand } from './lib/brand-react'
 import { LoginPage } from './pages/LoginPage'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
@@ -138,9 +139,10 @@ function AppScreens() {
     updateUser: sessionCoordinator.updateUser,
     logout,
   }
+  const { wordmark } = useBrand()
   useEffect(() => {
-    document.title = platform.documentTitle
-  }, [])
+    document.title = wordmark + platform.documentTitleSuffix
+  }, [wordmark])
 
   // #5048 会话页投递卡对「自己发的」消息用本地 profile 显示发信人(spec delivery-envelope)。
   useEffect(() => {

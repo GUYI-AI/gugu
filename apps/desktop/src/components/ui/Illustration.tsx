@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/cn'
+import { brandViews, useBrand } from '@/lib/brand-react'
 import { mountDotArt } from './dotArt'
 import './illustration.css'
 
@@ -18,11 +19,23 @@ const PATTERNS = {
   'no-tasks': () => import('@/assets/illustrations/no-tasks.json'),
 }
 
+type IllustrationProps = { name: keyof typeof PATTERNS; className?: string; plain?: boolean }
+const BOX = 'relative -mb-2.5 aspect-[160/104] min-h-0 w-[160px]'
+
+/** An empty page's picture: ours, the organization's in the same box, or none. `plain`: ours whatever the brand (a preview of it). */
+export function Illustration({ name, className, plain }: IllustrationProps) {
+  const { emptyBare } = useBrand(), { EmptyPicture } = brandViews()
+  const drawing = <Drawing name={name} className={className} />
+  if (plain) return drawing
+  if (emptyBare) return null
+  return EmptyPicture ? <EmptyPicture className={cn(BOX, className)} fallback={drawing} /> : drawing
+}
+
 /**
  * A decorative dot drawing for an empty page (aria-hidden, no tab stop). Still until tapped; three taps come back to the start.
  * The box is 160 × 104 with a 115–128 px figure in it; it gives way when its column runs out of height.
  */
-export function Illustration({ name, className }: { name: keyof typeof PATTERNS; className?: string }) {
+function Drawing({ name, className }: IllustrationProps) {
   const host = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
@@ -33,7 +46,7 @@ export function Illustration({ name, className }: { name: keyof typeof PATTERNS;
     })
     return () => { left = true; unmount?.() }
   }, [name])
-  return <div ref={host} aria-hidden data-illustration={name} className={cn('gg-illustration relative -mb-2.5 aspect-[160/104] min-h-0 w-[160px]', className)}>
+  return <div ref={host} aria-hidden data-illustration={name} className={cn('gg-illustration', BOX, className)}>
     <canvas ref={canvas} className="absolute block" />
   </div>
 }

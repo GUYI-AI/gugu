@@ -19,7 +19,7 @@ export default {
       "error": {
         "invalidPath": "The path is invalid",
         "pathBlocked": "Security policy prevents access to this folder",
-        "timeout": "The remote folder service did not respond. Confirm the host is online and running the latest Gugu version, then retry.",
+        "timeout": "The remote folder service did not respond. Confirm the host is online and running the latest {{brand}} version, then retry.",
         "unauthorized": "Access is not authorized",
         "unknown": "Unknown error",
         "unreachable": "Could not connect to the device. Try again later.",
@@ -53,7 +53,7 @@ export default {
         "invalid": "A folder name cannot be . or .. or contain /",
         "exists": "An item with this name already exists",
         "permission": "You do not have permission to create a folder here",
-        "unsupported": "The Gugu version on the device is too old to create folders",
+        "unsupported": "The {{brand}} version on the device is too old to create folders",
         "unknown": "Could not create the folder. Try again"
       },
       "broadRoot": "This is the root folder; the agent could change any file on the device. Pick a specific folder instead.",

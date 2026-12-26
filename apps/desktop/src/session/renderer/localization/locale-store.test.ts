@@ -99,9 +99,11 @@ function projectCatalogLookupKeys(): string[] {
   ].sort();
 }
 
+/** Without the product name: it is always filled in, and one language may leave it out (已填入，以后不再询问 / Gugu will not ask again). */
 function interpolationVariables(message: string): string[] {
   return [...message.matchAll(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g)]
     .map((match) => match[1])
+    .filter((name) => name !== 'brand' && name !== 'brandLowercaseDefault')
     .sort();
 }
 

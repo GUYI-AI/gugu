@@ -6,8 +6,9 @@
 [data-theme="light"] .gugu-auth-brand { background: var(--primary); color: var(--primary-fg); }
 .gugu-auth-motion { position: absolute; inset: 0; isolation: isolate; background-color: inherit; }
 .gugu-auth-motion iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; contain: strict; }
+.gugu-auth-page[data-mobile] .gugu-auth-phone-logo { display: block; width: 48px; height: 48px; margin: 0 0 var(--spacing-md); object-fit: contain; }
 .gugu-auth-brand-copy { position: relative; z-index: 2; pointer-events: none; }
-.gugu-auth-brand-line { margin: 0; font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: 500; }
+.gugu-auth-brand-line { margin: 0; white-space: pre-line; font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: 500; }
 .gugu-auth-brand-sub { margin: 8px 0 0; font-size: var(--font-body); line-height: var(--lh-body); opacity: .78; }
 /* The column hangs from one height, not from its middle: the mark and the title stay put from step to step, however long the step is. */
 .gugu-auth-pane { display: flex; align-items: flex-start; justify-content: center; min-width: 0; padding: max(40px, calc(50svh - 270px)) 24px 40px; -webkit-app-region: no-drag; }

@@ -1,6 +1,6 @@
 export const enUSConversationMessages = {
   'groupSettings.hideHistoryRetired': 'Hiding group history is no longer available. Your settings were not changed.',
-  'nativePublication.denied': 'This message was not synced. Gugu will automatically try once more when you restart it.',
+  'nativePublication.denied': 'This message was not synced. {brand} will automatically try once more when you restart it.',
   'humanDm.friendshipRequired': 'You can’t message this person right now. You need to be friends.',
   'details.title': 'Details',
   'details.children': 'Child agents',
@@ -28,7 +28,7 @@ export const enUSConversationMessages = {
 };
 export const zhCNConversationMessages: Record<keyof typeof enUSConversationMessages, string> = {
   'groupSettings.hideHistoryRetired': '隐藏历史功能已下线，设置未更改',
-  'nativePublication.denied': '这条消息未同步出去，重启咕咕后会自动再试一次。',
+  'nativePublication.denied': '这条消息未同步出去，重启{brand}后会自动再试一次。',
   'humanDm.friendshipRequired': '当前无法私聊，双方需为好友',
   'details.title': '详情',
   'details.children': '子智能体',

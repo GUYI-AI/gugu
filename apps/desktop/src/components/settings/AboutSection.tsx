@@ -2,20 +2,19 @@ import { useState } from 'react'
 import { replica, useReplica, type Replica } from '../../lib/replica'
 import { appVersion } from '../../lib/appVersion'
 import { Unknown } from '../ui/Unknown'
-import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { ChevronRight, Star } from '@/lib/icons'
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link'
-import { GUGU_REPO_URL } from '../../lib/guguRepo'
 import { platform } from '../../platform'
 import { Button } from '../ui/Button'
 import { SettingsNote, SettingsPage } from './SettingsPrimitives'
 import { Trans, useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { rendererLogger } from '../../lib/log'
+import { inLanguage, inTheme } from '@/lib/brand'
+import { useBrand } from '@/lib/brand-react'
 import { siteOrigin } from '@gugu/core/shared/siteOrigin'
 
-const APP_ICON_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 const updateLog = rendererLogger('about-update')
 
 /** 主进程那个状态值的形状(main.ts UpdateCheckResult),推来的与问来的是同一个东西。 */
@@ -61,7 +60,8 @@ const applyStatus = (detail: UpdateStatusDetail | null | undefined) => {
 window.addEventListener(UI_EVENTS.updateStatus, (event) => applyStatus((event as CustomEvent<UpdateStatusDetail>).detail))
 
 export function AboutSection() {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
+  const worn = useBrand(), name = inLanguage(worn.name, i18n.language), { repo } = worn
   const showUpdates = platform.capabilities.appUpdates
   const reading = useReplica(appUpdateState, showUpdates ? [] : null)
   const updateStatus = reading.state === 'value' ? reading.value : null
@@ -94,9 +94,9 @@ export function AboutSection() {
     <SettingsPage>
       <div className="gg-about">
         {/* @@@1323-m6 图标 76/20 是品牌资产的固定几何(#2964 e2e 钉死 76×76),不进入通用头像/圆角梯。 */}
-        <img src={APP_ICON_URL} alt={t('about.iconAlt')} draggable={false} className="gg-about-icon" style={{ width: 76, height: 76, borderRadius: 20 }} />
-        <div className="gg-about-brand">{t('about.brand')}</div>
-        <div className="gg-about-text">{t('about.tagline')}</div>
+        <img src={inTheme(worn.icon)} alt={t('about.iconAlt')} draggable={false} className="gg-about-icon" style={{ width: 76, height: 76, borderRadius: 20 }} />
+        <div className="gg-about-brand">{name}</div>
+        <div className="gg-about-text">{inLanguage(worn.tagline, i18n.language)}</div>
         <div className="gg-about-version">
           {live.state !== 'error' && <span className="gg-about-text">{t('about.currentVersion')} <span className="whitespace-nowrap">{version ?? <Unknown className="w-12" />}</span></span>}
           {/* @@@5813 更新说明在网站上那一页:装完新版第一次打开时会自己带他去一次,这里是随时回头再看的入口(product spec)。
@@ -124,10 +124,10 @@ export function AboutSection() {
               {pending === true ? t('about.checking') : t('about.checkUpdates')}
             </Button>
           ))}
-          <Button variant="secondary" size="sm" data-testid="about-github-star" onClick={() => openExternalLinkInBrowser(GUGU_REPO_URL)}>
+          {repo && <Button variant="secondary" size="sm" data-testid="about-github-star" onClick={() => openExternalLinkInBrowser(repo)}>
             <Star size={16} aria-hidden="true" />
             {t('about.githubStar')}
-          </Button>
+          </Button>}
         </div>
         {updateMessage && <SettingsNote className="gg-about-status">{updateMessage}</SettingsNote>}
         {queryFailed && updateStatus?.status !== 'error' && <SettingsNote className="gg-about-status">{t('shell.update.errorFallback', { ns: 'main' })}</SettingsNote>}

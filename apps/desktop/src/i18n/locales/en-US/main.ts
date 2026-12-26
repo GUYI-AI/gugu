@@ -161,19 +161,19 @@ export default {
     "importedFrom": { "chatgpt": "ChatGPT", "grok-bot": "Grok Bot", "workbuddy": "WorkBuddy", "unknown": "an outside source" }
   },
   "agentHome": {
-  "nativeHistorySummary": "Previous Gugu sessions: {{removed}} moved, {{pending}} pending, {{retained}} retained; {{unowned}} belong to other profiles",
+  "nativeHistorySummary": "Previous {{brand}} sessions: {{removed}} moved, {{pending}} pending, {{retained}} retained; {{unowned}} belong to other profiles",
   "preparation": { "preparing": "Preparing migration", "copying": "Importing configuration and sessions", "history": "Preparing history", "elapsedLabel_one": "{{label}}, {{count}} second elapsed", "elapsedLabel_other": "{{label}}, {{count}} seconds elapsed" },
 
   "migrationDeferredTitle": "Configuration migration deferred",
   "migrationSpaceNotice": "Not enough disk space. Free {{size}} GB for automatic migration on the next startup. Existing sessions remain available.",
   "migrationNoticeTitle": "Configuration migration complete",
-  "migrationNoticeCopied": "This update migrated {{names}} configuration to Gugu, including your sign-in, skills, and session history.",
-  "migrationNotice": "This update migrated {{names}} configuration to Gugu.",
+  "migrationNoticeCopied": "This update migrated {{names}} configuration to {{brand}}, including your sign-in, skills, and session history.",
+  "migrationNotice": "This update migrated {{names}} configuration to {{brand}}.",
   "migrationSkipped_one": "View {{count}} skipped item",
   "migrationSkipped_other": "View {{count}} skipped items",
   "migrationView": "View",
   "codexUpgradeReloginTitle": "Sign in to {{name}} again",
-  "codexUpgradeRelogin": "Gugu and other clients cannot share a ChatGPT sign-in. Sign in again in Gugu so that another client does not invalidate the sign-in.",
+  "codexUpgradeRelogin": "{{brand}} and other clients cannot share a ChatGPT sign-in. Sign in again in {{brand}} so that another client does not invalidate the sign-in.",
   "signInSettings": "Sign-in settings",
   "configurationImportFailed": "Could not import the configuration. Try again.",
   "migrationReadFailed": "Could not read the configuration migration results.",
@@ -188,7 +188,7 @@ export default {
     "models": "Models"
   },
   "issue": {
-    "kept": "Already changed in Gugu; kept, not overwritten",
+    "kept": "Already changed in {{brand}}; kept, not overwritten",
     "historyLimit": "Outside the recent 4 GiB session budget; the original is unchanged",
     "groupHistoryLimitSummary_one": "{{count}} older session was not migrated; the original is unchanged",
     "groupHistoryLimitSummary_other": "{{count}} older sessions were not migrated; the originals are unchanged",
@@ -221,10 +221,10 @@ export default {
   "states": {
     "unchanged": "Unchanged",
     "userChanged": "Changed in terminal",
-    "guguChanged": "Changed in Gugu",
+    "guguChanged": "Changed in {{brand}}",
     "bothChanged": "Both changed, select to replace with the terminal copy",
     "userAdded": "Added in terminal",
-    "userDeleted": "Deleted in terminal · kept in Gugu"
+    "userDeleted": "Deleted in terminal · kept in {{brand}}"
   }
 },
   "controlWatch": {
@@ -240,7 +240,7 @@ export default {
   },
   "referralPreview": {
     "contactCaption": "Scan to add me as a contact",
-    "contactFooter": "Connect your AI collaboration network with Gugu",
+    "contactFooter": "Connect your AI collaboration network with {{brand}}",
     "noNumber": "A contact card is unavailable until a Gugu number is assigned.",
     "invite": "Invite friends",
     "code": "My invitation code",
@@ -248,7 +248,7 @@ export default {
     "copyLink": "Copy invitation link",
     "sharePurpose": "Sharing purpose",
     "myCard": "My contact card",
-    "inviteToGugu": "Invite friends to Gugu",
+    "inviteToGugu": "Invite friends to {{brand}}",
     "optionalCode": "Invitation code (optional)",
     "placeholder": "Enter a code if you have one"
 },
@@ -361,8 +361,8 @@ export default {
     },
   },
   "agentWatch": {
-    "backgroundWatch_one": "Gugu is monitoring 1 machine",
-    "backgroundWatch_other": "Gugu is monitoring {{count}} machines",
+    "backgroundWatch_one": "{{brand}} is monitoring 1 machine",
+    "backgroundWatch_other": "{{brand}} is monitoring {{count}} machines",
     "projects": {
       "title": "Folders",
       "loading": "Loading folders…",
@@ -412,7 +412,7 @@ export default {
       "fileMissing": "The file is no longer on the device.",
       "fileChanged": "The file changed while it was being read. Try again.",
       "tooLarge": "This file is over {{limit}}, too large to preview here. Download it to open it with an app on your phone.",
-      "computerOutdated": "Gugu on that computer is out of date. Update it to download large files.",
+      "computerOutdated": "{{brand}} on that computer is out of date. Update it to download large files.",
       "readFailed": "Could not read the file from the device. Try again.",
       "modePreview": "Preview",
       "modeBrowser": "Browser",
@@ -497,9 +497,9 @@ export default {
       "failed": "Could not create the agent",
       "failure": {
         "agent-install-failed": "The device could not install the agent. Try again.",
-        "agent-runtime-missing": "Gugu on the device is missing a component this agent needs. Update it and try again.",
+        "agent-runtime-missing": "{{brand}} on the device is missing a component this agent needs. Update it and try again.",
         "machine-sign-in-required": "Sign in to the device over SSH from your computer, then try again.",
-        "machine-outdated": "The device is running an older version of Gugu. Update it and try again.",
+        "machine-outdated": "The device is running an older version of {{brand}}. Update it and try again.",
         "model-service-unreachable": "The device cannot reach the Gugu model service. Check its network, or use the agent's own model.",
         "agent-signed-out": "This agent is not signed in on the device. Sign in and try again.",
         "agent-not-found": "The device does not have this agent. Choose another agent.",
@@ -558,26 +558,24 @@ export default {
       "browser": "Could not open the authorization browser. Try again.",
       "exchange": "Could not complete Google sign-in. Check your network and try again.",
       "storage": "Could not save or read this sign-in attempt. Try again.",
-      "callbackUnavailable": "Could not receive the sign-in callback. Reopen Gugu and try again."
+      "callbackUnavailable": "Could not receive the sign-in callback. Reopen {{brand}} and try again."
     },
     "changeEmail": "Change email",
     "continue": "Continue",
     "emailPlaceholder": "Email address",
     "emailRequired": "Enter your email address",
     "failed": "The operation failed. Try again later.",
-    "headline": "Don't do it yourself.<break />Let AI.",
-    "welcome": "Welcome to Gugu",
+    "welcome": "Welcome to {{brand}}",
     "subtitle": "Sign in and start working with AI",
-    "brandSubtitle": "What you want to do, Gugu helps you get done.",
     "emailLabel": "Email",
     "signup": {
       "start": "Create an account",
       "back": "Back to sign-in",
       "agree": "Agree and continue",
       "disagree": "Disagree",
-      "declined": "You cannot use Gugu without agreeing. Your email address will not be sent to us.",
+      "declined": "You cannot use {{brand}} without agreeing. Your email address will not be sent to us.",
       "saveFailed": "Could not save your consent. Try again.",
-      "consentRequired": "Update Gugu before creating an account.",
+      "consentRequired": "Update {{brand}} before creating an account.",
       "notRegistered": "This email is not registered yet. Choose Change email, then Create an account."
     },
     "otpLabel": "Verification code",
@@ -607,9 +605,6 @@ export default {
     "resendCountdown": "Resend code ({{seconds}}s)",
     "retry": "Retry",
     "verifyFailed": "Could not verify the code. Try again."
-  },
-  "brand": {
-    "name": "Gugu"
   },
   "buildArtifact": {
     "expand": "Expand build tag and test notes",
@@ -714,7 +709,7 @@ export default {
       "notificationsChatDescription": "New direct messages, and group messages addressed to you",
       "notificationsAgentGroup": "{{count}} agents",
       "notificationsGoToSession": "Open session",
-      "notificationsGugu": "Gugu",
+      "notificationsGugu": "{{brand}}",
       "notificationsHandled": "Handled",
       "notificationsRejected": "Denied",
       "notificationsUndeliveredOne": "1 message was not delivered",
@@ -735,23 +730,23 @@ export default {
       "notificationsUpdated": "Updated",
       "notificationsUpdating": "Updating",
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Things waiting on you and recent alerts show up here." },
-      "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
-      "notificationsBlocked": "The system is blocking Gugu's notifications.",
-      "notificationsOff": "Gugu notifications are not on yet.",
+      "notificationsScope": "These settings cover {{brand}} messages only. Notifications for agents are set on the Agents page.",
+      "notificationsBlocked": "The system is blocking {{brand}}'s notifications.",
+      "notificationsOff": "{{brand}} notifications are not on yet.",
       "notificationsTurnOn": "Turn on notifications",
       "notificationsSound": "Notification sound",
       "notificationsSoundAria": "Enable notification sound",
-      "notificationsAndroidReceiving": "Gugu is receiving new messages",
+      "notificationsAndroidReceiving": "{{brand}} is receiving new messages",
       "notificationsTest": "System banners",
       "notificationsTestAction": "Send a test notification",
       "notificationsTestAria": "Send a test notification",
-      "notificationsTestTitle": "Gugu",
+      "notificationsTestTitle": "{{brand}}",
       "notificationsTestBody": "This is a test notification. This banner indicates that notifications are working.",
       "notificationsTestSent": "The system accepted the notification. If no banner appears, the alert style is set to None. Go to Me → Device control → Notifications to open system settings and change it to Banners or Alerts.",
-      "notificationsTestRejected": "The system did not show the notification: Gugu does not have notification permission. Turn it on in Me → Device control → Notifications.",
+      "notificationsTestRejected": "The system did not show the notification: {{brand}} does not have notification permission. Turn it on in Me → Device control → Notifications.",
       "notificationsTestFailed": "This device does not support system notifications.",
       "notificationsTestSentMobile": "The system accepted the notification. If nothing appears, check that Allow notifications and Banners above are on.",
-      "notificationsAndroidAppDisabled": "Android has turned off Gugu notifications.",
+      "notificationsAndroidAppDisabled": "Android has turned off {{brand}} notifications.",
       "notificationsAndroidChannelDisabled": "Android has turned off this category of chat notifications.",
       "notificationsAndroidChannelQuiet": "This category of chat notifications is set to show without a banner.",
       "notificationsAndroidAsk": "Did a banner appear?",
@@ -761,7 +756,7 @@ export default {
       "notificationsAndroidBannerSettings": "In Android settings, turn on banners and turn off Mark as unimportant if that option is available.",
       "notificationsAndroidUnconfirmed": "The test notification could not be sent. Check your Android notification settings.",
       "notificationsAndroidOpen": "Open settings",
-      "notificationsTestRejectedMobile": "The system did not show the notification: Gugu does not have notification permission. Turn on Allow notifications above.",
+      "notificationsTestRejectedMobile": "The system did not show the notification: {{brand}} does not have notification permission. Turn on Allow notifications above.",
       "terminal": "Allow starting agents in terminal (TUI) mode",
       "terminalDescription": "When on, a new agent lets you pick General or Terminal; General stays the default. Existing agents are unchanged.",
       "helpImprove": "Help improve Gugu",
@@ -779,7 +774,7 @@ export default {
     "guguNumberUnassigned": "Gugu ID not assigned",
     "my": "Me",
     "apps": {
-      "intro": "Apps installed on this phone from chat cards or the market. Apps built into Gugu are not listed.",
+      "intro": "Apps installed on this phone from chat cards or the market. Apps built into {{brand}} are not listed.",
       "empty": "No Apps installed yet.",
       "from": "Version {{version}}, from {{name}}",
       "fromMarket": "Version {{version}}, from the Gugu market",
@@ -946,7 +941,7 @@ export default {
         "fullScreen": "Full screen",
         "feedback": "Send feedback",
         "releaseNotes": "Release notes",
-        "about": "About Gugu"
+        "about": "About {{brand}}"
       }
     },
     "loading": "Restoring your session",
@@ -1000,9 +995,9 @@ export default {
     "accountDataRetry": "Try again",
     "accountDataSignOut": "Back to sign-in",
     "accountSwitching": "Switching accounts…",
-    "accountSwitchingHint": "Gugu will restart automatically.",
+    "accountSwitchingHint": "{{brand}} will restart automatically.",
     "accountNotSwitched": "Couldn't switch accounts",
-    "accountNotSwitchedHint": "Try again, or quit Gugu and open it again.",
+    "accountNotSwitchedHint": "Try again, or quit {{brand}} and open it again.",
     "accountSwitchSignOut": "Sign out",
     "taskFrame": {
       "hostDisconnectedTitle": "Task host not connected",
@@ -1025,7 +1020,7 @@ export default {
     "appQuitFailed": "Could not quit",
     "cameraPermission": {
       "title": "Camera access is off",
-      "description": "Scanning requires camera access. Turn it on, then return to Gugu and scan again.",
+      "description": "Scanning requires camera access. Turn it on, then return to {{brand}} and scan again.",
       "open": "Turn on",
       "cancel": "Cancel",
       "unreachable": "Could not open system settings. Go to Settings → Apps → 咕咕 → Permissions and turn on Camera."
