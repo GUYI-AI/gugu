@@ -6,6 +6,7 @@ import { i18n } from '@/i18n'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
 import { StartupMotionBoundary } from '../../../../apps/desktop/src/components/StartupMotionBoundary'
 import { discardStartupMotion, startStartupMotion } from '../../../../apps/desktop/src/lib/startup-motion'
+import { PageWait } from '../../../../apps/desktop/src/lib/loading/PageWait'
 
 const io = vi.hoisted(() => ({
   firstRunDoneHere: vi.fn((_userId: string) => false),
@@ -53,7 +54,8 @@ describe('first run gate (#7348)', () => {
     const harness = createReactHarness()
     try {
       await renderWithAppProviders(harness, createNode(StartupMotionBoundary, {},
-        createNode(FirstRunGate, { user }, createNode('div', { 'data-testid': 'main-product' }))), { auth: user })
+        createNode(FirstRunGate, { user }, createNode('div', { 'data-testid': 'main-product' })),
+        createNode(PageWait, {})), { auth: user })
       expect(document.querySelector('[data-gugu-boot] iframe')).toBe(frame)
       expect(byTestId(harness.container, 'loading-indicator')).toBeNull()
       await act(async () => { fail(new Error('progress temporarily unavailable')) })

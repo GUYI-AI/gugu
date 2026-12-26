@@ -78,7 +78,7 @@ export function createAccountPasswordRuns(host: AccountRunHost) {
       if (!run || run.caller.sessionId !== sessionId || run.asked || run.ended) return NOT_WAITING
       run.asked = start
       const refused = await host.refusal(sessionId)
-      if (start && refused === null) await passwordRunStarting(requestId)
+      if (start && refused === null) await passwordRunStarting(sessionId, requestId)
       // Ended while the session was looked at.
       if (run.ended) return NOT_WAITING
       run.allowed = start && refused === null

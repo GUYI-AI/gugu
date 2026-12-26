@@ -1,4 +1,4 @@
-import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { buildSystemNoticeEnvelope, renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { expect, it } from 'vitest';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
 import { isOwnerTypedInput, personalConversationMessages, personalConversationPreview } from './personal-conversation';
@@ -60,4 +60,13 @@ it('ends the 180-unit sidebar preview before a split pair without dropping a fit
   expect(preview(head + '🌿后')).toBe(head);
   expect(preview(head.slice(1) + '🌿后')).toBe(head.slice(1) + '🌿');
   expect(preview(head + '中后')).toBe(head + '中');
+});
+
+it('takes what follows the outcome of a request put to the person as said to them, and not the outcome itself', () => {
+  const notice = (ref?: 'ask') => user('n', buildSystemNoticeEnvelope({ messageId: '11111111-1111-4111-8111-111111111111', at: '2026-12-06 08:00 UTC', content: 'The run ended.', ...(ref ? { ref } : {}) }), { guguOrigin: 'communication' });
+  const after = (ref?: 'ask') => turn({ kind: 'delivery' }, [notice(ref), reply('n')]);
+  expect(personalConversationMessages(after('ask')).map(item => item.id)).toEqual(['n', 'reply-n']);
+  expect(personalConversationPreview({ ...after('ask'), endedAt: 2 })?.text).toBe('re n');
+  // Any other notice of Gugu's still belongs to nobody's conversation.
+  expect(personalConversationMessages(after())).toEqual([]);
 });

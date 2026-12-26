@@ -1,7 +1,10 @@
 import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
+import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ChatStoreProvider, useDraftAttachmentsStore } from '@/store/chatContext'
+import { chatStore } from '../../../../../../../tests/support/testHarness'
 import { createPortal, flushSync } from 'react-dom'
 import { expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -631,6 +634,11 @@ it('queues a second paste behind the in-flight one; neither batch shows a zero c
   } finally { release(); await fixture.close() }
 })
 
+/** A composer keeps its draft's files in the chat store. */
+function DraftFiles({ children }: { children: ReactNode }) {
+  return <ChatStoreProvider value={chatStore(useDraftAttachmentsStore())}>{children}</ChatStoreProvider>
+}
+
 it.each(['light', 'dark'] as const)('routes real composer clipboard events to the focused %s destination', async theme => {
   const remote = fakeLibrary(); notices.mockClear()
   const html = document.documentElement
@@ -651,8 +659,8 @@ it.each(['light', 'dark'] as const)('routes real composer clipboard events to th
     return event
   }
   try {
-    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId={'sticker-focus-' + theme} currentUserId={userId}
-      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    root.render(<LocalizationProvider><TooltipProvider><DraftFiles><ChatMessageComposer chatId={'sticker-focus-' + theme} currentUserId={userId}
+      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></DraftFiles></TooltipProvider></LocalizationProvider>)
     await page.getByTestId('chat-composer-expressions').click()
     const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
     const inactive = new DataTransfer()

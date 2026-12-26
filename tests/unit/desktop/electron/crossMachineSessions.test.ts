@@ -347,7 +347,7 @@ describe('doing things on another machine', () => {
     const { xm, call } = makeCrossMachine(async (_deviceId, _type, { action }) => {
       if (action.action === 'locate') return { result: { session_ids: gone ? [] : ['s-b'] } }
       gone = true
-      return { error: { code: 'session_action_failed', message: 'session not found on this machine — …' } }
+      return { error: { code: 'session_not_found', message: 'session not found on this machine — …' } }
     })
     await expect(xm.runOnSession('s-b', CALLER, { action: 'get', session_id: 's-b' })).rejects.toThrow('session not found on this machine')
     await expect(xm.runOnSession('s-b', CALLER, { action: 'get', session_id: 's-b' })).rejects.toThrow('No session matches session:s-b on this machine')
@@ -357,10 +357,7 @@ describe('doing things on another machine', () => {
   it.each([
     ['session_not_found', '这台机器上没有这条会话', true],
     ['session_not_found', 'session not found on this machine', true],
-    ['session_action_failed', 'session not found on this machine', true],
-    ['session_action_failed', 'session not found on this machine — ask session_peers', true],
-    ['read_failed', 'session not found on this machine', false],
-    ['session_action_failed', 'diagnostic: session not found on this machine', false],
+    ['session_action_failed', 'session not found on this machine', false],
   ] as const)('rechecks the route only for a missing session (%s: %s)', async (code, message, missing) => {
     let moved = false
     const { xm, call } = makeCrossMachine(async (deviceId, _type, { action }) => {
