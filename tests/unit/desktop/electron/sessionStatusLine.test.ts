@@ -234,6 +234,28 @@ describe('when a line is written', () => {
     expect(listen).toHaveBeenLastCalledWith('owner-2', expect.any(Function))
   })
 
+  it('writes at most three at a time, however many are asked for and however often it is told', async () => {
+    agents = new Map(Array.from({ length: 10 }, (_, i) => [`agent-${i}`, `session-${i}`]))
+    timelines = Object.fromEntries([...agents.values()].map((id) => [id, [turn(1, [said('改界面')])]]))
+    const open: (() => void)[] = []
+    generate.mockImplementation(() => new Promise((resolve) => { open.push(() => resolve(answer('改界面'))) }))
+    await listening()
+    pending = [...agents.keys()].slice(0, 5)
+    void ask()
+    await settle()
+    pending = [...agents.keys()].slice(5)
+    void ask()
+    await settle()
+    let most = 0
+    while (open.length) {
+      most = Math.max(most, open.length)
+      open.shift()!()
+      await settle()
+    }
+    expect(most).toBe(3)
+    expect(publish).toHaveBeenCalledTimes(10)
+  })
+
   it('subscribes again at the next change when subscribing failed', async () => {
     listen.mockRejectedValueOnce(new Error('unavailable'))
     const host = await listening()

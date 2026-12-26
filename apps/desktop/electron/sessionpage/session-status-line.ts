@@ -25,7 +25,8 @@ const CLOUD_TIMEOUT_MS = 15_000
 async function newestTurns(sessionId: string): Promise<readonly TranscriptTurn[]> {
   // Loaded on first use, like the other host readers of the timeline service.
   const { acquire, release } = await import('@main/core/session-timeline/timeline-entries')
-  const opened = await acquire(sessionId)
+  // Nobody reads on after this: a timeline opened only for the line closes with it.
+  const opened = await acquire(sessionId, { once: true })
   if (!opened.ok) throw new Error(`session status: could not read the timeline of ${sessionId}`)
   try {
     return (await opened.value.timeline.getSnapshot({ limit: TURNS_READ })).turns

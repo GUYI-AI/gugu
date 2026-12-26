@@ -3,9 +3,11 @@
  * 几轮,让设置里选的平台模型写一句,交给 edition 存起来。没人看就不写。
  *
  * - 请求从主人自己的频道来(订上、重连各读一遍),每个只发给本机一次。
+ * - 一次被要很多句时排着写,整台电脑同时最多写 `WRITES_AT_ONCE` 句:每一句都要开一条会话记录、叫一次模型。
  * - 关掉(设置里模型为空)= 撤掉存着的那一句:被要到时撤,关掉的那一下把本机智能体的都撤。
  * - 换了模型、没积分、模型要会员、模型回了用不上的内容:留着上一句。
  */
+import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { createLogger } from './lib/logger'
 import type { UtilityModelAnswer } from './platform-utility-model'
@@ -18,6 +20,8 @@ import {
 } from '../src/session/shared/core/sessions/session-status-line'
 
 const log = createLogger('session-status-line')
+
+const WRITES_AT_ONCE = 3
 
 export interface SessionStatusLineDeps {
   /** 登录着的、且 edition 要给它写的账号;否则 null。 */
@@ -47,6 +51,8 @@ export interface SessionStatusLineDeps {
 
 export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   let listening: { ownerId: string; stop: Promise<() => Promise<void>> } | null = null
+  /** 上一批写完(或没写成)。 */
+  let written: Promise<void> = Promise.resolve()
 
   async function write(agentUserId: string, sessionId: string): Promise<void> {
     const modelId = await deps.model()
@@ -68,12 +74,19 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     log.warn({ sessionId, modelId, contentLength: answer.content?.length ?? null }, 'session status: the model did not answer as asked')
   }
 
-  async function answer(ownerId: string): Promise<void> {
+  /** 来几声都一批接一批写,上限才是整台电脑的。 */
+  function answer(ownerId: string): Promise<void> {
+    const batch = written.then(() => writeAsked(ownerId))
+    written = batch.catch(() => {})
+    return batch
+  }
+
+  async function writeAsked(ownerId: string): Promise<void> {
     const agents = await deps.agents(ownerId)
     if (!agents.size) return
     const asked = await deps.take([...agents.keys()])
-    await Promise.all(asked.map((agentUserId) => write(agentUserId, agents.get(agentUserId)!).catch((error: unknown) =>
-      log.warn({ agentUserId, err: error }, 'session status: could not write the line'))))
+    await mapWithConcurrency(asked, (agentUserId) => write(agentUserId, agents.get(agentUserId)!).catch((error: unknown) =>
+      log.warn({ agentUserId, err: error }, 'session status: could not write the line')), WRITES_AT_ONCE)
   }
 
   /** 按登录着的账号订上或退订。 */
