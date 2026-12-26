@@ -10,11 +10,10 @@ import { openFixture } from '@tooling/utils/db';
 import { build } from 'esbuild';
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { matchSessionTurns } from '../search/session-turn-matches';
-import { openFold, readCheckpoint } from '../session-timeline/fold';
-import { publishCheckpoint } from '../session-timeline/checkpoint-write';
+import { openFold } from '../session-timeline/fold';
 import { setAccountDirectoryLock } from '@main/db/session-data-dir';
 import { ensureJournal, journalCommittedTurn, journalLocator } from '../sessions/session-journal';
-import { followSessionIndex, indexFoldedRecord, prepareSessionIndex, stopSessionIndex } from './session-index';
+import { followSessionIndex, prepareSessionIndex, stopSessionIndex } from './session-index';
 import { sessionIndexPath } from './store';
 
 setAccountDirectoryLock(() => true, () => {});
@@ -94,44 +93,39 @@ async function recording() {
   const plain = () => ({ locator: null, place: { harness: 'codex' as const, roots: [root] }, journal: journalLocator('s') });
   const paths = { checkpoint: join(root, 'archive', 'checkpoint.json'), turns: join(root, 'archive', 'turns') };
   const open = () => openFold({ ...plain(), ...paths, sessionId: 's', journalPrimary: true }, { live: false });
-  const folded = async () => {
-    const opened = await open();
-    try { expect(await opened.write()).toBeNull(); } finally { await opened.fold.dispose(); }
-    return { ...plain(), folded: paths };
-  };
-  return { start, finish, commit, write, plain, open, folded, paths };
+  return { write, plain, open, paths };
 }
 
-it('waits on shutdown for an archived ACP record that grew without another journal write', async () => {
+it.each(['failed', 'pending'])('indexes a live reply independently of a %s snapshot and never refolds on close', async mode => {
   const r = await recording();
-  await r.start(2);
-  await r.commit(2);
   const { fold } = await r.open();
   const timeline = createFeedTimeline(fold, { sessionId: 's' });
   onTestFinished(() => timeline.dispose());
-  let holding = false;
-  const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  followSessionIndex('s', timeline, { plain: r.plain, folded: async () => {
-    if (holding) { entered.resolve(); await release.promise; }
-    return r.folded();
-  } });
-  await vi.waitFor(() => expect(hits(1)).toHaveLength(1), { timeout: 5000 });
-  await indexFoldedRecord('s', r, { force: true });
-  expect(hits(2)).toHaveLength(0);
-  await r.finish(2);
-  fixture.sqlite.exec("UPDATE sessions SET archived_at='2026-01-02' WHERE id='s'");
-  expect(await indexFoldedRecord('s', r, { backfill: true })).toBe('unchanged');
-  holding = true;
-  const stopped = stopSessionIndex();
+  const read = vi.fn(async () => {
+    if (mode === 'failed') throw new Error('unavailable snapshot');
+    await release.promise;
+    return { ...r.plain(), folded: r.paths };
+  });
+  const close = followSessionIndex('s', timeline, { plain: r.plain, folded: read });
   try {
-    expect(await Promise.race([entered.promise.then(() => 'fold'), stopped.then(() => 'stop')])).toBe('fold');
+    timeline.syncActiveTurn(active(2));
+    await vi.waitFor(() => expect(hits(2)).toHaveLength(1), { timeout: 5000 });
+    timeline.syncSettledTurn(turn(2));
+    timeline.syncActiveTurn(null);
+    await vi.waitFor(() => {
+      const result = fixture.sqlite.prepare('SELECT outcome_kind FROM history_search.session_index_turns WHERE turn_id = ?').get(turn(2).id);
+      expect(result).toMatchObject({ outcome_kind: 'done' });
+    }, { timeout: 5000 });
+    expect(hits(2)).toHaveLength(1);
+    close();
+    await stopSessionIndex();
   } finally {
     release.resolve();
-    await stopped;
   }
+  expect(read).toHaveBeenCalledTimes(1);
+  await Promise.allSettled(read.mock.results.map(result => result.value));
   expect(workers).toBe(1);
-  expect(hits(2)).toMatchObject([{ sessionId: 's', role: 'assistant', archived: true }]);
 });
 
 it('keeps a middle reply through an outcome-only change and a late journal line for a stored record', async () => {
@@ -165,23 +159,4 @@ it('keeps a middle reply through an outcome-only change and a late journal line 
   off();
   await stopSessionIndex();
   for (const n of [1, 2, 3]) expect(hits(n)).toHaveLength(1);
-});
-
-it('reopens a checkpoint with a duplicate named turn across its stored page and journal tail', async () => {
-  const r = await recording();
-  await r.write(2);
-  await r.write(3);
-  await r.folded();
-  const point = (await readCheckpoint(r.paths.checkpoint))!;
-  const middle = turn(2);
-  const key = 'gugu:' + middle.id + '@' + middle.startedAt;
-  // Earlier builds could store the complete record and keep a second, unresolved line in the tail.
-  expect(point.stored.count).toBe(3);
-  await publishCheckpoint(r.paths.checkpoint, {
-    ...point, storedLines: point.storedLines.filter(([id]) => id !== key),
-    journal: [[key, { ...middle, items: middle.items.slice(0, 1) }]],
-  });
-  await indexFoldedRecord('s', r, { force: true });
-  expect(hits(2)).toHaveLength(1);
-  expect((await readCheckpoint(r.paths.checkpoint))!.journal).toEqual([]);
 });

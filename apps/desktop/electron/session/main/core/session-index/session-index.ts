@@ -17,8 +17,6 @@ let indexReady = false;
 let nextId = 0;
 const waiters = new Map<number, Waiter>();
 const followers = new Set<() => void>();
-// A fold can be in flight before it has a worker request. Keep each session ordered across close and reopen.
-const pending = new Map<string, Promise<void>>();
 // A thread that ended (out of its heap: @@@worker-heap) is started again by the next request, after a wait that doubles
 // with each end in a row, so a read that ends it every time does not end it in a loop.
 const RESTART_MS = 1000;
@@ -81,7 +79,6 @@ export async function prepareSessionIndex(): Promise<void> {
 
 export async function stopSessionIndex(): Promise<void> {
   for (const stop of followers) stop();
-  await Promise.all(pending.values());
   const own = worker;
   try {
     // The worker replies in order. Flush timeline changes before closing its database.
@@ -129,12 +126,16 @@ export type IndexSources = { plain(): IndexSource; folded(): Promise<IndexSource
  * The record indexed from the fold's archive, the fold asked for only when the record changed since it was indexed:
  * the worker compares the record's stamp first, and a fold for an index already current would be wasted.
  */
-export async function indexFoldedRecord(sessionId: string, sources: IndexSources, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
+export async function indexFoldedRecord(sessionId: string, sources: IndexSources, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }, signal?: AbortSignal): Promise<IndexResult> {
   if (!options?.force) {
     const checked = await run({ kind: 'read', sessionId, source: sources.plain(), ...options, check: true });
     if (checked !== 'stale') return checked;
   }
-  return indexSessionRecord(sessionId, await sources.folded(), options);
+  // A follower can close while the fold waits in the background queue. Its result no longer
+  // belongs to a live subscription and must not start another worker after shutdown.
+  if (signal?.aborted) return 'unchanged';
+  const source = await sources.folded();
+  return signal?.aborted ? 'unchanged' : indexSessionRecord(sessionId, source, options);
 }
 
 const FLUSH_MS = 500;
@@ -146,13 +147,8 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reset = false;
   let initial = true;
-  const enqueue = (work: () => Promise<void>) => {
-    const done = (pending.get(sessionId) ?? Promise.resolve()).then(work).catch((error: unknown) => {
-      log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
-    });
-    pending.set(sessionId, done);
-    void done.then(() => { if (pending.get(sessionId) === done) pending.delete(sessionId); });
-  };
+  const lifetime = new AbortController();
+  const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
   // What came since the last flush is taken at once: batches that come while a snapshot is read go to the next one.
   const flush = () => {
     timer = undefined;
@@ -164,20 +160,21 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
     reset = false;
     changed.clear();
     removed.clear();
-    enqueue(() => flushed(turns, gone, whole, force));
+    void flushed(turns, gone, whole, force).catch(report);
   };
   const flushed = async (turns: Map<string, TranscriptTurn>, gone: Set<string>, whole: boolean, force: boolean) => {
     let complete = false;
-    if (whole) {
+    if (whole && !lifetime.signal.aborted) {
       // Before the first journal commit a folded read sees the native name of the active turn. The live
       // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
       const { turns: [first], hasOlder, runtime } = await timeline.getSnapshot({ limit: 1 });
+      if (lifetime.signal.aborted) return;
       if (first && !hasOlder && first.id === runtime?.activeTurnId) {
         turns.clear();
         turns.set(first.id, first);
         complete = true;
       } else {
-        await indexFoldedRecord(sessionId, sources, { force, backfill: true });
+        void indexFoldedRecord(sessionId, sources, { force, backfill: true }, lifetime.signal).catch(report);
       }
     }
     if (turns.size || gone.size) await run({ kind: 'update', sessionId, turns: [...turns.values()], removed: [...gone], complete });
@@ -185,6 +182,7 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
   timer = setTimeout(flush, FLUSH_MS);
   // The store replaces all of a turn's text rows. Even an outcome-only patch needs its unchanged messages.
   const stop = timeline.subscribe(timeline.getCursor(), result => {
+    if (lifetime.signal.aborted) return;
     if (!result.ok) {
       reset = true;
       changed.clear();
@@ -197,14 +195,9 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
   }, { wholeTurns: true });
   const unfollow = () => {
     if (!followers.delete(unfollow)) return;
+    lifetime.abort();
     stop();
     if (timer) { clearTimeout(timer); flush(); }
-    enqueue(async () => {
-      // Archived sessions are excluded from backfill. Take one last read even if already archived.
-      // For ACP the journal names separate records (place), whose growth the journal stamp cannot see.
-      const source = sources.plain();
-      await indexFoldedRecord(sessionId, sources, { force: !source.locator && !!source.place });
-    });
   };
   followers.add(unfollow);
   return unfollow;

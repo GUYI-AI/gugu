@@ -831,32 +831,18 @@ export class TurnFold {
       if (checkpoint.stored.count > (checkpoint.segment?.base?.count ?? 0) && await this.record.recordPath?.().catch(() => null)) return false;
     } else if (!checkpoint.resume && this.record.resumePoint) return false;
     if (!!this.journalSource !== !!checkpoint.journalResume) return false;
-    if (!await this.restoreNewestSegment(checkpoint)) return false;
-    this.load(checkpoint);
-    return true;
-  }
-
-  private async restoreNewestSegment(checkpoint: FoldCheckpoint): Promise<boolean> {
     // Its store must still hold its turns (a generation is removed whole): the newest segment is read, and kept.
     const { generation, count } = checkpoint.stored;
     if (count > 0) {
       const newest = Math.ceil(count / TIMELINE_SEGMENT_TURNS) - 1;
-      try {
-        const page = withinCount(await this.deps.turnStore!.read(generation, newest), count);
-        // Before record: keys, a late journal line could duplicate a named turn already in the
-        // newest segment. Rebuild just this record on a proven overlap, without invalidating every store.
-        const tail = new Set(checkpoint.journal.map(([, turn]) => turn.id));
-        if (page.turns.some(turn => turn.referenceId !== undefined && turn.seq >= (checkpoint.segment?.base?.count ?? 0) && tail.has(turn.id))) {
-          this.notResumed = new Error('a named turn occurs in both the stored record and journal tail');
-          return false;
-        }
-        this.segments.set(newest, page);
-      } catch (error) {
+      try { this.segments.set(newest, withinCount(await this.deps.turnStore!.read(generation, newest), count)); }
+      catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         this.notResumed = error;
         return false;
       }
     }
+    this.load(checkpoint);
     return true;
   }
 
