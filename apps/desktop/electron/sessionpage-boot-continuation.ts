@@ -319,6 +319,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       },
       { env: process.env, warn: (message) => sessionpageActivityLogger.warn(message) },
     )
+    // The password requests the process before this one left open: their Agents are waiting for an answer that will not come.
+    void emdash.tellLapsedPasswordRequests()
     // 命名事实要账号令牌,而开机那一刻归属未定、令牌拿不到(#5025):归属定下来之后再取。令牌在归属定下与
     // session 真正恢复之间还有一小段空窗,所以有界地等它到位;等不到就喊出来。不在任何关键路径上。
     void bootOwnerWithin(60_000)

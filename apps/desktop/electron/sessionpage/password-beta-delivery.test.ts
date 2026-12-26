@@ -8,6 +8,7 @@ vi.mock('@main/db/schema', () => ({ sessions: {} }))
 vi.mock('drizzle-orm', () => ({ eq: () => null }))
 vi.mock('../session/main/core/sessions/sendMessage', () => ({ sendMessage: send }))
 vi.mock('../password-vault/beta-messages', () => ({ endPasswordRequest: vi.fn() }))
+vi.mock('./open-password-requests', () => ({ forgetPasswordRequest: vi.fn(), lapsedPasswordRequests: () => [] }))
 
 const { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } = await import('./password-beta-delivery')
 
