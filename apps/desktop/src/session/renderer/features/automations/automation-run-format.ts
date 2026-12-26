@@ -4,8 +4,6 @@ import type { AutomationRunTriggerKind, RunError } from '@shared/core/automation
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type ErrorFormatter = (translate: Translate, msg?: string) => string;
 
-// @@@i18next-cli — formatter 形参不能命名为 t:官方 extractor 把任何 t('...') 当成待抽取的
-// key,会把本域 catalog 灌进 apps/desktop/src/i18n/locales/**,让 pnpm i18n:check 变红。
 // @@@stable code → shell — 只有已知的 step/code 组合映射成本地化外壳;分支名、超时毫秒数、
 // remote 名和未识别的 code/message 一律作为原始 detail 插值或直出。
 const RUN_ERROR_DISPLAY: Record<RunError['step'], Partial<Record<string, ErrorFormatter>>> = {

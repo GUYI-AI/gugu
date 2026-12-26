@@ -8,7 +8,6 @@
         "tests/**/*.typecheck.ts",
         "tests/mutation/**/*.{ts,mts}",
         "electron-builder.cjs",
-        "apps/desktop/src/i18n/i18next.config.ts",
         "playwright.config.mts",
         "vite.config.mts",
         "vitest.config.ts",
