@@ -17,6 +17,8 @@ export interface Brand {
   /** The sign-in page lines. A newline breaks the first; an empty second one is not drawn. */
   slogan: Localized
   subtitle: Localized
+  /** The line under the name in About. */
+  tagline: Localized
   /** The dot letters at startup. */
   word: string
   /** The app mark, and the small drawing of it for compact places. */
@@ -39,7 +41,7 @@ export interface Brand {
 /** What an organization sets. An empty string or null keeps the app own. */
 export interface OrganizationBrand {
   name: string
-  /** The line on the sign-in page and under the startup wordmark. */
+  /** The line on the sign-in page, under the startup wordmark and in About. */
   slogan: string
   /** The dot letters at startup, as typed; see spell(). */
   word: string
@@ -64,6 +66,7 @@ export const DEFAULT_BRAND: Brand = {
   wordmark: "咕咕",
   slogan: { "zh-CN": "别自己做，\n让 AI 来。", "en-US": "Don't do it yourself.\nLet AI." },
   subtitle: offer(NAME),
+  tagline: { "zh-CN": "保持联系，随时随地", "en-US": "Stay connected, wherever you are" },
   word: "gugu",
   icon: { light: ICON, dark: ICON },
   iconSmall: { light: SMALL_ICON, dark: SMALL_ICON },
@@ -108,6 +111,7 @@ export function dressBrand(own: OrganizationBrand | null): Brand {
     wordmark: own.name || base.wordmark,
     slogan: own.slogan ? everywhere(own.slogan) : base.slogan,
     subtitle: own.slogan ? everywhere("") : offer(name),
+    tagline: own.slogan ? everywhere(own.slogan) : base.tagline,
     word: spell(own) || base.word,
     icon: mark ?? base.icon,
     iconSmall: mark ?? base.iconSmall,
