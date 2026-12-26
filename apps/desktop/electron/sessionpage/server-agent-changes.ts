@@ -60,7 +60,11 @@ export function createServerAgentChanges({ since, agentsHere, changed, failed }:
   return async (heard) => {
     const head = heard ? headOf(heard.payload) : null
     if (head === null) return look().catch(failed)
-    cursor ??= String(BigInt(head) - 1n)
+    // The first number since the topic was joined: the cloud is asked once more, for whatever was said before it.
+    if (cursor === null) {
+      cursor = head
+      return changed(true).catch(failed)
+    }
     if (news === null || compareVersion(news, head) < 0) news = head
     if (reading) return
     reading = true
