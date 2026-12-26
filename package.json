@@ -69,7 +69,6 @@
     "release:trust-keys": "node scripts/build/release-trust-keys.mts",
     "smoke:appimage": "bash scripts/appimage-boot-smoke.sh",
     "smoke:windows": "node scripts/windows-boot-smoke.mjs",
-    "smoke:agent-acp": "node scripts/smoke/p0-agent-acp-smoke.mjs",
     "storybook:session-chat-ui": "storybook dev -p 6007 -c packages/session-chat-ui/.storybook",
     "storybook:session-ui": "storybook dev -p 6006 -c packages/session-ui/.storybook",
     "session:db:fixtures": "vitest run --project session-fixtures",

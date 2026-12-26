@@ -1486,11 +1486,6 @@
   },
   {
     "rule": "complexity",
-    "file": "scripts/smoke/p0-agent-acp-smoke.mjs",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "tests/unit/core/agent/agentInboxReader.test.ts",
     "count": 1
   },
