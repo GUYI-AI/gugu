@@ -130,6 +130,15 @@ describe('#6264 gugu-server login --grant-stdin --name', () => {
     expect(layout.writeServerConnectVia).not.toHaveBeenCalled()
   })
 
+  it.each([['zh_CN.UTF-8', '需要先执行 gugu-server start 迁移账号目录：one@example.test (/a)'], ['en_US.UTF-8', 'Run gugu-server start first to move the account directory: one@example.test (/a)']])(
+    'says which command moves the account directory (%s)', async (locale, sentence) => {
+      vi.stubEnv('LC_ALL', locale)
+      layout.checkLayout.mockImplementation(() => { throw Object.assign(new Error('x'), { needsMigration: 'one@example.test (/a)' }) })
+      const lines: string[] = []
+      expect(await login(['--grant-stdin'], lines)).toBe(78)
+      expect(lines).toEqual([sentence])
+    })
+
   it('refuses an already signed-in installation before consuming the grant or requesting tokens', async () => {
     layout.accounts = [{ userId: 'existing', email: 'existing@example.test', signedIn: true, addedAt: null,
       dir: '', dataDir: '', homeDir: '', signedOut: null }]

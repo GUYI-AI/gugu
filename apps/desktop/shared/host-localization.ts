@@ -324,6 +324,19 @@ const HOST_CATALOG = {
       timedOut: '「{device}」{seconds} 秒内没交结果',
       lost: '「{device}」执行中失联（{seconds} 秒没报进度），不知道做完没有',
     },
+    // Why this device refused or stopped a call. The agent reads it, and the person does under the page's recent calls.
+    deviceActionHost: {
+      timedOut: '{seconds} 秒内没做完；已请求取消，操作可能部分执行，结果未确认，请先检查结果',
+      grantUnknown: '查不到授权',
+      revokedRunning: '执行中授权被撤销：{reason}；已请求取消，操作可能部分执行，结果未确认',
+      unknownRunning: '{reason}；已请求取消，操作可能部分执行，结果未确认',
+      stopped: '已请求取消，操作可能部分执行，结果未确认',
+      revokedDone: '动作已执行，但交结果前授权被撤销，结果不交出：{reason}',
+      unknownDone: '动作已执行，但交结果前查不到授权，结果不交出：{reason}',
+      incomplete: '请求不完整（缺 call_id / action / deadline_at）',
+      callIdTaken: 'call_id 已被这台设备上的另一次调用占用，换一个 call_id 再试',
+      expired: '这次调用到这台设备时已经过了最晚开始时刻，没有执行',
+    },
     // What a device action asks the person before it goes ahead. An agent relays the sentence as it is.
     deviceQuestions: {
       separator: '、',
@@ -806,6 +819,18 @@ const HOST_CATALOG = {
       cancelled: 'The caller cancelled this call. The device may have already started it.',
       timedOut: '"{device}" gave no result within {seconds} seconds.',
       lost: '"{device}" went silent while running this (no progress for {seconds} seconds). It is not known whether it finished.',
+    },
+    deviceActionHost: {
+      timedOut: 'Not finished within {seconds} seconds. It was asked to stop, but part of it may be done, and the result is not confirmed. Check before trying again.',
+      grantUnknown: 'Could not check whether this is allowed',
+      revokedRunning: 'Permission was taken away while this was running. It was asked to stop, but part of it may be done, and the result is not confirmed. Reason: {reason}',
+      unknownRunning: 'Permission could not be checked while this was running. It was asked to stop, but part of it may be done, and the result is not confirmed. Reason: {reason}',
+      stopped: 'It was asked to stop, but part of it may be done, and the result is not confirmed.',
+      revokedDone: 'This was done, but permission was taken away before the result was handed over, so the result is withheld. Reason: {reason}',
+      unknownDone: 'This was done, but permission could not be checked before the result was handed over, so the result is withheld. Reason: {reason}',
+      incomplete: 'The request is incomplete: call_id, action and deadline_at are required.',
+      callIdTaken: 'Another call on this device already uses this call_id. Try again with a new one.',
+      expired: 'This call reached the device after its latest start time, so it was not run.',
     },
     deviceQuestions: {
       separator: ', ',
