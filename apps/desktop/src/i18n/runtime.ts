@@ -2,7 +2,7 @@ import { createInstance, type Resource, type ResourceKey } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import enUSCommon from './locales/en-US/common'
 import zhCNCommon from './locales/zh-CN/common'
-import { brand, inLanguage, subscribeBrand } from '../lib/brand'
+import { brand, DEFAULT_BRAND, inLanguage, subscribeBrand } from '../lib/brand'
 import { firstDevicePreferences } from '../../shared/device-preferences'
 import {
   FALLBACK_LOCALE,
@@ -63,7 +63,15 @@ void i18n.use(initReactI18next).init({
   interpolation: {
     escapeValue: false,
     nestingPrefix: '\u0000$t(',
-    defaultVariables: { get brand() { return inLanguage(brand().name, i18n.language) } },
+    defaultVariables: {
+      get brand() { return inLanguage(brand().name, i18n.language) },
+      // Some English labels spell the built-in name in lowercase. A custom name keeps its spelling.
+      get brandLowercaseDefault() {
+        const { name } = brand()
+        const label = inLanguage(name, i18n.language)
+        return name === DEFAULT_BRAND.name ? label.toLowerCase() : label
+      },
+    },
   },
   returnNull: false,
   initAsync: false,
