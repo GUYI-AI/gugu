@@ -113,6 +113,13 @@ describe('the app in an account\'s own process uses the vault the window keeps',
     await expect(vault.secret(id, 'github.com')).resolves.toBe(token)
   })
 
+  it('answers none of the four calls for another account than the one shown, whichever way they come', async () => {
+    const id = await vault.save(github)
+    for (const payload of [{ op: 'hostList', site: 'github.com' }, { op: 'hostSecret', credentialId: id, site: 'github.com' }, { op: 'hostSave', input: github }, { op: 'hostRemove', credentialId: id }])
+      expect(await answerPasswordWindowCall(payload, b), payload.op).toEqual({ error: { code: 'UNAVAILABLE' } })
+    expect(await kept()).toEqual([{ id, account: 'mona' }])
+  })
+
   it('gives the vault\'s own reason when this computer cannot protect it', async () => {
     h.keys = { ...h.keys, wrap: async () => { throw new VaultError('SYSTEM_STORAGE_UNAVAILABLE') } }
     expect(await refused(vault.save(github))).toMatchObject({ name: 'VaultError', code: 'SYSTEM_STORAGE_UNAVAILABLE' })

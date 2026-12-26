@@ -15,7 +15,7 @@ export interface Invalidation { epoch: string; reason: LockReason | 'edit' | 'de
 export interface VaultState { status: 'locked' | 'unlocked' | 'unavailable'; epoch: string; reason?: VaultCode }
 export interface AuditInput {
   id: string
-  action: 'pre-submit' | 'setup' | 'recovery' | 'unlock' | 'lock' | 'add' | 'edit' | 'delete' | 'request' | 'decision' | 'use' | 'invalidate' | 'clear' | 'grant' | 'reveal'
+  action: 'pre-submit' | 'setup' | 'recovery' | 'unlock' | 'lock' | 'add' | 'edit' | 'delete' | 'request' | 'decision' | 'use' | 'invalidate' | 'grant' | 'reveal'
   loginSurfaceId?: string; agentId?: string; sessionId?: string; requestId?: string; useId?: string
   credential?: { id: string; version: number }; origin?: string
   decision?: 'allow-once' | 'reject' | 'cancel' | 'expire'
