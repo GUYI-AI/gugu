@@ -71,6 +71,12 @@ describe('a Copilot turn that ended on an error', () => {
     expect(turns[0]?.outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed',
       said: 'Failed to get response from the AI model; retried 5 times. Last error: All accounts are rate-limited. (HTTP 429)' });
   });
+
+  it('says a reply was cut off, as the live turn does with the same words', async () => {
+    const turns = await read(event('user.message', T0, { content: 'summarize the log' })
+      + event('session.error', T0 + 5_000, { errorType: 'query', message: 'terminated' }));
+    expect(turns[0]?.outcome).toMatchObject({ kind: 'error', detail: 'terminated', replyCut: true });
+  });
 });
 
 it.each([
