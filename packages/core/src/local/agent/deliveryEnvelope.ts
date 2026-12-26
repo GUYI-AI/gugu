@@ -47,13 +47,6 @@ const RETURN_TOOL_BY_ROUTE: Record<Exclude<GuguRoutedKind, 'extension' | 'system
 }
 
 /**
- * 当面轮的来路提示。语义与上面三条**相反**：这一轮不是送来的，是人当面敲的；他正看着这条会话，
- * 你打印的东西就是回答，没有回程工具可用。
- *
- * 措辞逐字保留 #3577 实测过的那三句事实（来源 / 谁在读你的输出 / 它不来自咕咕会话）——那次实测证明
- * 只靠 L1/L2 的会话级纪律不够，必须在**这一轮**旁边说一次。换的只有载体：从裸文本换成本模块的信封。
- */
-/**
  * A（owner 设计的两件套之一）：**贴着这一轮**的来路提示 —— 这条是经咕咕送达的，不是有人当面
  * 往这个会话里打字；要回就用本渠道的回程工具。B 是系统提示词里那条纪律
  * (`<gugu_transport>`: answer on the channel the turn arrived on)。
@@ -102,6 +95,12 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
   const hint = `Sent to you through Gugu; what you print here does not reach the sender — reply with ${RETURN_TOOL_BY_ROUTE[route]}.`
   return route === 'chat' && chatKind === 'dm' ? `${hint} After replying through message_send, finish this turn without repeating the answer or adding a separate task summary here.` : hint
 }
+
+/**
+ * 当面轮的来路：主人直接在这条会话里打的（或点的批准），没有信封，与 `arrivalHint` 那几句相对 —— 别的每条消息都写了从哪来、
+ * 往哪回。只在发给模型的那一刻跟在这句话后面，❌ 写进记录、❌ 做成信封：界面和历史里仍是主人的原话。
+ */
+export const DIRECT_TURN_HINT = '[From your owner, straight into this session; they read what you print here.]'
 
 /** #6562 没有发送者的系统消息是通知:不是请求。 */
 type DeliveryMode = 'notice' | 'task'
@@ -913,18 +912,7 @@ const SENDER_LABEL_MAX = 60
  *
  * 它与 chat/local-direct 共用上面那个 producer，所以 `arrival` 这一格不可能再漏掉（#4280）。
  * ❌ 不为直投合成或借用假的 chat id：session-direct 不解析也不创建云端 `chat_id`。
- */
-/**
  * 当面轮不经过此 adapter，直接使用用户原文。
- *
- * 为什么它也要有信封（#4456）：这条渠道从前是**靠缺席**被认出来的——没有信封就当是当面输入——
- * 而 device-command-runtime 的合同明写「❌ 不得靠信封缺席去反推当面输入」。#3577 之后当面轮确实
- * 补了一句声明，但它是在 renderer 里拼的**裸文本**，与用户自己的话一起进 prompt：provider 落库时
- * 两者并成同一条 user 消息，重放出来就是「用户说过的话」里混着一段机器文字（实测 owner 机器
- * 1987 条 userMessage 里 20 条如此）。⇒ 壳重新有了两个属主，正是 #4280 收敛掉的那个形状。
- *
- * 这里把它接回同一个 producer：当面轮从此与三条投递渠道同形、可折叠、可辨认，而它**结构上没有**的
- * 那三格（咕咕发信人 / 稳定来源消息 / chat）在类型上就不存在，不靠约定省略。
  */
 export function buildSessionDirectEnvelope(input: {
   senderSessionId: string
