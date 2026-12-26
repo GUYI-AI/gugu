@@ -83,6 +83,37 @@ membership and goes on with it when the vault is there again; what was saved her
 has passwords makes a new vault then, and gives its old membership up only once the cloud took that one (it refuses a second).
 Where the answer to that was lost, the device knows the new vault by the log entry it wrote for it (`pending`).
 
+## A key that does not open any more
+
+The system's key store was reset, or the files were copied from another computer: neither the device key nor the key of
+`vault.json` opens again. A record of the sync that cannot be read (`sync-device.json`) counts the same; ❌ a new key made
+for it without a word. A key store can also fail for a while, so nothing is offered before the key failed three times, over
+ten minutes and across a restart (`key-tries.ts`; `device-key-tries.json` and `vault-key-tries.json` beside the sync state).
+A key store that is not there at all does not count.
+Then the cloud is asked who else there is (`sync-way.ts`). No answer, or one this version does not know: only 「重试」.
+
+- Another computer that has them: 「重新申请加入」, a new key and a new request.
+- Only a recovery code: the code is asked for. The old key is given up only once the cloud took the code.
+- This device's key is fine, only the files are not: 「从云端恢复」.
+- Neither: 「全部重来」. It deletes the vault in the cloud and begins a new one. The passwords here stay and are uploaded where
+  they open; else this computer starts empty. A device that waits for approval while nobody is left to give it is offered
+  the same, without the three tries: its key is fine.
+- The cloud has none: start with no passwords. A device key that opens is kept with its membership, for that answer can be wrong.
+
+Only the settings page can ask for it. The cloud is asked once more before anything is touched, and refuses a reset itself
+while a device is approved or a recovery code exists. A new key is wrapped and opened once before anything is given up for
+it. Stopped in between, the next pull finds one of the states above and offers the rest.
+
+**The files that did not open** are never deleted. They are in `sync/<account>/set-aside-<time>/` under
+`private/password-vault/v1`: `passwords/` is the former `<account>` folder, `sync-device.json` and `synced-vault` are the
+former ones of `sync/<account>/`. Closing the account erases them with the rest. To go back to them, once the key store
+opens the old key again: quit Gugu, move the present `<account>` folder and those two files somewhere else, put these in
+their places, start Gugu. What was saved in between is only in the files moved away, and in the cloud where it synced.
+After 「全部重来」 the old device is not a member of the vault that is there now: it asks to be let in, and merges.
+
+**Known limits.** A recovery code that exists but is lost, with no other computer, still leaves no way out: the cloud refuses
+the reset. The cloud knows a computer by its device id, whatever profiles of Gugu are on it.
+
 ## Recovery code
 
 A device on paper: 25 Crockford base32 symbols (~125 bits, not chosen by the person). `seed = H("recovery-seed", code)`

@@ -1,17 +1,17 @@
 import { useEffect } from 'react'
-import { passwordRunVisible, type PasswordRequestView, type PasswordSaveDraft, type PasswordSnapshot, type PasswordUiCommand, type PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordRunVisible, type PasswordRequestView, type PasswordSaveDraft, type PasswordSnapshot, type PasswordUiCommand, type PasswordUiReply, type PasswordWayOut } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordErrorText } from '../passwordErrorText'
 import { replica, useReplica, type Retry } from '../replica'
 
-/** Why the vault did not answer: the line the person reads, and its `code`. */
-export class PasswordVaultFailure extends Error { constructor(readonly code: string) { super(passwordErrorText(code)) } }
+/** Why the vault did not answer: the line the person reads, and its `code`. `way`: what is left to do, with `LOST`. */
+export class PasswordVaultFailure extends Error { constructor(readonly code: string, readonly way?: PasswordWayOut) { super(passwordErrorText(code)) } }
 
 /** One vault command answered by this device's vault; a refusal is an error carrying the line the person reads. */
 async function ask(command: PasswordUiCommand): Promise<Extract<PasswordUiReply, { ok: true }>> {
   const vault = window.passwordVaultBeta
   if (!vault) throw new PasswordVaultFailure('')
   const reply = await vault.invoke(command)
-  if (!reply.ok) throw new PasswordVaultFailure(reply.code)
+  if (!reply.ok) throw new PasswordVaultFailure(reply.code, reply.way)
   return reply
 }
 

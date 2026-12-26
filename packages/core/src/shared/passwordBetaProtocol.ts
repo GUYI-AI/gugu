@@ -129,11 +129,20 @@ export function passwordAskOf(origin: { source: string; payload?: unknown } | un
     ? view as PasswordRequestView : null
 }
 /** Cross-device sync (#2481). joining: this device waits for approval on another device, `code` once both sides are
- * ready · blocked: this device joined before with a key it no longer has · ready: the account's devices and requests. */
+ * ready · blocked: this device joined before with a key it no longer has · ready: the account's devices and requests.
+ * way, while it waits: no computer is there that could let it in; the code is left, or nobody (`retry`: and the passwords
+ * here do not open for now, so nothing can be given up yet). */
 interface PasswordSyncDevice { deviceId: string; label: string; platform: string; current: boolean }
 export interface PasswordSyncRequest extends PasswordSyncDevice { stage: 'new' | 'elsewhere' | 'waiting' | 'compare' | 'mismatch'; code?: string }
-export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: string; recovery?: boolean } | { state: 'blocked'; recovery?: boolean }
-  | { state: 'refused'; recovery?: boolean }
+interface PasswordSyncWaiting { recovery?: boolean; way?: 'recover' | 'reset' | 'retry'; kept?: boolean }
+/** What a computer can still do whose key of the passwords does not open (any more). join: ask to be let in again · recover:
+ * type the recovery code · restore: get them from the cloud · reset: delete them there and begin anew · empty: the cloud has
+ * none. With passwords here that open (`kept`), these stay whatever is chosen. */
+export type PasswordWayOut = 'join' | 'recover' | 'restore' | 'reset' | 'empty'
+export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: string } & PasswordSyncWaiting | { state: 'blocked' } & PasswordSyncWaiting
+  | { state: 'refused' } & PasswordSyncWaiting
+  /** Its key failed for long enough. Where the list cannot be shown either, the reply is the code `LOST` with this way. */
+  | { state: 'lost'; way: PasswordWayOut; kept: boolean }
   | { state: 'ready'; devices: PasswordSyncDevice[]; requests: PasswordSyncRequest[]; recovery: 'set' | 'unset' | 'ask' }
 /**
  * Where an approved card's use is: `running`, then `filled` (the values are in the page) or why not. `keep`: what 「记住」
@@ -155,6 +164,9 @@ export type PasswordUiCommand =
    * once it can be reached, with `DATA_MISSING_UNOPENED` it has them and they cannot be opened yet. */
   | { type: 'retry' }
   | { type: 'start-empty' }
+  /** The person takes the way out that the last snapshot said. Refused where another one is left by now, or the cloud says nothing.
+   * `recover` is taken with the code itself (`sync-recover`). */
+  | { type: 'way-out'; way: Exclude<PasswordWayOut, 'recover'> }
   | { type: 'reveal'; reference: PasswordReference }
   | { type: 'grants'; reference: PasswordReference; grants: PasswordGrant[] }
   /** allow_always: allow, and from now on this Agent uses this credential on this website without asking. */
@@ -176,7 +188,7 @@ export type PasswordUiCommand =
   | { type: 'sync-recovery-skip' }
   | { type: 'sync-recover'; code: string }
 export type PasswordUiReply = { ok: true; snapshot: PasswordSnapshot; secrets?: PasswordSecrets; draft?: PasswordSaveDraft; recoveryCode?: string }
-  | { ok: false; code: string }
+  | { ok: false; code: string; /** With the code `LOST`. */ way?: PasswordWayOut }
 export interface PasswordBetaUi { invoke(command: PasswordUiCommand): Promise<PasswordUiReply>; subscribe(listener: () => void): () => void }
 /** The preload's vault channel: every command names the account the page shows (`owner`). */
 export interface PasswordVaultHost { invoke(owner: string | null, command: PasswordUiCommand): Promise<PasswordUiReply>; subscribe(listener: () => void): () => void }
