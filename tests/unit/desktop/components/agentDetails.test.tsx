@@ -211,6 +211,19 @@ it('has no group to open when it is in none', async () => {
   expect(find('agent-details-groups')!.disabled).toBe(true)
 })
 
+it('重试 reads my group list again when that is what could not be read', async () => {
+  const refreshChats = vi.fn(async () => {})
+  await renderWithAppProviders(harness, <AgentDetailsHost />, {
+    auth: { id: 'owner-1' }, contacts: { contacts: [agent], groupChats: [desk], groupChatsStatus: 'error' }, chat: { refreshChats },
+  })
+  await open()
+  await waitForCondition(drawn, 'the details should be drawn')
+  await press('agent-details-groups')
+  const retry = [...find('agent-groups')!.querySelectorAll('button')].find((button) => button.getAttribute('aria-label')?.endsWith('重试'))
+  await clickElement(retry!)
+  expect(refreshChats).toHaveBeenCalledOnce()
+})
+
 it('管理 changes only those not listening that way yet, and keeps chosen what did not leave', async () => {
   const toast = vi.fn()
   await show({ contacts: [agent], groupChats: [desk, lab] }, toast)
