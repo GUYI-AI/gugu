@@ -6,8 +6,6 @@ import type {
   SessionpageSessionCreateModels,
   SessionpageSessionCreateOptions,
   SessionpageSessionCreateRequest,
-  SessionpageSessionCreateResult,
-  SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
 import { createModelName } from './session-model-menu'
 import { canUseOwnCreateModels, defaultCreateModel, offeredInCreateMenu } from '../../../shared/create-model-default'
@@ -201,29 +199,6 @@ export function createBlocker(
   if (!harness || !harnessUsable(harness)) return 'pick_harness'
   return null
 }
-
-/**
- * 老宿主(建会话不交回摘要)建成了 → 手机直接跳进时间线。列表页平时给时间线页的是 `listSessions` 回的那份摘要,
- * 这里按同一形状自己攒一份:时间线页只用 conversationId 与 title,其余字段如实标「不知道」
- * (runtime 'unknown'、agentStatus null),❌ 不编一个「在跑」—— 那台机器还没报过。
- */
-export function toSessionSummary(
-  result: SessionpageSessionCreateResult,
-  harness: string,
-  now: string,
-): SessionpageSessionSummary {
-  return {
-    conversationId: result.conversationId,
-    projectId: result.projectId,
-    title: result.title,
-    harness,
-    runtime: 'unknown',
-    agentStatus: null,
-    lastInteractedAt: now,
-    supported: true,
-  }
-}
-
 
 /** Never infer review support from a harness name or a model list for a previous selection. */
 export function createPermissionModes(

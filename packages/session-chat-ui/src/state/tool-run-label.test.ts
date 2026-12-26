@@ -17,6 +17,12 @@ it.each([
   expect(toolRunLabel(tally, translate)).toBe(label);
 });
 
+it("counts a file a phone agent opened as a file read, and another server's tool of that name as an MCP tool", () => {
+  const call = (server: string) => ({ kind: 'mcp-tool-call', id: 'f', seq: 0, toolCallId: 'f', title: 'phone_file_read', server, tool: 'phone_file_read', status: 'done' }) as ToolNode;
+  expect(tallyToolRun([call('gugu')], true)).toEqual({ read: 1 });
+  expect(tallyToolRun([call('other')], true)).toEqual({ mcp: 1 });
+});
+
 // The first step a person sees when an agent makes a page: said in plain words, on the phone and the desktop alike.
 it.each([
   ['en', from(enUSMessages), '1 guide read'],

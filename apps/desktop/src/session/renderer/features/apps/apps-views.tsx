@@ -196,8 +196,7 @@ const AppMainPanel = observer(function AppMainPanel() {
   const error = main?.enabled ? pageError() : null;
   // The title bar is a zero-height band over the top of the main area (the App's name, the window's handle): the page
   // starts under it, as a session's tabs do (tab-bar.tsx) — an App drawing from its top edge sat beneath its own name
-  // (125 10-06), and so did the line a switched-off App gets. Inline: tokens.css's `*{padding:0}` wipes utilities
-  // outside the skinned shell.
+  // (125 10-06), and so did the line a switched-off App gets.
   // In a modal the title band is the modal's header, as tall as Settings' (@@@page-modal-close).
   const inModal = useContext(PageModalClose) !== null;
   return (

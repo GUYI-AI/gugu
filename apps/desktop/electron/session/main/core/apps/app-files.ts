@@ -49,7 +49,7 @@ import {
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { dialogWindowFor } from '@main/app/window';
-import { defaultDownloadPath } from '@main/core/download-path';
+import { askSaveTarget } from '@main/core/save-dialog';
 import { fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -1233,14 +1233,6 @@ async function saveAsked(window: BrowserWindow | null, source: SaveSource, write
   if (!target) { if (source.kind === 'file') await source.file.dispose(); return null; }
   await write(target);
   return target;
-}
-
-/** The save dialog alone, for a file whose writer is elsewhere (a chat file's Download, `desktopFileAccess`): where, or `null`. */
-export async function askSaveTarget(owner: WebContents | null, name: string): Promise<string | null> {
-  const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
-  const options = { defaultPath: defaultDownloadPath(name) };
-  const target = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
-  return target.canceled || !target.filePath ? null : target.filePath;
 }
 
 /**

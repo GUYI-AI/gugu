@@ -51,6 +51,8 @@ import type { PendingSend } from './pending-sends'
 import { stopBackgroundTask } from './sessionpage-rpc'
 import { ConversationSettlements } from '@/components/chat/ConversationSettlements'
 import { useSettlementApproval } from '@/components/chat/settlement-approval'
+import { PASSWORD_ASK_REJECT } from '@gugu/core/shared/passwordBetaProtocol'
+import { PasswordRequestDock } from '@/session/renderer/features/apps/session-password-request'
 import { useConversationOptions } from '@/components/chat/useConversationOptions'
 import { useOpenedOutputOpener } from './opened-output-opener'
 import { sessionWorkingCopyReader } from '@/components/appSlot/phone-working-copy-file'
@@ -62,6 +64,7 @@ import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { ComposerToolbarButton, ComposerAttachButton } from '@/components/chat/ComposerAttachButton'
 import { useSessionPhoneTray } from '@/components/chat/useSessionPhoneTray'
 import { messageForUser } from '@/lib/userFacingError'
+import { opensFile, type OpenedFiles } from '@gugu/core/cloud/devices'
 import { sessionFlowText } from './session-flow-catalog'
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
@@ -101,7 +104,7 @@ type SessionConversationProps = {
   onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, annotations?: TurnAnnotation[]) => Promise<void>
   onBeforeSend?: () => void
   /** Whether its agent opens files (`agentOpensFiles`): none is sent to one that does not, and a long paste stays words. */
-  opensFiles?: boolean
+  opensFiles?: OpenedFiles
   onVoiceSend?: (text: string, id: string) => Promise<void>
   pendingSends: readonly PendingSend[]; sending: boolean; agentWorking: boolean
   headerRunning?: boolean
@@ -139,7 +142,7 @@ function mobileCallState(timeline: AgentWatchTimeline, agentWorking: boolean) {
 
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
 export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
-  machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, onVoiceSend, pendingSends, sending, agentWorking, opensFiles = true,
+  machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, onVoiceSend, pendingSends, sending, agentWorking, opensFiles = 'all',
   onStop, stopping, footerNotice, composerControls, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
   unseen = false, timelineUnavailable = false,
 }: SessionConversationProps) {
@@ -370,7 +373,7 @@ function useConversationComposerHandoff(sessionId: string, shown: boolean, edito
   }, [sessionId, shown, editor])
 }
 
-function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps, 'sending' | 'stopping'> & { opensFiles: boolean },
+function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps, 'sending' | 'stopping'> & { opensFiles: OpenedFiles },
   { inFlight, submissionFailures, sendTarget, composerDraft, attachmentState, uploads, annotationDraft, quotes, resolvedLocale, view, slash }: {
     inFlight: InFlightSubmission
     submissionFailures: RefObject<Map<string, SubmissionFailure>>
@@ -388,7 +391,7 @@ function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps
   const { deviceId, sessionId, sending, stopping, opensFiles } = target
   const { attachments, attachmentsRef, setAttachments } = attachmentState
   const currentSendTarget = () => conversationSendTarget(sendTarget.current, target)
-  const checkBeforeSend = (attempt: MessageFailureAttempt) => checkSessionSend(currentSendTarget, attempt, opensFiles || !attachmentsRef.current.length)
+  const checkBeforeSend = (attempt: MessageFailureAttempt) => checkSessionSend(currentSendTarget, attempt, opensFiles, attachmentsRef.current)
   const submit = async (value: string) => {
     if (sending || stopping || inFlight.current) return
     const annotated = annotationDraft.items
@@ -444,9 +447,9 @@ function reportSendFailure(error: unknown, attempt: MessageFailureAttempt) {
   return attempt.failed({ title: translateSessionMessage('acpFailure.sendMessage'), description: messageForUser(error), variant: 'destructive' })
 }
 
-function checkSessionSend(currentSendTarget: () => Pick<SessionSendTarget, 'onSend' | 'onBeforeSend'>, attempt: MessageFailureAttempt, opened: boolean) {
+function checkSessionSend(currentSendTarget: () => Pick<SessionSendTarget, 'onSend' | 'onBeforeSend'>, attempt: MessageFailureAttempt, opened: OpenedFiles, attachments: readonly ComposerAttachment[]) {
   try {
-    if (!opened) throw new Error(sessionFlowText('errors.phoneReadsNoFiles'))
+    if (attachments.some(({ name, mimeType }) => !opensFile(opened, { name, type: mimeType }))) throw new Error(sessionFlowText(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles'))
     currentSendTarget().onBeforeSend?.()
     return true
   }
@@ -713,7 +716,7 @@ function renderSessionComposer(
   { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
     phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles }: Pick<SessionConversationProps,
     'sessionId' | 'deviceId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
-    | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { phoneHost: boolean; opensFiles: boolean },
+    | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { phoneHost: boolean; opensFiles: OpenedFiles },
   { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
     receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray }: {
@@ -761,13 +764,14 @@ function renderSessionComposer(
       queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments, annotationItems.length)}
       onStop={agentWorking && approval?.stoppable !== false ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}
       permissionRequest={approval?.request} permissionQueueCount={approval?.queueCount} onResolvePermission={approval?.resolve} agentName={agentName}
+      takeover={approval?.run ? <PasswordRequestDock key={approval.run.requestId} request={approval.run} onRefuse={() => approval.resolve(PASSWORD_ASK_REJECT)} /> : undefined}
       editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange, inputRef: phoneTray.inputRef }}
       queuedPromptEdit={quotes.composer.queuedPromptEdit} onChangeQueuedPromptEdit={quotes.composer.changeQueuedPromptEdit} onFinishQueuedPromptEdit={quotes.composer.finishQueuedPromptEdit} renderQueuedPromptText={quotes.composer.renderQueuedPromptText}
       onInputChange={composerDraft.setText} onSubmit={submit} onSubmitWhileWorking={submit}
       attachmentExtra={sessionComposerAnnotationTray(sessionId, annotationItems.length,
         { submit, editor, composerDraft, sending, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
-      onRetryAttachment={uploads.retry} onFilesDropped={addFiles} longPasteAsFile={opensFiles} onImageFilesDropped={addFiles}
+      onRetryAttachment={uploads.retry} onFilesDropped={addFiles} longPasteAsFile={opensFiles !== 'none'} onImageFilesDropped={addFiles}
       phoneChatActions={mobile ? header => phoneTray.actions(header) : undefined}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
       toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} onPickFile={() => input.current?.click()} />} />

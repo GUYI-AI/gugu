@@ -9,6 +9,11 @@ import { useSessionHostAsk } from './use-session-host-ask';
 
 const PASSWORD: readonly AskSource[] = [PASSWORD_ASK_SOURCE];
 
+/** A password request the page shows as its card with nothing to answer in the composer's approval card: on a computer
+ * every one (the card answers its vault); on a phone, which keeps no vault, an allowed run that is running. */
+export const drawsPasswordCard = (request: PasswordRequestView | null, mobile: boolean): boolean =>
+  !!request && (!mobile || request.kind === 'run' && !!request.running);
+
 /**
  * The session's password_run request still waiting for the person's answer: it takes the composer's place. Once answered
  * the composer comes back and `SessionPasswordRequest` keeps the card above it until the transcript has it.
@@ -41,11 +46,15 @@ export function SessionPasswordRequest({ sessionId, session, settlements, compos
   return <div className={request.kind === 'run' ? 'pt-1' : 'px-2 pt-1'} data-composer-top-band="password"><PasswordRequestDock key={request.requestId} request={request} /></div>;
 }
 
-/** The card itself, for any surface that holds the Ask (the session page, the agent's private chat). */
-export function PasswordRequestDock({ request }: { request: PasswordRequestView }) {
+/** The card itself, for any surface that holds the Ask (the session page, the agent's private chat). `onRefuse`: a
+ * surface without the vault, where the request can only be turned down. */
+export function PasswordRequestDock({ request, onRefuse }: { request: PasswordRequestView; onRefuse?: () => Promise<unknown> }) {
   const host = useRef<HTMLDivElement>(null);
-  // One card per request (the caller keys it): the payload does not change while it waits.
-  useEffect(() => host.current ? mountPasswordRequestCard(host.current, request, initSharedChatContext()) : undefined,
-    []);
+  const refuse = useRef(onRefuse);
+  refuse.current = onRefuse;
+  // One card per request (the caller keys it): of its payload only `running` changes while it is drawn.
+  const running = request.kind === 'run' && request.running;
+  useEffect(() => host.current ? mountPasswordRequestCard(host.current, request, initSharedChatContext(), refuse.current && (() => refuse.current!())) : undefined,
+    [running]);
   return <div ref={host} data-testid="session-password-request" />;
 }

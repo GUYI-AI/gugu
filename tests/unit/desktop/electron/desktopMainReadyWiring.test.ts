@@ -77,7 +77,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     createSenderBinding: noop, createLocalSessionsOfAgents: noop, createRemoteCaller: noop, createResolvePrefixes: noop,
     createUnifiedSessionMessage: noop, setLocalSessionActionDispatcher: noop, createLocalSessionActionDispatcher: noop,
     crossMachine: noop, deviceActionCaller: noop, deviceActionsRuntime: noop, localSessionPeers: [],
-    installOtherMachines: () => record('other-machines'),
+    installOtherMachines: () => record('other-machines'), installDirectMachines: () => record('direct-machines'),
     installCrossMachineSessionHost: () => record('session-host-actions'), ensureSessionpageSessionReady: noop, subscribeToLocalSessionStatus: noop,
     kickInboxForAgent: noop, installSessionLifeSourceHost: noop, settleSessionLifeSources: noop,
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
@@ -101,7 +101,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     createPlatformDraftText: noop,
     startSessionBootRoster: () => record('register-roster'), createSessionpageBootContinuation: () => () => record('session-continuation'),
     remoteShellHandlers: {}, desktopFiles: {}, createPrimaryDeviceRpcHandlers: noop, ensureServerTunnelEndpoint: noop,
-    sshMachineStore: null, flushPendingGuguLinks: noop, appCallerSessionContext: noop, sessionpageActivityLogger: {}, ownedAgentsChanged: noop,
+    sshMachineStore: null, appCallerSessionContext: noop, sessionpageActivityLogger: {}, ownedAgentsChanged: noop,
     updateChecks: { startAutomatic: () => record('auto-update') }, signalExit: { stopping: noop }, killEnginesOnCrash: noop,
     trayHost: { startTray: () => record('start-tray') },
     integrationMcp: { ensureHost: noop },
@@ -165,7 +165,7 @@ describe('desktop main ready lifecycle', () => {
       'installHostEgress', 'installHostLocaleStore', 'startPersistedMcpHosts', 'reapDesktopStartupEngines',
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
       'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
-      'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
+      'message-router', 'direct-machines', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
       'archival-sync', 'native-inbox', 'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
@@ -211,7 +211,7 @@ describe('desktop main ready lifecycle', () => {
   it('boots no session host of its own when the accounts run in their own processes', async () => {
     const f = setup({ bridge: true, accountProcesses: true })
     await f.run()
-    expectOrder(f.calls, ['create-window:false', 'import-bridge', 'device-preferences', 'boot-window-host', 'other-machines', 'loadMainWindowContents', 'start-tray'])
+    expectOrder(f.calls, ['create-window:false', 'import-bridge', 'device-preferences', 'boot-window-host', 'other-machines', 'direct-machines', 'loadMainWindowContents', 'start-tray'])
     for (const step of ['message-router', 'session-host-actions', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
       expect(f.calls).not.toContain(step)
     }

@@ -510,6 +510,9 @@ test('download_file reads the folder file as the agent, an old ?v= link as that 
     assert.equal(saved.file, `gugu-file://${id}`)
     assert.equal(saved.stamp, stamp)
     assert.match(saved.next, /file_put \{file: "gugu-file:\/\/[^"]+", stamp: "/)
+    // phone_file_read takes the same link and downloads it itself: here it gets as far as finding no text in it.
+    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find(item => item.name === 'phone_file_read')
+    await assert.rejects(read.execute('by link', { file_path: `gugu-file://${id}` }), { code: 'unsupported' })
     readOnly = true
     const frozen = (await tool.execute('read-only', { file: `gugu-file://${id}` })).details
     assert.equal(frozen.file, `gugu-file://${id}`)

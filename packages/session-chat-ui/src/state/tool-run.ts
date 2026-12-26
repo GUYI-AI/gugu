@@ -88,14 +88,15 @@ const toolCategoryByKind = new Map<ChatItem['kind'], ToolRunCategory>([
   ['tool-group', 'tool'],
 ]);
 
-/** Gugu's own how-to guide (`guide_read`), named for what it is: a person is not told about an MCP tool. */
-export function isGuideRead(item: McpToolCall): boolean {
-  return item.tool === 'guide_read' && isGuguServer(item.server);
+/** Gugu's own tools that a person knows by what they do, not as an MCP tool: opening a file of the message, reading a how-to guide. */
+const guguSteps = new Map<string, 'read' | 'guide'>([['phone_file_read', 'read'], ['guide_read', 'guide']]);
+export function guguStep(item: McpToolCall): 'read' | 'guide' | undefined {
+  return isGuguServer(item.server) ? guguSteps.get(item.tool) : undefined;
 }
 
 function mcpCategory(item: McpToolCall, conversation: boolean): ToolRunCategory | null {
   if (!conversation && agentSendOf(item)) return null;
-  return isGuideRead(item) ? 'guide' : 'mcp';
+  return guguStep(item) ?? 'mcp';
 }
 
 /** 这一行属于哪一类；`null` = 它不进段（文本），并把前面的段切断。 */

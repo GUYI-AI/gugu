@@ -2,9 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { MessageList, type MessageListRowProps } from '@/components/chat/MessageList'
+import { useGroupBotMap } from '@/components/chat/useGroupBots'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { setLocalePreference } from '@/i18n'
+import { turnFailureMarker } from '@gugu/core/shared/ui/systemNotice'
 import '@/i18n/registerMessagingCatalog'
 import { createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../support/testHarness'
 
@@ -31,16 +33,17 @@ afterEach(() => { harness.cleanup(); vi.unstubAllGlobals() })
 async function draw({ readSeq, hoursAgo = 0, wakes = ['bot-1'], mobile = false }: { readSeq: number; hoursAgo?: number; wakes?: string[]; mobile?: boolean }) {
   const sent = message({ id: 'sent', seq: 10, is_mine: true, sender_user_id: 'me', content: 'hello', wakes, created_at: new Date(Date.now() - hoursAgo * HOUR).toISOString() })
   // The agent's host wrote that it holds messages for both: true of an agent, never said of a bot.
-  const held = new Map([['sent', { wait: 'undelivered' as const, undeliveredTo: wakes }]])
+  const messages = [sent, ...wakes.map((agent, index) => message({ id: `held-${agent}`, seq: 11 + index, content_type: 'system',
+    sender_user_id: agent, client_message_id: turnFailureMarker(`held-${agent}`, 'undelivered') }))]
   const seqs = { 'bot-1': readSeq, 'agent-1': 0 }
   let receipt: ReturnType<ReturnType<typeof useReadReceiptPanel>['receiptOf']> = null
   function View() {
-    const { recipientFacts } = useMessageDelivery([sent], seqs, memberProfiles)
-    const panel = useReadReceiptPanel({ chatId: sent.chat_id, messages: [sent], memberReadSeqs: seqs, memberProfiles, recipientFacts, deliveryWaits: held })
+    const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, seqs, memberProfiles, undefined, useGroupBotMap(sent.chat_id))
+    const panel = useReadReceiptPanel({ chatId: sent.chat_id, messages: [sent], memberReadSeqs: seqs, memberProfiles, recipientFacts, deliveryWaits })
     receipt = panel.receiptOf('sent')
     const rows = [{ type: 'message' as const, message: sent }]
     const rowProps: MessageListRowProps = {
-      rows, messages: [sent], mobile, memberReadSeqs: seqs, deliveryWaits: held, recipientFacts, memberProfiles,
+      rows, messages: [sent], mobile, memberReadSeqs: seqs, deliveryWaits, recipientFacts, memberProfiles,
       isRoomChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop,
       selectMode: false, selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: undefined,
       flashMessageId: null, readReceiptHandle: panel.readReceiptHandle, memberProfileOpener: undefined,

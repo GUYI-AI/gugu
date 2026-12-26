@@ -77,6 +77,7 @@
     },
     "packages/*": {
       "entry": [
+        "src/regionParity.ts",
         "src/**/*.{test,spec}.{ts,tsx}",
         "src/tests/**/*.{ts,tsx}",
         ".storybook/**/*.{ts,tsx}",

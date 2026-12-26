@@ -13,6 +13,8 @@ describe('a request Google refused, from agy’s log', () => {
     'https://accounts.google.com.example.net/verify',
     'https://accounts.google.com@example.net/verify',
     'https://examplegoogle.com/verify',
+    'https://sites.google.com/view/verify',
+    'https://www.google.com/url?q=https://example.net/verify',
     'http://accounts.google.com/verify',
     'file:///etc/passwd',
     'not a url',

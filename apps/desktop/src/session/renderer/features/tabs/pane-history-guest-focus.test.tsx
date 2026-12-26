@@ -84,6 +84,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => { root.unmount(); layout.dispose(); appViewStore.forgetOpened(kind); removeGlobal(); });
+  Reflect.deleteProperty(HTMLElement.prototype, 'checkVisibility');
   mount.remove(); commandRegistry.setContext(document.body); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 async function settle() { await act(async () => { for (const frame of frames.splice(0)) frame(0); }); }
