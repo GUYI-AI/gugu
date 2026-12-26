@@ -14,10 +14,20 @@ export interface MainEdition {
   readonly statusLines?: EditionStatusLines
 }
 
-/** A line per Agent saying what it is doing, kept where others who may see the Agent's activity can read it. */
+/** A line per Agent saying what it is doing, written when somebody looks and kept where they can read it. */
 export interface EditionStatusLines {
-  /** A cheap hint from the session's token: false means this account's Agents get no line, so nothing is followed or spent. */
+  /** A cheap hint from the session's token: false means this account's Agents get no line, so nothing is listened for. */
   wanted(accessToken: string): boolean
+  /** The event on the owner's own topic (`gugu:user:<id>:events`) that says lines are asked for. */
+  readonly event: string
+  /** Of these Agents of this account, which all run here: those whose line is asked for. Each ask is handed out once. */
+  take(input: {
+    supabaseUrl: string
+    anonKey: string
+    auth: RuntimeAuth
+    agentUserIds: readonly string[]
+    signal: AbortSignal
+  }): Promise<string[]>
   /** Stores the line saying what one of this account's own Agents is doing; '' removes the stored one. */
   publish(input: {
     supabaseUrl: string

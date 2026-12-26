@@ -1,4 +1,4 @@
-// 「智能体在干什么」那一句:什么进模型(只放行:主人和主人自己智能体的话、工具名、文件名、命令的说明)、什么时候写、写完交给谁、停下后放开时间线。
+// 「智能体在干什么」那一句:什么进模型(只放行:主人和主人自己智能体的话、工具名、文件名、命令的说明)、被要时才写、写完交给谁。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
@@ -44,11 +44,11 @@ const delivery = (facts: Partial<Parameters<typeof renderDeliveryEnvelope>[0]>) 
   route: 'session-direct', from: 'lead', fromId: 'session:elsewhere', messageId: 'msg:1', at: '2026-12-25 10:00', content: '', ...facts,
 } as Parameters<typeof renderDeliveryEnvelope>[0])
 
-const rounds = (...items: Item[]) => readStatusActivity([turn(1, items)], new Set()).rounds.flat()
+const rounds = (...items: Item[]) => readStatusActivity([turn(1, items)]).rounds.flat()
 /** The instructions told for these user messages, `own` being the senders that are the owner's. */
 function instructed(texts: string[], own: string[] = []) {
-  const { heard } = readStatusActivity(texts.map((text, index) => turn(index + 1, [said(text)])), new Set())
-  return statusInstructions(heard, new Set(own)).instructions
+  const { heard } = readStatusActivity(texts.map((text, index) => turn(index + 1, [said(text)])))
+  return statusInstructions(heard, new Set(own))
 }
 
 describe('what of a timeline is told to the model', () => {
@@ -96,8 +96,8 @@ describe('what of a timeline is told to the model', () => {
   it('reads two messages of one sender in one turn, though their headers open alike', () => {
     const from = (messageId: string, content: string) =>
       said(delivery({ from: 'A sender with a long enough name to fill the header', messageId, content }))
-    const { heard } = readStatusActivity([turn(1, [from('msg:1', 'first ask'), from('msg:2', 'second ask')])], new Set())
-    expect(statusInstructions(heard, new Set()).instructions).toEqual(['first ask', 'second ask'])
+    const { heard } = readStatusActivity([turn(1, [from('msg:1', 'first ask'), from('msg:2', 'second ask')])])
+    expect(statusInstructions(heard, new Set())).toEqual(['first ask', 'second ask'])
   })
 
   it('never tells a whisper, whatever stands around it', () => {
@@ -135,243 +135,187 @@ describe('what of a timeline is told to the model', () => {
     expect(told.join('\n')).not.toMatch(/sk-proj|MIIE|FakeSecret|RmFrZ|someone@example|13912345678/)
   })
 
-  it('groups calls made together, waits for running ones and reads each call once', () => {
-    const seen = new Set<string>()
+  it('groups calls made together, the one still running among the newest', () => {
     const together = [ran('one', { at: 100, completedAt: 300 }), ran('two', { at: 110, completedAt: 200 })]
     const later = ran('three', { at: 400, status: 'running' })
-    const first = readStatusActivity([turn(1, [...together, later])], seen)
-    expect(first.rounds).toEqual([['Bash: one', 'Bash: two']])
-    const done = { ...later, status: 'error', completedAt: 500 } as Item
-    const second = readStatusActivity([turn(1, [...together, done])], seen)
-    expect(second.rounds).toEqual([['Bash: three']])
+    expect(readStatusActivity([turn(1, [...together, later])]).rounds).toEqual([['Bash: one', 'Bash: two'], ['Bash: three']])
+  })
+
+  it('tells a long stretch of work by its newest rounds', () => {
+    const many = Array.from({ length: 50 }, (_, index) => ran(`r${index}`))
+    const told = readStatusActivity([turn(1, many)]).rounds
+    expect(told).toHaveLength(40)
+    expect(told[39]).toEqual(['Bash: r49'])
   })
 
   it('writes the prompt with low reasoning and reads a short line back', () => {
     const body = sessionStatusRequestBody('route-model', ['low', 'high'], {
-      state: '', instructions: ['查日志'], rounds: [['Bash: ls']], english: false,
+      instructions: ['查日志'], rounds: [['Bash: ls']], english: false,
     }) as { model: string; reasoning_effort: string; messages: { content: string }[] }
     expect(body).toMatchObject({ model: 'route-model', reasoning_effort: 'low' })
-    expect(body.messages[1].content).toBe('上一版状态：（无，刚开始）\n新指令：查日志\n工具调用：\n- Bash: ls')
-    expect(parseSessionStatusReply('```json\n{"状态":"在查","一句":"查登录日志。"}\n```')).toEqual({ state: '在查', line: '查登录日志' })
-    expect(parseSessionStatusReply(`{"状态":"在查","一句":"${'很长'.repeat(20)}"}`)).toEqual({ state: '在查', line: null })
+    expect(body.messages[1].content).toBe('指令：查日志\n工具调用：\n- Bash: ls')
+    expect(parseSessionStatusReply('```json\n{"一句":"查登录日志。"}\n```')).toBe('查登录日志')
+    expect(parseSessionStatusReply(`{"一句":"${'很长'.repeat(20)}"}`)).toBeNull()
     expect(parseSessionStatusReply('不知道')).toBeNull()
   })
 })
 
 describe('when a line is written', () => {
-  let clock = 0
-  let wanted = true
+  let owner: string | null = 'owner-1'
   let model: string | null = 'gpt-6-luna'
-  let push: ((turns: readonly TranscriptTurn[]) => void) | null = null
-  const stop = vi.fn()
-  const follow = vi.fn<SessionStatusLineDeps['follow']>()
+  let agents = new Map<string, string>()
+  let timelines: Record<string, TranscriptTurn[]> = {}
+  let pending: string[] = []
+  let ask: () => Promise<void> = async () => {}
+  const stop = vi.fn(async () => {})
+  const listen = vi.fn<SessionStatusLineDeps['listen']>()
+  const take = vi.fn<SessionStatusLineDeps['take']>()
   const publish = vi.fn<SessionStatusLineDeps['publish']>()
   const generate = vi.fn<SessionStatusLineDeps['generate']>()
   const bodies: string[] = []
 
-  const answer = (state: string, line: string) => ({ outcome: 'answered' as const, content: JSON.stringify({ 状态: state, 一句: line }) })
+  const answer = (line: string) => ({ outcome: 'answered' as const, content: JSON.stringify({ 一句: line }) })
   const settle = () => vi.advanceTimersByTimeAsync(0)
-  const told = (index: number) => bodies[index]
 
-  function lines() {
-    return createSessionStatusLines({
-      wanted: async () => wanted,
-      model: async () => model,
-      english: () => false,
-      own: async (senders) => ({ ids: new Set(senders.filter((sender) => sender === 'user:mine')), complete: true }),
-      follow,
-      generate,
-      publish,
-      now: () => clock,
-    })
-  }
+  const lines = () => createSessionStatusLines({
+    owner: async () => owner,
+    agents: async (ownerId) => ownerId === 'owner-1' ? agents : new Map(),
+    listen,
+    take,
+    model: async () => model,
+    english: () => false,
+    own: async (senders) => new Set(senders.filter((sender) => sender === 'user:mine')),
+    turns: async (sessionId) => timelines[sessionId] ?? [],
+    generate,
+    publish,
+  })
 
-  async function working() {
+  /** Signed in and listening; `ask()` is then a word on the owner's topic. */
+  async function listening() {
     const host = lines()
-    host.observe('agent-1', 'session-1', true)
+    host.follow()
     await settle()
     return host
   }
 
   beforeEach(() => {
     vi.useFakeTimers()
-    clock = 1_000_000
-    wanted = true
+    owner = 'owner-1'
     model = 'gpt-6-luna'
-    push = null
+    agents = new Map([['agent-1', 'session-1'], ['agent-2', 'session-2']])
+    timelines = { 'session-1': [turn(1, [said('查日志'), ran('grep login')])], 'session-2': [turn(1, [said('改界面')])] }
+    pending = []
     bodies.length = 0
-    stop.mockReset()
-    follow.mockReset().mockImplementation((_sessionId, read) => { push = read; return stop })
+    stop.mockClear()
+    listen.mockReset().mockImplementation(async (_ownerId, asked) => { ask = asked; return stop })
+    take.mockReset().mockImplementation(async (ids) => pending.filter((one) => ids.includes(one)))
     publish.mockReset().mockResolvedValue(undefined)
     generate.mockReset().mockImplementation(async (input) => {
       bodies.push((input.body('route', ['low']).messages as { content: string }[])[1].content)
-      return answer(`状态${bodies.length}`, `查第${bodies.length}处`)
+      return answer(`查第${bodies.length}处`)
     })
   })
   afterEach(() => vi.useRealTimers())
 
-  it('follows nothing and says nothing for an account that wants no line', async () => {
-    wanted = false
-    await working()
-    expect(follow).not.toHaveBeenCalled()
-    expect(publish).not.toHaveBeenCalled()
+  it('listens for the signed-in owner only, and writes nothing until asked', async () => {
+    owner = null
+    const host = await listening()
+    expect(listen).not.toHaveBeenCalled()
+    owner = 'owner-1'
+    host.follow()
+    host.follow()
+    await settle()
+    expect(listen.mock.calls.map(([ownerId]) => ownerId)).toEqual(['owner-1'])
+    expect(generate).not.toHaveBeenCalled()
+    owner = 'owner-2'
+    host.follow()
+    await settle()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(listen).toHaveBeenLastCalledWith('owner-2', expect.any(Function))
   })
 
-  it('writes a line at the first round after an instruction, and hands nothing over before', async () => {
-    await working()
-    expect(publish).not.toHaveBeenCalled()
-    push!([turn(1, [said('查日志')])])
-    expect(generate).not.toHaveBeenCalled()
-    push!([turn(1, [said('查日志'), ran('grep login')])])
+  it('writes at most three at a time, however many are asked for and however often it is told', async () => {
+    agents = new Map(Array.from({ length: 10 }, (_, i) => [`agent-${i}`, `session-${i}`]))
+    timelines = Object.fromEntries([...agents.values()].map((id) => [id, [turn(1, [said('改界面')])]]))
+    const open: (() => void)[] = []
+    generate.mockImplementation(() => new Promise((resolve) => { open.push(() => resolve(answer('改界面'))) }))
+    await listening()
+    pending = [...agents.keys()].slice(0, 5)
+    void ask()
     await settle()
-    expect(told(0)).toContain('上一版状态：（无，刚开始）\n新指令：查日志\n工具调用：\n- Bash: grep login')
+    pending = [...agents.keys()].slice(5)
+    void ask()
+    await settle()
+    let most = 0
+    while (open.length) {
+      most = Math.max(most, open.length)
+      open.shift()!()
+      await settle()
+    }
+    expect(most).toBe(3)
+    expect(publish).toHaveBeenCalledTimes(10)
+  })
+
+  it('subscribes again at the next change when subscribing failed', async () => {
+    listen.mockRejectedValueOnce(new Error('unavailable'))
+    const host = await listening()
+    host.follow()
+    await settle()
+    expect(listen).toHaveBeenCalledTimes(2)
+  })
+
+  it('writes the lines of this computer’s agents that are asked for, from their newest turns', async () => {
+    await listening()
+    pending = ['agent-1', 'agent-elsewhere']
+    await ask()
+    expect(take).toHaveBeenLastCalledWith(['agent-1', 'agent-2'])
+    expect(bodies).toEqual(['指令：查日志\n工具调用：\n- Bash: grep login'])
     expect(publish.mock.calls).toEqual([['agent-1', '查第1处']])
   })
 
-  it('takes finished turns read first as history', async () => {
-    await working()
-    push!([turn(1, [said('旧事'), ran('old')], { outcome: 'completed' } as never), turn(2, [said('新事'), ran('new')])])
-    await settle()
-    expect(told(0)).toContain('新指令：新事\n工具调用：\n- Bash: new')
-    expect(told(0)).not.toContain('old')
-  })
-
-  it('then waits for five rounds and five minutes, carrying the state', async () => {
-    await working()
-    const items: Item[] = [said('查日志'), ran('r0')]
-    push!([turn(1, [...items])])
-    await settle()
-    for (let index = 1; index <= 5; index++) {
-      items.push(ran(`r${index}`))
-      push!([turn(1, [...items])])
+  it('keeps the stored line when the call is refused, fails or answers uselessly', async () => {
+    await listening()
+    pending = ['agent-1']
+    for (const outcome of [{ outcome: 'refused' as const }, { outcome: 'failed' as const }, { outcome: 'answered' as const, content: 'I cannot' }]) {
+      generate.mockResolvedValueOnce(outcome)
+      await ask()
     }
-    await settle()
-    expect(generate).toHaveBeenCalledTimes(1)
-    clock += 5 * 60_000
-    items.push(ran('r6'))
-    push!([turn(1, [...items])])
-    await settle()
-    expect(generate).toHaveBeenCalledTimes(2)
-    expect(told(1)).toContain('上一版状态：状态1\n工具调用：\n- Bash: r1\n- Bash: r2')
-    expect(told(1)).toContain('- Bash: r6')
-  })
-
-  it('removes the line when the account may not spend, and keeps the material when the call fails', async () => {
-    await working()
-    generate.mockResolvedValueOnce({ outcome: 'failed' })
-    push!([turn(1, [said('查日志'), ran('first')])])
-    await settle()
     expect(publish).not.toHaveBeenCalled()
-    clock += 60_000
-    push!([turn(1, [said('查日志'), ran('first'), ran('second')])])
-    await settle()
-    expect(generate).toHaveBeenCalledTimes(1)
-    clock += 4 * 60_000
-    push!([turn(1, [said('查日志'), ran('first'), ran('second')])])
-    await settle()
-    expect(told(0)).toContain('- Bash: first\n- Bash: second')
-    clock += 60_000
-    generate.mockResolvedValueOnce({ outcome: 'refused' })
-    push!([turn(2, [said('再查'), ran('third')])])
-    await settle()
-    expect(publish).toHaveBeenLastCalledWith('agent-1', '')
   })
 
-  it('removes the line of the session the agent left, and lets go of its timeline after it stops', async () => {
-    const host = await working()
-    push!([turn(1, [said('查日志'), ran('first')])])
-    await settle()
-    host.observe('agent-1', 'session-1', false)
-    await vi.advanceTimersByTimeAsync(9_000)
-    expect(stop).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(stop).toHaveBeenCalledTimes(1)
-    host.observe('agent-1', 'session-2', true)
-    await settle()
-    expect(publish).toHaveBeenLastCalledWith('agent-1', '')
-  })
-
-  it('takes the line down when the agent moves to a session that is not working', async () => {
-    const host = lines()
-    host.observe('agent-1', 'session-1', false)
-    await settle()
+  it('says nothing about a session with nothing in it', async () => {
+    await listening()
+    timelines['session-1'] = []
+    pending = ['agent-1']
+    await ask()
+    expect(generate).not.toHaveBeenCalled()
     expect(publish).not.toHaveBeenCalled()
-    host.observe('agent-1', 'session-2', false)
-    await settle()
-    expect(publish.mock.calls).toEqual([['agent-1', '']])
-    expect(follow).not.toHaveBeenCalled()
   })
 
-  it('takes a line down again when that did not get through, and then leaves it', async () => {
-    publish.mockRejectedValueOnce(new Error('offline'))
-    const host = lines()
-    host.observe('agent-1', 'session-1', false)
-    host.observe('agent-1', 'session-2', false)
-    await settle()
-    for (let change = 0; change < 3; change++) {
-      host.observe('agent-1', 'session-2', false)
-      await settle()
-    }
-    expect(publish.mock.calls).toEqual([['agent-1', ''], ['agent-1', '']])
-  })
-
-  it('writes no line when the model is turned off', async () => {
+  it('takes the line down when asked while turned off, and all of them when it is turned off', async () => {
+    const host = await listening()
+    await host.settingsChanged()
+    expect(publish).not.toHaveBeenCalled()
     model = null
-    await working()
-    push!([turn(1, [said('查日志'), ran('first')])])
-    await settle()
+    pending = ['agent-1']
+    await ask()
     expect(generate).not.toHaveBeenCalled()
     expect(publish.mock.calls).toEqual([['agent-1', '']])
-  })
-
-  it('does not ask again about material the model answered uselessly', async () => {
-    await working()
-    generate.mockResolvedValue({ outcome: 'answered', content: 'I cannot' })
-    push!([turn(1, [said('查日志'), ran('first')])])
-    await settle()
-    for (let index = 0; index < 4; index++) {
-      clock += 61_000
-      push!([turn(1, [said('查日志'), ran('first')])])
-      await settle()
-    }
-    expect(generate).toHaveBeenCalledTimes(1)
-  })
-
-  it('takes the stored line down when the model is changed or turned off, also an idle agent’s', async () => {
-    const host = await working()
-    host.observe('agent-2', 'session-2', false)
-    push!([turn(1, [said('查日志'), ran('first')])])
-    await settle()
     publish.mockClear()
     await host.settingsChanged()
-    await settle()
-    expect(publish).not.toHaveBeenCalled()
-    model = null
-    await host.settingsChanged()
-    await settle()
     expect(publish.mock.calls).toEqual([['agent-1', ''], ['agent-2', '']])
   })
 
   it('drops an answer that comes after the model was turned off', async () => {
-    await working()
+    await listening()
+    pending = ['agent-1']
     let reply: (value: ReturnType<typeof answer>) => void = () => {}
     generate.mockImplementationOnce(() => new Promise((resolve) => { reply = resolve }))
-    push!([turn(1, [said('查日志'), ran('first')])])
+    const asked = ask()
     await settle()
     model = null
-    reply(answer('状态', '迟到的一句'))
-    await settle()
-    expect(publish.mock.calls.map(([, line]) => line)).not.toContain('迟到的一句')
-  })
-
-  it('keeps its state when only someone else’s message came', async () => {
-    await working()
-    push!([turn(1, [said('查日志'), ran('first')])])
-    await settle()
-    clock += 61_000
-    const theirs = delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: 'THEIRS' })
-    push!([turn(2, [said(theirs), ran('second')])])
-    await settle()
-    expect(told(1)).toContain('上一版状态：状态1\n新指令：收到一条消息\n工具调用：\n- Bash: second')
+    reply(answer('迟到的一句'))
+    await asked
+    expect(publish).not.toHaveBeenCalled()
   })
 })
