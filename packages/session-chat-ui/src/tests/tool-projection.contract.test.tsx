@@ -41,6 +41,12 @@ describe('tool row projection', () => {
     expect(linked.inputSummary).toBeUndefined();
   });
 
+  it("names Gugu's own guide by what it is and its topic, and another server's tool of that name as an MCP tool", () => {
+    const call = (server: string): ToolNode => ({ ...fixture, kind: 'mcp-tool-call', server, tool: 'guide_read', rawInput: '{"topic":"pages"}' });
+    expect(project(call('gugu'))).toMatchObject({ name: translate('transcript.guide'), inputSummary: 'pages' });
+    expect(project(call('other'))).toMatchObject({ name: translate('transcript.mcp'), inputSummary: 'other, guide_read' });
+  });
+
   it('keeps provider summary and output ahead of raw fallbacks while retaining the raw request', () => {
     const call: ToolNode = {
       ...fixture, kind: 'unknown-tool-call', name: '', toolKind: 'other', inputSummary: 'provider summary',

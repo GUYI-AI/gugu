@@ -30,6 +30,7 @@ function setup() {
     configurePlatformRelayPersistence, configurePlatformCredentialRefusalSink, configurePlatformMembershipListener,
     createLogger: () => ({ info: vi.fn(), warn: vi.fn() }),
     app: { getPath: () => 'account-data' },
+    keepCustomModelForwarder: vi.fn(),
     emdash,
     loadEmdashBridge: () => emdash,
     getSessionpageLocalDelivery: vi.fn(),
@@ -71,6 +72,7 @@ describe('session platform recovery startup', () => {
     expect(g.configurePlatformRelayPersistence).toHaveBeenCalledExactlyOnceWith({
       dataDir: 'account-data', log: { info: expect.any(Function), warn: expect.any(Function) },
     })
+    expect(g.keepCustomModelForwarder).toHaveBeenCalledExactlyOnceWith('account-data')
     expect(g.configurePlatformRelayPersistence.mock.invocationCallOrder[0])
       .toBeLessThan(g.createSessionpagePlatformHooks.mock.invocationCallOrder[0])
     expect(g.sessionpagePlatformRecoveryHooks).toBe(f.hooks)

@@ -12,7 +12,7 @@ import { deriveToolInputSummary } from '@gugu/session-core/session-record/tool-i
 import { Tool } from './Tool';
 import { toolRoot, toolVars, type ToolStyleVars } from './tool.css';
 import { toolActivationNames } from '@session-chat/lib/tool-activation';
-import { isPhoneFileRead, phoneReadFile } from '@session-chat/state/tool-run';
+import { guguStep, phoneReadFile } from '@session-chat/state/tool-run';
 import { useCaches } from '@session-chat/components/contexts/CachesContext';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import {
@@ -29,7 +29,7 @@ import {
 function toolRowName(item: ToolNode, translate: SegmentCtx['translate']): string {
   switch (item.kind) {
     case 'search-tool-call': return translate('transcript.search');
-    case 'mcp-tool-call': return translate(isPhoneFileRead(item) ? 'transcript.read' : 'transcript.mcp');
+    case 'mcp-tool-call': return translate(`transcript.${guguStep(item) ?? 'mcp'}`);
     case 'web-fetch-tool-call': return translate('transcript.fetch');
     case 'spawn-subagent-tool-call': return translate('transcript.subagent');
     // Outcome belongs in the label. The status describes delivery of the completion notice.
@@ -49,8 +49,8 @@ function toolRowName(item: ToolNode, translate: SegmentCtx['translate']): string
 function toolRowInputSummary(item: ToolNode, translate: SegmentCtx['translate']): string | undefined {
   switch (item.kind) {
     case 'search-tool-call': return `${item.query}${item.matchCount !== undefined ? ` (${item.matchCount} matches)` : ''}`;
-    // The file is the argument, which the row already falls back to.
-    case 'mcp-tool-call': return isPhoneFileRead(item) ? undefined : toolCallLabel(item);
+    // A step Gugu names has its argument for a summary, which the row already falls back to.
+    case 'mcp-tool-call': return guguStep(item) ? undefined : toolCallLabel(item);
     case 'web-fetch-tool-call': return item.pageTitle ?? item.url;
     case 'spawn-subagent-tool-call': return item.background ? translate('transcript.background', { name: item.name }) : item.name;
     // A completion without a display name has no summary. Internal IDs aren't user-facing names.
