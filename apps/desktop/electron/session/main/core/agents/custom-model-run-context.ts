@@ -41,6 +41,12 @@ function claudeModelEnv(custom: ResolvedCustomModel, reviewer: string | undefine
   };
 }
 
+/** Claude Code checks a model with one request on the messages path, or its chat form when the local router converts. */
+function claudeModelCheckAddress(custom: ResolvedCustomModel): string {
+  const { host, pathname } = new URL(custom.upstreamEndpoint + (custom.converted ? '/chat/completions' : '/v1/messages'));
+  return host + pathname;
+}
+
 // Stable loopback credentials let both Claude surfaces reuse this protected file until the host exits.
 const claudeSettingsFiles = new Map<string, Promise<string>>();
 
@@ -80,11 +86,9 @@ export async function resolveCustomModelRunContext(providerId: string, sessionId
   if (providerId === 'claude') {
     const resolution = await reviewResolution(custom, scope);
     const reviewer = armReviewer(sessionId, resolution);
-    // Claude Code checks a model with one request on the messages path, or its chat form when the local router converts.
-    const upstream = new URL(custom.upstreamEndpoint + (custom.converted ? '/chat/completions' : '/v1/messages'));
     return {
       ...marker,
-      customModel: { ...marker.customModel, checkedAt: upstream.host + upstream.pathname },
+      customModel: { ...marker.customModel, checkedAt: claudeModelCheckAddress(custom) },
       // No main model = the adapter's own default: the permission gate hides Auto mode before launch.
       ...(model?.trim() ? claudeReviewRunContext(resolution) : { autoReviewAllowed: false }),
       credentialEnv: claudeModelEnv(custom, reviewer),
