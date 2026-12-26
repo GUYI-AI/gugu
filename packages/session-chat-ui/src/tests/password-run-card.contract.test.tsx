@@ -199,7 +199,7 @@ describe('password_run card at every text size', () => {
     const host = document.body.appendChild(document.createElement('div'))
     host.style.width = '366px'
     const dispose = mountPasswordRequestCard(host, { ...request, name: 'Check the key', description: 'Says whether the key works.', command: Array.from({ length: 20 }, (_, at) => `echo ${at}`).join('\n'),
-      requestId: 'r', origin: 'https://api.example.com', agent: 'a', sessionTitle: 'Task', sessionId: 's', deviceId: 'd', expiresAt: 0, running: true }, { translate: defaultChatTranslator, locale: () => 'en-US' })
+      requestId: 'r', origin: 'https://api.example.com', agent: 'a', sessionTitle: 'Task', sessionId: 's', deviceId: 'd', expiresAt: 0, running: true as const }, { translate: defaultChatTranslator, locale: () => 'en-US' })
     try {
       const card = host.querySelector<HTMLElement>('[data-password-run]')!
       await expect.poll(() => card.getBoundingClientRect().height).toBeLessThanOrEqual(height * 0.6 + 1)
