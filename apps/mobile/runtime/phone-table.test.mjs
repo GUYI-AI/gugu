@@ -109,6 +109,15 @@ test('a row that adds others up is not counted again; one that only has the name
 ${july},东,A,5\n${july},东,B,7\n${july},东,小计,12\n${july},西,A,1\n${july},合计,,13\n${august},东,A,0.1\n${august},东,B,0.2\n${august},合计,,0.3\n总计,,,13.3\n`), 13.3)
 })
 
+test('a file whose cells cannot be told apart is refused, not added up', () => {
+  // The quote before 手冲壶 swallows every row after it.
+  assert.throws(() => tableAnswer('月份,产品,销售额\n2026-07,咖啡豆,200\n2026-07,"手冲壶,100\n2026-08,咖啡豆,150\n', {}), /never closed/)
+  assert.throws(() => tableAnswer('Item,Sales\nA,1,234\nB,900\n', {}), /more cells than the header row: A \| 1 \| 234/)
+  assert.throws(() => tableAnswer('Sales 2026\nItem,Sales\nA,5\n', {}), /more cells than the header row/)
+  // Empty cells at a row's end are how some programs fill up a table.
+  assert.equal(tableAnswer('Item,Sales\nA,5,,\nB,7,,\n', {}).answer.results[0].total.sum, 12)
+})
+
 test('a decimal comma is a decimal', () => {
   assert.equal(tableAnswer('Item;Sales\nA;1.234,50\nB;0,5\n', {}).answer.results[0].total.sum, 1235)
 })

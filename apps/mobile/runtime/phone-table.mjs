@@ -29,6 +29,7 @@ export function tableRows(text) {
     else if (c !== '\r') cell += c
   }
   end()
+  if (quoted) throw fail('unsupported', 'A quote in this file is opened and never closed, so its rows cannot be told apart')
   return rows.filter((row) => row.some(Boolean))
 }
 
@@ -134,6 +135,9 @@ const NEXT = "For a page, dashboard, report or chart, call guide_read with topic
 export function tableAnswer(text, args) {
   const table = withoutTotals(tableRows(text)), pieces = {}
   if (table.length < 2) throw fail('unsupported', 'No table with a header row in this file')
+  // 1,234 without quotes, or a title line above the header: the cells no longer stand under their own names.
+  const long = table.find((row) => row.slice(table[0].length).some(Boolean))
+  if (long) throw fail('unsupported', `A row has more cells than the header row: ${long.join(' | ').slice(0, 200)}`)
   const answer = args.value === undefined ? everyTotal(table, pieces) : drawn(totals(table, args), args.group_by?.join(' / ') || undefined, pieces)
   return { answer: { ok: true, put_in_page: Object.keys(pieces).map(markOf), ...answer, next: NEXT }, pieces }
 }
