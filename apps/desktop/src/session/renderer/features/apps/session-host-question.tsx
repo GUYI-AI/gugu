@@ -14,6 +14,7 @@ const AGENT_QUESTION = ['agent-question'] as const;
  */
 export function SessionHostQuestion({
   sessionId,
+  session,
   settlements,
 }: {
   sessionId: string | null;
@@ -21,7 +22,8 @@ export function SessionHostQuestion({
   /** What the page's own feed already holds of this session's asks; absent = follow the timeline here. */
   settlements?: Readonly<Record<string, Settlement>> | null;
 }) {
-  const ask = useSessionHostAsk(sessionId, AGENT_QUESTION, true, settlements);
+  // A just-created terminal session's page can read before the host knows the session; the wait is what says to read again.
+  const ask = useSessionHostAsk(sessionId, AGENT_QUESTION, true, settlements, session?.status === 'needs_user');
   const onDiscuss = useCallback(async () => {
     if (!sessionId || !ask) throw new Error('No question is asked here');
     const result = await rpcOn(machineRegistry.machineOf(sessionId)).sessionTimeline.sessionRespond({ conversationId: sessionId, itemId: ask.itemId, kind: 'question', discuss: true, by: 'desktop' });
