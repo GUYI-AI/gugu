@@ -1,7 +1,6 @@
-import { execFile } from '@gugu/core/local/childProcess';
-import { planDirectSpawn } from '@gugu/session-core/exec';
 import type { CreationFastGroup } from '@shared/core/agents/create-fast-mode';
 import { log } from '@main/lib/logger';
+import { runProgram } from '../../../../foundation/run-program';
 
 /** Platform GPT models use the installed Codex model metadata, without a vendor login probe. */
 export async function platformCreationFastGroup(provider: string, model: string,
@@ -22,11 +21,9 @@ export async function platformCreationFastGroup(provider: string, model: string,
 }
 
 /** This computer's codex, asked for its own model table (`codex debug models --bundled`). */
-export async function readCodexModelMetadata(): Promise<string> {
+export async function readCodexModelMetadata(timeoutMs = 10_000): Promise<string> {
   const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
   const { cli, agentEnv } = await resolveLocalAcpSpawnContext('codex');
-  const launch = planDirectSpawn(cli, ['debug', 'models', '--bundled'], { env: agentEnv });
-  return new Promise((resolve, reject) => execFile(launch.command, launch.args, {
-    env: launch.env ?? agentEnv, timeout: 10_000, maxBuffer: 16 * 1024 * 1024, ...launch.spawnOverrides,
-  }, (error, stdout) => error ? reject(error) : resolve(String(stdout))));
+  const { stdout } = await runProgram(cli, ['debug', 'models', '--bundled'], { env: agentEnv, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
+  return stdout;
 }

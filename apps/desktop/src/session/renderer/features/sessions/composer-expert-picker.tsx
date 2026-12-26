@@ -18,7 +18,7 @@ const row = 'group';
 const expertPreviewCard = new RowHoverCardController('composer-expert');
 
 /** A team's lead and members, in that order, as the catalog has them. */
-export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
+function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
   return [team.teamLeadId, ...team.teamMemberIds].flatMap((id) => {
     const person = id ? catalog.byId[id] : undefined;
     return person ? [person] : [];
@@ -30,7 +30,7 @@ export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
  * how small, as in the chip, where a small face would vanish). `ring` is the surface it sits on: each member's face is
  * cut from the one before by it.
  */
-export function ExpertFace({ catalog, expert, size, members = 2, memberSize, ring = 'var(--menu-bg)' }: {
+function ExpertFace({ catalog, expert, size, members = 2, memberSize, ring = 'var(--menu-bg)' }: {
   catalog: ExpertCatalog; expert: Expert; size: number; members?: number; memberSize?: number; ring?: string;
 }) {
   if (expert.kind === 'expert') return <ExpertAvatar expert={expert} size={size} />;

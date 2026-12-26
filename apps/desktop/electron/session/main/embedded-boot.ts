@@ -26,7 +26,6 @@ import { openLink, setSessionOpening } from './core/apps/gugu-links'
 import './core/sessions/spawn-model-selection' // load order only: used by ./agent-session-start
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
-import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
 import { deviceKind } from '../../../shared/device-kind'
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
@@ -454,15 +453,7 @@ const { runEmdashExtensionAction } = createHostAppManagement(HEADLESS_SERVER)
 export { runEmdashExtensionAction }
 export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture }
 
-/**
- * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,
- * 宿主据此不理它;失败带原因回去,由宿主按用户语言告诉人 —— 人点了链接正在等。
- */
 export { setSessionOpening }
-
-export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
-  return await openLink(url)
-}
 
 const { cancelSessionTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,

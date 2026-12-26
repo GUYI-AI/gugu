@@ -1,5 +1,5 @@
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
-import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readHumanToolResult } from '@gugu/core/shared/humanToolResult';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
@@ -22,7 +22,13 @@ export function isOwnerTypedInput(item: TranscriptMessage): boolean {
   return item._meta?.guguOrigin === 'manual' && !isDeliveryEnvelope(item.text);
 }
 
-/** Each user message opens or closes a personal segment by `isOwnerTypedInput`; the replies after it follow it. */
+/** Gugu telling the session how a request it put to its person ended (a password card): nobody else's words. */
+function isAskOutcome(item: TranscriptMessage): boolean {
+  const segments = readDeliveryEnvelope(item.text)?.segments;
+  return segments?.length === 1 && segments[0]!.facts?.route === 'system' && segments[0]!.facts.ref === 'ask';
+}
+
+/** Each user message opens or closes a personal segment, by `isOwnerTypedInput` or `isAskOutcome`; the replies after it follow it. */
 export function personalConversationMessages(turn: TranscriptTurn): TranscriptMessage[] {
   // Records written before `guguOrigin` (gugu#4773): their steered input kept `guguOwnerInput`, the rest went by the turn.
   const legacyPersonal = turn.trigger ? turn.trigger.kind === 'owner' : turn.initiator === 'user';
@@ -32,8 +38,8 @@ export function personalConversationMessages(turn: TranscriptTurn): TranscriptMe
     if (item.kind !== 'message') continue;
     if (item.role === 'user') {
       const legacyOwnerInput = item._meta?.guguOwnerInput;
-      personal = item._meta?.guguOrigin ? isOwnerTypedInput(item)
-        : typeof legacyOwnerInput === 'boolean' ? legacyOwnerInput : legacyPersonal && !isDeliveryEnvelope(item.text);
+      personal = isAskOutcome(item) || (item._meta?.guguOrigin ? isOwnerTypedInput(item)
+        : typeof legacyOwnerInput === 'boolean' ? legacyOwnerInput : legacyPersonal && !isDeliveryEnvelope(item.text));
     }
     if (personal || item.ownerNotification) selected.push(item);
   }
@@ -53,7 +59,8 @@ export function personalConversationPreview(turn: TranscriptTurn, activitySource
   const sources = activitySources?.(turn);
   for (const item of personalConversationMessages(turn)) {
     const at = item.at ?? (item.role === 'assistant' ? turn.endedAt : turn.startedAt);
-    if (item.role === 'user' && readHumanToolResult(item.text)) continue;
+    // What the host tells the agent of a person's answer is not a line of the conversation.
+    if (item.role === 'user' && (readHumanToolResult(item.text) || isAskOutcome(item))) continue;
     if (!hasNativeMessageText(item) || at === undefined || !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) continue;
     const text = /@\[[^\]]+\]\(/.test(item.text) ? '' : nativePreviewText(item);
     if (text) latest = { text, at, ...(sources ? { activityVersion: 1 as const, activity: sources.get(messageReferenceId(turn, item.id) ?? item.id) ?? null } : {}) };
