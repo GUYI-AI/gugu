@@ -397,7 +397,7 @@ function SshTargetForm({
                 // 设置面板在 --z-settings 上,浮层要在它之上(同设置里的「⋯」菜单)。
                 className="window-no-drag-region z-[var(--z-settings-modal)]"
               >
-                {/* 浮层 portal 到 body:那条全局重置本来就把它的 padding 清成 0,❌ 再内联一遍。 */}
+                {/* 浮层 portal 到 body:preflight 本来就把它的 padding 清成 0,❌ 再内联一遍。 */}
                 <Popover.Popup
                   initialFocus={false}
                   finalFocus={false}

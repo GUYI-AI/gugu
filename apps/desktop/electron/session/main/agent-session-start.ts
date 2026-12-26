@@ -40,7 +40,6 @@ export interface SessionpageAgentSessionStartInput {
   initialMessageId?: string
   initialChatPublicId?: number | null
   initialChatKind?: string | null
-  specialFocus?: string | null
   avatar?: string | null
   /** A `platform:` option or a harness model. An absent choice keeps the agent default. */
   model?: string | null

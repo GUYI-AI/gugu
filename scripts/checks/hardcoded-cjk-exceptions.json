@@ -70,6 +70,7 @@
     { "file": "apps/desktop/src/session/shared/extensions/app-runtime-protocol.ts", "class": "D", "reason": "API documentation for App code; the Chinese is an example folder path." },
     { "file": "apps/desktop/src/session/app-runtime/files-entry.ts", "class": "D", "reason": "API error for App code; the Chinese is an example folder path." },
     { "file": "apps/desktop/src/session/shared/core/sessions/session-title-namer.ts", "class": "D", "reason": "Prompt for the title-naming model; lists Chinese request verbs to leave out." },
+    { "file": "apps/desktop/src/session/shared/core/sessions/session-status-line.ts", "class": "D", "reason": "Prompt for the model that writes what an agent is doing, the placeholders it is told and the keys of its answer." },
 
     { "file": "apps/desktop/src/session/shared/preview/preview-link-script.ts", "class": "E", "reason": "Injected script source; the Chinese is script comments." },
     { "file": "packages/session-chat-ui/src/lib/message-citation.ts", "text": "(?:第 [0-9]+(?:–[0-9]+)? 行|Line [0-9]+|Lines [0-9]+–[0-9]+)", "class": "E", "reason": "Matches file line labels already persisted in annotations before the structured source field existed; does not author or translate UI copy." },

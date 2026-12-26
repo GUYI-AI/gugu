@@ -1,9 +1,6 @@
 import { Notification } from 'electron';
 import { fileRefOf, isWorkspace, workspaceSession, type AppFileRef } from '@shared/extensions/app-runtime-protocol';
-import type { deliverToApp } from './app-surface-events';
-import type { NotificationTarget } from './app-notification-window';
-import { log, notificationPreferences, sessionActions, sessionHostLocale } from '../session-extension-services';
-import { localizedManifestText } from '@shared/extensions/catalog';
+import { log, notificationPreferences } from '../session-extension-services';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 
 /** A file a banner's click opens: a chat's, or a session's working copy's (a project's has no place a banner opens it). */
@@ -39,7 +36,7 @@ const MAX_TAG = 64;
 const MAX_DATA_BYTES = 8 * 1024;
 
 /** What a click opens (`open`): a tab of the App in a session, the App in a chat's panel, or a file where it lives. */
-type BannerOpen = { session: string; tab: string } | { chat: string } | { file: BannerFile };
+export type BannerOpen = { session: string; tab: string } | { chat: string } | { file: BannerFile };
 
 function parseOpen(manifest: ExtensionManifest, raw: unknown): BannerOpen | null {
   if (raw === undefined || raw === null) return null;
@@ -63,7 +60,7 @@ function parseOpen(manifest: ExtensionManifest, raw: unknown): BannerOpen | null
   return { session: id, tab };
 }
 
-function parse(manifest: ExtensionManifest, raw: Record<string, unknown>) {
+export function parse(manifest: ExtensionManifest, raw: Record<string, unknown>) {
   const title = typeof raw.title === 'string' ? raw.title.trim() : '';
   if (!title) throw new Error('notify needs a title');
   if (title.length > MAX_TITLE) throw new Error(`title is longer than ${MAX_TITLE} characters`);
@@ -156,69 +153,4 @@ export const showAgentBanner = (banner: { title: string; body: string; silent: b
 export function showAppBanner(banner: { appId: string; title: string; body: string; silent: boolean }, account?: string) {
   admitBanner(JSON.stringify([account, banner.appId]), Date.now());
   return showSystemBanner(Notification, 'extension', banner);
-}
-
-async function targetOf(open: BannerOpen | null): Promise<NotificationTarget> {
-  if (!open) return { kind: 'own' };
-  if ('chat' in open) return { kind: 'chat', chatId: open.chat };
-  if ('file' in open) {
-    const { file } = open;
-    if (isWorkspace(file)) {
-      const sessionId = workspaceSession(file)!;
-      return { kind: 'sessionFile', projectId: await projectOf(sessionId), sessionId, path: file.id };
-    }
-    const { chatOfItem } = await import('./app-files');
-    const chatId = await chatOfItem(file.id);
-    if (file.chat && file.chat !== chatId) throw new Error('The file does not belong to this chat');
-    return { kind: 'chatFile', chatId, itemId: file.id };
-  }
-  return { kind: 'tab', projectId: await projectOf(open.session), sessionId: open.session, tab: open.tab };
-}
-
-async function projectOf(sessionId: string) {
-  const { agentSessionContext } = await import('./app-agent-context');
-  const projectId = (await agentSessionContext(sessionId))?.projectId;
-  if (!projectId) throw new Error(`No session ${sessionId} on this computer`);
-  return projectId;
-}
-
-/** The account authorizes the App and resolves its destination before asking the window to show anything. */
-export async function showAppNotification(
-  { extensionId, request }: { extensionId: string; request: Record<string, unknown> },
-  deliver: (...args: Parameters<typeof deliverToApp>) => void,
-): Promise<{ shown: true }> {
-  const [{ appsService }, { notifyInWindow }, preferences] = await Promise.all([
-    import('./apps-root'), import('./app-notification-window'), notificationPreferences(),
-  ]);
-  const service = appsService();
-  const manifest = service.get(extensionId).manifest;
-  const parsed = parse(manifest, request);
-  const { enabled, sound } = await preferences.notificationSettings();
-  if (!enabled) throw new Error('system notifications are turned off in gugu settings');
-  const target = await targetOf(parsed.open);
-  if (service !== appsService() || !service.isEnabled(extensionId) || !service.hasCapability(extensionId, 'notifications')) {
-    throw new Error('This App cannot post notifications');
-  }
-  const event = {
-    type: 'notificationClicked' as const,
-    ...(parsed.tag === undefined ? {} : { tag: parsed.tag }),
-    ...(parsed.data === undefined ? {} : { data: parsed.data }),
-  };
-  const click = await notifyInWindow({
-    appId: extensionId, title: `${localizedManifestText(manifest, sessionHostLocale()).name}: ${parsed.title}`,
-    body: parsed.body, silent: !sound, target, event,
-  }, deliver);
-  // Session file opens also record the output in the account's database. Only the background hears file clicks.
-  void click.clicked.then(async (clicked) => {
-    if (!clicked) return;
-    try {
-      if (target.kind === 'sessionFile') {
-        const { projectId, sessionId, path } = target;
-        await (await sessionActions()).openSessionFileForApp({ projectId, sessionId, path, ask: false });
-      }
-    } finally {
-      if (click.remote || target.kind === 'sessionFile') deliver(extensionId, event, null);
-    }
-  }).catch((error: unknown) => log.warn('extension banner: click failed', { error: String(error) }));
-  return { shown: true };
 }
