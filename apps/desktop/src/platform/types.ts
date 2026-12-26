@@ -102,9 +102,11 @@ export type NotificationTap = { chatId: string | null; messageId?: string }
 /** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
 export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
 
-export type ChatNotificationPresentation = {
+export type ChatNotificationPresentation = (
+  | { messageId: string; noticeId?: never }
+  | { noticeId: string; messageId?: never }
+) & {
   accountId: string
-  messageId: string
   /** The message's own time, epoch ms. */
   sentAt: number
   conversation: { id: string; kind: 'dm' | 'group'; name: string; avatar: string | null }
@@ -202,7 +204,7 @@ export interface AppPlatform {
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
   // otherwise paste, or null if cancelled. Only the capacitor adapter implements it (capability gate).
   scanQrCode: () => Promise<string | null>
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation }) => Promise<unknown>
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation; replaces?: string }) => Promise<unknown>
   /** iPhone only: how a notification shows while the phone is in use; 'none' = no banner. */
   readBannerStyle?: () => Promise<'banner' | 'alert' | 'none'>
   androidNotificationSettings?: {
