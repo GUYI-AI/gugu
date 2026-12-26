@@ -100,7 +100,7 @@ final class GuguIOSHostService {
             guard try ownerAccess.ownerBinding() == expected else { throw Self.failure("stale_context", "Original native host-call binding changed") }
             if channel.hasPrefix("taskhost.") {
                 let adapter = self.adapter, frames = localSessions
-                let host = localSessions.host(expected, protocolVersion: backend.sessionHostProtocol) { channel, args, id, done in
+                let host = localSessions.host(expected, protocolVersion: backend.runtime.remoteProtocol) { channel, args, id, done in
                     adapter.hostCall(ownerId: expected.ownerId, id: id, channel: channel, args: args, origin: .localOwnerUI, expectedBinding: expected, completion: done)
                 }
                 host.handle(channel, args.first ?? NSNull(), owner: "local-owner-ui", publish: { frames.frames?(["ownerId": expected.ownerId, "payload": $0]) }) { reply in

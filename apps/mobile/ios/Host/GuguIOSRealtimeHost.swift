@@ -28,10 +28,10 @@ final class GuguIOSRealtimeHost {
     private var shared: String { "gugu:\(binding.deviceId):rpc" }
 
     init(binding: GuguIOSHostBinding, transport: GuguIOSRealtimeTransport, protocolVersion: Int, minimumProtocol: Int,
-         sessionHostProtocol: Int, check: @escaping () throws -> Void, invoke: @escaping Invoke, command: @escaping () -> Void, connectivity: @escaping (Bool) -> Void) {
+         check: @escaping () throws -> Void, invoke: @escaping Invoke, command: @escaping () -> Void, connectivity: @escaping (Bool) -> Void) {
         self.binding = binding; self.transport = transport; self.protocolVersion = protocolVersion; self.minimumProtocol = minimumProtocol
         self.check = check; self.invoke = invoke; self.command = command; self.connectivity = connectivity
-        sessions = GuguIOSSessionHost(protocolVersion: sessionHostProtocol, invoke: invoke)
+        sessions = GuguIOSSessionHost(protocolVersion: protocolVersion, invoke: invoke)
     }
     /// The host's tasks changed: the windows readers opened here read on what they subscribed to.
     func timelinesChanged() { sessions.changed() }
