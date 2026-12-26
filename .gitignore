@@ -58,8 +58,6 @@ playwright-report/
 !apps/mobile/android/app/src/main/res/mipmap-*/*.png
 # iOS 应用图标(App Store 1024 单张),同一脚本同源生成
 !apps/mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png
-# 横幅出图的参考输入(scripts/imagegen/manifests/ 按 sha256 记账)
-!scripts/imagegen/inputs/**/*.png
 # 预装 App 的图片(manifest 的 icon 与页面用的图,随包装上)
 !apps/desktop/preinstalled-apps/**/*.png
 # 「在…中打开」那几个程序的图标(shared/openInApps.ts 的 ICON_PATHS 按文件名引用,随包装上)

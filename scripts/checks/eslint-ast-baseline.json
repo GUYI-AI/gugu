@@ -1486,11 +1486,6 @@
   },
   {
     "rule": "complexity",
-    "file": "scripts/dev/cdp.cjs",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "scripts/normalize-mac-feed.cjs",
     "count": 1
   },

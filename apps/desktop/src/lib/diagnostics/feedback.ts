@@ -2,7 +2,6 @@ import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { dataClient, identityDb } from '../supabase'
 import { recentErrors } from './errorRingBuffer'
 import { FEEDBACK_SCREENSHOT_BUCKET } from './feedbackMedia'
-import { mobileListDiagnostics } from '../../mobile/mobileListDiagnostics'
 import type { FeedbackContext } from '../../../shared/feedback-attachments'
 
 // @@@2037 问题反馈:校验 + 附件上传 + 落库 identity.feedback,由中台读。提交失败必须冒泡,禁静默。
@@ -68,7 +67,6 @@ export function collectFeedbackDiagnostics(context: FeedbackContext): Record<str
     online: navigator.onLine,
     uptime_seconds: Math.round(performance.now() / 1000),
     recent_errors: recentErrors(),
-    mobile_list_diagnostics: mobileListDiagnostics.recent(),
   }
 }
 

@@ -2,14 +2,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { registerPastedScreenshot, screenshotPreview, selectedScreenshot } from '@/lib/files/pastedScreenshot'
 import { compressImage } from '@/lib/files/compressImage'
-import { mobileListDiagnostics as diagnostics } from '@/mobile/mobileListDiagnostics'
 import { createGugu } from '@/session/app-runtime/create-gugu'
 
 vi.mock('@/lib/files/compressImage', () => ({ compressImage: vi.fn() }))
-vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ info: vi.fn() }) }))
 
 afterEach(() => {
-  diagnostics.reset()
   vi.unstubAllGlobals()
 })
 
@@ -47,31 +44,4 @@ it.each(['codemirror', 'markdown'] as const)('retries an App %s load on the same
   const api = createGugu({ appFiles: {}, onFilesChanged: () => () => {} } as never, { files: vi.fn(), [verb]: load })
   await recovers(api[verb] as () => Promise<typeof result>, result)
   expect(load).toHaveBeenCalledTimes(2)
-})
-
-it('retries a failed diagnostic key and the same row without recording the original text', async () => {
-  const generateKey = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue({})
-  vi.stubGlobal('crypto', { subtle: { generateKey, sign: async () => new Uint8Array([171]).buffer } })
-  await diagnostics.openRow('fixture')
-  await diagnostics.openRow('fixture')
-  await diagnostics.openRow('other')
-  expect(diagnostics.recent().entries).toMatchObject([{ row: null }, { row: 'ab' }, { row: 'ab' }])
-  expect(generateKey).toHaveBeenCalledTimes(2)
-})
-
-it('does not let a late key failure evict the replacement generation', async () => {
-  const old = Promise.withResolvers<never>()
-  const generateKey = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue({})
-  const sign = vi.fn(async () => new Uint8Array([42]).buffer)
-  vi.stubGlobal('crypto', { subtle: { generateKey, sign } })
-  const stale = diagnostics.openRow('fixture')
-  diagnostics.reset()
-  await diagnostics.openRow('fixture')
-  old.reject(failure)
-  await stale
-  await diagnostics.openRow('fixture')
-  await diagnostics.openRow('other')
-  expect(generateKey).toHaveBeenCalledTimes(2)
-  expect(sign).toHaveBeenCalledTimes(2)
-  expect(diagnostics.recent().entries).toHaveLength(3)
 })
