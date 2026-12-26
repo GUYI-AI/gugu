@@ -62,6 +62,11 @@ export function parseQuestionAnswers(value: unknown): readonly QuestionAnswer[] 
 
 const ANSWER_DELIVERY = /^<gugu_question_answer>\n([^\n]*)\n<\/gugu_question_answer>/
 
+/** The block the host writes, read back below: the facts for the model and the transcript, then words for the model only. */
+export function questionAnswerDelivery(fact: Readonly<Record<string, unknown>>, note: string): string {
+  return `<gugu_question_answer>\n${JSON.stringify(fact).replaceAll('<', '\\u003c')}\n</gugu_question_answer>\n${note}`
+}
+
 /** Codex reads the answer to a question it asked without waiting as this envelope, and its TUI closes the question on it. */
 export const CODEX_QUESTION_REPLY_TAG = 'send_user_message_question_reply'
 /** How a harness that asked without waiting wants the answer: its envelope's tag, and its own id for each question. */

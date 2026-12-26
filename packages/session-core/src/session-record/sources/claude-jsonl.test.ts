@@ -41,6 +41,7 @@ import {
   type ContentEntry,
   type ToolItemView
 } from '../test-support';
+import { questionAnswerDelivery } from '@gugu/core/shared/questionAnswer';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/claude-session.jsonl', import.meta.url));
 const SESSION_ID = 'f1b2c3d4-0000-4000-8000-000000000001';
@@ -345,6 +346,16 @@ describe('claude jsonl 记录源', () => {
       createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }),
     );
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(delivery);
+  });
+
+  it('keeps the answer to a question typed into the terminal, which the transcript draws as a receipt', async () => {
+    const answer = questionAnswerDelivery({ state: 'answered', answers: [{ selected: ['Noodles'] }] }, 'The owner answered.');
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'answer-user', timestamp: '2026-09-07T10:00:00.000Z', sessionId: SESSION_ID,
+        message: { role: 'user', content: answer } }),
+    ]);
+    const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(answer);
   });
 
   // The real line shape (claude record, 12-05): a delivery queued while the agent worked and the person's words typed
