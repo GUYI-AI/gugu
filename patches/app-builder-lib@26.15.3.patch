@@ -13,6 +13,22 @@
 # still uninstalls the old app before extraction and cannot roll back a disk/full or lock error.
 # The assisted-directory hook preserves registered custom installation locations;
 # the stock name-appending behavior would make a GUI upgrade target its own child.
+#
+# scheme.json: stock 26.15.3 refuses dmg.format ULMO, although it only hands the name to hdiutil, which has it
+# since macOS 10.15.
+diff --git a/scheme.json b/scheme.json
+--- a/scheme.json
++++ b/scheme.json
+@@ -978,7 +978,8 @@
+             "UDRO",
+             "UDRW",
+             "UDZO",
+-            "ULFO"
++            "ULFO",
++            "ULMO"
+           ],
+           "type": "string"
+         },
 diff --git a/templates/nsis/assistedInstaller.nsh b/templates/nsis/assistedInstaller.nsh
 --- a/templates/nsis/assistedInstaller.nsh
 +++ b/templates/nsis/assistedInstaller.nsh

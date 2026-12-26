@@ -248,12 +248,14 @@ async function invokeModelAccessAs(
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {
     const refusal = payload.error && typeof payload.error === 'object' ? payload.error as Record<string, unknown> : null
+    // Two shapes: a model session's `{ error: { code, reason_code } }`, a login ticket's `{ reason, error: '…', reason_code }`.
+    const named = refusal ?? (typeof payload.reason_code === 'string' ? { code: payload.reason, reason_code: payload.reason_code } : null)
     throw new ModelAccessHttpError(
       refusal ? 'Model access was refused' : typeof payload.error === 'string' ? payload.error : `model access HTTP ${response.status}`,
       response.status,
       typeof payload.reason === 'string' && payload.reason ? payload.reason : null,
-      typeof refusal?.code === 'string' ? refusal.code : undefined,
-      typeof refusal?.reason_code === 'string' ? refusal.reason_code : undefined,
+      typeof named?.code === 'string' ? named.code : undefined,
+      typeof named?.reason_code === 'string' ? named.reason_code : undefined,
     )
   }
   return payload
