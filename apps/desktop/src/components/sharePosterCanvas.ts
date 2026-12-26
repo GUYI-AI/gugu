@@ -4,7 +4,7 @@
 import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { i18n } from '../i18n'
-import { brand, inLanguage } from '../lib/brand'
+import { brand } from '../lib/brand'
 import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui/avatarUrl'
 
 /**
@@ -122,9 +122,8 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
 
   const memberUrls = normalizePosterMemberAvatarUrls(opts.memberAvatarUrls ?? [])
   const isGroup = memberUrls.length > 0
-  const name = inLanguage(brand().name, i18n.language)
-  const qrCaption = opts.qrCaption ?? i18n.t('sharing.scanToJoinGugu', { ns: 'contacts', name })
-  const ctaText = opts.ctaText ?? i18n.t('sharing.connectCta', { ns: 'contacts', name })
+  const qrCaption = opts.qrCaption ?? i18n.t('sharing.scanToJoinGugu', { ns: 'contacts' })
+  const ctaText = opts.ctaText ?? i18n.t('sharing.connectCta', { ns: 'contacts' })
 
   if (isGroup) {
     // ── 群分享布局:成员头像组合(微信式叠放圆) + 右下角 QR + 邀请 CTA(owner #445) ──

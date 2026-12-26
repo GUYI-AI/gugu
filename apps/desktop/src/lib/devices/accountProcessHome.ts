@@ -18,7 +18,7 @@ function bridge(): ElectronBridge | null {
 }
 
 function set(next: AccountProcessHome | null): void {
-  if (next?.accountId === home?.accountId && next?.deviceId === home?.deviceId && next?.down === home?.down) return
+  if (next?.accountId === home?.accountId && next?.deviceId === home?.deviceId && next?.down === home?.down && next?.moving === home?.moving) return
   home = next
   for (const listener of [...listeners]) listener()
 }

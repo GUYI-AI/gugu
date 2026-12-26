@@ -1,5 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
-
 export default {
   "staleRead": {
     "failed": "Could not load the latest content. Showing the last loaded version.",
@@ -21,8 +19,8 @@ export default {
   },
   "cloudComputer": {
     "reason": {
-      "plan_required": CN_BUILD ? 'This account cannot use a cloud computer.' : "Your Gugu requires Plus or above.",
-      "membership_expired": CN_BUILD ? 'Cloud resources are paused. You can migrate it to your own computer.' : "Your membership has expired, so its cloud resources are paused. Renew, or migrate it to your own computer.",
+      "plan_required": "Your Gugu requires Plus or above.",
+      "membership_expired": "Your membership has expired, so its cloud resources are paused. Renew, or migrate it to your own computer.",
       "timeout": "Could not connect within two minutes.",
       "network": "Could not reach the Gugu service. Check your network and try again.",
       "signed_out": "You have been signed out. Sign in again, then retry.",
@@ -47,7 +45,12 @@ export default {
   },
   "machineNotice": {
     "singleOffline": "{{device}} is offline.",
+    "pageOffline": "{{names}} is offline",
+    "pageOfflineMany": "{{names}} are offline",
+    "pageOfflineHint": "Turn this computer on, connect it to the network, then try again",
+    "pageOfflineHintMany": "Turn these computers on, connect them to the network, then try again",
     "singleUnreachable": "Cannot reach {{device}} right now.",
+    "phoneDown": "This phone is not connected.",
     "manyOffline": "{{count}} devices offline: {{names}}.",
     "manyUnreachable": "{{count}} devices cannot be reached right now: {{names}}.",
     "moreNames": "{{names}}, and others",
@@ -76,6 +79,7 @@ export default {
     "connecting": "Connecting",
     "unreachable": "Temporarily unreachable",
     "deviceOffline": "Device offline",
+    "computerOffline": "Computer offline",
     "lastSeen": "Last online {{time}}",
     "retry": "Reconnect"
   },
@@ -99,19 +103,7 @@ export default {
     "none": "Status unavailable"
   },
   "agentShare": {
-    "guguNumber": "Gugu ID",
-    "close": "Close",
-    "dialog": "Share {{name}}",
-    "generatePoster": "Create contact poster",
-    "inviteLink": "Invite link",
-    "numberUnassigned": "Not assigned",
     "copied": "Copied",
-    "copyRow": "Copy {{label}}",
-    "makePublic": "Make public",
-    "makingPublic": "Making public…",
-    "makePublicHint": "Make it public to get a Gugu ID and invite link.",
-    "makePublicFailed": "Could not make the agent public",
-    "makePrivateFailed": "Could not turn off public sharing"
   },
   "dialog": {
     "close": "Close dialog",
@@ -136,6 +128,7 @@ export default {
   },
   "link": {
     "down": "Not connected",
+    "phoneDown": "This phone is not connected",
     "waiting": "Waiting for the network…",
     "waitingHint": "It loads once connected"
   },

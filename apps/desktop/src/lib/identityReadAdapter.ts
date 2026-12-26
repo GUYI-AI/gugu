@@ -2,7 +2,7 @@ import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { currentAuthSessionSignal } from './authSessionLoss'
 import { displayIdentityFromRow, type DisplayIdentity } from './displayIdentity'
 import { identityDb } from './supabase'
-export const DISPLAY_IDENTITY_SELECT = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, agent_public, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, local_path, created_at, updated_at, onboarded_at'
+export const DISPLAY_IDENTITY_SELECT = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, local_path, created_at, updated_at, onboarded_at'
 async function readActiveDisplayIdentities(query: PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<DisplayIdentity[]> {
   const { data, error } = await query
   if (error) throw new Error(error.message)
@@ -22,6 +22,12 @@ export async function readRequiredDisplayIdentities(ids: readonly string[]): Pro
 /** The owner's agents in the live directory: active_users omits removed and session-archived identities. */
 export async function readOwnedDisplayIdentities(ownerUserId: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<DisplayIdentity[]> {
   return readActiveDisplayIdentities(identityDb.from('active_users').select(DISPLAY_IDENTITY_SELECT).eq('type', 'agent').eq('owner_user_id', ownerUserId).abortSignal(signal))
+}
+/** Whether this person ever had an agent: removed and archived ones keep their row, and count. */
+export async function readEverOwnedAgent(ownerUserId: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<boolean> {
+  const { data, error } = await identityDb.from('users').select('id').eq('type', 'agent').eq('owner_user_id', ownerUserId).limit(1).abortSignal(signal)
+  if (error) throw new Error(error.message)
+  return data.length > 0
 }
 /** Every unremoved agent bound to a device, archived ones included: deleting the device takes them all. */
 export async function readDeviceDisplayIdentities(deviceId: string): Promise<DisplayIdentity[]> {

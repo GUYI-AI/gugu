@@ -27,6 +27,7 @@ function setup(options: {
     __GUGU_TIER__: options.tier ?? 'production',
     __GUGU_BUILD_DISTRIBUTION__: 'published',
     join: posix.join,
+    dataPath: posix.join,
     dirname: posix.dirname,
     homedir: () => '/user',
     existsSync: (file: string) => options.files?.includes(file) ?? false,

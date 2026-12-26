@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
 import type { ConnectionEffectLedger } from './connection-operation-application'
+import { homePath } from '@gugu/core/local/state/localData'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -11,7 +11,7 @@ const object = (value: unknown): value is Record<string, unknown> => !!value && 
  * hashes and outcomes are stored here, never connection or credential bodies. */
 export function createConnectionOperationLedger(input: { guguHome: string; ownerId: string; deviceId: string; assertCurrent(): Promise<void> }) {
   const key = createHash('sha256').update(JSON.stringify([input.ownerId, input.deviceId])).digest('hex')
-  const path = join(input.guguHome, 'connection-operations', `${key}.json`)
+  const path = homePath(input.guguHome, 'connection-operations', `${key}.json`)
   function parse(value: unknown): ConnectionEffectLedger {
     if (!object(value) || value.version !== 1 || value.ownerId !== input.ownerId || value.deviceId !== input.deviceId || !object(value.operations))
       throw new Error('CONNECTION_LEDGER_INVALID')

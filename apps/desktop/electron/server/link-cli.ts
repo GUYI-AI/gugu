@@ -38,6 +38,7 @@ import {
 } from '../foundation/server/attach-protocol'
 import { describeConnectError, accountRequestError } from './account-call'
 import { readServerAccount, writeServerConnectVia, type ServerAccount } from './server-layout'
+import { cliText } from './cli-text'
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -69,8 +70,8 @@ export function parseLinkArgs(args: readonly string[]): LinkArgs | { error: stri
     if (arg === '--adopt-ssh') adoptSsh = true
     else if (arg === '--account') account = args[++i] ?? ''
     else if (arg.startsWith('--account=')) account = arg.slice('--account='.length)
-    else return { error: '用法:gugu-server link [--adopt-ssh]' }
-    if (account !== null && !ID.test(account)) return { error: '--account 后面要写账号 id' }
+    else return { error: cliText().usageOf('link [--adopt-ssh]') }
+    if (account !== null && !ID.test(account)) return { error: cliText().accountNeedsId }
   }
   return { account, adoptSsh }
 }
@@ -94,7 +95,7 @@ export function readLinkAck(buffer: Buffer): { ok: true; rest: Buffer } | { ok: 
  * 其它任何拒绝(包括说不清原因的)都是 4,原文照打,❌ 冒充太旧。纯函数。
  */
 export function linkRefusal(error: AttachError | null): { code: number; stderr: string } {
-  const message = error?.message ?? '账号进程拒绝了设备连接(没有说原因)'
+  const message = error?.message ?? cliText().account.linkRefused
   if (error?.code === 'protocol_mismatch' && error.protocol) {
     const { server, client } = error.protocol
     return {
@@ -139,7 +140,7 @@ export async function runLink(
       adopt(account)
     } catch (error) {
       // 记不下来只是这台还会被别处列出、还接云端转来的 RPC —— 连接本身照样接。
-      io.stderr.write(`无法记录「这台机器是远程 SSH」:${error instanceof Error ? error.message : String(error)}\n`)
+      io.stderr.write(`${cliText().account.sshNotRecorded(error instanceof Error ? error.message : String(error))}\n`)
     }
   }
 
@@ -188,7 +189,7 @@ export async function runLink(
         return notRunning(describeConnectError(error, account.email))
       }
       const timer = setTimeout(
-        () => notRunning(`等了 ${Math.round((deps.waitMs ?? LINK_SERVER_WAIT_MS) / 1000)} 秒,账号进程还是没起来。${describeConnectError(error, account.email)}`),
+        () => notRunning(cliText().account.notUpAfter(Math.round((deps.waitMs ?? LINK_SERVER_WAIT_MS) / 1000), describeConnectError(error, account.email))),
         deps.waitMs ?? LINK_SERVER_WAIT_MS,
       )
       waiting = { stop: () => { stopRetry(); clearTimeout(timer) }, again: false }
@@ -236,7 +237,7 @@ export async function runLink(
         if (acked) return done(0)
         if (socket !== current) return
         socket = null
-        if (!error) return notRunning('账号进程没有应答就断开了')
+        if (!error) return notRunning(cliText().account.hungUp)
         current.destroy()
         if (error.code && NOT_LISTENING.has(error.code)) return waitForServer(error)
         notRunning(describeConnectError(error, account.email))

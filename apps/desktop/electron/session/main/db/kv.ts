@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { kvKeyPrefix } from './kv-key-prefix';
 import { log } from '@main/lib/logger';
-import { db } from './client';
+import { db, type DrizzleTx } from './client';
 import { kv } from './schema';
 
 export class KV<TSchema extends Record<string, unknown>> {
@@ -92,13 +92,17 @@ export class KV<TSchema extends Record<string, unknown>> {
     return result as Partial<TSchema>;
   }
 
-  private async write<K extends keyof TSchema & string>(key: K, value: TSchema[K]): Promise<void> {
-    const serialised = JSON.stringify(value);
-    const now = Date.now();
+  /** Written with the caller's transaction. */
+  setIn<K extends keyof TSchema & string>(tx: DrizzleTx, key: K, value: TSchema[K]): void {
+    this.upsert(tx, key, value).run();
+  }
 
-    await db
-      .insert(kv)
-      .values({ key: this.prefixed(key), value: serialised, updatedAt: now })
-      .onConflictDoUpdate({ target: kv.key, set: { value: serialised, updatedAt: now } });
+  private async write<K extends keyof TSchema & string>(key: K, value: TSchema[K]): Promise<void> {
+    await this.upsert(db, key, value);
+  }
+
+  private upsert<K extends keyof TSchema & string>(on: Pick<DrizzleTx, 'insert'>, key: K, value: TSchema[K]) {
+    const row = { value: JSON.stringify(value), updatedAt: Date.now() };
+    return on.insert(kv).values({ key: this.prefixed(key), ...row }).onConflictDoUpdate({ target: kv.key, set: row });
   }
 }

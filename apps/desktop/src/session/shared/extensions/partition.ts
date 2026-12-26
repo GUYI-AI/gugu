@@ -9,15 +9,15 @@ import { APP_PARTITION_PREFIX, APP_SCHEME } from './scheme';
 
 export { APP_PARTITION_PREFIX, APP_SCHEME };
 
-/** An App's session on this device: one per App, whoever is signed in — as a website's storage is the browser's (主人 10-01). */
-export function appPartition(appId: string): string {
-  return `${APP_PARTITION_PREFIX}${appId}`;
+/** An App's session on this device: one per account and App. `accountId` null: the computer's, while the accounts' sessions run in the window. */
+export function appPartition(appId: string, accountId: string | null): string {
+  return `${APP_PARTITION_PREFIX}${accountId === null ? '' : `${accountId}.`}${appId}`;
 }
 
 /** Extension id owning a partition, or null when it is not an extension partition. */
 export function appIdFromPartition(partition: string): string | null {
   if (!partition.startsWith(APP_PARTITION_PREFIX)) return null;
-  const appId = partition.slice(APP_PARTITION_PREFIX.length);
+  const appId = partition.slice(APP_PARTITION_PREFIX.length).split('.').at(-1)!;
   return isValidExtensionId(appId) ? appId : null;
 }
 

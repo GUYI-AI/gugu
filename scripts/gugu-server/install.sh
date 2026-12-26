@@ -31,6 +31,29 @@ UPDATE_OWNER=server
 MIGRATE_FROM=""
 BACKEND="${GUGU_SERVER_BACKEND:-}"
 
+# English for a person running this in a terminal whose locale is not Chinese (cliText in server/cli-text.ts reads the
+# same variables). Without a terminal it stays Chinese: desktop apps already released install over SSH without one and
+# recognise a failure by these Chinese sentences, so the sentences and exit codes cannot change.
+# GUGU_LANG=en|zh is set by a newer desktop: it chooses the language, and the desktop recognises a failure by the mark
+# printed before the sentence (server/ssh-install/logic.ts classifyInstallFailure, isNoInternet).
+ENGLISH=0
+MARKS=0
+case "${GUGU_LANG:-}" in
+  en) ENGLISH=1; MARKS=1 ;;
+  zh) MARKS=1 ;;
+  *)
+    if [ -t 1 ]; then
+      case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in zh | zh[_-]* | zh.*) ;; *) ENGLISH=1 ;; esac
+    fi ;;
+esac
+say() { if [ "$ENGLISH" = 1 ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
+# die <Chinese> <English> [download|other_backend|cannot_run]
+die() {
+  [ "$MARKS" = 0 ] || printf '%s\n' "__GUGU_INSTALL_ERROR__ ${3:-other}" >&2
+  say "安装失败:$1" "Installation failed: $2" >&2
+  exit 1
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --channel) CHANNEL="$2"; shift 2 ;;
@@ -43,12 +66,10 @@ while [ $# -gt 0 ]; do
     --keep-current) KEEP_CURRENT=1; shift ;;
     --update-owner) UPDATE_OWNER="$2"; shift 2 ;;
     --migrate-from) MIGRATE_FROM="$2"; shift 2 ;;
-    *) echo "不认识的参数:$1" >&2; exit 2 ;;
+    *) say "不认识的参数:$1" "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-say() { printf '%s\n' "$*"; }
-die() { printf '安装失败:%s\n' "$*" >&2; exit 1; }
 
 # GUGU_SERVER_BACKEND=<url>: the backend the installing desktop signs in to. A package is built for one backend
 # (app/dist-electron/server-build.json); one built for another can never sign in to this one, so it is
@@ -58,22 +79,22 @@ die() { printf '安装失败:%s\n' "$*" >&2; exit 1; }
 check_backend() {
   [ -n "$BACKEND" ] || return 0
   identity="$1/app/dist-electron/server-build.json"
-  [ -f "$identity" ] || die "这个包没有后端标识,核对不了它连哪个后端(要连 ${BACKEND})"
+  [ -f "$identity" ] || die "这个包没有后端标识,核对不了它连哪个后端(要连 ${BACKEND})" "this package does not say which backend it is for (wanted ${BACKEND})" other_backend
   built="$(sed -n 's/.*"backendUrl":"\([^"]*\)".*/\1/p' "$identity")"
-  [ "$built" = "$BACKEND" ] || die "这个包连的是另一个后端(${built}),不是 ${BACKEND}。下载站给的是别的后端的包:自建后端要用自己构建的 server 包(GUGU_SERVER_DOWNLOAD_BASE)"
+  [ "$built" = "$BACKEND" ] || die "这个包连的是另一个后端(${built}),不是 ${BACKEND}。下载站给的是别的后端的包:自建后端要用自己构建的 server 包(GUGU_SERVER_DOWNLOAD_BASE)" "this package is for another backend (${built}), not ${BACKEND}. The download site serves another backend's packages; a self-hosted backend needs a server package you built (GUGU_SERVER_DOWNLOAD_BASE)" other_backend
 }
 
-[ "$(id -u)" = "0" ] && say "提示:不需要 root,agent 会以安装用户的身份运行。"
+[ "$(id -u)" = "0" ] && say "提示:不需要 root,agent 会以安装用户的身份运行。" "Note: root is not needed. Agents run as the user who installs."
 
 case "$(uname -s)" in
   Linux) OS=linux ;;
   Darwin) OS=darwin ;;
-  *) die "只支持 Linux 和 macOS(当前是 $(uname -s))" ;;
+  *) die "只支持 Linux 和 macOS(当前是 $(uname -s))" "only Linux and macOS are supported (this is $(uname -s))" ;;
 esac
 case "$(uname -m)" in
   x86_64|amd64) ARCH=x64 ;;
   aarch64|arm64) ARCH=arm64 ;;
-  *) die "不支持的 CPU 架构:$(uname -m)" ;;
+  *) die "不支持的 CPU 架构:$(uname -m)" "unsupported CPU architecture: $(uname -m)" ;;
 esac
 
 # 连不上下载站时别在黑洞地址上干等:连接 15 秒超时,整体重试 3 次。
@@ -85,7 +106,7 @@ elif command -v wget >/dev/null 2>&1; then
   fetch() { exec wget -q -T 30 -O "$2" "$1"; }
   fetch_text() { wget -q -T 30 -O - "$1"; }
 elif [ -z "$PACKAGE" ]; then
-  die "需要 curl 或 wget 其中之一"
+  die "需要 curl 或 wget 其中之一" "curl or wget is needed"
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then
@@ -93,19 +114,12 @@ if command -v sha256sum >/dev/null 2>&1; then
 elif command -v shasum >/dev/null 2>&1; then
   sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 else
-  die "需要 sha256sum 或 shasum 来校验下载的包"
+  die "需要 sha256sum 或 shasum 来校验下载的包" "sha256sum or shasum is needed to check the package"
 fi
 
-# The China edition installs beside this one: `-cn` goes before the channel (linkScheme.mjs tierSuffix, server-names.ts).
-# The desktop passes GUGU_SERVER_REGION; an environment variable for the same reason as GUGU_SERVER_BACKEND.
-case "${GUGU_SERVER_REGION:-}" in
-  "") REGION_SUFFIX="" ;;
-  cn) REGION_SUFFIX="-cn" ;;
-  *) die "不认识的地区:${GUGU_SERVER_REGION}" ;;
-esac
 case "$CHANNEL" in
-  stable) SUFFIX="$REGION_SUFFIX" ;;
-  *) SUFFIX="$REGION_SUFFIX-$CHANNEL" ;;
+  stable) SUFFIX="" ;;
+  *) SUFFIX="-$CHANNEL" ;;
 esac
 SERVER_HOME="${GUGU_SERVER_HOME:-$HOME/.gugu-server$SUFFIX}"
 BIN_DIR="$HOME/.local/bin"
@@ -114,7 +128,7 @@ LEGACY_HOME_ALIAS=""
 
 # Older Beta installations used the unsuffixed home. Preserve their accounts on upgrade.
 # An empty directory left by a failed CLI invocation is not a separate installation.
-if [ -z "${GUGU_SERVER_HOME:-}" ] && [ -z "$REGION_SUFFIX" ] && [ "$CHANNEL" != stable ] &&
+if [ -z "${GUGU_SERVER_HOME:-}" ] && [ "$CHANNEL" != stable ] &&
   [ -f "$HOME/.gugu-server/channel" ] && [ "$(cat "$HOME/.gugu-server/channel")" = "$CHANNEL" ]; then
   if [ ! -e "$SERVER_HOME" ] || { [ -d "$SERVER_HOME" ] && [ -z "$(ls -A "$SERVER_HOME")" ]; }; then
     LEGACY_HOME_ALIAS="$SERVER_HOME"
@@ -123,38 +137,38 @@ if [ -z "${GUGU_SERVER_HOME:-}" ] && [ -z "$REGION_SUFFIX" ] && [ "$CHANNEL" != 
 fi
 if [ -z "${GUGU_SERVER_HOME:-}" ] && [ -f "$SERVER_HOME/channel" ] &&
   [ "$(cat "$SERVER_HOME/channel")" != "$CHANNEL" ]; then
-  die "已有安装属于另一个通道:${SERVER_HOME}。请为新通道显式指定独立的 GUGU_SERVER_HOME。"
+  die "已有安装属于另一个通道:${SERVER_HOME}。请为新通道显式指定独立的 GUGU_SERVER_HOME。" "the installation in ${SERVER_HOME} belongs to another channel. Set a separate GUGU_SERVER_HOME for the new channel."
 fi
 
 # 数据目录里会放登录态和密钥:只归本人(0700)。已有的旧安装也收回来(以前可能按 0002 建成了组可写)。
-mkdir -p "$SERVER_HOME" || die "建不了 $SERVER_HOME"
-chmod 700 "$SERVER_HOME" || die "改不了 $SERVER_HOME 的权限"
+mkdir -p "$SERVER_HOME" || die "建不了 $SERVER_HOME" "could not create $SERVER_HOME"
+chmod 700 "$SERVER_HOME" || die "改不了 $SERVER_HOME 的权限" "could not change the permissions of $SERVER_HOME"
 
 if [ -n "$PACKAGE" ]; then
-  [ -f "$PACKAGE" ] || die "找不到安装包:$PACKAGE"
-  [ -n "$PKG_VERSION" ] && [ -n "$PKG_SHA256" ] || die "用现成的包安装时要同时给出 --version 与 --sha256"
+  [ -f "$PACKAGE" ] || die "找不到安装包:$PACKAGE" "package not found: $PACKAGE"
+  [ -n "$PKG_VERSION" ] && [ -n "$PKG_SHA256" ] || die "用现成的包安装时要同时给出 --version 与 --sha256" "--package also needs --version and --sha256"
   VERSION="$PKG_VERSION"
   SHA256="$PKG_SHA256"
   URL=""
 elif [ -n "$PKG_VERSION" ]; then
   # #6264 装指定的那一版(和某台桌面匹配的):先读钉在这一版上的清单,没有(更早发的版本)再看通道清单是不是正好这一版。
-  say "正在查询咕咕 server $PKG_VERSION($OS-$ARCH)…"
+  say "正在查询咕咕 server $PKG_VERSION($OS-$ARCH)…" "Looking up Gugu server $PKG_VERSION ($OS-$ARCH)…"
   MANIFEST="$(fetch_text "$BASE_URL/$PKG_VERSION/$OS-$ARCH.txt" 2>/dev/null)" || MANIFEST=""
   if [ "$(printf '%s' "$MANIFEST" | awk '{print $1}')" != "$PKG_VERSION" ]; then
     MANIFEST="$(fetch_text "$BASE_URL/$CHANNEL/$OS-$ARCH.txt" 2>/dev/null)" || MANIFEST=""
-    [ "$(printf '%s' "$MANIFEST" | awk '{print $1}')" = "$PKG_VERSION" ] || die "下载站上没有 $PKG_VERSION 这一版:$BASE_URL/$PKG_VERSION/$OS-$ARCH.txt"
+    [ "$(printf '%s' "$MANIFEST" | awk '{print $1}')" = "$PKG_VERSION" ] || die "下载站上没有 $PKG_VERSION 这一版:$BASE_URL/$PKG_VERSION/$OS-$ARCH.txt" "the download site has no version $PKG_VERSION: $BASE_URL/$PKG_VERSION/$OS-$ARCH.txt"
   fi
   VERSION="$PKG_VERSION"
   SHA256="$(printf '%s' "$MANIFEST" | awk '{print $2}')"
   URL="$(printf '%s' "$MANIFEST" | awk '{print $3}')"
-  [ -n "$SHA256" ] && [ -n "$URL" ] || die "版本信息格式不对:$MANIFEST"
+  [ -n "$SHA256" ] && [ -n "$URL" ] || die "版本信息格式不对:$MANIFEST" "could not read the version information: $MANIFEST"
 else
-  say "正在查询最新版本($CHANNEL 通道,$OS-$ARCH)…"
-  MANIFEST="$(fetch_text "$BASE_URL/$CHANNEL/$OS-$ARCH.txt")" || die "查不到版本信息:$BASE_URL/$CHANNEL/$OS-$ARCH.txt"
+  say "正在查询最新版本($CHANNEL 通道,$OS-$ARCH)…" "Looking up the latest version ($CHANNEL channel, $OS-$ARCH)…"
+  MANIFEST="$(fetch_text "$BASE_URL/$CHANNEL/$OS-$ARCH.txt")" || die "查不到版本信息:$BASE_URL/$CHANNEL/$OS-$ARCH.txt" "could not get the version information: $BASE_URL/$CHANNEL/$OS-$ARCH.txt" download
   VERSION="$(printf '%s' "$MANIFEST" | awk '{print $1}')"
   SHA256="$(printf '%s' "$MANIFEST" | awk '{print $2}')"
   URL="$(printf '%s' "$MANIFEST" | awk '{print $3}')"
-  [ -n "$VERSION" ] && [ -n "$SHA256" ] && [ -n "$URL" ] || die "版本信息格式不对:$MANIFEST"
+  [ -n "$VERSION" ] && [ -n "$SHA256" ] && [ -n "$URL" ] || die "版本信息格式不对:$MANIFEST" "could not read the version information: $MANIFEST"
 fi
 
 TARGET="$SERVER_HOME/versions/$VERSION"
@@ -168,7 +182,7 @@ PREV="$(readlink "$SERVER_HOME/current" 2>/dev/null | sed 's#^versions/##')"
 # Bootstrap stages packages only. The running supervisor owns all reclamation and rollback pointers.
 if [ -x "$TARGET/bin/gugu-server" ]; then
   check_backend "$TARGET"
-  say "版本 $VERSION 已经装过了。"
+  say "版本 $VERSION 已经装过了。" "Version $VERSION is already installed."
 else
   mkdir -p "$SERVER_HOME/versions"
   TMP="$(mktemp -d "$SERVER_HOME/versions/.download.XXXXXX")"
@@ -178,28 +192,28 @@ else
   FETCH_PID=""
   trap '[ -n "$FETCH_PID" ] && kill "$FETCH_PID" 2>/dev/null; exit 130' HUP INT TERM
   if [ -n "$PACKAGE" ]; then
-    say "正在安装咕咕 server $VERSION(用传过来的安装包)…"
-    cp "$PACKAGE" "$TMP/pkg.tar.gz" || die "复制安装包失败(空间不够?)"
+    say "正在安装咕咕 server $VERSION(用传过来的安装包)…" "Installing Gugu server $VERSION (from the package provided)…"
+    cp "$PACKAGE" "$TMP/pkg.tar.gz" || die "复制安装包失败(空间不够?)" "could not copy the package (disk full?)"
   else
-    say "正在下载咕咕 server $VERSION …"
+    say "正在下载咕咕 server $VERSION …" "Downloading Gugu server ${VERSION}…"
     fetch "$URL" "$TMP/pkg.tar.gz" &
     FETCH_PID=$!
-    wait "$FETCH_PID" || die "下载失败:$URL"
+    wait "$FETCH_PID" || die "下载失败:$URL" "download failed: $URL" download
     FETCH_PID=""
   fi
-  say "正在校验并解包…"
+  say "正在校验并解包…" "Checking and unpacking…"
   ACTUAL="$(sha256_of "$TMP/pkg.tar.gz")"
-  [ "$ACTUAL" = "$SHA256" ] || die "包校验不通过(期望 $SHA256,实际 $ACTUAL),请重试"
+  [ "$ACTUAL" = "$SHA256" ] || die "包校验不通过(期望 $SHA256,实际 $ACTUAL),请重试" "the package does not match its checksum (expected $SHA256, got $ACTUAL). Try again"
   mkdir "$TMP/x"
-  tar -xzf "$TMP/pkg.tar.gz" -C "$TMP/x" || die "解包失败"
+  tar -xzf "$TMP/pkg.tar.gz" -C "$TMP/x" || die "解包失败" "could not unpack the package"
   INNER="$(find "$TMP/x" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-  [ -x "$INNER/bin/gugu-server" ] || die "包里没有 bin/gugu-server"
+  [ -x "$INNER/bin/gugu-server" ] || die "包里没有 bin/gugu-server" "the package has no bin/gugu-server"
   check_backend "$INNER"
   # 试跑:认 selftest 的包(新包)真加载一遍原生模块和自带的 tmux;老包只能跑 help。
   if "$INNER/bin/gugu-server" help 2>/dev/null | grep -q selftest; then
-    "$INNER/bin/gugu-server" selftest >/dev/null 2>&1 || die "这个包在本机跑不起来,执行 $INNER/bin/gugu-server selftest 查看原因"
+    "$INNER/bin/gugu-server" selftest >/dev/null 2>&1 || die "这个包在本机跑不起来,执行 $INNER/bin/gugu-server selftest 查看原因" "this package cannot run on this machine. Run $INNER/bin/gugu-server selftest to see why" cannot_run
   else
-    "$INNER/bin/gugu-server" help >/dev/null 2>&1 || die "这个包在本机跑不起来(系统太旧或架构不符)"
+    "$INNER/bin/gugu-server" help >/dev/null 2>&1 || die "这个包在本机跑不起来(系统太旧或架构不符)" "this package cannot run on this machine (the system is too old or the architecture differs)" cannot_run
   fi
   rm -rf "$TARGET"
   mv "$INNER" "$TARGET"
@@ -219,20 +233,20 @@ if ! "$VERIFIER" help 2>/dev/null | grep -q prepare-install; then
     # still requires a verifier, including when an unknown command happens to exit zero.
     ACCOUNT_ENTRIES=""
     if [ -e "$SERVER_HOME/accounts" ]; then
-      [ -d "$SERVER_HOME/accounts" ] || die "无法核实已有账号目录"
-      ACCOUNT_ENTRIES="$(ls -A "$SERVER_HOME/accounts")" || die "无法读取已有账号目录"
+      [ -d "$SERVER_HOME/accounts" ] || die "无法核实已有账号目录" "could not check the existing account directory"
+      ACCOUNT_ENTRIES="$(ls -A "$SERVER_HOME/accounts")" || die "无法读取已有账号目录" "could not read the existing account directory"
     fi
     if [ "$UPDATE_OWNER" = server ] && [ -z "$MIGRATE_FROM" ] && [ -z "$ACCOUNT_ENTRIES" ] &&
       [ ! -e "$SERVER_HOME/current" ] && [ ! -L "$SERVER_HOME/current" ] && [ ! -e "$SERVER_HOME/installation.json" ]; then
       VERIFIER=""
     else
-      die "这个包不支持安装环境核对,请先使用支持 prepare-install 的 server 迁移"
+      die "这个包不支持安装环境核对,请先使用支持 prepare-install 的 server 迁移" "this package cannot check the installation. First migrate with a server that supports prepare-install"
     fi
   fi
 fi
 if [ -n "$VERIFIER" ]; then
   GUGU_SERVER_HOME="$SERVER_HOME" "$VERIFIER" prepare-install --candidate "$TARGET" --channel "$CHANNEL" \
-    --update-owner "$UPDATE_OWNER" --migrate-from "$MIGRATE_FROM" || die "安装环境无法核实,保留原版本和账号资料"
+    --update-owner "$UPDATE_OWNER" --migrate-from "$MIGRATE_FROM" || die "安装环境无法核实,保留原版本和账号资料" "the installation could not be verified. The existing version and account data were kept"
 fi
 
 # 切换 current:先建临时软链,再改名覆盖。
@@ -248,17 +262,17 @@ switch_current() {
   mv -Tf "$link.tmp" "$link" 2>/dev/null ||
     mv -hf "$link.tmp" "$link" 2>/dev/null ||
     { rm -f "$link" && mv "$link.tmp" "$link"; } ||
-    die "切换 $link 失败"
+    die "切换 $link 失败" "could not switch $link"
   # 某个 mv 认了选项却照样挪进了目录:收拾掉挪进去的那个,按「先删再改名」重来一次。
   if [ "$(readlink "$link" 2>/dev/null)" != "$want" ]; then
     rm -f "$link/current.tmp" "$link.tmp" 2>/dev/null || true
-    rm -f "$link" && ln -s "$want" "$link" || die "切换 $link 失败"
+    rm -f "$link" && ln -s "$want" "$link" || die "切换 $link 失败" "could not switch $link"
   fi
-  [ "$(readlink "$link" 2>/dev/null)" = "$want" ] || die "切换 $link 失败(现在指向 $(readlink "$link" 2>/dev/null))"
+  [ "$(readlink "$link" 2>/dev/null)" = "$want" ] || die "切换 $link 失败(现在指向 $(readlink "$link" 2>/dev/null))" "could not switch $link (it points to $(readlink "$link" 2>/dev/null))"
 }
 # --keep-current:只准备包，保持 current 和正在服务的进程；安装级更新器负责激活。
 if [ "$KEEP_CURRENT" = 1 ] && [ -n "$PREV" ] && [ -x "$SERVER_HOME/current/bin/gugu-server" ]; then
-  say "已安装咕咕 server $VERSION(不改动在用的 $PREV)"
+  say "已安装咕咕 server $VERSION(不改动在用的 $PREV)" "Installed Gugu server $VERSION (still using $PREV)"
 else
   switch_current
 fi
@@ -271,8 +285,8 @@ done
 if [ -n "${GUGU_SERVER_DOWNLOAD_BASE:-}" ]; then printf '%s\n' "$BASE_URL" > "$SERVER_HOME/download-base"; else rm -f "$SERVER_HOME/download-base"; fi
 
 if [ -n "$LEGACY_HOME_ALIAS" ]; then
-  if [ -d "$LEGACY_HOME_ALIAS" ]; then rmdir "$LEGACY_HOME_ALIAS" || die "旧通道目录已被其他进程使用:$LEGACY_HOME_ALIAS"; fi
-  ln -s "$SERVER_HOME" "$LEGACY_HOME_ALIAS" || die "无法保留旧通道目录:$LEGACY_HOME_ALIAS"
+  if [ -d "$LEGACY_HOME_ALIAS" ]; then rmdir "$LEGACY_HOME_ALIAS" || die "旧通道目录已被其他进程使用:$LEGACY_HOME_ALIAS" "the old channel directory is in use by another process: $LEGACY_HOME_ALIAS"; fi
+  ln -s "$SERVER_HOME" "$LEGACY_HOME_ALIAS" || die "无法保留旧通道目录:$LEGACY_HOME_ALIAS" "could not keep the old channel directory: $LEGACY_HOME_ALIAS"
 fi
 mkdir -p "$BIN_DIR"
 # 一行启动脚本而不是软链:它把本通道的数据目录钉死递过去 —— 别的通道的 server 拉起的 agent 环境里带着它自己的
@@ -284,30 +298,30 @@ chmod 755 "$BIN"
 CMD="$BIN"
 case ":$PATH:" in
   *":$BIN_DIR:"*) CMD="$BIN_NAME" ;;
-  *) say "提示:$BIN_DIR 不在 PATH 里,下面的命令写全路径;想直接敲 $BIN_NAME,把它加进 PATH。" ;;
+  *) say "提示:$BIN_DIR 不在 PATH 里,下面的命令写全路径;想直接敲 $BIN_NAME,把它加进 PATH。" "Note: $BIN_DIR is not in PATH, so the commands below use the full path. To type just $BIN_NAME, add it to PATH." ;;
 esac
 
-say "已安装咕咕 server $VERSION → $SERVER_HOME/current"
+say "已安装咕咕 server $VERSION → $SERVER_HOME/current" "Installed Gugu server $VERSION → $SERVER_HOME/current"
 
 if [ "$DO_SERVICE" = 1 ]; then
   # service install 负责「现在真在跑的是这个版本」:已经有 server 在跑(重新执行安装命令 = 急着升级)时,
   # 它把在跑的那个换到新版本上,最后报出此刻在跑的版本与进程号;没换成就说清怎么办、以非 0 退出。
   if "$BIN" service install; then :; else
     SERVICE_RC=$?
-    say "server 未能以 $VERSION 启动(见上);处理后执行:$CMD service install"
+    say "server 未能以 $VERSION 启动(见上);处理后执行:$CMD service install" "The server did not start on $VERSION (see above). Once fixed, run: $CMD service install"
     exit "$SERVICE_RC"
   fi
 fi
 
 if [ "$DO_LOGIN" = 1 ]; then
-  # `status` 在没有账号登录时打「登录的账号:无(执行 gugu-server login)」(见 server-status.ts)。
-  if "$BIN" status 2>/dev/null | grep -q '登录的账号:无'; then
-    say ""
+  # No account on this machine yet (server-status.ts formatStatusJson; the lines before it are for people).
+  if "$BIN" status --json 2>/dev/null | grep -q '"accounts":\[\]'; then
+    say "" ""
     # 退出码 3 = 远程隧道暂未开放,login 自己已经说清该怎么加这台机器(见 server-login.ts),不再补一句「登录没完成」。
     LOGIN_RC=0
     "$BIN" login </dev/null || LOGIN_RC=$?
-    if [ "$LOGIN_RC" != 0 ] && [ "$LOGIN_RC" != 3 ]; then say "登录没完成,可以之后再执行:$CMD login"; fi
+    if [ "$LOGIN_RC" != 0 ] && [ "$LOGIN_RC" != 3 ]; then say "登录没完成,可以之后再执行:$CMD login" "Sign-in was not completed. You can run it later: $CMD login"; fi
   else
-    say "已登录,跳过登录。"
+    say "已登录,跳过登录。" "Already signed in; skipping sign-in."
   fi
 fi

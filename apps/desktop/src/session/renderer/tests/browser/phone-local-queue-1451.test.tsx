@@ -14,7 +14,7 @@ import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import { readComposer, writeComposer } from '../../../../../../../tests/support/composerEditor'
-import { ChatStoreProvider, useTextDraftStore, useDraftMentionsStore, useDraftAttachmentsStore } from '@/store/chatContext'
+import { ChatStoreProvider, useDraftStore, useDraftAttachmentsStore } from '@/store/chatContext'
 import { phoneDraftTrace } from '../../../../../../../tests/support/phoneDraftTrace'
 import type { LifeView } from '@shared/core/sessions/session-life'
 
@@ -285,16 +285,15 @@ it.each(['fixture', 'production'] as const)('traces reopened clear with %s persi
     sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   function ProductionStore({ epoch }: { epoch: number | null }) {
-    const text = useTextDraftStore()
-    const mentions = useDraftMentionsStore()
+    const words = useDraftStore()
     const attachments = useDraftAttachmentsStore()
-    currentDrafts = text.drafts
-    const tracedSetDraft = useCallback((key: string, update: Parameters<typeof text.setDraft>[1]) => {
+    currentDrafts = words.drafts
+    const tracedSetDraft = useCallback((key: string, update: Parameters<typeof words.setDraft>[1]) => {
       phoneDraftTrace.note('production.store.write', { key, value: typeof update === 'string' ? update : 'functional' }, true)
-      text.setDraft(key, update)
-    }, [text.setDraft])
-    phoneDraftTrace.note('production.render', { setter: phoneDraftTrace.id(tracedSetDraft), mentions: phoneDraftTrace.id(mentions.setDraftMentions), attachments: phoneDraftTrace.id(attachments.setDraftAttachments) })
-    return <ChatStoreProvider value={chatStore({ ...text, ...mentions, ...attachments, setDraft: tracedSetDraft })}>{conversation(epoch)}</ChatStoreProvider>
+      words.setDraft(key, update)
+    }, [words.setDraft])
+    phoneDraftTrace.note('production.render', { setter: phoneDraftTrace.id(tracedSetDraft), mentions: phoneDraftTrace.id(words.setDraftMentions), attachments: phoneDraftTrace.id(attachments.setDraftAttachments) })
+    return <ChatStoreProvider value={chatStore({ ...words, ...attachments, setDraft: tracedSetDraft })}>{conversation(epoch)}</ChatStoreProvider>
   }
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'

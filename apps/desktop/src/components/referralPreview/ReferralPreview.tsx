@@ -14,7 +14,6 @@ import { IconButton } from '../ui/IconButton'
 import { useReferral } from './useReferral'
 import { referralOffer } from './referralOffer'
 import '../../i18n/registerMainCatalog'
-import { brand, inLanguage } from '@/lib/brand'
 import './referralPreview.css'
 import { OnComputer, ReadFailed } from '@/components/ui/ReadFailed'
 
@@ -25,7 +24,7 @@ export function PersonalSharePreview({
   initialPurpose = 'contact',
   ...props
 }: SharePosterDialogProps & { initialPurpose?: 'invite' | 'contact' }) {
-  const { t, i18n } = useTranslation('main')
+  const { t } = useTranslation('main')
   const [purpose, setPurpose] = useState<'invite' | 'contact'>(initialPurpose)
   if (!useReferralEnabled()) return <SharePosterDialog {...props} />
   return (
@@ -33,7 +32,7 @@ export function PersonalSharePreview({
       {...props}
       subtitle=""
       qrCaption={t('referralPreview.contactCaption')}
-      ctaText={t('referralPreview.contactFooter', { name: inLanguage(brand().name, i18n.language) })}
+      ctaText={t('referralPreview.contactFooter')}
       posterVariant="contact"
       heading={t('referralPreview.sharePurpose')}
       headerContent={

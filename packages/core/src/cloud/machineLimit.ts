@@ -8,8 +8,8 @@
  * 这里只管把两种形状读成同一个对象、说成同一句人话(server 终端与日志用;桌面走 i18n,措辞一致)。
  */
 
-import { CN_BUILD } from '../shared/region'
 import { REMOTE_TUNNEL_OPEN } from './remoteTunnel'
+import { serverCommand } from './serverCommand'
 
 export type MachineLimitKind = 'total' | 'tunnel'
 
@@ -102,9 +102,8 @@ export function machineLimitMessage(refusal: MachineLimitRefusal | null): string
 }
 
 /** 下一步去哪:server 终端里说的那一句。 */
-export const MACHINE_LIMIT_NEXT_STEP = `在咕咕桌面「设置 → 设备」里移除一台不用的机器${
-  CN_BUILD ? '' : '，或在「设置 → 会员与额度」升级会员'}，然后${
-  REMOTE_TUNNEL_OPEN ? '重新执行 gugu-server login' : '重新用远程 SSH 添加这台机器'
+export const MACHINE_LIMIT_NEXT_STEP = `在咕咕桌面「设置 → 设备」里移除一台不用的机器，或在「设置 → 订阅」升级会员，然后${
+  REMOTE_TUNNEL_OPEN ? `重新执行 ${serverCommand()} login` : '重新用远程 SSH 添加这台机器'
 }。`
 
 export interface MachineLimitCheckRpcClient {

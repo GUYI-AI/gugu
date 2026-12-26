@@ -37,7 +37,7 @@ function isTopicNameCutFromSource(
 type TopicAnchorLine = {
   /** 第一段:改过名就是名字,没改过就是「话题」这个词(调用方给,便于 i18n)。 */
   lead: string
-  /** 中间几段,按顺序用「 · 」接起来:条数、谁开的、最后动静。空数组表示只有 lead。 */
+  /** 后面几段,按顺序:条数、最后动静、谁开的。谁开的在最后:一行放不下时先让它整段让位。 */
   segments: string[]
 }
 
@@ -49,8 +49,6 @@ export function topicAnchorLine(
   topic: Pick<TopicSummary, 'name' | 'message_count' | 'last_message_at'>,
   opts: {
     sourceContent: string | null | undefined
-    /** The source is from someone the reader blocked: the name may be cut from their words, so it is not written. */
-    sourceHidden?: boolean
     /** 「话题」这个词 */
     genericLead: string
     openedBy: string | null
@@ -64,12 +62,12 @@ export function topicAnchorLine(
     labels: { messageCount: (count: number) => string; openedBy: (name: string) => string; quiet: string }
   },
 ): TopicAnchorLine {
-  const named = !opts.sourceHidden && (opts.disambiguate === true || !isTopicNameCutFromSource(topic.name, opts.sourceContent))
+  const named = opts.disambiguate === true || !isTopicNameCutFromSource(topic.name, opts.sourceContent)
   const lead = named && topic.name ? topic.name : opts.genericLead
   const segments: string[] = []
   if (topic.message_count > 0) segments.push(opts.labels.messageCount(topic.message_count))
-  if (opts.openedBy) segments.push(opts.labels.openedBy(opts.openedBy))
   if (opts.activeAt) segments.push(opts.activeAt)
+  if (opts.openedBy) segments.push(opts.labels.openedBy(opts.openedBy))
   // 一条都还没有、也说不出谁开的 ⇒ 至少说一句,❌ 不留一个光秃秃的「话题」。
   if (segments.length === 0) segments.push(opts.labels.quiet)
   return { lead, segments }

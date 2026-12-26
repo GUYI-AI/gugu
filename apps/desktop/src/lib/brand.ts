@@ -124,9 +124,9 @@ export function dressBrand(own: OrganizationBrand | null): Brand {
 
 /** What the edition set on this device, for its own bookkeeping; what to draw is brand(). */
 export function organizationBrand(): OrganizationBrand | null {
+  // Unit tests import this without a page.
   if (typeof localStorage === "undefined") return null
-  try { return JSON.parse(localStorage.getItem(BRAND_KEY) ?? "null") as OrganizationBrand | null }
-  catch { return null }
+  return JSON.parse(localStorage.getItem(BRAND_KEY) ?? "null") as OrganizationBrand | null
 }
 
 let current: Brand | undefined
@@ -136,13 +136,8 @@ export function brand(): Brand {
   return current ??= dressBrand(organizationBrand())
 }
 
-const HEX = /^#[0-9a-f]{6}$/i
-const usable = (colors: BrandColors): boolean => HEX.test(colors.fill) && HEX.test(colors.ink)
-
 /** null takes the organization's look off this device. */
-export function setBrand(given: OrganizationBrand | null): void {
-  // Any other spelling of a colour keeps the app own, instead of breaking what builds on the six digits.
-  const next = given?.accent && !(usable(given.accent.light) && usable(given.accent.dark)) ? { ...given, accent: null } : given
+export function setBrand(next: OrganizationBrand | null): void {
   current = dressBrand(next)
   if (next) localStorage.setItem(BRAND_KEY, JSON.stringify(next))
   else {

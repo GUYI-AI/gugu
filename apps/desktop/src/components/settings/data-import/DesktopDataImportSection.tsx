@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { useMemo, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useReplica, useReplicas } from '@/lib/replica'
@@ -23,8 +22,7 @@ export const DesktopDataImportSection = observer(function DesktopDataImportSecti
   const providers = useMemo(() => [...terminals, ...external], [terminals, external])
   const models = useReplica(customModels, [null])
   const [importing, setImporting] = useState<readonly CustomModelConnection[] | null>(null)
-  // China build: no model configuration is taken over from other tools.
-  const modelImports = !CN_BUILD && models.state === 'value' ? {
+  const modelImports = models.state === 'value' ? {
     refresh: () => { void customModels.refresh(null) },
     count: (source: string) => models.value.filter(model => model.pendingImport && modelImportSource(model) === (source === 'claude-code' ? 'claude' : source)).length,
     hasSaved: (source: string) => models.value.some(model => !model.pendingImport && modelImportSource(model) === (source === 'claude-code' ? 'claude' : source)),

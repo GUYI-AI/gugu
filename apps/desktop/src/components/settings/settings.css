@@ -96,6 +96,14 @@ div.gg-settings-row {
 .gg-settings-row + .gg-settings-row { border-top: 1px solid var(--border); }
 .gg-settings-row[role='button'] { cursor: pointer; }
 .gg-settings-row[aria-disabled='true'] { cursor: default; }
+/* @@@row-choice — a phone choice (SettingsChoice) is its row's setting, so a press anywhere on the row is a press on it:
+   the button's ::after covers the row. ⚠️ No box between the button and the row may be positioned or transformed, or the
+   cover shrinks to that box. What else the row holds (after the choice: the "other" text, an info button; in the
+   description: the retry line) stays above the cover. */
+.gg-settings-row:has(.gg-settings-row-choice) { position: relative; isolation: isolate; }
+.gg-settings-row-choice::after { content: ''; position: absolute; inset: 0; }
+.gg-settings-row-choice ~ *,
+.gg-settings-row-description [data-refresh-failed] { position: relative; z-index: 1; }
 
 .gg-settings-row-leading {
   grid-area: lead;

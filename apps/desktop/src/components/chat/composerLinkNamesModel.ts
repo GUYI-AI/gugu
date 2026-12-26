@@ -1,4 +1,3 @@
-import { hiddenSenders } from '@/lib/hiddenSenders'
 import { contactAliases } from '../../lib/contactsReplicas'
 import type { PromptLinkResolver, DraftLinkName } from '@gugu/session-ui/react/components'
 import { idPrefixMatches, uuidPrefixRange } from '@gugu/core/shared/idPrefix'
@@ -32,7 +31,7 @@ function chatName(chat: ChatItem | null, getStore: ReadChatStore): DraftLinkName
 }
 
 function messageName(row: MessageItem | null, chatId: string, getStore: ReadChatStore): string | null {
-  if (!row || row.chat_id !== chatId || row.retracted_at || hiddenSenders().has(row.sender_user_id ?? '')) return null
+  if (!row || row.chat_id !== chatId || row.retracted_at) return null
   const identities = getStore().identitiesById
   return linkPillMessageName(row, i18n.getFixedT(null, 'messaging'), linkPillMessageSender(identities[row.sender_user_id ?? ''], contactAliases.peekValue()?.[row.sender_user_id ?? '']))
 }
