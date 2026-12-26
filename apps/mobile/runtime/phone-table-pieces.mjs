@@ -21,11 +21,12 @@ function stepName(step, zh, years) {
     : new Date(Date.UTC(year, month - 1, day ?? 1)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', ...(day ? { day: 'numeric' } : {}), ...(years ? { year: 'numeric' } : {}) })
 }
 
-/** Who has no data in a compared step, which stands wherever the whole's change or line would. */
-function absent({ total: { no_change_or_trend_because_missing: gaps = [] } }, name, zh) {
-  const some = gaps.slice(0, 3), more = gaps.length - some.length
-  return [...some.map((x) => { const steps = x.no_data_in.slice(0, 3).map(name).join(zh ? '、' : ', ') + (x.no_data_in.length > 3 ? '…' : ''); return zh ? `${steps}没有${x.name}的数据` : `no data for ${x.name} in ${steps}` }),
-    ...(more ? [zh ? `另有 ${more} 个也缺数据` : `${more} more lack data`] : [])].join(zh ? '；' : '; ')
+/** Who has no data in a compared step, which stands where the whole's change would. */
+function absent({ total: { no_change_or_trend_because_missing: gaps } }, name, zh) {
+  if (!gaps) return ''
+  const steps = (x) => x.no_data_in.slice(0, 3).map(name).join(zh ? '、' : ', ') + (x.no_data_in.length > 3 ? '…' : ''), few = gaps.names === gaps.such_as.length
+  return zh ? `${few ? gaps.such_as.map((x) => `${steps(x)}没有${x.name}的数据`).join('，') : `有 ${gaps.names} 个名字中间缺数据`}，合计不能直接比`
+    : `${few ? gaps.such_as.map((x) => `no data for ${x.name} in ${steps(x)}`).join(', ') : `${gaps.names} names lack data in some steps`}, so the totals cannot be compared`
 }
 
 /** What a chart says under it of what its table lacks: a month covered only in part, a name without data, rows that could not be counted. */
@@ -87,14 +88,14 @@ export function drawTable(answer, by, file) {
       ? cell(`${plain(g.first)} → ${plain(g.last)}`) + cell(`${move(g.change)}<br>${percent(g.change_percent)}`, `color:${tone(g.change)}`) : cell(plain(g.sum)))), ...(rest ? [cell(rest, 'color:#6f817a')] : [])]) + note(zh ? '没算进涨跌' : 'not compared'))
   }
   pieces[`sum ${subject}${mine}`] = plain(total.sum)
+  const dates = `${subject}${across ? ` over ${clean(across)}` : ''}${mine}`
   if (total.values) {
     const course = total.values.slice(from, to + 1)
-    if (!course.includes(null) && Math.min(...course) >= 0 && Math.max(...course) > 0) pieces[`line ${subject}${mine}`] = piece(line(course, names, plain) + note(zh ? '没画进来' : 'not shown'))
+    if (!course.includes(null) && Math.min(...course) >= 0 && Math.max(...course) > 0) pieces[`line ${dates}`] = piece(line(course, names, plain) + note(zh ? '没画进来' : 'not shown'))
   }
-  if (gone) pieces[`line ${subject}${mine}`] = piece(note(''))
-  if (total.first !== undefined) Object.assign(pieces, { [`first ${subject}${mine}`]: plain(total.first), [`last ${subject}${mine}`]: plain(total.last) })
-  if (gone) pieces[`change ${subject}${mine}`] = gone
-  if (total.values) Object.assign(pieces, { [`change ${subject}${mine}`]: move(total.change), [`percent ${subject}${mine}`]: percent(total.change_percent) })
+  if (total.first !== undefined) Object.assign(pieces, { [`first ${dates}`]: plain(total.first), [`last ${dates}`]: plain(total.last) })
+  if (gone) pieces[`change ${dates}`] = gone
+  else if (total.values) Object.assign(pieces, { [`change ${dates}`]: move(total.change), [`percent ${dates}`]: percent(total.change_percent) })
   return { pieces, say: across && groups ? groups.map((g) => `${g.name} ${words(g)}`) : undefined }
 }
 

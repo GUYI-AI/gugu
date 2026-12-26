@@ -18,9 +18,9 @@ const monthOf = (name) => MONTHS.findIndex((month) => month.startsWith(name.toLo
 const mostly = (found, cells) => found.length > cells.length * 0.9
 const inside = (n, low, high) => n === undefined || n >= low && n <= high
 
-/** 7/1/2026 or 1/7/2026, by what the whole column shows; null when nothing in it tells the day from the month. */
-function slashedForm(cells) {
-  const found = cells.map((cell) => SLASHED.exec(cell)).filter(Boolean), day = (part) => found.some((x) => +x[part] > 12) || found.every((x) => +x[part] === 1)
+/** 7/1/2026 or 1/7/2026, by what the whole column shows: a day over 12, or a 1 in every row of a column of months. null when nothing in it tells the day from the month. */
+function slashedForm(header, cells) {
+  const found = cells.map((cell) => SLASHED.exec(cell)).filter(Boolean), day = (part) => found.some((x) => +x[part] > 12) || /月|month/i.test(header) && found.every((x) => +x[part] === 1)
   if (!mostly(found, cells)) return []
   if (day(1) === day(2)) return null
   return [day(1) ? /^(?<d>\d{1,2})\/(?<m>\d{1,2})\/(?<y>\d{4})(?: +\d.*)?$/ : /^(?<m>\d{1,2})\/(?<d>\d{1,2})\/(?<y>\d{4})(?: +\d.*)?$/]
@@ -64,7 +64,7 @@ function yearsFor(known) {
  * null: the column holds no dates. `unsure`: it does, but not in an order that can be told, so nothing is compared over it.
  */
 export function timeline(header, cells) {
-  const special = [slashedForm(cells), shortForm(cells)]
+  const special = [slashedForm(header, cells), shortForm(cells)]
   if (special[0] === null) return { unsure: `"${header}" does not show which number is the day and which the month` }
   if (special[1] === null) return { unsure: `"${header}" does not show whether the number after a month is a day or a year` }
   const forms = [...FORMS, ...special.flat(), ...(/年|year/i.test(header) ? [/^(?<y>\d{4})$/] : [])]

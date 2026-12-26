@@ -8,7 +8,7 @@ import { timeline } from './phone-table-dates.mjs'
  */
 const fail = (code, message) => Object.assign(new Error(message), { code })
 const MAX_GROUPS = 60, MAX_ANSWER = 30_000, MOST = 8
-const TOTAL = /(?:合计|总计|小计|总和|汇总|共计|(?:\b(?:sub|grand)[- ]?|\b)totals?)\s*[:：]?$/i
+const TOTAL = /(?:合计|总计|小计|总和|汇总|共计|(?:\b(?:sub|grand)[- ]?|\b)totals?)\s*[:：]?$|^(?:(?:sub|grand)[- ]?)?totals?\s+(?:of\s+)?/i
 
 /** Rows of a comma, tab or semicolon separated text, quotes as RFC 4180. */
 export function tableRows(text) {
@@ -44,19 +44,19 @@ const add = (values) => values.reduce((a, b) => a + b, 0)
 const column = (rows, i) => rows.map((row) => row[i] ?? '')
 
 /**
- * The table's columns read once, without the rows that add up others of the same month or name, which would count twice.
- * One of those whose number is not that sum is in `odd`: nobody can tell which of the two is wrong, so it is said.
+ * The table's columns read once, without the rows named as a total of others, which would count twice.
+ * One whose number is not the sum of rows it names is in `odd`: nobody can tell what it adds up, so it is said.
  */
 function readTable([head, ...all]) {
   const columns = head.map((name, i) => !name ? `column ${i + 1}` : head.indexOf(name) < i ? `${name} (${i + 1})` : name)
-  const plain = columns.map((_, i) => new Set(column(all, i).filter((cell) => !TOTAL.test(cell)))), of = (cell) => cell.replace(TOTAL, '').trim()
-  const isTotal = (row) => row.some((cell, i) => TOTAL.test(cell) && (!of(cell) || plain[i].has(of(cell)))), marked = all.map(isTotal)
-  const rows = marked.includes(false) ? all.filter((_, r) => !marked[r]) : all, times = columns.map((name, i) => timeline(name, column(rows, i))), values = columns.map((_, i) => times[i] ? all.map(() => null) : numbers(column(all, i)))
+  const of = (cell) => cell.replace(TOTAL, '').trim(), marked = all.map((row) => row.some((cell) => TOTAL.test(cell)))
+  if (!marked.includes(false)) throw fail('unsupported', 'Every row of this table is named a total, so nothing can be added up without counting it twice')
+  const rows = all.filter((_, r) => !marked[r]), times = columns.map((name, i) => timeline(name, column(rows, i))), values = columns.map((_, i) => times[i] ? all.map(() => null) : numbers(column(all, i)))
   const addsUp = (row, r) => values.some((column, i) => column[r] !== null && round(add(all.map((other, o) => {
     const inIt = !marked[o] && row.every((cell, c) => !cell || values[c][r] !== null || (TOTAL.test(cell) ? !of(cell) || of(cell) === other[c] : cell === other[c]))
     return inIt ? values[i][o] ?? 0 : 0
   }))) === round(column[r]))
-  const odd = rows === all ? [] : all.filter((row, r) => marked[r] && !addsUp(row, r)), kept = values.map((column) => rows === all ? column : column.filter((_, r) => !marked[r]))
+  const odd = all.filter((row, r) => marked[r] && !addsUp(row, r)), kept = values.map((column) => column.filter((_, r) => !marked[r]))
   const isValue = columns.map((_, i) => kept[i].filter((n) => n !== null).length > rows.length / 2)
   return { columns, rows, odd, times, values: kept, isValue, isName: columns.map((_, i) => !times[i]?.steps && !isValue[i] && new Set(column(rows, i)).size > 1 && new Set(column(rows, i)).size <= MAX_GROUPS) }
 }
@@ -102,17 +102,12 @@ function addUp(table, { group_by = [], across, value }) {
   return { span: { steps, from, to }, time, groups, total, left: [...left, ...table.odd] }
 }
 
-/**
- * Who is missing in a step that is compared: the whole would seem to fall by all they had. Only in a column whose names mostly
- * have a figure at every step, such as products by month; in a list of orders a customer without one that month is no gap.
- */
+/** The names without data in a step that is compared: the whole would seem to fall, or rise, by all they had. */
 function missing(table, args) {
   if (args.across === undefined) return []
-  return table.columns.flatMap((name, i) => {
-    if (!table.isName[i]) return []
-    const { span: { steps, from, to }, groups } = addUp(table, { ...args, group_by: [name] })
-    const gaps = [...groups].map(([name, values]) => ({ name, no_data_in: steps.filter((_, k) => k >= from && k <= to && values[k] === null) })).filter((x) => x.no_data_in.length)
-    return gaps.length * 2 > groups.size ? [] : gaps
+  return table.columns.filter((_, i) => table.isName[i]).flatMap((column) => {
+    const { span: { steps, from, to }, groups } = addUp(table, { ...args, group_by: [column] })
+    return [...groups].map(([name, values]) => ({ name, no_data_in: steps.filter((_, k) => k >= from && k <= to && values[k] === null) })).filter((x) => x.no_data_in.length)
   })
 }
 
@@ -127,7 +122,7 @@ function totals(table, args) {
   return { value: args.value, rows: table.rows.length, ...(left.length ? { rows_left_out: { count: left.length, example: (left.find((row) => row[table.columns.indexOf(args.value)]) ?? left[0]).join(', ').slice(0, 80) } } : {}),
     ...(moving ? { across: args.across, steps, ...(time.partial ? { partial: time.partial, compared: [steps[span.from], steps[span.to]] } : {}) } : {}),
     ...(args.group_by?.length ? { group_count: all.length, ...(moving ? { rose: moved(1).map((x) => x.name), fell: moved(-1).map((x) => x.name), all_rises: rises, all_falls: falls } : {}), groups: all } : {}),
-    total: { sum, ...(moving ? { first, last, ...(gaps.length ? { no_change_or_trend_because_missing: gaps } : course) } : {}) } }
+    total: { sum, ...(moving ? { first, last, ...(gaps.length ? { values: course.values, no_change_or_trend_because_missing: { names: gaps.length, such_as: gaps.slice(0, 3) } } : course) } : {}) } }
 }
 
 /** With no question given, every one the table can answer: each number column, over time when a column holds dates, by each column of names. */

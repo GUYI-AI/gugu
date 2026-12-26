@@ -24,7 +24,7 @@ test('with the file alone, every sum, change and share is worked out, and each h
   assert.deepEqual([total.change, total.change_percent, total.trend], [-20, -6.7, 'fell in 2026-08'])
   assert.deepEqual([product.rose, product.fell, product.say], [['手冲壶'], ['咖啡豆'], ['手冲壶 +¥30 (+30.0%)', '咖啡豆 −¥50 (−25.0%)']])
   assert.deepEqual(answer.put_in_page, Object.keys(pieces).map((piece) => `<!--${piece}-->`))
-  assert.deepEqual(Object.keys(pieces), ['bars 销售额（元） / 产品 over 月份', 'table 销售额（元） / 产品 over 月份', 'sum 销售额（元）', 'line 销售额（元）', 'first 销售额（元）', 'last 销售额（元）', 'change 销售额（元）', 'percent 销售额（元）'])
+  assert.deepEqual(Object.keys(pieces), ['bars 销售额（元） / 产品 over 月份', 'table 销售额（元） / 产品 over 月份', 'sum 销售额（元）', 'line 销售额（元） over 月份', 'first 销售额（元） over 月份', 'last 销售额（元） over 月份', 'change 销售额（元） over 月份', 'percent 销售额（元） over 月份'])
   assert.match(pieces['table 销售额（元） / 产品 over 月份'], /涨跌.*¥100 → ¥130/s)
 })
 
@@ -33,7 +33,7 @@ test('a page\'s own rules for its elements do not reach the pieces', () => {
   assert.ok(tags.length > 20)
   assert.deepEqual(tags.filter((tag) => !tag.includes('style="all:unset;')), [])
   // And the page's card around a piece keeps its distance from its neighbours by the piece's own rule.
-  assert.match(tableAnswer(sales, {}).pieces['line 销售额（元）'], /<div data-table-piece .*<style>:has\(>\[data-table-piece\]\)\{margin-top:14px!important;margin-bottom:14px!important\}<\/style>$/s)
+  assert.match(tableAnswer(sales, {}).pieces['line 销售额（元） over 月份'], /<div data-table-piece .*<style>:has\(>\[data-table-piece\]\)\{margin-top:14px!important;margin-bottom:14px!important\}<\/style>$/s)
 })
 
 test('one question answers with its columns, and a wrong column or one without numbers says so', () => {
@@ -85,12 +85,12 @@ test('a month the days cover only in part is counted in the sum, left out of the
   assert.deepEqual([answer.partial, answer.compared], [[{ step: '2026-07', from_day: 15, compared: false }, { step: '2026-12', to_day: 12, compared: false }], ['2026-08', '2026-11']])
   assert.deepEqual([answer.total.sum, answer.say], [1510, ['A −10 (−3.2%)']])
   assert.match(pieces['bars 销售额 / 产品 over 日期'], /7月只从 15 日起，没算进涨跌；12月只到 12 日，没算进涨跌/)
-  assert.match(pieces['line 销售额'], /7月只从 15 日起，没画进来；12月只到 12 日，没画进来/)
-  assert.match(tableAnswer(daily([7, 1], 165).replace('日期,产品,销售额', 'Date,Item,Sales'), {}).pieces['line Sales'], /Dec has data only to day 12, so it is not shown/)
-  assert.doesNotMatch(pieces['line 销售额'], />12月<|>7月</)
+  assert.match(pieces['line 销售额 over 日期'], /7月只从 15 日起，没画进来；12月只到 12 日，没画进来/)
+  assert.match(tableAnswer(daily([7, 1], 165).replace('日期,产品,销售额', 'Date,Item,Sales'), {}).pieces['line Sales over Date'], /Dec has data only to day 12, so it is not shown/)
+  assert.doesNotMatch(pieces['line 销售额 over 日期'], />12月<|>7月</)
   // With a single whole month there is nothing else to compare, and the chart says what it compares.
   const few = tableAnswer(daily([7, 15], 70), { value: '销售额', across: '日期', group_by: ['产品'] })
-  assert.deepEqual(few.answer.compared, ['2026-07', '2026-09']); assert.match(few.pieces['line 销售额'], /7月只从 15 日起，不是整月/)
+  assert.deepEqual(few.answer.compared, ['2026-07', '2026-09']); assert.match(few.pieces['line 销售额 over 日期'], /7月只从 15 日起，不是整月/)
 })
 
 test('a product without a row in a month has no data there: not zero, not a fall', () => {
@@ -132,16 +132,20 @@ test('two tables with the same columns keep their own numbers', async () => {
   assert.equal(message.content[0].text, '3 300')
 })
 
-test('a product without a row in a compared month: the whole gets no change, no line, and the page says who is missing', () => {
+test('a product without a row in a compared month: the whole gets no change, and the page says who is missing', () => {
   const { answer, pieces } = tableAnswer('月份,产品,销售额\n2026-07,A,100\n2026-07,B,100\n2026-08,A,120\n', {})
-  assert.deepEqual(answer.results[0].total, { sum: 320, first: 200, last: 120, no_change_or_trend_because_missing: [{ name: 'B', no_data_in: ['2026-08'] }] })
-  assert.deepEqual(Object.keys(pieces), ['bars 销售额 / 产品 over 月份', 'table 销售额 / 产品 over 月份', 'sum 销售额', 'line 销售额', 'first 销售额', 'last 销售额', 'change 销售额'])
-  assert.equal(pieces['change 销售额'], '8月没有B的数据')
-  for (const kind of ['bars 销售额 / 产品 over 月份', 'line 销售额']) assert.match(pieces[kind], />8月没有B的数据<\/div>/)
-  assert.doesNotMatch(pieces['line 销售额'], /<svg/)
-  // Customers who order now and then are no gaps.
-  const orders = tableAnswer('Month,Customer,Sales\n2026-07,a,5\n2026-07,b,5\n2026-07,c,5\n2026-08,a,4\n2026-08,d,4\n', {}).answer.results[0].total
-  assert.deepEqual([orders.change, orders.trend], [-7, 'fell in 2026-08'])
+  assert.deepEqual(answer.results[0].total, { sum: 320, first: 200, last: 120, values: [200, 120], no_change_or_trend_because_missing: { names: 1, such_as: [{ name: 'B', no_data_in: ['2026-08'] }] } })
+  assert.deepEqual(Object.keys(pieces), ['bars 销售额 / 产品 over 月份', 'table 销售额 / 产品 over 月份', 'sum 销售额', 'line 销售额 over 月份', 'first 销售额 over 月份', 'last 销售额 over 月份', 'change 销售额 over 月份'])
+  assert.equal(pieces['change 销售额 over 月份'], '8月没有B的数据，合计不能直接比')
+  for (const kind of ['bars 销售额 / 产品', 'line 销售额']) assert.match(pieces[`${kind} over 月份`], />8月没有B的数据，合计不能直接比<\/div>/)
+  // However many are missing: two of three in the last month, three of five each in one of the months between, customers who order now and then.
+  const months = ['01', '02', '03', '04', '05', '06'], whole = (names, gap) => tableAnswer(`月份,产品,销售额\n${months.flatMap((m, k) => names.filter((_, i) => !gap(i, k)).map((name) => `2026-${m},${name},100\n`)).join('')}`, {})
+  for (const [names, gap, lacking] of [['ABC', (i, k) => i < 2 && k === 5, 2], ['ABCDE', (i, k) => i < 3 && k === i + 1, 3], ['ABCDE', (i, k) => (i + k) % 2 === 0, 5]]) {
+    const { answer, pieces } = whole([...names], gap), { total, by } = answer.results[0]
+    assert.deepEqual([total.change, total.trend, total.no_change_or_trend_because_missing.names], [undefined, undefined, lacking])
+    assert.equal(by['产品'].groups.filter((x) => x.trend === 'never fell').length, names.length - lacking)
+    if (lacking > 3) assert.equal(pieces['change 销售额 over 月份'], '有 5 个名字中间缺数据，合计不能直接比')
+  }
 })
 
 test('a number that cannot be read is left out, and both the answer and the page say so', () => {
@@ -168,7 +172,7 @@ test('a number after a month is a year or a day only when the column shows which
   assert.match(ask(['Jul 10', 'Jul 11', 'Jul 12', 'Jul 13']).no_change_or_trend_because[0], /a day or a year/)
   assert.deepEqual(ask(['Jul 9', 'Jul 10', 'Jul 11']).steps, ['Jul 9', 'Jul 10', 'Jul 11'])
   assert.deepEqual(ask(['Nov-25', 'Dec-25', 'Jan-26']).steps, ['2025-11', '2025-12', '2026-01'])
-  assert.match(ask(['3/4/2026', '5/6/2026']).no_change_or_trend_because[0], /which number is the day/)
+  for (const cells of [['3/4/2026', '5/6/2026'], ['1/1/2026', '1/2/2026', '1/3/2026']]) assert.match(ask(cells).no_change_or_trend_because[0], /which number is the day/)
   // A single such note does not make a column one of dates.
   assert.equal(tableAnswer('Item,Note,Sales\nA,Jul 10,1\nB,x,2\n', {}).answer.no_change_or_trend_because, undefined)
 })
@@ -179,8 +183,18 @@ test('subtotals under the names spreadsheets give them are not counted again', (
   assert.deepEqual(sum('Region,Item,Sales\nEast,A,5\nEast,B,7\nEast Total,,12\nGrand Total,,12\n'), [12, undefined])
   assert.deepEqual(sum('产品,销售额\nA,5\nB,7\n共计,12\n'), [12, undefined])
   assert.deepEqual(sum('地区,产品,销售额\n东,A,5\n东,B,7\n东 汇总,,20\n'), [12, { count: 1, example: '东 汇总, , 20' }])
-  // A product may be called that.
-  assert.deepEqual(sum('Item,Sales\nColgate Total,5\nOther,7\n'), [12, undefined])
+  assert.deepEqual(sum('Region,Sales\nEast,10\nTotal East,10\nWest,20\nSubtotal West,20\nGrand Total,30\n'), [30, undefined])
+  // What it adds up cannot be told: it is left out and said, a product that is only called that too.
+  assert.deepEqual(sum('月份,产品,销售额\n2026-07,A,100\n2026-07,B,80\n7月合计,,180\n2026-08,A,90\n2026-08,B,90\n8月合计,,180\n'), [360, { count: 2, example: '7月合计, , 180' }])
+  assert.deepEqual(sum('月份,销售额\n1月,10\n2月,20\n3月,30\nQ1合计,60\n'), [60, { count: 1, example: 'Q1合计, 60' }])
+  assert.deepEqual(sum('商品,销售额\n茶,10\n水,20\n饮料小计,30\n饼,30\n零食小计,30\n'), [60, { count: 2, example: '饮料小计, 30' }])
+  assert.deepEqual(sum('Item,Sales\nColgate Total,5\nOther,7\n'), [7, { count: 1, example: 'Colgate Total, 5' }])
+  assert.throws(() => sum('Region,Sales\nEast Total,12\nWest Total,1\nGrand Total,13\n'), /Every row of this table is named a total/)
+})
+
+test('two columns of dates each keep their own marks', () => {
+  const text = 'Ordered,Shipped,Item,Sales\n2026-01,2026-02,A,1\n2026-02,2026-01,A,8\n', piece = (across) => tableAnswer(text, { value: 'Sales', across }).pieces
+  assert.deepEqual([piece('Ordered')['change Sales over Ordered'], piece('Shipped')['change Sales over Shipped']], ['+7', '−7'])
 })
 
 test('columns of the same name each keep their numbers', () => {
@@ -216,8 +230,8 @@ test('across two years the names say which', () => {
 test('amounts below zero, a single month and a table without numbers', () => {
   const loss = tableAnswer('月份,产品,利润（元）\n2026-01,甲,-50\n2026-02,甲,30\n2026-01,乙,-5\n2026-02,乙,20\n', {})
   assert.match(loss.pieces['bars 利润（元） / 产品 over 月份'], /\+¥80 \(\+160\.0%\)/)
-  assert.equal(loss.pieces['line 利润（元）'], undefined)
-  assert.equal(loss.pieces['first 利润（元）'], '−¥55')
+  assert.equal(loss.pieces['line 利润（元） over 月份'], undefined)
+  assert.equal(loss.pieces['first 利润（元） over 月份'], '−¥55')
   const single = tableAnswer('Month,Item,Sales\n2026-01,<b>,3\n2026-01,c,5\n', {})
   assert.match(single.pieces['bars Sales / Item'], /&#60;b&#62;/)
   assert.equal(single.pieces['sum Sales'], '8')
