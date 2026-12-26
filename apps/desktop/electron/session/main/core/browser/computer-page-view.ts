@@ -113,7 +113,7 @@ export function computerPageView(page: WebContents, options: {
   const apart = new Map<string, string>()
   /** The dialog the page waits on, which can be older than this loan: nothing else of the page answers until it is answered. */
   let told: string | undefined
-  const dialogs = options.dialogs ?? { waiting: () => told, answer: (accept: boolean) => protocol.send('Page.handleJavaScriptDialog', { accept }) }
+  const dialogs = options.dialogs ?? { waiting: () => told, answer: (accept: boolean) => { told = undefined; return protocol.send('Page.handleJavaScriptDialog', { accept }) } }
   let interrupt: ((error: Error) => void) | undefined
   const asks = (dialog: string) => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
   let prepared: Promise<unknown> | undefined
@@ -147,7 +147,7 @@ export function computerPageView(page: WebContents, options: {
     if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
     if (action.kind === 'dialog') {
       if (!dialogs.waiting()) throw new Error('The page shows no dialog')
-      await dialogs.answer(action.accept)
+      await until(Promise.resolve(dialogs.answer(action.accept)), signal)
       await settle(signal)
     }
     const dialog = dialogs.waiting()
