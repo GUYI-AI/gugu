@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,11 @@ import type { LocalUsageSnapshot } from '@gugu/core/shared/usage/dailyUsage'
 import { USAGE_FIRST_DELAY_MS, USAGE_SYNC_INTERVAL_MS } from '@gugu/core/shared/usage/sync'
 
 const cloud = vi.hoisted(() => ({ replace: vi.fn() }))
+const disk = vi.hoisted(() => ({ before: undefined as undefined | (() => Promise<void>) }))
+vi.mock('node:fs/promises', async original => {
+  const real = await original<typeof import('node:fs/promises')>()
+  return { ...real, writeFile: async (...args: Parameters<typeof real.writeFile>) => { await disk.before?.(); return real.writeFile(...args) } }
+})
 vi.mock('@gugu/core/cloud/usageDaily', () => ({ replaceUsageDeviceRows: (...args: unknown[]) => cloud.replace(...args) }))
 import { startServerUsageSync } from '../../../../apps/desktop/electron/server/usage-sync'
 
@@ -14,7 +19,9 @@ describe('headless device usage sync', () => {
   let stop: (() => void) | undefined
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'gugu-usage-1351-'))
-    vi.useFakeTimers()
+    disk.before = undefined
+    // The checkpoint is written for real, which fake timers cannot advance.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     vi.setSystemTime(new Date('2026-11-02T12:00:00Z'))
     cloud.replace.mockReset().mockResolvedValue(undefined)
   })
@@ -29,14 +36,20 @@ describe('headless device usage sync', () => {
     stop = startServerUsageSync(options)
     return { options, requests, snapshot }
   }
+  /** Wait until this many rounds have reported: a round reports once its checkpoint is written. */
+  const reported = async (report: ReturnType<typeof setup>['options']['report'], rounds: number) => {
+    for (let i = 0; i < 500 && report.mock.calls.length < rounds; i++) await new Promise(resolve => setImmediate(resolve))
+    expect(report).toHaveBeenCalledTimes(rounds)
+  }
   const span = (r: { from: string; to: string }) => Math.round((Date.parse(r.to) - Date.parse(r.from)) / 86_400_000) + 1
 
   it('starts without a renderer, syncs full history then recent eight days every 30 minutes', async () => {
-    const { requests } = setup()
+    const { requests, options } = setup()
     await vi.advanceTimersByTimeAsync(USAGE_FIRST_DELAY_MS - 1)
     expect(requests).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
     expect(requests.map(span)).toEqual([400])
+    await reported(options.report, 1)
     await vi.advanceTimersByTimeAsync(USAGE_SYNC_INTERVAL_MS - USAGE_FIRST_DELAY_MS)
     expect(requests.map(span)).toEqual([400, 8])
     expect(cloud.replace.mock.calls.every(call => call[2] === 'server-install')).toBe(true)
@@ -44,6 +57,7 @@ describe('headless device usage sync', () => {
   it('persists the full-history checkpoint across server restarts', async () => {
     const { options, requests } = setup()
     await vi.advanceTimersByTimeAsync(USAGE_FIRST_DELAY_MS)
+    await reported(options.report, 1)
     expect(JSON.parse(readFileSync(join(dir, 'usage-sync.json'), 'utf8')).state.shape).toBe(2)
     stop!()
     await vi.advanceTimersByTimeAsync(USAGE_SYNC_INTERVAL_MS)
@@ -93,9 +107,41 @@ describe('headless device usage sync', () => {
   it('a different account/device receives its own full checkpoint', async () => {
     const { options, requests } = setup()
     await vi.advanceTimersByTimeAsync(USAGE_FIRST_DELAY_MS)
+    await reported(options.report, 1)
     stop!()
     stop = startServerUsageSync({ ...options, identity: async () => ({ userId: 'other-owner', deviceId: 'other-install' }) })
     await vi.advanceTimersByTimeAsync(USAGE_FIRST_DELAY_MS)
+    expect(requests.map(span)).toEqual([400, 400])
+  })
+
+  it('goes on while the checkpoint is slow to write, and the next round reads what this one wrote', async () => {
+    let finish: (() => void) | undefined
+    disk.before = () => new Promise(resolve => { finish = resolve })
+    const { options, requests } = setup()
+    await vi.advanceTimersByTimeAsync(USAGE_FIRST_DELAY_MS)
+    for (let i = 0; i < 500 && !finish; i++) await new Promise(resolve => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(USAGE_SYNC_INTERVAL_MS * 2)
+    expect(options.report).not.toHaveBeenCalled() // Not done until it is written.
+    expect(requests.map(span)).toEqual([400]) // No second round beside it.
+    disk.before = undefined
+    finish!()
+    await reported(options.report, 3) // The two ticks meanwhile waited for the same round.
+    expect(readdirSync(dir)).toEqual(['usage-sync.json'])
+    if (process.platform !== 'win32') expect(statSync(join(dir, 'usage-sync.json')).mode & 0o777).toBe(0o600)
+    await vi.advanceTimersByTimeAsync(USAGE_SYNC_INTERVAL_MS)
+    expect(requests.map(span)).toEqual([400, 8])
+  })
+  it('reports a checkpoint that cannot be written, and the next round starts from the last one written', async () => {
+    const full = new Error('fixture full disk')
+    disk.before = () => Promise.reject(full)
+    const { options, requests } = setup()
+    await vi.advanceTimersByTimeAsync(USAGE_FIRST_DELAY_MS)
+    await reported(options.report, 1)
+    expect(options.report).toHaveBeenCalledWith('failed', full)
+    disk.before = undefined
+    await vi.advanceTimersByTimeAsync(USAGE_SYNC_INTERVAL_MS)
+    await reported(options.report, 2)
+    expect(options.report).toHaveBeenLastCalledWith('synced')
     expect(requests.map(span)).toEqual([400, 400])
   })
 })

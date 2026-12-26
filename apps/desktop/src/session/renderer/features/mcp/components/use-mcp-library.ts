@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { queryClient, refreshFailure, replica, useReplica } from '@/lib/replica';
+import { queryClient, refreshFailure, ofMachine, replica, useReplica } from '@/lib/replica';
 import { writeOver } from '../../../../../lib/messages/replicaWrite';
 import { keepLibraryHost, libraryHostOf, useLibraryHost } from '@renderer/features/library/library-host';
 import { useManagementAgents } from '@renderer/lib/stores/use-agents';
@@ -12,19 +12,19 @@ import type { LibraryMcpCheck, LibraryMcpHarnessServer, LibraryMcpProvided, Libr
 /** The MCP library of a library host (@@@client-state-model). No push: `reload` reads it again. */
 const mcpLibraryServers = replica({
   name: 'mcpLibraryServers',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string): Promise<LibraryMcpServer[]> => libraryHostOf(hostKey).mcpLibrary.list(),
 })
 
 const mcpProvided = replica({
   name: 'mcpProvided',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string): Promise<LibraryMcpProvided> => libraryHostOf(hostKey).mcpLibrary.provided(),
 })
 
 const harnessMcpServers = replica({
   name: 'harnessMcpServers',
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string, agentId: string): Promise<LibraryMcpHarnessServer['server'][]> =>
     (await libraryHostOf(hostKey).mcpLibrary.harnessServers([agentId])).map((row) => row.server),
 })

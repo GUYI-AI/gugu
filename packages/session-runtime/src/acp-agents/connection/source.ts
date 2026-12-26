@@ -5,6 +5,7 @@ import { acpErr, withGuguToolNames } from '@gugu/session-core/acp';
 import type { AcpProcessHost } from '@gugu/session-core/acp/node';
 import type {
   AcpAgentApi,
+  AgentHostAcpSpawn,
   AgentHostError,
   AgentPluginHost,
   IAcpBehavior,
@@ -17,6 +18,7 @@ import {
   createAcpAgentConnection,
   type AcpConnectionError,
 } from './acp-agent-connection';
+import { boxed } from '../../box/box';
 
 type AcpConnectionProcessHost = Pick<AcpProcessHost, 'spawn' | 'spawnTerminal'>;
 
@@ -180,6 +182,14 @@ async function provisionAcpConnection(
       });
     });
 
+  // Sandbox off: the same spawn object comes back untouched. On: srt wraps it or the start fails here.
+  let launch: AgentHostAcpSpawn;
+  try {
+    launch = await boxed(spawn.data, input.runContext.sandbox, scope);
+  } catch (error) {
+    throw acpErr.spawnFailed(toSerializedError(error)).error;
+  }
+
   input.onStage?.('starting-engine', spawn.data.command);
   // How this harness spells Gugu's tools on this leg: every event and approval enters under the canonical name.
   const toolNames = mcpToolNamesOn(deps.agentHost.get(input.providerId)?.capabilities.mcp ?? { kind: 'none' }, 'acp');
@@ -192,7 +202,8 @@ async function provisionAcpConnection(
     {
       providerId: input.providerId,
       connectionKey: key,
-      spawn: spawn.data,
+      spawn: launch,
+      sandboxed: input.runContext.sandbox !== undefined,
       scope,
       buildClient: (agent, process) =>
         withGuguToolNames(input.buildClient(agent, {

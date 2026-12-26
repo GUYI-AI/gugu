@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { queryClient, replica, useReplica, type Reading } from '@/lib/replica';
+import { queryClient, ofMachine, replica, useReplica, type Reading } from '@/lib/replica';
 import { keepLibraryHost, libraryHostOf, useLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
 import { CONNECTIONS } from '@/components/connections/connection-replicas';
 import { refreshTag } from '@/lib/replica';
@@ -10,7 +10,7 @@ import type { GitHubAccountSummary } from '@shared/github';
  */
 const githubAccounts = replica({
   name: 'githubAccounts',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner, hostKey: string): Promise<GitHubAccountSummary[]> => libraryHostOf(hostKey).github.listAccounts(),
   fresh: 30_000,
 });

@@ -36,7 +36,7 @@ const { followLink } = vi.hoisted(() => ({ followLink: vi.fn(() => true) }))
 vi.mock('../../../../apps/desktop/src/lib/guguLinks', () => ({ followLink }))
 const { AppsSection } = await import('../../../../apps/desktop/src/components/settings/AppsSection')
 const { useOfferedVersions } = await import('../../../../apps/desktop/src/components/settings/phoneMarketPage')
-const { queryClient } = await import('../../../../apps/desktop/src/lib/replica')
+const { followRendererSession, queryClient } = await import('../../../../apps/desktop/src/lib/replica')
 const { notifyManager } = await import('@tanstack/react-query')
 const { PhoneAppManage } = await import('../../../../apps/desktop/src/components/settings/PhoneAppManage')
 const { marketUpdates, installedApps, useInstalledApps } = await import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')
@@ -74,6 +74,7 @@ const tell = (versionChanged = false) => {
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me')
   // What the market says is a replica: each case starts without an answer, delivered in the act() that brought it.
   notifyManager.setScheduler((callback) => { callback() })
   queryClient.clear()

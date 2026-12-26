@@ -1,5 +1,6 @@
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
 import { sessionNameFor } from '../session-name';
+import { sandboxAtBirth } from '../../acp/sandbox-plan';
 import { mcpLibraryService } from '@main/core/mcp-library/service';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { err, ok, type Result } from '@gugu/session-shared';
@@ -36,9 +37,19 @@ type ConvInsert = typeof sessions.$inferInsert;
  * 只对**本机**会话提问:判据用本机执行上下文,拿它去回答一个远端项目的问题会得到另一台机器的答案
  * (本机没装 = 挡掉一个在远端完全正常的会话)。远端项目维持既有行为。
  */
-async function preflightCreation(ic: InitialSession, codexPreflightPassed: boolean): Promise<CreateSessionError | undefined> {
-  if (ic.origin?.kind === 'import') return;
-  return await preflightCodex(ic, codexPreflightPassed) ?? await unavailableHarness(ic.provider);
+async function preflightCreation(
+  ic: InitialSession, codexPreflightPassed: boolean, above?: InternalSessionRelations,
+): Promise<Result<{ sandbox: true | undefined }, CreateSessionError>> {
+  const unavailable = ic.origin?.kind === 'import' ? undefined
+    : await preflightCodex(ic, codexPreflightPassed) ?? await unavailableHarness(ic.provider);
+  if (unavailable) return err(unavailable);
+  try {
+    return ok({ sandbox: await sandboxAtBirth({
+      providerId: ic.provider, runtime: ic.type ?? 'pty', asked: ic.sandbox, imported: ic.origin?.kind === 'import', above: [above?.spawnedBySessionId, above?.parentSessionId],
+    }) });
+  } catch (error) {
+    return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 async function unavailableHarness(provider: string): Promise<CreateSessionError | undefined> {
@@ -102,8 +113,8 @@ export async function prepareCreateSession(
   // 的事务里 —— 在这一步返回失败,库里一行都不会写,用户也就没有需要手动删的残骸。
   // 判据现场重跑,❌ 不读依赖探针那份启动时快照:快照回答的是「早些时候装没装」,而本 bug 正是
   // 运行中被换掉 —— 快照说可用,闸就放行了。
-  const unavailable = await preflightCreation(ic, codexPreflightPassed);
-  if (unavailable) return err(unavailable);
+  const preflight = await preflightCreation(ic, codexPreflightPassed, lineage?.relations);
+  if (!preflight.success) return preflight;
 
   const { workspaceId } = params.workspaceConfig.workspace;
   // #7341 会话只在这个项目自己的文件夹里开工:根目录,或挂在它下面的文件夹(会话就在那个文件夹的路径里跑,
@@ -164,6 +175,7 @@ export async function prepareCreateSession(
     ...(params.birthGroup && { birthGroup: params.birthGroup }),
     ...(params.birthExpert && { birthExpert: params.birthExpert }),
     ...lineage?.relations,
+    ...preflight.data,
     // 首启由 hydrateSession 做(工作区要先 provision 完),所以这一行落库时**不**认领
     // session_id —— 那把尺子留给 hydrate 用。
     claimsFirstSpawn: false,

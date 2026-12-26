@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import { createReactHarness } from '../../../support/testHarness'
 
 /**
@@ -23,6 +24,7 @@ const { useMcpLibrary } = await import('../../../../apps/desktop/src/session/ren
 let h: ReturnType<typeof createReactHarness>
 let run = 0
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me')
   h = createReactHarness()
   run += 1
   host.value = { key: `mcp-host-${run}`, remote: undefined, mcpLibrary: library }

@@ -9,7 +9,7 @@ import { appsInventoryChangedChannel } from '@shared/extensions/marketEvents';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { messageForUser } from '@/lib/userFacingError';
 import { Unknown } from '@/components/ui/Unknown';
-import { replica, useReplica } from '@/lib/replica';
+import { ofMachine, replica, useReplica } from '@/lib/replica';
 import { SettingSwitch } from './SettingControls';
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives';
 
@@ -17,7 +17,7 @@ import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/
 export const revokedPermissions = replica({
   name: 'extensionRevokedPermissions',
   tags: [INSTALLED],
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string) => unwrap(await appsApiOf(hostKey).revoked(), 'The permissions taken back'),
   persist: { maxBytes: 1024, maxEntries: 1 },
 });
