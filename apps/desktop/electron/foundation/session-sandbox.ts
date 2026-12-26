@@ -46,15 +46,12 @@ export const sandboxServices = (): string[] => [...services]
 export const SANDBOX_STAYS_ON = '这个智能体开着沙盒，它开的会话也必须开，不能关。'
 export const SANDBOX_SAME_FOLDER = '这个智能体开着沙盒，它开的会话只能在它自己的文件夹里，也不能开在别的电脑上。'
 
-/** A new place for a file of this name in the folder a sandboxed session can read and never write. */
-export const handedPlace = async (plan: AgentSandboxPlan, file: string): Promise<string> => join(await mkdtemp(join(plan.handed, 'file-')), basename(file))
-
 /** A file Gugu saved for the agent, at a path it can read: in the sandbox, this one file is copied to where it can only read. */
 export async function handFileToSession(sessionId: string, file: string): Promise<string> {
   const plan = sessionSandbox(sessionId)
   if (!plan) return file
   if (plan === 'starting') throw new Error('这个智能体开着沙盒，会话还没启动好，请稍后再试')
-  const copy = await handedPlace(plan, file)
+  const copy = join(await mkdtemp(join(plan.handed, 'file-')), basename(file))
   await copyFile(file, copy)
   return copy
 }

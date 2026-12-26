@@ -114,8 +114,6 @@ export type ImportLocalSessionResult = {
   workingDirectory: string;
   /** true = 这条会话之前已经导入过，这次直接打开原来那个，不重复建。 */
   alreadyImported: boolean;
-  /** New chats of this harness run in the sandbox; this one does not. */
-  notSandboxed?: true;
 };
 
 /** 引擎 → 会话页 provider id。两边的命名不同，映射只此一处。 */

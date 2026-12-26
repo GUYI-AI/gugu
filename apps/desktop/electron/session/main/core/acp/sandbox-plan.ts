@@ -1,12 +1,11 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath } from 'node:fs/promises';
+import { mkdtemp, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, sep } from 'node:path';
-import { resolveGuguHome } from '@gugu/core';
+import { isAbsolute, join, sep } from 'node:path';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
 import { asRoot, boxSupported } from '@gugu/session-runtime/box';
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { prepareSandboxHome, sandboxConfigRoot } from '@main/core/sessions/sandbox-home';
@@ -23,12 +22,6 @@ export async function sessionSandboxed(...sessionIds: readonly (string | null | 
   const ids = sessionIds.filter((id): id is string => !!id);
   const rows = await db.select({ config: sessions.config }).from(sessions).where(inArray(sessions.id, ids));
   return rows.some(({ config }) => config?.sandbox === true);
-}
-
-/** A sandboxed engine's answer can be the agent's own: with the id of another session, this one would be read as that. */
-export async function requireOwnAgentSession(sessionId: string, providerSessionId: string): Promise<void> {
-  const [other] = await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.providerSessionId, providerSessionId), ne(sessions.id, sessionId)));
-  if (other && await sessionSandboxed(sessionId)) throw new Error(`Sandboxed session ${sessionId} answered with the agent session of another one`);
 }
 
 /** This harness's sandbox declaration on this computer; undefined = not tried there, so it cannot be turned on. */
@@ -63,23 +56,6 @@ export async function sandboxAtBirth(input: {
   return true;
 }
 
-/** What Gugu laid out for this start in the folder it keeps such packages in: the folder has other sessions' system prompts too. */
-function packagesNamed(...start: unknown[]): string[] {
-  const root = join(resolveGuguHome(process.env), 'capability-packages') + sep;
-  // A path can be in a text that is JSON itself, so its quotes come escaped.
-  return [...new Set(JSON.stringify(start).split(/[\\"]+/).filter((text) => text.startsWith(root)))];
-}
-
-const HOST_FILE = /\/[^"'\s]*\/gugu-platform-[\w.-]+/g;
-
-/** The temp files Gugu wrote for this start: those its envelope names, and those such a settings file names in turn. */
-async function hostFiles(envelope: unknown): Promise<string[]> {
-  const namedIn = (text: string) => (text.match(HOST_FILE) ?? []).filter((path) => dirname(path) === tmpdir());
-  const named = namedIn(JSON.stringify(envelope ?? null));
-  const nested = await Promise.all(named.filter((path) => path.endsWith('.json')).map(async (path) => namedIn(await readFile(path, 'utf8'))));
-  return [...new Set([...named, ...nested.flat()])];
-}
-
 /** This start's config folder (`sandbox-home.ts`). A side chat runs in its source's as it is: that one's engine may be running there. */
 async function sessionConfigRoot(input: Parameters<typeof planSandbox>[0], bring: readonly string[]): Promise<string> {
   if (input.sourceSessionId) return sandboxConfigRoot(input.sourceSessionId);
@@ -96,13 +72,14 @@ async function sessionConfigRoot(input: Parameters<typeof planSandbox>[0], bring
  * command could read, so that start is refused until the sign-in can stay outside too.
  */
 export async function planSandbox(
-  input: { providerId: string; cwd: string; sessionId: string; sourceSessionId?: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; sessionMeta?: unknown },
+  input: { providerId: string; cwd: string; sessionId: string; sourceSessionId?: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; sessionMeta?: unknown; capabilitySpawnEnv?: Record<string, string> },
   runContext: AgentRunContext,
-  platformModel: boolean,
+  /** The files Gugu wrote for this start's platform model; null = it is on none. */
+  platformFiles: readonly string[] | null,
 ): Promise<Pick<AgentRunContext, 'sandbox' | 'configRootEnv'>> {
   const declared = requireHarnessSandbox(input.providerId);
   const model = runContext.customModel?.endpoint;
-  if (!model && !platformModel) {
+  if (!model && !platformFiles) {
     throw new HarnessStartupError(sessionHostCopy().sandbox.account);
   }
   const [project, home] = await Promise.all([realpath(input.cwd), realpath(homedir())]);
@@ -115,8 +92,8 @@ export async function planSandbox(
   const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
   const sandbox: AgentSandboxPlan = {
     write: [project, config, tmp!],
-    // Gugu's tools, prompts and skills for this start, the person's skills and instructions, and this start's own settings files.
-    read: [handed!, ...bring.filter((path) => existsSync(path)), ...packagesNamed(input, runContext), ...await hostFiles(input.sessionMeta)],
+    // The person's skills and instructions, and what Gugu wrote for this start.
+    read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
     keep: projectGuard(project),
     hide: shared,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],

@@ -8,7 +8,6 @@ import { createLocalProject } from '@main/core/projects/operations/create-local-
 import { ensureRepositoryWorkspace } from '@main/core/projects/operations/ensure-repository-workspace';
 import { getLocalProjectByPath } from '@main/core/projects/operations/getProjects';
 import { openProject } from '@main/core/projects/operations/openProject';
-import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { sessionService } from '@main/core/sessions/session-service';
 import { log } from '@main/lib/logger';
 import { db } from '@main/db/client';
@@ -209,7 +208,6 @@ export async function bindLocalSession(
       sessionId,
       workingDirectory: project.path,
       alreadyImported: false,
-      ...((await readProviderSettings(provider))?.sandbox && { notSandboxed: true as const }),
     };
   });
 }

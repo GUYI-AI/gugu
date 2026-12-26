@@ -2,7 +2,7 @@ import type { LocalSessionRow } from '@shared/core/session-import/session-import
 import type { SessionImportSource } from './import-source';
 
 export type ImportOutcome =
-  | { kind: 'imported'; row: LocalSessionRow; projectId: string; sessionId: string; notSandboxed?: true }
+  | { kind: 'imported'; row: LocalSessionRow; projectId: string; sessionId: string }
   | { kind: 'existing'; row: LocalSessionRow; projectId: string; sessionId: string }
   | { kind: 'failed'; row: LocalSessionRow; message: string };
 
@@ -39,7 +39,6 @@ export async function runImport(
         row,
         projectId: result.projectId,
         sessionId: result.sessionId,
-        ...(result.notSandboxed && { notSandboxed: true }),
       });
     } catch (error) {
       outcomes.push({ kind: 'failed', row, message: describeFailure(error) });

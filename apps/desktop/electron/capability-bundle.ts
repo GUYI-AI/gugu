@@ -1184,10 +1184,10 @@ ${guguToolNamingLine(providerId, surface, carriesGuguMcp)}${SESSION_SPAWN_ROUTIN
 // 在那里 TypeScript 6.0.3 会崩在 packages/session-wire/src/live/replica/replica.ts 上
 // （`Debug Failure. No error for last overload signature`，无任何诊断）。
 // 本文件本来就 import 了 HarnessSessionSurface，也正是 surface 被穷举声明与物化的地方。
-/** Said only to a session in the sandbox: its commands fail there in words of their own, such as npm's 403 "security policy". */
+/** Said only to a session in the sandbox: its commands fail there in words of their own. */
 function sandboxBlock(sessionId: string | undefined): string {
   return sessionId && sessionSandbox(sessionId) ? `<gugu_sandbox>
-You run in Gugu's sandbox. Your commands have no internet (npm install, pip install, git clone and git push fail, often with a 403) and can write only the project folder; most of the home folder, and programs installed in it, are missing. The settings that tools outside read from this project are read-only too (.git/config, hooks, .gugu.json, .claude, .codex and the like), so git worktree add, git submodule add/update and git config fail. Do not retry or work around this. When you need a dependency installed or something fetched or pushed, ask the person to do it. session_open_in_tab is off: say where a file is instead. If this project is a git worktree whose repository is outside it, git does not work here; ask the person to commit from outside.
+You run in Gugu's sandbox. Your commands can use the internet, but no other service on this computer or its local network. They can write only the project folder. The person's home folder is hidden, with the programs, keys and sign-ins in it, so git push to a private place fails: ask the person to do that. The settings agents have in this project (.claude, .codex, .mcp.json, .gugu.json and the like) are read-only. Do not work around this.
 </gugu_sandbox>
 ` : ''
 }

@@ -69,7 +69,7 @@ import { desktopWorkerPath, guguMcpStdioRelayEntryPath } from '@main/worker-mani
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
-import { planSandbox, requireOwnAgentSession, sessionSandboxed } from '../sandbox-plan';
+import { planSandbox, sessionSandboxed } from '../sandbox-plan';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
 import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
@@ -609,7 +609,7 @@ export async function withEmdashPlatformInjection<T extends { input: { sessionId
   capabilityPlatformConfigured = false,
   capabilityPlatformAccessSessionId?: string,
   capabilityPlatformModel?: string,
-): Promise<{ command: T; injected: boolean; autoReview?: ClaudeReviewRunContext }> {
+): Promise<{ command: T; injected: boolean; files?: readonly string[]; autoReview?: ClaudeReviewRunContext }> {
   // 无条件先剥掉入参里的 `sessionMeta` / `platform` / `mcpServers`。这些字段是**宿主签发**的注入信封:
   // `sessionMeta` 会被适配器摊成 claude 的 options.env 与 options.settings —— 也就是任意环境变量
   // 和任意 settings 文件路径。而 `sessionMeta` 就挂在 renderer 面向的 acpStartInputSchema 上,
@@ -672,9 +672,9 @@ export async function withEmdashPlatformInjection<T extends { input: { sessionId
       }),
     },
   };
-  const autoReview = injection.kind === 'session-meta' ? injection.autoReview : undefined;
+  const { autoReview, files } = injection.kind === 'session-meta' ? injection : {};
   return injection.platformAccessSessionId
-    ? { command: reportUnpinnedPlatformModel(command) as T, injected: true, ...(autoReview ? { autoReview } : {}) }
+    ? { command: reportUnpinnedPlatformModel(command) as T, injected: true, ...(files ? { files } : {}), ...(autoReview ? { autoReview } : {}) }
     : { command: command as T, injected: false };
 }
 
@@ -801,13 +801,13 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
  * 解析失败不在这里抛:它作为 `unresolved` 带着解析器的诊断原文进 worker,由会话边界照常报成
  * 「起不来」—— 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; cwd: string; sessionMeta?: unknown } }>(
+export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; cwd: string; sessionMeta?: unknown; capabilitySpawnEnv?: Record<string, string> } }>(
   command: T,
   /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
   launchedReview?: ClaudeReviewRunContext,
   signal?: AbortSignal,
-  /** This start runs on a Gugu platform model. */
-  platformModel = false,
+  /** The files Gugu wrote for this start's platform model; null = it is on none. */
+  platformFiles: readonly string[] | null = null,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
   const sandboxed = await sessionSandboxed(sessionId, command.input.sourceSessionId);
@@ -832,7 +832,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
       onSettled: () => events.emit(sessionStartStageChannel, { sessionId, stage: null }),
     },
   });
-  if (sandboxed) Object.assign(runContext, await planSandbox(command.input, runContext, platformModel));
+  if (sandboxed) Object.assign(runContext, await planSandbox(command.input, runContext, platformFiles));
   return { ...command, input: { ...command.input,
     runContext: launchedReview && command.input.providerId === 'claude' ? withLaunchedReview(runContext, launchedReview) : runContext } };
 }
@@ -896,7 +896,6 @@ export async function persistSessionMcpServers(
 }
 
 export async function persistReturnedProviderSessionId(sessionId: string, providerSessionId: string): Promise<void> {
-  await requireOwnAgentSession(sessionId, providerSessionId);
   const result = await setProviderSessionId(sessionId, providerSessionId);
   // Unwritten, the session would run on while it is read without its agent's record, and the next start would open a
   // new agent session instead of resuming this one: the start fails, as a terminal session's does (`local-session.ts`).

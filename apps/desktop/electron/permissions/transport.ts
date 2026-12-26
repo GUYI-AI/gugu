@@ -3,22 +3,17 @@ import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.
 import type { PermissionCaller } from './operation'
 import type { PermissionAttempt, ServicePermissionRuntime } from './runtime'
 
-/** `args` as the tool gets them; `release` once the call is over, for what was made for it alone. */
-export interface AdmittedCall { args: unknown; release?: () => Promise<void> }
-export type AdmitCall = (tool: string, args: unknown) => Promise<AdmittedCall>
-type Call = { controller: AbortController; attempt?: PermissionAttempt; release?: AdmittedCall['release'] }
+/** Throws, in words the agent reads, when this session may not make this call. */
+export type AdmitCall = (tool: string, args: unknown) => Promise<void>
 
 /**
  * At the authenticated host transport, before SDK dispatch and before its response reaches the harness.
  * Covers registered tools AND custom App/connected-service handlers, including catalog payloads.
  * No SDK private handler tables, second executor, or model-provided identity is needed.
  */
-export function permissionTransport(inner: Transport, runtime: ServicePermissionRuntime, caller: PermissionCaller, parent: AbortSignal,
-  admit: AdmitCall = async (_tool, args) => ({ args })): Transport {
-  const calls = new Map<RequestId, Call>()
+export function permissionTransport(inner: Transport, runtime: ServicePermissionRuntime, caller: PermissionCaller, parent: AbortSignal, admit?: AdmitCall): Transport {
+  const calls = new Map<RequestId, { controller: AbortController; attempt?: PermissionAttempt }>()
   const abort = () => { for (const call of calls.values()) call.controller.abort() }
-  const release = (call?: Call) => { void call?.release?.().catch(error => transport.onerror?.(error)) }
-  const end = (id: RequestId) => { release(calls.get(id)); calls.delete(id) }
   parent.addEventListener('abort', abort, { once: true })
   const transport: Transport = {
     get sessionId() { return inner.sessionId },
@@ -40,32 +35,28 @@ export function permissionTransport(inner: Transport, runtime: ServicePermission
           void inner.send({ jsonrpc: '2.0', id, error: { code: -32600, message: 'Duplicate active request ID' } }).catch(error => transport.onerror?.(error))
           return
         }
-        const call: Call = { controller: new AbortController() }
+        const call: { controller: AbortController; attempt?: PermissionAttempt } = { controller: new AbortController() }
         calls.set(id, call)
         if (parent.aborted) call.controller.abort()
         const params = message.params as { name?: unknown; arguments?: unknown } | undefined
         const receive = async () => {
-          let admitted: AdmittedCall
-          try { admitted = await admit(typeof params?.name === 'string' ? params.name : '', params?.arguments) }
-          catch (error) {
-            end(id)
-            await inner.send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `error: ${error instanceof Error ? error.message : String(error)}` }], isError: true } })
+          const refused = await admit?.(typeof params?.name === 'string' ? params.name : '', params?.arguments).then(() => undefined, (error: Error) => error)
+          if (refused) {
+            calls.delete(id)
+            await inner.send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `error: ${refused.message}` }], isError: true } })
             return
           }
-          call.release = admitted.release
-          // A cancelled call may never be answered.
-          call.controller.signal.addEventListener('abort', () => release(call), { once: true })
           call.attempt = await runtime.begin(caller, typeof params?.name === 'string' ? params.name : '', params?.arguments, call.controller.signal)
           if (!call.attempt.execute || call.controller.signal.aborted) {
-            end(id)
+            calls.delete(id)
             await inner.send({ jsonrpc: '2.0', id, result: call.controller.signal.aborted
               ? { content: [{ type: 'text', text: 'request_cancelled' }], isError: true } : call.attempt.refusal })
             return
           }
-          transport.onmessage?.(admitted.args === params?.arguments ? message : { ...message, params: { ...params, arguments: admitted.args } }, extra)
+          transport.onmessage?.(message, extra)
         }
         void receive().catch(async () => {
-          end(id)
+          calls.delete(id)
           await inner.send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'permission_unavailable' }], isError: true } })
         }).catch(error => transport.onerror?.(error))
       }
@@ -75,7 +66,7 @@ export function permissionTransport(inner: Transport, runtime: ServicePermission
       if (!('id' in message) || message.id === undefined || 'method' in message) return inner.send(message, options)
       const call = calls.get(message.id)
       if (!call?.attempt) return inner.send(message, options)
-      end(message.id)
+      calls.delete(message.id)
       const reply = 'result' in message ? message.result : message.error
       const failed = 'error' in message || (reply as { isError?: boolean } | null | undefined)?.isError === true
       const output = await call.attempt.finish(reply, failed)

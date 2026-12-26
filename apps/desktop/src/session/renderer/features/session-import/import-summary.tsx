@@ -30,9 +30,6 @@ export function ImportSummary({ outcomes }: { outcomes: ImportOutcome[] }) {
       <p className="text-sm text-foreground">
         {segments.join(translate('sessionImport.summarySeparator'))}
       </p>
-      {outcomes.some((o) => o.kind === 'imported' && o.notSandboxed) ? (
-        <p className="text-xs text-foreground-muted">{translate('sessionImport.notSandboxed')}</p>
-      ) : null}
       {failures.length > 0 ? (
         <div className="min-h-0 overflow-y-auto rounded-md border border-border">
           {failures.map((failure) => (

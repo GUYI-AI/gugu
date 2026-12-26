@@ -37,7 +37,7 @@ vi.mock('./session-life', () => ({ sessionLife: () => ({ startAndAwait: async ()
 vi.mock('./spawn-session', () => ({ mountSpawnedSession: async () => ({ workspaceId: 'workspace-1', path: '/repo' }) }));
 vi.mock('@main/core/agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ getPlugin: (id: string) => ({
-  metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'] } : undefined } },
+  metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'], given: () => ['/given'] } : undefined } },
 }) }));
 vi.mock('@main/core/agents/agent-spawn-env', () => ({ readProviderSettings: async (id: string) => ({ sandbox: mocks.on.has(id) || undefined }) }));
 
@@ -163,9 +163,9 @@ describe('what a sandboxed start may write', () => {
   });
   afterEach(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
   const own = (id: string) => join(root, 'gugu/sandbox-homes', id, 'config');
-  const start = async (input: object) => {
+  const start = async (input: object, files: string[] | null = null) => {
     const { planSandbox } = await import('../acp/sandbox-plan');
-    const made = await planSandbox({ providerId: 'codex', cwd, sessionId: 'boxed', ...input }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CODEX_HOME: shared } } as never, false);
+    const made = await planSandbox({ providerId: 'codex', cwd, sessionId: 'boxed', ...input }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CODEX_HOME: shared } } as never, files);
     await Promise.all([made.sandbox!.tmp, made.sandbox!.handed].map((folder) => rm(folder, { recursive: true })));
     return { ...made, sandbox: made.sandbox! };
   };
@@ -177,14 +177,14 @@ describe('what a sandboxed start may write', () => {
     expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
-    // Codex may write nothing a Claude outside would obey either.
-    expect(sandbox.keep).toEqual(expect.arrayContaining(['.codex', '.agents', '.mcp.json', '.claude', '.git/config', '.git/hooks', '.gugu.json', '.emdash.json'].map((name) => join(cwd, name))));
+    // Codex may write nothing a Claude outside would obey either; git's own settings it may, for git push -u and husky do.
+    expect(sandbox.keep.filter((path) => path.includes('.git/'))).toEqual([]);
+    expect(sandbox.keep).toEqual(expect.arrayContaining(['.codex', '.agents', '.mcp.json', '.claude', '.gugu.json', '.emdash.json'].map((name) => join(cwd, name))));
   });
 
-  it('reads of what Gugu laid out for sessions only what this start names', async () => {
-    const packages = join(root, 'gugu/capability-packages');
-    const { sandbox } = await start({ sessionMeta: { options: { plugins: [{ path: join(packages, 'claude/gugu/1-a') }] } }, env: { ROOTS: JSON.stringify([join(packages, 'codex/skills/b')]) } });
-    expect(sandbox.read.filter((path) => path.startsWith(packages)).sort()).toEqual([join(packages, 'claude/gugu/1-a'), join(packages, 'codex/skills/b')]);
+  it('reads of what Gugu wrote only what is this start\'s', async () => {
+    const { sandbox } = await start({}, ['/tmp/settings.json', '/tmp/key.sh']);
+    expect(sandbox.read).toEqual([sandbox.handed, join(shared, 'skills'), '/given', '/tmp/settings.json', '/tmp/key.sh']);
   });
 
   it('is the same folder at every start; a fork gets its own with the source\'s records, a side chat uses its source\'s', async () => {
@@ -201,12 +201,4 @@ describe('what a sandboxed start may write', () => {
     await start({ sessionId: 'fork', providerSessionId: 'its-own', forkFromProviderSessionId: 'native' });
     expect(await readFile(join(own('fork'), 'projects/a.jsonl'), 'utf8')).toBe('said more');
   });
-});
-
-it('a sandboxed session is refused the agent session of another one', async () => {
-  const { requireOwnAgentSession } = await import('../acp/sandbox-plan');
-  fixture.sqlite.exec("UPDATE sessions SET provider_session_id = id || '-native'");
-  await requireOwnAgentSession('boxed', 'boxed-native');
-  await requireOwnAgentSession('open', 'boxed-native');
-  await expect(requireOwnAgentSession('boxed', 'open-native')).rejects.toThrow('the agent session of another one');
 });

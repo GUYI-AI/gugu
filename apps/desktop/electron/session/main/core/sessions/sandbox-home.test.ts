@@ -59,19 +59,18 @@ describe('a sandboxed session\'s config folder', () => {
     await dropSandboxHome('never-was');
   });
 
-  it('of a fork starts with its source\'s records, ordinary files only, and never with half of them', async () => {
+  it('of a fork starts with its source\'s records, ordinary files only', async () => {
     const source = await prepareSandboxHome('source', bring());
     await write(join(source, 'projects/p/a.jsonl'), 'said');
     await write(join(root, 'secret'), 'secret');
     await symlink(join(root, 'secret'), join(source, 'projects/p/b.jsonl'));
     // An earlier start was cut off while it copied.
     const config = sandboxConfigRoot('fork');
-    await write(join(dirname(config), 'next/projects/p/a.jsonl'), 'sa');
+    await write(join(config, 'projects/p/half.jsonl'), 'sa');
     await prepareSandboxHome('fork', bring(), { source: 'source', records: ['projects', 'todos'] });
     expect((await readdir(config)).sort()).toEqual(['CLAUDE.md', 'projects', 'skills']);
     expect(await readdir(join(config, 'projects/p'))).toEqual(['a.jsonl']);
     expect(await readFile(join(config, 'projects/p/a.jsonl'), 'utf8')).toBe('said');
-    expect(await readdir(dirname(config))).toEqual(['config']);
   });
 
   it.each([

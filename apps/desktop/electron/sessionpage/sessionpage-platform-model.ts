@@ -1298,6 +1298,8 @@ export interface SessionpagePlatformModel {
    * 发布**路径**而不是文档内容:文档里有这次会话的中转令牌,内联进任何一条命令行都等于写进进程表。
    */
   settingsDocumentPath: string | null
+  /** Everything Gugu wrote for this launch: that document and what its key command reads. */
+  files?: readonly string[]
   /**
    * Relay endpoint and session key, for harnesses that must be told where to send requests
    * as part of their model declaration.
@@ -1986,6 +1988,7 @@ async function activatePlatformLaunch(
     ],
     adapterArgs: input.surface === 'tui' ? [] : [...(materialized.extraArgs ?? [])],
     settingsDocumentPath: settingsPath ?? null,
+    files: staged,
     platformProvider,
     contextWindow: launch.access.contextWindow ?? null,
     reasoningEfforts: launch.access.reasoningEfforts,

@@ -2,7 +2,7 @@ import type { HarnessPlatform } from './platform';
 import semver from 'semver';
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
-import type { AgentConfigRoot, AgentFirstRunState } from './session-bundle-agent-home';
+import type { AgentConfigRoot, AgentFirstRunState, HarnessSandbox } from './session-bundle-agent-home';
 import type { HarnessSessionSurface } from './session-bundle-delivery';
 import { matchesRuntimeCompatibility } from './session-bundle-runtime-compat';
 import { citedEvidenceSchema, hasCitedEvidence } from './session-bundle-evidence';
@@ -603,6 +603,7 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   sandbox: z.object({
     bring: z.array(z.string().min(1)),
     tmpEnv: z.array(z.string().min(1)).optional(),
+    given: z.custom<HarnessSandbox['given']>((value) => typeof value === 'function'),
     evidence: z.string().min(1),
   }).strict().optional(),
   /** ⚠️ 同上:少了这一条,`platform` 会被 zod 静默剥掉(而它是必答字段)。 */

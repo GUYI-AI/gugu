@@ -31,7 +31,7 @@ const h = vi.hoisted(() => ({
   piWrites: vi.fn(async (_id: string) => {}),
   /** The session's queue as the channel stage reads it when it is admitted. */
   pending: { queued: [] as number[], dispatching: [] as number[] },
-  platformInjection: vi.fn(async (command: unknown): Promise<{ command: unknown; injected: boolean; autoReview?: unknown }> => ({ command, injected: false })),
+  platformInjection: vi.fn(async (command: unknown): Promise<{ command: unknown; injected: boolean; files?: string[]; autoReview?: unknown }> => ({ command, injected: false })),
   resolvedCli: vi.fn(async (command: { input: object }, _review?: unknown) => ({ ...command, input: { ...command.input, runContext: {} } })),
 }));
 
@@ -229,12 +229,12 @@ describe('session-life ACP leg', () => {
   it("carries the launch's Auto mode verdict from the platform stage to the run context the menu reads", async () => {
     const verdict = { autoReviewAllowed: false, autoReviewUnavailable: true, autoReviewReason: 'taskConfig.reviewNoReviewer' };
     const command = { input: { sessionId: 's', providerId: 'claude' } };
-    h.platformInjection.mockResolvedValueOnce({ command, injected: true, autoReview: verdict });
+    h.platformInjection.mockResolvedValueOnce({ command, injected: true, files: ['/tmp/settings'], autoReview: verdict });
     const adapter = await boundAdapter();
     const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
     expect(platform).toMatchObject({ injected: true, autoReview: verdict });
     await adapter.run('cli', { platform } as never, ctx());
-    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal), true);
+    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal), ['/tmp/settings']);
   });
 
   it.each([[undefined, false], [{ write: ['/repo'] }, true]] as const)('says how the launch runs, from its plan (%s) until it ends', async (sandbox, answer) => {

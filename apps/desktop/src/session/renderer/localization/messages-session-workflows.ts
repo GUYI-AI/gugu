@@ -43,7 +43,6 @@ export const enUSSessionWorkflowMessages = {
   'sessionImport.summaryFailed_one': '{count} failed',
   'sessionImport.summaryFailed_other': '{count} failed',
   'sessionImport.summarySeparator': ', ',
-  'sessionImport.notSandboxed': 'Imported sessions do not run in the sandbox, even though it is on for new chats.',
   'sessionImport.serverTooOld':
     'Gugu on {device} is too old to import sessions. Update Gugu on the device (a Gugu server updates itself when idle).',
   'sessionImport.remoteUnavailable': '{device} cannot scan sessions right now. Try again later.',
@@ -788,7 +787,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionImport.summaryFailed_one': '失败 {count} 条',
   'sessionImport.summaryFailed_other': '失败 {count} 条',
   'sessionImport.summarySeparator': '，',
-  'sessionImport.notSandboxed': '导入的会话不在沙盒里运行，新聊天开了沙盒也一样。',
   'sessionImport.serverTooOld': '{device} 上的咕咕版本过旧，无法导入会话。请更新该设备上的咕咕（咕咕 server 会在空闲时自动更新）',
   'sessionImport.remoteUnavailable': '{device} 暂时无法扫描会话，请稍后重试',
   'sessionImport.remoteUnreachable': '无法连接 {device}，请确认设备在线后重试',

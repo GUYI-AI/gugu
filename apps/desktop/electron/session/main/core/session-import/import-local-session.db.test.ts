@@ -14,8 +14,6 @@ const mocks = vi.hoisted(() => ({
   openProject: vi.fn(),
   preview: vi.fn(),
   warn: vi.fn(),
-  /** New chats of the harness run in the sandbox. */
-  sandbox: undefined as true | undefined,
 }));
 
 vi.mock('@main/db/client', () => ({
@@ -37,7 +35,6 @@ vi.mock('@main/core/projects/operations/openProject', () => ({
   openProject: mocks.openProject,
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: mocks.warn } }));
-vi.mock('@main/core/agents/agent-spawn-env', () => ({ readProviderSettings: async () => ({ sandbox: mocks.sandbox }) }));
 vi.mock('./host-source', () => ({
   getLocalSessionSource: () => ({ preview: mocks.preview }),
 }));
@@ -464,12 +461,6 @@ describe('importLocalSession', () => {
       ]);
       expect(new Set(results.map(result => result.sessionId)).size).toBe(2);
       expect(results.every(result => !result.alreadyImported)).toBe(true);
-    });
-
-    it('says that the session is not in the sandbox when new chats of its harness are', async () => {
-      mocks.preview.mockResolvedValue(previewOf({ providerSessionId: CODEX_SESSION }));
-      mocks.sandbox = true;
-      expect(await importLocalSession(importRequest('codex')).finally(() => { mocks.sandbox = undefined; })).toMatchObject({ alreadyImported: false, notSandboxed: true });
     });
 
     it('a failed create releases the claim for the next request', async () => {

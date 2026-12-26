@@ -53,7 +53,7 @@ type Worker = Awaited<ReturnType<typeof acpWorkerLease>>;
 // Branded leases: the reducer only carries them; their content belongs to this adapter.
 type Workspace = { workspaceId: string; path: string };
 type Capabilities = { injection: Awaited<ReturnType<typeof withEmdashMcpInjection<StartInput>>>; facts: Facts };
-type Platform = { command: StartInput; injected: boolean; autoReview?: ClaudeReviewRunContext };
+type Platform = { command: StartInput; injected: boolean; files?: readonly string[]; autoReview?: ClaudeReviewRunContext };
 type Cli = { command: Parameters<Worker['client']['startSession']>[0] };
 const lease = <T>(value: T) => value as unknown;
 const read = <T>(value: object): T => value as T;
@@ -283,12 +283,11 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
         injection.capabilitySpawnEnv, injection.capabilitySpawnArgs, injection.platformConfigured,
         injection.platformAccessSessionId, injection.platformModel,
       );
-      return lease<Platform>({ command: platform.command, injected: platform.injected,
-        ...(platform.autoReview ? { autoReview: platform.autoReview } : {}) }) as PlatformTicket;
+      return lease<Platform>(platform) as PlatformTicket;
     },
     async cli(have, signal): Promise<ResolvedCli> {
       const platform = read<Platform>(have.platform);
-      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal, platform.injected);
+      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal, platform.injected ? platform.files ?? [] : null);
       recordSessionSandbox(sessionId, resolved.input.runContext.sandbox ?? 'open', attempt);
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;

@@ -233,6 +233,7 @@ export const codexSessionBundleDescriptor = {
   sandbox: {
     // Its `rules/` are not instructions but the commands the person let it run without asking: a setting.
     bring: ['AGENTS.md', 'AGENTS.override.md', 'prompts', 'skills'],
+    given: ({ capabilitySpawnEnv }) => JSON.parse(capabilitySpawnEnv?.[GUGU_CODEX_SKILL_ROOTS_ENV] ?? '[]') as string[],
     evidence: 'Codex 0.179.0 inside sandbox-runtime 0.0.84 on Linux and macOS, 2026-12-20, with its own sandbox off: it answers and runs commands, and reads, writes and connections outside the lists fail.',
   },
   customModel: {
