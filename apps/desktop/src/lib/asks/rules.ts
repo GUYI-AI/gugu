@@ -1,9 +1,9 @@
 /** When to ask, as pure functions of the account's record and the calendar. Days are the person's local `YYYY-MM-DD`. */
 
 /** Deliveries opened on this many different days: the person has had something from it more than once. */
-export const DELIVERY_DAYS = 3
+const DELIVERY_DAYS = 3
 /** …and the first of those days is at least this long ago. */
-export const MIN_SPAN_DAYS = 7
+const MIN_SPAN_DAYS = 7
 
 export type StarRecord = { shownAt: number; openedAt?: number }
 

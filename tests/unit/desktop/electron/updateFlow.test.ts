@@ -7,7 +7,7 @@
 // 状态值用产品同一条 updateStateAdvances,安装交接用真的 createUpdateQuit,只把交接(handOff)记下来。
 import { createHash } from 'node:crypto'
 import { AppUpdater } from 'electron-updater/out/AppUpdater'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createUpdateFlow, type UpdateInfoLike, type UpdateStatus, type UpdateStatusPayload } from '../../../../apps/desktop/electron/update-flow'
 import { createUpdateQuit } from '../../../../apps/desktop/electron/update-quit'
 import { updateStateAdvances } from '../../../../apps/desktop/shared/update-policy'
@@ -103,7 +103,7 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
     rejectTarget: () => false,
     dmg: { applies: () => false, start: () => {} },
     updateQuit,
-    busyAgents: options.busyAgents ?? (() => 0),
+    busyAgents: async () => (options.busyAgents ?? (() => 0))(),
     confirmInterrupt: options.confirmInterrupt ?? (async () => true),
     logInfo: () => {},
     logWarn: () => {},
@@ -190,7 +190,7 @@ describe('desktop restart consent', () => {
     const r = await staged(undefined, { busyAgents: () => 2, confirmInterrupt: async n => { asked.push(n); await answer.promise; return true } })
     const first = r.clickInstall()
     const second = r.clickInstall()
-    expect(asked).toEqual([2])
+    await vi.waitFor(() => expect(asked).toEqual([2]))
     answer.resolve()
     await Promise.all([first, second])
     expect(r.handOffs).toHaveLength(1)

@@ -28,6 +28,8 @@ registerLocaleNamespace('mobileTaskFlow', {
     errors: {
       signInToCreate: '请先登录后创建智能体',
       sendOriginalFirst: '上次创建尚未确认，请先发送原来的任务以继续同一次创建',
+      phoneReadsNoFiles: '这台手机上的智能体还看不了图片和文件，去掉附件再发。',
+      phoneReadsTextOnly: '这台 iPhone 上的智能体只能看 1 MB 以内的文字文件，比如 CSV、TXT、Markdown。去掉其他附件再发。',
       sessionRecordIncomplete: '手机尚未返回完整的任务记录，请继续同一次创建',
       createRecordIncomplete: '上次创建记录不完整，请保留记录后重试',
       createPending: '上次创建尚未确认，请先继续同一次创建',
@@ -77,6 +79,8 @@ registerLocaleNamespace('mobileTaskFlow', {
     errors: {
       signInToCreate: 'Sign in to create an agent.',
       sendOriginalFirst: 'The previous creation is not confirmed. Send the original task to continue the same creation.',
+      phoneReadsNoFiles: "The agent on this phone can't open photos or files yet. Remove them to send.",
+      phoneReadsTextOnly: 'The agent on this iPhone can only open text files up to 1 MB, such as CSV, TXT or Markdown. Remove the others to send.',
       sessionRecordIncomplete: 'The phone has not returned the complete task record. Continue the same creation.',
       createRecordIncomplete: 'The previous creation record is incomplete. Keep the record and try again.',
       createPending: 'The previous creation is not confirmed. Continue the same creation first.',

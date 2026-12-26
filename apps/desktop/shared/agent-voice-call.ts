@@ -13,6 +13,9 @@ export interface VoiceCallPreferences {
   rate: number
 }
 
+/** Whether this person can start an ordinary call now; `reason` is the service's own code when not. */
+export type VoiceCallOffer = { available: boolean; reason: string | null }
+
 export type VoiceCallRequest = { type: 'available' }
   | { type: 'state'; sessionId: string; id: string; active: boolean; busy?: boolean; prompt?: string }
   | { type: 'transcribe'; id: string; wavBase64: string }
@@ -67,12 +70,14 @@ export type RealtimeVoiceCommand =
   | { type: 'speak-report'; id: string; attemptId: string; task: string; output: string }
   | { type: 'cancel-report'; id: string; attemptId: string }
   | { type: 'close'; id: string }
+/** Why a call ended without a hang-up or a fault: a limit, or another call on the same computer. */
+export type VoiceCallEnd = 'idleLimit' | 'durationLimit' | 'replaced'
 export type RealtimeVoiceEvent =
   | { type: 'report-audio'; attemptId: string; pcm: Uint8Array }
   | { type: 'report-end' | 'report-failed'; attemptId: string }
   | { type: 'audio'; pcm: Uint8Array }
   | { type: 'speech-start' | 'speech-end' | 'audio-end' | 'interrupt' }
-  | { type: 'closed'; reason?: 'idleLimit' | 'durationLimit' }
+  | { type: 'closed'; reason?: VoiceCallEnd }
   | { type: 'tool'; callId: string; name: string; args: unknown }
 
 export const streamingAsrChannel = 'agentVoiceCall.streamingAsr'

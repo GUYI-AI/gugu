@@ -83,7 +83,7 @@ const Conversation = observer((props: {sessionId: string; entry: string | null})
  return <AgentWatchScreen title="验收任务" testId="existing-review" bodyFill
   subtitle={actions.offline && <ConnectionStatus state="device_offline" lastSeenAt={new Date(Date.now() - 2 * 60 * 60 * 1_000).toISOString()} testId="agent-watch-connection-status" />}>
   {actions.offline && <DeviceOfflineHelp name="测试设备" />}
-  <SessionConversation onVoiceSend={showCall ? actions.send : undefined}
+  <SessionConversation
   timeline={emptyAgentWatchTimeline()} deviceId="qa-device" sessionId={props.sessionId} agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp" hostReachable={!actions.offline} draft={actions.sourceDraft}
   respondingItemId={null} onRespond={vi.fn()} onSend={actions.send} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
   composerControls={(modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} />}
@@ -400,32 +400,4 @@ it('a childless Agent keeps Work and Topics without separate Skills or Agents', 
  expect(document.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
  expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull()
  expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
-})
-
-let showCall = false
-vi.mock('@renderer/features/sessions/voice-call/voice-call-control', async importOriginal => {
- const { PhoneVoiceCallButton } = await importOriginal<typeof import('@renderer/features/sessions/voice-call/voice-call-control')>()
- return { VoiceCallEntry: () => <PhoneVoiceCallButton label="语音通话" active={false} onClick={vi.fn()} /> }
-})
-
-it.each([360, 412])('fits the available call entry in a group session at %i px', async width => {
- showCall = true
- try {
-  await mount('room-task','chat:room',true,width,'light')
-  await expect.element(page.getByTestId('phone-voice-call')).toBeVisible()
-  const row = harness!.container.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
-  const keys = [...row.querySelectorAll('button')]
-  expect(keys.map(key => key.ariaLabel)).toEqual([expect.stringContaining('话题'),'智能体','工作','语音通话','表情与表情包','添加'])
-  let edge = row.getBoundingClientRect().left
-  for (const key of keys) {
-   const box = key.getBoundingClientRect()
-   expect(box.left).toBeGreaterThanOrEqual(edge)
-   expect([box.width, box.height]).toEqual([44, 32])
-   expect(key.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))).toBe(true)
-   edge = box.right
-  }
-  expect(edge).toBeLessThanOrEqual(row.getBoundingClientRect().right)
-  expect(window.innerWidth).toBe(width)
-  await page.screenshot({ element: harness!.container, scale: 'css', path: `__screenshots__/phone-chat-actions/call-${width}.png`, animations: 'disabled' })
- } finally { showCall = false }
 })

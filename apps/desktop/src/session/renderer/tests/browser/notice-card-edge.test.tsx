@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { NoticeHost } from '@/components/NoticeHost'
+import { NoticeDeckSlot, NoticeHost } from '@/components/NoticeHost'
 import { notify, dismissNotice } from '@/lib/notices'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { clickElement, createReactHarness } from '../../../../../../../tests/support/testHarness'
@@ -133,4 +133,77 @@ it('a card that stays up redraws its words in the language the person switches t
   expect(words()).not.toEqual(chinese)
   await until('the same card shows the English words', () => words().every(word => card()?.innerText.includes(word)))
   expect(chinese.some(word => card()!.innerText.includes(word))).toBe(false)
+})
+
+it('a short strip is as wide as its words, a long one wraps inside the page, and both keep their words on one line with the icon', async () => {
+  await page.viewport(390, 800)
+  harness = createReactHarness()
+  await harness.render(<><NoticeHost /><div data-slot="composer" style={{ position: 'fixed', left: 12, right: 12, bottom: 34, height: 48 }} /></>)
+  const strip = () => document.querySelector<HTMLElement>('[data-sonner-toast]')
+  await act(async () => { notify({ key: 'card-edge', title: '链接已复制', tier: 'success', duration: 60_000 }) })
+  await until('the short strip is up', () => !!strip()?.textContent?.includes('链接已复制'))
+  await waitForEntranceSettled(strip()!)
+  const short = strip()!.getBoundingClientRect()
+  expect(short.width).toBeLessThan(200)
+  expect(short.left + short.width / 2).toBeCloseTo(195, 0)
+  await act(async () => { notify({ key: 'card-edge', title: '12 个文件里有 3 个没有上传成功', description: '门店夜景-第七版-给印刷厂的最终文件.mov：超过 100 MB', tier: 'error', duration: 60_000, action: { label: '重试', onClick() {} } }) })
+  await until('the long strip is up', () => !!strip()?.textContent?.includes('重试'))
+  await waitForEntranceSettled(strip()!)
+  const long = strip()!.getBoundingClientRect()
+  expect(long.left).toBeGreaterThanOrEqual(11.5)
+  expect(long.right).toBeLessThanOrEqual(378.5)
+  const left = (selector: string) => strip()!.querySelector<HTMLElement>(selector)!.getBoundingClientRect().left
+  expect(left('[data-title]')).toBeCloseTo(left('[data-description]'), 0)
+})
+
+it('on a phone the deck hangs under the page header, so Back and the title stay in reach', async () => {
+  await page.viewport(390, 800)
+  document.documentElement.dataset.phoneRoot = ''
+  try {
+    harness = createReactHarness()
+    await harness.render(<><NoticeHost /><header style={{ position: 'fixed', insetInline: 0, top: 0, height: 52 }}><button type="button" aria-label="Back" style={{ width: 44, height: 44 }} /></header></>)
+    await act(async () => { notify({ key: 'card-edge', title: '群文件存储空间快满了', tier: 'warning', ongoing: true, action: { label: '管理文件', onClick() {} } }) })
+    const deck = document.querySelector<HTMLElement>('[data-testid="notice-deck"]')!.getBoundingClientRect()
+    expect(deck.top).toBeCloseTo(60, 0)
+    expect(document.elementFromPoint(20, 20)?.getAttribute('aria-label')).toBe('Back')
+  } finally {
+    delete document.documentElement.dataset.phoneRoot
+  }
+})
+
+it('on a phone the card stays under the row the messages page pins below its header', async () => {
+  await page.viewport(390, 800)
+  document.documentElement.dataset.phoneRoot = ''
+  try {
+    harness = createReactHarness()
+    const shell = (tab: string, atRoot: boolean) => <><NoticeHost /><div style={{ position: 'fixed', inset: 0 }}><NoticeDeckSlot tab={tab} atRoot={atRoot} /></div></>
+    await harness.render(shell('chats', true))
+    await act(async () => { notify({ key: 'card-edge', title: '群文件存储空间快满了', tier: 'warning', ongoing: true }) })
+    const top = () => document.querySelector<HTMLElement>('[data-testid="notice-deck"]')!.getBoundingClientRect().top
+    expect(top()).toBeCloseTo(100, 0)
+    await harness.render(shell('chats', false))
+    expect(top()).toBeCloseTo(60, 0)
+    await harness.render(shell('partners', true))
+    expect(top()).toBeCloseTo(60, 0)
+  } finally {
+    delete document.documentElement.dataset.phoneRoot
+  }
+})
+
+it('on a phone a menu of the shell opens over the card', async () => {
+  await page.viewport(390, 800)
+  document.documentElement.dataset.phoneRoot = ''
+  try {
+    harness = createReactHarness()
+    await harness.render(<><NoticeHost />
+      <div style={{ position: 'fixed', inset: 0 }}><NoticeDeckSlot tab="partners" atRoot />
+        <div role="menu" style={{ position: 'fixed', top: 56, right: 12, width: 250, height: 200, zIndex: 'var(--z-menu)', background: 'white' }} />
+      </div></>)
+    await act(async () => { notify({ key: 'card-edge', title: '群文件存储空间快满了', tier: 'warning', ongoing: true }) })
+    const card = document.querySelector<HTMLElement>('.gugu-notice-card')!.getBoundingClientRect()
+    expect(document.elementFromPoint(300, card.top + 16)?.getAttribute('role')).toBe('menu')
+    expect(document.elementFromPoint(40, card.top + 16)?.closest('.gugu-notice-card')).not.toBeNull()
+  } finally {
+    delete document.documentElement.dataset.phoneRoot
+  }
 })

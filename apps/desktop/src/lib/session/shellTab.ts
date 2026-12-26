@@ -26,10 +26,11 @@ type ShellTabStore = {
   under(): SidebarTab
   chatShown(): boolean
   set(tab: SidebarTab): void
-  /** A link opens a settings detail without selecting a new root or losing the current conversation trail. `onReturn` runs
-   *  when the person backs out of that detail; choosing another tab instead drops it. */
-  linkSettings(onReturn?: () => void): void
-  leaveSettingsLink(): void
+  /** A link opens a page of a root tab (a settings detail, a page of the organization's tab) without selecting a new root or
+   *  losing the current conversation trail. `onReturn` runs when the person backs out of that page; choosing another tab
+   *  instead drops it. */
+  linkPage(tab: SidebarTab, onReturn?: () => void): void
+  leaveLink(): void
   /** Push the phone chat page from root tab `from`, or close it (null). Either starts its trail empty. */
   setChatFrom(from: SidebarTab | null): void
   /** A conversation is entered from root tab `from`. With the chat page already up, `onPage` (the conversation shown there,
@@ -52,30 +53,30 @@ export type ShellChatList = {
 
 export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatList): ShellTabStore {
   let tab = initial
-  let settingsLink = false
-  let settingsReturn: (() => void) | undefined
+  let link: SidebarTab | null = null
+  let linkReturn: (() => void) | undefined
   let root: SidebarTab = MOBILE_TABS.includes(initial) ? initial : 'chats'
   let chatFrom: SidebarTab | null = null
   let trail: ChatUnder[] = []
   let searchPending = false
   const listeners = new Set<() => void>()
   const notify = () => { for (const listener of listeners) listener() }
-  const chatShown = () => !settingsLink && chatFrom === root && !!chatList?.activeId()
+  const chatShown = () => !link && chatFrom === root && !!chatList?.activeId()
   const gone = (entry: ChatUnder) => 'chatId' in entry && (entry.chatId === chatList?.activeId() || !chatList?.listed(entry.chatId))
   chatList?.subscribe(() => { trail = trail.filter((entry) => !('chatId' in entry) || chatList.listed(entry.chatId)) })
   return {
-    get: () => settingsLink ? 'settings' : tab === root && chatShown() ? 'chats' : tab,
-    linkSettings(onReturn) {
-      if (onReturn) settingsReturn = onReturn
-      if (settingsLink) return
-      settingsLink = true
+    get: () => link ?? (tab === root && chatShown() ? 'chats' : tab),
+    linkPage(next, onReturn) {
+      if (onReturn) linkReturn = onReturn
+      if (link === next) return
+      link = next
       notify()
     },
-    leaveSettingsLink() {
-      if (!settingsLink) return
-      const returned = settingsReturn
-      settingsReturn = undefined
-      settingsLink = false
+    leaveLink() {
+      if (!link) return
+      const returned = linkReturn
+      linkReturn = undefined
+      link = null
       notify()
       returned?.()
     },
@@ -83,9 +84,9 @@ export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatLis
     under: () => tab,
     chatShown,
     set(next) {
-      if (next === tab && !settingsLink) return
-      settingsLink = false
-      settingsReturn = undefined
+      if (next === tab && !link) return
+      link = null
+      linkReturn = undefined
       tab = next
       if (MOBILE_TABS.includes(next)) {
         // Another root tab is another place: the chat page pushed over the old one is not kept for later.

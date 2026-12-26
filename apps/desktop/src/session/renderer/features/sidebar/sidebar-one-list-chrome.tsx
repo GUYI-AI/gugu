@@ -1,7 +1,7 @@
 import { OwnServerButton } from '@/pages/login/OwnServer';
 import { Archive, Clock, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useConversationVisibility } from '@/components/chat/useConversationVisibility';
 import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
 import { Button } from '@/components/ui/Button';
@@ -12,10 +12,9 @@ import { Hint } from '@/components/ui/Tooltip';
 import { MeSlot } from '@/components/me/MeSlot';
 import { requestShellChatAction, useTourOnScreen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
-import { navigateBack } from '@renderer/lib/components/nav-buttons';
+import { togglePage } from '@renderer/lib/components/nav-buttons';
 import { SIDEBAR_RAIL_PX, sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
-import { isCurrentView, useNavigate, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
-import { appState } from '@renderer/lib/stores/app-state';
+import { isCurrentView, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
 import { useHotkeyText, useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
@@ -305,6 +304,19 @@ function railSlotPx(foot: HTMLElement) {
   return drawn.length ? drawn.reduce((sum, height) => sum + FOOT_RAIL_GAP_PX + height) : ME_TRIGGER_PX;
 }
 
+/** A page opened over the one you are on: lit while it shows, pressed again it returns to that one (togglePage). */
+function PageToggle({ viewId, label, testId, children }: { viewId: 'automations' | 'session-history'; label: string; testId: string; children: ReactNode }) {
+  const shown = isCurrentView(useWorkspaceSlots().pageView, viewId);
+  return (
+    <Hint label={label} side="top">
+      <IconButton size="md" tone="strong" className="!size-7" aria-label={label} aria-pressed={shown} on={shown}
+        onClick={() => togglePage(viewId)} data-testid={testId}>
+        {children}
+      </IconButton>
+    </Hint>
+  );
+}
+
 /**
  * The foot (界面减法 #46 #51): expanded, one row — my own avatar and name (the shell draws it, with its menu, into
  * MeSlot), then 已安排, 会话历史 and the bell; on the rail the bell above my avatar, on the avatars' axis. 已安排 and
@@ -312,15 +324,9 @@ function railSlotPx(foot: HTMLElement) {
  */
 export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   const { translate } = useSessionMessages();
-  const { navigate } = useNavigate();
-  const { pageView: currentView } = useWorkspaceSlots();
   const railLayout = useLeftRailLayout();
   const controlsRef = useSidebarProgressFollow<HTMLDivElement>(followNames);
   const footRef = useSidebarProgressFollow<HTMLDivElement>(followFoot);
-  const scheduledLabel = translate('sidebar.scheduled');
-  const scheduledShown = isCurrentView(currentView, 'automations');
-  const historyLabel = translate('sidebar.sessionHistory');
-  const historyShown = isCurrentView(currentView, 'session-history');
   return (
     <>
     {/* @@@own-server - the rail has no room at the head's end, so the mark sits above the bell. */}
@@ -333,35 +339,8 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
       <MeSlot rail={railLayout} />
       {!railLayout && (
         <div ref={controlsRef} className="flex shrink-0 items-center gap-1">
-          <Hint label={scheduledLabel} side="top">
-            <IconButton
-              size="md"
-              tone="strong"
-              className="!size-7"
-              aria-label={scheduledLabel}
-              aria-current={scheduledShown ? 'page' : undefined}
-              on={scheduledShown}
-              onClick={() => navigate('automations')}
-              data-testid="sidebar-scheduled"
-            >
-              <Clock />
-            </IconButton>
-          </Hint>
-          <Hint label={historyLabel} side="top">
-            {/* The button toggles back through the same navigation as the shell's back button. */}
-            <IconButton
-              size="md"
-              tone="strong"
-              className="!size-7"
-              aria-label={historyLabel}
-              aria-pressed={historyShown}
-              on={historyShown}
-              onClick={() => (historyShown ? navigateBack(appState.history.canGoBack) : navigate('session-history'))}
-              data-testid="sidebar-session-history"
-            >
-              <Archive />
-            </IconButton>
-          </Hint>
+          <PageToggle viewId="automations" label={translate('sidebar.scheduled')} testId="sidebar-scheduled"><Clock /></PageToggle>
+          <PageToggle viewId="session-history" label={translate('sidebar.sessionHistory')} testId="sidebar-session-history"><Archive /></PageToggle>
         </div>
       )}
       <NotificationSlot part="toggle" tone="strong" />

@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
-import { replica, useReplica } from '@/lib/replica';
+import { ofMachine, replica, useReplica } from '@/lib/replica';
 import { siteHosts } from '@shared/extensions/app-credentials';
 import type { SessionTranslate } from '../app-consent';
 
 const NONE = '__none__';
 // This computer's App credential picks, read by main from its password vault; read again after a pick.
-export const appCredentialStates = replica({ name: 'appCredentialStates', scope: 'device',
+export const appCredentialStates = replica({ name: 'appCredentialStates', ...ofMachine,
   read: async (_owner: string, appId: string) => {
     const result = await rpc.extensions.appCredentials({ extensionId: appId });
     if (result.success && result.data) return result.data;

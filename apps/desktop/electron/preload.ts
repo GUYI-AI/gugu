@@ -1,8 +1,7 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
-import { OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
+import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
 import { webUtils as electronWebUtils } from 'electron'
 import { installProcessMetricsResponder } from './process-metrics-responder'
@@ -122,7 +121,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   writeClipboardText: (value: string): Promise<boolean> => ipcRenderer.invoke('clipboard:write-text', value),
   recognizeStickerText: (bytes: Uint8Array): Promise<string | null> => ipcRenderer.invoke('stickers:recognize-text', bytes),
   writeClipboardImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke('clipboard:write-image', png),
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; replaces?: string }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
   // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
@@ -139,11 +138,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   describePageSignIn: accountProcessModeOn()
     ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
     : undefined,
+  lostPageSignIn: accountProcessModeOn()
+    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId)
+    : undefined,
   openPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
     : undefined,
-  renewPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<{ access_token: string; refresh_token: string }> => ipcRenderer.invoke('page-sign-ins:renew', accountId)
+  leavePageSignIn: accountProcessModeOn()
+    ? (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next)
     : undefined,
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
@@ -153,8 +155,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => { ipcRenderer.removeListener('human-auth-session:renew', handler) }
   },
   // #5906 —— 渲染层把一条设备命令放回 pending 之后说一声(见 main.ts 的同名通道)。
-  // 渲染层建 / 改 / 删了定时任务之后说一声(见 main.ts 的同名通道)。
-  notifyScheduledTasksChanged: (): void => ipcRenderer.send('device-runtime:scheduled-tasks-changed'),
   // @@@2374 — 按域名通用,❌ 不再一域一对方法。原来只有 `auth` 那一对,`extensions` 域
   // 因此在渲染层根本发不出「我准备好了」,主进程于是永远等到超时 —— 扩展的每个宿主动作
   // (改标题/角标、开浏览器 tab、报错、投进对话)都死在这里,而 platform 侧那句
@@ -228,14 +228,12 @@ function readHostSystemLanguages(): readonly string[] {
 
 // @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
 contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
-// No host = the sign-in screen draws no way to type a server.
-if (!CN_BUILD) {
-  contextBridge.exposeInMainWorld('guguOwnServerHost', {
-    probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
-    connect: (url) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url),
-    leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
-  } satisfies OwnServerHost)
-}
+contextBridge.exposeInMainWorld('guguOwnServerHost', {
+  probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
+  connect: (url, link) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url, link),
+  busyAgents: () => ipcRenderer.invoke(OWN_SERVER_BUSY_CHANNEL),
+  leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
+} satisfies OwnServerHost)
 
 contextBridge.exposeInMainWorld('guguHostLocale', {
   // 首帧种子:preload 加载时已同步取好,renderer 启动时零 IPC 等待。

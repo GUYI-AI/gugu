@@ -1,7 +1,7 @@
 import { useContactsPanelReads } from './contacts/useContactsPanelReads'
 import { myAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
+import { UI_EVENTS } from '../lib/uiEvents'
 import { displayName, sortContactsPinnedFirst, sortGroupChatsPinnedFirst } from '../lib/contactsListSort'
 // @@@ui-ruler 通讯录只消费原语:列/列头 → Pane/PaneHeader、行 → ListRow、图标钮 → IconButton、
 // 分区标签 → SectionLabel、小标签/计数 → Chip。几何一律来自 tokens.css 的那把尺子。
@@ -174,14 +174,13 @@ function ContactsThreeSectionSidebar({
  * （截图里 y≈77 那条只有线、上面什么都没有的横杠）。现在统一成 Pane detail + PaneHeader：
  * 列头写这是什么资料（名字只在卡片上写一次），与会话头同高同线，切 tab 时标题基线不跳。
  */
-function CpaneShell({ title, overlay, children }: { title?: string; overlay?: ReactNode; children: ReactNode }) {
+function CpaneShell({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <Pane paneRole="detail">
       <PaneHeader divider title={title} />
       <div className={profileBodyClass}>
         <div className="w-full max-w-[480px]">{children}</div>
       </div>
-      {overlay}
     </Pane>
   )
 }
@@ -741,7 +740,6 @@ export const ContactsPanel = memo(function ContactsPanel({
   )
 
   // @@@cpane-modals — modal state for the desktop cpane action buttons
-  const [cpaneSettingsContact, setCpaneSettingsContact] = useState<ContactUser | null>(null)
   const [addFriendMode, setAddFriendMode] = useState<'contact' | 'group'>('contact')
 
   // 手机壳里这张页常驻在横滑分页器里,切走 tab 时也挂着 ⇒ 切走即回到根(#6730)。
@@ -865,23 +863,13 @@ export const ContactsPanel = memo(function ContactsPanel({
           return (
             <CpaneShell
               title={ct('profile.agentProfile')}
-              overlay={
-                <>
-                  {cpaneSettingsContact?.id === selectedSidebarContact.id ? (
-                    <AgentSettingsModal
-                      agent={cpaneSettingsContact}
-                      onClose={() => setCpaneSettingsContact(null)}
-                    />
-                  ) : null}
-                </>
-              }
             >
               {/* 设计稿 cpane = 仅头像/名称/状态 + 动作卡片；旧 AgentDetail 的可见性/运行/共同群等
                   不在设计稿 cpane 中（移到 Agent 设置 modal）→ 不再 stack。 */}
               <AgentContactProfileCard
                 contact={selectedSidebarContact}
                 onSwitchToChat={owned && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
-                onSettings={owned ? () => setCpaneSettingsContact(selectedSidebarContact) : undefined}
+                onDetails={owned ? () => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: selectedSidebarContact.id } })) : undefined}
                 onDelete={owned ? () => handleRemoveContact(selectedSidebarContact) : undefined}
                 onOpenGroup={!owned && commonGroup && onOpenGroupChat ? () => onOpenGroupChat(commonGroup) : undefined}
               />

@@ -880,3 +880,29 @@ it('A7 the same API refusal excludes open-with offers and refuses install before
   await expect(market.materialize('data-lens', '0.1.1')).rejects.toThrow(/needs .*gugu|[Nn]eeds .*Gugu/);
   expect(site.downloads).toBe(0);
 });
+
+describe('experts in the index', () => {
+  const texts = { name: '校对', profession: '文字校对', description: '找出错字', tags: ['a', 'b', 'c'], quickPrompts: ['1', '2', '3'], summary: '逐句看' };
+  const document = { id: 'proofreader', version: '1.0.0', category: 'content', ...texts, localized: {}, avatar: 'media/experts/proofreader/a.webp', body: '# 校对', skills: [{ name: 'house-style', description: 'd', body: '# s' }] };
+  const bytes = new TextEncoder().encode(JSON.stringify(document));
+  const row = { id: 'proofreader', version: '1.0.0', author: '咕咕', category: 'content', publishedAt: '2026-12-25T00:00:00.000Z', featured: true, defaultLocale: 'zh-CN', ...texts, localized: {},
+    avatar: document.avatar, whatsNew: null, skills: [{ name: 'house-style', description: 'd' }], document: 'experts/proofreader/1.0.0.json', sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength };
+  const catalogOf = (index: unknown, file: Uint8Array = bytes) => new CloudAppMarket(new FakeSite(index, { [row.document]: file }), {
+    stagingRoot: path.join(os.tmpdir(), 'unused-staging'), heldRoot: path.join(os.tmpdir(), 'unused-held'), resolveHost: async () => ({ appVersion: '1.0.0', platform: 'desktop' }) as never,
+    snapshotStore: { read: async () => null, write: async () => {} },
+  });
+
+  it('lists them with their picture\'s address, leaves out a row this version cannot read and says which, and an index from before experts has none', async () => {
+    const { experts, invalid } = await catalogOf({ apps: [], experts: [row, { ...row, id: 'later', tags: ['one'] }] }).experts();
+    expect(experts).toMatchObject([{ id: 'proofreader', author: '咕咕', featured: true, avatarUrl: 'https://download.example/market/media/experts/proofreader/a.webp' }]);
+    expect(experts[0]).not.toHaveProperty('document');
+    expect(invalid).toEqual([expect.stringMatching(/^later: tags/)]);
+    expect(await catalogOf({ apps: [] }).experts()).toEqual({ experts: [], invalid: [] });
+  });
+
+  it('reads one whole, only when its bytes are the ones the index names', async () => {
+    expect(await catalogOf({ apps: [], experts: [row] }).expert('proofreader')).toMatchObject({ version: '1.0.0', body: '# 校对', skills: [{ body: '# s' }], avatarUrl: 'https://download.example/market/media/experts/proofreader/a.webp' });
+    await expect(catalogOf({ apps: [], experts: [row] }, new TextEncoder().encode(JSON.stringify({ ...document, body: '# other' }))).expert('proofreader')).rejects.toThrow('not the file that was published');
+    await expect(catalogOf({ apps: [], experts: [row] }).expert('nobody')).rejects.toThrow('has no expert nobody');
+  });
+});

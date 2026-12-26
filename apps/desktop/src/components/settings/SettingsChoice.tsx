@@ -29,7 +29,7 @@ export function SettingsChoice<Value extends string>({ id, testId, label, mobile
   const current = options.find(option => option.value === value)
   return <>
     <Button variant="secondary" size="option" id={id} data-testid={testId ?? id}
-      className="min-w-0 justify-between" aria-label={label} aria-describedby={`${id}-value`}
+      className="gg-settings-row-choice min-w-0 justify-between" aria-label={label} aria-describedby={`${id}-value`}
       aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
       <span id={`${id}-value`}>{current?.label}</span><ChevronRight size={16} aria-hidden className="shrink-0 text-[var(--faint-fg)]" />
     </Button>

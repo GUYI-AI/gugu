@@ -6,9 +6,6 @@ import type { GitHubApiAuthError } from './github-api-auth-errors';
 import type { GitHubApiAuthContext } from './github-api-auth-service';
 import { githubApiAuthService } from './github-api-auth-service-instance';
 import { githubApiBaseUrlForHost } from './github-api-base-url';
-import { getCachedOctokit, setCachedOctokit } from './octokit-cache';
-
-export { clearOctokitCache } from './octokit-cache';
 
 const octokitLog = {
   debug: (...input: unknown[]) => log.debug('Octokit:', ...input),
@@ -24,6 +21,7 @@ export class GitHubApiAuthErrorException extends Error {
   }
 }
 
+/** A client for one piece of work: the token is read each time and kept nowhere. */
 export async function getOctokit(
   host: string,
   context: GitHubApiAuthContext = {}
@@ -32,15 +30,5 @@ export async function getOctokit(
   const token = await githubApiAuthService.getToken(normalizedHost, context);
   if (!token.success) return err(token.error);
 
-  const cached = getCachedOctokit(normalizedHost, context);
-  if (cached?.token === token.data) return ok(cached.octokit);
-
-  const octokit = new Octokit({
-    auth: token.data,
-    baseUrl: githubApiBaseUrlForHost(normalizedHost),
-    log: octokitLog,
-  });
-
-  setCachedOctokit(normalizedHost, context, { octokit, token: token.data });
-  return ok(octokit);
+  return ok(new Octokit({ auth: token.data, baseUrl: githubApiBaseUrlForHost(normalizedHost), log: octokitLog }));
 }

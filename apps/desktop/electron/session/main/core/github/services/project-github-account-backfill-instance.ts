@@ -5,7 +5,7 @@ import { log } from '@main/lib/logger';
 import { projectSettingsChangedChannel } from '@shared/core/projects/projectEvents';
 import { ProjectGitHubAccountBackfillService } from './project-github-account-backfill';
 
-export const projectGitHubAccountBackfillService = new ProjectGitHubAccountBackfillService(
+const projectGitHubAccountBackfillService = new ProjectGitHubAccountBackfillService(
   providerAccountRegistry
 );
 

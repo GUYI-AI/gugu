@@ -1,6 +1,5 @@
 // The local session action dispatcher, split out of main.ts: the one host entry for an agent's session_* /
 // device_* / group_folder_* / ask_user / activity_list actions on this machine.
-import { join } from 'path'
 import { canonicalPath } from '@gugu/session-core/files'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
@@ -9,6 +8,7 @@ import { displayStatus } from '@shared/core/sessions/session-life'
 import { askForCapability } from './device-actions/capability-ask'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import { createLogger } from './lib/logger'
+import { SANDBOX_SAME_FOLDER, sessionSandbox } from './foundation/session-sandbox'
 import type { EmdashSessionStartInfo as EmdashStartInfo } from './sessionpage/host-api/session-state'
 import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import { withSessionQuestionCard } from './sessionpage/question-card-store'
@@ -22,6 +22,7 @@ import type { CrossMachineSessions } from './cross-machine-sessions'
 import type { SessionAction } from './sessionpage/emdash-main-bridge'
 import { createActivitySummaryQuery } from './activity-summary-query'
 import { hoistDevicePictures } from './device-action-results'
+import { homePath } from '@gugu/core/local/state/localData'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // The PTY caller has the start info's addresses before it has a lifecycle.
@@ -156,7 +157,7 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
       })
       if (phoneFile) return hoistDevicePictures(await receivePhoneDeviceFile({
         first: result, args, signal,
-        root: join(resolveGuguHome(process.env), 'device-reads', context.sessionId),
+        root: homePath(resolveGuguHome(process.env), 'device-reads', context.sessionId),
         read: next => deviceActionCaller().call({ ...call, args: { ...next, _phone_file_transport: 1 } }),
       }))
       return hoistDevicePictures(result)
@@ -170,6 +171,7 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
     if (typeof record.device === 'string') {
       const { device, ...rest } = record
       if (!(await crossMachine().isThisDevice(device as string))) {
+        if (rest.action === 'spawn' && sessionSandbox(context.sessionId)) throw new Error(SANDBOX_SAME_FOLDER)
         return crossMachine().runOnDevice(device as string, await remoteCaller(auth, context), rest as { action: string }, signal)
       }
       record = rest

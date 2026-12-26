@@ -24,3 +24,5 @@ export type { AgentTerminalHooks as AgentTerminalListener } from './agent-ports/
 export type { AcpRuntimeError } from '@gugu/session-core/acp';
 
 export { setNativePromptPreparation } from './session/prompt-preparation';
+export { runAcpTextPrompt, AcpTextRunError } from './text-run';
+export type { AcpTextRun, AcpTextRunFailure } from './text-run';

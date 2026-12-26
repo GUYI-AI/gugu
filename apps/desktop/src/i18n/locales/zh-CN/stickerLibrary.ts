@@ -6,6 +6,7 @@ export default {
   moveFirst: '移到最前', addSticker: '添加表情包', rename: '改名', delete: '删除', menu: '表情包选项',
   saved: '已存为表情包', alreadySaved: '已在表情包中', deleted: '已删除表情包',
   undo: '撤销', deleteUndone: '已恢复表情包', undone: '已撤销保存', sendNow: '发送{{name}}',
+  readFailed: '表情包没有加载出来',
   emptyResults: '没有匹配的表情包', retry: '刷新图库',
   statuses: {
     busy: '正在处理其他图片，请稍后重试。',

@@ -4,8 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { RealtimeMicrophoneGate, UtteranceDetector, wavBase64 } from './audio'
 import { readableSentences } from './readable-sentences'
 import { AgentVoiceCall } from './voice-call'
+import { desktopVoiceCallTransport } from './voice-call-transport'
 import type { VoiceCallRequest } from '../../../../../../shared/agent-voice-call'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
+
+const captureMicrophone = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone }))
+vi.mock('@/lib/deviceRpc', () => ({ callDeviceRpc: vi.fn(), subscribeDeviceRpcEvents: vi.fn() }))
 
 function pcm16([frame]: [Float32Array], _rate: 16000) {
   return new Uint8Array(Int16Array.from(frame, value => value * 32768).buffer)
@@ -50,7 +55,7 @@ it.each(['', '第一段和最后一段。'])('streams after the speech gate and 
     expect(sendRecognition.mock.calls.length).toBeGreaterThan(100)
     expect(sendRecognition.mock.calls.every(([, pcm]) => pcm.length <= 6_400)).toBe(true)
     const initialPcm = Buffer.concat(sendRecognition.mock.calls.slice(0, 4).map(([, pcm]) => pcm))
-    expect(initialPcm.readInt16LE(4 * 640)).toBe(262)
+    expect(initialPcm.readInt16LE(10 * 640)).toBe(262)
     expect(send).not.toHaveBeenCalled()
     for (let i = 0; i < 55; i++) feed(detector, quiet)
     await call['recognitionTail']
@@ -333,6 +338,31 @@ it('recovers registration when a ready session loses its channel, and tolerates 
   }
 })
 
+it('ends a replaced call at its next report, saying why instead of retrying', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('AudioContext', class { sampleRate = 16_000; close = async () => {} })
+  const request = vi.fn().mockResolvedValueOnce(true).mockResolvedValue('replaced')
+  const error = vi.fn(), closed = vi.fn()
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: { request, subscribeAudio: () => () => {} },
+    prepare: async () => null, greeting: () => '', send: vi.fn(), error, closed, activity: vi.fn(),
+  })
+  try {
+    expect(await call['registerSession']()).toBeNull()
+    call['renewLease']()
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(error).toHaveBeenCalledExactlyOnceWith('replaced')
+    expect(closed).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(60_000)
+    // The first report, the refused one and the hang-up.
+    expect(request.mock.calls.map(([call]) => call.active)).toEqual([true, true, false])
+  } finally {
+    call.close()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
 it('detects a soft short greeting across a 20 ms dip without joining separate clicks', () => {
   const gate = new RealtimeMicrophoneGate()
   const quiet = new Uint8Array(640)
@@ -372,6 +402,44 @@ it('releases 700 ms of pre-roll only after speech and closes the gate after a sh
 })
 
 describe('voice call audio', () => {
+  it('hears a voice below 100 Hz as soon as a higher one', () => {
+    // A buzz with a voice's many harmonics: a pure tone would pass at any pitch.
+    const packets = (hz: number) => Array.from({ length: 15 }, (_, packet) => Float32Array.from({ length: 320 }, (_, i) => {
+      let value = 0
+      for (let n = 1; n * hz < 3_000; n++) value += Math.cos(2 * Math.PI * n * hz * (packet * 320 + i) / 16_000)
+      return value * 0.01
+    }))
+    for (const hz of [85, 90, 97, 125, 200]) {
+      const start = vi.fn()
+      const detector = new UtteranceDetector(16_000, start, vi.fn())
+      packets(hz).slice(0, 6).forEach(packet => feed(detector, packet))
+      expect(start, `${hz} Hz`).toHaveBeenCalledOnce()
+      const gate = new RealtimeMicrophoneGate()
+      expect(packets(hz).slice(0, 4).some(packet => gate.push(pcm16([packet], 16_000)).started), `${hz} Hz`).toBe(true)
+    }
+  })
+
+  it('keeps 1.5 s before speech, without audio already sent or the reply that was playing', () => {
+    const sent: number[][] = []
+    const detector = new UtteranceDetector(16_000, vi.fn(), frames => sent.push(frames.map(frame => frame[0]!)))
+    // Quiet packets carry a mark in their first byte; speech carries 0.
+    const quiet = (mark: number, count: number, playing = false) => {
+      for (let i = 0; i < count; i++) detector.push(new Uint8Array(640).fill(mark, 0, 1), playing)
+    }
+    const speak = () => { for (let i = 0; i < 6; i++) feed(detector, Float32Array.from({ length: 320 }, (_, j) => 0.1 * Math.sin(j * Math.PI / 40))) }
+    const before = (mark: number) => sent.at(-1)!.filter(value => value === mark).length
+
+    quiet(1, 100); speak(); quiet(2, 60)
+    expect(before(1)).toBe(70) // and the five packets that confirmed the speech
+    quiet(3, 10); speak(); quiet(4, 60)
+    expect([before(1), before(2), before(3)]).toEqual([0, 0, 10])
+
+    quiet(5, 100, true); quiet(6, 40); speak(); quiet(7, 60)
+    expect([before(5), before(6)]).toEqual([0, 30]) // the first 300 ms after a reply stay out
+    quiet(5, 100, true); quiet(6, 10); speak(); quiet(7, 60)
+    expect([before(5), before(6)]).toEqual([20, 10]) // right after a reply the lead is 700 ms, as before
+  })
+
   it('ignores loud non-speech noise and short voiced bursts', () => {
     const start = vi.fn()
     const detector = new UtteranceDetector(16_000, start, vi.fn())
@@ -417,6 +485,26 @@ describe('voice call audio', () => {
     expect(readableSentences(text, cursor, false)).toEqual([])
     expect(readableSentences(text, cursor, true)).toEqual(['测试通过'])
     expect(readableSentences(text, cursor, true)).toEqual([])
+  })
+
+  it.each([
+    ['先装依赖；再跑测试。', ['先装依赖；', '再跑测试。']],
+    ['Install it first; then run the tests.', ['Install it first;', 'then run the tests.']],
+    ['跑 `a; b? c；d` 就行；然后看结果。', ['跑  就行；', '然后看结果。']],
+    ['打开 https://example.com/a;v=1;w=2 看看。', ['打开 https://example.com/a;v=1;w=2 看看。']],
+    ['好的 ;) 没问题 (；´д｀) 马上来。', ['好的 ;) 没问题 (；´д｀) 马上来。']],
+    ['Q&amp; A 在这里。', ['Q&amp; A 在这里。']],
+    ['Choose [the first; the second](https://example.com). Then go.', ['Choose the first; the second.', 'Then go.']],
+    ['先看 [怎么装？装完。再跑](https://example.com/?a=1)；然后继续。', ['先看 怎么装？装完。再跑；', '然后继续。']],
+    ['数组 a[0]；括号 [先装。再跑] 也一样。', ['数组 a[0]；', '括号 [先装。', '再跑] 也一样。']],
+    ['先写 [ 再写别的；\n下一行。', ['先写 [ 再写别的；', '下一行。']],
+  ])('ends a sentence in prose, not inside code or a link: %s', (text, sentences) => {
+    expect(readableSentences(text, { offset: 0, inCode: false }, true)).toEqual(sentences)
+    // The same when the reply arrives a character at a time.
+    const cursor = { offset: 0, inCode: false }
+    const streamed: string[] = []
+    for (let end = 1; end <= text.length; end++) streamed.push(...readableSentences(text.slice(0, end), cursor, end === text.length))
+    expect(streamed).toEqual(sentences)
   })
 })
 
@@ -514,6 +602,97 @@ it('ends a disconnected realtime call visibly without retrying', async () => {
   } finally {
     call.close()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+it.each([['NotAllowedError', 'micDenied'], ['NotFoundError', 'mic']])('ends a call whose microphone failed with %s as %s', async (name, kind) => {
+  vi.stubGlobal('AudioContext', class { resume = async () => {}; close = async () => {} })
+  captureMicrophone.mockRejectedValueOnce(new DOMException('', name))
+  const error = vi.fn()
+  const closed = vi.fn()
+  const request = vi.fn(async () => undefined as never)
+  try {
+    await new AgentVoiceCall({ sessionId: 'session', transport: { request, subscribeAudio: () => () => {} },
+      prepare: async () => null, greeting: () => '', send: vi.fn(), error, closed, activity: vi.fn() }).start()
+    expect(error).toHaveBeenCalledExactlyOnceWith(kind)
+    expect(closed).toHaveBeenCalledOnce()
+    expect(request).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it.each(['the person speaks over it', 'the call is hung up', 'the speech fails'] as const)(
+  'does not keep speaking or thinking when the end of the audio never comes because %s', async how => {
+    const listeners = new Set<(data: unknown) => void>()
+    const reply = Promise.withResolvers<void>()
+    vi.stubGlobal('window', { electronAPI: {
+      invoke: (_channel: string, request: VoiceCallRequest) => request.type === 'synthesize' ? reply.promise : Promise.resolve(true),
+      eventOn: (_channel: string, listener: (data: unknown) => void) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    } })
+    vi.stubGlobal('AudioContext', class {
+      currentTime = 0
+      close = async () => {}
+      createBuffer = (_channels: number, length: number) => ({ duration: length / 24_000, getChannelData: () => new Float32Array(length) })
+      createBufferSource = () => ({ connect() {}, disconnect() {}, start() {}, stop() {} })
+    })
+    const activity = vi.fn(), error = vi.fn()
+    const call = new AgentVoiceCall({ sessionId: 'session', transport: desktopVoiceCallTransport,
+      prepare: async () => null, greeting: () => '', send: vi.fn(async () => {}), error, closed: vi.fn(), activity })
+    const doing = () => { call['showActivity'](0); return activity.mock.lastCall![1] }
+    try {
+      call['synthesize']('你好', call['preferences'])
+      const id = call['synthesis']!
+      for (const listener of [...listeners]) listener({ id, pcm: new Uint8Array(9600), sampleRate: 24_000 })
+      expect(doing()).toBe('speaking')
+      if (how === 'the speech fails') reply.reject(new Error('stream_interrupted'))
+      else {
+        // The reply came, the empty block has not.
+        reply.resolve()
+        await new Promise(resolve => setTimeout(resolve))
+        expect(call['synthesis']).toBe(id)
+        if (how === 'the call is hung up') call.close()
+        else {
+          call['interrupt']()
+          call['recording'] = false
+          call['transcriptParts'].push('等一下')
+          await call['submitTranscript'](call['generation'])
+          call['inputs'].clear()
+        }
+      }
+      await vi.waitFor(() => expect(call['synthesis']).toBeUndefined())
+      expect(call['playing'].size).toBe(0)
+      expect(doing()).toBe('listening')
+      // Only the call's own listener is left, and none once it is over.
+      await vi.waitFor(() => expect(listeners.size).toBe(how === 'the call is hung up' ? 0 : 1))
+      expect(error.mock.calls).toEqual(how === 'the speech fails' ? [['playback']] : [])
+    } finally {
+      call.close()
+      vi.unstubAllGlobals()
+    }
+  })
+
+it('tells what the other side is doing: listening, thinking until the answer sounds, speaking', () => {
+  vi.stubGlobal('AudioContext', class { currentTime = 0; close = async () => {} })
+  const activity = vi.fn()
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: { async request<T>() { return undefined as T }, subscribeAudio: () => () => {} },
+    prepare: async () => null, greeting: () => '', send: vi.fn(), error: vi.fn(), closed: vi.fn(), activity,
+  })
+  const doing = () => { call['showActivity'](0); return activity.mock.lastCall![1] }
+  try {
+    expect(doing()).toBe('listening')
+    call['inputs'].add('asked')
+    expect(doing()).toBe('thinking')
+    call['playing'].set({ stop() {}, disconnect() {} } as unknown as AudioBufferSourceNode, {} as never)
+    expect(doing()).toBe('speaking')
+    call['playing'].clear()
+    call['recording'] = true
+    expect(doing()).toBe('listening')
+  } finally {
+    call.close()
     vi.unstubAllGlobals()
   }
 })

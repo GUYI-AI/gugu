@@ -1,6 +1,7 @@
 import { computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { type PullRequestSource } from '@renderer/features/sessions/stores/pr-store';
 import { type GitWorktreeStore } from '../../stores/git-worktree-store';
+import { PrComposerStore } from './pr-composer-store';
 
 export type SelectionState = 'all' | 'none' | 'partial';
 
@@ -25,6 +26,9 @@ export class ChangesViewStore {
 
   /** While 提交 stages everything by itself, the page keeps showing what was there: the list, and what is open. */
   held: { changes: GitWorktreeStore['unstagedFileChanges']; sections: ExpandedSections } | null = null;
+
+  /** One composer for each branch: what was typed, picked or closed on a branch stays its own. */
+  private readonly prComposers = new Map<string, PrComposerStore>();
 
   private _disposeReactions: Array<() => void> = [];
   private initialized = false;
@@ -257,6 +261,16 @@ export class ChangesViewStore {
     });
   }
 
+  /** Gives the composer the room: the pull request section opens, and a section with nothing in it folds. */
+  showPrComposer(): void {
+    const { unstaged, staged } = this.expandedSections;
+    this.setExpanded({
+      unstaged: unstaged && this.gitWorktree.unstagedFileChanges.length > 0,
+      staged: staged && this.gitWorktree.stagedFileChanges.length > 0,
+      pullRequests: true,
+    });
+  }
+
   expandForActiveFileType(group: 'disk' | 'staged' | 'git' | 'pr'): void {
     const section = group === 'disk' ? 'unstaged' : group === 'staged' ? 'staged'
       : group === 'git' && this.pr.pullRequests.length === 0 ? 'branch' : 'pullRequests';
@@ -267,6 +281,13 @@ export class ChangesViewStore {
 
   suppressNextAutoExpand(section: keyof ExpandedSections): void {
     this._suppressAutoExpand.add(section);
+  }
+
+  /** Made on first use, also while rendering: the map itself is not observed. */
+  prComposerFor(branch: string): PrComposerStore {
+    let composer = this.prComposers.get(branch);
+    if (!composer) this.prComposers.set(branch, (composer = new PrComposerStore()));
+    return composer;
   }
 
   dispose(): void {

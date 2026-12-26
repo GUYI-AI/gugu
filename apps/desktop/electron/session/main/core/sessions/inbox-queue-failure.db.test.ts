@@ -29,7 +29,7 @@ it('persists one rejected item, discloses a terminal failure, and admits the fol
   const publish = vi.fn();
   const life = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
-    publish, removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    publish, removed: vi.fn(), failed: vi.fn(), now: Date.now });
   const postDisclosure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
     accessToken: 'fixture',
@@ -41,7 +41,7 @@ it('persists one rejected item, discloses a terminal failure, and admits the fol
       return 'enqueued';
     },
     recordFailure: async (input, cause) => life.rejectInbox({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) }, cause),
-    markRead: async input => { read.add(input.messageId); }, postDisclosure, failureAutoReply: async () => true,
+    markRead: async input => { read.add(input.messageId); }, postDisclosure,
   };
   await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow('invalid payload');
   const pending = lifeStore.unaccepted('s');
@@ -65,7 +65,7 @@ it('an archived queue row stays unread and is not delivered again after a restar
   const reportFailure = vi.fn(async () => {});
   const life = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure,
-    publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
   const inject = vi.fn(async () => 'enqueued' as const);
   const deps: AgentInboxReaderDeps = {
     accessToken: 'fixture',

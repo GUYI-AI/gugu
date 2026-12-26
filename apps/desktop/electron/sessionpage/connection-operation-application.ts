@@ -19,7 +19,7 @@ export class ConnectionEffectRefused extends Error {
 }
 
 /** An interrupted effect that this device does not show. */
-export const CONNECTION_EFFECT_NOT_OBSERVED = 'CONNECTION_EFFECT_NOT_OBSERVED'
+const CONNECTION_EFFECT_NOT_OBSERVED = 'CONNECTION_EFFECT_NOT_OBSERVED'
 
 /** A response lost after an effect must retry only its acknowledgement. A crash
  * between starting and recording the outcome is settled by observation, never replay. */

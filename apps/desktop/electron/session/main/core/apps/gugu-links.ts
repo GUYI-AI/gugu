@@ -25,7 +25,7 @@ export function setSessionOpening(next: SessionOpening | null): void {
 }
 
 /**
- * The live path: main.ts hands every URL the OS gives it to this, and every click that opens a session comes here.
+ * The live path: the page sends every link here, one clicked in it and one the OS gave the app (followLink).
  * `asker`: an App page's link goes to that page's window as its own action, so it opens where the page is.
  */
 export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: LinkClickSource, asker?: (action: AppHostAction) => Promise<AppHostActionResult>): Promise<LinkOpenOutcome> {

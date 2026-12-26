@@ -114,6 +114,8 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSessions', () => ({
   getSessions: (...args: unknown[]) => getSessions(...args),
 }))
+const sessionPlatformModel = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/platform-model-selection', () => ({ sessionPlatformModel }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
   SESSION_CACHE_KEY: 'emdash_session_id',
 }))
@@ -429,6 +431,41 @@ describe('#2503 session-page sessions carry the designated model', () => {
     }
   })
 
+  it('cleans a history replayed to a GPT model at the relay, and sends the previous-model compaction to the chosen model', async () => {
+    const seen: Array<{ model: string; input: unknown[] }> = []
+    const upstream = createServer((request, response) => {
+      let body = ''
+      request.on('data', (chunk) => { body += chunk }).on('end', () => { seen.push(JSON.parse(body)); response.end('ok') })
+    })
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    // The ticket was issued for the first model; a switch without a restart is in the session's record only.
+    platformLaunch('gpt-5.6-luna', 900_000, 1_000_000, [{ alias: 'deepseek-v4', displayName: 'DeepSeek', contextWindow: 1_000_000 }], 'sess-1', relayUrl, 'sk-ticket')
+    sessionPlatformModel.mockResolvedValue({ modelId: 'gpt-6-luna' })
+    try {
+      const platform = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const local = platform.platformProvider!
+      const send = (model: string, label: object) => fetch(`${local.baseUrl}/responses`, { method: 'POST',
+        headers: { authorization: `Bearer ${local.apiKey}`, 'x-codex-turn-metadata': JSON.stringify(label) },
+        body: JSON.stringify({ model, store: false, input: [{ type: 'message', role: 'assistant', id: 'item_1' }] }) })
+      await send('relay-chat', { thread_source: 'user', compaction: { reason: 'comp_hash_changed' } })
+      // The ticket still covers the previous model, whose window holds the whole history: it compacts, as Codex asked.
+      await send('deepseek-v4', { thread_source: 'user', compaction: { reason: 'model_downshift' } })
+      await send('glm-5.3-flash', { request_kind: 'turn' })
+      expect(seen.map(({ model, input }) => ({ model, input }))).toEqual([
+        { model: 'gpt-6-luna', input: [{ type: 'message', role: 'assistant' }] },
+        { model: 'deepseek-v4', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
+        { model: 'glm-5.3-flash', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
+      ])
+    } finally {
+      sessionPlatformModel.mockReset()
+      await releasePlatformModelForSession(SESSION).catch(() => undefined)
+      await new Promise<void>((resolve) => upstream.close(() => resolve()))
+    }
+  })
+
   it('returns the current runtime lease and rejects requests after its session is released', async () => {
     agentOnThisSession()
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
@@ -569,7 +606,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       const response = await send
       await response.text()
       expect(issuePlatformModelAccess).toHaveBeenCalledOnce()
-      expect(response.status).toBe(signedIn ? 200 : 403)
+      expect(response.status).toBe(signedIn ? 200 : 402)
       expect(forwarded).toBe(signedIn ? 1 : 0)
       if (signedIn) expect(refuse).not.toHaveBeenCalled()
       else expect(refuse).toHaveBeenCalledWith(SESSION, 'gugu-models:signed-out')
@@ -768,12 +805,12 @@ describe('#2503 session-page sessions carry the designated model', () => {
         body: '{}',
       })
       const response = await send()
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       const body = await response.json() as { type: string; error: { type: string; code: string; message: string } }
       expect(body).toMatchObject({ type: 'error', error: { type: 'permission_error', code: 'gugu_credential_unavailable' } })
       expect(body.error.message).toMatch(/^咕咕:当前使用的咕咕模型需要开通会员/)
       // 退避窗口内的第二个请求不再打控制面。
-      expect((await send()).status).toBe(403)
+      expect((await send()).status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     } finally {
       logged.mockRestore()
@@ -799,11 +836,11 @@ describe('#2503 session-page sessions carry the designated model', () => {
         body: '{}',
       })
       const response = await send()
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       const body = await response.json() as { error: { code: string } }
       expect(body.error.code).toBe('gugu_credential_unavailable')
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
-      expect((await send()).status).toBe(403)
+      expect((await send()).status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(2)
     } finally {
       logged.mockRestore()
@@ -826,7 +863,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
         headers: { authorization: `Bearer ${platform.platformProvider!.apiKey}`, 'content-type': 'application/json' },
         body: '{}',
       })
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
       expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
       // 运行时死了、宿主自己重建这条会话:结清旧票再签 —— 还在窗口里,当场失败,❌ 打控制面(阴控)。

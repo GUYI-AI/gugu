@@ -111,6 +111,8 @@ type AgentEffortCapability =
   | {
       kind: 'selectable';
       effortOptions: Record<string, AgentEffortOption>;
+      /** See the session-core effort capability: levels offered only to a model that declares them. */
+      declaredOnlyOptions?: Record<string, AgentEffortOption>;
       resetId?: string;
       /** See the session-core effort capability: legs where platform-model levels never reach the gateway (#6218). */
       platformUndeliveredOn?: ReadonlyArray<'tui' | 'acp'>;
@@ -167,6 +169,8 @@ export type AgentCapabilities = {
     | { kind: 'required'; evidence: string }
     | { kind: 'not-required'; evidence: string }
     | { kind: 'unverified' };
+  /** It has been tried in Gugu's sandbox on this kind of computer, so the switch can be turned on. */
+  sandbox?: boolean;
 };
 
 export function agentSupportsAcp(capabilities: AgentCapabilities | undefined | null): boolean {
@@ -365,6 +369,9 @@ export type AgentInstallationStatus = {
    */
   versionSupported?: boolean | null;
 };
+
+/** An offered agent; `status` and `command` are absent until its CLI has been looked for. */
+export type OfferedAgent = AgentMetadata & Partial<Pick<AgentInstallationStatus, 'status' | 'command'>>;
 
 /** Combined payload — used for gradual renderer migration. */
 export type AgentPayload = AgentMetadata &

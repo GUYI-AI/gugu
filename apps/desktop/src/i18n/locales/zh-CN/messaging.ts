@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
@@ -16,7 +15,7 @@ export default {
     "title": "表情与表情包",
     "emoji": "表情",
     "favorites": "收藏",
-    "pigeonPack": "鸽子表情包",
+    "pigeonPack": "咕咕表情包",
     "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
@@ -241,6 +240,7 @@ export default {
     "modelSwitchFailed": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
+    "modelOriginal": "原配置",
     "modelListFailed": "读不到 {{names}} 的模型列表",
     "modelSignedOut": "{{names}} 的引擎还没登录",
     "modelNoneShared": "这几个没有都能用的模型",
@@ -380,7 +380,6 @@ export default {
       "mentions": "只通知 @ 的 {{count}} 个",
       "directed": "只通知这 {{count}} 个",
       "everyone": "通知所有人",
-      "passive": "不通知智能体，@ 谁通知谁",
       "listeningTitle": "主动收听，会通知（{{count}}）",
       "mentionsTitle": "只通知你 @ 的 {{count}} 个",
       "directedTitle": "只通知这 {{count}} 个",
@@ -420,9 +419,12 @@ export default {
     "attach": "添加",
     "attachmentsMenu": "附件",
     "cancelQuote": "取消回复",
+    "putBack": "放回输入框",
+    "putBackBlocked": "输入框现在发给别人，先发出或取消那边，再放回",
     "disabled": "当前对话不可发送",
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
+    "imageOnlyTo": "框里有一张只能发给 {{name}} 的图：移除它，或改回发给 TA",
     "file": "文件",
     "photos": "相册",
     "recentPhotos": "最近照片",
@@ -659,7 +661,7 @@ export default {
       "copyInstructions": "复制接入说明",
       "instructionsCopied": "接入说明已复制",
       "tokenPlaceholder": "（新建或重新生成时显示的密钥）",
-      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种都要登记，或者登记它们共同的开头 {{root}}/。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种地址都要登记，登记到密钥前面为止、带上 bot：{{root}}/bot 和 {{root}}/file/bot 。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 发文件和图片都用 sendDocument（multipart/form-data，文件放在 document 字段），没有 sendPhoto。\n6. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "资料",
       "lastPoll": "最近连接",
       "neverPolled": "还没连上",
@@ -873,6 +875,7 @@ export default {
     "folder": "文件"
   },
   "history": {
+    "otherTopics": "其他话题",
     "searchTopics": "搜索话题",
     "createTopic": "开话题",
     "empty": {
@@ -922,6 +925,7 @@ export default {
     },
     "attachment": "[附件]",
     "copied": "已复制",
+    "copiedFirstImage": "已复制第 1 张图",
     "selectTextFailed": "无法打开选择文本",
     "selectionClose": "返回",
     "forwarded": "↪ 转发",
@@ -993,9 +997,8 @@ export default {
       "questionInSession": "到智能体里回答"
     },
     "unread": "未读",
-    "aiSent": CN_BUILD ? "AI 生成" : "AI 发送",
-    "aiNote": "（内容由 AI 生成）",
-    "agentSentForYou": CN_BUILD ? "由 {{agent}} 代你发送 · AI 生成" : "由 {{agent}} 代你发送",
+    "aiSent": "AI 发送",
+    "agentSentForYou": "由 {{agent}} 代你发送",
     "openSendingAgent": "打开 {{agent}} 的对话",
     "sendingAgentRemoved": "代发智能体已移除",
     "openSendingAgentFailed": "无法打开代发智能体的对话",
@@ -1039,36 +1042,6 @@ export default {
     },
     "searchChats": "搜索对话",
     "title": "发送到"
-  },
-  "safety": {
-    "report": "举报",
-    "ipRegion": "IP 属地",
-    "reportMessage": "举报消息",
-    "reportUser": "举报用户",
-    "reportAgent": "举报智能体",
-    "reportGroup": "举报群聊",
-    "reason": "举报原因",
-    "reasonsFailed": "举报原因没加载出来，请重试",
-    "note": "补充说明",
-    "notePlaceholder": "补充说明（选填）",
-    "submit": "提交",
-    "submitted": "举报已提交",
-    "submitFailed": "举报没提交成功，请重试",
-    "rejectedLabel": "未通过审核",
-    "albumImagesRejected": "{{count}} 张未通过审核",
-    "albumFilesRejected": "{{count}} 个未通过审核",
-    "refused": {
-      "content_rejected": "内容不符合规定，这条消息没有发出。请修改后重新发送。",
-      "account_restricted": "账号已被限制，暂时不能操作。",
-      "friendship_unavailable": "无法给对方发消息。",
-      "group_unavailable": "这个群已停用。"
-    },
-    "denied": {
-      "content_rejected": "内容不符合规定，请修改后重试。",
-      "account_restricted": "账号已被限制，暂时不能操作。",
-      "friendship_unavailable": "无法添加对方。",
-      "group_unavailable": "这个群已停用。"
-    }
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>：",

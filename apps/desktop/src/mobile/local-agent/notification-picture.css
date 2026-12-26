@@ -1,0 +1,24 @@
+/* The drawing of the first-run notification page: the top of a phone and a message dropping down. */
+.gg-notify-phone { position: relative; flex: none; width: 288px; height: 236px; padding: 0 12px; border: 6px solid var(--fg); border-bottom: 0; border-radius: 44px 44px 0 0; background: var(--phone-surface); color: var(--fg); overflow: hidden; -webkit-mask: linear-gradient(#000 76%, transparent); mask: linear-gradient(#000 76%, transparent); }
+[data-theme='dark'] .gg-notify-phone { border-color: #3c4045; }
+[data-theme='dark'] .gg-notify-phone .gg-notify-banner { background: color-mix(in oklab, var(--fg) 13%, var(--bg)); }
+[data-theme='dark'] .gg-notify-phone img { box-shadow: 0 0 0 1px color-mix(in oklab, var(--fg) 22%, transparent); }
+.gg-notify-status { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 14px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.gg-notify-status b { font-weight: 600; }
+.gg-notify-status i { width: 20px; height: 10px; border-radius: 3px; background: currentColor; opacity: .8; }
+.gg-notify-banner { position: absolute; top: 40px; right: 10px; left: 10px; display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 14px 0 12px; border-radius: 20px; background: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / .14), 0 0 0 1px var(--border); animation: gg-notify-drop .62s cubic-bezier(.2, .9, .25, 1.06) .5s both; }
+.gg-notify-banner img { flex: none; width: 36px; height: 36px; border-radius: 9px; }
+.gg-notify-banner span { display: flex; flex: 1; flex-direction: column; min-width: 0; text-align: start; }
+.gg-notify-banner :is(b, small) { overflow: hidden; font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.gg-notify-banner b { font-weight: 600; }
+.gg-notify-banner small { color: var(--muted-fg); font-size: var(--font-caption); line-height: 18px; }
+.gg-notify-banner time { align-self: flex-start; margin-top: 13px; color: var(--muted-fg); font-size: var(--font-caption); line-height: 18px; }
+@keyframes gg-notify-drop { from { transform: translateY(-120px); } }
+.gg-notify-lines { display: grid; gap: 14px; padding: 90px 14px 0; }
+.gg-notify-lines i { height: 10px; border-radius: 5px; background: color-mix(in oklab, var(--fg) 9%, transparent); }
+.gg-notify-lines i:nth-child(2) { width: 82%; }
+.gg-notify-lines i:nth-child(3) { width: 56%; }
+
+@media (prefers-reduced-motion: reduce) { .gg-notify-phone * { animation: none !important; } }
+/* Short phones and large text: the picture gives way before the rows do. */
+@media (max-height: 700px) { .gg-notify-phone { height: calc(184px - (min(var(--text-scale, 1), 1.6) - 1) * 70px); } }

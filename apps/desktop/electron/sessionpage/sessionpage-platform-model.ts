@@ -1,5 +1,4 @@
 import { egress } from '@gugu/core/shared/egress'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { PlatformClosureReleaseProofs, performPlatformRelease } from './platform-release-proof'
 import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import { writeSessionSettingsFile, SESSION_SETTINGS_FILE_PREFIX as SETTINGS_FILE_PREFIX } from './session-settings-file'
@@ -62,7 +61,8 @@ import {
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract'
 import { createLogger } from '../lib/logger'
 import { getSessions } from '../session/main/core/sessions/getSessions'
-import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, type EndpointLog } from '../foundation/stable-endpoint'
+import { openToSandbox } from '../foundation/session-sandbox'
+import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, storedSecret, type EndpointLog } from '../foundation/stable-endpoint'
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
@@ -73,7 +73,10 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 
 import { presentedRelayCredentials, proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
+import { previousModelCompaction, rewriteForSwitchedModel } from '../session/main/core/agents/model-switch-request'
+import { sessionPlatformModel } from '../session/main/core/sessions/platform-model-selection'
 import { releaseCustomModelForwarders } from '../session/main/core/agents/custom-model-forwarder'
+export { keepCustomModelForwarder } from '../session/main/core/agents/custom-model-forwarder'
 import { releaseConversionRouters } from '../session/main/core/agents/conversion-routers'
 import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
@@ -82,6 +85,7 @@ import {
 import { edition } from '@gugu/edition/main'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
 
@@ -186,8 +190,8 @@ export function configurePlatformRelayPersistence(input: { dataDir: string; log:
   relayPersistence = {
     dataDir: input.dataDir,
     ports: new EndpointPorts(input.dataDir),
-    secret: new PrivateJsonFile(join(input.dataDir, 'platform-relay-secret.json')),
-    sessions: new PersistedRecords<PersistedRelaySession>(join(input.dataDir, RELAY_SESSIONS_FILE)),
+    secret: new PrivateJsonFile(dataPath(input.dataDir, 'platform-relay-secret.json')),
+    sessions: new PersistedRecords<PersistedRelaySession>(dataPath(input.dataDir, RELAY_SESSIONS_FILE)),
     log: input.log,
   }
   relayRestore = new Promise<RelayRestoreInput>((resolve) => { beginRelayRestore = resolve }).then(restoreRelaySessions)
@@ -261,13 +265,13 @@ async function sweepOwnership(dataDir: string | undefined): Promise<{ keep: Set<
 /** 本安装任何一份台账记着的文件:那些 agent 还在 tmux 里用,开机收尸不能收。读不出账号目录就抛(整轮不收)。 */
 async function persistedRelayFiles(dataDir: string): Promise<Set<string>> {
   const root = installationRoot(dataDir)
-  const accounts = await readdir(join(root, 'accounts')).catch((error: NodeJS.ErrnoException) => {
+  const accounts = await readdir(dataPath(root, 'accounts')).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []
     throw error
   })
   const files = new Set<string>()
-  for (const dir of [root, ...accounts.map((id) => join(root, 'accounts', id))]) {
-    for (const record of new PersistedRecords<PersistedRelaySession>(join(dir, RELAY_SESSIONS_FILE)).list()) {
+  for (const dir of [root, ...accounts.map((id) => dataPath(root, 'accounts', id))]) {
+    for (const record of new PersistedRecords<PersistedRelaySession>(dataPath(dir, RELAY_SESSIONS_FILE)).list()) {
       for (const file of [record.settingsPath, record.credentialConfigPath, record.helperPath]) if (file) files.add(file)
     }
   }
@@ -468,8 +472,15 @@ async function proxyPlatformRequest(
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
+  const responses = request.method === 'POST' && /\/responses(\/compact)?$/.test(suffix)
+  // The session's recorded choice: a switch without a restart leaves the ticket's model behind.
+  const currentModel = responses && previousModelCompaction(request.headers)
+    ? (await sessionPlatformModel(sessionId))?.modelId ?? held.modelId : undefined
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
+    ...(responses ? { body: (raw: Buffer<ArrayBuffer>) => rewriteForSwitchedModel(raw, { responses: true, currentModel,
+      serves: (model) => held.launch.switchableModels.some(({ id }) => id === model) && !held.membershipLocked?.includes(model),
+      onModelReplaced: (from, to) => log.info({ sessionId, from, to }, '压缩请求改用会话现在的型号') }) } : {}),
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
     ...reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
@@ -512,19 +523,9 @@ async function proxyPlatformRequest(
   })
 }
 
-function endpointSecret(): string {
-  const persistence = relayPersistence
-  const stored = persistence?.secret.read()?.secret
-  if (typeof stored === 'string' && /^[0-9a-f-]{72}$/i.test(stored)) return stored
-  const secret = randomUUID() + randomUUID()
-  // 写不进(磁盘满)也照常工作:只是这一代的会话活不过下一次重启。
-  persistence?.secret.write({ secret })
-  return secret
-}
-
 async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: string }> {
   if (credentialEndpoint) return credentialEndpoint.started
-  const secret = endpointSecret()
+  const secret = storedSecret(relayPersistence?.secret)
   const server = agentEndpointServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     const route = url.pathname.match(/^\/gugu-platform-credentials\/([a-f0-9-]+)$/)?.[1]
@@ -552,11 +553,12 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
         if (response.destroyed) return
         log.error({ sessionId, err: error }, '平台 credential relay 转发失败')
         const unavailable = credentialUnavailableMessage(error)
-        // 签不出票 = 4xx(harness 不重试,当场把原因显示出来);❌ 5xx:codex / opencode 会对 5xx 自己退避重试一整轮。
+        // 签不出票 = 402,claude 拿到就停、当场显示原因。❌ 401 / 403:密钥出自 apiKeyHelper 时它当成密钥过期,
+        // 重试十次、约四分钟(`x-should-retry: false` 也拦不住);❌ 409 与 5xx 会被各家 SDK 自己重试。
         // 错误体同时满足 Anthropic(`type:error` + `error.type`)与 OpenAI(`error.message`)两种形状。
         if (unavailable && !response.headersSent) {
           await tellCredentialRefusal(sessionId, error)
-          response.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+          response.writeHead(402, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
           const reason = edition.funding.stop(error)?.reasonCode
           response.end(JSON.stringify({ type: 'error', error: { type: 'permission_error', code: reason ? 'credits_exhausted' : 'gugu_credential_unavailable',
             ...(reason ? { reason_code: reason } : {}), message: unavailable } }))
@@ -610,6 +612,7 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
     })
   })
   credentialEndpoint = { server, started, secret }
+  void started.then(({ baseUrl }) => openToSandbox(baseUrl), () => {})
   return started
 }
 
@@ -1286,6 +1289,8 @@ export interface SessionpagePlatformModel {
    * 发布**路径**而不是文档内容:文档里有这次会话的中转令牌,内联进任何一条命令行都等于写进进程表。
    */
   settingsDocumentPath: string | null
+  /** Everything Gugu wrote for this launch: that document and what its key command reads. */
+  files?: readonly string[]
   /**
    * Relay endpoint and session key, for harnesses that must be told where to send requests
    * as part of their model declaration.
@@ -1657,11 +1662,11 @@ async function platformAgentIdentity(
     input.env ?? process.env,
     currentOwnerUserId,
   )
-    ?? (selection || CN_BUILD ? await input.ensureAgentUserId?.() ?? null : null)
+    ?? (selection ? await input.ensureAgentUserId?.() ?? null : null)
   if (!agentUserId) {
     // 同上:身份签不出来(这个 provider 不注册咕咕身份、或 provisioning 失败)时,选了平台模型的会话
     // 必须停下。悄悄跑 BYOK 是「界面说 A、实际跑 B」,而且用户的 Key 在他不知情时被花掉了。
-    if (selection || CN_BUILD) {
+    if (selection) {
       throw platformRefusal(
         input.surface === 'cui' ? 'no-identity-chat' : 'no-identity-terminal',
         `session has no gugu identity (${input.providerId} registers none); cannot issue platform quota`,
@@ -1680,13 +1685,11 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   const env = input.env ?? process.env
   // 选了 harness 自家模型 = 这次会话不上平台。在问 agent 之前就返回:agent 级配置在这条路上已经
   // 没有发言权,读了它反而给了「即使选了 harness 也可能被盖成平台」的可乘之机。
-  // @@@region — the China build has no account of the person's own to run on: "the harness's own model" is not a route
-  // there, and whatever would fall back to it takes the default platform model or fails.
-  if (input.platformModel === null && !CN_BUILD) return NOT_ON_PLATFORM
+  if (input.platformModel === null) return NOT_ON_PLATFORM
   // 选了平台模型却没有运行时连接 = 拿不到平台额度。这时候**不能**返回「不上平台」——那等于把这一轮
   // 交给环境里恰好存在的用户 Key 去跑,而 composer 上写着咕咕的模型。product spec 要的是响亮失败。
   if (!input.authProvider) {
-    if (input.platformModel || CN_BUILD) {
+    if (input.platformModel) {
       throw platformRefusal('runtime-not-connected', 'agent runtime auth provider is not connected; cannot issue platform quota for this session')
     }
     return NOT_ON_PLATFORM
@@ -1975,6 +1978,7 @@ async function activatePlatformLaunch(
     ],
     adapterArgs: input.surface === 'tui' ? [] : [...(materialized.extraArgs ?? [])],
     settingsDocumentPath: settingsPath ?? null,
+    files: staged,
     platformProvider,
     contextWindow: launch.access.contextWindow ?? null,
     reasoningEfforts: launch.access.reasoningEfforts,

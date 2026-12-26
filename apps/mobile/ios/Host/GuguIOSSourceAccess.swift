@@ -22,7 +22,7 @@ final class GuguIOSSourceAccess {
             } catch { completion(.failure(error)) }
         }
     }
-    func authorizeSession(agentId: String, sessionId: String, contextEpoch: String, extraChats: [String] = [], completion: @escaping (Result<Void, Error>) -> Void) {
+    func authorizeSession(agentId: String, sessionId: String, contextEpoch: String, extraChats: [String] = [], rechecks: Int = 5, completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
             do {
                 try self.check()
@@ -39,7 +39,12 @@ final class GuguIOSSourceAccess {
                                 do {
                                     try self.check()
                                     let latest = try self.agent(agentId, sessionId, contextEpoch)
-                                    guard Set(try Self.chats(latest) + extraChats) == Set(chats) else { throw Self.failure("stale_context", "Task source lineage changed during authorization") }
+                                    let now = Set(try Self.chats(latest) + extraChats)
+                                    // The task read another chat meanwhile: the whole check again, over every chat it has now.
+                                    if now.isStrictSuperset(of: chats), rechecks > 0 {
+                                        self.authorizeSession(agentId: agentId, sessionId: sessionId, contextEpoch: contextEpoch, extraChats: extraChats, rechecks: rechecks - 1, completion: completion); return
+                                    }
+                                    guard now == Set(chats) else { throw Self.failure("stale_context", "Task source lineage changed during authorization") }
                                     completion(.success(()))
                                 }
                                 catch { completion(.failure(error)) }; return
@@ -75,9 +80,14 @@ final class GuguIOSSourceAccess {
             inputs[context.jobId] = input; agents[context.agentUserId] = agent; state["inputs"] = inputs; state["agents"] = agents
         }
     }
+    /// The agent's current context, or one of this same session that has ended: a request already on its way when it was
+    /// renewed is still for this session.
+    static func context(_ epoch: String, belongsTo agent: [String: Any]) -> Bool {
+        agent["contextEpoch"] as? String == epoch || (agent["endedEpochs"] as? [String])?.contains(epoch) == true
+    }
     private func agent(_ id: String, _ session: String, _ epoch: String) throws -> [String: Any] {
         guard let row = try store.record("agents", id: id), row["agentUserId"] as? String == id, row["ownerId"] as? String == store.binding.ownerId, row["deviceId"] as? String == store.binding.deviceId,
-              row["sessionId"] as? String == session, row["contextEpoch"] as? String == epoch else { throw Self.failure("stale_context", "Source registry context changed") }; return row
+              row["sessionId"] as? String == session, Self.context(epoch, belongsTo: row) else { throw Self.failure("stale_context", "Source registry context changed") }; return row
     }
     private func perform(_ operation: GuguIOSCloudOperation, completion: @escaping (Result<Any, Error>) -> Void) {
         do { try check() } catch { completion(.failure(error)); return }

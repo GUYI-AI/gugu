@@ -7,23 +7,26 @@
  * No window link open: the call fails at once with `window_absent`, never queued. The link closing fails what it had not
  * answered the same way. A newer window link takes the place of an older one (the window reconnected).
  */
+import { randomUUID } from 'node:crypto';
 import { WINDOW_CALL } from '../foundation/server/attach-protocol';
 
-type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appNotification' | 'appMemberFaces' | 'appLink' | 'computerPage' | 'taskPage';
+type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appInstallConsent' | 'appInstallConsentClose' | 'appNotification' | 'appMemberFaces' | 'appLink' | 'computerPage' | 'taskPage' | 'appSurface' | 'deviceActions' | 'scaleImage' | 'pagePicture';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 type WindowLink = { send(payload: unknown): void; pending: Map<string, Pending> };
 
 let current: WindowLink | null = null;
+// Not repeated by a later process of the same account: the window may still answer what the one before asked.
+const PROCESS = randomUUID();
 let nextId = 0;
-let attached: (() => void) | undefined;
+const attached = new Set<() => void>();
 
 /** Run after the hello handler has installed its publisher, including on a later reconnect. */
 export function onWindowAttached(listener: () => void): () => void {
-  attached = listener;
+  attached.add(listener);
   const link = current;
-  if (link) queueMicrotask(() => { if (current === link && attached === listener) listener(); });
-  return () => { if (attached === listener) attached = undefined; };
+  if (link) queueMicrotask(() => { if (current === link && attached.has(listener)) listener(); });
+  return () => { attached.delete(listener); };
 }
 
 function windowError(code: string, message: string): Error {
@@ -40,7 +43,7 @@ export function attachWindowLink(send: (payload: unknown) => void): { reply(payl
   const previous = current;
   const link: WindowLink = { send, pending: new Map() };
   current = link;
-  queueMicrotask(() => { if (current === link) attached?.(); });
+  queueMicrotask(() => { if (current === link) for (const listener of attached) listener(); });
   if (previous) failAll(previous, windowError('window_absent', 'The window reconnected before it answered'));
   return {
     reply(payload) {
@@ -63,7 +66,7 @@ export function attachWindowLink(send: (payload: unknown) => void): { reply(payl
 export function callWindow(method: WindowCallMethod, params: unknown): Promise<unknown> {
   const link = current;
   if (!link) return Promise.reject(windowError('window_absent', 'No window of this computer is connected'));
-  const id = `w${++nextId}`;
+  const id = `${PROCESS}-${++nextId}`;
   return new Promise((resolve, reject) => {
     link.pending.set(id, { resolve, reject });
     link.send({ type: WINDOW_CALL, request_id: id, method, params });

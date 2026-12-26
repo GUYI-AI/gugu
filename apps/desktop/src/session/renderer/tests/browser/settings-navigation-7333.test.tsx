@@ -76,7 +76,7 @@ const { ChatListPanel } = await import('@/components/ChatListPanel');
 await import('@renderer/lib/stores/app-state');
 
 // Apps and Phone are specific to the phone shell.
-const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors');
+const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors' && section !== 'notifications');
 const personalDesktopRows = [
   'settings-nav-account', 'settings-nav-subscriptions', 'settings-nav-usage',
   'settings-nav-general', 'settings-nav-data-import', 'settings-nav-interface', 'settings-nav-model', 'settings-nav-permissions', 'settings-nav-passwords',
@@ -87,8 +87,6 @@ const nickname = '一个名称很长但仍能完整访问的验收账号';
 const user: AuthUser = { id: 'settings-7333', nickname, gugu_number: 7333, email: 'settings@example.com' };
 let harness: ReturnType<typeof createReactHarness>;
 let previousTheme: string | undefined;
-const batteryGuidanceMarker = 'gugu.android.chat-notifications.battery-guidance-v1';
-let previousBatteryGuidance: string | null;
 function NavHost() {
   const [section, setSection] = useState<ActiveSection>('general');
   return <SettingsNav user={user} sections={desktopSections} activeSection={section} onSelect={setSection} />;
@@ -101,7 +99,6 @@ beforeEach(async () => {
   tourFixture.value = null;
   tourFixture.storage = null;
   tourFixture.phone = false;
-  previousBatteryGuidance = localStorage.getItem(batteryGuidanceMarker);
   await page.viewport(1200, 900);
   await i18n.changeLanguage('zh-CN');
   // Production Vite supplies this build constant; keep the real About section in this test.
@@ -113,8 +110,6 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness.cleanup();
-  if (previousBatteryGuidance === null) localStorage.removeItem(batteryGuidanceMarker);
-  else localStorage.setItem(batteryGuidanceMarker, previousBatteryGuidance);
   vi.unstubAllGlobals();
   if (previousTheme) document.documentElement.dataset.theme = previousTheme;
   else delete document.documentElement.dataset.theme;

@@ -61,6 +61,9 @@ it.each([[1100,true],[375,true],[1100,false],[375,false]] as const)('ChatProvide
   await page.viewport(width,700)
   account.latest=20
   initializeMessageWindows(who)
+  // @@@cold - a case starts with nothing stored: opening a conversation reads its stored messages before asking the server,
+  // and the store outlives the case before.
+  await ingestMessages(who,'clear')
   const list=rows(21)
   const release=Promise.withResolvers<void>()
   const announced=vi.fn()

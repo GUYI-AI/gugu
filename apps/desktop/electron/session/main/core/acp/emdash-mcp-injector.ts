@@ -142,7 +142,6 @@ export type SessionPromptDelivery = {
 export interface EmdashSessionIdentity {
   guguAgentUserId: string;
   chatId: string;
-  agentIdentityFacts?: { specialFocus: string | null };
   chatContext?: SessionpageChatContext;
   /** A creation in a chat: the chat's answer (ProvisionedSessionpageAgent `admission`). */
   admission?: Promise<void>;

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { upgradeStoredTurnFiles } from '../../../packages/core/src/shared/ui/fileLinkLines.ts'
 import { admitPhonePersonalInput } from './phone-conversation-publications.mjs'
 import { enterAttention } from './phone-attention.mjs'
+import { phoneText } from './phone-text.mjs'
 
 export function uuid(value, label = 'id') {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new Error(`${label} must be a UUID`)
@@ -65,7 +66,7 @@ export async function openPhoneAgentStore(root, ownerId) {
     if (job.status === 'running') {
       job.status = 'interrupted'
       job.finishedAt = new Date().toISOString()
-      job.error = '手机运行进程中断，执行结果尚未确认；请检查结果后重新发起任务。'
+      job.error = phoneText().interrupted
       const agent = state.agents[job.agentUserId]
       if (agent) { enterAttention(state, agent, 'error'); agent.lastError = job.error }
     }

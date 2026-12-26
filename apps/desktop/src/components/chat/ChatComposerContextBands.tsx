@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { EyeOff, X } from '@/lib/icons'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useAttachmentObjectUrl } from '@/lib/attachmentBytes'
+import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import type { ChatMessageComposerProps } from './chatComposerModels'
+import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
 import { FileStorageNotice } from './FileStorageNotice'
 import { OneLineQuote } from './OneLineQuote'
 import { quoteLineText } from './quoteLineText'
@@ -13,7 +14,7 @@ import { shownMemberName } from '../../lib/memberFallbackName'
 import { shownAs } from '../../lib/contactDisplayName'
 import { useContactAliases } from '../../hooks/useContactAliases'
 
-export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & {
+export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & ComposerAudience & {
   /** On a phone each line above the composer takes the whole width (ComposerContextRow). */
   phone?: boolean
 }) {
@@ -29,9 +30,12 @@ export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteCon
   return <>
     {chatId && isGroupChat && !hidden && <FileStorageNotice chatId={chatId} />}
     {(whisperTarget || quote) && <ComposerContextRow phone={phone}>
-      {whisperTarget && <OneLineQuote variant="bar" testId="composer-whisper" mark={<EyeOff size={14} aria-hidden className="shrink-0 text-[var(--text-secondary)]" />}
+      {whisperTarget && <OneLineQuote variant="bar" testId="composer-whisper" className="gg-composer-whisper" mark={<EyeOff size={14} aria-hidden className="shrink-0 text-[var(--text-secondary)]" />}
         sender={t('composer.whisperTo', { name: whisperTarget.displayName })} text={t('composer.whisperOnlyYouTwo')}
-        end={onExitWhisper && <IconButton size="sm" aria-label={t('composer.exitWhisper')} title={t('composer.exitWhisper')} onClick={onExitWhisper}><X /></IconButton>} />}
+        // On a phone the lines stack: a second × here would sit right over the quote's, and this one makes the words public.
+        end={onExitWhisper && (phone
+          ? <Button variant="ghost" size="sm" className="gg-composer-exit-whisper" onClick={onExitWhisper}>{t('composer.exitWhisper')}</Button>
+          : <IconButton size="sm" aria-label={t('composer.exitWhisper')} title={t('composer.exitWhisper')} onClick={onExitWhisper}><X /></IconButton>)} />}
       {quote && <MessageQuotePreview quote={quote} onClear={onQuoteConsumed} testId={phone ? 'phone-composer-quote' : 'composer-quote'} />}
     </ComposerContextRow>}
   </>
@@ -48,11 +52,11 @@ export function ComposerContextRow({ phone, children }: { phone?: boolean; child
 }
 
 /** The task composer, agent sessions and IM use the same quote line. Source ids are never presentation. */
-export function MessageQuotePreview({ quote, onClear, testId = 'composer-quote' }: { quote: { senderName: string; content: string; attachment?: ParsedAttachment }; onClear?: () => void; testId?: string }) {
+export function MessageQuotePreview({ quote, onClear, testId = 'composer-quote' }: { quote: { senderName: string; content: string; attachment?: ParsedAttachment; unloaded?: boolean }; onClear?: () => void; testId?: string }) {
   const { t } = useTranslation('messaging')
   // The words given are the quote's (a whole message already written by quoteLineText, an excerpt, a session's prompt):
   // they are made one line the same way.
-  return <OneLineQuote variant="bar" testId={testId} sender={quote.senderName} text={quoteLineText(t, { id: '', content: quote.content }, quote.content).text}
+  return <OneLineQuote variant="bar" testId={testId} sender={quote.senderName} text={quoteLineText(t, { id: '', content: quote.content, unloaded: quote.unloaded }, quote.content).text}
     lead={quote.attachment?.kind === 'image' && <QuoteThumb attachment={quote.attachment} />}
     end={onClear && <IconButton size="sm" aria-label={t('composer.cancelQuote')} title={t('composer.cancelQuote')} onClick={onClear}><X /></IconButton>} />
 }

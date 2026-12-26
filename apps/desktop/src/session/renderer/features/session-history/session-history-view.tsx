@@ -1243,6 +1243,7 @@ function SessionHistoryViewWrapper({ children }: { children: ReactNode } & Sessi
 export const sessionHistoryView = {
   WrapView: SessionHistoryViewWrapper,
   transientParams: ['source', 'status'],
+  toggle: true,
   TitlebarSlot: SessionHistoryTitlebar,
   MainPanel: SessionHistoryMainPanel,
 } satisfies ViewDefinition<SessionHistoryViewParams>;

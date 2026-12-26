@@ -23,6 +23,12 @@ export async function readRequiredDisplayIdentities(ids: readonly string[]): Pro
 export async function readOwnedDisplayIdentities(ownerUserId: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<DisplayIdentity[]> {
   return readActiveDisplayIdentities(identityDb.from('active_users').select(DISPLAY_IDENTITY_SELECT).eq('type', 'agent').eq('owner_user_id', ownerUserId).abortSignal(signal))
 }
+/** Whether this person ever had an agent: removed and archived ones keep their row, and count. */
+export async function readEverOwnedAgent(ownerUserId: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<boolean> {
+  const { data, error } = await identityDb.from('users').select('id').eq('type', 'agent').eq('owner_user_id', ownerUserId).limit(1).abortSignal(signal)
+  if (error) throw new Error(error.message)
+  return data.length > 0
+}
 /** Every unremoved agent bound to a device, archived ones included: deleting the device takes them all. */
 export async function readDeviceDisplayIdentities(deviceId: string): Promise<DisplayIdentity[]> {
   return readActiveDisplayIdentities(identityDb.from('users').select(DISPLAY_IDENTITY_SELECT).is('removed_at', null).eq('type', 'agent').eq('device_id', deviceId).order('display_name'))

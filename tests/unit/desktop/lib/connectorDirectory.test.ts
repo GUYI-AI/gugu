@@ -1,7 +1,7 @@
 // The connector directory's generated entries, and what adding one puts in the MCP library.
 import { describe, expect, it } from 'vitest'
 import {
-  directoryFields, directoryNeeds, directoryServer, searchDirectory, type DirectoryEntry,
+  directoryFields, directoryNeeds, directoryServer, offeredEntries, searchDirectory, type DirectoryEntry,
 } from '@/components/connections/connector-directory'
 import generated from '@/components/connections/connector-directory.generated.json'
 import { libraryMcpServerSchema } from '@shared/mcp-library'
@@ -66,11 +66,15 @@ describe('searching the directory', () => {
     entry({ id: 'd/docs', server: 'docs', name: 'Docs' }),
   ]
   it('leaves out what a built-in covers', () => {
-    expect(searchDirectory(entries, '', [{ id: 'notion', name: 'Notion' }]).map((item) => item.server)).toEqual(['sign', 'more-docs', 'docs'])
+    expect(offeredEntries(entries, [{ id: 'notion', name: 'Notion' }]).map((item) => item.server)).toEqual(['sign', 'more-docs', 'docs'])
   })
   it('matches every word and puts the name match first', () => {
-    expect(searchDirectory(entries, 'docs', []).map((item) => item.server)[0]).toBe('docs')
-    expect(searchDirectory(entries, 'docs 查', []).map((item) => item.server)).toContain('more-docs')
-    expect(searchDirectory(entries, 'docs zzz', [])).toEqual([])
+    expect(searchDirectory(entries, 'docs').map((item) => item.server)[0]).toBe('docs')
+    expect(searchDirectory(entries, 'docs 查').map((item) => item.server)).toContain('more-docs')
+    expect(searchDirectory(entries, 'docs zzz')).toEqual([])
+  })
+  it('does not match the registry id, which the person never sees', () => {
+    const entries = [entry({ id: 'io.github.someone/mail', server: 'mail', name: 'Mail' }), entry({ id: 'x/gh', server: 'gh', name: 'GitHub tools' })]
+    expect(searchDirectory(entries, 'github').map((item) => item.server)).toEqual(['gh'])
   })
 })

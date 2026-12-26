@@ -74,7 +74,7 @@ import {
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import type { LifecycleSession, Session, SessionMessage } from '@shared/core/sessions/sessions';
+import type { Session, SessionMessage } from '@shared/core/sessions/sessions';
 import { sessionDeliveryFailedChannel, sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
 import { makePtySessionId, parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionPlatformModel } from '../platform-model-selection';
@@ -87,6 +87,7 @@ import {
   getEmdashPtyChatStartupEnvelope,
   getEmdashPtySessionpageHook,
   notifyGuguPtySessionpageEnded,
+  type EmdashPtyChatStartupEnvelope,
   type EmdashPtySessionpageStartInfo,
 } from './emdash-pty-sessionpage-hook';
 import {
@@ -97,6 +98,8 @@ import {
   setPtyStartupGate,
 } from './keystroke-injection';
 import { ptyEngineExited } from '../pty-engine-life';
+import { sessionSandboxed } from '@main/core/acp/sandbox-plan';
+import { sessionHostCopy } from '@main/core/host-copy';
 import { LocalSessionAdmission } from './local-session-admission';
 import { guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV, resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
@@ -139,13 +142,14 @@ function describeCancelledStart(
   );
 }
 
-function describeStartupExit({ exitCode, signal }: PtyExitInfo, providerSessionId: string | undefined): Error {
+function describeStartupExit({ exitCode, signal }: PtyExitInfo, isResuming: boolean, providerSessionId: string | undefined): Error {
   const reason =
     signal !== undefined
       ? `signal ${String(signal)}`
       : exitCode !== undefined
         ? `exit code ${exitCode}`
         : 'an unknown exit status';
+  if (!isResuming) return new HarnessStartupError(`The agent exited (${reason}).`);
   return new HarnessStartupError(
     `Agent session failed to resume${providerSessionId ? ` thread ${providerSessionId}` : ''} (${reason}).`
       + ' Retry restoring this task; if the original thread was deleted, start a new task.',
@@ -175,7 +179,7 @@ function firstTurnReportedByStart(providerId: string, isResuming: boolean, first
   return !isResuming && Boolean(firstTurn?.trim()) && providerSupportsNativeStartHook(providerId);
 }
 
-function isSessionAppPageFirstTurn(session: LifecycleSession, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
+function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
   return !agentSession.isResuming
     && session.startupOrigin === 'session-page'
     && !session.taskChatId
@@ -192,7 +196,7 @@ type SessionpageOverride = Awaited<ReturnType<NonNullable<ReturnType<typeof getE
 type PtySize = { cols: number; rows: number };
 
 type LocalStart = {
-  session: LifecycleSession;
+  session: Session;
   plugin: SessionPlugin;
   ptySessionId: string;
   spawnSize: PtySize;
@@ -284,7 +288,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   async sendMessage(
-    session: LifecycleSession,
+    session: Session,
     message: SessionMessage,
     beforeAdmission?: () => void,
     engineInput?: EngineInput,
@@ -301,7 +305,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   async startSession(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize = {
       cols: DEFAULT_COLS,
       rows: DEFAULT_ROWS,
@@ -329,7 +333,7 @@ export class LocalSessionProvider implements SessionProvider {
   private readonly startsInFlight = new Map<string, Promise<void>>();
 
   private startSessionInternal(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
@@ -352,7 +356,7 @@ export class LocalSessionProvider implements SessionProvider {
     return run;
   }
 
-  private async unmintedForkSource(session: LifecycleSession): Promise<string | undefined> {
+  private async unmintedForkSource(session: Session): Promise<string | undefined> {
     if (getPlugin(session.providerId).capabilities.sessions.childId !== 'provider-minted') return undefined;
     if ((session.providerSessionId ?? session.id) !== session.id) return undefined;
     const intent = await readProviderContinuationIntent(this.sessionPath, session.id);
@@ -360,7 +364,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private async startSessionOnce(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
@@ -517,7 +521,6 @@ export class LocalSessionProvider implements SessionProvider {
     //    那正是「终端腿吃得到设置里的额外参数、聊天腿吃不到」的由来。
     const runContext = await resolveLocalAgentRunContext(session.providerId, {
       sessionId: session.id,
-      sourceSessionId: session.forkedFrom?.sessionId,
       cwd: this.sessionPath,
       role: 'tui',
       startRuntime: { signal: attempt.spawnToken.signal },
@@ -525,6 +528,8 @@ export class LocalSessionProvider implements SessionProvider {
     });
     // 解析器对这一家可执行文件的诊断(没装 / 正在更新):harness 那一侧的事,原话给人看(#7103)。
     if (runContext.cli.kind === 'unresolved') throw new HarnessStartupError(runContext.cli.message);
+    // The sandbox wraps the chat (ACP) leg only; a sandboxed session never becomes a terminal, and starts nothing if it does.
+    if (await sessionSandboxed(session.id)) throw new HarnessStartupError(sessionHostCopy().sandbox.chatOnly);
     const executableCli = runContext.cli.path;
     mark('agent-executable');
     const compatibleRuntime = await this.probeStartupRuntime(attempt, executableCli, runContext);
@@ -613,16 +618,15 @@ export class LocalSessionProvider implements SessionProvider {
       plugin.capabilities.prompt,
       plugin.capabilities.sessionBundle.sessionpage['tui']?.messageTransport,
     );
-    const startupPrompt = chatPageFirstTurn ? await this.chatStartupEnvelope(attempt) : initialPrompt;
+    const renderEnvelope = chatPageFirstTurn ? await this.chatStartupEnvelope(attempt) : undefined;
 
     // Very large prompts (e.g. a full Linear issue + activity context) can blow
     // past OS argument limits and crash the underlying CLI. Spill them to a temp
     // markdown file and hand the agent a short pointer message instead (ENG-1546).
-    // ⚠️ 对话页首轮**不 spill**:spill 会把正文换成一个指向临时文件的短句,而那一轮的正文是
-    //    投递信封本身 —— 换掉它等于把「这是一条谁发来的咕咕消息」整个丢掉,agent 只会看到一个
-    //    文件路径。信封超限属于 argv 限制,该响亮失败,❌ 不该静默降级成另一种语义。
-    if (!agentSession.isResuming && initialPrompt && !chatPageFirstTurn) {
-      attempt.spill = await spillLargePrompt(initialPrompt);
+    // ⚠️ 对话页首轮只换**信封里的正文**:信封本身(「这是一条谁发来的咕咕消息」、消息 id)原样留着,
+    //    聊天里那条消息也还是全文。
+    if (!agentSession.isResuming && initialPrompt) {
+      attempt.spill = await spillLargePrompt(initialPrompt, renderEnvelope);
     }
     mark('startup-envelope+spill');
     // A person's first line from the task page is a personal input, as each later line sent through sendMessage is,
@@ -633,7 +637,7 @@ export class LocalSessionProvider implements SessionProvider {
       const context = await nativePublicationContext(session.id);
       if (context) queueNativeInput(context, session.id, creationMessageId(session, 0), new Date().toISOString(), db);
     }
-    const effectiveInitialPrompt = attempt.spill?.prompt ?? startupPrompt;
+    const effectiveInitialPrompt = attempt.spill?.prompt ?? initialPrompt;
     // 首句走 local-session 的家:❌ 不进启动参数,spawn 之后过了启动门再注入(见下面 `startupTurnText`)。
     const startupTurnText = !agentSession.isResuming && startupTurnViaLocalSession
       ? effectiveInitialPrompt
@@ -645,7 +649,7 @@ export class LocalSessionProvider implements SessionProvider {
     return { effectiveInitialPrompt, startupTurnText, bootstrap };
   }
 
-  private chatStartupEnvelope({ session, plugin, initialPrompt }: LocalStart): Promise<string> {
+  private chatStartupEnvelope({ session, plugin, initialPrompt }: LocalStart): ReturnType<EmdashPtyChatStartupEnvelope> {
     // 判据与新任务框锁「终端」那一头同一个函数(`providerTakesMessageStartupInPty`):框里给得出的,这里起得来。
     if (
       !providerTakesMessageStartupInPty(
@@ -736,8 +740,11 @@ export class LocalSessionProvider implements SessionProvider {
   private async preparePtyLaunch(attempt: LocalStart, preparation: LocalStartPreparation): Promise<PtyLaunch> {
     const { session, ptySessionId, tmuxEnabled, mark } = attempt;
     const { agentSession, sessionpageHook } = preparation;
-    // Keep the recorded effort for the command and let the host narrow it when arming the platform model.
-    const launchEffort = session.effort;
+    // Keep the recorded effort for the command and let the host narrow it when arming the platform model. A custom
+    // model's is narrowed here: the command and a resumed thread's settings pass this value on as written.
+    const launchEffort = session.customModel && session.effort
+      ? await (await import('@main/core/agents/custom-models')).customModelArmedEffort(session.providerId, session.customModel, session.effort) ?? undefined
+      : session.effort;
     const permissionMode = resolveSessionPermissionMode(session);
     if (permissionMode === 'ai-review') await this.ensureAiReviewAvailable(attempt, preparation);
     let agentCommand = this.buildTuiCommand(attempt, preparation, { launchEffort, permissionMode });
@@ -870,7 +877,6 @@ export class LocalSessionProvider implements SessionProvider {
         projectId: session.projectId,
         workspaceId: this.workspaceId,
         initialPrompt: agentSession.isResuming ? undefined : effectiveInitialPrompt,
-        sourceSessionId: session.forkedFrom?.sessionId,
         forkFromProviderSessionId,
         resumeProviderSessionId: agentSession.isResuming
           ? session.providerSessionId
@@ -964,6 +970,7 @@ export class LocalSessionProvider implements SessionProvider {
         tmuxEnabled,
         tmuxSessionName,
         attachOnly: start === 'reattach',
+        showEnd: true,
       },
     });
 
@@ -1146,7 +1153,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   /** Life decides what an ended engine means (rest, start again, or a failed start): nothing restarts here. */
-  private settleExitedEngine({ session, ptySessionId }: LocalStart, info: PtyExitInfo, resumeProviderSessionId: Session['providerSessionId']): void {
+  private settleExitedEngine({ session, ptySessionId, isResuming }: LocalStart, info: PtyExitInfo, resumeProviderSessionId: Session['providerSessionId']): void {
     this.supervisor.stop(ptySessionId);
     // @@@exit-settles-in-process (#6380) —— 进程真的没了,harness 不会再打回任何一条 hook 边沿 ⇒ 这一轮在不在跑
     // 交给唯一的写入者落 idle,与 stopSession 同一条进程内调用。
@@ -1161,7 +1168,7 @@ export class LocalSessionProvider implements SessionProvider {
     }
     // A crash is shown where a failed spawn is, whether Life starts it again or rests it, and the open task page
     // gets the failure with its retry (its start already answered at the channel stage, before this exit).
-    const failure = describeStartupExit(info, resumeProviderSessionId);
+    const failure = describeStartupExit(info, isResuming, resumeProviderSessionId);
     emitSessionSpawnFailure(session, failure);
     events.emit(sessionDeliveryFailedChannel, { sessionId: session.id, projectId: session.projectId, message: failure.message });
     engineExited(session.id, info, failure);
@@ -1372,7 +1379,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private async registerSessionpageLocalSessionDelivery(
-    session: LifecycleSession,
+    session: Session,
     ptySessionId: string,
     pty: Pty,
     admission: LocalSessionAdmission,

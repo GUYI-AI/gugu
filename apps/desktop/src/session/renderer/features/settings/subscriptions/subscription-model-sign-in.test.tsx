@@ -11,7 +11,7 @@ const fixture = vi.hoisted(() => ({
   hasQuota: false,
   buttons: [] as Array<Record<string, unknown>>,
 }));
-vi.mock('./listed-connections', () => ({ useConnectionDetails: () => ({ state: 'value', value: {
+vi.mock('./listed-connections', () => ({ useConnectionRereading: () => false, useConnectionDetails: () => ({ state: 'value', value: {
   status: { kind: 'authenticated', account: 'fixture-account', credentialKind: fixture.credentialKind }, plan: { payer: 'subscription', plan: fixture.plan },
 } }) }));
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({ useAgentAuthStatus: () => ({ auth: fixture.expired

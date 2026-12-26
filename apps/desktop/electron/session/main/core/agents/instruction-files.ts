@@ -12,7 +12,7 @@ import { getPlugin } from './plugin-registry';
 import { resolveAgentHomeRoot } from './agent-home';
 
 /** One instruction file an engine reads by itself: its absolute path, name, folder, text and the text's hash. */
-export type InstructionFile = { path: string; name: string; folder: string; text: string; rev: string };
+type InstructionFile = { path: string; name: string; folder: string; text: string; rev: string };
 
 export type AgentInstructionFiles =
   | { state: 'ready'; project: InstructionFile[]; global: InstructionFile[] }

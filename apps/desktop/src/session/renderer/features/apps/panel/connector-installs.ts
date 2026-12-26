@@ -1,4 +1,5 @@
 import { observable, runInAction } from 'mobx';
+import { replicaAccount } from '@/lib/replica';
 import type { LibraryMcpInstall } from '@shared/mcp-library';
 
 // An install goes on after its card is closed: the catalog row and a reopened card read how it stands from here.
@@ -12,7 +13,7 @@ export const installState = (install: ConnectorInstall | undefined) => ({
 });
 
 const installs = observable.map<string, ConnectorInstall>();
-const keyOf = (host: string, server: string) => `${host}\n${server}`;
+const keyOf = (host: string, server: string) => `${replicaAccount().id}\n${host}\n${server}`;
 
 export const connectorInstall = (host: string, server: string): ConnectorInstall | undefined => installs.get(keyOf(host, server));
 

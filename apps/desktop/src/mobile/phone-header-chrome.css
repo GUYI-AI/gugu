@@ -86,7 +86,7 @@
 
 /* Unread elsewhere: the round back button grows into one capsule that holds the arrow and the count. The arrow keeps its
    place; the count is 6px from the capsule's top, bottom and end. */
-:is([data-phone-shell], :root[data-phone-root]) .gg-pane-header[data-mobile][data-phone-header-row] > .gg-icon-btn:has(> .gg-phone-back-count) {
+:is([data-phone-shell], :root[data-phone-root]) .gg-pane-header[data-mobile][data-phone-header-row] .gg-icon-btn:has(> .gg-phone-back-count) {
   grid-auto-flow: column;
   inline-size: max-content;
   gap: 0;

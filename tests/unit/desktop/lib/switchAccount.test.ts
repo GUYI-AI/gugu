@@ -4,6 +4,7 @@
 // no sign-out decided in main, no server revoke, no cleared mirror.
 import { AuthApiError, AuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { afterEach, expect, it, vi } from 'vitest'
+import { AccountKeptError } from '../../../../apps/desktop/src/lib/accountKeptError'
 import { SessionCoordinator, type SessionCoordinatorDeps } from '../../../../apps/desktop/src/lib/sessionCoordinator'
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: vi.fn(async () => []) }))
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
@@ -32,8 +33,8 @@ function harness(over: Partial<SessionCoordinatorDeps> = {}) {
     decidedSignOut: { commit: async () => { sequence.push('main-commit'); return { cleanupFailed: null } }, revoke: async () => { sequence.push('server-revoke'); return { error: null } } },
     pageSignIns: {
       open: vi.fn(async (id: string) => id === 'account-b' ? { access_token: b.access_token, refresh_token: b.refresh_token } : null),
-      // The account's process grants a fresh one (design §2): none here unless a test says so.
-      renew: vi.fn(async (): Promise<{ access_token: string; refresh_token: string }> => { throw new Error('its process cannot sign in either') }),
+      list: vi.fn(async () => []),
+      lost: vi.fn(async () => {}),
     },
     ...over,
   }
@@ -51,22 +52,14 @@ it('shows the other account with the sign-in the window keeps for it, signing th
   expect(h.sequence.filter(step => ['main-commit', 'server-revoke', 'server-sign-out', 'clear-mirror', 'persisted-removed'].includes(step))).toEqual([])
 })
 
-it('takes a fresh sign-in from the account\'s process when the kept one no longer renews, asking no one to sign in', async () => {
-  const h = harness()
-  await h.login(); h.sequence.length = 0
-  vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: dead() })
-  vi.mocked(h.deps.pageSignIns!.renew).mockResolvedValueOnce({ access_token: b.access_token, refresh_token: 'fresh-refresh-b' })
-  await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('switched')
-  expect(h.deps.pageSignIns!.renew).toHaveBeenCalledExactlyOnceWith('account-b')
-  await vi.waitFor(() => expect(h.coordinator.getSnapshot().user?.id).toBe('account-b'))
-})
-
-it('answers needs-sign-in, staying on the account shown, only when the account\'s process cannot sign in either', async () => {
+it('answers needs-sign-in, staying on the account shown, when no sign-in is kept or the server refuses it', async () => {
   const h = harness()
   await h.login()
-  // Nothing kept and no process to grant one.
+  // Nothing kept.
   await expect(h.coordinator.switchAccount('account-c')).resolves.toBe('needs-sign-in')
-  // The kept one no longer renews and the process cannot sign in.
+  // The row is told, so it still says so after a restart.
+  expect(h.deps.pageSignIns!.lost).toHaveBeenCalledExactlyOnceWith('account-c')
+  // The kept one no longer renews.
   vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: dead() })
   await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('needs-sign-in')
   // A sign-in of another account is never taken.
@@ -80,7 +73,6 @@ it('rejects, keeping the sign-in for a later try, when the server cannot be aske
   await h.login()
   vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) })
   await expect(h.coordinator.switchAccount('account-b')).rejects.toThrow('Failed to fetch')
-  expect(h.deps.pageSignIns!.renew).not.toHaveBeenCalled()
   expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
   await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('switched')
 })
@@ -93,7 +85,7 @@ it('refuses where only one account is signed in at a time: there is nothing to s
 
 it('leaves the account shown before another is taken, switched to or signed in, and not for the same account again', async () => {
   const left: string[] = [], h = harness()
-  h.deps.pageSignIns!.leave = async shown => { left.push(`${shown.user.id} ${h.coordinator.getSnapshot().user?.id}`) }
+  h.deps.pageSignIns!.leave = async (shown, next) => { left.push(`${shown.user.id} ${h.coordinator.getSnapshot().user?.id} ${next.user.id}`); return true }
   await h.login(); await h.login()
   expect(left).toEqual([])
   await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('switched')
@@ -101,7 +93,18 @@ it('leaves the account shown before another is taken, switched to or signed in, 
   // Signing an account in over the one shown passes the same point.
   await h.login()
   await vi.waitFor(() => expect(h.coordinator.getSnapshot().user?.id).toBe('account-a'))
-  expect(left).toEqual(['account-a account-a', 'account-b account-b'])
+  expect(left).toEqual(['account-a account-a account-b', 'account-b account-b account-a'])
+})
+
+it('stays on the account shown when it is not left: a switch answers kept, a sign-in says so', async () => {
+  const h = harness()
+  await h.login()
+  h.deps.pageSignIns!.leave = async () => false
+  h.sequence.length = 0
+  await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('kept')
+  await expect(h.coordinator.acceptInteractiveSession(h.coordinator.beginInteractiveLogin(), b)).rejects.toBeInstanceOf(AccountKeptError)
+  expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
+  expect(h.sequence).toEqual([])
 })
 
 it('stays on the account shown when it cannot be left', async () => {

@@ -8,6 +8,9 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { AcpMcpServer } from './acp-engine-utils'
+import { sessionSandbox } from './foundation/session-sandbox'
+import { admitSandboxedTool } from './permissions/sandboxed-tools'
+import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import { errorFields, GuguMcpHost, type GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createLogger } from './lib/logger'
 import { anySignal } from '@gugu/core/shared/anySignal'
@@ -47,6 +50,8 @@ export type IntegrationUpstream =
 interface IntegrationGrantContext {
   ownerUserId: string
   subjectId: string
+  /** The grant key of the session it serves. */
+  session: string
   entries: () => Promise<readonly IntegrationBridgeEntry[]>
 }
 
@@ -118,6 +123,10 @@ export function createIntegrationMcpHost(persistence?: GuguMcpHostPersistence): 
       toolScope: 'integration:connected-apps',
     }),
     persistence,
+    undefined,
+    undefined,
+    // These act on the owner's accounts, from outside the sandbox.
+    ({ session }, tool, args) => admitSandboxedTool(sessionSandbox(sessionpageSessionOfGrantKey(session) ?? ''), `connected__${tool}`, args),
   )
 }
 
@@ -179,6 +188,7 @@ export async function buildIntegrationBridge(
   const grant = await host.grant(`${grantKey}:connected-apps`, {
     ownerUserId,
     subjectId,
+    session: grantKey,
     entries: typeof entries === 'function' ? entries : async () => entries,
   })
   return [{

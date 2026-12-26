@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useForwardToChats } from '@/components/chat/forwardToChats'
 import type { ChatContextValue } from '@/store/chatContext'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../support/testHarness'
 
 type Forward = ReturnType<typeof useForwardToChats>
@@ -81,4 +82,15 @@ it('keeps the first eligible quoted message as provenance and sends its non-text
   expect(forwardMessage.mock.calls[1]).toEqual([attachment, 'destination'])
   expect(sendMessageToChat).not.toHaveBeenCalled()
   expect(sent).toHaveBeenCalledExactlyOnceWith('destination')
+})
+
+it('quotes a replied voice message by its words and a replied file by its name, never by how they are stored', async () => {
+  const forwardMessage = vi.fn<ChatContextValue['forwardMessage']>(async () => undefined)
+  const forward = await forwardUsing({ forwardMessage })
+  const reply = (id: string, to: string) => ({ kind: 'message' as const, message: message({ id, content: 'Sure', reply_to_message_id: `${id}-source`, reply_to_content: to }) })
+  await forward([reply('one', '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=1200\n[转写] Meet at three'), reply('two', '[附件] list.docx (application/msword)\n[Size] 12\n[Kind] file')], ['destination'], { text: '', toUserIds: [] })
+  const body = (forwardMessage.mock.calls[0]![0] as MessageItem).content
+  expect(body).toContain('Meet at three')
+  expect(body).toContain('list.docx')
+  expect(body).not.toMatch(/durationMs|\[Size\]|\[Kind\]|\[附件\]/)
 })

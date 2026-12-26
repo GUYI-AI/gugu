@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { homePath } from '@gugu/core/local/state/localData'
 
 type MigrationLog = {
   info: (message: string, fields?: Record<string, unknown>) => void
@@ -13,8 +14,8 @@ type MigrationLog = {
  * Retire this migration once rollback to releases that still contain the runtime is retired.
  */
 export function removeLegacyAssistantPanelState(guguHome: string, log: MigrationLog): { removed: number; failed: number } {
-  const targets = [path.join(guguHome, 'assistant-panel-body-failures')]
-  const journals = path.join(guguHome, 'assistant-resource-state')
+  const targets = [homePath(guguHome, 'assistant-panel-body-failures')]
+  const journals = homePath(guguHome, 'assistant-resource-state')
   try {
     for (const name of fs.readdirSync(journals)) {
       if (/^resources-[0-9a-f]{64}\.json(?:\.[0-9a-f-]{36}\.tmp)?$/.test(name)) targets.push(path.join(journals, name))

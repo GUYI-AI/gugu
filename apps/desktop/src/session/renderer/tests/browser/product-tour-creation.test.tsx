@@ -10,7 +10,7 @@ import { ProductTour } from '@/components/productTour/ProductTour';
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer';
 import { CreateGroupChatSheet } from '@/components/CreateGroupChatModal';
 import { ChatRow } from '@/components/chat/chatList/ChatRow';
-import { ChatStoreProvider, useChatStore, useTextDraftStore } from '@/store/chatContext';
+import { ChatStoreProvider, useChatStore, useDraftStore } from '@/store/chatContext';
 import { readChatDrafts, writeChatDraft } from '@/store/chatDraftStorage';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/i18n/registerMessagingCatalog';
@@ -97,7 +97,7 @@ const GROUP_GUIDE = [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS];
 
 function PersistedConversationDrafts({ children }: { children: ReactNode }) {
   const store = useChatStore();
-  const drafts = useTextDraftStore(user.id);
+  const drafts = useDraftStore(user.id);
   return <ChatStoreProvider value={{ ...store, ...drafts }}>{children}</ChatStoreProvider>;
 }
 
@@ -310,7 +310,7 @@ describe('step 5 keeps only user-owned drafts', () => {
     expect(draft.pending.map(item => item.file)).toEqual([file]);
     expect(ordinaryText()).toBe('');
     expect(sidebarText()).not.toContain('[草稿]');
-    expect(readChatDrafts(user.id).texts).toEqual({ [OTHER_GROUP]: 'unrelated chat draft' });
+    expect(readChatDrafts(user.id)).toEqual({ [OTHER_GROUP]: { text: 'unrelated chat draft' } });
     expect(harness.container.querySelector('[data-chat-composer-host] button[aria-label="发送消息"]')).toHaveProperty('disabled', true);
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -326,7 +326,7 @@ describe('step 5 keeps only user-owned drafts', () => {
     await until('the user returned to the same wording', () => composerDrafts.get(taskKey) === original);
     await userEvent.click(page.getByTestId('task-dispatch-cancel'));
     await until('the carried edit reaches durable storage and the sidebar', () =>
-      readChatDrafts(user.id).texts[TOUR_GROUP] === original && sidebarText().includes('[草稿]'));
+      readChatDrafts(user.id)[TOUR_GROUP]?.text === original && sidebarText().includes('[草稿]'));
     expect(ordinaryText()).toBe(original);
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -347,7 +347,7 @@ describe('step 5 keeps only user-owned drafts', () => {
     await expect.element(page.getByTestId('group-agent-creation-composer')).toBeVisible();
     await expect.element(page.getByTestId('product-tour-step-task')).not.toBeInTheDocument();
     expect(composerDrafts.get(taskKey)).toBe(edited);
-    expect(readChatDrafts(user.id).texts[TOUR_GROUP]).toBe('my ordinary chat draft');
+    expect(readChatDrafts(user.id)[TOUR_GROUP]?.text).toBe('my ordinary chat draft');
     expect(ordinaryText()).toBe('my ordinary chat draft');
     expect(sidebarText()).toContain('[草稿] my ordinary chat draft');
     expect(onSend).not.toHaveBeenCalled();

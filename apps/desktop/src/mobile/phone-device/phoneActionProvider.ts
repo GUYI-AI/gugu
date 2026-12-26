@@ -5,9 +5,12 @@
  */
 import { PhoneDataFailure } from './phoneDataActions'
 import { nativeFailure } from './nativePhoneActions'
-import { DEVICE_ACTION_CONFIRMED_ARG, type DeviceActionManifestEntry } from '@gugu/core/shared/deviceActions'
+import type { DeviceActionManifestEntry } from '@gugu/core/shared/deviceActions'
 import type { DeviceActionCallRecord, DeviceActionPermit, DeviceActionProvider } from '@gugu/core/cloud/deviceActionHost'
+import { getLocaleSnapshot } from '@/i18n'
+import { hostCatalog } from '../../../shared/host-localization'
 import {
+  phoneConfirmation,
   PhoneActionFailure,
   requirementMet,
   type PhoneActionDefinition,
@@ -43,17 +46,7 @@ export function createPhoneActionProvider(deps: PhoneActionProviderDeps): Device
       // 合同里的 unsupported 指「咕咕太旧不认协议」;手机做不了(没有时钟 App)归执行失败,原因写在 message 里。
       return { ok: false, code: met.reason === 'os_permission' ? 'os_permission' : 'execution_failed', message: met.detail }
     },
-    preflight: (name, args) => {
-      const action = deps.action(name)
-      if (!action || action.confirm !== 'always' || args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
-      try {
-        const confirm = action.confirmQuestion ? action.confirmQuestion(args) : { question: `要让手机「${action.title}」吗?` }
-        return { ok: false, code: 'needs_confirmation', message: confirm.question, confirm }
-      } catch (error) {
-        // 参数都不对,❌ 拿去问人。
-        return { ok: false, code: error instanceof PhoneActionFailure ? error.code : 'invalid_args', message: errorText(error) }
-      }
-    },
+    preflight: (name, args) => phoneConfirmation(deps.action(name), args, hostCatalog(getLocaleSnapshot().resolvedLocale).phoneHost.questions),
     run: async (name, args) => {
       const action = deps.action(name)
       if (!action) return { ok: false, code: 'unknown_action', message: `这台手机没有「${name}」这个动作` }

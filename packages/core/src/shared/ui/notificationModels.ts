@@ -17,6 +17,8 @@ export type MessageArrival = {
   id: string; chat_id: string; seq: number; sender_user_id: string | null; created_at: string
   content_type: MessageItem['content_type']; client_message_id: string | null; preview: string; send_group_id: string | null; send_group_size: number | null
   calls: boolean
+  /** This id identifies an explicit session notice, not an IM message to reveal on tap. */
+  ownerNotice?: true
 }
 
 /** 一次可能要叫人的变化:会话列表里的一行,或一条 agent 会话的状态读数。 */

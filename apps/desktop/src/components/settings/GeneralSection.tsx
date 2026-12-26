@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SUPPORTED_LOCALES, useLocale, type LocalePreference } from '@/i18n'
 import { useTheme } from '../../store/theme'
@@ -21,7 +21,7 @@ import { Unknown } from '../ui/Unknown'
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
 import { useTerminalEnabled } from '@renderer/features/settings/use-terminal-enabled'
 import { HelpImproveSettingGroup } from '../HelpImprove'
-import { AndroidChatBatteryGuidance } from './AndroidChatBatteryGuidance'
+import { PhoneNotificationRows } from '@/mobile/local-agent/PhoneNotificationRows'
 import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHint'
 import { VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
 
@@ -130,7 +130,8 @@ export function GeneralSection() {
 
       {/* @@@5301 通知。这一节**只管咕咕主界面这条链**(聊天新消息 + IM 侧 agent 会话的运行事件);
           会话页 agent 的通知是另一条独立的链、归任务设置面板。两个面板是既定结构,❌ 不要合并。 */}
-      <NotificationSettingsGroup devicePreferences={devicePreferences} />
+      {/* 手机上这一组是单独的「通知」页(NotificationsSection)。 */}
+      {platform.kind !== 'capacitor' && <NotificationSettingsGroup devicePreferences={devicePreferences} />}
 
       {/* 本机终端可见性与会话页共用设置，打开恢复终端入口和编程模式。agent 自己的 pty 独立。 */}
       {platform.capabilities.agentRuntime ? <TerminalGroup /> : null}
@@ -151,6 +152,13 @@ export function GeneralSection() {
       <HelpImproveSettingGroup />
     </SettingsPage>
   )
+}
+
+/** 手机「我的 → 通知」:消息要到得了的那几项系统权限和咕咕自己的开关,都在这一页。 */
+export function NotificationsSection() {
+  return <SettingsPage data-testid="settings-notifications">
+    <NotificationSettingsGroup devicePreferences={useDevicePreferences()} />
+  </SettingsPage>
 }
 
 function NotificationSettingsGroup({ devicePreferences }: {
@@ -178,6 +186,19 @@ function NotificationSettingsGroup({ devicePreferences }: {
       await refreshSystemNotificationState()
     }
   }
+  const phone = platform.kind === 'capacitor'
+  const feedback = useRef<HTMLDivElement>(null)
+  // The question sits under the button, often below the edge of a phone.
+  useEffect(() => { if (phone && notificationTest) feedback.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [phone, notificationTest])
+  const test = () => {
+    const silent = platform.androidNotificationSettings ? !devicePreferences.chatSound : undefined
+    void sendTestNotification(silent).then(async result => {
+      if (silent !== undefined) await androidNotificationProblem.fetch(silent)
+      setBannerSeen(null)
+      setNotificationTest({ kind: result.kind, silent })
+      void refreshSystemNotificationState()
+    })
+  }
   const foreground = useAppActive()
   const testSilent = notificationTest?.silent
   const reading = useReplica(androidNotificationProblem, testSilent === undefined ? null : [testSilent], { read: foreground })
@@ -190,22 +211,23 @@ function NotificationSettingsGroup({ devicePreferences }: {
   if (platform.kind === 'capacitor' && !platform.capabilities.notifications) return null
   return (
     <SettingsGroup
-      title={t('settings.general.notifications')}
+      title={phone ? undefined : t('settings.general.notifications')}
       data-testid="settings-general-notifications"
       note={t('settings.general.notificationsScope')}
-      footer={notificationTest && <NotificationTestFeedback
+      footer={notificationTest && <div ref={feedback}><NotificationTestFeedback
         problem={androidProblem}
         kind={notificationTest.kind}
         silent={testSilent}
         bannerSeen={bannerSeen}
         onBannerSeen={setBannerSeen}
-      />}
+      /></div>}
     >
-      {/* 系统权限的**状态与开关入口只在「权限」页**(product spec)。owner 2026-09-15:
-          「手机端通用这有通知,怎么权限这还有通知,这是我困糊的点」—— 同一个事实只显示一处。
+      {/* 手机上通知要用到的系统权限只在这一页(owner:「把这几个权限列一起在设置中」),不在「本机控制」重复。 */}
+      {phone && <PhoneNotificationRows />}
+      {/* 电脑上系统权限的状态与开关入口只在「权限」页(product spec)。owner 2026-09-15:同一个事实只显示一处。
           只有通知没开时才出这一行,点下去和「本机控制」那一行是同一个动作(changeSystemPermission):
           还没问过就弹系统授权框,系统已拒绝才去系统设置。读不到系统状态的宿主上不出现 —— 不知道就不说。 */}
-      {(notificationPermission === 'prompt' || notificationPermission === 'blocked') && androidProblem !== 'app-disabled' && (
+      {!phone && (notificationPermission === 'prompt' || notificationPermission === 'blocked') && androidProblem !== 'app-disabled' && (
         <SettingsRow
           data-testid="settings-notifications-blocked"
           stack
@@ -224,10 +246,11 @@ function NotificationSettingsGroup({ devicePreferences }: {
           )}
         />
       )}
-      {NOTIFICATION_ROWS.map((row) => (
+      {/* 手机上的提示音在 PhoneNotificationRows 里:系统能让它不响。 */}
+      {NOTIFICATION_ROWS.filter(row => !phone || row.key !== 'chatSound').map((row) => (
         <SettingsRow
           key={row.key}
-          className="gg-phone-general-switch-row"
+          className={phone ? 'gg-phone-notify-row' : 'gg-phone-general-switch-row'}
           title={t(row.labelKey)}
           description={row.descriptionKey ? t(row.descriptionKey) : undefined}
           control={(
@@ -239,12 +262,10 @@ function NotificationSettingsGroup({ devicePreferences }: {
           )}
         />
       ))}
-      {devicePreferences.chatMessages && platform.systemPermissions.includes('batteryOptimization')
-        ? <AndroidChatBatteryGuidance /> : null}
       {/* @@@5301 自验出口。开关只表达「用户想不想收」,能不能真的弹出来由系统权限说了算。
           Electron 读不到 macOS 的通知授权状态,所以给一个能自己动手验的出口:点一下,看横幅出不出来 ——
           出来了 = 整条链通;没出来 = 卡在系统设置那一层,而不是这几个开关。 */}
-      <SettingsRow
+      {phone ? <SettingsRow className="gg-phone-notify-row" title={t('settings.general.notificationsTestAction')} aria-label={t('settings.general.notificationsTestAria')} onClick={test} /> : <SettingsRow
         className="gg-phone-settings-test-notification"
         stack
         title={t('settings.general.notificationsTest')}
@@ -253,20 +274,12 @@ function NotificationSettingsGroup({ devicePreferences }: {
             variant="secondary"
             size="sm"
             aria-label={t('settings.general.notificationsTestAria')}
-            onClick={() => {
-              const silent = platform.androidNotificationSettings ? !devicePreferences.chatSound : undefined
-              void sendTestNotification(silent).then(async result => {
-                if (silent !== undefined) await androidNotificationProblem.fetch(silent)
-                setBannerSeen(null)
-                setNotificationTest({ kind: result.kind, silent })
-                void refreshSystemNotificationState()
-              })
-            }}
+            onClick={test}
           >
             {t('settings.general.notificationsTestAction')}
           </Button>
         )}
-      />
+      />}
     </SettingsGroup>
   )
 }

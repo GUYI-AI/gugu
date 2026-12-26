@@ -34,7 +34,8 @@ try {
       fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 },
     }).webp({ quality: 80 }).toBuffer()
     if (thumb.length > MAX_THUMBNAIL_BYTES) throw new Error('Thumbnail exceeds the sticker limit: ' + file)
-    await writeFile(original, bytes)
+    // A 256-colour palette is about a third of the RGBA size and looks the same at the size a sticker is shown.
+    await writeFile(original, await sharp(bytes).png({ palette: true, quality: 100, effort: 10, compressionLevel: 9 }).toBuffer())
     await writeFile(join(staging, id + '.webp'), thumb)
   }
   const manifest = entries.map(({ id, name }) => ({ id, name }))

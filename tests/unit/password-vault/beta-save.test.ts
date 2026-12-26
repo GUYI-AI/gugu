@@ -6,7 +6,7 @@ import { passwordGrantLevel, type PasswordItem } from '../../../packages/core/sr
 // The request opens as an Ask of the Agent's session (beta-messages.ts); here, what it would carry.
 const posted: string[] = []
 let opens = true
-vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => {},
   openPasswordRequest: async (view: unknown) => { if (!opens) throw new Error('password_notification_unavailable'); posted.push(JSON.stringify(view)) },
 }))
 const context = (sent = true) => { opens = sent; return { kind: 'social', agentId: 'agent-1' } as unknown as GuguMcpContext }

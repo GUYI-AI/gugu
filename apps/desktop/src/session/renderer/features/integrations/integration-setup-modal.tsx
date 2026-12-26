@@ -1,4 +1,5 @@
 import { platform } from '@/platform';
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation';
 import { useTranslation } from 'react-i18next';
 import { rendererLogger } from '@/lib/log';
 import { messageForUser } from '@/lib/userFacingError';
@@ -391,7 +392,7 @@ function useCliAuthorization({ integration, metadata, onSuccess, onClose }: Auth
   const copyUrl = async (url: string) => {
     try { await platform.writeClipboardText(url); } catch (failure) { rendererLogger('actions/integration-setup-modal').error({ error: failure }, 'action failed'); failed(failure,messageForUser(failure),'copyAuthorizationFailed'); return; }
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
+    window.setTimeout(() => setCopied(false), COPY_CONFIRMATION_MS);
   };
 
   return { host, remote, cloudVersion, translate, readProgress, phase, prompt, error, copied, start, openUrl, copyUrl };

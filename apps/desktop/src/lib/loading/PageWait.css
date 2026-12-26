@@ -1,0 +1,3 @@
+/* @@@one-page-wait: over every stage's blocker (they share --z-modal; this one comes later in the document), below the
+   window's title bar row (.gg-window-layer). */
+.gg-page-wait { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; background: var(--bg); color: var(--fg); }

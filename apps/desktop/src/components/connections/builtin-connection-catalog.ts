@@ -1,7 +1,6 @@
 import { integrationIcons } from '@gugu/session-plugins/integration-icons'
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
 import { integrationListCopy } from './connection-integrations'
-import { offeredConnections } from '@/session/shared/offshore-connections'
 import bundled from './builtin-catalog.generated.json'
 
 // This serialized public payload is generated from the actual provider registry
@@ -9,7 +8,7 @@ import bundled from './builtin-catalog.generated.json'
 // `cloud_computer` service; the caller passes that answer (React: useCapability, async: capabilityOffered).
 export function builtinConnectionCatalog(locale: string, cloudComputer: boolean): IntegrationMetadata[] {
   const entries = bundled.locales[locale === 'zh-CN' ? 'zh-CN' : 'en'] as Omit<IntegrationMetadata, 'icon'>[]
-  return offeredConnections(entries).map(item => ({ ...item, ...integrationListCopy(item.id, item.name, item.description, locale),
+  return entries.map(item => ({ ...item, ...integrationListCopy(item.id, item.name, item.description, locale),
     catalogVersion: bundled.sha256, icon: integrationIcons[item.id]!,
     auth: { ...item.auth, methods: item.auth.methods.map(method => method.kind === 'form' && method.custody === 'platform' && !cloudComputer
       ? { ...method, custody: 'local' as const } : method) },

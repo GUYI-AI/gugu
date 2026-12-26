@@ -20,7 +20,7 @@ vi.mock('@renderer/lib/ipc', () => ({
 
 const stored = {
   autoGenerateName: true, autoApproveByDefault: true, autoTrustWorktrees: true, preserveNameCapitalization: true,
-  includeIssueContextByDefault: true, titleModel: 'glm-5.3-flash', titleInstructions: '',
+  includeIssueContextByDefault: true, titleModel: 'glm-5.3-flash', titleInstructions: '', statusModel: 'gpt-6-luna',
 };
 const meta = { value: stored, defaults: { ...stored, autoGenerateName: false }, overrides: { autoGenerateName: true } };
 
@@ -35,10 +35,16 @@ afterEach(() => { harness.cleanup(); });
 
 const switches = () => [...harness.container.querySelectorAll('[role="switch"]')];
 
+/** The page as it starts, somebody signed in: the settings are the account's. */
+async function freshPage(): Promise<void> {
+  vi.resetModules();
+  (await import('@/lib/replica')).followRendererSession('SIGNED_IN', 'me');
+}
+
 describe('Settings → Sessions, first frame', () => {
   it('draws a placeholder where a stored switch goes until it is read, never the switch drawn off', async () => {
     localStorage.clear();
-    vi.resetModules();
+    await freshPage();
     const { AutoGenerateSessionNamesRow, AutoApproveByDefaultRow } = await import('./SessionSettingsRows');
     // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
     await import('@renderer/lib/stores/app-state');
@@ -49,7 +55,7 @@ describe('Settings → Sessions, first frame', () => {
 
   it('names the title model by its catalog name or a placeholder, never by its raw id', async () => {
     localStorage.clear();
-    vi.resetModules();
+    await freshPage();
     io.meta = Promise.resolve(meta);
     const { SessionTitleModelRow } = await import('./SessionSettingsRows');
     // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
@@ -61,7 +67,7 @@ describe('Settings → Sessions, first frame', () => {
 
   it('after a restart the stored values are on the first frame, before anything is read again', async () => {
     localStorage.clear();
-    vi.resetModules();
+    await freshPage();
     io.meta = Promise.resolve(meta);
     const first = await import('./SessionSettingsRows');
     // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
@@ -71,7 +77,7 @@ describe('Settings → Sessions, first frame', () => {
     harness.cleanup();
 
     // The next start: nothing answers yet.
-    vi.resetModules();
+    await freshPage();
     io.meta = new Promise(() => {});
     harness = createReactHarness();
     const next = await import('./SessionSettingsRows');

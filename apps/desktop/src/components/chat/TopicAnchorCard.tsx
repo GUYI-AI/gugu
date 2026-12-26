@@ -20,7 +20,7 @@ import './phone-topic-anchor.css'
  *   ③「这个附件气泡不太好看」—— 两行 + 右对齐的参差,在气泡底下比气泡本身还显眼。⇒ 收成**一行**。
  *
  * 现在的形态:一行,贴着气泡那一侧,外侧一条竖轨从气泡底角接下来(tokens.css 的 .gg-topic-anchor)。
- * 内容 =「话题名或『话题』· M 人参与 · N 条 · 谁开的 · 什么时候有动静 ›」。
+ * 内容 = 话题名或「话题」、M 人参与、N 条、什么时候有动静、谁开的 ›。放不下时「谁开的」整段不画(全文在 title 里),再截话题名。
  * 无边框、hover 才给底色 —— 它是消息的附属物,❌ 不许盖过消息本身(owner 也不要「卡里套卡」)。
  *
  * 手机 U9 用定稿的无轨单行摘要，仍在无障碍名称里报告只可查看。
@@ -52,12 +52,12 @@ const PHONE_TOPIC_ANCHOR_WRAP_STYLE: Record<'mine' | 'theirs', React.CSSProperti
   theirs: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', paddingInline: `${PHONE_ANCHOR_NEAR} ${PHONE_ANCHOR_FAR}` },
 }
 // 封顶 —— 横铺一整行就是「另一条消息」的形状了。
-const TOPIC_ANCHOR_MAX_WIDTH = 320
+const TOPIC_ANCHOR_MAX_WIDTH = 480
 const TOPIC_ANCHOR_ICON_STYLE: React.CSSProperties = { flexShrink: 0, color: 'var(--faint-fg)' }
 const TOPIC_ANCHOR_LEAD_STYLE: React.CSSProperties = {
   fontSize: 'var(--font-caption)',
   fontWeight: 'var(--font-weight-medium)',
-  color: 'var(--text-secondary)',
+  color: 'var(--fg)',
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -65,9 +65,6 @@ const TOPIC_ANCHOR_LEAD_STYLE: React.CSSProperties = {
 }
 const TOPIC_ANCHOR_META_STYLE: React.CSSProperties = {
   fontSize: 'var(--font-caption)', color: 'var(--text-secondary)', whiteSpace: 'nowrap', flexShrink: 0,
-}
-const TOPIC_ANCHOR_DETAIL_STYLE: React.CSSProperties = {
-  ...TOPIC_ANCHOR_META_STYLE, flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
 }
 
 type TopicAnchorCardProps = {
@@ -107,8 +104,7 @@ export function TopicAnchorCard({ topics, mobile = false, isMine, sourceContent,
   )
 }
 
-// gap 走常量不走 class:6px 是半档,check-ui-visual-spec 在数源码里的半档间距工具类。
-const TOPIC_ANCHOR_BUTTON_STYLE: React.CSSProperties = { maxWidth: `min(${TOPIC_ANCHOR_MAX_WIDTH}px, 100%)`, gap: 6 }
+const TOPIC_ANCHOR_BUTTON_STYLE: React.CSSProperties = { maxWidth: `min(${TOPIC_ANCHOR_MAX_WIDTH}px, 100%)` }
 
 function TopicAnchorRow({ topic, mobile, side, sourceContent, disambiguate, onOpen, memberProfiles }: {
   topic: TopicSummary
@@ -123,6 +119,7 @@ function TopicAnchorRow({ topic, mobile, side, sourceContent, disambiguate, onOp
   const creator = topic.creator_user_id ? memberProfiles?.[topic.creator_user_id] : undefined
   const openedBy = (creator?.alias || creator?.displayName) ?? null
   const activeAt = topic.last_message_at ? formatCalendarDay(topic.last_message_at, { withTime: true }) : null
+  const openedByText = openedBy ? t('topic.anchor.openedBy', { name: openedBy }) : null
   const line = topicAnchorLine(topic, {
     sourceContent,
     genericLead: t('topic.anchor.lead'),
@@ -139,7 +136,7 @@ function TopicAnchorRow({ topic, mobile, side, sourceContent, disambiguate, onOp
   if (mobile) {
     // The draft's trailing field is the last message's time, not a new preview read.
     const text = [line.lead, participantCount, t('topic.anchor.messageCount', { count: topic.message_count }),
-      openedBy ? t('topic.anchor.openedBy', { name: openedBy }) : null, activeAt].filter(Boolean).join('　')
+      openedByText, activeAt].filter(Boolean).join('　')
     return <Button variant="ghost" size="sm" className="gg-phone-topic-anchor-summary"
       data-testid="topic-anchor-row" data-pane-opener="" data-topic-id={topic.chat_id}
       data-topic-participant={topic.is_participant ? 'true' : 'false'}
@@ -165,21 +162,22 @@ function TopicAnchorRow({ topic, mobile, side, sourceContent, disambiguate, onOp
       onClick={() => onOpen(topic.chat_id)}
       // 外侧那条竖轨与对齐方向都在 tokens.css 的 .gg-topic-anchor[data-side] 里 ——
       // 左右交替的气泡里,只有那条轨说得清「我挂在上面那一条上」。
-      className="gg-topic-anchor h-auto w-fit min-w-0 items-center px-2 py-1"
+      className="gg-topic-anchor h-auto w-fit min-w-0 items-center gap-2 px-2 py-1"
       data-side={side}
       style={TOPIC_ANCHOR_BUTTON_STYLE}
     >
-      <MessageSquare size={13} style={TOPIC_ANCHOR_ICON_STYLE} />
+      <MessageSquare size={14} style={TOPIC_ANCHOR_ICON_STYLE} />
       <span data-testid="topic-anchor-lead" style={TOPIC_ANCHOR_LEAD_STYLE}>{line.lead}</span>
       <span data-testid="topic-anchor-participant-count" style={TOPIC_ANCHOR_META_STYLE}>{participantCount}</span>
-      <span data-testid="topic-anchor-meta" style={TOPIC_ANCHOR_DETAIL_STYLE}>
-        {line.segments.join(t('topic.anchor.separator'))}
+      <span data-testid="topic-anchor-meta" className="gg-topic-anchor-facts">
+        {line.segments.filter((segment) => segment !== openedByText).map((segment) => <span key={segment}>{segment}</span>)}
+        {!topic.is_participant && (
+          <Chip data-testid="topic-anchor-observer">
+            {t('topic.anchor.observer')}
+          </Chip>
+        )}
+        {openedByText && <span data-yields="">{openedByText}</span>}
       </span>
-      {!topic.is_participant && (
-        <Chip data-testid="topic-anchor-observer">
-          {t('topic.anchor.observer')}
-        </Chip>
-      )}
       <ChevronRight size={12} style={TOPIC_ANCHOR_ICON_STYLE} />
     </Button>
   )

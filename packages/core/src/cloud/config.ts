@@ -13,7 +13,6 @@
 //
 // The anon key is a public JWT; the service-role key still lives outside git.
 
-import { CN_BUILD } from '../shared/region'
 import { ownServer } from './ownServer'
 
 // Build-time injected (esbuild/vite define) for shipped builds; absent in source/dev.
@@ -43,8 +42,7 @@ function readSupabaseEnv(viteKey: string, nodeKey: string): string | undefined {
 }
 
 export function getSupabaseUrl(): string {
-  // In the China build a backend baked in cannot be swapped by the environment it is launched from.
-  const url = (CN_BUILD ? bakedDefault('url') : ownServer()?.url) ?? readSupabaseEnv('VITE_SUPABASE_URL', 'GUGU_SUPABASE_URL') ?? bakedDefault('url')
+  const url = ownServer()?.url ?? readSupabaseEnv('VITE_SUPABASE_URL', 'GUGU_SUPABASE_URL') ?? bakedDefault('url')
   if (!url) {
     throw new Error(
       'Supabase URL is not configured. Set VITE_SUPABASE_URL (renderer/electron) or ' +
@@ -56,7 +54,7 @@ export function getSupabaseUrl(): string {
 
 export function getSupabaseAnonKey(): string {
   const anonKey =
-    (CN_BUILD ? bakedDefault('anon') : ownServer()?.anonKey) ?? readSupabaseEnv('VITE_SUPABASE_ANON_KEY', 'GUGU_SUPABASE_ANON_KEY') ?? bakedDefault('anon')
+    ownServer()?.anonKey ?? readSupabaseEnv('VITE_SUPABASE_ANON_KEY', 'GUGU_SUPABASE_ANON_KEY') ?? bakedDefault('anon')
   if (!anonKey) {
     throw new Error(
       'Supabase anon key is not configured. Set VITE_SUPABASE_ANON_KEY (renderer/electron) or ' +

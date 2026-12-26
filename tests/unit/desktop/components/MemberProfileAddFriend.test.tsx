@@ -3,6 +3,8 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FriendRequestHost } from '../../../../apps/desktop/src/components/contacts/FriendRequestHost'
 import { openFriendRequest } from '../../../../apps/desktop/src/lib/uiEvents'
+import { edition } from '@gugu/edition/renderer'
+import type { DirectoryMembers } from '@gugu/edition-api/contract/renderer'
 import { MemberProfileCard, type MemberProfileCardModel } from '../../../../apps/desktop/src/components/MemberProfileCard'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
 
@@ -45,6 +47,23 @@ it('asks a group member who is not a friend, beside 发消息, with a note sent 
   await clickElement(send())
   expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob', '我是群里的同事')
   await waitForCondition(() => sheet() === null, 'the sheet stayed after sending')
+})
+
+// Someone in the account's organization directory needs no request; anyone else is offered one like everybody.
+it.each([
+  ['offers nothing for someone in the directory', { people: [{ id: 'bob' }], section: { title: 'Org', count: 1 } }, false],
+  ['offers nothing while the directory is unread', { people: [], section: { title: 'Org', count: undefined } }, false],
+  ['offers a request to someone outside the directory', { people: [{ id: 'carol' }], section: { title: 'Org', count: 1 } }, true],
+])('%s', async (_name, directory, offered) => {
+  vi.spyOn(edition.directory, 'useMembers').mockReturnValue({ ...directory, notice: null } as unknown as DirectoryMembers)
+  await renderWithAppProviders(harness, <MemberProfileCard member={person('bob')} onOpenChat={vi.fn()} />, {
+    contacts: { contacts: [], sentRequests: [], sendRequest: vi.fn() },
+  })
+  await waitForCondition(() => message() !== null, 'no card')
+  if (offered) return waitForCondition(() => add() !== null, 'no add-friend button')
+  // The friends read answers within this wait, as the offered case shows.
+  await act(() => new Promise(resolve => setTimeout(resolve, 100)))
+  expect(add()).toBeNull()
 })
 
 it('keeps the sheet and the note when the send fails', async () => {

@@ -92,6 +92,7 @@ const unitModuleCache = process.env.GUGU_CI_SLOT_ID || process.env.GUGU_VITEST_M
 // (6 workers, three back-to-back pairs: test:unit wall 192–406 s → 147 s, CPU −27–45 %). tests/support/file-start-reset.ts
 // runs first in each file and puts back, by name, what a file can change on the worker; a file removes what it adds
 // itself (see there). The browser projects are not in this: they reload their page per file.
+const runProgramFromSource = resolve(__dirname, 'tests/support/run-program-from-source.ts')
 const sharedWorker = (...setupFiles: string[]) => ({
   isolate: false,
   setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), resolve(__dirname, 'tests/support/no-real-backend.ts'), ...setupFiles, resolve(__dirname, 'tests/support/official-installation.ts'), resolve(__dirname, 'tests/support/file-start-globals.ts')],
@@ -207,18 +208,13 @@ const framePoint = async ({ frame }: MouseContext, x: number, y: number) => {
   const scale = box.width / await test.evaluate(() => innerWidth)
   return [box.x + x * scale, box.y + y * scale] as const
 }
-// @@@china-browser-cases — the China edition is a build-time constant, and a browser test cannot switch it from inside:
-// a setup file has already loaded the module that holds it when the test file's vi.mock is registered, and the page
-// keeps that module. `*.cn.test.tsx` therefore runs only in session-browser-cn (withChinaBrowserProject below);
-// session-browser leaves those files out. A browser instance's `exclude` replaces its project's, so it is set here.
-const CN_BROWSER_CASES = ['apps/desktop/src/session/renderer/tests/browser/**/*.cn.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.cn.test.{ts,tsx}']
-const browserOptions = (name: string, isolated: string[] = [], leftOut: string[] = []) => ({
+const browserOptions = (name: string, isolated: string[] = []) => ({
   enabled: true as const,
   api: browserApi(name),
   provider: playwright({ contextOptions: { locale: 'en-US' } }),
   headless: true,
   instances: [
-    { browser: 'chromium' as const, name: `${name}-chromium`, exclude: [...configDefaults.exclude, ...isolated, ...leftOut] },
+    { browser: 'chromium' as const, name: `${name}-chromium`, exclude: [...configDefaults.exclude, ...isolated] },
     ...isolated.map(file => ({ browser: 'chromium' as const, name: `${name}-${file.split('/').pop()}`, include: [file], ...(SCROLLBARS_SHOWN.includes(file) ? { provider: scrollbarsShown } : {}) })),
   ],
   // @@@pointer-park — the mouse belongs to the page, and the files of one worker run one after another in that page:
@@ -254,22 +250,12 @@ function collectRest(rest: string, projects: TestProjectInlineConfiguration[]): 
     : p)
 }
 
-// @@@china-browser-cases — the copy of session-browser that runs `*.cn.test.tsx`, compiled as the China edition.
-function withChinaBrowserProject(projects: TestProjectInlineConfiguration[]): TestProjectInlineConfiguration[] {
-  return projects.flatMap((p) => p.test?.name !== 'session-browser' ? [p] : [p,
-    { ...p, plugins: [solidPlugin(), pdfjsResources()], define: { __GUGU_REGION__: JSON.stringify('cn') },
-      test: { ...p.test, name: 'session-browser-cn', include: CN_BROWSER_CASES, browser: browserOptions('session-browser-cn') } },
-  ])
-}
-
 export default defineConfig({
   resolve: { alias },
   // Build-time constants vite.config.mts bakes from a file (not from the environment), so tests see the same value.
   define: {
     // Tests render the desktop renderer (the default GUGU_TARGET).
     __GUGU_TARGET__: JSON.stringify('electron'),
-    // The one constant tests take from the environment: `GUGU_REGION=cn pnpm test` runs them as the China edition.
-    __GUGU_REGION__: JSON.stringify(process.env.GUGU_REGION ?? ''),
     __GUGU_MARKET_URL__: JSON.stringify(
       (JSON.parse(readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8')) as { market: string }).market,
     ),
@@ -313,7 +299,7 @@ export default defineConfig({
     hookTimeout: 0,
     // Every project extends this root: byte arrays compare as bytes, not element by element (see the file).
     setupFiles: [resolve(__dirname, 'tests/support/byte-equality.ts')],
-    projects: collectRest('gugu', withChinaBrowserProject([
+    projects: collectRest('gugu', [
       {
         // 咕咕自身的单测。
         // 环境默认 node,不是 jsdom:实测这 463 个文件里只有 28% 碰 DOM,而 jsdom 每个文件要多付
@@ -324,7 +310,7 @@ export default defineConfig({
         test: {
           name: 'gugu',
           ...unitModuleCache,
-          ...sharedWorker('tests/support/setup.ts'),
+          ...sharedWorker('tests/support/setup.ts', runProgramFromSource),
           environment: 'node',
           // 收 .tsx:只收 .ts 会把每个 React 用例逼成 createElement 写法,而
           // `createElement(C, props, children)` 的三参重载绕过 props 类型 ——
@@ -420,6 +406,7 @@ export default defineConfig({
           // @@@file-flush — see vitest-file-flush.ts: these suites asked for ~2.9k physical flushes per run.
           ...sharedWorker(
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-node-setup.ts'),
+            runProgramFromSource,
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'),
           ),
           include: [
@@ -452,7 +439,7 @@ export default defineConfig({
           name: 'session-main-db',
           environment: 'node',
           // @@@file-flush — see vitest-file-flush.ts: ~8.5k physical flushes per run, the mac CI's main stall.
-          ...sharedWorker(resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')),
+          ...sharedWorker(runProgramFromSource, resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')),
           include: [
             'apps/desktop/electron/session/main/core/**/*.db.test.ts',
             'apps/desktop/electron/session/main/db/*.db.test.ts',
@@ -563,7 +550,7 @@ export default defineConfig({
             'apps/desktop/src/session/renderer/tests/browser/workspace-block-menu-reachability-1147.test.ts',
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
             ...SCROLLBARS_SHOWN,
-          ], CN_BROWSER_CASES),
+          ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.test.{ts,tsx}'],
         },
@@ -619,6 +606,6 @@ export default defineConfig({
           },
         },
       },
-    ])),
+    ]),
   },
 })

@@ -6,6 +6,7 @@ import type { LibrarySkill } from '@shared/skill-library'
 import { queryClient } from '@/lib/replica'
 import { PhoneSkillInstalled, PhoneSkillMarket } from '@/mobile/market/PhoneSkillMarket'
 import { SkillMarket, SkillPage } from '@renderer/features/apps/skill-market/SkillMarket'
+import { skillPlace } from '@renderer/features/apps/skill-market/skill-market'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
@@ -40,7 +41,7 @@ let harness: ReturnType<typeof createReactHarness>
 
 beforeEach(async () => {
   asked = []; busy = new Set(); budget = 12; said.length = 0
-  queryClient.clear()
+  queryClient.clear(); skillPlace.reset()
   const real = window.fetch.bind(window)
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input), location.href)
@@ -50,7 +51,7 @@ beforeEach(async () => {
     const offset = Number(url.searchParams.get('offset')), limit = Number(url.searchParams.get('limit'))
     asked.push(`${offset}+${limit}`)
     if (budget-- <= 0 || busy.has(offset)) return Response.json({ error: 'busy' }, { status: 429 })
-    return Response.json({ items: Array.from({ length: Math.max(0, Math.min(limit, TOTAL - offset)) }, (_, i) => skill(offset + i)), total: TOTAL })
+    return Response.json({ items: Array.from({ length: Math.max(0, Math.min(limit, TOTAL - offset)) }, (_, i) => skill(offset + i)), total: TOTAL, counts: {} })
   })
   await page.viewport(1000, 700)
   harness = createReactHarness()
@@ -59,7 +60,7 @@ beforeEach(async () => {
 afterEach(async () => { await harness.cleanup(); vi.unstubAllGlobals() })
 
 const surfaces = {
-  desktop: { row: '[data-testid^="skill-card-"]', view: <SkillMarket query="" category="all" onCategory={() => {}} onOpen={() => {}} onBack={() => {}} /> },
+  desktop: { row: '[data-testid^="skill-card-"]', view: <SkillMarket onOpen={() => {}} onBack={() => {}} /> },
   phone: { row: '[data-testid^="phone-skill-o"]', view: <PhoneSkillMarket devices={[]} /> },
 }
 const rows = (selector: string) => document.querySelectorAll(selector).length
@@ -98,6 +99,22 @@ it.each(['desktop', 'phone'] as const)('%s: a page that is refused leaves the li
   await act(async () => document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
   await until('the next page is listed', () => rows(row) === 96)
   expect(document.querySelector('[role="alert"]')).toBeNull()
+})
+
+it.each(['desktop', 'phone'] as const)('%s: a refresh that failed and then worked leaves the end of the list asking for more', async (name) => {
+  const { row, view } = surfaces[name]
+  await renderWithAppProviders(harness, view)
+  await until('the first page is listed', () => rows(row) === 48)
+  busy.add(0)
+  await act(async () => { await queryClient.refetchQueries() })
+  await until('the failure is said', () => !!document.querySelector('[role="alert"]'))
+  await toEnd(); await settle()
+  expect(asked.filter((one) => one !== '0+48')).toEqual([])
+  busy.clear()
+  await act(async () => document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+  await until('the failure is gone', () => !document.querySelector('[role="alert"]'))
+  await toEnd()
+  await until('the next page is listed', () => rows(row) === 96)
 })
 
 it('says so when the desktop page cannot uninstall a skill', async () => {

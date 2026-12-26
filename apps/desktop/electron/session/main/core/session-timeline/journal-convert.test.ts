@@ -52,7 +52,7 @@ const read = async (from: Parameters<typeof openFold>[0]) => {
     for await (const page of fold.pages()) turns.push(...page);
     await write();
     return turns;
-  } finally { fold.dispose(); }
+  } finally { await fold.dispose(); }
 };
 
 /**
@@ -366,6 +366,9 @@ it('fails a fold whose v1 history is out of reach rather than drawing the sessio
   expect((await read(request())).length).toBeGreaterThan(0);
   await plug(false);
   await expect(read({ ...request(), checkpoint: join(mocks.userData, 'c2.json'), turns: join(mocks.userData, 'c2-turns') })).rejects.toThrow(UNREACHABLE);
+  // The link is said apart, for readers to say where to look.
+  await expect(read({ ...request(), checkpoint: join(mocks.userData, 'c3.json'), turns: join(mocks.userData, 'c3-turns') }))
+    .rejects.toMatchObject({ name: 'JournalUnreachableError', link: join(dir(), 'S.jsonl') });
 });
 
 it('opens no journal, and writes none, under a journal folder linked to a disk out of reach; once it is back, its history is whole', async () => {

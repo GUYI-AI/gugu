@@ -8,7 +8,8 @@ import type { LiveWindowContext, LiveWindowSource } from '@renderer/features/liv
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 
-vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }) }))
+const labels = vi.hoisted((): Record<string, string> => ({}))
+vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => labels[key] ?? key }) }))
 
 const cleanups: Array<() => void> = []
 afterEach(() => { cleanups.splice(0).reverse().forEach(cleanup => cleanup()) })
@@ -21,17 +22,17 @@ function topPoint(x: number, y: number) {
   return { x, y }
 }
 
-async function mount(both = false) {
-  await page.viewport(390, 844)
+async function mount(both = false, width = 390, desktopSize = { width: 800, height: 1000 }) {
+  await page.viewport(width, 844)
   const host = document.createElement('div')
-  host.style.cssText = 'width:390px;height:700px;display:flex;flex-direction:column'
+  host.style.cssText = `width:${width}px;height:700px;display:flex;flex-direction:column`
   document.body.append(host)
   const root = createRoot(host)
   const context: LiveWindowContext = { conversationId: 'private', deviceId: 'machine', sessionId: 'task', agentId: 'agent', privateAgentChat: true, shown: true }
   const source: LiveWindowSource = { id: 'web', kind: 'browser', deviceId: 'machine', sessionId: 'task', agentId: 'agent', title: 'Page', size: { width: 1280, height: 720 }, status: 'operating' }
   const model = new LiveWindowModel('phone')
   model.activate(context)
-  model.observe(context, [source, ...(both ? [{ ...source, id: 'desktop', kind: 'computer' as const, size: { width: 800, height: 1000 } }] : [])])
+  model.observe(context, [source, ...(both ? [{ ...source, id: 'desktop', kind: 'computer' as const, size: desktopSize }] : [])])
   const clicked = vi.fn()
   const errors = vi.fn()
   function View() {
@@ -59,6 +60,9 @@ it('reveals the central action on a first tap and enlarges on its button without
   await page.getByRole('region', { name: 'controlWatch.picture' }).click()
   expect(model.getSnapshot().presentation!.mode).toBe('floating')
   expect(clicked).not.toHaveBeenCalled()
+  // The close button is a small round one in the corner, not a 44px box over the picture.
+  const close = page.getByRole('button', { name: 'controlWatch.close', exact: true }).element().getBoundingClientRect()
+  expect([close.width, close.height]).toEqual([28, 28])
   await page.getByRole('button', { name: 'controlWatch.enlarge', exact: true }).click()
   expect(model.getSnapshot().presentation!.mode).toBe('enlarged')
   expect(host.querySelector('[data-testid="picture-web"]')).toBe(picture)
@@ -80,11 +84,40 @@ it('keeps both source tabs at the top of the small and enlarged picture', async 
   await page.getByRole('tab', { name: 'controlWatch.computer', exact: true }).click()
   expect(model.getSnapshot().source!.id).toBe('desktop')
   const enlarged = host.querySelector('[data-phone-watch-picture]')!.getBoundingClientRect()
+  // Tabs and buttons share one 48px bar.
+  expect(enlarged.top - host.querySelector('[data-phone-watch-window]')!.getBoundingClientRect().top).toBe(48)
   expect(enlarged.width / enlarged.height).toBeCloseTo(.8, 2)
   await act(async () => model.dispatch({ type: 'minimize' }))
   expect(host.querySelectorAll('[data-phone-watch-switch] [role=tab]')).toHaveLength(2)
   const frame = host.querySelector('[data-phone-watch-picture]')!.getBoundingClientRect()
   expect(frame.width / frame.height).toBeCloseTo(.8, 2)
+})
+
+it.each([320, 360, 390])('keeps the tabs clear of the buttons over a tall, narrow picture on a %ipx phone', async width => {
+  // The words shown to people: the keys the other tests read are longer than any label.
+  Object.assign(labels, { 'controlWatch.web': 'Browser', 'controlWatch.computer': 'Computer' })
+  cleanups.push(() => { for (const key of Object.keys(labels)) delete labels[key] })
+  const { host, model } = await mount(true, width, { width: 400, height: 1200 })
+  await act(async () => { model.dispatch({ type: 'enlarge' }); model.dispatch({ type: 'select-source', sourceId: 'desktop' }) })
+  const controls = [...host.querySelectorAll<HTMLElement>('[data-phone-watch-switch] [role=tab], [data-phone-watch-toolbar] button')]
+  expect(controls).toHaveLength(4)
+  for (const control of controls) {
+    const box = control.getBoundingClientRect()
+    for (const x of [box.left + 1, box.left + box.width / 2, box.right - 1]) {
+      expect(document.elementFromPoint(x, box.top + box.height / 2)?.closest('button')).toBe(control)
+    }
+  }
+  await page.getByRole('button', { name: 'controlWatch.shrink', exact: true }).click()
+  expect(model.getSnapshot().presentation!.mode).toBe('floating')
+})
+
+it('fills the screen in landscape instead of collapsing to a line', async () => {
+  const { host, model } = await mount(true)
+  await act(async () => model.dispatch({ type: 'enlarge' }))
+  await page.viewport(844, 390)
+  await until('landscape', () => host.querySelector('[data-landscape]') !== null)
+  const frame = host.querySelector('[data-phone-watch-window]')!.getBoundingClientRect()
+  expect([frame.width, frame.height]).toEqual([window.innerWidth, window.innerHeight])
 })
 
 it('keeps the last picture when the source finishes and hides the window with its conversation', async () => {

@@ -12,6 +12,7 @@ interface ProjectBranchSelectorProps {
   remoteName?: string;
   branchLabelRemote?: BranchLabelRemoteMode;
   trigger?: React.ReactNode;
+  finalFocus?: boolean;
   showRemoteSelectorFooter?: boolean;
 }
 
@@ -23,6 +24,7 @@ export const ProjectBranchSelector = observer(function ProjectBranchSelector({
   remoteName,
   branchLabelRemote,
   trigger,
+  finalFocus,
   showRemoteSelectorFooter = false,
 }: ProjectBranchSelectorProps) {
   const repo = getGitRepositoryStore(projectId);
@@ -43,6 +45,7 @@ export const ProjectBranchSelector = observer(function ProjectBranchSelector({
       remoteOnly={remoteOnly}
       branchLabelRemote={branchLabelRemote}
       trigger={trigger}
+      finalFocus={finalFocus}
       onRefresh={() => repo?.refresh()}
       isRefreshing={repo?.loading ?? false}
       remotes={canSelectRemote ? repo?.remotes : undefined}

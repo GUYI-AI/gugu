@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { AppMonogram } from './app-monogram';
 
-export function MarketAppIcon({ name, iconUrl }: { name: string; iconUrl?: string | null }) {
+/** `round`: an expert's face. */
+export function MarketAppIcon({ name, iconUrl, round }: { name: string; iconUrl?: string | null; round?: boolean }) {
   const [loadedUrl, setLoadedUrl] = useState<string>();
   const loaded = !!iconUrl && loadedUrl === iconUrl;
   return (
-    <span className="mk-icon mk-market-extension-icon">
+    <span className="mk-icon mk-market-extension-icon" data-round={round || undefined}>
       {!loaded && <AppMonogram name={name} />}
       {iconUrl && <img
         src={iconUrl}

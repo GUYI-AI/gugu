@@ -24,7 +24,8 @@
  * 只有 Stop 钩子在回复后开启新段，由 conversation-segments 处理；其他钩子不切段。
  * 经典布局保留两条起折的既有规则。
  */
-import { toolCallName } from '@gugu/session-core/acp/client';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { isGuguServer, toolCallName, type McpToolCall } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
 import type { ChatItem } from '@session-chat/model';
@@ -40,6 +41,7 @@ export type ToolRunCategory =
   | 'execute'
   | 'fetch'
   | 'mcp'
+  | 'guide'
   | 'subagentLaunch'
   | 'subagentDone'
   | 'subagentStopped'
@@ -60,6 +62,7 @@ const CATEGORY_ORDER: readonly ToolRunCategory[] = [
   'execute',
   'fetch',
   'mcp',
+  'guide',
   'subagentLaunch',
   'subagentDone',
   'subagentStopped',
@@ -86,6 +89,26 @@ const toolCategoryByKind = new Map<ChatItem['kind'], ToolRunCategory>([
   ['tool-group', 'tool'],
 ]);
 
+/** Gugu's own tools that a person knows by what they do, not as an MCP tool: opening a file of the message, reading a how-to guide. */
+const guguSteps = new Map<string, 'read' | 'guide'>([['phone_file_read', 'read'], ['guide_read', 'guide']]);
+export function guguStep(item: McpToolCall): 'read' | 'guide' | undefined {
+  return isGuguServer(item.server) ? guguSteps.get(item.tool) : undefined;
+}
+
+/** The chat file it opened, by its link; a path on the phone is no link. */
+export function phoneReadFile(item: McpToolCall): string | undefined {
+  if (guguStep(item) !== 'read') return undefined;
+  try {
+    const path = (JSON.parse(item.rawInput ?? '') as { file_path?: unknown }).file_path;
+    return typeof path === 'string' && parseGroupFileLink(path) ? path : undefined;
+  } catch { return undefined; }
+}
+
+function mcpCategory(item: McpToolCall, conversation: boolean): ToolRunCategory | null {
+  if (!conversation && agentSendOf(item)) return null;
+  return guguStep(item) ?? 'mcp';
+}
+
 /** 这一行属于哪一类；`null` = 它不进段（文本），并把前面的段切断。 */
 export function toolRunCategory(item: ChatItem, conversation = false): ToolRunCategory | null {
   if (conversation && processHookNotice(item)) return 'hook';
@@ -93,7 +116,7 @@ export function toolRunCategory(item: ChatItem, conversation = false): ToolRunCa
     case 'file-op':
       return item.op === 'read' ? 'read' : 'edit';
     case 'mcp-tool-call':
-      return !conversation && agentSendOf(item) ? null : 'mcp';
+      return mcpCategory(item, conversation);
     case 'tool':
       return conversation ? 'tool' : null;
     case 'subagent-done-tool-call':
@@ -144,6 +167,7 @@ const ONE_KEYS: Record<ToolRunCategory, string> = {
   execute: 'transcript.toolRun.executeOne',
   fetch: 'transcript.toolRun.fetchOne',
   mcp: 'transcript.toolRun.mcpOne',
+  guide: 'transcript.toolRun.guideOne',
   subagentLaunch: 'transcript.toolRun.subagentLaunchOne',
   subagentDone: 'transcript.toolRun.subagentDoneOne',
   subagentStopped: 'transcript.toolRun.subagentStoppedOne',
@@ -164,6 +188,7 @@ const MANY_KEYS: Record<ToolRunCategory, string> = {
   execute: 'transcript.toolRun.execute',
   fetch: 'transcript.toolRun.fetch',
   mcp: 'transcript.toolRun.mcp',
+  guide: 'transcript.toolRun.guide',
   subagentLaunch: 'transcript.toolRun.subagentLaunch',
   subagentDone: 'transcript.toolRun.subagentDone',
   subagentStopped: 'transcript.toolRun.subagentStopped',

@@ -105,6 +105,8 @@ setRemoteLoopbackForwarding({
 
 // 应用退出时 ssh 子进程不一定跟着走(macOS 上没有 SIGHUP):主动收掉。
 process.once('exit', () => portForwards.closeAll());
+/** Another account is shown: what was forwarded is another person's computer now (window-host-boot.ts). */
+export const closePortForwards = (): void => portForwards.closeAll();
 
 function validPort(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 65536 ? value : null;

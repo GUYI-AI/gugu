@@ -52,13 +52,15 @@ const readiness = vi.hoisted(() => {
   return { cleared, found: () => checkReady() !== undefined }
 })
 import { FullScreenLoader } from '../../../../apps/desktop/src/components/FullScreenLoader'
+import { PageWait } from '../../../../apps/desktop/src/lib/loading/PageWait'
+import { PAGE_WAIT_FOLLOW_LIMIT_MS, useFollowPageWait, usePageWaitHold } from '../../../../apps/desktop/src/lib/loading/pageWaitHold'
 import { awaitPending } from '../../../support/awaitFact'
 import { createReactHarness } from '../../../support/testHarness'
 import { cancelPendingFromEarlierFiles } from '../../../support/cancelPendingFromEarlierFiles'
 describe('FullScreenLoader', () => {
   it('非首启的整屏等待继续使用全产品统一的加载态', async () => {
     const harness = createReactHarness()
-    await harness.render(<FullScreenLoader />)
+    await harness.render(<><FullScreenLoader /><PageWait /></>)
     expect(harness.container.querySelector('[data-testid="full-screen-loader"]')).not.toBeNull()
     const indicator = harness.container.querySelector('[data-testid="loading-indicator"]')
     expect(indicator).not.toBeNull()
@@ -79,7 +81,7 @@ describe('FullScreenLoader', () => {
     deferStartupMotion()
     const harness = createReactHarness()
     try {
-      await harness.render(<FullScreenLoader />)
+      await harness.render(<><FullScreenLoader /><PageWait /></>)
       expect(harness.container.querySelector('[data-testid="loading-indicator"]')).toBeNull()
       expect(harness.container.querySelector('[data-testid="full-screen-loader"]')?.getAttribute('aria-busy')).toBe('true')
       await act(async () => { discardStartupMotion() })
@@ -101,7 +103,7 @@ describe('FullScreenLoader', () => {
     const failed = expect(handle.frameReady).rejects.toThrow('brand renderer failed')
     const harness = createReactHarness()
     try {
-      await harness.render(<FullScreenLoader />)
+      await harness.render(<><FullScreenLoader /><PageWait /></>)
       await act(async () => {
         window.dispatchEvent(new MessageEvent('message', {
           source: handle.frame.contentWindow,
@@ -113,6 +115,38 @@ describe('FullScreenLoader', () => {
       expect(document.querySelector('[data-gugu-boot]')).toBeNull()
       expect(harness.container.querySelector('[data-testid="loading-indicator-canvas"] svg')).not.toBeNull()
     } finally { harness.cleanup(); discardStartupMotion() }
+  })
+
+  it('keeps one mark while the stages of one wait replace each other', async () => {
+    const harness = createReactHarness()
+    const NextStage = () => { usePageWaitHold(true); return null }
+    const marks = () => harness.container.querySelectorAll('[data-testid="loading-indicator"]')
+    try {
+      await harness.render(<><FullScreenLoader /><PageWait /></>)
+      const first = marks()[0]
+      expect(first?.getAttribute('data-gg-loading')).toBe('page')
+      await harness.render(<><NextStage /><PageWait /></>)
+      expect(marks()).toHaveLength(1)
+      expect(marks()[0]).toBe(first) // the same element, so its animation runs on
+      await harness.render(<PageWait />)
+      expect(marks()).toHaveLength(0)
+    } finally { harness.cleanup() }
+  })
+
+  it('a stage that follows the wait keeps it only so long, so what never finishes does not keep the window', async () => {
+    const harness = createReactHarness()
+    const Stage = () => <div data-holds={useFollowPageWait(true) || undefined} />
+    const mark = () => harness.container.querySelector('[data-testid="loading-indicator"]')
+    await harness.render(<><FullScreenLoader /><PageWait /></>)
+    vi.useFakeTimers()
+    try {
+      await harness.render(<><Stage /><PageWait /></>)
+      expect(mark()).not.toBeNull()
+      expect(harness.container.querySelector('.gg-page-wait')?.classList.contains('gg-window-layer')).toBe(true)
+      await act(async () => { vi.advanceTimersByTime(PAGE_WAIT_FOLLOW_LIMIT_MS) })
+      expect(mark()).toBeNull()
+      expect(harness.container.querySelector('[data-holds]')).toBeNull()
+    } finally { harness.cleanup(); vi.useRealTimers() }
   })
 
   // Q-0167: what the next file of this worker starts from. file-start-reset first cancels what this file scheduled;

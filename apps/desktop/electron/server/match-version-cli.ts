@@ -9,6 +9,7 @@ import { MATCH_MARK, versionBinary } from './server-account-versions'
 import { callAccountProcess, accountRequestError } from './account-call'
 import { readServerAccount, type ServerAccount } from './server-layout'
 import { readUpdateRecord } from './server-update-state'
+import { cliText } from './cli-text'
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/
 type MatchArgs =
@@ -19,17 +20,17 @@ export function parseMatchArgs(args: readonly string[]): MatchArgs | { error: st
   const values = new Map<string, string>()
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
-    if (!arg.startsWith('--')) return { error: `不认识的参数:${arg}` }
+    if (!arg.startsWith('--')) return { error: cliText().unknownArgument(arg) }
     const [key, ...provided] = arg.slice(2).split(/=(.*)/s)
     values.set(key!, provided.at(0) ?? (key === 'now' ? '1' : (args[++i] ?? '')))
   }
   const account = values.get('account') ?? null
-  if (account !== null && !ID.test(account)) return { error: '--account 后面要写账号 id' }
+  if (account !== null && !ID.test(account)) return { error: cliText().accountNeedsId }
   const apply = values.get('apply')
-  if (apply !== undefined) return isServerVersion(apply) ? { mode: 'apply', account, version: apply, now: values.has('now') } : { error: '--apply 后面要写版本号' }
+  if (apply !== undefined) return isServerVersion(apply) ? { mode: 'apply', account, version: apply, now: values.has('now') } : { error: cliText().applyNeedsVersion }
   const desktop = values.get('desktop') ?? ''
   const version = values.get('version') ?? ''
-  if (!ID.test(desktop) || !isServerVersion(version)) return { error: '用法:gugu-server match-version --desktop <桌面 id> --version <版本> [--protocol <n>]' }
+  if (!ID.test(desktop) || !isServerVersion(version)) return { error: cliText().usageMatchVersion }
   const protocol = Number(values.get('protocol'))
   return { mode: 'report', account, desktop, version, protocol: Number.isInteger(protocol) && protocol > 0 ? protocol : null }
 }
@@ -70,13 +71,13 @@ async function awaitRestartOutcome(ready: string, request: number, out: (line: s
     const outcome = readUpdateRecord(deps.home)?.lastOutcome
     if (outcome?.request === request && outcome.kind !== 'waiting') {
       if (outcome.kind === 'switched' && outcome.target === ready) { out(`${MATCH_MARK} switched=${ready}`); return 0 }
-      err(outcome.kind === 'rolledBack' ? `${outcome.bad} 启动失败，已回滚到 ${outcome.back ?? 'previous version'}`
-        : `换版请求 ${ready} 未完成: ${outcome.kind}`)
+      err(outcome.kind === 'rolledBack' ? cliText().matchVersion.rolledBack(outcome.bad, outcome.back)
+        : cliText().matchVersion.unfinished(ready, outcome.kind))
       return 6
     }
     await sleep(500)
   }
-  err(`等了 ${Math.round(waitMs / 1000)} 秒，未收到这次安装级换版请求的结论。`)
+  err(cliText().matchVersion.noOutcome(Math.round(waitMs / 1000)))
   return 4
 }
 
@@ -93,9 +94,9 @@ export async function runMatchVersion(args: readonly string[], out: (line: strin
       + ` installed=${Number(target !== null)} supervisor=${Number(deps.supervisorRunning())}`)
     return 0
   }
-  if (!deps.supervisorRunning()) { err('咕咕 server 没在运行:执行 gugu-server start'); return 3 }
+  if (!deps.supervisorRunning()) { err(cliText().matchVersion.notRunning); return 3 }
   if (!parsed.now || ready !== parsed.version) {
-    err(`${parsed.version} 尚未准备好或未确认重启;请等待 server 准备完成后确认现在重启。`)
+    err(cliText().matchVersion.notPrepared(parsed.version))
     return 8
   }
   const answer = await (deps.call ?? callUpdate)(account, VERSION_RESTART_RPC, { version: ready, confirmed: true })

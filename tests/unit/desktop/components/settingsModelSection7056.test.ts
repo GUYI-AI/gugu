@@ -8,7 +8,7 @@ vi.mock('../../../../apps/desktop/src/components/sessionpage/SessionSettingsSect
   SessionSettingsSection: () => createNode('div', { 'data-testid': 'settings-auxiliary-models' }),
 }))
 
-vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ data: [] }) }))
+vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ data: [] }), useOfferedAgents: () => ({ state: 'unknown' }) }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({
     listCustomModels: async () => ({ success: true, data: [] }),

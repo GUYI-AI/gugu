@@ -4,6 +4,10 @@ import { ChevronLeft } from '@/lib/icons'
 import { IconButton } from '@/components/ui/IconButton'
 import { PaneHeader } from '@/components/ui/Pane'
 import { PhoneBackButton } from '@/components/chat/PhoneBackButton'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { Illustration } from '@/components/ui/Illustration'
+import { PaneEmptyState } from '@/components/ui/PaneEmptyState'
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 
 /**
  * 三张页共用的页壳:固定页头(左上返回箭头 + 标题)+ 一个滚动体。
@@ -89,6 +93,16 @@ export function AgentWatchScreen({
       {footer}
     </div>
   )
+}
+
+/** Nothing on the page yet: the loading mark where ReadFailed and the empty page stand, so that what follows takes its place. */
+export function AgentWatchLoading({ label }: { label: string }) {
+  return <div className="gg-aw-stage"><AwaitingNetwork><LoadingIndicator size="panel" ariaLabel={label} /></AwaitingNetwork></div>
+}
+
+/** The page has nothing to list: the drawing, what is missing, how to get one. */
+export function AgentWatchEmpty({ title, hint, action, testId }: { title: string; hint?: string; action?: ReactNode; testId?: string }) {
+  return <div className="gg-aw-stage" data-testid={testId}><PaneEmptyState art={<Illustration name="no-tasks" />} caption={title} hint={hint} action={action} /></div>
 }
 
 /** 说明块:离线 / 暂不支持 / 打不开。产品要求「说明原因」,所以原因是正文,不是灰字提示。 */

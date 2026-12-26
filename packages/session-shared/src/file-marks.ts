@@ -1,7 +1,7 @@
 /**
  * 一个文件画成什么只查这里：`file-icons/<id>.svg`（一个图标一个文件，16 格，全部 currentColor）加
  * `file-icons/manifest.json`（每个 id 的色名和匹配表，外加 11 色调色板）。换图 = 换那个 SVG 文件，加一种语言 =
- * manifest 加一项、加一个 SVG、`file-icons/index.ts` 加一行 import。React 的 `FileMark`（session-ui）、Solid 的 `FileMark` / `FileTile`（session-chat-ui）
+ * manifest 加一项、加一个 SVG、`file-icons/index.ts` 加一行 import。React 的 `FileMark`（session-ui）、Solid 的 `FileMark`（session-chat-ui）
  * 和 App 页面的 `<gugu-file-mark>`（app-runtime/ui）都只是这里的薄壳。
  *
  * 颜色：图标自己不带色，壳把 `color` 设成 `var(--file-<色名>)`（tokens.css 里一浅一深；App 页面是

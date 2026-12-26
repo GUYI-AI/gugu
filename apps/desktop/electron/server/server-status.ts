@@ -6,7 +6,7 @@
  * `code tunnel user login`)与 Tailscale 管理台(机器标「Expired」并说「重新认证」):离线 ≠ 登录没了,
  * 后者要告诉人去哪、敲什么。纯函数,单测钉住。
  */
-import { SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
+import { cliText } from './cli-text'
 import type { ServerAccount } from './server-layout'
 
 const STATUS_JSON_BEGIN = '__GUGU_STATUS_BEGIN__'
@@ -22,7 +22,7 @@ type StatusAccount = {
   signedOut: ServerAccount['signedOut']
 }
 
-export type StatusReport = { version: string | null; installedVersion?: string | null; supervisorVersion?: string | null; accounts: StatusAccount[]; migrationRequired?: boolean }
+export type StatusReport = { home?: string; version: string | null; installedVersion?: string | null; supervisorVersion?: string | null; accounts: StatusAccount[]; migrationRequired?: boolean }
 
 export function formatStatusJson(report: StatusReport): string {
   return `\n${STATUS_JSON_BEGIN}\n${JSON.stringify(report)}\n${STATUS_JSON_END}\n`
@@ -45,19 +45,20 @@ export function parseStatusJson(stdout: string): StatusReport | null {
 
 /** 给人看的「登录的账号」那几行。 */
 export function formatAccountLines(accounts: readonly StatusAccount[], pidOf: (userId: string) => number | null): string[] {
-  if (accounts.length === 0) return [`登录的账号:无(${SERVER_LOGIN_ACTION})`]
-  const lines = ['登录的账号:']
+  const text = cliText().status
+  if (accounts.length === 0) return [text.noAccounts]
+  const lines = [text.accounts]
   for (const account of accounts) {
     const who = account.email ?? account.userId
     if (account.signedIn) {
       const pid = pidOf(account.userId)
-      lines.push(`  ${who}  ${pid ? `在运行(进程 ${pid})` : '没在运行'}`)
+      lines.push(`  ${who}  ${pid ? text.running(pid) : text.notRunning}`)
     } else if (account.signedOut?.reason === 'removed') {
-      lines.push(`  ${who}  已从账号移除(${account.signedOut.at.slice(0, 16).replace('T', ' ')}),重新登录:${SERVER_LOGIN_ACTION}`)
+      lines.push(`  ${who}  ${text.removed(account.signedOut.at.slice(0, 16).replace('T', ' '))}`)
     } else if (account.signedOut?.reason === 'logout') {
-      lines.push(`  ${who}  已退出登录,重新登录:${SERVER_LOGIN_ACTION}`)
+      lines.push(`  ${who}  ${text.loggedOut}`)
     } else if (account.signedOut) {
-      lines.push(`  ${who}  登录已失效(${account.signedOut.at.slice(0, 16).replace('T', ' ')} 起),重新登录:${SERVER_LOGIN_ACTION}`)
+      lines.push(`  ${who}  ${text.expired(account.signedOut.at.slice(0, 16).replace('T', ' '))}`)
     }
   }
   return lines

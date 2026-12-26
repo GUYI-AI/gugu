@@ -45,11 +45,6 @@ export function conversationTextWidth(text: string, ctx: MeasureCtx, size = 14):
   return measureNaturalWidth(prepareWithSegments(text.replace(/\s+/g, ' '), conversationTextTheme(ctx, size).fonts.body.font, { whiteSpace: 'pre-wrap' }));
 }
 
-/** The same width contract gates both the disclosure control and its measured body. */
-export function conversationTextOverflow(text: string, ctx: MeasureCtx, width: number, size = 14): boolean {
-  return !!text.trim() && conversationTextWidth(text, ctx, size) > Math.max(0, width);
-}
-
 export function narrationCanExpand(text: string, ctx: MeasureCtx): boolean {
   return narrationIsTruncated(text) || (!!text.trim() && narrationPreview(text, ctx).clipped);
 }

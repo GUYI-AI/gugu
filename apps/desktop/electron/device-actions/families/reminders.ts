@@ -24,9 +24,9 @@ import {
   RECURRENCE_SCHEMA,
   recurrenceProblem,
   sameTitle,
-  whenZh,
   type ContainerRow,
 } from './calendar'
+import { ask, askList, inParens, whenText } from '../questions'
 
 interface ReminderRow {
   reminder_id: string
@@ -89,8 +89,7 @@ export function createRemindersFamily(): ActionFamily {
       needs: 'macHelper',
       iconApp: '/System/Applications/Reminders.app',
       settingsUrl: MAC_PRIVACY('Privacy_Reminders'),
-      osPermission: '系统设置 → 隐私与安全性 → 提醒事项 → 打开咕咕（完全访问）',
-      probe: (ctx) => requestHelperPermission(ctx, 'reminders', '提醒事项'),
+      probe: (ctx) => requestHelperPermission(ctx, 'reminders'),
     }],
     actions: [
       {
@@ -168,8 +167,8 @@ export function createRemindersFamily(): ActionFamily {
             const { lists } = await helper<{ lists: ContainerRow[] }>(ctx, 'reminders.lists.list', {})
             const same = lists.filter((l) => sameTitle(l.name, name) && (!sourceId || l.source?.id === sourceId))
             if (same.length > 0) {
-              const where = same.map((l) => l.source?.name).filter(Boolean).join('、')
-              return askFirst(ASK_MESSAGE('created'), `已经有叫「${name}」的提醒列表${where ? `（${where}）` : ''}，还要再建一个同名的吗？`, { existing: same })
+              const where = askList(same.map((l) => l.source?.name ?? '').filter(Boolean))
+              return askFirst(ASK_MESSAGE('created'), ask('listExists', { name, where: inParens(where) }), { existing: same })
             }
           }
           return ok(await helper(ctx, 'reminders.lists.create', defined({ name, color: str(args, 'color') || undefined, source_id: sourceId })))
@@ -213,10 +212,8 @@ export function createRemindersFamily(): ActionFamily {
           if (args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
             const list = await helper<ContainerRow & { reminder_count?: number }>(ctx, 'reminders.lists.get', { list_id: id, count: true })
             if (list.immutable) return bad(`"${list.name}" is a system list and cannot be deleted.`)
-            const where = list.source?.name ? `（${list.source.name}）` : ''
-            const count = typeof list.reminder_count === 'number' ? `全部 ${list.reminder_count} 条` : '全部'
-            const isDefault = list.is_default ? '它是新提醒默认放进去的列表。' : ''
-            return askFirst(ASK_MESSAGE('deleted'), `要删除提醒列表「${list.name}」${where}和里面的${count}提醒吗？删了不能撤销。${isDefault}`, { list })
+            const what = { name: list.name, where: inParens(list.source?.name), isDefault: list.is_default ? ask('listIsDefault') : '' }
+            return askFirst(ASK_MESSAGE('deleted'), typeof list.reminder_count === 'number' ? ask('listDeleteCounted', { ...what, count: list.reminder_count }) : ask('listDelete', what), { list })
           }
           ctx.note('正在删除提醒列表…')
           return ok(await helper(ctx, 'reminders.lists.delete', { list_id: id, confirmed: true }))
@@ -304,10 +301,10 @@ export function createRemindersFamily(): ActionFamily {
             const same = r.reminders.filter((x) => !x.completed && sameTitle(x.title, title))
             if (same.length > 0) {
               const first = same[0]!
-              const due = first.due ? `（到期 ${whenZh(first.due, ctx.deps.now())}）` : ''
+              const due = first.due ? ask('reminderExistsDue', { when: whenText(first.due, ctx.deps.now()) }) : ''
               return askFirst(
                 `Nothing was created yet: the list already has an unfinished reminder with this title (confirm.details.existing). Ask the person the confirm.question; only if they still want another one, call again with the same args plus confirmed: true.`,
-                `「${first.list}」里已经有没完成的提醒「${first.title}」${due}，还要再建一条吗？`,
+                ask('reminderExists', { list: first.list, title: first.title, due }),
                 { existing: same.slice(0, 10) },
               )
             }
@@ -379,8 +376,8 @@ export function createRemindersFamily(): ActionFamily {
           const id = str(args, 'reminder_id')
           if (args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
             const reminder = await helper<ReminderRow>(ctx, 'reminders.items.get', { reminder_id: id })
-            const due = reminder.due ? `，到期 ${whenZh(reminder.due, ctx.deps.now())}` : ''
-            return askFirst(ASK_MESSAGE('deleted'), `要删除提醒「${reminder.title}」（「${reminder.list}」列表${due}）吗？`, { reminder })
+            const due = reminder.due ? ask('reminderDeleteDue', { when: whenText(reminder.due, ctx.deps.now()) }) : ''
+            return askFirst(ASK_MESSAGE('deleted'), ask('reminderDelete', { title: reminder.title, list: reminder.list, due }), { reminder })
           }
           ctx.note('正在删提醒…')
           return ok(await helper(ctx, 'reminders.items.delete', { reminder_id: id, confirmed: true }))

@@ -14,7 +14,7 @@ export function besideRetry(message: string): string {
   return ASKS_AGAIN.reduce((said, asks) => said.replace(asks, ''), message).replace(/[。.]$/, '');
 }
 
-export type ReadFailedMarks = { 'data-testid'?: string; 'data-refresh-failed'?: string };
+type ReadFailedMarks = { 'data-testid'?: string; 'data-refresh-failed'?: string };
 export type ReadFailedLineProps = { message: string; onRetry?: () => void; center?: boolean; className?: string } & ReadFailedMarks;
 
 /**

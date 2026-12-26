@@ -11,6 +11,7 @@ export const SUBSCRIPTIONS = 'subscriptions';
 /**
  * 套餐、用量、连接与登录读数 —— 一份读数一个读模型(这台设备上、按机器和那一家):「订阅」页、资源库「账号」那一行、
  * 新建任务里的面板读的是同一份(product spec「在哪」),❌ 各问各的。机器 null = 这台。
+ * 每个咕咕账号各有自己的连接:读数跟着账号走,换了账号不留上一个的;断网也照读(`networkMode`),答话的是这台机器。
  */
 
 const SUBSCRIPTION_STALE_MS = 30_000;
@@ -37,17 +38,19 @@ async function readUsage(machine: string | null, providerId: string, force: bool
 /** A provider's plan on a machine when it has no connections to manage; a connection's plan is `connectionDetails`' (❌ asked twice). */
 export const subscriptionPlan = replica({
   name: 'subscriptionPlan',
-  scope: 'device',
+  scope: 'account',
+  networkMode: 'always',
   tags: [SUBSCRIPTIONS],
-  read: (_device: string, machine: Machine, providerId: string) => readPlan(machine, providerId),
+  read: (_account: string, machine: Machine, providerId: string) => readPlan(machine, providerId),
   fresh: SUBSCRIPTION_STALE_MS,
   persist: { maxBytes: 1024, maxEntries: 4 },
 });
 
 const usageModel = {
-  scope: 'device',
+  scope: 'account',
+  networkMode: 'always',
   tags: [SUBSCRIPTIONS],
-  read: (_device: string, machine: Machine, providerId: string, connectionId: string | null) => readUsage(machine, providerId, false, connectionId ?? undefined),
+  read: (_account: string, machine: Machine, providerId: string, connectionId: string | null) => readUsage(machine, providerId, false, connectionId ?? undefined),
   fresh: SUBSCRIPTION_STALE_MS,
   // A usage service that blinks is read once more before the failure is said; until then the reading is still on its way.
   retry: 1,
@@ -63,7 +66,7 @@ export const subscriptionUsage = replica({ name: 'subscriptionUsage', ...usageMo
 const antigravitySubscriptionUsage = replica({
   name: 'antigravitySubscriptionUsage',
   ...usageModel,
-  read: async (_device: string, machine: Machine, providerId: string, connectionId: string | null) => {
+  read: async (_account: string, machine: Machine, providerId: string, connectionId: string | null) => {
     const reading = await readUsage(machine, providerId, false, connectionId ?? undefined);
     if (reading.kind === 'windows' && reading.account && connectionId !== null) nameRowAfterReading(machine, providerId, connectionId, reading.account);
     return reading;
@@ -96,9 +99,10 @@ function usageModelOf(providerId: string) {
 /** The connections a provider has on a machine. */
 export const harnessConnections = replica({
   name: 'harnessConnections',
-  scope: 'device',
+  scope: 'account',
+  networkMode: 'always',
   tags: [SUBSCRIPTIONS],
-  read: async (_device: string, machine: Machine, providerId: string): Promise<HarnessConnection[]> => {
+  read: async (_account: string, machine: Machine, providerId: string): Promise<HarnessConnection[]> => {
     const result = await (await getAgentConfigRuntimeClient(machine)).listConnections({ providerId });
     if (!result.success) throw new Error(errorText(result.error));
     return result.data;
@@ -110,9 +114,10 @@ export const harnessConnections = replica({
 /** One connection's sign-in reading and plan (`planError`: the plan could not be read; the sign-in reading still stands). */
 export const connectionDetails = replica({
   name: 'connectionDetails',
-  scope: 'device',
+  scope: 'account',
+  networkMode: 'always',
   tags: [SUBSCRIPTIONS],
-  read: async (_device: string, machine: Machine, providerId: string, connectionId: string) => {
+  read: async (_account: string, machine: Machine, providerId: string, connectionId: string) => {
     const client = await getAgentConfigRuntimeClient(machine);
     const input = { providerId, connectionId };
     const [status, plan] = await Promise.all([client.refreshAuthStatus(input), client.readSubscription(input)]);
@@ -126,9 +131,10 @@ export const connectionDetails = replica({
 /** One connection's sign-in, read without the plan (a fast first reading while the plan's tier probe runs). */
 export const connectionAvailability = replica({
   name: 'connectionAvailability',
-  scope: 'device',
+  scope: 'account',
+  networkMode: 'always',
   tags: [SUBSCRIPTIONS],
-  read: async (_device: string, machine: Machine, providerId: string, connectionId: string): Promise<AgentAuthStatus> => {
+  read: async (_account: string, machine: Machine, providerId: string, connectionId: string): Promise<AgentAuthStatus> => {
     const result = await (await getAgentConfigRuntimeClient(machine)).refreshAuthStatus({ providerId, connectionId });
     if (!result.success) throw new Error('message' in result.error ? result.error.message : result.error.type);
     return result.data;

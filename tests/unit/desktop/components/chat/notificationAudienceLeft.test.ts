@@ -9,12 +9,12 @@ const { leftNotificationAudience, notificationAudience } = await import('@/compo
 
 describe('who a draft would notify', () => {
   it('loses a person who left without asking the server again', async () => {
-    const stop = notificationAudience.hold('g1', null, null)
+    const stop = notificationAudience.hold('g1', null, null, null)
     try {
-      await notificationAudience.fetch('g1', null, null)
+      await notificationAudience.fetch('g1', null, null, null)
       expect(rpc).toHaveBeenCalledTimes(1)
       leftNotificationAudience('g1', ['bob'])
-      expect(notificationAudience.peek('g1', null, null)).toMatchObject({ state: 'value', value: { recipientIds: ['ann'], activeIds: ['bot'], agentIds: ['bot'] } })
+      expect(notificationAudience.peek('g1', null, null, null)).toMatchObject({ state: 'value', value: { recipientIds: ['ann'], activeIds: ['bot'], agentIds: ['bot'] } })
       expect(rpc).toHaveBeenCalledTimes(1)
     } finally { stop() }
   })

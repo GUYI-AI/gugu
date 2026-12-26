@@ -17,7 +17,7 @@ export function httpsOrigin(input: string): string {
 const origin = z.string().refine(value => { try { return httpsOrigin(value) === value } catch { return false } })
 const auditSchema = z.strictObject({
   id: uuid,
-  action: z.enum(['pre-submit', 'setup', 'recovery', 'unlock', 'lock', 'add', 'edit', 'delete', 'grant', 'reveal', 'request', 'decision', 'use', 'invalidate', 'clear']),
+  action: z.enum(['pre-submit', 'setup', 'recovery', 'unlock', 'lock', 'add', 'edit', 'delete', 'grant', 'reveal', 'request', 'decision', 'use', 'invalidate']),
   loginSurfaceId: uuid.optional(), agentId: identity.optional(), sessionId: identity.optional(), requestId: uuid.optional(), useId: uuid.optional(),
   credential: z.strictObject({ id: uuid, version: z.number().int().positive() }).optional(), origin: origin.optional(),
   decision: z.enum(['allow-once', 'reject', 'cancel', 'expire']).optional(),

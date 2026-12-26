@@ -34,6 +34,12 @@ export function sessionpageBootFailures() {
  * 只读可能忙的那几行(在干活的、Life 里压着待投递的),每一拍不随闲着的会话数长(#3340)。本机读数,❌ 进云端摘要。
  */
 export function sessionpageVersionSwitchActivity(): { busy: boolean; busyAgents: number } {
+  const busy = interruptibleSessions()
+  return { busy: hasAgentInstallsInProgress() || integrationConnectionService.hasPendingAuthorizations() || busy.size > 0, busyAgents: busy.size }
+}
+
+/** The sessions this process's end would interrupt. */
+export function interruptibleSessions(): Set<string> {
   const busy = new Set(activeSessionStates()
     .filter(session => busyForVersionSwitch(parseAgentStatusView(session.status ?? null), session.runtime, sessionProcess(session.conversationId)?.home ?? null))
     .map(session => session.conversationId))
@@ -43,5 +49,5 @@ export function sessionpageVersionSwitchActivity(): { busy: boolean; busyAgents:
     const view = stored.hold?.reason === 'user-stop' ? lifeStore.pending(sessionId) : { ...pending, ownIds: {} }
     if (pending.dispatching.length > 0 || shouldStartOnHydrate(hydrateLife(stored), view)) busy.add(sessionId)
   }
-  return { busy: hasAgentInstallsInProgress() || integrationConnectionService.hasPendingAuthorizations() || busy.size > 0, busyAgents: busy.size }
+  return busy
 }

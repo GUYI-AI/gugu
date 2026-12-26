@@ -24,6 +24,27 @@ import { hostCliKey, hostCliSchema } from './host-cli';
  * 所以这份上下文**每次现算**,派生缓存用 `agentRunContextKey` 当键 —— 输入变了自然查不中,
  * 没有人需要记得。
  */
+/** What one sandboxed launch may touch. The host decides it whole (`sandbox-plan.ts`); the worker only applies it. */
+export const agentSandboxPlanSchema = z.object({
+  /** The project (first), this session's own config folder and this start's private temp folder. */
+  write: z.array(z.string()).min(1),
+  read: z.array(z.string()),
+  /** Inside `write`, but never writable: settings a session outside the sandbox would later run. */
+  keep: z.array(z.string()),
+  /** Never readable but for what `read` names in them, wherever they are: the person's config folder of this harness, with its sign-in. */
+  hide: z.array(z.string()),
+  /** `host:port` of Gugu's own local services; nothing else is reachable. */
+  loopback: z.array(z.string()),
+  tmp: z.string(),
+  /** Files Gugu hands this session go here, read-only inside: writable, it could be swapped for a link before Gugu writes. */
+  handed: z.string(),
+  /** Variables besides TMPDIR this harness takes its temp folder from. */
+  tmpEnv: z.array(z.string()),
+  /** What a person reads when the sandbox does not start, in the host's language; `{name}` is filled in where it fails. */
+  failed: z.object({ missing: z.string(), ubuntu: z.string(), denied: z.string(), linkedFolder: z.string() }),
+});
+export type AgentSandboxPlan = z.infer<typeof agentSandboxPlanSchema>;
+
 export const agentRunContextSchema = z.object({
   /** 选中的那一份二进制(解析失败也是一个答案,带着诊断原文)。 */
   cli: hostCliSchema,
@@ -99,6 +120,8 @@ export const agentRunContextSchema = z.object({
    * 在主进程算,理由同 `cli`:配对要读版本、可能要下载,worker 看不见也不该自己做。
    */
   acpAdapterEntry: z.string().optional(),
+  /** Absent = sandbox off, and the launch is exactly the one Gugu makes without a sandbox (`@@@box`). */
+  sandbox: agentSandboxPlanSchema.optional(),
 });
 
 export type AgentRunContext = z.infer<typeof agentRunContextSchema>;

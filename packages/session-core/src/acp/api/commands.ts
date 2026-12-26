@@ -159,8 +159,10 @@ export const steerQueuedPromptCommandSchema = z.object({
  * turnId: stop only that turn (`SessionState.activeTurnId` as the caller read it); once it ended there is nothing to stop.
  * forMessage: gugu stops the turn so a message can go in; its outcome is then `interrupted_for_message`, not a stop.
  */
+/** beforeStop: the session stops right after this turn ends, so nothing its runtime still holds starts another. */
 export const cancelTurnCommandSchema = z.object({
   sessionId: z.string(), turnId: z.string().optional(), personStop: z.literal(true).optional(), forMessage: z.literal(true).optional(),
+  beforeStop: z.literal(true).optional(),
 });
 /** #5117 停一个后台任务;`taskId` 是派发它那次调用的 tool_use id(或供应商的 task id)。 */
 export const stopBackgroundTaskCommandSchema = z.object({

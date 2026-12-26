@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAST_AGENT_MOUNT_SETTING } from '@gugu/core/cloud/groupMounts';
 import { queryClient } from '@/lib/replica';
 import { freshReplicaAccount } from '../../../../../../../tests/support/replicaAccount';
-import { retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
+import { noteGroupAgentFolder, retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
 
 const settings = vi.hoisted(() => ({ reads: [] as ((value: Record<string, unknown>) => void)[] }));
 
@@ -55,5 +55,22 @@ describe('useGroupFolderMemory', () => {
 
     await act(async () => { settings.reads.shift()!(seat('d2', '/two')); });
     expect(seen.at(-1)).toMatchObject({ state: 'value', value: { deviceId: 'd2', path: '/two' } });
+  });
+
+  it('a page opened again shows the folder read before while it reads again, and the one just used', async () => {
+    await act(async () => { root.render(<Probe />); });
+    await act(async () => { settings.reads.shift()!(seat('d1', '/one')); });
+    await act(async () => { root.render(null); });
+    seen = [];
+    await act(async () => { root.render(<Probe />); });
+    expect(seen[0]).toMatchObject({ state: 'value', value: { deviceId: 'd1', path: '/one' } });
+    expect(settings.reads).toHaveLength(1);
+    await act(async () => { settings.reads.shift()!(seat('d1', '/one')); });
+
+    await act(async () => { root.render(null); });
+    noteGroupAgentFolder('chat-1', { deviceId: 'd2', path: '/two' });
+    seen = [];
+    await act(async () => { root.render(<Probe />); });
+    expect(seen[0]).toMatchObject({ state: 'value', value: { deviceId: 'd2', path: '/two' } });
   });
 });

@@ -1,5 +1,8 @@
 import { createVar, keyframes, style } from '@vanilla-extract/css';
 
+/** A row whose long title runs: an agent's, or a topic's in the group sidebar. */
+const ROW = ':is([data-session-id], [data-topic-line])';
+
 export const distance = createVar();
 export const duration = createVar();
 
@@ -27,7 +30,7 @@ export const viewport = style({
   '@media': {
     '(prefers-reduced-motion: no-preference)': {
       selectors: {
-        '[data-session-id]:is(:hover, :focus-visible:not([data-pointer-focus])) &[data-overflow], [data-session-id] button:focus-visible:not([data-pointer-focus]) &[data-overflow]': {
+        [`${ROW}:is(:hover, :focus-visible:not([data-pointer-focus])) &[data-overflow], ${ROW} button:focus-visible:not([data-pointer-focus]) &[data-overflow]`]: {
           ...motion, animationName: revealEnd,
         },
       },
@@ -42,10 +45,10 @@ export const content = style({
   '@media': {
     '(prefers-reduced-motion: no-preference)': {
       selectors: {
-        [`[data-session-id]:is(:hover, :focus-visible:not([data-pointer-focus])) ${viewport}[data-overflow] &`]: {
+        [`${ROW}:is(:hover, :focus-visible:not([data-pointer-focus])) ${viewport}[data-overflow] &`]: {
           ...motion, animationName: revealTitle,
         },
-        [`[data-session-id] button:focus-visible:not([data-pointer-focus]) ${viewport}[data-overflow] &`]: {
+        [`${ROW} button:focus-visible:not([data-pointer-focus]) ${viewport}[data-overflow] &`]: {
           ...motion, animationName: revealTitle,
         },
       },

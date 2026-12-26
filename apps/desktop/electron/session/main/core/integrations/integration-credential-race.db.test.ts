@@ -22,6 +22,11 @@ const doubles = vi.hoisted(() => ({
   verify: null as null | ((credentials: unknown) => Promise<unknown>),
 }));
 vi.mock('./integration-credential-store-instance', () => ({ get integrationCredentialStore() { return doubles.store; } }));
+// The renewal asks the shared store whether it can save; the credentials below go to this test's own store.
+vi.mock('../secrets/encrypted-app-secrets-store', async original => ({
+  ...(await original<typeof import('../secrets/encrypted-app-secrets-store')>()),
+  encryptedAppSecretsStore: { readyToSave: async () => {} },
+}));
 vi.mock('./platform-credentials-instance', () => ({ platformCredentials: { isPlatformProvider: () => false, custody: () => 'local' } }));
 vi.mock('./mcp-oauth-flow', async original => ({
   ...(await original<typeof import('./mcp-oauth-flow')>()),
@@ -120,11 +125,24 @@ describe('token refresh racing a change by the person', () => {
 describe('connection check racing a change by the person', () => {
   beforeEach(async () => { await store.upsertAccount(ID, { accountId: 'account', credentials: oauth('current', 3600) as never }); });
 
-  it('saves credentials the check returns when nothing changed meanwhile', async () => {
-    doubles.verify = async () => ({ connected: true, credentials: oauth('verified', 3600) });
-    const status = await new IntegrationConnectionService().checkConnection(ID, CAPABILITIES, 'account');
-    expect(status.connected).toBe(true);
-    expect((await stored())?.tokens?.access_token).toBe('verified');
+  // Connecting makes two readers check at once (the card's and the panel's). Both read the same record, so both answers hold.
+  it('answers connected to every check running at once after connecting, and leaves the record alone', async () => {
+    const service = new IntegrationConnectionService();
+    const saved = { host: 'https://forge.invalid', token: 'fixture-secret' };
+    const accountId = `${saved.host}:person`;
+    for (let round = 0; round < 8; round += 1) {
+      doubles.verify = async credentials => ({ connected: true, credentials, account: { id: 'person', host: saved.host } });
+      expect(await service.connect(ID, saved)).toMatchObject({ success: true });
+      const before = await store.getAccount(ID, accountId);
+      const network = deferred<unknown>();
+      const verify = vi.fn(() => network.promise);
+      doubles.verify = verify;
+      const checks = [1, 2].map(() => service.checkConnection(ID, CAPABILITIES, accountId));
+      await vi.waitFor(() => expect(verify).toHaveBeenCalledTimes(2));
+      network.resolve({ connected: true, credentials: saved });
+      expect((await Promise.all(checks)).map(status => status.connected)).toEqual([true, true]);
+      expect(await store.getAccount(ID, accountId)).toEqual(before);
+    }
   });
 
   it.each(['disconnect', 'reauthorize'] as const)('does not write the checked credentials back after a %s during it', async change => {
@@ -136,7 +154,8 @@ describe('connection check racing a change by the person', () => {
     else await store.upsertAccount(ID, { accountId: 'account', credentials: oauth('reauthorized', 3600) as never });
     network.resolve({ connected: true, credentials: oauth('checked-old-grant', 3600) });
     const status = await check;
-    expect(status.connected).toBe(false);
+    // Whether the account is there now, not when the check began.
+    expect(status.connected).toBe(change === 'reauthorize');
     if (change === 'disconnect') expect(await store.getAccount(ID, 'account')).toBeNull();
     else expect((await stored())?.tokens?.access_token).toBe('reauthorized');
   });

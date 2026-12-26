@@ -8,7 +8,7 @@ import { MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { registerSessionLocaleResources, translateSessionMessage } from '@renderer/localization/locale-store'
 import { until } from '../../../../../../../tests/support/awaitCondition'
-import { queryClient as replicaClient } from '@/lib/replica'
+import { followRendererSession, queryClient as replicaClient } from '@/lib/replica'
 import { modalStore } from '@renderer/lib/modal/modal-store'
 import type { AgentPayload } from '@shared/core/agents/agent-payload'
 import '@/styles/tokens.css'
@@ -39,7 +39,7 @@ vi.mock('@renderer/lib/stores/use-agents', () => ({
 
 Object.defineProperty(window, 'electronAPI', {
   configurable: true,
-  value: { invoke: async () => [], eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
+  value: { invoke: async (channel: string) => channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false } : [], eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
     subscribeAppActive: (listener: (active: boolean) => void) => { listener(true); return () => {} },
   },
 })
@@ -52,6 +52,7 @@ let host: HTMLDivElement | null = null
 let store: InstanceType<typeof AcpChatStore> | null = null
 let client: QueryClient | null = null
 
+followRendererSession('SIGNED_IN', 'reader')
 beforeEach(() => { replicaClient.clear() })
 
 afterEach(() => {

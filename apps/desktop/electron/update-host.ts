@@ -6,7 +6,6 @@ import {
   // @@@5747 Electron 自带的那个 autoUpdater(Squirrel 的直接封装),与 electron-updater 的同名导出
   // 不是一个东西。停机跑完之后要的正是它:它才会走 Squirrel 的「装完并重新打开」。
   autoUpdater as nativeAutoUpdater,
-  dialog,
   shell,
   type BrowserWindow,
 } from 'electron'
@@ -35,7 +34,9 @@ import { createUpdateChecks } from './update-check'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { hostCopy } from './host-locale-store'
-import { hostText, updateRestartCopy } from '../shared/host-localization'
+import { hostText, interruptCopy } from '../shared/host-localization'
+import { confirmInterrupt } from './confirm-interrupt'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 type UpdateCheckResult = {
   success: boolean
@@ -105,7 +106,7 @@ export function configureAutoUpdater(deps: { tier: string }) {
     try {
       const count = reportInstallerFailures({
         logPath: installerFailureLogPath(process.env.LOCALAPPDATA, process.execPath),
-        seenPath: join(app.getPath('userData'), 'installer-failures-reported'),
+        seenPath: dataPath(app.getPath('userData'), 'installer-failures-reported'),
         report: (entry) => updaterLogger.error({ entry }, '[updater] 上一次 Windows 安装没有完成(安装器记录)'),
       })
       if (count) updaterLogger.warn({ count }, '[updater] 已记下安装器留下的失败记录')
@@ -164,7 +165,7 @@ interface UpdateHostDeps {
   focusMainWindow: () => void
   noteQuitIntent: () => void
   sendUiEvent: <T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]) => void
-  loadEmdashBridge: () => { sessionpageVersionSwitchActivity(): { busyAgents: number } } | null
+  busyAgents: () => Promise<number | null>
 }
 
 /**
@@ -173,7 +174,7 @@ interface UpdateHostDeps {
  */
 export function createUpdateHost(deps: UpdateHostDeps) {
   const { updaterLogger, updateChannel, updateFeed, updateFeedConfig, localSigning } = deps.setup
-  const { buildDistribution, isTestMode, focusMainWindow, noteQuitIntent, sendUiEvent, loadEmdashBridge } = deps
+  const { buildDistribution, isTestMode, focusMainWindow, noteQuitIntent, sendUiEvent } = deps
 
   const updaterPolicy = resolveUpdaterPolicy({
     isPackaged: app.isPackaged,
@@ -380,23 +381,10 @@ export function createUpdateHost(deps: UpdateHostDeps) {
       start: startMacDmgDownload,
     },
     updateQuit,
-    busyAgents: () => loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
-    confirmInterrupt: async (count) => {
+    busyAgents: deps.busyAgents,
+    confirmInterrupt: (count) => {
       focusMainWindow()
-      const copy = updateRestartCopy(hostCopy(), count)
-      const options = {
-        type: 'question' as const,
-        message: copy.title,
-        detail: copy.detail,
-        buttons: [copy.restart, copy.later],
-        defaultId: 1,
-        cancelId: 1,
-      }
-      const mainWindow = deps.mainWindow()
-      const { response } = await (mainWindow && !mainWindow.isDestroyed()
-        ? dialog.showMessageBox(mainWindow, options)
-        : dialog.showMessageBox(options))
-      return response === 0
+      return confirmInterrupt(deps.mainWindow(), interruptCopy(hostCopy(), 'updateRestart', count))
     },
     logInfo: (message, detail) => updaterLogger.info(detail ?? {}, message),
     logWarn: (message, detail) => updaterLogger.warn(detail ?? {}, message),

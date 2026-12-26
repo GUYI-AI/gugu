@@ -1,17 +1,16 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
-import { Heart, PhoneChatHeart, PhoneChatSmile, Smile } from '@/lib/icons'
+import { Heart, PhoneChatHeart, PhoneChatSmile, Smile, Sticker } from '@/lib/icons'
 import { Hint } from '../ui/Tooltip'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
 import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
-import pigeonTabArt from '@/assets/illustrations/buddy-24.svg'
-import { pigeonPackItems } from './sticker-library/pigeonPack'
 import { CustomStickerShelf } from './CustomStickerShelf'
 import { usePhoneEmojiRows } from './use-phone-emoji-rows'
+import { cn } from '@/lib/cn'
 import { FluentEmoji } from './FluentEmoji'
 import { composerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
 import './sticker-library/stickerPicker.css'
@@ -27,24 +26,21 @@ type Props = {
   accountId?: string | null; shelfUserId?: string | null; onClose: () => void
   /** On the phone the picker fills the composer's tray, in the keyboard's measured place; elsewhere it is a popover. */
   mobile: boolean
+  /** The composer box. The popover opens above it, so what a pick adds to the draft stays in sight. */
+  anchor?: ComponentProps<typeof PopoverContent>['anchor']
   onEmoji: (emoji: string) => void; onSticker?: (id: string, signal: AbortSignal) => Promise<boolean>
   onPackSticker?: (read: PackReader, signal: AbortSignal) => Promise<boolean>
 }
-function pigeonTab(mobile: boolean, send: Props['onPackSticker']) {
-  const cover = pigeonPackItems[0]?.thumbnail
-  return send && cover ? { send, cover: mobile ? pigeonTabArt : cover, iconSize: mobile ? 24 : 22 } : null
-}
-
 function expressionIcons(mobile: boolean) {
   return mobile ? { EmojiIcon: PhoneChatSmile, FavoritesIcon: PhoneChatHeart } : { EmojiIcon: Smile, FavoritesIcon: Heart }
 }
 
-export default function ComposerExpressionPicker({ accountId, shelfUserId, mobile, onClose, onEmoji, onSticker, onPackSticker }: Props) {
+export default function ComposerExpressionPicker({ accountId, shelfUserId, mobile, anchor, onClose, onEmoji, onSticker, onPackSticker }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
-  const { EmojiIcon, FavoritesIcon } = expressionIcons(mobile)
+  const { EmojiIcon, FavoritesIcon } = expressionIcons(mobile), iconSize = mobile ? 20 : 18
   const favorites = shelfUserId && onSticker ? { userId: shelfUserId, send: onSticker } : null
-  const pack = pigeonTab(mobile, onPackSticker)
+  const pack = onPackSticker ? { send: onPackSticker } : null
   const [tab, setTab] = useState<Tab>('emoji')
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -67,7 +63,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
     emojiGrid.current?.querySelectorAll('button')[Math.max(0, Math.min(active + delta[event.key]!, total - 1))]?.focus()
   }
   const section = (group: 'recent' | 'all', items: typeof all, start: number) => <section aria-labelledby={id + group}>
-    <h3 id={id + group} className="px-1 pb-1 pt-2 text-[length:var(--font-caption)] font-medium text-[var(--muted-fg)]">{tr(group)}</h3>
+    <h3 id={id + group} className="px-2 pb-1 pt-2 text-[length:var(--font-caption)] font-medium text-[var(--muted-fg)]">{tr(group)}</h3>
     <div className="grid grid-cols-9">
       {items.map((item, n) => {
         const name = i18n.language.startsWith('zh') ? item.zh : item.en
@@ -84,46 +80,47 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, mobil
     </div>
   </section>
   const emoji = <div ref={emojiGrid} data-composer-emoji-grid="" role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
-    className={mobile ? undefined : 'max-h-[min(21rem,44dvh)] overflow-y-auto'}>
+    className={mobile ? undefined : 'gg-expression-scroll'}>
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
   </div>
+  const panel = mobile ? 'px-3 pb-2' : 'gg-expression-panel'
   const body = <Tabs.Root data-phone-flow-expression-tabs={mobile || undefined} value={tab} onValueChange={next => {
     if (next === tab || !(next === 'emoji' || (next === 'stickers' && favorites) || (next === 'pigeon' && pack))) return
     setTab(next); setQuery(''); setActive(0)
   }}>
-    <Tabs.Panel value="emoji" className="px-3 pb-2">
+    <Tabs.Panel value="emoji" className={panel}>
       {emoji}
     </Tabs.Panel>
-    {favorites && <Tabs.Panel value="stickers" className="gg-sticker-favorites-panel px-3 pb-2">
+    {favorites && <Tabs.Panel value="stickers" className={cn('gg-sticker-favorites-panel', panel)}>
       <div className="gg-sticker-search">
         <SearchField maxLength={80} aria-label={tr('findStickers')} placeholder={tr('findStickers')} value={query}
           onChange={event => setQuery(event.currentTarget.value)} />
       </div>
       <CustomStickerShelf userId={favorites.userId} query={query} pasteActive={tab === 'stickers'} onPickSticker={favorites.send} onSent={finish} />
     </Tabs.Panel>}
-    {pack && <Tabs.Panel value="pigeon" className="px-3 pb-2">
+    {pack && <Tabs.Panel value="pigeon" className={panel}>
       <PigeonStickerShelf label={tr('pigeonPack')} onPick={pack.send} onSent={finish} />
     </Tabs.Panel>}
     <Tabs.List activateOnFocus={false} aria-label={tr('title')} data-expression-footer
       className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-2">
       <Hint side="top" label={tr('emoji')}>
         <Tabs.Tab ref={defaultTab} value="emoji" aria-label={tr('emoji')} render={<Button variant="ghost" size="icon"
-          className="gg-composer-expression-tab"><EmojiIcon size={18} aria-hidden="true" /></Button>} />
+          className="gg-composer-expression-tab"><EmojiIcon size={iconSize} aria-hidden="true" /></Button>} />
       </Hint>
       {favorites && <Hint side="top" label={tr('favorites')}>
         <Tabs.Tab value="stickers" aria-label={tr('favorites')} render={<Button variant="ghost" size="icon"
-          className="gg-composer-expression-tab"><FavoritesIcon size={18} aria-hidden="true" /></Button>} />
+          className="gg-composer-expression-tab"><FavoritesIcon size={iconSize} aria-hidden="true" /></Button>} />
       </Hint>}
       {pack && <Hint side="top" label={tr('pigeonPack')}>
         <Tabs.Tab value="pigeon" aria-label={tr('pigeonPack')} render={<Button variant="ghost" size="icon"
-          className="gg-composer-expression-tab"><img src={pack.cover} alt="" width={pack.iconSize} height={pack.iconSize} /></Button>} />
+          className="gg-composer-expression-tab"><Sticker size={iconSize} aria-hidden="true" /></Button>} />
       </Hint>}
     </Tabs.List>
   </Tabs.Root>
-  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog" onPaste={event => event.stopPropagation()}
+  if (!mobile) return <PopoverContent anchor={anchor} side="top" sideOffset={8} align="start" role="dialog" onPaste={event => event.stopPropagation()}
     initialFocus={interaction => interaction === 'keyboard' ? defaultTab.current : false}
-    finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
+    finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(24rem,calc(100vw-1rem))] p-0">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
   </PopoverContent>
   return <section aria-label={tr('title')} data-testid="chat-composer-expression-panel">{body}</section>
@@ -135,7 +132,7 @@ function ComposerEmojiCell({ glyph, name, label, tabIndex, onFocus, onClick }: {
 }) {
   const [hovered, setHovered] = useState(false), [keyboardFocus, setKeyboardFocus] = useState(false)
   return <Button variant="ghost" type="button" title={name} aria-label={label} tabIndex={tabIndex}
-    className="aspect-square min-h-0 min-w-0 px-0 text-[length:var(--font-heading)] max-[719px]:min-h-0"
+    className="gg-composer-emoji-cell min-h-0 min-w-0 px-0 text-[length:var(--font-heading)] max-[719px]:min-h-0"
     onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true) }}
     onPointerLeave={() => setHovered(false)} onBlur={() => setKeyboardFocus(false)}
     onFocus={event => { setKeyboardFocus(event.currentTarget.matches(':focus-visible')); onFocus() }} onClick={onClick}>

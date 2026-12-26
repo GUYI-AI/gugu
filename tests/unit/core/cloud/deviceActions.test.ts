@@ -1,9 +1,10 @@
 // #7199 第二步:设备动作的收发规矩。被调用方:收到 / 每 15 秒还在跑 / 结果 / 没收到「结果收到」重推 /
 // 按 call_id 去重 / 授权三处各查一次;调用方:不在线不发、10 秒没收到重发一次、30 秒没进度当失联、拿到结果回「结果收到」。
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createDeviceActionHost, type DeviceActionOutcome, type DeviceActionProvider } from '@gugu/core/cloud/deviceActionHost'
-import { createDeviceActionCaller, type DeviceActionCaller, type DeviceActionTarget } from '@gugu/core/cloud/deviceActionCaller'
+import { createDeviceActionHost, type DeviceActionHostText, type DeviceActionOutcome, type DeviceActionProvider } from '@gugu/core/cloud/deviceActionHost'
+import { createDeviceActionCaller, type DeviceActionCaller, type DeviceActionCallerText, type DeviceActionTarget } from '@gugu/core/cloud/deviceActionCaller'
 import { DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
+import { hostCatalog, hostText } from '../../../../apps/desktop/shared/host-localization'
 import {
   DEVICE_ACTION_PROGRESS_EVENT,
   DEVICE_ACTION_RESULT_ACK_RPC_TYPE,
@@ -14,6 +15,13 @@ import {
   readDeviceActionResult,
   type DeviceActionsCapability,
 } from '@gugu/core/shared/deviceActions'
+
+const sayIn = (locale: 'zh-CN' | 'en-US') => (text: DeviceActionCallerText, values: Readonly<Record<string, string>> = {}) =>
+  hostText(hostCatalog(locale).deviceActionCaller[text], values)
+const say = sayIn('zh-CN')
+const hostSayIn = (locale: 'zh-CN' | 'en-US') => (text: DeviceActionHostText, values: Readonly<Record<string, string>> = {}) =>
+  hostText(hostCatalog(locale).deviceActionHost[text], values)
+const hostSay = hostSayIn('zh-CN')
 
 afterEach(() => {
   vi.useRealTimers()
@@ -49,6 +57,7 @@ describe('被调用方(DeviceActionHost)', () => {
   it('preserves optional task metadata across the wire while keeping older calls compatible', async () => {
     const callers: unknown[] = []
     const host = createDeviceActionHost({
+      say: hostSay,
       provider: provider({ run: async (_action, _args, ctx) => { callers.push(ctx.caller); return { ok: true, data: null } } }),
       publishEvent: () => undefined,
     })
@@ -65,6 +74,7 @@ describe('被调用方(DeviceActionHost)', () => {
     vi.useFakeTimers()
     let remaining: (() => number) | undefined
     const host = createDeviceActionHost({
+      say: hostSay,
       provider: provider({ run: async (_action, _args, ctx) => {
         remaining = ctx.remainingMs
         return new Promise<DeviceActionOutcome>(() => undefined)
@@ -86,7 +96,7 @@ describe('被调用方(DeviceActionHost)', () => {
     const events: Array<Record<string, unknown>> = []
     const record = vi.fn<NonNullable<DeviceActionProvider['record']>>()
     const p = provider({ record })
-    const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
     const reply = await host.handleCall(call())
     expect(reply.result).toMatchObject({ state: 'accepted', call_id: 'c1' })
     await vi.advanceTimersByTimeAsync(0)
@@ -111,7 +121,7 @@ describe('被调用方(DeviceActionHost)', () => {
 
   it('开始前就没授权:直接在应答里回 not_granted,❌ 执行', async () => {
     const p = provider({ granted: () => false })
-    const host = createDeviceActionHost({ provider: p, publishEvent: () => undefined })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: () => undefined })
     const reply = await host.handleCall(call())
     expect(readDeviceActionResult(reply.result)).toMatchObject({ ok: false, code: 'not_granted' })
     expect(p.runs).toBe(0)
@@ -125,7 +135,7 @@ describe('被调用方(DeviceActionHost)', () => {
       granted: () => granted,
       run: () => new Promise<DeviceActionOutcome>(() => undefined),
     })
-    const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
     await host.handleCall(call({ timeout_ms: 120_000 }))
     await vi.advanceTimersByTimeAsync(15_000)
     expect(events.filter((e) => e.type === DEVICE_ACTION_PROGRESS_EVENT)).toHaveLength(1)
@@ -134,6 +144,23 @@ describe('被调用方(DeviceActionHost)', () => {
     const result = events.find((e) => e.type === DEVICE_ACTION_RESULT_EVENT)
     expect(readDeviceActionResult(result?.result)).toMatchObject({ ok: false, code: 'revoked' })
     host.dispose()
+  })
+
+  // The grants can be another process's (a desktop's window): that one not answering is not the person taking one back.
+  it('执行中或交结果前查不到授权:回 no_answer,结果不交出,❌ 说成授权被撤销', async () => {
+    vi.useFakeTimers()
+    for (const run of [() => new Promise<DeviceActionOutcome>(() => undefined), async (): Promise<DeviceActionOutcome> => ({ ok: true, data: { secret: 1 } })]) {
+      const events: Array<Record<string, unknown>> = []
+      let asked = 0
+      const p = { ...provider({ run }), permit: () => asked++ === 0 ? { ok: true as const } : { ok: false as const, code: 'no_answer' as const, message: 'the window did not answer' } }
+      const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+      await host.handleCall(call({ timeout_ms: 120_000 }))
+      await vi.advanceTimersByTimeAsync(15_000)
+      const result = readDeviceActionResult(events.find((e) => e.type === DEVICE_ACTION_RESULT_EVENT)?.result)
+      expect(result).toMatchObject({ ok: false, code: 'no_answer', message: expect.stringContaining('the window did not answer') })
+      expect(JSON.stringify(result)).not.toMatch(/secret|撤销/)
+      host.dispose()
+    }
   })
 
   it('交结果前授权已撤:结果不交出,回 revoked(如实说动作可能已经做了)', async () => {
@@ -146,7 +173,7 @@ describe('被调用方(DeviceActionHost)', () => {
         return { ok: true, data: { secret: 1 } }
       },
     })
-    const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
     await host.handleCall(call())
     await new Promise((r) => setTimeout(r, 0))
     const result = readDeviceActionResult(events.find((e) => e.type === DEVICE_ACTION_RESULT_EVENT)?.result)
@@ -159,6 +186,7 @@ describe('被调用方(DeviceActionHost)', () => {
     vi.useFakeTimers()
     const events: Array<Record<string, unknown>> = []
     const host = createDeviceActionHost({
+      say: hostSay,
       provider: provider({ run: () => new Promise<DeviceActionOutcome>(() => undefined) }),
       publishEvent: (e) => { events.push(e as Record<string, unknown>) },
     })
@@ -171,11 +199,39 @@ describe('被调用方(DeviceActionHost)', () => {
     host.dispose()
   })
 
+  it('says why it refused or stopped in the language of the app', async () => {
+    vi.useFakeTimers()
+    const HAN = /\p{Script=Han}/u
+    const messages: string[] = []
+    const permits = { gone: { ok: false, code: 'not_granted', message: 'Calendar is off' }, unknown: { ok: false, code: 'no_answer', message: 'the window did not answer' } } as const
+    const never = () => new Promise<DeviceActionOutcome>(() => undefined)
+    const done = async (): Promise<DeviceActionOutcome> => ({ ok: true, data: null })
+    for (const [run, later] of [[never, null], [never, permits.gone], [never, permits.unknown], [done, permits.gone], [done, permits.unknown]] as const) {
+      const events: Array<Record<string, unknown>> = []
+      let asked = 0
+      const host = createDeviceActionHost({ say: hostSayIn('en-US'), provider: { ...provider({ run }), permit: () => (asked++ && later) || { ok: true } }, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
+      await host.handleCall(call({ timeout_ms: 20_000 }))
+      const taken = readDeviceActionResult((await host.handleCall(call({ action: 'other' }))).result)
+      await vi.advanceTimersByTimeAsync(20_000)
+      for (const result of [taken, readDeviceActionResult(events.find((e) => e.type === DEVICE_ACTION_RESULT_EVENT)?.result)]) messages.push(result?.ok === false ? result.message : '')
+      host.dispose()
+    }
+    const host = createDeviceActionHost({ say: hostSayIn('en-US'), provider: provider(), publishEvent: () => undefined })
+    for (const payload of [{}, call({ deadline_at: new Date(Date.now() - 1).toISOString() })]) {
+      const result = readDeviceActionResult((await host.handleCall(payload)).result)
+      messages.push(result?.ok === false ? result.message : '')
+    }
+    expect(new Set(messages).size).toBe(8)
+    for (const message of messages) expect(message).not.toMatch(HAN)
+    expect(messages).toContain('Not finished within 20 seconds. It was asked to stop, but part of it may be done, and the result is not confirmed. Check before trying again.')
+    expect(messages.filter((message) => message.includes('Calendar is off'))).toHaveLength(2)
+  })
+
   it('过了最晚开始时刻才收到:回 expired,❌ 执行;要确认的在应答里回 needs_confirmation', async () => {
     const p = provider({
       preflight: (_action, args) => (args.confirmed === true ? null : { ok: false, code: 'needs_confirmation', message: '要确认', confirm: { question: '建吗?' } }),
     })
-    const host = createDeviceActionHost({ provider: p, publishEvent: () => undefined })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: () => undefined })
     const late = await host.handleCall(call({ call_id: 'late', deadline_at: new Date(Date.now() - 1).toISOString() }))
     expect(readDeviceActionResult(late.result)).toMatchObject({ ok: false, code: 'expired' })
     const ask = await host.handleCall(call({ call_id: 'ask' }))
@@ -191,7 +247,7 @@ describe('被调用方(DeviceActionHost)', () => {
       preflight: () => ({ ok: false, code: 'needs_confirmation', message: '要确认', confirm: { question: '建吗?' } }),
       record: (entry) => { records.push({ ...entry }) },
     })
-    const host = createDeviceActionHost({ provider: p, publishEvent: () => undefined })
+    const host = createDeviceActionHost({ say: hostSay, provider: p, publishEvent: () => undefined })
     const caller = { agent_user_id: 'a1', name: '助理' }
     await host.handleCall(call({ call_id: 'denied', caller }))
     await host.handleCall(call({ call_id: 'late', caller, deadline_at: new Date(Date.now() - 1).toISOString() }))
@@ -229,7 +285,7 @@ describe('调用方(DeviceActionCaller)', () => {
         { name: 'mail.send', group: 'mail', title: '发邮件', description: 'send', risk: 'high', confirm: 'always', input_schema: { type: 'object' }, available: false, unavailable_reason: 'not_granted', unavailable_detail: '去连上邮件' },
       ],
     }
-    const caller = createDeviceActionCaller({ listDevices: async () => [target({ actions: big }), target({ device_id: 'old', actions: undefined })], rpc: async () => ({ result: null }) })
+    const caller = createDeviceActionCaller({ say, listDevices: async () => [target({ actions: big }), target({ device_id: 'old', actions: undefined })], rpc: async () => ({ result: null }) })
     const all = await caller.describe()
     expect(all[0]).toMatchObject({ timezone: 'Asia/Shanghai', groups: [
       { group: 'calendar', available: true, actions: ['calendar.events.create', 'calendar.events.list'] },
@@ -248,7 +304,7 @@ describe('调用方(DeviceActionCaller)', () => {
 
   it('设备离线:当场说清是哪台,❌ 发出去', async () => {
     const rpc = vi.fn()
-    const caller = createDeviceActionCaller({ listDevices: async () => [target({ online: false })], rpc })
+    const caller = createDeviceActionCaller({ say, listDevices: async () => [target({ online: false })], rpc })
     const result = await caller.call({ deviceId: 'mac', action: 'calendar.events.create' })
     expect(result).toMatchObject({ ok: false, code: 'device_offline' })
     expect(!result.ok && result.message).toContain('MacBook')
@@ -257,7 +313,7 @@ describe('调用方(DeviceActionCaller)', () => {
 
   it('发出去之前先问人要缺的授权:被拒就在这里结束、❌ 发出去;放行才发', async () => {
     const rpc = vi.fn()
-    const caller = createDeviceActionCaller({ listDevices: async () => [target()], rpc })
+    const caller = createDeviceActionCaller({ say, listDevices: async () => [target()], rpc })
     const askGrant = vi.fn(async () => ({ code: 'not_granted' as const, message: 'The person declined "Calendar"' }))
     expect(await caller.call({ deviceId: 'mac', action: 'calendar.events.create', askGrant })).toMatchObject({ ok: false, code: 'not_granted', message: expect.stringContaining('declined') })
     expect(askGrant).toHaveBeenCalledOnce()
@@ -268,17 +324,36 @@ describe('调用方(DeviceActionCaller)', () => {
 
   it('不在账号下 / 没登记这个动作 / 老版本不登记:各自一个码,都 ❌ 发出去', async () => {
     const rpc = vi.fn()
-    const caller = createDeviceActionCaller({ listDevices: async () => [target(), target({ device_id: 'old', actions: undefined })], rpc })
+    const caller = createDeviceActionCaller({ say, listDevices: async () => [target(), target({ device_id: 'old', actions: undefined })], rpc })
     expect(await caller.call({ deviceId: 'nope', action: 'x' })).toMatchObject({ code: 'unknown_device' })
     expect(await caller.call({ deviceId: 'mac', action: 'shell.run' })).toMatchObject({ code: 'unknown_action' })
     expect(await caller.call({ deviceId: 'old', action: 'calendar.events.create' })).toMatchObject({ code: 'unsupported' })
     expect(rpc).not.toHaveBeenCalled()
   })
 
+  it('says why a call did not go through in the language of the computer that made it', async () => {
+    const old = target({ device_id: 'old', actions: undefined })
+    const devices = [target(), old, target({ device_id: 'off', online: false, last_seen_at: null }), target({ device_id: 'other', this_machine: false })]
+    const rpc = async () => ({ error: { code: 'device_scope_mismatch', message: '设备能力只能由这台设备上的任务 Agent 使用。' } })
+    const messages = async (locale: 'zh-CN' | 'en-US') => {
+      const caller = createDeviceActionCaller({ say: sayIn(locale), listDevices: async () => devices, rpc })
+      const said = [await caller.describe('nope').catch((error: Error) => error.message), await caller.describe('mac', { name: 'x' }).catch((error: Error) => error.message)]
+      for (const [deviceId, action] of [['nope', 'x'], ['mac', 'shell.run'], ['old', 'x'], ['off', 'x'], ['other', 'x'], ['mac', 'calendar.events.create']] as const) {
+        const result = await caller.call({ deviceId, action })
+        said.push(result.ok ? 'ok' : result.message)
+      }
+      return said
+    }
+    const english = await messages('en-US')
+    expect(english).toHaveLength(8)
+    for (const message of english) expect(message).not.toMatch(/\p{Script=Han}|\{\w+\}/u)
+    for (const message of await messages('zh-CN')) expect(message).toMatch(/\p{Script=Han}/u)
+  })
+
   it('咕咕 server 不登记动作:如实说它不提供,❌ 说成版本太旧', async () => {
     const rpc = vi.fn()
     const server = { label: 'cloud-box', host_kind: 'server', actions: undefined }
-    const caller = createDeviceActionCaller({ listDevices: async () => [target({ ...server, device_id: 'srv' }), target({ ...server, device_id: 'other-srv', this_machine: false })], rpc })
+    const caller = createDeviceActionCaller({ say, listDevices: async () => [target({ ...server, device_id: 'srv' }), target({ ...server, device_id: 'other-srv', this_machine: false })], rpc })
     // Called on the server itself, and from another device: neither says "too old" nor sends the agent to the server.
     for (const deviceId of ['srv', 'other-srv']) {
       const result = await caller.call({ deviceId, action: 'clipboard.read' })
@@ -291,7 +366,7 @@ describe('调用方(DeviceActionCaller)', () => {
   it('读取清单失败:带着原因报出来,和「没有动作」「没登记」都不一样,调用 ❌ 发出去', async () => {
     const rpc = vi.fn()
     const failed = { v: 1, read_error: 'boom' }
-    const caller = createDeviceActionCaller({ listDevices: async () => [target({ actions: failed })], rpc })
+    const caller = createDeviceActionCaller({ say, listDevices: async () => [target({ actions: failed })], rpc })
     expect((await caller.describe())[0]).toMatchObject({ groups: null, read_error: 'boom' })
     expect((await caller.describe('mac'))[0]).toMatchObject({ actions: null, read_error: 'boom' })
     expect((await caller.describe('mac', { group: 'calendar' }))[0]).toMatchObject({ actions: null, read_error: 'boom' })
@@ -306,7 +381,7 @@ describe('调用方(DeviceActionCaller)', () => {
   it('收到 → 结果事件 → 回「结果收到」;第一次没收到就用同一个 call_id 重发', async () => {
     const sent: Array<{ type: string; payload: Record<string, unknown> }> = []
     let attempts = 0
-    const caller: DeviceActionCaller = createDeviceActionCaller({
+    const caller: DeviceActionCaller = createDeviceActionCaller({ say,
       listDevices: async () => [target()],
       newCallId: () => 'c9',
       rpc: async (_device, type, payload) => {
@@ -329,7 +404,7 @@ describe('调用方(DeviceActionCaller)', () => {
   })
 
   it('两次都没收到:no_answer(可能是刚关掉 / 断网)', async () => {
-    const caller = createDeviceActionCaller({
+    const caller = createDeviceActionCaller({ say,
       listDevices: async () => [target()],
       rpc: async () => { throw new DeviceRpcTimeoutError('no reply') },
     })
@@ -338,7 +413,7 @@ describe('调用方(DeviceActionCaller)', () => {
 
   it('收到之后 30 秒没有进度:no_answer;有进度就接着等', async () => {
     vi.useFakeTimers()
-    const caller: DeviceActionCaller = createDeviceActionCaller({
+    const caller: DeviceActionCaller = createDeviceActionCaller({ say,
       listDevices: async () => [target()],
       newCallId: () => 'c7',
       rpc: async () => ({ result: { v: 1, call_id: 'c7', state: 'accepted' } }),
@@ -356,7 +431,7 @@ describe('调用方(DeviceActionCaller)', () => {
   })
 
   it('别的调用(另一台设备 / 别人发的)的事件不串到这一次', async () => {
-    const caller: DeviceActionCaller = createDeviceActionCaller({
+    const caller: DeviceActionCaller = createDeviceActionCaller({ say,
       listDevices: async () => [target()],
       newCallId: () => 'mine',
       rpc: async (_d, type) => {
@@ -381,7 +456,7 @@ describe('调用方(DeviceActionCaller)', () => {
 
     it('sends perf.* there and takes its result; asks no grant of this computer for it', async () => {
       const askGrant = vi.fn(async () => null)
-      const caller: DeviceActionCaller = createDeviceActionCaller({
+      const caller: DeviceActionCaller = createDeviceActionCaller({ say,
         listDevices: devices,
         newCallId: () => 'p1',
         rpc: vi.fn(async (deviceId: string, type: string) => {
@@ -396,7 +471,7 @@ describe('调用方(DeviceActionCaller)', () => {
 
     it('a device of another account is not in the list: unknown_device, nothing sent', async () => {
       const rpc = vi.fn()
-      const caller = createDeviceActionCaller({ listDevices: devices, rpc })
+      const caller = createDeviceActionCaller({ say, listDevices: devices, rpc })
       expect(await caller.call({ deviceId: 'someone-elses-mac', action: 'perf.capture' })).toMatchObject({ ok: false, code: 'unknown_device' })
       expect(rpc).not.toHaveBeenCalled()
     })
@@ -404,7 +479,7 @@ describe('调用方(DeviceActionCaller)', () => {
     it('any other action there stays device_scope_mismatch, nothing sent', async () => {
       const rpc = vi.fn()
       const askGrant = vi.fn(async () => null)
-      const caller = createDeviceActionCaller({ listDevices: devices, rpc })
+      const caller = createDeviceActionCaller({ say, listDevices: devices, rpc })
       expect(await caller.call({ deviceId: 'air', action: 'calendar.events.create', askGrant })).toMatchObject({ ok: false, code: 'device_scope_mismatch' })
       expect(rpc).not.toHaveBeenCalled()
       expect(askGrant).not.toHaveBeenCalled()
@@ -413,7 +488,7 @@ describe('调用方(DeviceActionCaller)', () => {
     it('this computer is unchanged: any action goes out and its grant is asked here', async () => {
       const rpc = vi.fn(async (_deviceId: string, _type: string) => ({ result: { v: 1, ok: true, call_id: 'h', data: 1 } }))
       const askGrant = vi.fn(async () => null)
-      const caller = createDeviceActionCaller({ listDevices: devices, rpc })
+      const caller = createDeviceActionCaller({ say, listDevices: devices, rpc })
       for (const action of ['calendar.events.create', 'perf.capture']) {
         expect(await caller.call({ deviceId: 'here', action, askGrant })).toMatchObject({ ok: true })
       }

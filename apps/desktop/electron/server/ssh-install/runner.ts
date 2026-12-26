@@ -21,6 +21,8 @@ import type {
   ServerSshInstallStepId,
 } from '../../../shared/server-ssh-install'
 import { SERVER_SSH_INSTALL_LOG_LINES, SERVER_SSH_INSTALL_STEPS } from '../../../shared/server-ssh-install'
+import { hostText } from '../../../shared/host-localization'
+import { hostCopy, hostLocaleStore } from '../../foundation/host-locale-store'
 import { OFFICIAL_SERVER_DOWNLOAD_BASE } from '../server-download'
 import type { DesktopPackage } from './desktop-download'
 import { existingIdentityScript, parseExistingIdentity, safeSshText, sshAccountLabel, type ExistingDeviceLookup } from './existing-account'
@@ -351,7 +353,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
 
   try {
     // ① 连接 + ② 识别系统:同一次 ssh,认证通过那一刻切到「识别系统」。
-    run.appendLog(`── 连接 ${target.display} ──`)
+    run.appendLog(hostText(hostCopy().sshInstall.logConnect, { machine: target.display }))
     run.setStep('connect', { status: 'running' })
     let found = await probe({ kind: 'total', ms: timeouts.connect }, 'connectTimeout')
     markConnected() // ssh 没打「Authenticated to」(老版本 / Windows)时,拿到结果就算连上了。
@@ -415,10 +417,10 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       const manifest = manifestUrl(deps.downloadBase, deps.channel, found)
       let viaDesktop = !found.fetcher
       if (!viaDesktop) {
-        run.appendLog(`── 在 ${target.display} 上下载 ──`)
+        run.appendLog(hostText(hostCopy().sshInstall.logDownload, { machine: target.display }))
         let total: number | null = null
         const installed = await ssh(
-          installScript({ installUrl, manifestUrl: manifest, channel: deps.channel, backend: deps.backend, downloadBase: customBase }),
+          installScript({ installUrl, manifestUrl: manifest, channel: deps.channel, backend: deps.backend, downloadBase: customBase, locale: hostLocaleStore().current() }),
           {
             limit: { kind: 'idle', ms: timeouts.idle },
             timeoutReason: 'timeout',
@@ -437,14 +439,14 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
         if (installed.code !== 0) {
           if (!isNoInternet(installed)) {
             const detail = installFailureDetail(installed.stderr, installed.stdout)
-            throw new StepFailure(classifyInstallFailure(`${installed.stdout}\n${installed.stderr}`), detail)
+            throw new StepFailure(classifyInstallFailure(installed), detail)
           }
           viaDesktop = true
         }
       }
       if (viaDesktop) {
         // 那台机器上不了网(或没有 curl / wget):本机下好、经 SSH 传过去。
-        run.appendLog(`── 该设备无法连接下载站,改由本机下载后传输 ──`)
+        run.appendLog(hostCopy().sshInstall.logDesktopDownload)
         run.setStep('download', { via: 'desktop', progress: { phase: 'download', done: 0, total: null } })
         let pkg: DesktopPackage
         try {
@@ -467,12 +469,11 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
           { args: buildSshArgs(target, { controlPath: deps.controlPath, persist: deps.controlPersist, remoteCommand: uploadCommand() }), limit: { kind: 'idle', ms: timeouts.idle }, timeoutReason: 'timeout' },
         )
         if (uploaded.code !== 0) {
-          const text = `${uploaded.stdout}\n${uploaded.stderr}`
-          const reason = classifyInstallFailure(text)
-          throw new StepFailure(reason === 'installFailed' ? 'uploadFailed' : reason, lastLines(text))
+          const reason = classifyInstallFailure(uploaded)
+          throw new StepFailure(reason === 'installFailed' ? 'uploadFailed' : reason, lastLines(`${uploaded.stdout}\n${uploaded.stderr}`))
         }
         const installed = await ssh(
-          installFromUploadScript({ installSh: pkg.installSh, channel: deps.channel, version: pkg.version, sha256: pkg.sha256, backend: deps.backend, downloadBase: customBase }),
+          installFromUploadScript({ installSh: pkg.installSh, channel: deps.channel, version: pkg.version, sha256: pkg.sha256, backend: deps.backend, downloadBase: customBase, locale: hostLocaleStore().current() }),
           {
             limit: { kind: 'idle', ms: timeouts.idle },
             timeoutReason: 'timeout',
@@ -484,7 +485,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
         )
         if (installed.code !== 0) {
           const detail = installFailureDetail(installed.stderr, installed.stdout)
-          throw new StepFailure(classifyInstallFailure(`${installed.stdout}\n${installed.stderr}`), detail)
+          throw new StepFailure(classifyInstallFailure(installed), detail)
         }
       }
       didInstall = true
@@ -501,8 +502,8 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       run.setStep('service', { status: 'skipped', skippedBecause: 'alreadyRunning' })
     } else {
       run.setStep('service', { status: 'running', ...(replacing ? { replaces: replacing } : {}) })
-      run.appendLog('── 注册常驻服务 ──')
-      const service = await ssh(serviceScript(), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout' })
+      run.appendLog(hostCopy().sshInstall.logService)
+      const service = await ssh(serviceScript(hostLocaleStore().current()), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout' })
       if (service.code !== 0) throw new StepFailure('serviceFailed', lastLines(`${service.stdout}\n${service.stderr}`))
       didService = true
       const warnings = serviceWarnings(service.stdout)
@@ -519,7 +520,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     // ⑤ 登录:登上桌面此刻登着的那个人。凭证以桌面自己的身份向云端要,经标准输入递过去。
     current = 'login'
     run.setStep('login', { status: 'running' })
-    run.appendLog('── 登录 ──')
+    run.appendLog(hostCopy().sshInstall.logLogin)
     if (found.accounts.some(account => account.userId === userId)) {
       const readIdentity = async () => {
         const reply = await ssh(existingIdentityScript(), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveOutput: true })
@@ -552,7 +553,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       user: found.user,
     })
     if ('error' in grant) throw new StepFailure(grant.error, grant.detail)
-    const login = await ssh(loginScript(grant.deviceCode, machineNameFromTarget(target)), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveOutput: true })
+    const login = await ssh(loginScript(grant.deviceCode, machineNameFromTarget(target), hostLocaleStore().current()), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveOutput: true })
     const outcome = parseLoginOutput(login.stdout)
     if (!outcome.ok) {
       // #6264 这个账号的咕咕 server 数到上限了:说清哪条上限、用了几台,界面就地给「升级会员 / 移除一台机器」。

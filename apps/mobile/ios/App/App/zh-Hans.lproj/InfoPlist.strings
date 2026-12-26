@@ -1,1 +1,5 @@
 "NSPhotoLibraryAddUsageDescription" = "将您选择保存的图片和视频添加到相册。";
+"NSCalendarsUsageDescription" = "用于读取和管理你选择的日历日程，完成你批准的任务。";
+"NSCalendarsFullAccessUsageDescription" = "用于读取和管理你选择的日历日程，完成你批准的任务。";
+"NSCameraUsageDescription" = "用于拍照并发送聊天图片。";
+"NSMicrophoneUsageDescription" = "用于语音输入、与 Agent 语音通话和录制聊天附件。";

@@ -6,7 +6,6 @@ export { serverHome } from './server-home';
  * under account/{data,home}. The preload migrates historical directories before
  * application code loads; retired accounts retain their history outside runtime.
  */
-import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { execFile } from '@gugu/core/local/childProcess'
 import { installationServerNames } from './server-installation'
 import fs from 'node:fs'
@@ -17,6 +16,7 @@ import { SERVER_ACTIVITY_STALE_MS } from '@gugu/core/cloud/serverMachineHealth'
 import type { DeviceConnectVia } from '@gugu/core/shared/types/deviceHost'
 import { readCurrentAccount } from './server-startup'
 import { removeStoredFile } from './stored-path'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export type ServerAccount = {
   userId: string
@@ -134,8 +134,7 @@ export function emailFromAccessToken(accessToken: string): string | null {
     const payload = JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')) as {
       email?: unknown
     }
-    // A phone account's machine alias is not an address anyone owns: such an account has no email to show.
-    return typeof payload.email === 'string' ? accountEmail(payload.email) || null : null
+    return typeof payload.email === 'string' && payload.email ? payload.email : null
   } catch {
     return null
   }
@@ -148,7 +147,7 @@ export function readAccountActivity(
   expectedProcess?: { pid: number | undefined; startedAt: number },
 ): { busy: unknown; at: number; pid: number; startedAt: number } | null {
   try {
-    const activity = JSON.parse(fs.readFileSync(path.join(dataDir, 'activity.json'), 'utf8')) as {
+    const activity = JSON.parse(fs.readFileSync(dataPath(dataDir, 'activity.json'), 'utf8')) as {
       busy?: unknown; at?: unknown; pid?: unknown; startedAt?: unknown
     }
     if (typeof activity.at !== 'number' || !Number.isFinite(activity.at)

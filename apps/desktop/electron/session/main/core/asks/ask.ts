@@ -25,8 +25,8 @@ let hostAskLifecycle: Array<() => void> | null = null;
 
 /**
  * Withdraw the open Asks of one source (of one session, or of all). Explicit interruption or removal of a session withdraws
- * its agent questions, including detached ones whose card only lives in the durable record; an App install outlives that
- * until its own deadline or its call goes away.
+ * its agent questions, including detached ones whose card only lives in the durable record; its removal withdraws its
+ * password requests too. An App install outlives both until its own deadline or its call goes away.
  */
 export function withdrawAll(conversationId: string | undefined, source: AskSource): void {
   if (conversationId && source === 'agent-question') for (const item of readAgentQuestionRecords(conversationId)) {
@@ -61,8 +61,8 @@ export function ask(
   if (!readSessionRow(conversationId)) return Promise.resolve('unavailable');
   if (options.signal?.aborted) return Promise.resolve('withdrawn');
   if (request.origin.source === 'agent-question') rememberAgentQuestion(conversationId, request);
-  const withdrawQuestions = (sessionId: string) => withdrawAll(sessionId, 'agent-question');
-  hostAskLifecycle ??= [sessionEvents.on('session:archived', withdrawQuestions)];
+  const sessionGone = (sessionId: string) => { withdrawAll(sessionId, 'agent-question'); withdrawAll(sessionId, 'password'); };
+  hostAskLifecycle ??= [sessionEvents.on('session:archived', sessionGone), sessionEvents.on('session:deleted', sessionGone)];
   return new Promise((resolve) => {
     let unregisterHumanTool = () => undefined as void;
     const asks = hostAsks.get(conversationId) ?? new Map<string, AskEntry>();
@@ -96,6 +96,15 @@ export function ask(
     syncAsked(conversationId);
     options.onOpened?.();
   });
+}
+
+/** What an open Ask's card shows has moved on (an allowed password run is running): the same Ask, its payload patched. */
+export function amend(conversationId: string, itemId: string, patch: object): void {
+  const entry = hostAsks.get(conversationId)?.get(itemId);
+  if (!entry) return;
+  const { origin } = entry.request;
+  entry.request = { ...entry.request, origin: { ...origin, payload: { ...origin.payload as object, ...patch } } };
+  syncAsked(conversationId);
 }
 
 /** `respond` on a host's ask: refused (it stays asked), lost the race, or settled and handed to the host. */

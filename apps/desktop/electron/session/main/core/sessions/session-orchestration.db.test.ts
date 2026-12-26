@@ -22,6 +22,7 @@ import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
 import { setSessionHostLocale } from '../host-locale';
 import { appsService } from '../apps/apps-root';
+import { recordSessionSandbox } from '../../../../foundation/session-sandbox';
 
 const mocks = vi.hoisted(() => ({
   /** The task search the panel runs (search-service); its own index is covered by its own tests. */
@@ -41,6 +42,12 @@ const mocks = vi.hoisted(() => ({
   lifeRecover: vi.fn((_sessionId: string, _messageId: string, _allowStart: boolean): import('./session-life').QueuedDeliveryRecovery => ({ state: 'waiting' })),
   /** A session's LifeView kind (absent = dormant). */
   lifeKinds: {} as Record<string, string>,
+  /** Why a session's last start failed, as session-life holds it. */
+  lifeStartFailures: {} as Record<string, string>,
+  /** A creation's start passing its identity stage. */
+  lifeStartIdentity: vi.fn(async (_sessionId: string): Promise<'bound' | 'ended'> => 'bound'),
+  /** The library's MCP servers (资源库). */
+  libraryMcp: [] as Array<{ name: string; enabledByDefault: boolean }>,
   emit: vi.fn(),
   on: vi.fn(),
   openFileResultListener: undefined as ((result: { requestId: string; success: boolean; error?: string; openedWith?: string | null; tabs?: SessionPaneTab[]; closed?: boolean }) => void) | undefined,
@@ -60,7 +67,6 @@ const mocks = vi.hoisted(() => ({
       super(`[SESSION_DIRECT_NOT_LIVE] ${reason}: ${sessionId}`);
     }
   },
-  recordDeliveredSessionDirectMessage: vi.fn(),
   /** 挂载着的会话(按会话 id):pty 会话的进程经它起停。 */
   mounted: new Map<string, { sessionPath: string | undefined; sessions: { startSession: unknown; stopSession: unknown; sendMessage: unknown; ownsSession: (id: string) => boolean } }>(),
   ensureSessionMounted: vi.fn(),
@@ -139,6 +145,10 @@ vi.mock('@main/core/projects/resolve-session', () => ({
 vi.mock('@main/core/projects/project-manager', () => ({
   projectManager: { getProject: (projectId: string) => (mocks.openProjects.has(projectId) ? { settings: {} } : null) },
 }));
+vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => mocks.libraryMcp } }));
+// Whether the engine can run here is createSession's own check, pinned in its test.
+vi.mock('@main/core/sessions/impl/harness-availability', () => ({ checkLocalHarnessAvailable: async () => null }));
+vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: async () => ({ cli: { kind: 'resolved', path: '/fixture/codex' } }) }));
 vi.mock('@main/core/projects/settings/resolve-tmux-enabled', () => ({ resolveTmuxEnabled: () => mocks.tmuxEnabled() }));
 vi.mock('@main/core/sessions/session-service', () => ({
   sessionService: { ensureSessionMounted: mocks.ensureSessionMounted },
@@ -157,6 +167,8 @@ vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   startAndAwait: (sessionId: string) => mocks.ptyStartSession(sessionId),
   // The projection a session's status is composed from: up and at rest unless a case says otherwise.
   status: (sessionId: string) => ({ kind: mocks.lifeKinds[sessionId] ?? 'ready', stage: null }),
+  startFailure: (sessionId: string) => mocks.lifeStartFailures[sessionId] ?? null,
+  awaitStartIdentity: (sessionId: string) => ({ outcome: mocks.lifeStartIdentity(sessionId), cancel: () => {} }),
 }) }));
 /** The creation turns session-life was handed for this session (admitCreationTurns' observable effect). */
 const admittedTurns = (sessionId: string) => mocks.lifeEnqueue.mock.calls.map(([input]) => input).filter((input) => input.sessionId === sessionId);
@@ -172,7 +184,6 @@ const interruptedFor = (reason: string) => mocks.lifeInterrupt.mock.calls
 vi.mock('./sendMessage', () => ({
   sendMessage: mocks.sendMessage,
   readAcceptedMessage: mocks.readAcceptedMessage,
-  recordDeliveredSessionDirectMessage: mocks.recordDeliveredSessionDirectMessage,
   SessionDirectDeliveryError: mocks.SessionDirectDeliveryError,
 }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', async (importOriginal) => ({
@@ -212,7 +223,8 @@ import {
   sessionPlatformModel,
   recordSessionPlatformModel,
 } from './platform-model-selection';
-import { restoreSession } from './archiveSession';
+import { readStartFailure } from '../session-timeline/start-failures';
+import { sessionLifeSources, setSessionLifeSourceHost } from './session-life-host';
 import { enqueuePending } from './session-pending';
 import { getSessions } from './getSessions';
 import { sessionBirthGroup, sessionPrivateFolder } from './session-birth-group';
@@ -248,6 +260,10 @@ import {
   describePageOutsideWorkspace,
 } from '../session-timeline/remote-pane';
 import { setSessionNamer } from './session-name';
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
+
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 
 // Run the boot registration against the test's installed App catalog and the real Session tab reader.
 const bootSource = readFileSync(new URL('../../embedded-boot.ts', import.meta.url), 'utf8');
@@ -276,7 +292,7 @@ function deferred<T>() {
 
 /** Sessions on another machine that call this one (runRemoteSessionAction), living in chat-7. */
 const REMOTE_CALLERS = ['remote-caller', 'remote-spawner'].map((conversationId) => ({
-  deviceId: 'device-a', label: 'mac1', listsAgents: true,
+  deviceId: 'device-a', label: 'mac1',
   session: { conversationId, projectId: 'remote-project', parentConversationId: null, bornInChatId: 'chat-7' } as SessionpageSessionSummary,
 }));
 
@@ -336,6 +352,11 @@ describe('session orchestration', () => {
     mocks.ptyStartSession.mockReset();
     mocks.ptyStopSession.mockReset();
     mocks.lifeKinds = {};
+    mocks.lifeStartFailures = {};
+    mocks.lifeStartIdentity.mockReset();
+    mocks.lifeStartIdentity.mockResolvedValue('bound');
+    mocks.libraryMcp = [];
+    mocks.openProjects = new Set(['project-1', 'project-2', IMPLICIT_SESSION_HOME_PROJECT_ID]);
     mocks.sendMessage.mockReset();
     mocks.localAgentForSession.mockReset();
     mocks.localAgentForSession.mockResolvedValue(null);
@@ -350,7 +371,6 @@ describe('session orchestration', () => {
       models: [],
       meta: { available: false, reason: null },
     });
-    mocks.recordDeliveredSessionDirectMessage.mockReset();
     mocks.sendMessage.mockResolvedValue({ id: 'delegation', status: 'accepted' });
     mocks.ptyStartSession.mockResolvedValue(undefined);
     mocks.ptyStopSession.mockResolvedValue(undefined);
@@ -379,6 +399,7 @@ describe('session orchestration', () => {
       INSERT INTO projects (id, name, path) VALUES ('project-2', 'Project 2', '/other');
       INSERT INTO workspaces (id, type, path) VALUES ('workspace-1', 'local', '/repo/ws-1');
       INSERT INTO workspaces (id, type, path) VALUES ('workspace-2', 'local', '/repo/ws-2');
+      UPDATE projects SET repository_workspace_id = 'workspace-1' WHERE id = 'project-1';
       INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, config)
         VALUES ('caller', 'project-1', 'workspace-1', 'codex', 'acp', json_object('version', '1', 'type', 'acp', 'agentDisplayName', 'Caller', 'birthChatId', 'chat-7'));
     `);
@@ -417,36 +438,6 @@ describe('session orchestration', () => {
     ).all() as Array<{ id: string; workspace_id: string | null; parent_session_id: string | null; spawned_by_session_id: string | null }>;
   }
 
-  async function expectFailedChildToRestore(sessionId: string) {
-    const child = { id: sessionId, workspace_id: 'workspace-1', parent_session_id: 'caller', spawned_by_session_id: 'caller' };
-    await vi.waitFor(() => {
-      expect(fixture.sqlite.prepare('SELECT id, archived_at FROM sessions WHERE id = ?').get(sessionId))
-        .toEqual({ id: sessionId, archived_at: expect.any(String) });
-    });
-    expect(childRows()).toEqual([child]);
-    expect((await getSessions()).map(session => session.id)).not.toContain(sessionId);
-    expect((await getSessions({ includeArchived: true })).find(session => session.id === sessionId)).toMatchObject({
-      id: sessionId, projectId: 'project-1', workspaceId: 'workspace-1', archivedAt: expect.any(String),
-      parentSessionId: 'caller', spawnedBySessionId: 'caller',
-    });
-    const started = mocks.startSession.mock.calls.length;
-    await expect(restoreSession('project-1', sessionId)).resolves.toMatchObject({
-      id: sessionId, projectId: 'project-1', workspaceId: 'workspace-1', archivedAt: null,
-    });
-    expect(childRows()).toEqual([child]);
-    expect((await getSessions()).map(session => session.id)).toContain(sessionId);
-    expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get('caller'))
-      .toEqual({ archived_at: null });
-    expect(mocks.startSession).toHaveBeenCalledTimes(started);
-    // The compensation archives through session-life (never a direct runtime stop) and Restore hands it back dormant.
-    expect(mocks.stopSession).not.toHaveBeenCalled();
-    expect(interruptedFor('archive')).toEqual([sessionId]);
-    expect(mocks.lifeRestore).toHaveBeenCalledExactlyOnceWith(sessionId, expect.any(Function));
-    // A child cancelled before its start never had its creation turn admitted, and Restore does not start it.
-    expect(mocks.lifeEnqueue).not.toHaveBeenCalled();
-    expect(mocks.lifeStart).not.toHaveBeenCalled();
-  }
-
   /** 这条会话挂载好了:pty 会话的进程经这个 provider 起停。 */
   function mount(sessionId: string): void {
     const workspaceId = workspaceOf(sessionId);
@@ -473,7 +464,8 @@ describe('session orchestration', () => {
   }
 
   function project2Root(): void {
-    fixture.sqlite.exec(`INSERT INTO workspaces (id, type, path) VALUES ('workspace-p2', 'local', '/other')`);
+    fixture.sqlite.exec(`INSERT INTO workspaces (id, type, path) VALUES ('workspace-p2', 'local', '/other');
+      UPDATE projects SET repository_workspace_id = 'workspace-p2' WHERE id = 'project-2';`);
     mocks.workspaces.set('workspace-p2', { path: '/other', fileSystem: { stat: mocks.stat } });
     mocks.resolveProjectWorkspace.mockResolvedValue({ ok: true, value: { projectId: 'project-2', repositoryWorkspaceId: 'workspace-p2' } });
   }
@@ -600,7 +592,7 @@ describe('session orchestration', () => {
               return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as Out[K];
             }, dispatch, teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {} }),
           forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-          markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+          markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
         mocks.lifeEnqueue.mockImplementation(input => owner.enqueue(input as Parameters<typeof owner.enqueue>[0]));
         mocks.lifeRecover.mockImplementation((...args) => owner.recoverQueuedDelivery(...args));
         return owner;
@@ -668,6 +660,7 @@ describe('session orchestration', () => {
       } finally {
         scheduler.stop();
         await after?.signOut();
+        await before.signOut(); // Its failed start still waits to retry, after this case's database is gone.
         mocks.readAcceptedMessage.mockReset();
         vi.useRealTimers();
       }
@@ -815,7 +808,7 @@ describe('session orchestration', () => {
   // R 第 3 段(真源原则 13):App 起 agent 走 session_spawn 那一条起会话的路;没点名的照这个人上次自己新建的那条会话,
   // ❌ 不看页面开在哪条会话旁边。对照组(父提交 1a60bdbf45):extension-agents 自己那份继承,从页面所在的那条会话起。
   describe('an App starts a session (spawnSessionForApp)', () => {
-    // An App's ACP session is bound to its identity before its row exists (bindIdentityThenCreate).
+    // An App's agent is answered once its start bound its identity.
     beforeEach(() => setEmdashIdentityProvisioner(async () => ({ guguAgentUserId: 'app-agent', chatId: 'dm', admission: Promise.resolve() })));
     afterEach(() => setEmdashIdentityProvisioner(null));
     const envelope = (messageId: string, text: string) => `<app-envelope msg="${messageId}">${text}</app-envelope>`;
@@ -1029,15 +1022,28 @@ describe('session orchestration', () => {
       expect(await sessionPlatformModel(row.id)).toMatchObject({ modelId: 'deepseek-v4.1-flash' });
     });
 
-    // Its identity is bound before the row exists, and binding needs the task's name: with no spawn.title it stopped at
-    // "reached provisioning without a name". Control (dev 489b70fbb): the provisioner was asked with no name.
-    it('no title: named by the one rule for a new task (the engine default), before its identity is bound', async () => {
+    it('no title: named by the one rule for a new task (the engine default)', async () => {
       project2Root();
-      const asked: Array<string | undefined> = [];
-      setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'app-agent', chatId: 'dm', admission: Promise.resolve() }; });
       const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x', harness: 'codex' });
-      expect(asked).toEqual([expect.stringMatching(/^codex \d+$/)]);
-      expect(fixture.sqlite.prepare('SELECT json_extract(config, \'$.agentDisplayName\') AS name FROM sessions WHERE id = ?').get(row.id)).toEqual({ name: asked[0] });
+      expect(namedRow(row.id).agentDisplayName).toMatch(/^codex \d+$/);
+    });
+
+    it('its start binds no identity: refused with the reason and taken back, so the App has nothing it cannot name', async () => {
+      project2Root();
+      mocks.lifeStartIdentity.mockRejectedValueOnce(new Error('the identity service refused'));
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x', harness: 'codex', transport: 'acp' }))
+        .rejects.toThrow('the identity service refused');
+      expect(childRows()).toEqual([]);
+    });
+
+    it('its engine does not start after the identity is bound: the agent is answered and stays, saying why', async () => {
+      project2Root();
+      mocks.localAgentForSession.mockResolvedValue({ gugu_user_id: 'app-agent' });
+      mocks.ptyStartSession.mockRejectedValueOnce(new Error('codex exited with 127'));
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x', harness: 'codex', transport: 'pty' });
+      expect(childRows().map((child) => child.id)).toEqual([row.id]);
+      expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(row.id)).toEqual({ archived_at: null });
+      expect(readStartFailure(row.id)).toBe('session_start_failed');
     });
   });
 
@@ -1062,6 +1068,7 @@ describe('session orchestration', () => {
     function sessionWorkspace(): void {
       fixture.sqlite.prepare(`INSERT INTO projects (id, name, path, kind) VALUES (?, 'Task workspace', '/tasks', 'workspace')`).run(IMPLICIT_SESSION_HOME_PROJECT_ID);
       fixture.sqlite.exec(`INSERT INTO workspaces (id, type, path) VALUES ('workspace-home', 'local', '/tasks')`);
+      fixture.sqlite.prepare(`UPDATE projects SET repository_workspace_id = 'workspace-home' WHERE id = ?`).run(IMPLICIT_SESSION_HOME_PROJECT_ID);
       mocks.workspaces.set('workspace-home', { path: '/tasks', fileSystem: { stat: mocks.stat } });
       mocks.resolveProjectWorkspace.mockResolvedValue({ ok: true, value: { projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, repositoryWorkspaceId: 'workspace-home' } });
     }
@@ -1713,7 +1720,6 @@ describe('session orchestration', () => {
     // transcript row too: nothing records the same message a second time (that insert collided with it and failed the
     // spawn after the child was already queued, so a caller's retry made a second child).
     expect(mocks.startSession).not.toHaveBeenCalled();
-    expect(mocks.recordDeliveredSessionDirectMessage).not.toHaveBeenCalled();
     // #6823 the envelope is the host's, so its origin says so.
     const [turn, ...more] = admittedTurns(result.session_id);
     expect(more).toEqual([]);
@@ -1788,6 +1794,71 @@ describe('session orchestration', () => {
       expect(childRows()).toEqual([]);
     });
 
+    describe('and a sandboxed caller\'s child in the caller\'s own folder, nowhere else', () => {
+      const launch = {};
+      beforeEach(() => {
+        project2Root();
+        recordSessionSandbox('caller', { write: ['/repo/ws-1'] } as never, launch);
+      });
+      afterEach(() => recordSessionSandbox('caller', 'open', launch));
+
+      it.each([
+        ['another group, no cwd', ['/other'], { chat_id: 'chat-8', parent_session_id: null }],
+        ['another group, naming its folder', ['/other', '/repo/ws-1'], { chat_id: 'chat-8', parent_session_id: null, cwd: '/other' }],
+        ['a folder inside its own', ['/repo/ws-1'], { chat_id: 'chat-7', cwd: '/repo/ws-1/sub' }],
+        ['no cwd, a group without its folder', ['/other'], {}],
+        ['under a session that lives in another group', ['/other'], { parent_session_id: 'elsewhere' }],
+      ])('refuses %s', async (_what, folders, ask) => {
+        insertSession('elsewhere', { birthChatId: 'chat-8' });
+        mocks.groupFolders.mockResolvedValue(folders);
+        const before = childRows();
+        await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask })).rejects.toThrow('只能在它自己的文件夹里');
+        expect(childRows()).toEqual(before);
+      });
+
+      it.each([
+        ['no cwd', ['/other', '/repo/ws-1'], {}],
+        ['naming its own folder', ['/repo/ws-1'], { cwd: '/repo/ws-1' }],
+        ['another group that has its folder', ['/other', '/repo/ws-1'], { chat_id: 'chat-8', parent_session_id: null }],
+        ['under another session whose group has its folder', ['/repo/ws-1'], { parent_session_id: 'elsewhere' }],
+      ])('starts one with %s', async (_what, folders, ask) => {
+        insertSession('elsewhere', { birthChatId: 'chat-8' });
+        mocks.groupFolders.mockResolvedValue(folders);
+        const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask }) as { session_id: string };
+        expect(workspaceOf(child.session_id)).toBe('workspace-1');
+      });
+
+      // Whether it runs in the sandbox is in its row, decided when it is made (`sandboxAtBirth`).
+      describe('in the sandbox too', () => {
+        beforeEach(() => {
+          insertSession('elsewhere', { birthChatId: 'chat-8' });
+          fixture.sqlite.exec(`UPDATE sessions SET config = json_set(config, '$.sandbox', json('true')) WHERE id = 'caller'`);
+          mocks.groupFolders.mockResolvedValue(['/repo/ws-1']);
+        });
+        const spawn = (ask: object) => runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask }) as Promise<{ session_id: string }>;
+
+        it.each([
+          ['nothing said', {}],
+          ['another harness', { harness: 'claude' }],
+          ['another parent', { parent_session_id: 'elsewhere' }],
+          ['no parent', { parent_session_id: null, chat_id: 'chat-8' }],
+          ['another harness under another parent', { harness: 'claude', parent_session_id: 'elsewhere' }],
+        ])('with %s', async (_what, ask) => {
+          const { session_id } = await spawn(ask);
+          expect(fixture.sqlite.prepare(`SELECT json_extract(config, '$.sandbox') AS sandbox FROM sessions WHERE id = ?`).get(session_id)).toEqual({ sandbox: 1 });
+        });
+
+        it.each([
+          ['to stay out of it', { sandbox: false }, '它开的会话也必须开'],
+          ['to stay out of it, under another parent', { sandbox: false, parent_session_id: 'elsewhere' }, '它开的会话也必须开'],
+          ['a terminal', { transport: 'pty' }, '终端还不支持沙盒'],
+        ])('and none when it asks for %s', async (_what, ask, why) => {
+          const before = childRows();
+          await expect(spawn(ask)).rejects.toThrow(why);
+          expect(childRows()).toEqual(before);
+        });
+      });
+    });
   });
 
   // owner 12-04: an Agent born outside a chat has its folder on its private chat — the directory it works in.
@@ -1932,6 +2003,17 @@ describe('session orchestration', () => {
     }
   });
 
+  it('reads no active source for a session that is not up: it has no running turn', async () => {
+    const activity = await import('./session-activity-source');
+    const read = vi.spyOn(activity, 'readCurrentActivitySource').mockRejectedValue(new Error('no instance for this key'));
+    insertSession('spawner');
+    mocks.lifeKinds = { caller: 'failed' };
+    try {
+      await expect(runSessionAction(context, { action: 'message', session_ids: ['spawner'], text: 'I did not start.' })).resolves.toMatchObject({ recipients: [{ to: 'session:spawner' }] });
+      expect(read).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); }
+  });
+
   it('checks cancellation again after reading an inherited source and before dispatching spawn', async () => {
     const activity = await import('./session-activity-source');
     const controller = new AbortController();
@@ -1969,22 +2051,7 @@ describe('session orchestration', () => {
     expectNothingStarted();
   });
 
-  it('keeps a child archived when mounting the newly written row fails', async () => {
-    const failure = new Error('could not mount the child workspace');
-    mocks.ensureSessionMounted.mockRejectedValueOnce(failure);
-
-    await expect(runSessionAction(context, { action: 'spawn', prompt: 'Try to mount.' })).rejects.toBe(failure);
-
-    expect(childRows()).toHaveLength(1);
-    const sessionId = childRows()[0]!.id;
-    expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(sessionId))
-      .toEqual({ archived_at: expect.any(String) });
-    expect(mocks.ensureSessionMounted).toHaveBeenCalledExactlyOnceWith(sessionId);
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expectNothingStarted();
-  });
-
-  it('archives a PTY child when its durable first turn is refused, before starting the engine', async () => {
+  it('takes a terminal child back whole when its first turn cannot be queued, before starting the engine', async () => {
     const failure = new Error('could not queue the first turn');
     mocks.sendMessage.mockRejectedValueOnce(failure);
 
@@ -1992,16 +2059,188 @@ describe('session orchestration', () => {
       action: 'spawn', harness: 'mimocode', transport: 'pty', prompt: 'Queue the first turn.',
     })).rejects.toBe(failure);
 
-    expect(childRows()).toHaveLength(1);
-    const sessionId = childRows()[0]!.id;
-    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      sessionId, kind: 'session-direct', text: expect.stringContaining('Queue the first turn.'),
-    }));
-    expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(sessionId))
-      .toEqual({ archived_at: expect.any(String) });
+    expect(childRows()).toEqual([]);
     expect(mocks.ptyStartSession).not.toHaveBeenCalled();
-    expect(mocks.recordDeliveredSessionDirectMessage).not.toHaveBeenCalled();
     expectNothingStarted();
+  });
+
+  // A child is created by the steps a person's new session goes through (createSession.ts → launch-created-session.ts).
+  describe('a child is created as a person\'s new session is', () => {
+    const spawn = (options: Record<string, unknown> = {}) =>
+      runSessionAction(context, { action: 'spawn', prompt: 'Do it.', ...options }) as Promise<{ session_id: string; status: string; start_failure?: string }>;
+    const configOf = (id: string) => JSON.parse((fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(id) as { config: string }).config);
+
+    it.each(['acp', 'pty'] as const)('carries the library MCP servers that are on by default (%s)', async (transport) => {
+      mocks.libraryMcp = [{ name: 'notion', enabledByDefault: true }, { name: 'figma', enabledByDefault: false }];
+      expect(configOf((await spawn({ transport })).session_id)).toMatchObject({ libraryMcp: ['notion'], permissionMode: 'full-access' });
+    });
+
+    it('a terminal child\'s first start opens a new engine session, its first turn queued ahead of what is sent next', async () => {
+      mocks.sendMessage.mockImplementation(async (input: { sessionId: string; clientMessageId: string; text: string }) => {
+        mocks.lifeEnqueue({ sessionId: input.sessionId, messageId: input.clientMessageId, text: input.text, kind: 'session-direct' });
+        return { id: input.clientMessageId, status: 'queued' };
+      });
+      const { session_id } = await spawn({ transport: 'pty', harness: 'claude' });
+      await runSessionAction(context, { action: 'message', session_ids: [session_id], text: 'And then this.' });
+      expect(admittedTurns(session_id).map((turn) => turn.text)).toEqual([expect.stringContaining('Do it.'), expect.stringContaining('And then this.')]);
+      await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalledExactlyOnceWith(session_id));
+      mount(session_id);
+      const { spawnPtySession } = await import('./hydrateSession');
+      const resuming = async () => {
+        mocks.ptyStartSession.mockClear();
+        await spawnPtySession('project-1', session_id);
+        return mocks.ptyStartSession.mock.calls[0]![2];
+      };
+      expect(await resuming()).toBe(false);
+      expect(await resuming()).toBe(true);
+    });
+
+    it('a terminal child whose engine does not start stays, and is read with the reason', async () => {
+      mocks.ptyStartSession.mockRejectedValueOnce(new Error('claude exited with 127'));
+      const { session_id } = await spawn({ transport: 'pty', harness: 'claude' });
+      await vi.waitFor(() => expect(readStartFailure(session_id)).toBe('session_start_failed'));
+      expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(session_id)).toEqual({ archived_at: null });
+      mocks.lifeKinds = { [session_id]: 'failed' };
+      mocks.lifeStartFailures = { [session_id]: 'claude exited with 127' };
+      await expect(runSessionAction(context, { action: 'get', session_id })).resolves.toMatchObject({ status: 'error', start_failure: 'claude exited with 127' });
+    });
+
+    it('a start that already failed when spawn answers is in the answer, beside the child\'s id', async () => {
+      mocks.lifeEnqueue.mockImplementationOnce((input) => {
+        mocks.lifeKinds = { [input.sessionId]: 'failed' };
+        mocks.lifeStartFailures = { [input.sessionId]: 'The folder /repo/ws-1 is missing' };
+        return enqueuePending(input as Parameters<typeof enqueuePending>[0]);
+      });
+      const answer = await spawn({ transport: 'acp' });
+      expect(answer).toMatchObject({ status: 'error', start_failure: 'The folder /repo/ws-1 is missing' });
+      expect(childRows().map((child) => child.id)).toEqual([answer.session_id]);
+    });
+
+    it('a start nobody waits for that fails after the database closed raises nothing', async () => {
+      let fail!: (error: Error) => void;
+      mocks.ptyStartSession.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+      await spawn({ transport: 'pty', harness: 'codex' });
+      await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalled());
+      const open = mocks.db;
+      mocks.db = undefined;
+      try {
+        fail(new Error('codex exited with 127'));
+        // An unhandled rejection fails the run; give it the turns it needs to happen here.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      } finally { mocks.db = open; }
+    });
+
+    it.each(['acp', 'pty'] as const)('its spawner is told, once and with the reason, that a child did not start (%s)', async (transport) => {
+      const { session_id } = await spawn({ transport, harness: 'claude' });
+      const [first] = transport === 'acp' ? admittedTurns(session_id) : [];
+      const queued = first ?? { messageId: mocks.sendMessage.mock.calls[0]![0].clientMessageId, text: mocks.sendMessage.mock.calls[0]![0].text };
+      const tell = vi.fn(async () => {});
+      setSessionLifeSourceHost({ tellSpawner: tell } as unknown as Parameters<typeof setSessionLifeSourceHost>[0]);
+      try {
+        // What session-life reports when a start fails: the rows still queued, and why.
+        await sessionLifeSources.reportFailure([{ sessionId: session_id, kind: 'session-direct', state: 'queued', message: { id: queued.messageId, text: queued.text }, sources: [] }] as never,
+          { name: 'Error', message: 'claude exited with 127' });
+        await vi.waitFor(() => expect(tell).toHaveBeenCalledExactlyOnceWith(
+          { sessionId: session_id, projectId: 'project-1', workspaceId: 'workspace-1' }, 'caller', expect.stringContaining('did not start: claude exited with 127')));
+      } finally { setSessionLifeSourceHost(null); }
+    });
+
+    it('its spawner is told once until it starts, whatever is sent or retried meanwhile, and each message then runs once', async () => {
+      const { SessionLife } = await vi.importActual<typeof import('./session-life')>('./session-life');
+      const { lifeStore } = await import('./session-pending');
+      const { noopLogger } = await import('@gugu/session-shared/logger');
+      type Adapter = import('./session-life-adapter').LegAdapter;
+      const { tellSpawnerOfFailedStart } = await import('./orchestration/spawn-start-failure');
+      const tell = vi.fn(async (_from: unknown, _spawner: string, _text: string) => {});
+      const reports: Promise<void>[] = [];
+      let missing = true;
+      const starts = vi.fn();
+      const dispatch = vi.fn<Adapter['dispatch']>(async () => ({ result: 'accepted', nativeReceiptId: null }));
+      const adapter = { leg: 'acp', timing: 'next-tool-call', dispatch, teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {},
+        run: async (at: string, _have: unknown, ctx: { gen: number }) => {
+          if (at === 'process') { starts(); if (missing) throw new Error('claude exited with 127'); }
+          return at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call', noIdleSignal: true };
+        } } as unknown as Adapter;
+      const owner = new SessionLife({ logger: noopLogger, sessions: () => [], store: () => lifeStore, adapter: () => adapter,
+        forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, letGo: async () => {},
+        reportFailure: async (rows, cause) => { reports.push(tellSpawnerOfFailedStart(rows, cause, tell)); }, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+      mocks.lifeEnqueue.mockImplementation((input) => owner.enqueue(input as Parameters<typeof owner.enqueue>[0]));
+      mocks.sendMessage.mockImplementation(async (input: { sessionId: string; clientMessageId: string; text: string }) => {
+        mocks.lifeEnqueue({ sessionId: input.sessionId, messageId: input.clientMessageId, text: input.text, kind: 'session-direct' });
+        return { id: input.clientMessageId, status: 'queued' };
+      });
+      const failedAfter = async (id: string, count: number) => {
+        await vi.waitFor(() => expect(starts).toHaveBeenCalledTimes(count));
+        await owner.quiescent(id);
+        expect(owner.read(id).kind).toBe('failed');
+        await Promise.all(reports);
+      };
+      try {
+        await owner.signIn('owner');
+        const { session_id } = await spawn({ transport: 'acp', harness: 'claude' });
+        await failedAfter(session_id, 1);
+        expect(tell.mock.calls.map(([, spawner, text]) => [spawner, text])).toEqual([['caller', expect.stringContaining('did not start: claude exited with 127')]]);
+        await runSessionAction(context, { action: 'message', session_ids: [session_id], text: 'Try again.' });
+        await failedAfter(session_id, 2);
+        owner.start(session_id, 'user-open');
+        await failedAfter(session_id, 3);
+        expect(reports).toHaveLength(2);
+        expect(tell).toHaveBeenCalledOnce();
+        missing = false;
+        owner.start(session_id, 'user-open');
+        await vi.waitFor(() => expect(dispatch.mock.calls.map(([, row]) => row.message.text)).toEqual([expect.stringContaining('Do it.'), expect.stringContaining('Try again.')]));
+        expect(tell).toHaveBeenCalledOnce();
+      } finally { await owner.signOut(); }
+    });
+
+    it.each([
+      ['archived', `archived_at = '2026-12-25T00:00:00.000Z'`, 0],
+      ['stopped by a person', `life_hold = '{"reason":"user-stop","barrier":null}'`, 1],
+    ])('a spawner %s is not started by a child that did not start', async (_state, change, kept) => {
+      const { session_id } = await spawn({ transport: 'acp' });
+      const { tellSpawnerOfFailedStart } = await import('./orchestration/spawn-start-failure');
+      const { lifeStore } = await import('./session-pending');
+      fixture.sqlite.exec(`UPDATE sessions SET ${change} WHERE id = 'caller'`);
+      mocks.sendMessage.mockClear();
+      await tellSpawnerOfFailedStart(lifeStore.unaccepted(session_id), { name: 'Error', message: 'claude exited with 127' },
+        async (from, spawnerId, text, delivery) => { await runSessionAction(from, { action: 'message', session_ids: [spawnerId], text, delivery }); });
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(admittedTurns('caller')).toEqual([]);
+      expect(fixture.sqlite.prepare(`SELECT count(*) FROM messages WHERE session_id = 'caller' AND json_extract(metadata, '$.state') = 'deferred'
+        AND content LIKE '%did not start: claude exited with 127%'`).pluck().get()).toBe(kept);
+    });
+
+    it('a creation taken back tells its spawner with the error alone', async () => {
+      const tell = vi.fn(async () => {});
+      setSessionLifeSourceHost({ tellSpawner: tell } as unknown as Parameters<typeof setSessionLifeSourceHost>[0]);
+      setEmdashIdentityProvisioner(async () => ({ guguAgentUserId: 'born-agent', chatId: '', admission: Promise.reject(new Error('member_limit_reached')) }));
+      let reported: Promise<void> | undefined;
+      mocks.lifeEnqueue.mockImplementationOnce((input) => {
+        reported = sessionLifeSources.reportFailure([{ sessionId: input.sessionId, kind: 'session-direct', state: 'queued', message: { id: input.messageId, text: input.text }, sources: [] }] as never, { name: 'Error', message: 'x' });
+        return enqueuePending(input as Parameters<typeof enqueuePending>[0]);
+      });
+      try {
+        await expect(spawn({ transport: 'acp' })).rejects.toThrow('member_limit_reached');
+        await reported;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(tell).not.toHaveBeenCalled();
+      } finally { setSessionLifeSourceHost(null); }
+    });
+
+    it('answers while the start is still binding its identity', async () => {
+      mocks.lifeStartIdentity.mockReturnValueOnce(new Promise(() => {}));
+      const { session_id } = await spawn({ transport: 'acp' });
+      expect(admittedTurns(session_id)).toHaveLength(1);
+    });
+
+    // An assistant's own directory and an old worktree are workspaces no project lists as its folder.
+    it('works in its caller\'s own folder even when that is no folder of the project, registering nothing', async () => {
+      fixture.sqlite.exec(`UPDATE projects SET repository_workspace_id = 'workspace-2' WHERE id = 'project-1'`);
+      const { session_id } = await spawn();
+      expect(fixture.sqlite.prepare('SELECT project_id, workspace_id FROM sessions WHERE id = ?').get(session_id)).toEqual({ project_id: 'project-1', workspace_id: 'workspace-1' });
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
+      expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM projects').get()).toEqual({ n: 2 });
+    });
   });
 
   it('uses an explicit harness and native model, clearing the caller platform decision', async () => {
@@ -2242,7 +2481,7 @@ describe('session orchestration', () => {
       action: 'spawn',
       prompt: 'Members-only model.',
       model: 'platform:glm-5.3',
-    })).rejects.toThrow(/needs a Gugu membership/);
+    })).rejects.toThrow(/'platform:glm-5\.3' is not available to this account/);
     expect(childRows()).toEqual([]);
   });
 
@@ -2661,7 +2900,7 @@ describe('session orchestration', () => {
     const list = vi.fn<OtherMachines['sessions']>(async (_since, options) => {
       const root = options?.fresh ? 'new-root' : 'old-root';
       const remote = (conversationId: string, parentConversationId: string | null, bornInChatId: string) => ({
-        deviceId: 'device-c', label: 'Third computer', listsAgents: true,
+        deviceId: 'device-c', label: 'Third computer',
         session: { conversationId, projectId: 'remote-project', parentConversationId, bornInChatId } as SessionpageSessionSummary,
       });
       return {
@@ -2699,7 +2938,7 @@ describe('session orchestration', () => {
     setOtherMachines({
       devices: async () => [], isThisDevice: async () => false, groupFolders: async () => ['/repo/ws-1'], runScript: vi.fn(), appSpawn: vi.fn(),
       sessions: async () => ({
-        sessions: [{ deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: 'unreachable-ancestor' } as SessionpageSessionSummary, listsAgents: true }],
+        sessions: [{ deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: 'unreachable-ancestor' } as SessionpageSessionSummary }],
         unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
       }),
       archive: vi.fn(), appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
@@ -2804,7 +3043,7 @@ describe('session orchestration', () => {
       const caller: RemoteSessionCaller = { deviceId: 'device-a', deviceLabel: 'mac1', sessionId: 'remote-loose', agentUserId: null, name: null, harness: 'codex', transport: 'acp', model: null, platformModel: null };
       setOtherMachines({
         groupFolders: mocks.groupFolders,
-        sessions: async () => ({ sessions: [{ deviceId: 'device-a', label: 'mac1', listsAgents: true, session: { conversationId: 'remote-loose', projectId: 'remote-project', parentConversationId: null, bornInChatId: null } as SessionpageSessionSummary }], unreached: [] }),
+        sessions: async () => ({ sessions: [{ deviceId: 'device-a', label: 'mac1', session: { conversationId: 'remote-loose', projectId: 'remote-project', parentConversationId: null, bornInChatId: null } as SessionpageSessionSummary }], unreached: [] }),
       } as unknown as OtherMachines);
       await expect(runRemoteSessionAction(caller, { action: 'spawn', prompt: 'x' })).rejects.toThrow('session:remote-loose is not in any group, so a child cannot be placed under it.');
       await expect(runRemoteSessionAction(caller, { action: 'spawn', prompt: 'x', parent_session_id: 'caller', chat_id: 'chat-9' }))
@@ -2906,45 +3145,6 @@ describe('session orchestration', () => {
       delete mocks.executionSummaries.other;
       delete mocks.summaries.caller;
     }
-  });
-
-  // @@@session-outside-home - a bound session whose roster record is in another Gugu home: this home cannot name it.
-  // 12-20 lifecycle run (gugu#6055 a22ea4ba): a delivery to it was queued and retried for ever at provisioning, get and
-  // stop threw "has no name" (stop after it had stopped). Refused by code before anything is queued; stop still stops.
-  describe('a session this Gugu home cannot name', () => {
-    function insertOrphan(id = 'orphan'): void {
-      fixture.sqlite.prepare(
-        `INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, parent_session_id, spawned_by_session_id, config)
-         VALUES (?, 'project-1', 'workspace-1', 'codex', 'acp', 'caller', 'caller', '{"version":"1","type":"acp"}')`,
-      ).run(id);
-      mount(id);
-    }
-
-    it('a message to it is refused with session_outside_home, and nothing is queued, started or provisioned', async () => {
-      insertOrphan();
-      const asked: Array<string | undefined> = [];
-      setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'dup', chatId: 'dm', admission: Promise.resolve() }; });
-      const sent = await runSessionAction(context, { action: 'message', session_ids: ['orphan'], text: 'hello?' }) as { recipients: Array<{ to: string; status: string; error?: { code?: string; message: string } }> };
-      expect(sent.recipients).toEqual([expect.objectContaining({ to: 'session:orphan', status: 'failed', error: expect.objectContaining({ code: 'session_outside_home' }) })]);
-      expect(sent.recipients[0]!.error!.message).toContain('its agent identity is in another Gugu home');
-      expect(mocks.sendMessage).not.toHaveBeenCalled();
-      expectNothingStarted();
-      expect(asked).toEqual([]);
-    });
-
-    it('get is refused with session_outside_home', async () => {
-      insertOrphan();
-      await expect(runSessionAction(context, { action: 'get', session_id: 'orphan' }))
-        .rejects.toMatchObject({ code: 'session_outside_home', message: expect.stringMatching(/^session_outside_home: .*its agent identity is in another Gugu home/) });
-    });
-
-    it('stop stops it, and its result carries its state and no name', async () => {
-      insertOrphan();
-      const receipt = await runSessionAction(context, { action: 'stop', session_id: 'orphan' });
-      expect(receipt).toMatchObject({ session_id: 'orphan', transport: 'acp' });
-      expect(receipt).not.toHaveProperty('title');
-      expect(Object.keys(receipt as object).sort()).toEqual(['detail', 'runtime', 'session_id', 'status', 'transport']);
-    });
   });
 
   it('reports a target removed while its terminal stop was in flight', async () => {
@@ -3298,15 +3498,13 @@ describe('session orchestration', () => {
     expect(mocks.lifeInterrupt).not.toHaveBeenCalled();
   });
 
-  it('archives the child for Restore when cancellation lands after creation but before ACP start', async () => {
+  it('takes the child back whole when cancellation lands after creation but before its start', async () => {
     const controller = new AbortController();
     mocks.emit.mockImplementationOnce(() => controller.abort(new Error('grant revoked')));
     const spawning = runSessionAction(context, { action: 'spawn', prompt: 'Orphan.' }, controller.signal);
     await expect(spawning).rejects.toThrow('grant revoked');
-    const children = childRows();
-    expect(children).toHaveLength(1);
+    expect(childRows()).toEqual([]);
     expectNothingStarted();
-    await expectFailedChildToRestore(children[0]!.id);
   });
 
   it('does not cancel provider startup after the spawn response is returned', async () => {
@@ -3508,7 +3706,7 @@ describe('session_set_parent', () => {
     seed('visitor', null, null, { version: '1', type: 'acp', spawnedByRemote: { deviceId: 'dev-old', sessionId: 'old-parent', nested: true } });
     setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
       sessions: async () => ({
-        sessions: [{ deviceId: 'dev-far', label: 'far box', session: { conversationId: 'far', projectId: 'p-far', parentConversationId: null } as SessionpageSessionSummary, listsAgents: true }],
+        sessions: [{ deviceId: 'dev-far', label: 'far box', session: { conversationId: 'far', projectId: 'p-far', parentConversationId: null } as SessionpageSessionSummary }],
         unreached: [],
       }),
       archive: async () => undefined,

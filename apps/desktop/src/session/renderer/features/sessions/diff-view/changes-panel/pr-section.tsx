@@ -20,16 +20,18 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/toolti
 import {
   useSessionViewContext,
   useWorkspace,
-  useWorkspaceId,
   useWorkspaceSurface,
 } from '../../session-view-context';
 import { ChangesViewModeToggle } from './components/changes-view-mode-toggle';
+import { PrComposer } from './components/pr-entry/pr-composer';
+import { usePrTarget } from './components/pr-entry/use-pr-target';
 import { PullRequestEntry } from './components/pr-entry/pr-entry';
-import { useLocalBranches } from './local-branch';
 import { SectionHeader } from './components/section-header';
 import { useChangesViewMode } from './hooks/use-changes-view-mode';
 import { useNeedsGitHubAccount, useProjectLibraryHost } from './hooks/use-github-account';
+import { useOpenablePullRequest } from './hooks/use-openable-pull-request';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { cn } from '@renderer/utils/utils';
 
 export const PullRequestsSection = observer(function PullRequestsSection({
   collapsed,
@@ -39,8 +41,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   onToggleCollapsed: () => void;
 }) {
   const { translate } = useSessionMessages();
-  const { projectId, sessionId } = useSessionViewContext();
-  const workspaceId = useWorkspaceId();
+  const { projectId } = useSessionViewContext();
   const workspace = useWorkspace();
   const sessionView = useWorkspaceSurface();
   const prStore = sessionView.prStore;
@@ -49,9 +50,9 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   const pullRequests = prStore?.pullRequests ?? [];
   const currentPr = prStore?.currentPr;
   const onBase = workspace.gitRepository?.defaultBranch?.branch === sessionBranch;
-  const branches = useLocalBranches();
   const showConnectGitHub = useShowModal('githubConnectModal');
-  const showCreatePrModal = useShowModal('createPrModal');
+  const changesView = sessionView.diffView?.changesView;
+  const composer = sessionBranch ? changesView?.prComposerFor(sessionBranch) : undefined;
   const { toast } = useToast();
   const prSyncStore = getPrSyncStore(projectId);
 
@@ -77,39 +78,20 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   }, [connected, projectId]);
   const noAccount = (syncState?.status === 'error' && syncState.noAccount) || (needsAccount && !syncError);
 
-  const onCreatePr =
-    sessionBranch && repositoryUrl
-      ? () =>
-          showCreatePrModal({
-            projectId,
-            sessionId,
-            repositoryUrl,
-            branchName: sessionBranch,
-            draft: false,
-            workspaceId,
-            suggestedTitle: branches?.lastCommit?.subject,
-            onSuccess: () => {},
-          })
-      : undefined;
-
-  const onCreateDraftPr =
-    sessionBranch && repositoryUrl
-      ? () =>
-          showCreatePrModal({
-            projectId,
-            sessionId,
-            repositoryUrl,
-            branchName: sessionBranch,
-            draft: true,
-            workspaceId,
-            suggestedTitle: branches?.lastCommit?.subject,
-            onSuccess: () => {},
-          })
+  const from = useOpenablePullRequest();
+  const target = usePrTarget(composer, repositoryUrl, sessionBranch);
+  const openComposer =
+    changesView && composer && from
+      ? (asDraft: boolean) => {
+          composer.openComposer();
+          composer.setAsDraft(asDraft);
+          changesView.showPrComposer();
+        }
       : undefined;
 
   const prActions: SplitButtonAction[] = [
-    { value: 'create-pr', label: translate('pr.create'), action: () => onCreatePr?.() },
-    { value: 'create-draft-pr', label: translate('pr.createDraft'), action: () => onCreateDraftPr?.() },
+    { value: 'create-pr', label: translate('pr.create'), action: () => openComposer?.(false) },
+    { value: 'create-draft-pr', label: translate('pr.createDraft'), action: () => openComposer?.(true) },
   ];
 
   const handleRefresh = async () => {
@@ -135,6 +117,11 @@ export const PullRequestsSection = observer(function PullRequestsSection({
   // Read before the page can say there is none.
   const createPrTooltip = translate(onBase ? 'git.createBranchFirst' : hasOpenPr ? 'pr.alreadyOpen' : 'pr.createHint');
 
+  const composing = composer && from
+    && composer.shows({ hasPr: Boolean(currentPr), ownCommits: target.ownCommits ?? 0 })
+    ? { composer, branch: from.branch }
+    : null;
+
   return (
     <>
       <SectionHeader
@@ -158,7 +145,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
                   variant="outline"
                   size="xs"
                   actions={prActions}
-                  disabled={hasOpenPr || onBase || needsAccount || !onCreatePr || !onCreateDraftPr}
+                  disabled={!openComposer}
                   icon={<Plus className="size-3" />}
                 />
               </TooltipTrigger>
@@ -180,8 +167,10 @@ export const PullRequestsSection = observer(function PullRequestsSection({
           </>
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {currentPr ? (
+      <div className={cn('flex min-h-0 flex-1 flex-col', composing ? 'overflow-y-auto' : 'overflow-hidden')}>
+        {composing ? (
+          <PrComposer key={composing.branch} composer={composing.composer} target={target} branchName={composing.branch} />
+        ) : currentPr ? (
           <PullRequestEntry key={currentPr.url} pr={currentPr} />
         ) : pullRequests.length === 0 ? (
           <EmptyState

@@ -44,6 +44,8 @@ interface BranchSelectorProps {
   footer?: (query: string, close: () => void) => React.ReactNode;
   branchLabelRemote?: BranchLabelRemoteMode;
   trigger?: React.ReactNode;
+  /** Where focus goes when the list closes: back to the trigger when true, nowhere by default. */
+  finalFocus?: boolean;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   remotes?: GitRemote[];
@@ -61,6 +63,7 @@ export function BranchSelector({
   footer,
   branchLabelRemote = 'full',
   trigger,
+  finalFocus,
   onRefresh,
   isRefreshing = false,
   remotes,
@@ -161,6 +164,7 @@ export function BranchSelector({
       )}
       <ComboboxContent
         side={side}
+        finalFocus={finalFocus}
         className={cn('min-w-(--anchor-width) border', showRemoteFooter || footer ? 'pb-0' : 'pb-1', contentClassName)}
       >
         {!remoteOnly && !localOnly && (

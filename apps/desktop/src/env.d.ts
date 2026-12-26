@@ -55,12 +55,12 @@ interface Window {
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
     listPageSignIns?: () => Promise<import('../shared/account-process-mode').ListedPageSignIn[]>
     describePageSignIn?: (accountId: string, space: import('../shared/account-process-mode').PageSpace) => Promise<void>
+    lostPageSignIn?: (accountId: string) => Promise<void>
     openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
-    renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
+    leavePageSignIn?: (next: unknown) => Promise<boolean>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     onHumanAuthRenewal: (listener: (accessToken: string) => void) => () => void
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-    notifyScheduledTasksChanged: () => void
   }
   // @@@host-system-languages — 桌面宿主注入的真实系统语言列表(app.getPreferredSystemLanguages());
   // web/移动端为 undefined,那里 navigator.languages 本身就是系统语言。

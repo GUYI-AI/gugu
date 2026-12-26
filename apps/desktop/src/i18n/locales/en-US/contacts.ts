@@ -38,13 +38,14 @@ export default {
     "guguNumber": "Gugu ID",
     "listSeparator": ", ",
     "loadFailed": "Could not load",
+    "saveTimedOut": "Saving timed out. Try again.",
     "loading": "Loading…",
     "noMatches": "No matches",
     "person": "People",
     "retry": "Retry",
     "save": "Save",
     "sendMessage": "Message",
-    "settings": "Settings",
+    "details": "Details",
     "share": "Share",
     "unassigned": "Not assigned",
     "unknown": "Unknown"
@@ -52,6 +53,7 @@ export default {
   "commonGroups": {
     "empty": "No groups in common",
     "open": "Open group",
+    "ownTitle": "Groups",
     "title": "Groups in common"
   },
   "confirmations": {
@@ -122,6 +124,7 @@ export default {
     "add": "Add",
     "alreadyFriend": "Already connected",
     "clearSearch": "Clear search",
+    "colleague": "Colleague",
     "emptyHint": "Type a name, Gugu ID or email. Results appear as you type.",
     "emptyTitle": "Find people",
     "guguNumberUnassigned": "Gugu ID not assigned",
@@ -307,7 +310,7 @@ export default {
     "myAgentLabel": "My agent",
     "agentOwnerUnavailable": "Owner unavailable",
     "agentOwnerLabel": "{{owner}}'s agent",
-    "agentProfile": "Agent profile",
+    "agentProfile": "Agent",
     "personProfile": "Contact profile",
     "alias": "Alias",
     "bio": "Bio",
@@ -347,6 +350,8 @@ export default {
     "unconfigured": "Not configured",
     "findMessages": "Find this member's messages",
     "findMessagesShort": "Search",
+    "addFriendShort": "Add",
+    "sendMessageShort": "Chat",
     "viewProfile": "View {{name}} profile",
     "whisper": "Whisper"
   },

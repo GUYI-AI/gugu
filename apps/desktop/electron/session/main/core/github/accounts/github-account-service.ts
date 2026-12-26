@@ -18,8 +18,7 @@ type GitHubCliAccountImporter = Pick<GitHubCliAccountImportService, 'importAccou
 export class GitHubAccountService {
   constructor(
     private readonly accountStore: GitHubAccountServiceStore,
-    private readonly cliAccountImporter: GitHubCliAccountImporter,
-    private readonly clearCachedClients: (host?: string, accountId?: string) => void = () => {}
+    private readonly cliAccountImporter: GitHubCliAccountImporter
   ) {}
 
   async listAccounts(): Promise<GitHubAccountSummary[]> {
@@ -58,11 +57,7 @@ export class GitHubAccountService {
 
   async removeAccount(accountId: string): Promise<GitHubAccountSummary[] | null> {
     const removed = await this.accountStore.removeAccount(GITHUB_PROVIDER_ID, accountId);
-    if (!removed) return null;
-
-    const account = toGitHubAccount(removed);
-    this.clearCachedClients(account.host, account.id);
-    return this.listAccounts();
+    return removed ? this.listAccounts() : null;
   }
 
   private toAccountSummary(

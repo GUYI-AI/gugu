@@ -147,6 +147,8 @@ function useSheetLayer(mobile: boolean, mobileViewportRoot: boolean, zIndex: num
       bottom: 'auto',
       height: viewport.viewportHeight,
     } : {}),
+    // Portaled outside the phone's viewport (an image viewer's sheets): stand on the keyboard as dialogs and drawers do.
+    ...(mobile && !viewport ? { bottom: 'var(--phone-keyboard-inset, 0px)' } : {}),
   }
   return { viewport, viewportStyle, portalProps: rootedMobile ? { container: document.body } : {} }
 }
@@ -183,7 +185,8 @@ export function Sheet({
       // Dense panels go full-screen (max-sm:h-[100dvh] rounded-none); light dialogs are the
       // 85dvh rounded bottom-sheet; fit-content wizards hug their content (mobileHeight = cap only).
       height: fullScreenMobile ? viewportHeight ?? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
-      maxHeight: viewportHeight === null ? (fullScreenMobile ? undefined : mobileHeight)
+      // `100%`: a layer standing on the keyboard is shorter than the window, and the panel must not leave its top edge.
+      maxHeight: viewportHeight === null ? (fullScreenMobile ? '100%' : `min(${mobileHeight}, 100%)`)
         : fullScreenMobile ? viewportHeight : `min(${mobileHeight}, ${viewportHeight}px)`,
       borderRadius: fullScreenMobile ? '0' : 'calc(var(--radius-control) + var(--spacing-lg)) calc(var(--radius-control) + var(--spacing-lg)) 0 0',
       // A full-screen page is laid over the shell, outside its status-bar padding (@@@mobile-safe-area-top): it keeps

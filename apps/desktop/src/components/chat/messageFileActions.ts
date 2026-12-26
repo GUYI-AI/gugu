@@ -31,11 +31,11 @@ export function useMessageFileHandlers() {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const report = (title: string, error: unknown) => toast(title, 'error', transferBudgetText(error) ?? safeFailureLine(String((error as Error)?.message ?? error)))
-  const copyImage = async (read: () => Promise<Blob>) => {
+  const copyImage = async (read: () => Promise<Blob>, told?: string) => {
     if (!canWriteImageToClipboard()) { toast(t('shell.imagePreview.copyUnsupported', { ns: 'main' }), 'error'); return }
     try {
       await writeImageBlobToClipboard(await read())
-      notifyCopied(t('message.copied'))
+      notifyCopied(told ?? t('message.copied'))
     } catch (error) {
       report(t('shell.imagePreview.copyFailed', { ns: 'main' }), error)
     }
@@ -46,7 +46,7 @@ export function useMessageFileHandlers() {
         .catch((error: unknown) => report(t('chatArea.filePreview.showInFolderFailed'), error))
     },
     failed: (error: unknown) => { report(t('chatArea.downloadFailed'), error) },
-    copy: (read: () => Promise<Blob>) => { void copyImage(read) },
+    copy: (read: () => Promise<Blob>, told?: string) => { void copyImage(read, told) },
   }
 }
 
@@ -76,6 +76,17 @@ export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming
     source: media.source, chatId: row.chat_id, fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
     ...(present ? { read: () => originalBytes(media.source), download: () => downloadSendFiles([row]) } : {}),
   }
+}
+
+/** 复制 from the menu of pictures sent without words: the clipboard holds one picture, so of several it takes the
+ *  first and says so (`ofSeveral`). */
+export function firstPictureCopy(rows: readonly MessageItem[], streaming: boolean,
+  handlers: Omit<Parameters<typeof messageFileActions>[1], 'copy'> & ReturnType<typeof useMessageFileHandlers>, ofSeveral: string): (() => void) | undefined {
+  const pictures = rows.filter(row => parseAttachmentContent(row.content, row)?.kind === 'image')
+  if (!pictures.length) return undefined
+  return messageFileActions(chatMenuFile(pictures, pictures[0]!.id, streaming), {
+    ...handlers, copy: read => handlers.copy(read, pictures.length > 1 ? ofSeveral : undefined),
+  }).copyAttachment
 }
 
 /**

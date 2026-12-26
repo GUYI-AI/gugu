@@ -37,6 +37,9 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
     return state.fixture!.registry;
   },
 }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataAccountId: () => 'account-a' }));
+vi.mock('@main/core/pty/tmux-session-name', () => ({ listTmuxSessionNames: async () => new Set() }));
+vi.mock('@main/core/sessions/session-process', () => ({ sessionsAliveInTmux: (names: Set<string>) => names }));
 vi.mock('electron', () => ({ app: { getPath: () => state.home } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 // Claude 凭据一律走文件:❌ 让测试读写跑测试那台机器的登录钥匙串。

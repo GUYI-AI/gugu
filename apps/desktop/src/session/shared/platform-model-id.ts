@@ -21,7 +21,7 @@ export {
   runtimeOptionForPlatformModelId,
 } from '@gugu/session-core/acp/platform-model-address'
 
-/** 平台条目的前缀 —— 与「运行模型」面板(AgentAiModelPane)的 `platform:` 值编码同一套写法。 */
+/** 平台条目的前缀 —— 模型选择器里 `platform:` 值的编码。 */
 export const PLATFORM_OPTION_PREFIX = 'platform:'
 
 /** 把 `billing.platform_models.id` 编成下拉/工具面用的选项 id。 */

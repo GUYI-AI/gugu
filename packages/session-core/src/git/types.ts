@@ -12,7 +12,7 @@ import type {
   PushError,
 } from './errors';
 import type { ImageReadResult } from './models/diff';
-import type { DiffTarget } from './models/diff-target';
+import type { DiffTarget, GitObjectRef } from './models/diff-target';
 import type { GitHeadModel } from './models/head';
 import type { CommitFile, GitLogResult } from './models/log';
 import type { GitRefsModel, GitRemotesModel } from './models/refs';
@@ -137,6 +137,16 @@ export interface IGitRepository extends IDisposable {
   readBlobAtRef(ref: string, filePath: string): Promise<string | null>;
 }
 
+/** What the current branch adds on top of a base: what a pull request from it would show. */
+export type GitBranchChanges = {
+  commits: string;
+  files: string;
+  diff: string;
+  template: string | null;
+  /** The parts that were too long and hold only their beginning. */
+  cut: Array<'commits' | 'files' | 'diff'>;
+};
+
 export interface IGitWorktree extends IDisposable {
   readonly worktree: string;
   readonly repository: IGitRepository;
@@ -163,6 +173,7 @@ export interface IGitWorktree extends IDisposable {
   getImageAtIndex(filePath: string): Promise<ImageReadResult>;
   getLog(options?: GitLogOptions): Promise<GitLogResult>;
   getCommitFiles(hash: string): Promise<CommitFile[]>;
+  getBranchChanges(base: GitObjectRef): Promise<GitBranchChanges>;
   stage(paths: string[]): Promise<Result<GitSequences, GitCommandError>>;
   stageAll(): Promise<Result<GitSequences, GitCommandError>>;
   unstage(paths: string[]): Promise<Result<GitSequences, GitCommandError>>;

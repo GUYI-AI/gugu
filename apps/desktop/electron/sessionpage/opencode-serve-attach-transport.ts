@@ -10,6 +10,7 @@ import { createServer } from 'node:net'
 import { stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { NodeExecutionContext, spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec'
+import { runProgram } from '../foundation/run-program'
 import { opencodeFamilyUpdatedTitle, pluginRegistry } from '@gugu/session-plugins/agents'
 import { assertSessionRuntimeCompatible, versionProbeEnv } from '@main/core/agents/session-runtime-compatibility'
 import type { SessionpageTurnReceipt } from './session-injection'
@@ -107,7 +108,7 @@ async function runOpencodeVersion(
     descriptor: plugin.capabilities.sessionBundle,
     executable: command,
     versionLine: plugin.capabilities.hostDependency.versionLine,
-    executionContext: new NodeExecutionContext({ root: cwd, env: probeEnv }),
+    executionContext: new NodeExecutionContext({ root: cwd, env: probeEnv, runInGroup: runProgram }),
     env: probeEnv,
   })
 }
@@ -675,9 +676,14 @@ export class OpencodeServeSession {
           this.consumeFrame(frame)
         }
       })
+      // @@@event-stream-resubscribe - Kilo ends the stream when it rebuilds its instance (/connect does)
+      // and keeps serving. Without a new subscription every later turn reads as never started. Only a
+      // stream that opened is subscribed again: a server refusing /event would be asked again at once, forever.
       res.on('end', () => {
-        if (!this.disposed) serveLogger().warn({ port: this.port }, 'opencode serve /event stream ended')
+        if (this.disposed) return
+        serveLogger().warn({ port: this.port, status: res.statusCode }, 'opencode serve /event stream ended')
         this.noticeBackendGone()
+        if (res.statusCode === 200 && this.isAlive()) this.connectEventStream()
       })
     })
     req.on('error', (error) => {

@@ -161,6 +161,14 @@ const recentWords = () => [...host.querySelectorAll<HTMLElement>('[data-testid=g
 const headers = () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')].map((button) => button.textContent)
 
 
+it('shows the words of a voice message hit, not how its row is stored', async () => {
+  remote.messages.mockResolvedValue({ data: [{ ...rows[0], content_type: 'attachment', file_item_id: 'f2',
+    content: '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=2100\n[转写] 回滚脚本下午三点跑' }], error: null })
+  await render('回滚', false)
+  expect(options()[0]!.textContent).toContain('回滚脚本下午三点跑')
+  expect(host.textContent).not.toContain('durationMs')
+})
+
 it('removes a hidden hit from cached and fresh search results on this device', async () => {
   const hidden = { ...rows[0], id: 'locally-hidden-result', content: 'a hidden hit' }
   remote.messages.mockResolvedValue({ data: [hidden, rows[1]], error: null })

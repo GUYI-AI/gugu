@@ -36,11 +36,10 @@ import {
   makeCodexNotifyConfigOverride,
 } from './hooks';
 import { icon } from './icon';
-import { CODEX_EFFORT_OPTIONS } from './efforts';
+import { CODEX_DECLARED_EFFORT_OPTIONS, CODEX_EFFORT_OPTIONS } from './efforts';
 import { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './platform-models';
 import { codexPlatformProviderConfigArgs } from './platform-provider-args';
 import { CODEX_PERMISSION_MODES } from './permission-modes';
-import { REGION_MODELS, regionPermissionModes } from '@gugu/core/shared/regionModels';
 import { codexCredentialInfo } from './auth';
 import { CODEX_NATIVE_AUTH_ROOT, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
 import { codexSubscriptionBehavior } from './subscription';
@@ -151,7 +150,7 @@ const plugin = definePlugin(
       kind: 'supported',
       // codex 0.146.0 `permissionProfile/list` 真机上报的内置档(冒号前缀=内置)。
       // 实测:自造档名 + `-c permissions.<档>.sandbox_mode=…` 注册出来的是空档,一律落回只读。
-      modes: regionPermissionModes(CODEX_PERMISSION_MODES),
+      modes: CODEX_PERMISSION_MODES,
       modesExhaustive: true,
     },
     auth: {
@@ -189,6 +188,7 @@ const plugin = definePlugin(
       kind: 'selectable',
       // 词表与平台模型 catalog 共用一份(见 ./efforts.ts)。
       effortOptions: CODEX_EFFORT_OPTIONS,
+      declaredOnlyOptions: CODEX_DECLARED_EFFORT_OPTIONS,
     },
     models: {
       kind: 'selectable',
@@ -401,8 +401,7 @@ export const provider = registerPluginBehavior(plugin, {
         env: {
           ELECTRON_RUN_AS_NODE: '1',
           GUGU_CODEX_BIN: codexBin,
-          // The bridge adds its own reviewed mode on top of codex's profiles.
-          ...(REGION_MODELS.autoReview ? {} : { GUGU_CODEX_AUTO_REVIEW: '0' }),
+          ...(ctx.sandboxed ? { GUGU_CODEX_OUTER_SANDBOX: '1' } : {}),
           ...(process.env.GUGU_APP_VERSION ? { GUGU_APP_VERSION: process.env.GUGU_APP_VERSION } : {}),
           // @@@5380 agent 事件 hook 的 `notify` 回调 —— 桥把它并进 thread-open 的 `config`
           // map(与 MCP 同一扇门),❌ 不拼 argv `-c`:#5363 已经把这条腿的 MCP 从 argv 迁走,

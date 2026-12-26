@@ -12,9 +12,11 @@
  * 目录没有这条事实(null)与目录说没有这根轴(`[]`)对 codex 是同一件事 —— 这个模型不给档位;
  * ❌ 不拿一张全局表替它编(那正是 #6447 修掉的东西)。
  */
-import { CODEX_EFFORT_OPTIONS } from './efforts';
+import { CODEX_DECLARED_EFFORT_OPTIONS, CODEX_EFFORT_OPTIONS } from './efforts';
 
 export const GUGU_PLATFORM_MODELS_ENV = 'GUGU_PLATFORM_MODELS';
+/** 这条连接经内置格式转换器:启动方据此给 codex 一份转换器带得动的模型描述(`codex-model-catalog.mjs`)。 */
+export const GUGU_CODEX_CONVERTED_CONNECTION_ENV = 'GUGU_CODEX_CONVERTED_CONNECTION';
 
 type PlatformModelFact = {
   id: string;
@@ -52,6 +54,7 @@ export function codexPlatformModelFacts(input: {
   }
   return JSON.stringify(entries.map(({ reasoningEfforts, ...entry }) => ({
     ...entry,
-    efforts: (reasoningEfforts ?? []).filter((effort) => Object.hasOwn(CODEX_EFFORT_OPTIONS, effort)),
+    efforts: (reasoningEfforts ?? []).filter((effort) =>
+      Object.hasOwn(CODEX_EFFORT_OPTIONS, effort) || Object.hasOwn(CODEX_DECLARED_EFFORT_OPTIONS, effort)),
   })));
 }

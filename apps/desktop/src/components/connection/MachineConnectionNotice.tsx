@@ -1,6 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { Alert } from '@renderer/lib/ui/alert'
 import { log } from '@renderer/utils/logger'
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState'
@@ -9,6 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
 import { AlertCircle, ChevronDown, X } from '@/lib/icons'
 import { notify } from '@/lib/notices'
+import { describeIssues, type MachineContent } from './describeIssues'
 
 export type MachineConnectionIssue = {
   id: string
@@ -21,10 +21,12 @@ export type MachineConnectionIssue = {
 
 type NoticeProps = {
   issues: readonly MachineConnectionIssue[]
-  content: 'sessions' | 'settings' | 'automations' | 'actions' | 'apps' | 'folders'
+  content: MachineContent
   onRetry?: (ids: readonly string[]) => Promise<boolean | void> | boolean | void
   className?: string
   hidden?: boolean
+  /** Said instead of naming machines, when the reason is this end (the phone has no network). */
+  cause?: string
 }
 
 function byDevice(issues: readonly MachineConnectionIssue[]) {
@@ -36,27 +38,8 @@ function byDevice(issues: readonly MachineConnectionIssue[]) {
   return [...unique.values()]
 }
 
-function describeIssues(visible: readonly MachineConnectionIssue[], content: NoticeProps['content'], language: string, t: TFunction<'common'>) {
-  const single = visible.length === 1 ? visible[0] : undefined
-  const allOffline = visible.every(issue => issue.offline)
-  const allCached = visible.every(issue => issue.cached)
-  const someCached = visible.some(issue => issue.cached)
-  const names = visible.slice(0, visible.length > 3 ? 2 : 3).map(issue => issue.name)
-    .join(language.startsWith('zh') ? '、' : ', ')
-  const subject = single
-    ? single.detail ?? t(single.offline ? 'machineNotice.singleOffline' : 'machineNotice.singleUnreachable', { device: single.name })
-    : t(allOffline ? 'machineNotice.manyOffline' : 'machineNotice.manyUnreachable', {
-      count: visible.length,
-      names: visible.length > 3 ? t('machineNotice.moreNames', { names }) : names,
-    })
-  const impact = allCached ? t('machineNotice.cached') : someCached ? t('machineNotice.partlyCached')
-    : t(single ? 'machineNotice.unavailableOne' : 'machineNotice.unavailable', { content: t(`machineNotice.content.${content}`) })
-
-  return { subject, impact }
-}
-
 /** Return the active incidents even when hidden so recovery resets the dismissal without a timer or subscription. */
-export function MachineConnectionNotice({ issues, content, onRetry, className, hidden }: NoticeProps) {
+export function MachineConnectionNotice({ issues, content, onRetry, className, hidden, cause }: NoticeProps) {
   const { t, i18n } = useTranslation('common')
   const detailsId = useId()
   const [dismissed, setDismissed] = useState<readonly string[]>([])
@@ -69,16 +52,18 @@ export function MachineConnectionNotice({ issues, content, onRetry, className, h
   const single = visible.length === 1 ? visible[0] : undefined
   if (hidden || !visible.length) return null
 
-  const { subject, impact } = describeIssues(visible, content, i18n.language, t)
+  const described = describeIssues(visible, content, i18n.language, t)
+  const subject = cause ?? described.subject
+  const { impact } = described
   const retry = () => retryMachineContent(onRetry ? () => onRetry(visible.map(issue => issue.id)) : undefined,
     retrying, setRetrying, t('machineNotice.retryFailed'))
 
-  const statement: ReactNode = <><span>{subject}</span>{' '}<span>{impact}</span></>
+  const statement: ReactNode = <><span>{subject}</span>{subject.endsWith('。') ? null : ' '}<span>{impact}</span></>
   return (
-    <Alert variant="warning" data-testid="machine-connection-notice" className={`rounded-lg border border-l px-3 py-2 ${className ?? ''}`}>
+    <Alert variant="warning" data-testid="machine-connection-notice" className={`gg-machine-notice rounded-lg border border-l px-3 py-2 ${className ?? ''}`}>
       <div className="flex min-w-0 items-center gap-2">
         <AlertCircle aria-hidden className="size-4 shrink-0" />
-        {single ? <p className="min-w-0 flex-1 text-foreground">{statement}</p>
+        {single || cause ? <p className="min-w-0 flex-1 text-foreground">{statement}</p>
           : <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start whitespace-normal p-0 text-left text-foreground" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
               onClick={() => setExpanded(value => !value)}>
               <span>{statement} <ChevronDown aria-hidden className="inline size-4 text-foreground-muted" /></span>
@@ -91,7 +76,7 @@ export function MachineConnectionNotice({ issues, content, onRetry, className, h
           setExpanded(false)
         }}><X className="size-4" /></IconButton>
       </div>
-      {!single && expanded && <ul id={detailsId} className="m-0 list-none ps-6 text-foreground-muted">
+      {!single && !cause && expanded && <ul id={detailsId} className="m-0 list-none ps-6 text-foreground-muted">
         {visible.map(issue => <li key={issue.id}>{issue.detail ?? t(issue.offline ? 'machineNotice.singleOffline' : 'machineNotice.singleUnreachable', { device: issue.name })}</li>)}
       </ul>}
     </Alert>

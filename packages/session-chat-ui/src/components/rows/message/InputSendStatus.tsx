@@ -64,6 +64,10 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
       <div data-send-state={props.item.sendStatus?.retrying ? 'retrying' : 'awaiting-choice'} role="status"
         style={{ height: `${INPUT_SEND_FAILURE_HEIGHT}px`, 'text-align': 'right', 'font-size': '12px', color: vars.fgMuted }}>
         {props.item.sendStatus?.retrying ? status()?.reason : t('transcript.waitingForEngineChoice')}
+        <Show when={!props.item.sendStatus?.retrying && status()?.returnable && commands().onCancelSend}>
+          {(cancel) => <button type="button" data-slot="input-send-cancel" onClick={() => cancel()(props.item.id)}
+            style={{ 'margin-left': '8px', color: vars.fg, cursor: 'pointer', 'text-decoration': 'underline', 'text-underline-offset': '3px' }}>{t('transcript.cancelSend')}</button>}
+        </Show>
       </div>
     </Show>
     <Show when={ended()}>

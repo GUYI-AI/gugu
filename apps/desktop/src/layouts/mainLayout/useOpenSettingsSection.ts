@@ -8,9 +8,9 @@ import { settingsDeviceStore, LOCAL_DEVICE_SCOPE } from '@renderer/features/remo
 import { requestSettingsFocus } from '../../components/settings/settings-focus'
 
 /** Opening settings at a section, and the window event other surfaces (the session page, menus) use to ask for it. */
-export function useOpenSettingsSection({ mobile, linkSettings, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel }: {
+export function useOpenSettingsSection({ mobile, linkPage, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel }: {
   mobile: boolean
-  linkSettings: (onReturn?: () => void) => void
+  linkPage: (tab: 'settings', onReturn?: () => void) => void
   setSettingsModalOpen: (open: boolean) => void
   setSettingsSection: (section: ActiveSection) => void
   setSettingsPane: (pane: 'nav' | 'detail') => void
@@ -26,11 +26,11 @@ export function useOpenSettingsSection({ mobile, linkSettings, setSettingsModalO
     if (mobile && section === 'assistant') return
     setSettingsSection(section)
     if (mobile) {
-      navigateMobile(() => { setSettingsPane('detail'); linkSettings(onReturn) }, 'push')
+      navigateMobile(() => { setSettingsPane('detail'); linkPage('settings', onReturn) }, 'push')
       return
     }
     setSettingsModalOpen(true)
-  }, [linkSettings, mobile, setSettingsModalOpen, setSettingsSection, setSettingsPane])
+  }, [linkPage, mobile, setSettingsModalOpen, setSettingsSection, setSettingsPane])
 
   // 会话页要打开设置(⌘, / 应用菜单 / 命令面板 / 浏览器工具栏「管理配置」):设置只有这一个弹窗(product spec)。
   // 指了格就落到那一格;没指就照原样打开(上次停在哪一格就是哪一格)。

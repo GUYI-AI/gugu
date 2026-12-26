@@ -1,4 +1,3 @@
-import { REGION_MODELS } from '@gugu/core/shared/regionModels';
 import type { CustomModelConnection } from './custom-model';
 import {
   cliRefusesAutoMode, isAutoReviewCapable, isHaikuReviewModel, runsClaudeAutoMode,
@@ -86,7 +85,7 @@ function preferredReviewer(input: ClaudeReviewInput, preference: NonNullable<Aut
  */
 export function resolveClaudeReviewer(input: ClaudeReviewInput): ClaudeReviewResolution {
   const main = input.mainModel?.trim();
-  if (!main || !REGION_MODELS.autoReview) return { ok: false, reason: 'noReviewer' };
+  if (!main) return { ok: false, reason: 'noReviewer' };
   if (cliRefusesAutoMode(main)) return { ok: false, reason: 'mainModelUnsupported' };
   if (input.preference) return preferredReviewer(input, input.preference);
   if (input.route === 'platform') {

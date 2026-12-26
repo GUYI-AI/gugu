@@ -1,4 +1,6 @@
 import { toolCallStart, toolCallResult } from '../../../packages/session-core/src/session-record/sources/shared.ts'
+import { phoneText } from './phone-text.mjs'
+import { hostText } from '../../desktop/shared/host-localization.ts'
 
 const textUpdate = (kind, id, text) => kind === 'thinking' ? { kind: 'thinking', messageId: id, text } : { kind: 'message', role: 'assistant', messageId: id, text }
 const blocksOf = (content) => typeof content === 'string' ? [{ type: 'text', text: content }] : (content ?? []).filter((block) => block?.type === 'text' || block?.type === 'image')
@@ -53,8 +55,8 @@ export function createPhonePiObserver({ jobId, sessionManager, emit }) {
         ...(typeof event.errorMessage === 'string' && event.errorMessage ? { error: event.errorMessage } : {}) })
       compaction = null
     }
-    if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') notice('retry_start', event.type === 'auto_retry_start' ? '模型请求正在重试' : '上下文整理请求正在重试', `第 ${event.attempt}/${event.maxAttempts} 次，等待 ${event.delayMs} 毫秒。`)
-    if (event.type === 'auto_retry_end') notice('retry_end', event.success ? '模型请求已恢复' : '模型重试未恢复', `Pi 已结束第 ${event.attempt} 次重试。`)
+    if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') notice('retry_start', event.type === 'auto_retry_start' ? phoneText().modelRetrying : phoneText().summaryRetrying, hostText(phoneText().retryAttempt, { attempt: String(event.attempt), max: String(event.maxAttempts), delay: String(event.delayMs) }))
+    if (event.type === 'auto_retry_end') notice('retry_end', event.success ? phoneText().modelRecovered : phoneText().modelNotRecovered, hostText(phoneText().retryEnded, { attempt: String(event.attempt) }))
   }
 }
 

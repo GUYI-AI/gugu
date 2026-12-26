@@ -33,6 +33,7 @@ function wire() {
     fetchOlder: vi.fn<SessionpageTimelineClient['fetchOlder']>(),
     subscribeSession: vi.fn<SessionpageTimelineClient['subscribeSession']>().mockResolvedValue(undefined),
     unsubscribeSession: vi.fn<SessionpageTimelineClient['unsubscribeSession']>().mockResolvedValue(undefined),
+    subscribeSessionErrors: () => () => undefined,
     subscribeSessionEvents: vi.fn<SessionpageTimelineClient['subscribeSessionEvents']>((_device, _id, listener) => {
       receive = listener
       return () => { receive = undefined }

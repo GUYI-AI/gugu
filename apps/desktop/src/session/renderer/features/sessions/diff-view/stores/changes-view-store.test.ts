@@ -54,6 +54,25 @@ describe('what is open on the review page', () => {
     expect(store.expandedSections.unstaged).toBe(true);
   });
 
+  it('gives the pull request composer its section and folds the ones with nothing in them', () => {
+    const { store } = page(['a.txt']);
+    store.setExpanded({ unstaged: true, staged: true });
+    store.showPrComposer();
+    expect(store.expandedSections).toEqual({ unstaged: true, staged: false, branch: false, pullRequests: true });
+  });
+
+  it('keeps what was typed, picked or closed on one branch from the next one', () => {
+    const { store } = page();
+    const first = store.prComposerFor('feat/part2');
+    first.setBase({ type: 'remote', branch: 'feat/part1', remote: { name: 'origin', url: '' } });
+    first.setTitle('typed on part2');
+    const next = store.prComposerFor('feat/part1');
+    expect([next.baseOverride, next.title]).toEqual([null, null]);
+    next.openComposer();
+    expect(store.prComposerFor('feat/part2')).toBe(first);
+    expect([first.open, first.title]).toEqual([false, 'typed on part2']);
+  });
+
   it('shows the same list and sections while committing stages everything by itself', () => {
     const { git, store, files } = page(['a.txt']);
     store.hold();

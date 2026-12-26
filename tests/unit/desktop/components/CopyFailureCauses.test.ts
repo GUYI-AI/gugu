@@ -44,5 +44,4 @@ describe('copy actions preserve the refusal', () => {
     await clickElement(harness.container.querySelector('[data-testid="group-invite-copy-link"]')!)
     expect(toast).toHaveBeenCalledWith('复制失败', 'error', reason)
   })
-
 })

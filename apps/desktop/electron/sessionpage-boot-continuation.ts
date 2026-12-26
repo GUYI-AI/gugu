@@ -1,13 +1,11 @@
 // What runs once the session page backend has booted, split out of main.ts: the boot OK line, the server's account
-// socket and remote tunnel, the direct terminal resolver, pending links, the extension catalog and bridges, the
-// library bridges, the agent status feed and the boot-owner naming facts.
+// socket and remote tunnel, the extension catalog and bridges, the library bridges, the agent status feed and the boot-owner naming facts.
 // main.ts still writes `await emdashBoot.then(createSessionpageBootContinuation(deps), <onRejected>)` at the same
 // place; deps is built when `.then` is called, so every main.ts let is read through a getter when the body runs.
 import { app, type ipcMain } from 'electron'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createLogger } from './lib/logger'
-import { markAccountServing, reportAccountUnread } from './account-ready'
-import { startAccountUnread } from './server/account-unread-host'
+import { markAccountServing } from './account-ready'
 import { deviceKind } from '../shared/device-kind'
 import { expertSkillsForAgent, type ExpertSkillRow } from './expert-skills'
 import { makeIdentityClient } from './supabase'
@@ -18,8 +16,9 @@ import { givesAgentTools } from '@shared/extensions/app-places'
 import { applyOwnerTimeZoneContext } from './server/owner-timezone'
 import type { createAccountResumeHandler } from './server/account-resume-wiring'
 import { createDeviceLinkHost } from './server/device-link-host'
+import { lookAgainWhenWindowConnects } from './sessionpage/owned-agents-changed'
+import { followServerAgentChanges } from './sessionpage/server-agent-changes'
 import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
-import type { TunnelMachines } from './server/tunnel-machines'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
 import { awaitSessionpageCloudIdentity, refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import {
@@ -38,8 +37,6 @@ import { JS_APPS } from '@shared/extensions/js-apps'
 import { agentAppsOf, appAgentPrograms } from './app-session-mcp'
 import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'
-import { guguKeyDir } from './server/ssh-key-install'
-import { createDirectTerminalResolver, createMachineKeyInstaller, type SshMachineStore } from './server/ssh-machines'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -61,13 +58,6 @@ interface SessionpageBootContinuationDeps {
   resumeAccountMessaging: ReturnType<typeof createAccountResumeHandler>
   recordDeviceSleep: (sleep: { since: number; until: number; source: 'native-power' | 'fc-confirmed' }) => void
   ensureServerTunnelEndpoint: () => void
-  /** main.ts `const sshMachineStore`. */
-  sshMachineStore: SshMachineStore | null
-  desktopAuthProvider: () => RuntimeAuthProvider
-  /** main.ts `let tunnelMachines`: read when the body runs, as before. */
-  tunnelMachines: () => TunnelMachines | null
-  /** main.ts `const { flushPendingGuguLinks }` from installDeepLinkHost. */
-  flushPendingGuguLinks: () => void
   /** main.ts `const { GUGU_LINK_SCHEME }` from installDeepLinkHost. */
   GUGU_LINK_SCHEME: string
   appCallerSessionContext: NonNullable<Parameters<typeof createAppCatalog>[0]['sessionContext']>
@@ -82,14 +72,16 @@ interface SessionpageBootContinuationDeps {
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   /** main.ts `localDeviceId`: this account process's device, reported to the window with its readiness. */
   localDeviceId: () => Promise<string | null>
+  /** What the window of this account passes on, or a server hears itself (sessionpage/owned-agents-changed.ts). */
+  ownedAgentsChanged: (removed: boolean) => Promise<void>
 }
 
 /** The fulfilment callback of `await emdashBoot.then(…)` in app.whenReady: same parameters (none), same async-ness. */
 export function createSessionpageBootContinuation(deps: SessionpageBootContinuationDeps): () => Promise<void> {
   const {
     sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
-    resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, sshMachineStore, desktopAuthProvider,
-    tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
+    resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint,
+    GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
     getAppGatewayHost,
     sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
   } = deps
@@ -113,7 +105,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       const link = createDeviceLinkHost({
         userId: () => process.env.GUGU_SERVER_ACCOUNT ?? null,
         createHandlers: () => createPrimaryDeviceRpcHandlers(),
-        answerApp: emdash.accountAppWorkspace,
+        answerApp: async input => input?.kind === 'ownedAgentsChanged' ? await deps.ownedAgentsChanged(input.removed === true) : await emdash.accountAppWorkspace(input),
         warn: (message) => createLogger('server/link').warn({}, message),
         // #7199 心跳随行报「隧道最近一次有流量」(会话页宿主的心跳不算):云电脑的管家据此判闲置。
         onActivity: () => noteTunnelActivity(),
@@ -123,6 +115,10 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
           ...workingCopyStreams(async () => process.env.GUGU_SERVER_ACCOUNT ?? ''),
         },
       })
+      lookAgainWhenWindowConnects(deps.ownedAgentsChanged, err => createLogger('server/link').warn({ err: String(err) }, 'my agents could not be looked at again'))
+      const account = process.env.GUGU_SERVER_ACCOUNT
+      if (deviceKind() === 'server' && account) void followServerAgentChanges({ ownerId: account, getSessionpageAuth, ownedAgentsChanged: deps.ownedAgentsChanged })
+        .catch((error: unknown) => createLogger('server/agent-changes').error({ err: String(error) }, 'The account log is not followed'))
       await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
         timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
         if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
@@ -134,13 +130,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
           // The account process is its device row's only writer; the window learns the id once it is known (design §12):
           // resolving it here announces it (device-heartbeat-host.ts).
           void deps.localDeviceId()
-          // A desktop's account process: its unread badge, for the window to show beside the account (design §3).
-          const account = process.env.GUGU_SERVER_ACCOUNT
-          if (deviceKind() === 'desktop' && account) {
-            void startAccountUnread({ accountId: account, getAuth: () => desktopAuthProvider().getAuth(), hidesOf: emdash.listHidesOf,
-              onStaged: emdash.onViewStateStaged, report: reportAccountUnread })
-              .catch((err: unknown) => createLogger('account-unread').error({ err: String(err) }, 'unread badge not followed'))
-          }
         },
         (err: unknown) => {
           createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')
@@ -150,28 +139,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       // 远程隧道:别的电脑经中转连到这里的终端 / 浏览器 / 端口(不挡启动,失败原因留给 tunnel.open 答)。
       ensureServerTunnelEndpoint()
     }
-    // #6264 桌面:会话页打开 SSH 装上的机器上的「编程」会话时,问这里怎么连。
-    if (sshMachineStore) {
-      emdash.setDirectTerminalResolver(createDirectTerminalResolver({
-        store: sshMachineStore,
-        currentUserId: async () => {
-          const auth = await desktopAuthProvider().getAuth().catch(() => null)
-          return auth?.userId ?? null
-        },
-        // 开不出 askpass 时 ssh 退回在终端里自己问;记一笔,不挡终端。
-        onAskpassError: (err: unknown) => createLogger('server').warn({ err }, '直连终端的 askpass 开不出来 —— ssh 会在终端里自己问密码'),
-        // #6264「下次免密」:密码登上之后替人装咕咕的钥匙(钥匙在咕咕数据目录里,❌ 碰 ~/.ssh)。
-        installKey: createMachineKeyInstaller({
-          store: sshMachineStore,
-          keyDir: guguKeyDir(app.getPath('userData')),
-          log: (message, detail) => createLogger('server').info(detail ?? {}, message),
-        }),
-        // 远程隧道连通了的机器:浏览器 / 端口的转发骑在它那条共享连接上。
-        ...(tunnelMachines() ? { tunnels: tunnelMachines()! } : {}),
-      }))
-    }
-    // #6387 扩展服务就绪之后才处理链接 —— 之前到的都在排队。
-    flushPendingGuguLinks()
     // #6387 扩展服务就绪之后,会话开场才读得到扩展带来的 MCP 程序与 skill;程序经扩展网关给会话(#6615)。
     const onProblem = (message: string) => createLogger('extension-session').error({ message }, 'extension contribution left out of the session')
     const programHost = { nodeExecutable: process.execPath, toolsRuntime: toolsRuntimePath(), linkPrefix: `${GUGU_LINK_SCHEME}://ext`, onProblem }
@@ -315,6 +282,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       },
       { env: process.env, warn: (message) => sessionpageActivityLogger.warn(message) },
     )
+    // The password requests the process before this one left open: their Agents are waiting for an answer that will not come.
+    void emdash.tellLapsedPasswordRequests()
     // 命名事实要账号令牌,而开机那一刻归属未定、令牌拿不到(#5025):归属定下来之后再取。令牌在归属定下与
     // session 真正恢复之间还有一小段空窗,所以有界地等它到位;等不到就喊出来。不在任何关键路径上。
     void bootOwnerWithin(60_000)

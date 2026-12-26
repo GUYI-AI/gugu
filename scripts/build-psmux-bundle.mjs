@@ -23,8 +23,9 @@ const version = 'v3.3.5'
 const zipName = `psmux-${version}-windows-x64.zip`
 const downloadUrl = `https://download.gugu.nextmind.space/releases/vendor/psmux/${version}/${zipName}`
 const expectedSha256 = '7e3059f082df01eaa233bc50dbf62650d993150029b1d12327d3fcae2f6db808'
-const bundleNames = ['tmux.exe', 'psmux.exe', 'pmux.exe', 'LICENSE', 'README.md']
-const executableNames = ['tmux.exe', 'psmux.exe', 'pmux.exe']
+// The archive also holds psmux.exe and pmux.exe: the same program under two more names. Gugu only runs tmux.exe,
+// which starts its server from its own path, so the other two stay out of the package.
+const bundleNames = ['tmux.exe', 'LICENSE', 'README.md']
 
 function sh(cmd, args, options = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', stdio: options.stdio ?? 'pipe' })
@@ -70,7 +71,7 @@ function copyCompleteBundle(sourceDir, sourceLabel) {
     if (!existsSync(source)) throw new Error(`${sourceLabel} missing ${name}`)
     copyFileSync(source, join(outDir, basename(name)))
   }
-  for (const name of executableNames) chmodSync(join(outDir, name), 0o755)
+  chmodSync(join(outDir, 'tmux.exe'), 0o755)
 }
 
 const override = process.env.GUGU_BUNDLE_PSMUX?.trim()

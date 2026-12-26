@@ -10,6 +10,7 @@ import { pinDesktopPointerMedia } from './linux-pointer-media'
 import { getArgValue } from './process-args'
 import { configureOwnServer } from './own-server-host'
 import { enterUserDataDirectory } from './working-directory'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export function configureDesktopUserData(
   serverMode: boolean,
@@ -41,11 +42,10 @@ export function configureDesktopRuntimeEnvironment(
   const env = process.env
   // @@@home-unify Desktop, CLI and runtime share the default account home. Test profiles keep a private home.
   if (!env.GUGU_HOME) {
-    const legacy = join(app.getPath('userData'), 'gugu-home')
+    const legacy = dataPath(app.getPath('userData'), 'gugu-home')
     let home = legacy
     if (!userDataDir) {
-      const suffix = tierSuffix(tier)
-      home = suffix ? join(homedir(), `.gugu${suffix}`) : resolveGuguHome(env)
+      home = tier === 'production' ? resolveGuguHome(env) : join(homedir(), `.gugu${tierSuffix(tier)}`)
     }
     if (legacy !== home && existsSync(legacy) && !existsSync(home)) {
       mkdirSync(dirname(home), { recursive: true })
@@ -66,10 +66,10 @@ export function configureDesktopRuntimeEnvironment(
       log(`[tmux] using bundled tmux: ${bundledTmux}`)
     }
   }
-  // @@@account-process-default (shuxue msg:11249262): Beta and dev builds run each signed-in account in a process of its
-  // own (account-process-mode.ts), so the menu switches between accounts; production stays on the window's own session
-  // host until that ships. An explicit GUGU_ACCOUNT_PROCESS_MODE (1 or 0) wins; account processes inherit the value.
-  if (env.GUGU_ACCOUNT_PROCESS_MODE === undefined && tier !== 'production') env.GUGU_ACCOUNT_PROCESS_MODE = '1'
+  // @@@account-process-default (shuxue msg:11249262): every build runs each signed-in account in a process of its own
+  // (account-process-mode.ts), so the menu switches between accounts. An explicit GUGU_ACCOUNT_PROCESS_MODE (1 or 0)
+  // wins; account processes inherit the value.
+  if (env.GUGU_ACCOUNT_PROCESS_MODE === undefined) env.GUGU_ACCOUNT_PROCESS_MODE = '1'
   // @@@tier-device-id #523 Core includes the build tier so live and beta register separately. Production keeps the legacy device id.
   if (!env.GUGU_TIER) env.GUGU_TIER = tier
   // @@@fleet-version #663 Report the actual build in heartbeat capabilities for the devices list and

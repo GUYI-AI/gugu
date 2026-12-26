@@ -39,6 +39,7 @@ export type {
   FetchPrForReviewOptions,
   EnsureRepositoryError,
   EnsureRepositoryOptions,
+  GitBranchChanges,
   GitLogOptions,
   GitModelByKind,
   GitModelKind,

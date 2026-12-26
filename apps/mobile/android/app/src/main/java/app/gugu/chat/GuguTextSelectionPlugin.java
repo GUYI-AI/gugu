@@ -11,6 +11,7 @@ import android.view.ActionMode;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -52,8 +53,9 @@ public class GuguTextSelectionPlugin extends Plugin {
         try { rich = new NativeRichText(text, call.getArray("runs"), call.getArray("paragraphs"), call.getArray("blocks")); }
         catch (JSONException error) { call.reject("Invalid rich text selection", error); return; }
         JSONObject bubble = appearance == null ? null : appearance.optJSONObject("bubble");
+        JSONObject clip = appearance == null ? null : appearance.optJSONObject("clip");
         if (id == null || id.isEmpty() || title == null || closeLabel == null || start == null || end == null
-                || !NativeTextRange.valid(text, start, end) || bubble == null
+                || !NativeTextRange.valid(text, start, end) || bubble == null || clip == null
                 || appearance.optDouble("viewportWidth", 0) <= 0 || appearance.optDouble("width", 0) <= 0
                 || appearance.optDouble("height", 0) <= 0) { call.reject("Invalid text selection"); return; }
         getActivity().runOnUiThread(() -> {
@@ -68,6 +70,11 @@ public class GuguTextSelectionPlugin extends Plugin {
                     if (event.getAction() == KeyEvent.ACTION_UP) page.dismiss();
                     return true;
                 }
+                // A press on the title or the composer is outside, also where text that is cut off there lies beneath it.
+                @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+                    return event.getActionMasked() == MotionEvent.ACTION_DOWN
+                            && (event.getY() < getPaddingTop() || event.getY() >= getHeight() - getPaddingBottom());
+                }
             };
             root.setOnClickListener(view -> page.dismiss());
             // From Android 13 Back is a callback, and the TextView registers one for its action mode: outrank it, so one Back leaves.
@@ -80,6 +87,8 @@ public class GuguTextSelectionPlugin extends Plugin {
             body.setTextSize(TypedValue.COMPLEX_UNIT_PX, (float) appearance.optDouble("fontSize", 16) * scale);
             body.setTextColor(Color.parseColor(appearance.optString("color", dark ? "#ffffff" : "#181818")));
             body.setIncludeFontPadding(false);
+            // A line stands by its own font, as on the page, not by the taller one another script falls back to.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) body.setFallbackLineSpacing(false);
             body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
             body.setPadding(0, 0, 0, 0);
             try { rich.apply(body, scale); }
@@ -114,6 +123,14 @@ public class GuguTextSelectionPlugin extends Plugin {
             surround.setClickable(true);
             surround.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             FrameLayout.LayoutParams around = placement(bubble, scale);
+            // The message shows only where the chat shows it: not over the title above or the composer below. That is the
+            // root's padding, which cuts what is drawn; in a smaller parent Android would drop a handle left beyond it.
+            FrameLayout.LayoutParams visible = placement(clip, scale);
+            for (FrameLayout.LayoutParams inside : new FrameLayout.LayoutParams[]{placement, around}) {
+                inside.leftMargin -= visible.leftMargin;
+                inside.topMargin -= visible.topMargin;
+            }
+            root.setPadding(visible.leftMargin, visible.topMargin, 0, 0);
             root.addView(surround, around);
             root.addView(body, placement);
             page.setContentView(root);
@@ -126,13 +143,9 @@ public class GuguTextSelectionPlugin extends Plugin {
                         int[] webOrigin = new int[2], nativeOrigin = new int[2];
                         getBridge().getWebView().getLocationOnScreen(webOrigin);
                         root.getLocationOnScreen(nativeOrigin);
-                        placement.leftMargin += webOrigin[0] - nativeOrigin[0];
-                        placement.topMargin += webOrigin[1] - nativeOrigin[1];
-                        around.leftMargin += webOrigin[0] - nativeOrigin[0];
-                        around.topMargin += webOrigin[1] - nativeOrigin[1];
+                        int left = visible.leftMargin + webOrigin[0] - nativeOrigin[0], top = visible.topMargin + webOrigin[1] - nativeOrigin[1];
                         positioned = true;
-                        surround.setLayoutParams(around);
-                        body.setLayoutParams(placement);
+                        root.setPadding(left, top, root.getWidth() - left - visible.width, root.getHeight() - top - visible.height);
                         return;
                     }
                     body.getViewTreeObserver().removeOnGlobalLayoutListener(this);
@@ -150,7 +163,7 @@ public class GuguTextSelectionPlugin extends Plugin {
                             selectionEnd = wordEnd;
                         }
                     }
-                    body.bringPointIntoView(selectionStart);
+                    body.scrollToPlace(selectionStart);
                     Bundle arguments = new Bundle();
                     arguments.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, selectionStart);
                     arguments.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, selectionEnd);

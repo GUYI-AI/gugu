@@ -127,6 +127,20 @@ describe('SessionCell prompts', () => {
     } finally { cell.dispose(); }
   });
 
+  it('keeps the page that lifts a refusal once, on how the turn ended', () => {
+    const { cell } = makeCell();
+    const helpLink = { label: 'Verify your account', url: 'https://accounts.google.com/verify' };
+    try {
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      cell.push({ kind: 'message', role: 'user', messageId: 'one', text: 'work' });
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: { message: 'refused' }, _meta: { helpLink, kept: 1 } });
+      const turn = cell.history().committed.at(-1);
+      expect(turn?.outcome).toMatchObject({ helpLink });
+      expect(turn?.foreground?._meta).toEqual({ kept: 1 });
+      expect(JSON.stringify(turn).split(helpLink.url)).toHaveLength(2);
+    } finally { cell.dispose(); }
+  });
+
   // @@@turn-identity: a runtime names each turn by its reference, so a restarted runtime never reuses a name.
   it('names each runtime turn by its own reference, so the same words across restarts are two turns', async () => {
     const first = makeCell().cell, restarted = makeCell().cell;
@@ -327,6 +341,68 @@ describe('SessionCell prompts', () => {
       text: 'hello',
     });
     expect(history.committed[0].outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+  });
+
+  describe('a turn whose model wrote nothing', () => {
+    // What a gateway that lost its upstream leaves behind, as the claude adapter reports it: `end_turn`, tokens spent,
+    // none written.
+    const emptyReply = { stopReason: 'end_turn', usage: { inputTokens: 114000, outputTokens: 0, totalTokens: 114000 } };
+
+    it('fails, and says so to the sender', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue(emptyReply);
+
+      const result = await cell.prompt({ text: 'write the daily summary' });
+
+      expect(result).toMatchObject({ success: false, error: { type: 'prompt_failed',
+        cause: { message: 'The model returned nothing. Please try again later.' } } });
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'empty_reply' });
+      expect(cell.lastTurnError).toBe('The model returned nothing. Please try again later.');
+    });
+
+    // A reopened session is told how its last turn ended by the record, not by having watched it.
+    it('says the same after the session is reopened', () => {
+      const { cell } = makeCell();
+
+      cell.beginReplay();
+      cell.endReplay(Date.now(), { kind: 'error', reason: 'empty_reply' });
+
+      expect(cell.lastTurnError).toBe('The model returned nothing. Please try again later.');
+    });
+
+    it('fails in a resumed session too: what was replayed is not this turn\'s output', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue(emptyReply);
+      cell.beginReplay();
+      cell.push({ kind: 'message', role: 'assistant', messageId: 'earlier', text: 'an answer from before' });
+      cell.endReplay();
+
+      await cell.prompt({ text: 'and today?' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'empty_reply' });
+    });
+
+    it('is finished when the agent showed anything, whatever the count says', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockImplementation(async () => {
+        cell.push({ kind: 'message', role: 'assistant', messageId: 'a1', text: 'done' });
+        return emptyReply;
+      });
+
+      await cell.prompt({ text: 'hello' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+    });
+
+    // A slash command ends this way without asking any model.
+    it('is finished when no model was called', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 } });
+
+      await cell.prompt({ text: '/clear' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+    });
   });
 
   it('stores prompt drafts by monotonic revision and clears them after submit', async () => {
@@ -3050,6 +3126,39 @@ describe('SessionCell idle turns and queue commands', () => {
     await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(2));
   });
 
+  it('keeps waiting messages in their places when a setting changed during a reply is refused', async () => {
+    const { cell, agent } = reportingCell();
+    const configOptions = [{ id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const,
+      currentValue: 'model-a', options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }] }];
+    cell.applySessionMeta({ configOptions });
+    agent.prompt = vi.fn(async (_params: unknown, dispatch: { requestId: string }) =>
+      ({ status: 'accepted', requestId: dispatch.requestId, messageId: dispatch.requestId })) as never;
+    agent.setSessionConfigOption = vi.fn().mockRejectedValueOnce(new Error('refused'))
+      .mockResolvedValue({ configOptions });
+    const endTurn = async () => {
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'end_turn' });
+      await flushDrains();
+    };
+
+    await cell.promptDetached({ text: 'first', origin: 'typed' }).admission;
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    await cell.queueBehindTurn({ text: 'one', origin: 'manual' });
+    await cell.queueBehindTurn({ text: 'two', origin: 'manual' });
+    expect(await cell.setConfigOption('model', 'model-b')).toMatchObject({ success: false });
+    expect(cell.liveSettingBlock).not.toBeNull();
+    await endTurn();
+    expect(cell.sessionState.queuedPrompts.map((prompt) => prompt.text)).toEqual(['one', 'two']);
+
+    await cell.setConfigOption('model', 'model-a');
+    await flushDrains();
+    await endTurn();
+    await endTurn();
+    const sent = vi.mocked(agent.prompt).mock.calls.map(([request]) => (request.prompt[0] as { text: string }).text);
+    expect(sent).toEqual(['first', 'one', 'two']);
+    expect(cell.sessionState.queuedPrompts).toEqual([]);
+  });
+
   it('local commands also require an explicit idle boundary, without a fabricated running event', async () => {
     const { cell, agent } = reportingCell();
     // A v2 provider echoes the input before its receipt.
@@ -4202,6 +4311,20 @@ describe('Q540 person Stop does not replay native steering', () => {
       receipt.resolve({ outcome: 'injected' });
       await steered;
       expect(r.cell.sessionState.queuedPrompts.map(prompt => prompt.text)).toEqual(['close-time steer']);
+      expect(r.agent.prompt).toHaveBeenCalledOnce();
+    } finally { r.cell.dispose(); }
+  });
+
+  it('a turn ended for a restart leaves its unread steer in the queue the stop keeps, and starts no other turn', async () => {
+    const r = rig('codex');
+    try {
+      await r.start();
+      await r.cell.prompt({ text: 'not read yet', origin: 'manual' }, { steerIfBusy: true });
+      await r.cell.cancel(undefined, undefined, undefined, true);
+      await r.stopped();
+      await flushDrains();
+      expect(r.cell.sessionState).toMatchObject({ lifecycle: 'ready', lastStopReason: 'cancelled' });
+      expect(r.cell.sessionState.queuedPrompts.map(prompt => prompt.text)).toEqual(['not read yet']);
       expect(r.agent.prompt).toHaveBeenCalledOnce();
     } finally { r.cell.dispose(); }
   });

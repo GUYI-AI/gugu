@@ -172,6 +172,34 @@ describe('GitWorktree', () => {
     }
   });
 
+  it('reads what the branch adds to a base, with the committed template, and cuts a long diff', async () => {
+    const repo = await makeRepo();
+    const runtime = new GitRuntime();
+    const git = (...args: string[]) => execFileAsync('git', args, { cwd: repo });
+    try {
+      await git('branch', 'base');
+      await git('checkout', '-b', 'feature');
+      await mkdir(path.join(repo, '.github'));
+      await writeFile(path.join(repo, '.github', 'pull_request_template.md'), '## Why\n', 'utf8');
+      await writeFile(path.join(repo, 'big.txt'), 'line of text\n'.repeat(20_000), 'utf8');
+      await writeFile(path.join(repo, 'pnpm-lock.yaml'), 'lockfile-content: 1\n', 'utf8');
+      await git('add', '-A');
+      await git('commit', '-m', 'add the big file', '-m', 'because it is needed');
+      const lease = await runtime.openWorktree(repo);
+      const changes = await lease.value.getBranchChanges({ kind: 'branch', branch: { type: 'local', branch: 'base' } });
+      expect(changes.commits).toContain('### add the big file\nbecause it is needed');
+      expect(changes.files).toContain('pnpm-lock.yaml');
+      expect(changes.diff).not.toContain('lockfile-content');
+      expect(changes.diff).toHaveLength(60_000);
+      expect(changes.cut).toEqual(['diff']);
+      expect(changes.template).toBe('## Why\n');
+      await lease.release();
+    } finally {
+      await runtime.dispose();
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+
   it('distinguishes a missing git file from an invalid ref or failed index read', async () => {
     const repo = await makeRepo();
     const runtime = new GitRuntime();

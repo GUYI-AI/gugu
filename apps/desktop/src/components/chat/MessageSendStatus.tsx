@@ -23,12 +23,6 @@ export function MessageSendStatus(props: Props) {
   return <MessageTransportStatus {...props} />
 }
 
-// What the label over a send's failed files says; a content refusal (@@@safety) is named as such.
-const ALBUM_FAILED = {
-  failed: { images: 'message.sendStatus.albumImagesFailed', files: 'message.sendStatus.albumFilesFailed' },
-  rejected: { images: 'safety.albumImagesRejected', files: 'safety.albumFilesRejected' },
-}
-
 type DeliveryReason = 'undelivered' | 'archived' | 'removed' | 'refused'
 const REASON_TEXT: Record<DeliveryReason, string> = {
   undelivered: 'message.sendStatus.undelivered', archived: 'message.sendStatus.archived',
@@ -79,13 +73,11 @@ function MessageTransportStatus({ state, messageId, reason, retryable = true, ph
   if (state === 'failed' && failed?.length) {
     const images = failed.every(member => { const file = parseAttachmentContent(member.content, member); return !!file && isRenderableImage(file.fileName, file.mimeType) })
     const retry = failed.filter(member => member.local_send_retryable !== false)
-    const rejected = reason === t('safety.refused.content_rejected')
-    return <FailedSendStatus phone={phone} reason={reason} label={t(ALBUM_FAILED[rejected ? 'rejected' : 'failed'][images ? 'images' : 'files'], { count: failed.length })}
+    return <FailedSendStatus phone={phone} reason={reason} label={t(images ? 'message.sendStatus.albumImagesFailed' : 'message.sendStatus.albumFilesFailed', { count: failed.length })}
       onRetry={retry.length ? () => { for (const member of retry) retrySend(member.id) } : undefined}
       onDiscard={() => { for (const member of failed) discardSend(member.id) }} />
   }
-  if (state === 'failed') return <FailedSendStatus phone={phone} reason={reason} onRetry={retryable ? () => retrySend(messageId) : undefined} onDiscard={() => discardSend(messageId)}
-    label={reason === t('safety.refused.content_rejected') ? t('safety.rejectedLabel') : undefined} />
+  if (state === 'failed') return <FailedSendStatus phone={phone} reason={reason} onRetry={retryable ? () => retrySend(messageId) : undefined} onDiscard={() => discardSend(messageId)} />
 
   // sent/delivered/read → 读回执圆环表达(@@@1460),这里不重复指示
   return null

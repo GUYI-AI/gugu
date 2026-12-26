@@ -6,7 +6,7 @@ import { computerNamed } from './app-consent';
 /**
  * How a surface's approval band words a device capability ask (`device-capability`): who wants which group of which
  * computer, and its two answers. Answering is the plain `respond` with the option — no sheet of its own: 「允许」 is the whole
- * consent, the same as 「连接」 in Settings → Devices. `machine`: the computer the session runs on, when it is not this one.
+ * consent, the same as 「连接」 in Settings → Device control. `machine`: the computer the session runs on, when it is not this one.
  */
 export function deviceCapabilityWords(
   ask: DeviceCapabilityAsk,

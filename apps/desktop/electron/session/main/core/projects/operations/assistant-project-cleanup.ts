@@ -16,6 +16,7 @@ import { alignSessionProjectReferences } from '@shared/core/projects/session-pro
 import { readProjectRegistration } from './project-registration-origin';
 import { resolveAgentSessionProject } from './resolve-agent-session-project';
 import { isAppKeptDirectory } from '../app-kept-directory';
+import { homePath } from '@gugu/core/local/state/localData';
 
 const PREFIX = 'assistant-project-cleanup:';
 type AssistantProjectCandidate = {
@@ -163,7 +164,7 @@ export async function migrateAssistantProject(input: AssistantProjectCandidate):
     if (before.project.baseRef !== null || (before.settings && before.settings.baseProjectSettingsJson !== '{}')) return retained('project-customized');
   }
 
-  const directory = join(resolveGuguHome(), 'backups', 'assistant-project-registrations');
+  const directory = homePath(resolveGuguHome(), 'backups', 'assistant-project-registrations');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const backup = join(directory, `${candidate.projectId}-${Date.now()}-${randomUUID()}.json`);
   writeFileSync(backup, `${JSON.stringify({ version: 1, candidate, before }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });

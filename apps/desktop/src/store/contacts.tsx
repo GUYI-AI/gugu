@@ -1,7 +1,6 @@
 import { useContactVisibility } from '@/lib/messages/conversationPeer'
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
-import { invitationAsICallThem, type GroupInvitation } from '../lib/groupInvitations'
-import { shownAs } from '../lib/contactDisplayName'
+import type { GroupInvitation } from '../lib/groupInvitations'
 import { rendererLogger } from '../lib/log'
 import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf } from '../lib/contactGroupChats'
@@ -19,11 +18,13 @@ import { readPeopleInto } from '../lib/account/readPeopleInto'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
 import { friendRequestEntries } from '../lib/requestHistory'
 import { recordContactsRender } from '../lib/perfCounters'
-import { readAliasChange, readContactGroupChange, type AccountRevisionOperation } from '../lib/account/accountEvents'
+import type { AccountRevisionOperation } from '@gugu/core/shared/accountLog'
+import { readAliasChange, readContactGroupChange } from '../lib/account/accountEvents'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 import { useTranslation } from 'react-i18next'
-import { groupInvitationNotification, managedJoinNotification, receivedFriendRequestNotification } from '../lib/requestNotificationModel'
+import { requestItems, requestNotifications, type RequestItem, type RequestSource } from '../lib/requests/requestItems'
+import { edition } from '@gugu/edition/renderer'
 import { setRequestNotifications } from '../lib/notification-center'
 
 const NO_CONTACTS: ContactUser[] = []
@@ -31,6 +32,7 @@ const NO_GROUPS: ContactGroup[] = []
 const NO_REQUESTS: FriendRequest[] = []
 const NO_INVITATIONS: GroupInvitation[] = []
 const NO_JOIN_REQUESTS: ManagedGroupJoinRequest[] = []
+const NO_REQUEST_ITEMS: RequestItem[] = []
 const HELD = { read: false }
 
 /** Several readings a surface draws as one: an error while one failed, loading until each has answered. */
@@ -38,10 +40,9 @@ function statusOf(readings: readonly Reading<unknown>[]): ContactsLoadStatus {
   if (readings.some((reading) => reading.state === 'error' || (reading.state === 'value' && reading.error))) return 'error'
   return readings.some((reading) => reading.state === 'unknown') ? 'loading' : 'ready'
 }
-/** The failure of a reading, in words. */
-function failureOf(reading: Reading<unknown>): string | null {
-  const error = reading.state === 'unknown' ? null : reading.error
-  return error ? error.message || String(error) : null
+/** A reading whose last read failed. */
+function failureOf(reading: Reading<unknown>): Error | null {
+  return (reading.state === 'unknown' ? null : reading.error) ?? null
 }
 
 export function ContactsProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
@@ -49,7 +50,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const visibleContact = useContactVisibility()
   const userId = active ? authenticatedUser?.id ?? null : null
   const { t: requestCopy } = useTranslation('contacts')
-  const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed')
+  const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed, chatsRead } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed', 'chatsRead')
   // The lists are replicas (lib/contactsReplicas.ts): a reading each; the account boundary is theirs.
   // @@@contacts-read-on-show - read here: what waits for an answer, which the badge counts. The rest is what is held: a
   // surface that lists the contacts reads them (`useReadContacts`), and they stay for the run.
@@ -81,9 +82,9 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const contactsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([friendsReading, ownedReading, aliasesReading])
   // #2118 投影读失败 = error(旧行照常画,空着不冒充「没有群」);冷启还没有一行 = loading。
   const groupChatsStatus: ContactsLoadStatus = !userId ? 'idle' : chatsLoadFailed ? 'error' : loadingChats && groupChats.length === 0 ? 'loading' : 'ready'
-  const requestsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([requestsReading])
-  const requestsError = failureOf(requestsReading)
-  const groupJoinRequestsError = failureOf(joinRequestsReading)
+  const editionRequests = edition.requests.useRequests()
+  const requestsRead: ContactsLoadStatus = !userId ? 'idle' : statusOf([requestsReading])
+  const requestsStatus: ContactsLoadStatus = requestsRead === 'ready' && editionRequests.status === 'loading' ? 'loading' : requestsRead
   const friendRows = friendsReading.state === 'value' ? friendsReading.value : null,
     ownedRows = ownedReading.state === 'value' ? ownedReading.value : null,
     aliases = aliasesReading.state === 'value' ? aliasesReading.value : null,
@@ -93,35 +94,15 @@ export function ContactsProvider({ children, active = true }: { children: React.
     groupInvitations = requestsReading.state === 'value' ? requestsReading.value.invitations : NO_INVITATIONS,
     managedJoinRequests = joinRequestsReading.state === 'value' ? joinRequestsReading.value : NO_JOIN_REQUESTS
 
-  // The bell lists what 「新的请求」 holds for me to decide (lib/notification-center.ts): received friend requests, group
-  // invitations, join requests to groups I manage, and the outcomes of those already answered. One list from the same
-  // readings the page draws: while one of them is unknown or failed the bell shows none of them (null keeps their read
-  // marks). An account that manages no group has no join requests.
-  useEffect(() => {
-    if (!userId) return
-    const valid = <T,>(reading: Reading<T>) => reading.state === 'value' && !reading.error ? reading.value : null
-    const requests = valid(requestsReading)
-    const joins = managedGroupKey ? valid(joinRequestsReading) : NO_JOIN_REQUESTS
-    if (!requests || !joins) { setRequestNotifications(userId, null); return }
-    const groupAliases = new Map(groupChats.map(group => [group.id, group.alias]))
-    const received = [...requests.pending, ...requests.decided].filter(request => request.sender_id !== userId)
-    // The bell is read by me alone: it names people as I call them.
-    const identity = (id: string) => { const row = identitiesById[id]; return row && { ...row, display_name: shownAs(row.display_name, aliases?.[id]) } }
-    setRequestNotifications(userId, [
-      ...received.map(request => receivedFriendRequestNotification(request, identity, requestCopy)),
-      ...requests.invitations.map(invitation => groupInvitationNotification(invitationAsICallThem(invitation, aliases, identitiesById[invitation.inviter_user_id]?.owner_user_id), groupAliases.get(invitation.chat_id), requestCopy)),
-      ...joins.map(row => managedJoinNotification(row, id => shownAs(identitiesById[id]?.display_name ?? '', aliases?.[id]) || undefined, groupAliases.get(row.chat_id), requestCopy)),
-    ])
-  }, [userId, requestsReading, joinRequestsReading, managedGroupKey, identitiesById, groupChats, requestCopy, aliases])
-
   const loadFriends = useCallback(async () => { await Promise.all([friendIds.refresh(), friends.refresh()]) }, [])
   const loadContacts = useCallback(async () => { await Promise.all([loadFriends(), ownedAgents.refresh(), contactAliases.refresh()]) }, [loadFriends])
   const loadGroups = useCallback(() => contactGroups.refresh(), [])
   const loadRequests = useCallback(() => contactRequests.refresh(), [])
   const loadGroupJoinRequests = useCallback(() => groupJoinRequests.refresh(), [])
+  const refreshEditionRequests = editionRequests.refresh
   const refreshAllRequests = useCallback(async () => {
-    await Promise.all([loadRequests(), loadGroupJoinRequests()])
-  }, [loadGroupJoinRequests, loadRequests])
+    await Promise.all([loadRequests(), loadGroupJoinRequests(), refreshEditionRequests()])
+  }, [loadGroupJoinRequests, loadRequests, refreshEditionRequests])
 
   /** One person's row, read now. */
   const readPerson = useCallback(async (id: string) => readPeopleInto(await getImRepository(), [id]), [getImRepository])
@@ -311,6 +292,50 @@ export function ContactsProvider({ children, active = true }: { children: React.
     [readPerson, userId],
   )
 
+  // @@@request-items - every list of requests, as one (lib/requests/requestItems): the page, the badge, the bell and the
+  // bell's buttons read these.
+  const requests = useMemo(() => {
+    if (!userId) return NO_REQUEST_ITEMS
+    const withPeers = (rows: FriendRequest[]) => rows.map((request) => ({ ...request, sender: identitiesById[request.sender_id], receiver: identitiesById[request.receiver_id] }))
+    const mine = (request: FriendRequest) => request.sender_id === userId
+    const all = [...pendingRequests, ...answeredRequests]
+    return requestItems(
+      {
+        friendRequests: friendRequestEntries(withPeers(all.filter((request) => !mine(request))), withPeers(all.filter(mine))),
+        groupInvitations,
+        groupJoinRequests: managedJoinRequests,
+        editionRequests: editionRequests.rows,
+      },
+      {
+        t: requestCopy,
+        identity: (id) => identitiesById[id],
+        aliases,
+        groupAliases: new Map(groupChats.map((group) => [group.id, group.alias])),
+        acceptRequest, rejectRequest, refreshRequests: refreshAllRequests, refreshGroupJoinRequests: loadGroupJoinRequests,
+      },
+    )
+  }, [userId, pendingRequests, answeredRequests, groupInvitations, managedJoinRequests, editionRequests.rows, identitiesById, aliases, groupChats, requestCopy, acceptRequest, rejectRequest, refreshAllRequests, loadGroupJoinRequests])
+  const friendRequestsFailure = failureOf(requestsReading), joinRequestsFailure = failureOf(joinRequestsReading)
+  const requestFailures = useMemo(() => [
+    { source: 'friend-request', error: friendRequestsFailure, retry: refreshAllRequests },
+    { source: 'group-join-request', error: joinRequestsFailure, retry: loadGroupJoinRequests },
+    { source: 'edition-request', error: editionRequests.error, retry: refreshEditionRequests },
+  ].flatMap(({ error, ...failure }) => (error ? [{ ...failure, error }] : [])), [friendRequestsFailure, joinRequestsFailure, editionRequests.error, refreshAllRequests, loadGroupJoinRequests, refreshEditionRequests])
+
+  // The bell lists what 「新的请求」 holds for me to decide (lib/notification-center.ts): the outcomes of those answered
+  // too. A list that is unknown or failed shows none of its own there and keeps its read marks. An account that manages
+  // no group has no join requests; until the group list has been read, which groups it manages is unknown.
+  useEffect(() => {
+    if (!userId) return
+    const valid = (reading: Reading<unknown>) => reading.state === 'value' && !reading.error
+    const unread: RequestSource[] = [
+      ...(valid(requestsReading) ? [] : ['friend-request', 'group-invitation'] as const),
+      ...(chatsRead && (!managedGroupKey || valid(joinRequestsReading)) ? [] : ['group-join-request'] as const),
+      ...(editionRequests.status === 'ready' ? [] : ['edition-request'] as const),
+    ]
+    setRequestNotifications(userId, requestNotifications(requests.filter((item) => !unread.includes(item.source))), unread)
+  }, [userId, requestsReading, joinRequestsReading, chatsRead, managedGroupKey, editionRequests.status, requests])
+
   // 值只在它自己的输入变了时才换:从前每次渲染新建一份(连同按身份投影的几百个联系人),每个读通讯录的组件跟着重渲染。
   const value = useMemo(() => {
     recordContactsRender()
@@ -318,31 +343,24 @@ export function ContactsProvider({ children, active = true }: { children: React.
     const withPeers = (rows: FriendRequest[]) => rows.map((request) => ({ ...request, sender: identitiesById[request.sender_id], receiver: identitiesById[request.receiver_id] }))
     // My own agent may be among the friends of a legacy row: once.
     const contacts = friendRows && ownedRows && aliases ? [...new Set([...friendRows, ...ownedRows])].filter(visibleContact).map((id) => projectContact(contactOf(requireIdentity(id), profilesById[id], aliases[id] ?? null, userId))) : NO_CONTACTS
-    const [sentRequests, receivedRequests] = [pendingRequests.filter((request) => request.sender_id === userId), pendingRequests.filter((request) => request.sender_id !== userId)]
-    const answered = (mine: boolean) => answeredRequests.filter((request) => (request.sender_id === userId) === mine)
+    const sentRequests = pendingRequests.filter((request) => request.sender_id === userId)
     return {
       contacts,
       groups,
       groupChats,
-      friendRequests: friendRequestEntries(withPeers([...receivedRequests, ...answered(false)]), withPeers([...sentRequests, ...answered(true)])),
-      groupInvitations,
-      groupJoinRequests: managedJoinRequests,
-      groupJoinRequestsError,
-      pendingRequestCount: [...receivedRequests, ...groupInvitations, ...managedJoinRequests].filter((request) => request.status === 'pending').length,
+      requests,
+      requestFailures,
+      pendingRequestCount: requests.filter((item) => item.pending).length,
       requestsStatus,
-      requestsError,
       sentRequests: withPeers(sentRequests),
       loadingContacts,
       loadingGroups,
       contactsStatus,
       groupChatsStatus,
       sendRequest,
-      acceptRequest,
-      rejectRequest,
       refreshContacts: loadContacts,
       refreshGroups: loadGroups,
       refreshRequests: refreshAllRequests,
-      refreshGroupJoinRequests: loadGroupJoinRequests,
       createGroup,
       renameGroup,
       deleteGroup,
@@ -354,10 +372,10 @@ export function ContactsProvider({ children, active = true }: { children: React.
       removeContact,
     }
   }, [
-    userId, visibleContact, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests, answeredRequests,
-    groupInvitations, managedJoinRequests, groupJoinRequestsError, requestsStatus, requestsError, loadingContacts,
-    loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
-    rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,
+    userId, visibleContact, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests,
+    requests, requestFailures, requestsStatus, loadingContacts,
+    loadingGroups, contactsStatus, groupChatsStatus, sendRequest,
+    loadContacts, loadGroups, refreshAllRequests, createGroup, renameGroup,
     deleteGroup, updateContactAlias, setAgentDesiredStatus,
     updateAgentProfile, uploadAgentAvatar, removeOwnedAgent, removeContact,
   ])

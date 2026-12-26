@@ -172,6 +172,8 @@ export const provider = registerPluginBehavior(plugin, {
     revert: codebuddyRevert,
     // It answers a turn it gave up on (an empty model stream) with `cancelled` (2.187.0, measured 2026-11-30).
     turnFailure: { cancelledWithoutCancel: true },
+    // Measured on the 2026-12 npm build: no built-in tool, and no MCP server beyond the (empty) set given here.
+    textOnly: { modeId: CODEBUDDY_PERMISSION_MODES['read-only'].id, args: ['--tools', '', '--strict-mcp-config'] },
   },
   prompt: {
     buildCommand: (ctx) =>

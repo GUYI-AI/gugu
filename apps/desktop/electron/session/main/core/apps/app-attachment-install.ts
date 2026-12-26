@@ -1,5 +1,4 @@
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { app } from 'electron';
 import { attachmentInstallPlan, attachmentSheetSource, couldUpdateUnasked, packageBytes, resolveAttachmentPackage, type AttachmentPackage, type InstalledApp } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -9,6 +8,7 @@ import { installPrepared, notGivenNoteOf, type InstallDependencies } from './ins
 import { appsService } from './apps-root';
 import { appIdentityOf, publisherOf } from '@shared/extensions/app-identity';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /**
  * The package: the card's message (#7290), read as its reader (`resolveAttachmentPackage`) — who published it is
@@ -60,7 +60,7 @@ export async function installAppFromAttachment(
   }
   // A deadline, because the consent window only starts after this.
   const bytes = await packageBytes(found.file);
-  const { dir, sha256 } = await unpackAppArchive(service, bytes, path.join(app.getPath('userData'), 'extension-attachments'));
+  const { dir, sha256 } = await unpackAppArchive(service, bytes, dataPath(app.getPath('userData'), 'extension-attachments'));
   try {
     const { manifest, manifestDigest } = service.inspectDirectory(dir);
     const installed = service.list().extensions.find((entry) => entry.manifest.id === manifest.id);

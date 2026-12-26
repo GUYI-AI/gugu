@@ -1,4 +1,5 @@
 import { ownServer } from './ownServer'
+import { serverCommand } from './serverCommand'
 /**
  * 远程隧道(只经咕咕云连着、没从这台电脑经 SSH 装的机器)—— 开放。
  *
@@ -16,7 +17,7 @@ export const REMOTE_TUNNEL_OPEN = true
 
 /** 服务器上「还没账号 / 登录失效了,怎么办」那一句里的动作。 */
 export const SERVER_LOGIN_ACTION = REMOTE_TUNNEL_OPEN
-  ? '执行 gugu-server login'
+  ? `执行 ${serverCommand()} login`
   : '在咕咕桌面「设置 → 设备 → 添加一台机器」用远程 SSH 添加这台机器'
 
 // ── 中转在哪 ───────────────────────────────────────────────────────────────────

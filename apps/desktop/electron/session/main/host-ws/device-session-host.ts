@@ -46,6 +46,8 @@ const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
   ...windowChannels(NAMESPACE_ROUTES).filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)),
   // Opens an App or a link's target on this machine's screen when nobody asked from an App page (gugu-links.ts).
   'extensions.openLink', 'extensions.activate',
+  // They write where they are told, which is what the person picked in this computer's own save dialog (`app.askSavePath`).
+  'resourceMonitor.exportHistory', 'extensions.exportInstalled',
   // This computer's Open in preferences are for its own window.
   'app.openInMenu', 'app.rememberOpenIn',
   /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */

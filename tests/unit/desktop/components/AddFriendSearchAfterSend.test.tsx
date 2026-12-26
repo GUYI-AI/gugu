@@ -5,6 +5,9 @@ import { AddFriendSearch } from '../../../../apps/desktop/src/components/AddFrie
 import { HumanDmFriendshipNotice } from '../../../../apps/desktop/src/components/chat/HumanDmFriendshipNotice'
 import { i18n } from '../../../../apps/desktop/src/i18n'
 import { contactsService } from '../../../../apps/desktop/src/lib/contacts'
+import { chatService } from '../../../../apps/desktop/src/lib/chat'
+import { edition } from '@gugu/edition/renderer'
+import type { DirectoryMembers } from '@gugu/edition-api/contract/renderer'
 import { queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsContext, useContactsStore } from '../../../../apps/desktop/src/store/contactsContext'
 import { clickElement, contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
@@ -149,6 +152,60 @@ describe('AddFriendSearch after a request is sent', () => {
     await waitForCondition(() => harness.container.querySelector('[data-testid="friend-request-failed"]') !== null, 'failure not said in the row')
     expect(harness.container.querySelector('[data-testid="friend-request-failed"]')?.textContent).toContain('network down')
     expect((harness.container.querySelector('[data-testid="friend-request-note"] textarea') as HTMLTextAreaElement).value).toBe('hello')
+  })
+})
+
+// Someone in the account's organization directory needs no request: the row marks them and messages them.
+describe('AddFriendSearch finding a colleague', () => {
+  const directory = (value: { people: { id: string }[]; section: { title: string; count: number | undefined } | null }) =>
+    vi.spyOn(edition.directory, 'useMembers').mockReturnValue({ ...value, notice: null } as unknown as DirectoryMembers)
+  const row = (id: string) => harness.container.querySelector<HTMLElement>(`[data-testid="friend-search-result"][data-user-id="${id}"]`)
+  const searchBoth = async (onBack = vi.fn()) => {
+    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'ann', display_name: 'Ann' }), contact({ id: 'bob', display_name: 'Bob' })])
+    await renderWithAppProviders(harness, createNode(AddFriendSearch, { onBack }), { auth: { id: 'me' }, contacts: { contacts: [], sentRequests: [] } })
+    const input = harness.container.querySelector('input') as HTMLInputElement
+    await typeInto(input, 'an address')
+    await submit(input)
+    await waitForCondition(() => row('bob') !== null, 'no result rows')
+    return input
+  }
+  const openedChats = () => {
+    const asked: unknown[] = []
+    const take = (event: Event) => {
+      const detail = (event as CustomEvent<{ target: unknown; resolve: () => void }>).detail
+      event.preventDefault()
+      asked.push(detail.target)
+      detail.resolve()
+    }
+    window.addEventListener('gugu:open-link-target', take)
+    return { asked, stop: () => window.removeEventListener('gugu:open-link-target', take) }
+  }
+
+  it.each(['the button', 'Enter'])('marks them and opens the chat from %s, offering everyone else a request', async (how) => {
+    directory({ people: [{ id: 'ann' }], section: { title: 'Org', count: 1 } })
+    const getOrCreateDM = vi.spyOn(chatService, 'getOrCreateDM').mockResolvedValue('dm-ann')
+    const chats = openedChats(), onBack = vi.fn()
+    try {
+      const input = await searchBoth(onBack)
+      expect(row('ann')!.querySelector('[data-organization-tag]')?.textContent).toBe('同事')
+      expect(row('ann')!.querySelector('[data-testid="friend-search-add"]')).toBeNull()
+      expect(row('bob')!.querySelector('[data-organization-tag]')).toBeNull()
+      expect(row('bob')!.querySelector('[data-testid="friend-search-add"]')).not.toBeNull()
+      if (how === 'Enter') await submit(input)
+      else await clickElement(row('ann')!.querySelector<HTMLElement>('[data-testid="friend-search-message"]')!)
+      await waitForCondition(() => chats.asked.length === 1, 'no chat opened')
+      expect(getOrCreateDM).toHaveBeenCalledExactlyOnceWith('me', 'ann')
+      expect(chats.asked).toEqual([{ kind: 'chat', chatId: 'dm-ann' }])
+      expect(onBack).toHaveBeenCalledTimes(1)
+      expect(harness.container.querySelector('[data-testid="friend-request-note"]')).toBeNull()
+    } finally { chats.stop() }
+  })
+
+  it('offers no request while the directory is unread', async () => {
+    directory({ people: [], section: { title: 'Org', count: undefined } })
+    await searchBoth()
+    expect(harness.container.querySelector('[data-testid="friend-search-add"]')).toBeNull()
+    expect(harness.container.querySelector('[data-testid="friend-search-message"]')).toBeNull()
   })
 })
 

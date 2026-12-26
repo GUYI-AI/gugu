@@ -1,22 +1,12 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/Button'
 import { ComposerMic, EndCall } from '@/lib/icons'
 import { readShellSlots } from '@/lib/shellSlots'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { trackCallSurface } from './call-transition'
-import { CallAvatar } from './voice-call-toolbar'
+import { CallAvatar, CallDuration } from './voice-call-toolbar'
 import { windowCall } from './window-call'
-
-function CallDuration({ startedAt }: { startedAt: number }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
-  return <span className="tabular-nums">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
-}
 
 function subscribeSlot(listener: () => void) {
   return readShellSlots()?.subscribeSlots(listener) ?? (() => undefined)

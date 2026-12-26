@@ -3,12 +3,12 @@ import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
 import { resolveParentPort } from '@gugu/session-wire/util/process-runtime';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
-import { ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
+import { JournalUnreachableError, ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { prepareFoldReceipts } from '../sessions/native-prompt-receipt-keys';
 import { openFold, type FoldRequest, type OpenedFold } from './fold';
 import { convertJournal, verifyConversion, type Conversion } from './journal-convert';
-import type { FeedCall, FeedPush, FoldMessage, FoldReply } from './fold-protocol';
+import type { FeedCall, FeedPush, FoldError, FoldMessage, FoldReply } from './fold-protocol';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 import { FOLD_DATABASE_ENV } from './fold-protocol';
 
@@ -95,7 +95,8 @@ port.onMessage((received) => {
   else void call(message.id, message.feed, message.call);
 });
 
-const errorOf = (error: unknown) => ({ name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error) });
+const errorOf = (error: unknown): FoldError => ({ name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error),
+  ...(error instanceof JournalUnreachableError ? { link: error.link } : {}) });
 
 function fail(id: number, error: unknown): void {
   send({ id, error: errorOf(error) });

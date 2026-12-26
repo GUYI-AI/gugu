@@ -17,6 +17,7 @@ import { publishProjectVisibility } from '../projects/operations/project-visibil
 import { dropTimelineArchive } from '../session-timeline/archive-store';
 import { viewStateService } from '../view-state/view-state-service';
 import { archiveOneLocked } from './archiveSession';
+import { dropSandboxHome } from './sandbox-home';
 import { sessionWasPermanentlyDeleted, tombstoneDeletedSession } from './session-tombstones';
 import { forgetSessionPlatformModel } from './platform-model-selection';
 import { serializeSessionArchival, sessionArchivalState } from './session-archival';
@@ -41,7 +42,7 @@ type Problem = { ref: ArchivedSessionRef; reason: PermanentDeleteFailure; error?
  *   别的机器不报已归档的行,所以那边的已归档子会话这里看不见;别的机器上的行由渲染侧直接调那台机器的这个方法。
  * - 云端:还没移出身份的先移出(`archive_user(true)`,与归档同一条路);再把这条会话名下每一个被移除过的身份的
  *   私聊历史删掉(≤50 个一次)。身份行留作墓碑,群里的消息保留、发送者显示「已移除」。云端没回执 = 这一条本机什么都不动。
- * - 本机:会话行(外键带走终端、输入、待发、搜索索引)、活动、模型来源、归档区间与拒投记录、模型选择、产出、页签状态、
+ * - 本机:会话行(外键带走终端、输入、待发、搜索索引)、活动、模型来源、归档区间与拒投记录、未读记录、模型选择、产出、页签状态、
  *   咕咕日志、时间线缓存、咕咕托管配置根里的引擎记录(用户自己的 ~/.claude ~/.codex ❌ 碰)、它给自己排的定时(删行之前)、
  *   只剩它在用的工作区行(目录 ❌ 删)。用量时长保留(那天跑过的时长仍是事实,见 schema)。
  * - 一条没删成写进 `failed`(闭集原因),不拦别的;异常原文连同会话和机器只进这台机器的日志。输入不对才抛。
@@ -196,7 +197,7 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
   if (row.workspaceId) dropWorkspaceRowIfUnused(row.workspaceId);
   // Files are derived or engine records; the row is already gone, so a file that will not go is logged, not a failure.
   const files = await Promise.allSettled([
-    dropJournal(row.id), dropTimelineArchive(row.id), dropManagedNativeRecords(row.provider, row.providerSessionId),
+    dropJournal(row.id), dropTimelineArchive(row.id), row.config?.sandbox ? dropSandboxHome(row.id) : dropManagedNativeRecords(row.provider, row.providerSessionId),
   ]);
   for (const file of files) {
     if (file.status === 'rejected') log.warn('permanentlyDeleteSessions: a file was left behind', { sessionId: row.id, error: String(file.reason) });
@@ -217,7 +218,12 @@ function deleteLocalSessionRows(sessionId: string, providerSessionId: string | n
     tx.delete(activityEvents).where(eq(activityEvents.sessionId, sessionId)).run();
     tx.delete(sessionModelSources).where(eq(sessionModelSources.sessionId, sessionId)).run();
     tx.delete(activitySessionProjects).where(eq(activitySessionProjects.sessionId, sessionId)).run();
-    tx.delete(kv).where(or(eq(kv.key, `session-archival:${sessionId}`), kvKeyPrefix(refusalPrefix))).run();
+    tx.delete(kv).where(or(
+      eq(kv.key, `session-archival:${sessionId}`),
+      kvKeyPrefix(refusalPrefix),
+      eq(kv.key, `native-conversation-read:${sessionId}`),
+      eq(kv.key, `native-conversation-activity:${sessionId}`),
+    )).run();
     // Foreign keys take terminals, messages, session_pending (+ its source rows), the prompt receipts and the search index with it.
     tx.delete(sessions).where(eq(sessions.id, sessionId)).run();
   });

@@ -63,13 +63,17 @@ final class GuguIOSHostService {
     func observeFrames(_ listener: @escaping ([String: Any]) -> Void) { localSessions.frames = listener }
     func configure(_ options: [String: Any], completion: @escaping ([String: Any]) -> Void) {
         do {
-            try Self.keys(options, allowed: ["expectedBinding", "device"])
+            try Self.keys(options, allowed: ["expectedBinding", "device", "locale"])
             guard let raw = options["expectedBinding"] as? [String: Any] else { throw Self.failure("invalid_args", "Current native binding is required") }
             try Self.keys(raw, allowed: ["ownerId", "deviceId", "installationId"])
             guard let owner = raw["ownerId"] as? String, let device = raw["deviceId"] as? String, let install = raw["installationId"] as? String else { throw Self.failure("invalid_args", "Native binding is incomplete") }
             let expected = GuguIOSHostBinding(ownerId: owner, deviceId: device, installationId: install)
             try expected.validate()
             guard try ownerAccess.ownerBinding() == expected else { throw Self.failure("stale_context", "Native publication changed") }
+            if let locale = options["locale"] {
+                guard let locale = locale as? String else { throw Self.failure("invalid_args", "App language must be a string") }
+                GuguPhoneText.use(locale: locale)
+            }
             var deviceMetadata = metadata()
             if let display = options["device"] {
                 guard let display = display as? [String: Any] else { throw Self.failure("invalid_args", "Device display options must be an object") }
@@ -100,7 +104,7 @@ final class GuguIOSHostService {
             guard try ownerAccess.ownerBinding() == expected else { throw Self.failure("stale_context", "Original native host-call binding changed") }
             if channel.hasPrefix("taskhost.") {
                 let adapter = self.adapter, frames = localSessions
-                let host = localSessions.host(expected, protocolVersion: backend.sessionHostProtocol) { channel, args, id, done in
+                let host = localSessions.host(expected, protocolVersion: backend.runtime.remoteProtocol) { channel, args, id, done in
                     adapter.hostCall(ownerId: expected.ownerId, id: id, channel: channel, args: args, origin: .localOwnerUI, expectedBinding: expected, completion: done)
                 }
                 host.handle(channel, args.first ?? NSNull(), owner: "local-owner-ui", publish: { frames.frames?(["ownerId": expected.ownerId, "payload": $0]) }) { reply in

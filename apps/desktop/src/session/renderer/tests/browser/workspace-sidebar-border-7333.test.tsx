@@ -32,7 +32,7 @@ vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => null }));
 vi.mock('@renderer/features/sidebar/sidebar-space', () => ({ SidebarSpace: () => null }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', () => ({ ShellSidebarToggle: () => null }));
-vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: () => {} }));
+vi.mock('@renderer/lib/components/nav-buttons', () => ({ togglePage: () => {} }));
 vi.mock('@/hooks/useNativeConversationChat', () => ({ useNativeConversationChat: () => null }));
 
 let harness: ReturnType<typeof createReactHarness>;

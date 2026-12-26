@@ -3,6 +3,8 @@ import { mkdir } from 'node:fs/promises'
 import { createAgentSession, SessionManager, SettingsManager, DefaultResourceLoader, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createPhonePiObserver } from './phone-agent-live.mjs'
 import { createRefusedCallGuard } from './phone-tool-loop.mjs'
+import { modelHistory } from './phone-model-history.mjs'
+import { phoneText } from './phone-text.mjs'
 
 const turns = new Map()
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -10,7 +12,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export function cancelTurn(sessionId) {
   const turn = turns.get(sessionId)
   if (!turn) return false
-  turn.controller.abort(new Error('任务已取消'))
+  turn.controller.abort(new Error(phoneText().taskCancelled))
   void turn.session?.abort()
   return true
 }
@@ -39,13 +41,15 @@ export async function runTurn(command, { emit, extraTools: tools = [], systemPro
     const modelRuntime = await ModelRuntime.create({ modelsPath: null, authPath: join(cwd, 'auth.json'), refreshOnCreate: false })
     modelRuntime.registerProvider('gugu', {
       baseUrl: modelConfig.baseUrl, apiKey: modelConfig.apiKey, api: 'openai-completions',
-      models: [{ id: modelConfig.model, name: modelConfig.model, reasoning: modelConfig.reasoning === true, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: modelConfig.contextWindow || 128000, maxTokens: modelConfig.maxTokens || 4096 }],
+      models: [{ id: modelConfig.model, name: modelConfig.model, reasoning: modelConfig.reasoning === true, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: modelConfig.contextWindow || 128000, maxTokens: 32000 }],
     })
     turn.controller.signal.throwIfAborted()
     const sessionManager = SessionManager.continueRecent(cwd, join(cwd, 'sessions'))
     const created = await createAgentSession({ cwd, agentDir: cwd, modelRuntime, model: modelRuntime.getModel('gugu', modelConfig.model), thinkingLevel: 'off', settingsManager, resourceLoader,
       tools: tools.map((tool) => tool.name), customTools: tools, sessionManager })
     turn.session = created.session
+    // A turn the guard below ends has failed; only one a person stopped is a stopped reply.
+    turn.session.agent.transformContext = (messages, signal) => modelHistory(messages, turn.loop ? undefined : signal)
     await onRecord({ path: sessionManager.getSessionFile(), providerSessionId: sessionManager.getSessionId() })
     const observe = createPhonePiObserver({ jobId: command.jobId ?? command.sessionId, sessionManager, emit: output })
     // Ends the turn as failed, not cancelled: nobody stopped it, and its chat is told why.

@@ -1285,6 +1285,68 @@
    "trigger": "replay-provider"
   },
   {
+   "id": "agy-503-no-capacity-key",
+   "subject": "turn",
+   "provider": "google",
+   "raw": "UNAVAILABLE (code 503): No capacity available for model gemini-3.1-pro-preview on the server",
+   "evidence": "observed-rig",
+   "source": "agy 1.6.4 against a local stand-in for the generateContent API (API key), its --log-file line",
+   "observed_at": "2026-12-25",
+   "http": {
+    "status": 503,
+    "body": {
+     "error": {
+      "code": 503,
+      "message": "No capacity available for model gemini-3.1-pro-preview on the server",
+      "status": "UNAVAILABLE",
+      "details": [
+       {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "MODEL_CAPACITY_EXHAUSTED",
+        "domain": "cloudcode-pa.googleapis.com",
+        "metadata": {
+         "model": "gemini-3.1-pro-preview"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "note": "The words agy logs when Google has no capacity for the model. It does not retry this refusal; a plain \"The model is overloaded\" 503 it does.",
+   "trigger": "fixture"
+  },
+  {
+   "id": "agy-503-no-capacity-account",
+   "subject": "turn",
+   "provider": "google",
+   "raw": "transport error (Unavailable, HTTP 503): No capacity available for model gemini-3.1-pro-preview on the server: UNAVAILABLE (code 503): No capacity available for model gemini-3.1-pro-preview on the server",
+   "evidence": "observed-rig",
+   "source": "agy 1.6.4 against a local stand-in for Google's account endpoint, its --log-file line",
+   "observed_at": "2026-12-25",
+   "http": {
+    "status": 503,
+    "body": {
+     "error": {
+      "code": 503,
+      "message": "No capacity available for model gemini-3.1-pro-preview on the server",
+      "status": "UNAVAILABLE",
+      "details": [
+       {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        "reason": "MODEL_CAPACITY_EXHAUSTED",
+        "domain": "cloudcode-pa.googleapis.com",
+        "metadata": {
+         "model": "gemini-3.1-pro-preview"
+        }
+       }
+      ]
+     }
+    }
+   },
+   "note": "The words agy logs when Google has no capacity for the model. It does not retry this refusal; a plain \"The model is overloaded\" 503 it does.",
+   "trigger": "fixture"
+  },
+  {
    "id": "eng-exit-code-1-stderr",
    "subject": "session",
    "provider": "engine",
@@ -1598,8 +1660,8 @@
    "provider": "gugu-server",
    "raw": "团队积分已用完，请联系管理员充值。",
    "evidence": "source",
-   "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
-   "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
+   "source": "official service: the 409 body it answers a model credential request with when credits are refused",
+   "note": "A member's model credential is refused before any turn runs (409). Mid-turn the credential is withdrawn instead, so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed body of this kind reaches the engine.",
    "expect": {
     "reason": "team-credits-exhausted"
    },
@@ -1624,8 +1686,8 @@
    "provider": "gugu-server",
    "raw": "你本月的团队积分上限已满，请联系管理员调整上限，或下月再试。",
    "evidence": "source",
-   "source": "gugu-cloud@762e36f supabase/functions/_shared/team-billing.ts:2-5,32,36-41 (teamErrorBody); docs/team-billing-678.md:21",
-   "note": "A team member's model ticket is refused before any turn runs (model-access issue → 409). Mid-turn the cloud revokes the team ticket instead (_shared/team-gateway.ts closeTeamTickets → revokeTokenNamed), so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed team body ever reaches the engine.",
+   "source": "official service: the 409 body it answers a model credential request with when credits are refused",
+   "note": "A member's model credential is refused before any turn runs (409). Mid-turn the credential is withdrawn instead, so the next request is the gateway's plain 401 \"无效的令牌\" (gw-codex-401-relay); no typed body of this kind reaches the engine.",
    "expect": {
     "reason": "team-monthly-cap-reached"
    },

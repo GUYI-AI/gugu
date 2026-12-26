@@ -78,11 +78,11 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   const held = new Map<string, HeldInput>();
   let sequence = 0;
   let starting: Promise<void> | null = null;
-  let stopped = false, connecting = false;
+  let stopping: Promise<void> | null = null, connecting = false;
   let offFeedback = () => {};
   const start = () => {
     starting = page.startScreen(frame => {
-      if (stopped) return;
+      if (stopping) return;
       const number = ++sequence;
       const target = frame.feedback?.target;
       handle.publish({ sequence: number, width: frame.width, height: frame.height, mime: 'image/jpeg', data: frame.data,
@@ -92,7 +92,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
         handle.present({ ...feedback, frame: { sequence: number, width: frame.width, height: frame.height, target } });
       } else handle.present(null);
     });
-    void starting.catch(() => { void handle.close(); });
+    void starting.catch(() => { void close(); });
   };
   const handle = screens.open({ extensionId: SESSION_APP_PAGE, sessionId }, {
     // A server page's commands are on Chrome's pipe when input() returns and Chrome applies them in that order; a tab
@@ -106,18 +106,23 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
     async disconnect(viewer) {
       const own = held.get(viewer);
       held.delete(viewer);
-      if (own) for (const command of releaseHeld(own)) await page.input(command.method, command.params).catch(() => {});
+      // All at once, as in input(): one the page does not answer must not hold the next back until someone presses again.
+      if (own) await Promise.all(releaseHeld(own).map(command => page.input(command.method, command.params).catch(() => {})));
     },
     // A new viewer gets the current picture: starting the screencast again paints it at once. After a viewer acknowledges
     // a picture nothing is captured: Chrome sends the next frame when the page paints (@@@page-frames). Restarting on
     // every acknowledgement made Chrome repaint a standing page ~25 times a second and held scrolling to ~5 frames.
     refresh: () => { if (!connecting) return; connecting = false; start(); },
-    async close() { stopped = true; offFeedback(); await starting?.catch(() => {}); await page.stopScreen(); },
+    async close() { offFeedback(); await stop(); await starting?.catch(() => {}); },
   });
+  // The page has one capture. It stops here and now, before what the viewers held is released: a page that is busy can leave
+  // that release unanswered, and a stop that came after it would end the capture of the next viewer's screen.
+  const stop = () => stopping ??= page.stopScreen();
+  const close = () => { void stop().catch(() => {}); return handle.close(); };
   // A moved cursor never decorates the previous picture; the capture paints the page again with it (@@@page-frames).
   offFeedback = page.feedback?.subscribe(() => handle.present(null)) ?? (() => {});
-  page.once('destroyed', () => { void handle.close(); });
-  return { sessionId, id: handle.id, viewers: 0, page, close: () => handle.close(), connecting: () => { connecting = true; } };
+  page.once('destroyed', () => { void close(); });
+  return { sessionId, id: handle.id, viewers: 0, page, close, connecting: () => { connecting = true; } };
 }
 
 /**

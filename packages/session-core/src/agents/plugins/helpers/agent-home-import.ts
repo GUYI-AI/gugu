@@ -1,3 +1,4 @@
+import { serverCommand } from '@gugu/core/cloud/serverCommand';
 import { sha256Hex as hash } from '@gugu/core/local/sha256Hex';
 import { randomUUID } from 'node:crypto';
 import { constants, promises as fs, type Stats } from 'node:fs';
@@ -30,7 +31,7 @@ const FILE_LIMIT = 50 * 1024 * 1024;
 export class AgentHomeNotImported extends Error {
   readonly code = AGENT_HOME_NOT_IMPORTED;
   constructor(readonly providerId: string, options?: ErrorOptions) {
-    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions, or on a server with gugu-server agent-home import ${providerId}.`, options);
+    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions, or on a server with ${serverCommand()} agent-home import ${providerId}.`, options);
     this.name = 'AgentHomeNotImported';
   }
 }

@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { MessageProvider } from '@gugu/session-ui/react/components'
+import { MessageProvider, PASTED_TEXT_AS_FILE_MIN_CHARS } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
+import { sessionFlowText } from '@/components/session-watch/session-flow-catalog'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { ThemeProvider } from '@/store/theme'
 import { pressBack } from '@/components/ui/sheetStack'
@@ -21,7 +22,7 @@ import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
 import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
-import { writeComposer } from '../../../../../../../tests/support/composerEditor'
+import { pasteText, writeComposer } from '../../../../../../../tests/support/composerEditor'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerAgentsCatalog'
 import '@/i18n/registerMainCatalog'
@@ -34,8 +35,9 @@ import '@/mobile/phone-look.css'
 // Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
-  owner: 'attachment-page-owner', empty: false, offline: false, photos: false, photo: vi.fn(), mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
+  owner: 'attachment-page-owner', empty: false, offline: false, onPhone: false, photos: false, photo: vi.fn(), mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
+  phone: { device_id: 'phone-install-owner', label: 'Pixel', hostname: 'phone', platform: 'android', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } },
   create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
 // A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
@@ -44,7 +46,7 @@ const fixture = vi.hoisted(() => ({
 // failed read, which the page says and chooses nothing for.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/store/auth', async original => ({ ...(await original<typeof import('@/store/auth')>()), useAuth: () => ({ user: { id: fixture.owner } }) }))
-vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.offline ? [] : [fixture.device], phones: [] }) }))
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.onPhone ? [fixture.phone] : fixture.offline ? [] : [fixture.device], phones: [] }) }))
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: () => 'Test device', isHome: () => false }) }))
 vi.mock('@/hooks/useWakeCloudComputer', () => ({ useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }) }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
@@ -62,7 +64,8 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
   fetchCreateModels: (...args: unknown[]) => fixture.models(...args),
   createSession: fixture.create, ensureAgentChatOn: fixture.chat,
-  fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.create,
+  fetchPhoneCreateOptions: async () => ({ projects: [{ id: 'phone-project', name: 'Phone', path: '/p' }], lastUsed: null, harnesses: [{ id: 'pi', name: 'Pi', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['read-only'] }] }),
+  fetchPhoneCreateModels: async () => ({ harness: 'pi', models: [], efforts: [], selected: null, selectedEffort: null }), createPhoneSession: fixture.create,
 }))
 // A task mount exists in each creation context used by the attachment tests.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
@@ -117,7 +120,7 @@ class CreationVoiceSocket implements VoiceSocket {
 }
 
 let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
-const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task' }
+const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task', session: { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task', supported: true } }
 const folderFile = (file: File) => ({ itemId: file.name, name: file.name })
 /** The turn's words with its files linked after them (`fileLinkLines`): here no words, only the links. */
 const links = (...files: File[]) => files.map(file => `[${file.name}](gugu-file://${file.name})`).join('\n')
@@ -130,7 +133,7 @@ const originalModels = {
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
-  fixture.empty = false; fixture.offline = false; fixture.photos = false
+  fixture.empty = false; fixture.offline = false; fixture.onPhone = false; fixture.phone.platform = 'android'; Reflect.deleteProperty(fixture.phone.capabilities, 'text_attachments'); fixture.photos = false
   fixture.photo.mockReset().mockImplementation(async () => new File(['recent photo bytes'], 'recent.png', { type: 'image/png' }))
   fixture.mount.mockReset().mockResolvedValue(undefined)
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
@@ -490,6 +493,53 @@ it('a first turn with files: the session is made with none, then the turn is sen
   expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file), queued: false, id: `${created.conversationId}:creation:0` })
   // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
   expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
+})
+
+it('on a phone, a first turn with files goes under the id its creation carried, a UUID: a phone takes no other', async () => {
+  fixture.onPhone = true; fixture.empty = true
+  fixture.create.mockResolvedValue({ ...created, chatId: 'phone-dm', session: { conversationId: created.conversationId, supported: true } })
+  await mount('dark')
+  const file = new File(['sales'], 'sales.csv', { type: 'text/csv' })
+  fixture.place.mockRejectedValueOnce(new Error('Upload disconnected'))
+  await choose(file); writeComposer(host!.querySelector<HTMLElement>('[contenteditable]')!, 'Which products fall?'); await send()
+  await until('the failed try is back in the box', () => !!host?.querySelector('[role="alert"]') && !!host?.querySelector('[data-slot="composer-attachment"]'))
+  await send()
+  await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  const { initialMessageId } = fixture.create.mock.calls[0]![1] as SessionpageSessionCreateRequest
+  expect(initialMessageId).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.phone.device_id, sessionId: created.conversationId, text: `Which products fall?\n\n${links(file)}`, queued: false, id: initialMessageId })
+})
+
+it('on an iPhone whose agent reads text, a table goes with the first turn and a picture is refused before a session is made', async () => {
+  fixture.onPhone = true; fixture.empty = true; fixture.phone.platform = 'ios'; Object.assign(fixture.phone.capabilities, { text_attachments: 1 })
+  fixture.create.mockResolvedValue({ ...created, chatId: 'phone-dm', session: { conversationId: created.conversationId, supported: true } })
+  await mount('dark')
+  const file = new File(['sales'], 'sales.csv', { type: 'text/csv' }), photo = new File(['photo'], 'photo.png', { type: 'image/png' })
+  await choose(file); await choose(photo); writeComposer(host!.querySelector<HTMLElement>('[contenteditable]')!, 'Which products fall?'); await send()
+  await until('the reason is said', () => !!host?.querySelector('[role="alert"]')?.textContent?.includes(sessionFlowText('errors.phoneReadsTextOnly')))
+  expect(fixture.create).not.toHaveBeenCalled()
+  await until('both files are back', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
+  await act(async () => { [...host!.querySelectorAll('[data-slot="composer-attachment"]')].at(-1)!.querySelector<HTMLButtonElement>('button[aria-label]')!.click() })
+  await until('the picture is gone', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 1)
+  await send()
+  await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.enqueue.mock.calls[0]![0].text).toBe(`Which products fall?\n\n${links(file)}`)
+})
+
+it('on an iPhone from before its agent read files, a first turn with files says so before a session is made and keeps its words and files', async () => {
+  fixture.onPhone = true; fixture.empty = true; fixture.phone.platform = 'ios'
+  await mount('dark')
+  await choose(new File(['sales'], 'sales.csv', { type: 'text/csv' })); writeComposer(host!.querySelector<HTMLElement>('[contenteditable]')!, 'Which products fall?'); await send()
+  await until('the reason is said', () => !!host?.querySelector('[role="alert"]')?.textContent?.includes(sessionFlowText('errors.phoneReadsNoFiles')))
+  await until('the file is back in the box', () => !!host?.querySelector('[data-slot="composer-attachment"]'))
+  expect(host!.querySelector('[contenteditable]')!.textContent).toBe('Which products fall?')
+  expect(fixture.create).not.toHaveBeenCalled(); expect(fixture.enqueue).not.toHaveBeenCalled()
+  // A long paste stays words there, so it can go.
+  const long = 'x'.repeat(PASTED_TEXT_AS_FILE_MIN_CHARS + 1)
+  await act(async () => pasteText(host!.querySelector('[contenteditable]')!, long))
+  await until('the pasted words are in the box', () => !!host!.querySelector('[contenteditable]')!.textContent?.includes(long))
+  expect(host!.querySelectorAll('[data-slot="composer-attachment"]')).toHaveLength(1)
 })
 
 it('in a group, files with no words: the agent is born in that group, so they go into its folder, ❌ the agent\'s DM', async () => {

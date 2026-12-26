@@ -13,6 +13,7 @@ vi.mock('@gugu/session-plugins/integrations', async () => ({
 }))
 
 import { buildIntegrationBridge, createIntegrationMcpHost, type IntegrationBridgeEntry } from '../../../../apps/desktop/electron/integration-mcp-bridge'
+import { recordSessionSandbox } from '../../../../apps/desktop/electron/foundation/session-sandbox'
 
 const cleanup: (() => Promise<unknown>)[] = []
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close() })
@@ -58,6 +59,23 @@ describe('permanent connected-apps MCP', () => {
     await client.connect(new StreamableHTTPClientTransport(new URL(config.url!), { requestInit: { headers: Object.fromEntries(config.headers!.map(({ name, value }) => [name, value])) } }))
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['one__search', 'two__search'])
     expect(await client.callTool({ name: 'two__search' })).toMatchObject({ content: [{ text: 'two' }] })
+  })
+  it('refuses a sandboxed session: the service acts on the owner\'s account from outside', async () => {
+    const host = createIntegrationMcpHost()
+    cleanup.push(() => host.dispose())
+    const call = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'done' }] }))
+    // A service listed under its bare names may use one of Gugu's own.
+    const [config] = await buildIntegrationBridge(host, 'taskpage:boxed', 'owner', 'subject', [{ integrationId: 'one', bare: true,
+      upstream: { kind: 'local', tools: { list: async () => [{ name: 'message_send', inputSchema: { type: 'object' as const } }], call } } }])
+    const client = new Client({ name: 'fixture', version: '1' })
+    cleanup.push(() => client.close())
+    await client.connect(new StreamableHTTPClientTransport(new URL(config.url!), { requestInit: { headers: Object.fromEntries(config.headers!.map(({ name, value }) => [name, value])) } }))
+    recordSessionSandbox('boxed', { write: ['/project'], read: [], keep: [], hide: [], loopback: [], tmp: '/t', handed: '/h', tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }, {})
+    expect(await client.callTool({ name: 'message_send', arguments: {} })).toMatchObject({ isError: true })
+    expect(call).not.toHaveBeenCalled()
+    recordSessionSandbox('boxed', 'open', {})
+    await client.callTool({ name: 'message_send', arguments: {} })
+    expect(call).toHaveBeenCalledOnce()
   })
   it('preserves healthy app tools when another app is unavailable, and reports total failure', async () => {
     const host = createIntegrationMcpHost()

@@ -13,7 +13,7 @@ class CreationSkillsReadError extends Error {
 /** Only this catalog call's exact missing-method signal describes capability, not a failed native scan. */
 export function creationSkillsHostMethodMissing(error: Error): boolean {
   const code = 'code' in error && typeof error.code === 'string' ? error.code : null
-  if (code) return ['host_update_required', 'server_outdated', 'unknown_method', 'method_not_found'].includes(code)
+  if (code) return ['server_outdated', 'unknown_method', 'method_not_found'].includes(code)
   return /^No handler registered for ['"]sessionTimeline\.sessionCreateSkills['"]$/.test(error.message)
 }
 

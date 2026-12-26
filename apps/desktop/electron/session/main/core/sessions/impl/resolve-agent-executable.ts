@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import type { DependencyId, Installation } from '@gugu/session-core/deps/runtime';
 import { isDesktopAppExecutable, resolveActiveInstallation, resolveCommandPath } from '@gugu/session-core/deps/runtime';
 import type { IHostDependencyStore } from '@main/core/dependencies/host-dependency-store';
@@ -144,17 +143,6 @@ export async function resolveAgentExecutable({
   // still on disk = being replaced, nothing left = really gone. A bare PATH name is not a
   // location and never lands here.
   const rememberedPaths: string[] = [];
-
-  // China build: only the copy Gugu installed runs, whatever was chosen or is on PATH.
-  if (CN_BUILD) {
-    const owned = installations?.find((copy) => copy.provenance.ours === true && copy.status === 'available'
-      && copy.id !== 'path' && copy.id !== 'cli');
-    const resolved = owned ? await resolveCommandPath(owned.realpath, ctx) : null;
-    if (resolved) return resolved;
-    throw owned && harnessIsBeingReplaced([owned.realpath], ctx)
-      ? new HarnessUpdatingError(providerId, harnessName)
-      : new HarnessNotInstalledError(providerId, harnessName, `Gugu has not installed "${harnessName}" yet`);
-  }
 
   if (selection?.kind === 'pinned') {
     const resolved = await resolveCommandPath(selection.realpath, ctx);

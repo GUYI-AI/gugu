@@ -25,7 +25,7 @@ import { AgentContactStatusMark } from '../AgentContactStatusMark'
 import { DetailsHero, DetailsTile } from '../details/DetailsParts'
 import { Avatar } from '../Avatar'
 import { CopyValue } from '../CopyValue'
-import { ContactGroupAvatar } from './ContactSearch'
+import { ContactGroupAvatar, SelectionCheckbox } from './ContactSearch'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
 import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
@@ -33,9 +33,6 @@ import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { ContactSafetyActions } from '../safety/SafetyActions'
-import { useIpRegionField } from '../safety/useSafety'
 import { useGroupMemberships } from './groupMemberships'
 import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
@@ -54,10 +51,13 @@ export function PaneBackButton({ label, onBack, phonePage = false }: { label: st
 
 
 function CommonGroups({
+  own = false,
   contactId,
   phoneDirectory,
   onOpenGroupChat
 }: {
+  /** My own agent: these are the groups it is in, not groups we share. */
+  own?: boolean
   contactId: string
   phoneDirectory: boolean
   onOpenGroupChat?: (group: ContactGroupChat) => void
@@ -69,7 +69,7 @@ function CommonGroups({
 
   return (
     <div className={detailBlockClass}>
-      <div className={cn(detailCaptionClass, 'gg-common-groups-label !mb-2')}>{ct('commonGroups.title')}</div>
+      <div className={cn(detailCaptionClass, 'gg-common-groups-label !mb-2')}>{ct(own ? 'commonGroups.ownTitle' : 'commonGroups.title')}</div>
       {groups.length === 0 ? (
         <div className={phoneDirectory ? detailCaptionClass : detailNoticeClass}>
           {memberships.state === 'ready' ? ct('commonGroups.empty') : <RosterNotice state={memberships.state} />}
@@ -106,7 +106,6 @@ function HumanDetail({
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
   const hasFields = Boolean(contact.email || bio)
-  const ip = useIpRegionField(contact.id)
 
   return (
     <>
@@ -140,7 +139,6 @@ function HumanDetail({
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
         />
-        {CN_BUILD ? <ContactSafetyActions person={{ id: contact.id, name }} isAgent={false} phone={phoneDirectory} /> : null}
       </div>
 
       <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
@@ -154,7 +152,6 @@ function HumanDetail({
             )
           }
         />
-        {ip ? <FieldRow label={ip.label} value={ip.value} /> : null}
         {phoneDirectory ? <PersonAliasField contact={contact} /> : null}
         {hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {hasFields && bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
@@ -264,7 +261,7 @@ function AgentDetailPage({
         </div>
       </div>}
 
-      {(allowsLiveActions && isOwned) || canOpenCommonGroup || (CN_BUILD && !isOwned) ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
+      {(allowsLiveActions && isOwned) || canOpenCommonGroup ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
         {allowsLiveActions && isOwned ? <ActionButton
           primary
           icon={primaryIcon(<MessageCircle size={15} />)}
@@ -280,7 +277,6 @@ function AgentDetailPage({
           />
         ) : null}
         {phoneDirectory && secondary ? <div className="grid w-full auto-cols-fr grid-flow-col gap-2">{secondary}</div> : secondary}
-        {CN_BUILD && !isOwned ? <ContactSafetyActions person={{ id: contact.id, name: shownName }} isAgent phone={phoneDirectory} /> : null}
       </div> : null}
 
       {desiredStatusFailed && <div role="alert" className={cn(detailNoticeClass, 'text-[var(--danger-fg)]')}>
@@ -307,6 +303,7 @@ function AgentDetailPage({
         {profile?.bio && !phoneDirectory ? <FieldRow label={ct('profile.bio')} value={profile.bio} /> : null}
       </FieldList>
       <CommonGroups
+        own={isOwned}
         contactId={contact.id}
         phoneDirectory={phoneDirectory}
         onOpenGroupChat={onOpenGroupChat}
@@ -407,6 +404,10 @@ export function GroupChatRow({
   cardId,
   directoryMobile = false,
   menu,
+  detail,
+  checked,
+  className,
+  avatarSize = 'sm',
 }: {
   group: ContactGroupChat
   selected: boolean
@@ -415,6 +416,12 @@ export function GroupChatRow({
   cardId?: string
   directoryMobile?: boolean
   menu?: ContactRowMenuActions
+  /** The second line, in place of the group's number and size; such a row ends with nothing of its own. */
+  detail?: ReactNode
+  /** Given, the row is one choice of several: a check circle at its end. */
+  checked?: boolean
+  className?: string
+  avatarSize?: 'sm' | number
 }) {
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   const kindLabel = ct('common.groupChat')
@@ -428,22 +435,23 @@ export function GroupChatRow({
   return (
     <>
       <ListRow
-        role="button"
+        role={checked === undefined ? 'button' : 'checkbox'}
+        aria-checked={checked}
         tabIndex={0}
         data-common-group-card={cardId}
-        className={directoryMobile ? 'gg-directory-group-row' : '!rounded-none border-b border-[var(--border)]'}
+        className={className ?? (directoryMobile ? 'gg-directory-group-row' : '!rounded-none border-b border-[var(--border)]')}
         selected={selected}
         pinned={pinned}
         emphasis={selected}
-        leading={<ContactGroupAvatar group={group} size="sm" />}
+        leading={<ContactGroupAvatar group={group} size={avatarSize} />}
         title={groupDisplayName(group)}
-        subtitle={
+        subtitle={detail ?? (
           <>
             {directoryMobile ? null : <>{kindLabel}  </>}{publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} ` : ''}
             <GroupMemberCount id={group.id} />
           </>
-        }
-        trailing={directoryMobile ? (
+        )}
+        trailing={checked !== undefined ? <SelectionCheckbox checked={checked} /> : detail !== undefined ? undefined : directoryMobile ? (
           <span className="flex items-center gap-2 text-[var(--muted-fg)]">
             {mutedIndicator}
             <ChevronRight size={16} aria-hidden="true" />

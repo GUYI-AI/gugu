@@ -1,16 +1,10 @@
-// The market this build is for (../region.ts), baked by vite. Under plain node (electron-builder, gradle) nothing is
-// baked, so those callers pass `region`. ❌ Read it from the environment here: an installed app must not be switchable.
-/* global __GUGU_REGION__ */
-const BUILT_REGION = typeof __GUGU_REGION__ === 'string' ? __GUGU_REGION__ : '';
-
 /**
- * What a region, build tier or release channel adds to every name it must not share with the installed
+ * What a build tier or release channel adds to every name it must not share with the installed
  * production app: home dirs, tmux labels, link schemes, gugu-server names. Production (the `stable`
- * channel) of the everywhere-else edition adds nothing.
+ * channel) adds nothing.
  */
-export function tierSuffix(name, region = BUILT_REGION) {
-  const market = region ? `-${region}` : '';
-  return name === 'production' || name === 'stable' ? market : `${market}-${name}`;
+export function tierSuffix(name) {
+  return name === 'production' || name === 'stable' ? '' : `-${name}`;
 }
 
 /**
@@ -27,5 +21,5 @@ export function tierSuffix(name, region = BUILT_REGION) {
 export function guguLinkScheme(input) {
   if (input.devLaunch) return 'gugu-dev';
   const tier = (input.tier ?? 'production').toLowerCase().replace(/[^a-z0-9-]/g, '-');
-  return `gugu${tierSuffix(tier, input.region)}`;
+  return `gugu${tierSuffix(tier)}`;
 }

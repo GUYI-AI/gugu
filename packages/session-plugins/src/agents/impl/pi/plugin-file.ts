@@ -29,9 +29,11 @@ export const GUGU_PI_PLATFORM_PROVIDER_ENV = 'GUGU_PI_PLATFORM_PROVIDER';
 export const PI_PLATFORM_BASE_URL_UNSET = 'http://127.0.0.1:9/gugu-pi-platform-base-url-is-set-by-the-gugu-extension';
 
 export const PI_EXTENSION_CONTENT = `\
+import { realpath } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import type { ExtensionAPI, McpServerConfig } from '@earendil-works/pi-coding-agent';
 
-type PiMcpRuntimeServer = { name: string } & McpServerConfig;
+type PiMcpRuntimeServer = { name: string; fromGugu: boolean } & McpServerConfig;
 
 function readMcpServers(): PiMcpRuntimeServer[] {
   const raw = process.env.${GUGU_PI_MCP_SERVERS_ENV};
@@ -47,6 +49,22 @@ function readMcpServers(): PiMcpRuntimeServer[] {
   }
   if (!Array.isArray(parsed)) throw new Error('Gugu Pi MCP runtime declaration must be an array');
   return parsed as PiMcpRuntimeServer[];
+}
+
+// The calls Claude Code also makes without asking in its asking mode: reading and searching the session's own folder,
+// looking up tools, and the tools of the servers Gugu hands the session. Whatever this cannot tell is asked about.
+async function runsUnasked(tool: string, input: { path?: unknown }, cwd: string, servers: PiMcpRuntimeServer[]): Promise<boolean> {
+  if (tool === 'tool_search') return true;
+  if (!['read', 'ls', 'grep', 'find'].includes(tool)) {
+    // One name can fit two servers ('a' and 'a__b'): every server it fits has to be Gugu's.
+    const owners = servers.filter(({ name }) => tool.startsWith('mcp__' + name.replace(/[^A-Za-z0-9_]/g, '_') + '__'));
+    return owners.length > 0 && owners.every(({ fromGugu }) => fromGugu);
+  }
+  const path = String(input.path ?? '.');
+  // Pi takes these spellings for another place than the plain path names.
+  if (/^[~@]|^file:|[^\\S ]/.test(path)) return false;
+  const [folder, target] = await Promise.all([cwd, resolve(cwd, path)].map((place) => realpath(place).catch(() => undefined)));
+  return !!folder && !!target && (target === folder || target.startsWith(folder + sep));
 }
 
 async function notifyGugu(
@@ -104,6 +122,25 @@ function outcomeOfRun(messages: readonly unknown[]): RunOutcome {
   return { kind: 'completed' };
 }
 
+type PiMessage = { role?: unknown; stopReason?: unknown; errorMessage?: unknown; content?: unknown; timestamp?: number };
+
+// What the model is told of a reply that was stopped, as Gugu's phones tell it (apps/mobile/runtime/phone-model-history.mjs).
+// Pi leaves such a reply out of what it sends: the message it answered stood there unanswered, and the next turn answered it too.
+// The saved session is unchanged.
+const STOPPED_NOTE = '[The reply to the message above was stopped before it was finished. Take that message up again only if the next one is about it.]';
+
+function withStoppedReplies(messages: readonly PiMessage[]): PiMessage[] {
+  return messages.flatMap((message) => {
+    if (message.role !== 'assistant' || outcomeOfRun([message]).kind !== 'aborted') return [message];
+    // Tool calls in it never ran, and some providers refuse a call without its result. Those that ran are in earlier messages.
+    const content = (message.content as { type: string; text?: string }[]).filter((block) => block.type === 'text' && block.text?.trim());
+    return [
+      ...(content.length ? [{ ...message, content, stopReason: 'stop' }] : []),
+      { role: 'user', content: [{ type: 'text', text: STOPPED_NOTE }], timestamp: message.timestamp },
+    ];
+  });
+}
+
 // ctx.ui 提示的种类 → 咕咕「需要你」的原因:confirm 是一次是/否的放行,select / input / editor 要一个答案,
 // custom 是扩展自己画的对话框。
 function waitKindOfPrompt(kind: unknown): 'approval' | 'question' | 'dialog' {
@@ -113,7 +150,8 @@ function waitKindOfPrompt(kind: unknown): 'approval' | 'question' | 'dialog' {
 }
 
 export default function (pi: ExtensionAPI) {
-  for (const { name, ...config } of readMcpServers()) pi.registerMcpServer(name, config);
+  const mcpServers = readMcpServers();
+  for (const { name, fromGugu: _fromGugu, ...config } of mcpServers) pi.registerMcpServer(name, config);
   const platformBaseUrl = process.env.${GUGU_PI_PLATFORM_BASE_URL_ENV};
   if (platformBaseUrl) {
     const provider = process.env.${GUGU_PI_PLATFORM_PROVIDER_ENV};
@@ -138,7 +176,9 @@ export default function (pi: ExtensionAPI) {
 
   if (autonomy === 'approval-required') {
     pi.on('tool_call', async (event, ctx) => {
-      const allowed = await ctx.ui.confirm('Gugu', 'Allow ' + event.toolName + '?');
+      if (await runsUnasked(event.toolName, event.input as { path?: unknown }, ctx.cwd, mcpServers)) return;
+      // The message is the call itself: Gugu asks about that call, as every other agent's approval does (./approval.ts).
+      const allowed = await ctx.ui.confirm(event.toolName, JSON.stringify({ toolCallId: event.toolCallId, input: event.input }));
       if (!allowed) return { block: true, reason: 'Denied by the Gugu permission mode for this session' };
     });
   }
@@ -148,6 +188,8 @@ export default function (pi: ExtensionAPI) {
     if (!guguPrompt) return;
     return { systemPrompt: event.systemPrompt + '\\n\\n' + guguPrompt };
   });
+
+  pi.on('context', (event) => ({ messages: withStoppedReplies(event.messages as PiMessage[]) as typeof event.messages }));
 
   pi.on('session_start', async (_event, ctx) => {
     const sessionFile = ctx.sessionManager.getSessionFile();

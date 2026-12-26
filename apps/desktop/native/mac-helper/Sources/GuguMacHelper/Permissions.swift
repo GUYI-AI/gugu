@@ -65,7 +65,7 @@ func ensureEvents(_ type: EKEntityType) throws {
     switch status {
     case "granted": return
     case "write_only": throw HelperError(code: "os_permission", message: "macOS only gave 咕咕 write-only access to \(app == "日历" ? "Calendar" : "Reminders"). Open System Settings → Privacy & Security → \(app == "日历" ? "Calendars" : "Reminders") → 咕咕 and choose Full Access.", details: ["settingsUrl": PRIVACY + pane])
-    case "not_determined": throw HelperError(code: "os_permission", message: "咕咕 has not been allowed to access \(app == "日历" ? "Calendar" : "Reminders") on this Mac yet. Connect \"\(app)\" in 咕咕 → Settings → Devices on this computer (macOS will ask once).", details: ["settingsUrl": PRIVACY + pane])
+    case "not_determined": throw HelperError(code: "os_permission", message: "咕咕 has not been allowed to access \(app == "日历" ? "Calendar" : "Reminders") on this Mac yet. Connect \"\(app)\" in 咕咕 → Settings → Device control on this computer (macOS will ask once).", details: ["settingsUrl": PRIVACY + pane])
     default: throw HelperError(code: "os_permission", message: "macOS has not allowed 咕咕 to access \(app == "日历" ? "Calendar" : "Reminders"): System Settings → Privacy & Security → \(app == "日历" ? "Calendars" : "Reminders") → turn on 咕咕.", details: ["settingsUrl": PRIVACY + pane])
     }
 }
@@ -73,7 +73,7 @@ func ensureEvents(_ type: EKEntityType) throws {
 func ensureContacts() throws {
     switch contactsStatus() {
     case "granted": return
-    case "not_determined": throw HelperError(code: "os_permission", message: "咕咕 has not been allowed to access Contacts on this Mac yet. Connect \"通讯录\" in 咕咕 → Settings → Devices on this computer (macOS will ask once).", details: ["settingsUrl": PRIVACY + "Privacy_Contacts"])
+    case "not_determined": throw HelperError(code: "os_permission", message: "咕咕 has not been allowed to access Contacts on this Mac yet. Connect \"通讯录\" in 咕咕 → Settings → Device control on this computer (macOS will ask once).", details: ["settingsUrl": PRIVACY + "Privacy_Contacts"])
     default: throw HelperError(code: "os_permission", message: "macOS has not allowed 咕咕 to access Contacts: System Settings → Privacy & Security → Contacts → turn on 咕咕.", details: ["settingsUrl": PRIVACY + "Privacy_Contacts"])
     }
 }

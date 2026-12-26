@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
 import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/apps/installed-apps'
@@ -59,7 +58,6 @@ let started = false
 
 /** Once a page load, at its very start: the phone runs the set itself. */
 export function startFirstRunApps(): void {
-  if (CN_BUILD) return
   if (started) return
   started = true
   if (platform.kind === 'capacitor' && appsHere) {

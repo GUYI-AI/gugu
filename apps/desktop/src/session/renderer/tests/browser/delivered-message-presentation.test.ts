@@ -218,3 +218,28 @@ it('opens a delivered picture on the same button after its thumbnail read failed
   expect(files.resolve).toHaveBeenCalledTimes(2);
   expect(button()).toBe(original);
 });
+
+it('reads a delivered voice message as its words, before and after the original arrives', async () => {
+  const voiceId = '44444444-3333-4444-8555-666666666666';
+  const content = '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=1200\n[转写] Meet at three';
+  const text = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${voiceId}`, at: '', chat: 'chat', chatKind: 'dm',
+    content: `${content}\n[Not on this computer. To read or change it: download_file {file: "gugu-file://33333333-4444-4555-8666-777777777777"}]` });
+  const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 0, agentConversation: true } });
+  const state = createChatState(context);
+  const host = document.createElement('div');
+  host.className = nativeChatAppearance;
+  host.style.cssText = 'position:fixed;top:45px;left:0;width:640px;height:500px';
+  document.body.append(host);
+  let finish: (message: MessageItem) => void = () => {};
+  const load = vi.fn(() => new Promise<MessageItem>(resolve => { finish = resolve; }));
+  const stop = connectDeliveredMessagePresentation(state, load, vi.fn());
+  const view = createChatView({ context, state, parent: host, commands: {} });
+  dispose = () => { stop(); view.dispose(); state.dispose(); context.dispose(); host.remove(); };
+  state.session.setPendingMessages([{ id: voiceId, text, received: true, held: true, delivery: { state: 'receiving' } }]);
+  await expect.poll(() => load.mock.calls.length).toBe(1);
+  await expect.poll(() => host.textContent).toContain('Meet at three');
+  expect(host.textContent).not.toContain('durationMs');
+  finish({ id: voiceId, content_type: 'attachment', retracted_at: null, content, file_item_id: 'voice' } as MessageItem);
+  await expect.poll(() => state.session.state.deliveredMessage(voiceId)?.text).toBe('Meet at three');
+  expect(host.textContent).not.toContain('durationMs');
+});

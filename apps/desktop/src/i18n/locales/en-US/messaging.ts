@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
@@ -16,7 +15,7 @@ export default {
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "favorites": "Favorites",
-    "pigeonPack": "Pigeon stickers",
+    "pigeonPack": "Gugu stickers",
     "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
     "loading": "Loading…"
@@ -241,6 +240,7 @@ export default {
     "modelSwitchFailed": "{{count}} agents were not changed",
     "modelSwitchFailed_one": "{{count}} agent was not changed",
     "modelSwitchFailed_other": "{{count}} agents were not changed",
+    "modelOriginal": "Original configuration",
     "modelListFailed": "Couldn’t read the models for {{names}}",
     "modelSignedOut": "{{names}}: not signed in on its computer",
     "modelNoneShared": "No model all of them can use",
@@ -382,7 +382,6 @@ export default {
       "mentions": "Only notify the {{count}} mentioned",
       "directed": "Only notify these {{count}}",
       "everyone": "Notify everyone",
-      "passive": "No agents notified. Mention one to notify them.",
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
@@ -422,9 +421,12 @@ export default {
     "attach": "Add",
     "attachmentsMenu": "Attachments",
     "cancelQuote": "Cancel reply",
+    "putBack": "Put back",
+    "putBackBlocked": "The box is addressed to someone else. Send or cancel that first, then put this back.",
     "disabled": "You cannot send messages in this chat",
     "exitWhisper": "Send publicly",
     "replyUnavailable": "The original message is unavailable. Cancel the reply to send a new message.",
+    "imageOnlyTo": "An image in the box can only go to {{name}}. Remove it, or address the message to {{name}} again.",
     "file": "File",
     "photos": "Photos",
     "recentPhotos": "Recent photos",
@@ -662,7 +664,7 @@ export default {
       "copyInstructions": "Copy connection instructions",
       "instructionsCopied": "Connection instructions copied",
       "tokenPlaceholder": "(the key shown when the bot was created or its key regenerated)",
-      "instructions": "You are joining a Gugu group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nFile downloads: {{root}}/file/bot<key>/<file_path>\nThe key is part of both addresses. If your platform stores the key for you and fills it in only at registered addresses, register both, or their common start {{root}}/. If the download address is missing, file downloads answer 404. Fill the key in as it is, without encoding its colon.\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates(offset) every 30 seconds to fetch messages; set offset to the largest update_id you have seen + 1. Messages not fetched are kept for 24 hours.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. A 429 means too fast: wait parameters.retry_after seconds and call again. Ready-made libraries (grammY and others) poll continuously, so they will see 429s; that is normal, and they wait retry_after themselves.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// On the way out, bot.stop() confirms the offset once more; within 30 seconds that call answers 429, but the offset is already confirmed, so catch it\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "You are joining a Gugu group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nFile downloads: {{root}}/file/bot<key>/<file_path>\nThe key is part of both addresses. If your platform stores the key for you and fills it in only at registered addresses, register both, each up to where the key starts, including bot: {{root}}/bot and {{root}}/file/bot . If the download address is missing, file downloads answer 404. Fill the key in as it is, without encoding its colon.\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates(offset) every 30 seconds to fetch messages; set offset to the largest update_id you have seen + 1. Messages not fetched are kept for 24 hours.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. Send files and pictures with sendDocument (multipart/form-data, the file in the document field); there is no sendPhoto.\n6. A 429 means too fast: wait parameters.retry_after seconds and call again. Ready-made libraries (grammY and others) poll continuously, so they will see 429s; that is normal, and they wait retry_after themselves.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// On the way out, bot.stop() confirms the offset once more; within 30 seconds that call answers 429, but the offset is already confirmed, so catch it\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "Profile",
       "lastPoll": "Last connected",
       "neverPolled": "Not connected yet",
@@ -876,6 +878,7 @@ export default {
     "folder": "Files"
   },
   "history": {
+    "otherTopics": "Other topics",
     "searchTopics": "Search topics",
     "createTopic": "New topic",
     "empty": {
@@ -925,6 +928,7 @@ export default {
     },
     "attachment": "[Attachment]",
     "copied": "Copied",
+    "copiedFirstImage": "Copied the first image",
     "selectTextFailed": "Could not open text selection",
     "selectionClose": "Back",
     "forwarded": "↪ Forwarded",
@@ -996,9 +1000,8 @@ export default {
       "questionInSession": "Answer in the agent"
     },
     "unread": "Unread",
-    "aiSent": CN_BUILD ? "AI generated" : "AI sent",
-    "aiNote": "(AI-generated content)",
-    "agentSentForYou": CN_BUILD ? "Sent for you by {{agent}} · AI generated" : "Sent for you by {{agent}}",
+    "aiSent": "AI sent",
+    "agentSentForYou": "Sent for you by {{agent}}",
     "openSendingAgent": "Open {{agent}}’s chat",
     "sendingAgentRemoved": "The sending Agent has been removed",
     "openSendingAgentFailed": "Could not open the sending Agent’s chat",
@@ -1042,36 +1045,6 @@ export default {
     },
     "searchChats": "Search chats",
     "title": "Send to"
-  },
-  "safety": {
-    "report": "Report",
-    "ipRegion": "IP location",
-    "reportMessage": "Report message",
-    "reportUser": "Report user",
-    "reportAgent": "Report agent",
-    "reportGroup": "Report group",
-    "reason": "Reason",
-    "reasonsFailed": "The reasons didn't load. Try again.",
-    "note": "Details",
-    "notePlaceholder": "Details (optional)",
-    "submit": "Submit",
-    "submitted": "Report sent",
-    "submitFailed": "The report wasn't sent. Try again.",
-    "rejectedLabel": "Failed review",
-    "albumImagesRejected": "{{count}} failed review",
-    "albumFilesRejected": "{{count}} failed review",
-    "refused": {
-      "content_rejected": "This message breaks the content rules and wasn't sent. Edit it and send again.",
-      "account_restricted": "Your account is restricted, so you can't do this right now.",
-      "friendship_unavailable": "You can't message this person.",
-      "group_unavailable": "This group has been shut down."
-    },
-    "denied": {
-      "content_rejected": "This breaks the content rules. Edit it and try again.",
-      "account_restricted": "Your account is restricted, so you can't do this right now.",
-      "friendship_unavailable": "You can't add this person.",
-      "group_unavailable": "This group has been shut down."
-    }
   },
   "quoteLine": {
     "sender": "<name>{{name}}</name>: ",

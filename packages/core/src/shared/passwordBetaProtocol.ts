@@ -34,7 +34,85 @@ export interface PasswordSaveRequest { kind: 'save'; requestId: string; origin: 
    * https page that makes one. Shown on the card; never a value. */
   hint?: string; help?: string }
 interface PasswordSaveInput { key: string; name: string; secret: boolean }
-export type PasswordRequestView = PasswordApproval | PasswordSaveRequest
+/** An Agent asking to run one command with saved values in its environment (password_run). Metadata only: the values go
+ * into that process and nowhere else. `secrets`: which credential (its name) each variable comes from, and which of its
+ * values (`field`: `password`, `account` or the field's name; absent in requests from before it was shown). */
+export interface PasswordRunRequest { kind: 'run'; requestId: string; origin: string; agent: string; agentName: string; sessionTitle: string; sessionId: string; deviceId: string; expiresAt: number
+  /** The Agent's plain words for the person: what this run is for, and what it does. */
+  name: string; description: string
+  command: string; cwd: string; secrets: { env: string; credential: string; credentialId: string; field?: string }[]
+  /** Allowed, and its command is being run: the request's Ask says so to a surface without the vault. */
+  running?: true }
+export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalidated'
+/** How a run request ended: the first line after the prefix in the delivery the Agent reads, drawn there as the card. */
+export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string
+  /** Allowed, but the command never started (a check at that moment refused it, or it could not start). */
+  notRun?: true
+  /** How the command that started ended: `failed` also for a signal or a time limit. Absent when its result was lost. */
+  ran?: 'completed' | 'failed' }
+/** What the card draws of a run request. The Agent reads it too, so no request, session or device id is in it. */
+export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'name' | 'description' | 'command' | 'cwd' | 'secrets'>
+export const PASSWORD_RUN_RESULT_PREFIX = 'gugu-password-run-v1\n'
+/** What a run card draws as it is. In a command or folder (`codeShown`): printable ASCII and the full-width Chinese,
+ * Japanese and Korean characters that are each a glyph of their own; nothing that combines with or lays over its
+ * neighbours, so nothing there can paint over another line. In words (the Agent's, an entry's name): any letter with its
+ * marks, digit, punctuation or symbol, on one line. Never a code point a font may draw as nothing (blank braille, the
+ * object replacement character, fillers), nor marks stacked past three on one character. */
+function codeShown(char: string): boolean {
+  const point = char.codePointAt(0)!
+  if (point === 0x0a || point >= 0x20 && point <= 0x7e) return true
+  if (/^\p{M}$/u.test(char)) return false
+  // Letters: ideographs, hiragana, full-width katakana (not the half-width forms, U+FF66 to U+FF9D) and Hangul syllables
+  // (each one glyph, not the conjoining letters they are built from).
+  return CODE_MARKS.includes(char) || point >= 0xac00 && point <= 0xd7a3
+    || /^(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])\p{Lo}$/u.test(char) && (point < 0xff66 || point > 0xff9d)
+}
+/** The marks and punctuation drawn as they are in a command: the ones CJK text is written with every day. Not the others,
+ * which pass for what a shell reads (＂ ＇ ＃ ＼ ｀ 〝 〟 ヽ 〡) and are none of it. */
+const CODE_MARKS = '々〇ー・！（），：；？、。《》「」『』【】'
+const WORDS_SHOWN = /^[\p{L}\p{M}\p{N}\p{P}\p{S} \u3000]$/u
+const NEVER_SHOWN = /^[\p{Default_Ignorable_Code_Point}\u2800\ufffc]$/u
+/** Combining marks drawn on one character, at most: more stack up or down over the rest of the card. */
+const MARKS_SHOWN = 3
+/** Spaces drawn in a row, at most: a longer run would leave what follows it far off, where it is easy to miss. */
+const SPACES_SHOWN = 15
+/** A space in a folder that could pass unseen: anywhere but one alone between two characters of a name. */
+const folderSpace = (before = '/', after = '/') => /[ /]/.test(before) || /[ /]/.test(after)
+/** `text` as the card shows it: every other character as a visible ‹U+XXXX›, so what is drawn is what runs, whatever
+ * new invisible character appears. `codes`: each code it holds, once, in order; the card names them. */
+export function passwordRunVisible(text: string, kind: 'code' | 'folder' | 'words'): { text: string; codes: string[] } {
+  const codes = new Set<string>()
+  let marks = 0, spaces = 0
+  const shown = [...text].map((char, at, all) => {
+    marks = /^\p{M}$/u.test(char) ? marks + 1 : 0
+    spaces = char === ' ' ? spaces + 1 : 0
+    const plain = kind === 'words' ? WORDS_SHOWN.test(char) : codeShown(char) && !(kind === 'folder' && (char === '\n' || char === ' ' && folderSpace(all[at - 1], all[at + 1])))
+    if (plain && !NEVER_SHOWN.test(char) && marks <= MARKS_SHOWN && spaces <= SPACES_SHOWN) return char
+    const code = `‹U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`
+    codes.add(code)
+    return code
+  }).join('')
+  return { text: shown, codes: [...codes] }
+}
+/** A code as `passwordRunVisible` writes it, also when a line break was put inside it. Splits a text into what is
+ * between codes (even places) and the codes (odd places). */
+export const PASSWORD_RUN_CODE = /(‹\n?U\n?\+[0-9A-F\n]+›)/
+/** The notice naming the codes a card shows: the first three, and how many more. */
+export function passwordRunCodesNotice(codes: readonly string[], translate: (key: 'transcript.password.runEscaped' | 'transcript.password.runEscapedMore', values: Record<string, string | number>) => string): string | null {
+  if (!codes.length) return null
+  const first = codes.slice(0, 3).join(' ')
+  return codes.length > 3 ? translate('transcript.password.runEscapedMore', { codes: first, more: codes.length - 3 })
+    : translate('transcript.password.runEscaped', { codes: first })
+}
+export function passwordRunResultOf(body: string): PasswordRunResult | null {
+  if (!body.startsWith(PASSWORD_RUN_RESULT_PREFIX)) return null
+  try {
+    const value = JSON.parse(body.slice(PASSWORD_RUN_RESULT_PREFIX.length).split('\n', 1)[0]!) as PasswordRunResult
+    const shown = value.request
+    return shown?.kind === 'run' && [shown.name, shown.description, shown.command, shown.cwd].every(text => typeof text === 'string') && Array.isArray(shown.secrets) ? value : null
+  } catch { return null }
+}
+export type PasswordRequestView = PasswordApproval | PasswordSaveRequest | PasswordRunRequest
 /** What the Agent proposed. Shown only in the person's own add/edit form, never in a message. */
 export interface PasswordSaveDraft { origin: string; name?: string; account: string; accountSecret?: boolean; password: string; fields: PasswordField[]; credentialId?: string; agentName: string }
 /** Cards posted as owner notifications before requests became Asks: still drawn where they are in older sessions. */
@@ -50,7 +128,6 @@ export function passwordAskOf(origin: { source: string; payload?: unknown } | un
   return view && typeof view.requestId === 'string' && typeof view.origin === 'string' && typeof view.sessionId === 'string' && typeof view.agent === 'string'
     ? view as PasswordRequestView : null
 }
-export interface PasswordGrantCandidate { subject: string; name: string }
 /** Cross-device sync (#2481). joining: this device waits for approval on another device, `code` once both sides are
  * ready · blocked: this device joined before with a key it no longer has · ready: the account's devices and requests. */
 interface PasswordSyncDevice { deviceId: string; label: string; platform: string; current: boolean }
@@ -64,7 +141,7 @@ export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: str
  */
 export interface PasswordFillOutcome { requestId: string; result: string; keep?: 'waiting' | 'kept' | 'dropped' }
 export interface PasswordSnapshot { items: PasswordItem[]; approvals: PasswordApproval[]; saves: PasswordSaveRequest[]; sync?: PasswordSyncView
-  outcomes?: PasswordFillOutcome[] }
+  outcomes?: PasswordFillOutcome[]; runs?: PasswordRunRequest[]; /** The computer this vault is on. */ deviceId?: string; /** It can check who is at it, and so show a kept value (`reveal`). */ canReveal?: boolean }
 /** A value the person added on a card under a name of theirs, to keep with the credential. */
 export interface PasswordExtraValue { name: string; value: string; secret: boolean }
 export type PasswordUiCommand =
@@ -73,12 +150,17 @@ export type PasswordUiCommand =
    * With requestId: the person completes that Agent's save request. */
   | { type: 'save'; origin: string; name?: string; account: string; accountSecret?: boolean; password: string; fields: PasswordField[]; sites?: string[]; reference?: PasswordReference; requestId?: string }
   | { type: 'delete'; reference: PasswordReference }
+  /** The password files are gone from this computer (`DATA_MISSING`). `retry` looks for them again, here and in the cloud.
+   * `start-empty` goes on without them, only where the cloud has none for it: with `DATA_MISSING_SYNCED` it brings them back
+   * once it can be reached, with `DATA_MISSING_UNOPENED` it has them and they cannot be opened yet. */
+  | { type: 'retry' }
+  | { type: 'start-empty' }
   | { type: 'reveal'; reference: PasswordReference }
   | { type: 'grants'; reference: PasswordReference; grants: PasswordGrant[] }
   /** allow_always: allow, and from now on this Agent uses this credential on this website without asking. */
   /** typed: what the person typed on the card, by position (blank: the saved or given value). remember: the card's 「记住」. */
   /** `secret`: per value, 保密 or not, as the person marked it for 「存到咕咕」; `extra`: items the person added to keep with them. */
-  | { type: 'decide'; requestId: string; decision: 'allow_once' | 'reject'; typed?: string[]; remember?: boolean; secret?: boolean[]; extra?: PasswordExtraValue[] }
+  | { type: 'decide'; requestId: string; decision: 'allow_once' | 'reject'; typed?: string[]; remember?: boolean; secret?: boolean[]; extra?: PasswordExtraValue[]; /** With either answer to a run: what the person wrote for the Agent. */ note?: string }
   | { type: 'save-draft'; requestId: string }
   | { type: 'reject-save'; requestId: string }
   /** Another device asks to join (the app opens it on the machine the person is at): allow after comparing the
@@ -107,8 +189,20 @@ export function requestPasswordFill(requestId: string): void {
   globalThis.dispatchEvent?.(new Event(PASSWORD_FILL_EVENT))
 }
 export function takePasswordFill(): string | undefined {
-  const scope = globalThis as Record<string, unknown>, value = scope[FILL_KEY]
-  delete scope[FILL_KEY]
+  return takeHanded(FILL_KEY)
+}
+const ITEM_KEY = '__guguPasswordItem'
+/** A card's link to one saved entry: Settings → 密码 opens at it. */
+export function requestPasswordItem(credentialId: string): void {
+  (globalThis as Record<string, unknown>)[ITEM_KEY] = credentialId
+  globalThis.dispatchEvent?.(new Event(PASSWORD_FILL_EVENT))
+}
+export function takePasswordItem(): string | undefined {
+  return takeHanded(ITEM_KEY)
+}
+function takeHanded(key: string): string | undefined {
+  const scope = globalThis as Record<string, unknown>, value = scope[key]
+  delete scope[key]
   return typeof value === 'string' ? value : undefined
 }
 /** The strongest level any of the caller's subjects (its Agent) holds on a credential. */

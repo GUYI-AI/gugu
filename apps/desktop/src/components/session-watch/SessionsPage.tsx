@@ -1,26 +1,23 @@
-import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
-import { useMobileShell } from '@/hooks/useMobileShell'
 import { observer } from 'mobx-react-lite'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import { getAgentTypeLabel, isAgentType } from '@gugu/core/shared/enums/agentTypeModels'
 import { Button } from '@/components/ui/Button'
 import { ListRowContent } from '@/components/ui/ListRow'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChevronDown, ChevronUp, MoreHorizontal, Settings } from '@/lib/icons'
-import { Sheet } from '@/components/ui/Sheet'
+import { ChevronDown, ChevronUp, Info, MoreHorizontal } from '@/lib/icons'
+import { NameEditSheet } from '@/components/contacts/AliasSheet'
 import { confirmArchive } from '@/session/renderer/features/sessions/archive-session-flow'
 import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu'
 import { MenuTableItems } from '@/components/MenuTableItems'
-import { isImeComposing } from '@/lib/ime'
 import { UI_EVENTS } from '@/lib/uiEvents'
 
 const PHONE_MENU_ACTIONS: ReadonlySet<SessionMenuAction> = new Set(['pin', 'rename', 'archive'])
 import { DropdownMenu, MenuItem, MenuSeparator } from '@/components/ui/Menu'
 import { useToast } from '@/components/toastContext'
-import { Field } from '@/components/ui/Field'
 import { formatRelativeTime } from '@/i18n/format'
 import { SessionAvatar } from './StatusGlyph'
 import { ScheduleMetaPart } from './schedule-meta'
@@ -40,11 +37,13 @@ import './session-flow-catalog'
  * 会话的管理动作(owner 2026-09-15:「会话的删除等管理功能也得加上来」):置顶、改名、归档 —— 桌面侧栏同三条。
  * 收起会话只有归档(#6949,owner 2026-10-06):与桌面、agent 的 `session_archive` 同一个动作,在桌面的会话历史里
  * 恢复得回来,所以 ❌ 再摆删除。贴着那一行 / 那颗钮的 ⋯ 弹出(owner 10-26 v7.12:❌ 底部抽屉);
- * 改名要打字,换成一张只有输入框的面板。做不成就把机器端的原话摆出来,❌ 悄悄没了。
+ * 改名要打字,用全 app 同一张改名的小弹窗(NameEditSheet)。做不成就把原因摆出来,❌ 悄悄没了。
  * 一页一个菜单:每颗 ⋯ 是它的 Trigger(payload = 那条会话),再点同一颗就关、点另一行的就挪过去;长按 / 右键一行
  * 等于按那一行的 ⋯(owner 11-09:手机上「点一下再点一下,它不会消失」)。
  */
 export interface SessionMenuTarget { deviceId: string; session: SessionpageSessionSummary; phoneHost: boolean }
+const RENAME_IDS = { sheet: 'agent-watch-session-rename-sheet', input: 'agent-watch-session-rename-input', save: 'agent-watch-session-rename-save' }
+
 type SessionMenuHandle = ReturnType<typeof DropdownMenu.createHandle<SessionMenuTarget>>
 
 /** 一颗会话 ⋯:`SessionActions` 那个菜单的 Trigger。 */
@@ -59,22 +58,18 @@ export function SessionActions({
   onArchived,
   appItems,
   canManage = true,
-  settingsAgentId,
+  detailsAgentId,
 }: {
   menu: SessionMenuHandle
   onArchived?: () => void
   appItems?: ReactNode
   canManage?: boolean
-  /** 「智能体设置」 heads the menu for this agent (an agent of mine): the same settings modal as desktop's details page. */
-  settingsAgentId?: string | null
+  /** 「详情」 heads the menu for this agent (an agent of mine). */
+  detailsAgentId?: string | null
 }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
-  const mobile = useMobileShell()
   const [renaming, setRenaming] = useState<{ deviceId: string; session: SessionpageSessionSummary } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [draftTitle, setDraftTitle] = useState('')
   const reason = (err: unknown): string => err instanceof Error ? err.message : String(err)
   const failed = (err: unknown): void => toast(t('agentWatch.sessions.actionFailed'), 'error', reason(err))
   const update = (target: { deviceId: string; session: SessionpageSessionSummary }, patch: { pinned?: boolean; archived?: true; removeSocialIdentity?: boolean }): void => {
@@ -85,30 +80,21 @@ export function SessionActions({
   // The session menu: the one table (session/renderer/lib/session-menu.ts) the desktop tab and rows draw from.
   const phoneMenuRun = (target: { deviceId: string; session: SessionpageSessionSummary }): Partial<Record<SessionMenuAction, () => void>> => ({
     pin: () => update(target, { pinned: !target.session.isPinned }),
-    rename: () => { setDraftTitle(target.session.title); setError(null); setRenaming(target) },
+    rename: () => setRenaming(target),
     archive: () => confirmArchive({
       childCount: 0,
       proceed: (_withChildren, removeSocialIdentity) => update(target, { archived: true, removeSocialIdentity }),
     }),
   })
-  const rename = (): void => {
-    if (!renaming) return
-    setBusy(true)
-    setError(null)
-    updateSession(renaming.deviceId, { conversationId: renaming.session.conversationId, title: draftTitle })
-      .then(() => setRenaming(null))
-      .catch((err: unknown) => setError(reason(err)))
-      .finally(() => setBusy(false))
-  }
   return (
     <>
       <DropdownMenu.Root handle={menu} modal={false}>
         {({ payload: target }) => target ? (
           <DropdownMenu.Content aria-label={target.session.title}>
-            {settingsAgentId ? <>
-              <MenuItem icon={<Settings size={15} />} data-testid="agent-watch-session-agent-settings"
-                onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: settingsAgentId } }))}>
-                {t('agentWatch.sessions.agentSettings')}
+            {detailsAgentId ? <>
+              <MenuItem icon={<Info size={15} />} data-testid="agent-watch-session-agent-details"
+                onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: detailsAgentId } }))}>
+                {t('agentWatch.sessions.agentDetails')}
               </MenuItem>
               {appItems || canManage ? <MenuSeparator /> : null}
             </> : null}
@@ -123,31 +109,23 @@ export function SessionActions({
           </DropdownMenu.Content>
         ) : null}
       </DropdownMenu.Root>
-      <Sheet open={renaming !== null} onClose={busy ? () => undefined : () => setRenaming(null)} mobileFitContent testId="agent-watch-session-rename-sheet" ariaLabel={t('agentWatch.sessions.rename')}>
-        {mobile && renaming && <PhoneBottomSheetHeader title={t('agentWatch.sessions.rename')} disabled={busy} onClose={() => setRenaming(null)} />}
-        {renaming ? <div className="gg-aw gg-aw-sheet gg-aw-actions">
-          <div className="gg-aw-actions-title">{renaming.session.title}</div>
-          {error ? <div className="gg-aw-actions-error" data-testid="agent-watch-session-action-error">{error}</div> : null}
-          <Field.Root className="gg-aw-actions-field">
-            <Field.Input
-              value={draftTitle}
-              autoFocus
-              maxLength={120}
-              data-testid="agent-watch-session-rename-input"
-              onChange={(e: { target: { value: string } }) => setDraftTitle(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e) && draftTitle.trim()) rename() }}
-            />
-          </Field.Root>
-          <Button variant="primary" size="lg" className="gg-aw-actions-item" disabled={busy || !draftTitle.trim() || draftTitle.trim() === renaming.session.title} data-testid="agent-watch-session-rename-save" onClick={rename}>
-            {t('agentWatch.sessions.renameSave')}
-          </Button>
-          <Button variant="secondary" size="lg" className="gg-aw-actions-item" disabled={busy} onClick={() => setRenaming(null)}>
-            {t('agentWatch.sessions.cancel')}
-          </Button>
-        </div> : null}
-      </Sheet>
+      {renaming ? <NameEditSheet
+        title={t('agentWatch.sessions.rename')}
+        label={t('agentWatch.sessions.rename')}
+        value={renaming.session.title}
+        maxLength={120}
+        ids={RENAME_IDS}
+        onSave={async (title) => { await updateSession(renaming.deviceId, { conversationId: renaming.session.conversationId, title }) }}
+        onClose={() => setRenaming(null)}
+      /> : null}
     </>
   )
+}
+
+/** The product's name for a host's harness id (`claude` → Claude); one this client does not know keeps its id. */
+function harnessName(harness: string): string {
+  const type = harness === 'claude' ? 'claude-code' : harness
+  return isAgentType(type) ? getAgentTypeLabel(type) : harness
 }
 
 /**
@@ -210,7 +188,7 @@ export const SessionRow = observer(function SessionRow({
    *   · 任务名就是 agent 名(一个任务一个名字),标题行说过,❌ 再说一遍。
    * 打不开 / 没起来的行照旧写它自己的那句话(下面 rowMeta)。
    */
-  const agentKind = phoneHost ? tFlow('phoneAgent') : session.harness
+  const agentKind = phoneHost ? tFlow('phoneAgent') : harnessName(session.harness)
   const ownMeta = [agentKind, when].filter((x): x is string => !!x)
   /*
    * 没有记录可读的会话,新宿主照样打得开(spec session-always-openable,#6264):转录里是第一句话,
@@ -233,7 +211,7 @@ export const SessionRow = observer(function SessionRow({
     <div
       className="gg-aw-item-wrap"
       data-depth={depth}
-      style={depth > 0 ? { paddingInlineStart: `calc(${depth} * var(--spacing-lg))` } : undefined}
+      style={depth > 0 ? { '--depth': depth } as CSSProperties : undefined}
     >
     <Button
       variant="ghost"
@@ -277,7 +255,7 @@ export const SessionRow = observer(function SessionRow({
         {childrenOpen ? <ChevronUp /> : <ChevronDown />}
       </IconButton>
     ) : null}
-    {menu ? <SessionMenuButton menu={menu.handle} target={menu.target} id={menuTriggerId} size="lg" className="gg-aw-item-menu" testId="agent-watch-session-menu" /> : null}
+    {menu ? <SessionMenuButton menu={menu.handle} target={menu.target} id={menuTriggerId} size="lg" className="gg-aw-item-menu gg-aw-item-more" testId="agent-watch-session-menu" /> : null}
     </div>
   )
 })

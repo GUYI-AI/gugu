@@ -11,6 +11,7 @@ export function guguMcpToolScope(context: GuguMcpContext): string {
  * grantKey and request fields are never an identity source. Account/grant/installation/device
  * lifetime guards are still mandatory at the reader's actual construction point.
  */
+export type PasswordIdentity = NonNullable<ReturnType<typeof passwordNativeMcpIdentity>>;
 export function passwordNativeMcpIdentity(context: GuguMcpContext) {
   const { expectedOwnerUserId: ownerId, subjectId, nativeSessionId: sessionId } = context;
   if (typeof sessionId !== 'string' || !sessionId.trim()

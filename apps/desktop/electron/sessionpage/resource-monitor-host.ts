@@ -19,7 +19,7 @@ export function installResourceMonitorHost(readRuntime: () => DeviceActionsRunti
 // The resource monitor switch grants agent access; also connect perf for monitors enabled before this startup.
 export function syncResourceMonitorPermission(emdashBoot: Promise<void>, deviceActionsRuntime: () => DeviceActionsRuntime): void {
   void emdashBoot.then(async () => {
-    if (!(await appSettingsService.get('resourceMonitor')).enabled || !deviceActionsRuntime().ungrantedGroup('perf.snapshot')) return
+    if (!(await appSettingsService.get('resourceMonitor')).enabled || !await deviceActionsRuntime().ungrantedGroup('perf.snapshot')) return
     const result = await deviceActionsRuntime().connect('perf')
     if (!result.ok) createLogger('device-actions').warn({ code: result.code, message: result.message }, 'could not connect perf for the running resource monitor')
   }).catch((error: unknown) => createLogger('device-actions').warn({ error: String(error) }, 'could not connect perf for the running resource monitor'))

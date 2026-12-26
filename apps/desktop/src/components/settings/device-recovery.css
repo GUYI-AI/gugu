@@ -22,9 +22,10 @@
 .gg-device-summary:is([aria-expanded='true'], [data-open]) .gg-device-chevron, .gg-recovery-details[open] > summary svg { transform: rotate(90deg); }
 .gg-device-expanded { display: grid; gap: 14px; padding: 2px 16px 14px 48px; color: var(--fg); font-size: var(--font-caption); }
 .gg-device-foot, .gg-device-update { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.gg-device-foot { margin-inline-start: -8px; }
-.gg-device-notice { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 6px; }
-.gg-device-notice::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+/* The buttons' own padding and edge: their words start on the facts' line. */
+.gg-device-foot { margin-inline-start: -13px; }
+/* The address keeps the height of the other facts; the button reaches over it. */
+.gg-device-copy { margin-block: -6px; vertical-align: middle; }
 .gg-device-recovery { min-width: 0; color: var(--fg); text-align: start; overflow-wrap: anywhere; }
 .gg-device-expanded .gg-device-recovery > p:first-child { color: var(--fg); font-size: var(--font-body); margin: 0; }
 .gg-device-recovery h3 { margin: 0; font-size: var(--font-body); font-weight: var(--font-weight-semibold, 600); }
@@ -35,7 +36,7 @@
 .gg-recovery-details > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; }
 .gg-recovery-details > summary::-webkit-details-marker { display: none; }
 .gg-device-facts { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: var(--font-caption); }
-.gg-device-expanded .gg-device-facts { align-items: center; }
+.gg-device-expanded .gg-device-facts { align-items: baseline; }
 .gg-device-facts dt { color: var(--muted-fg); }
 .gg-device-recovery > :is(.gg-recovery-message, [role='alert']) ~ .gg-device-facts { margin-block-start: 12px; }
 .gg-recovery-details .gg-device-facts { grid-template-columns: auto minmax(0, 1fr); margin-block-start: 8px; }

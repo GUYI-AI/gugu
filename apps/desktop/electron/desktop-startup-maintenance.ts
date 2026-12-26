@@ -1,5 +1,8 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { app } from 'electron'
-import { resolveGuguHome } from '@gugu/core'
+import { humanAuthSessionFile, resolveGuguHome } from '@gugu/core'
+import { AGENT_HOMES_DIRNAME, agentHomesHome } from '@gugu/session-core/agents/plugins'
 import { reapResidualEngineGroupsOnce, createReapDeps, describeReapSummary } from './enginePidReap'
 import { createLogger } from './lib/logger'
 import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
@@ -8,6 +11,9 @@ import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server
 import { sweepStalePlatformSettingsFiles } from './sessionpage/sessionpage-platform-model'
 import { sweepStoppedTerminalFiles } from './sessionpage/terminal-files'
 import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
+import { homePath } from '@gugu/core/local/state/localData'
+import { accountProcessModeOn } from '../shared/account-process-mode'
+import { keepAccountsBefore } from './account-process/window-data-carry'
 
 type StartupMaintenanceLog = { log: (message: string) => void; error(message: string, ...details: unknown[]): void }
 
@@ -40,11 +46,48 @@ export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['
   void sweepStalePlatformSettingsFiles(undefined, app.getPath('userData')).catch(err => reportError('[sessionpage] stale settings sweep failed:', err))
 }
 
+/**
+ * @@@claude-last-account - Claude's sign-in in use is one per computer, and earlier builds did not record whose it is. An
+ * account claims it when it first uses Claude (claude-auth-slot.ts), which may be after a switch: the account signed in
+ * when this build first starts is kept here once, before the page signs anyone in, where that claim writes its record.
+ */
+function keepLastAccountForClaude(lastAccount: string, warn: (message: string, fields?: object) => void): void {
+  const home = homePath(agentHomesHome(process.env), AGENT_HOMES_DIRNAME, 'claude')
+  const file = join(home, 'live-account.json')
+  if (!existsSync(home) || existsSync(file)) return
+  try {
+    writeFileSync(file, JSON.stringify({ lastAccount }), { mode: 0o600 })
+  } catch (error) {
+    warn('The account signed in last could not be kept', { error: String(error) })
+  }
+}
+
+function accountSignedInLast(warn: (message: string, fields?: object) => void): string {
+  const signedIn = humanAuthSessionFile()
+  try {
+    const id = existsSync(signedIn) ? (JSON.parse(readFileSync(signedIn, 'utf8')) as { user_id?: unknown }).user_id : ''
+    return typeof id === 'string' ? id : ''
+  } catch (error) {
+    warn('The account signed in last could not be read', { error: String(error) })
+    return ''
+  }
+}
+
 export function acquireDesktopInstance(serverMode: boolean): boolean {
   if (!app.requestSingleInstanceLock()) {
     if (serverMode) process.stderr.write(`[server] 这个数据目录上已经有一个咕咕 server 在跑(${app.getPath('userData')})\n`)
     app.quit()
     return false
+  }
+  const claudeLog = createLogger('claude/last-account')
+  if (!serverMode) {
+    const warn = (message: string, fields?: object) => claudeLog.warn(fields ?? {}, message), last = accountSignedInLast(warn)
+    keepLastAccountForClaude(last, warn)
+    if (accountProcessModeOn()) {
+      try {
+        if (keepAccountsBefore(app.getPath('userData'), last)) claudeLog.info({}, 'The account signed in has no folder of its own yet; it counts as one this computer had before')
+      } catch (error) { warn('The accounts this computer has could not be kept', { error: String(error) }) }
+    }
   }
   const migrationLog = createLogger('browser/saved-login-migration')
   removeLegacyBrowserLogins(app.getPath('userData'), {

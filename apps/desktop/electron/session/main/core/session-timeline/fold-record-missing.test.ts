@@ -44,7 +44,7 @@ async function indexFold(request: { locator: SessionRecordLocator; journal: Sess
   try {
     return { withheld: await opened.write(), warnings, files };
   } finally {
-    opened.fold.dispose();
+    await opened.fold.dispose();
   }
 }
 
@@ -110,6 +110,6 @@ it('a live fold of a Codex session whose rollout is not written yet writes no ch
     expect(await opened.write()).toBe('the record has no place to read on from (not opened, gone, or replaced on disk)');
     await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
-    opened.fold.dispose();
+    await opened.fold.dispose();
   }
 });

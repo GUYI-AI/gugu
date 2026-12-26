@@ -26,6 +26,7 @@ import { quoteShellArg } from '../foundation/shell-escape'
 import type { SpawnSsh } from './ssh-install/runner'
 import { systemSpawnSsh } from './ssh-install/system'
 import { openAskpassWorkspace } from './ssh-prompts'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export type { SshKeyInstallOutcome }
 
@@ -279,5 +280,5 @@ export async function installGuguKeyWithPassword(options: {
 
 /** 咕咕钥匙放在哪:咕咕数据目录下的 ssh/(❌ ~/.ssh —— 那是用户自己的)。 */
 export function guguKeyDir(userData: string): string {
-  return path.join(userData || os.homedir(), 'ssh')
+  return dataPath(userData || os.homedir(), 'ssh')
 }

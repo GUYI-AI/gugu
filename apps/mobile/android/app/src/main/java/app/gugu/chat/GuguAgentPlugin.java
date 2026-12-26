@@ -57,7 +57,7 @@ public class GuguAgentPlugin extends Plugin {
     }
     @PluginMethod public void configure(PluginCall call) {
         try {
-            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体宿主需要 Android 8 或更新版本");
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException(getContext().getString(R.string.phone_agent_error_android_version));
             JSObject config = GuguAgentHostStore.configure(getContext(), call.getData());
             String owner = config.getString("ownerId");
             var settings = GuguAgentHostService.permissions(getContext());

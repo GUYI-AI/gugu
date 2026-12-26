@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
+import { nativePreviewText } from '@gugu/session-core/session-record/personal-conversation';
 import { addNativeReplies, nativeMessageKey, nativeReadAliases, nativeReplyKeys, seeNativeReplies, unreadNativeMessages, unreadOwnerNotifications, type NativeReadJournal } from '@gugu/session-core/session-record/native-read';
 import { db, type AppDb } from '@main/db/client';
 import { kv, sessions } from '@main/db/schema';
@@ -18,7 +19,17 @@ function read(sessionId: string, source: JournalDb = db): NativeReadJournal {
   }
   return journal as NativeReadJournal;
 }
-export function nativeConversationAliases(sessionId: string): Record<string, string> { return nativeReadAliases(read(sessionId)); }
+export function nativeConversationReadSummary(sessionId: string) {
+  const journal = read(sessionId);
+  const notifications = unreadOwnerNotifications(journal);
+  return {
+    nativeUnreadKeys: unreadNativeMessages(journal),
+    nativeUnreadAliases: nativeReadAliases(journal),
+    nativeOwnerNotificationUnreadCount: notifications.length,
+    // Older journal entries carry only a badge. Never borrow a later reply for their body.
+    nativeOwnerNotifications: notifications.flatMap(key => journal[key]!.notice ?? []),
+  };
+}
 export function nativeConversationUnread(sessionId: string): string[] { return unreadNativeMessages(read(sessionId)); }
 export function nativeOwnerNotificationUnread(sessionId: string): string[] { return unreadOwnerNotifications(read(sessionId)); }
 
@@ -61,7 +72,12 @@ export function noteNativeConversationReplies(sessionId: string, turn: Transcrip
   const personal = new Set(messages.filter(item => item.role === 'assistant').map(item => item.id));
   const keys = nativeReplyKeys(turn).filter(id => personal.has(id));
   const aliases = new Map(turn.items.flatMap((item, index) => item.kind === 'message' && live.items[index]?.kind === 'message' ? [[item.id, nativeMessageKey(live.items[index]!.id)]] : []));
-  const notifications = new Set(turn.items.flatMap(item => item.kind === 'message' && item.ownerNotification ? [item.id] : []));
+  const notifications = new Map(messages.flatMap(item => {
+    if (!item.ownerNotification) return [];
+    const at = item.at ?? turn.startedAt;
+    const notice = at === undefined ? undefined : { id: item.ownerNotification.requestId, at, text: nativePreviewText(item) };
+    return [[item.id, notice] as const];
+  }));
   const publish = keys.length ? update(sessionId, journal => addNativeReplies(journal, keys, aliases, notifications, turn.startedAt), transaction).publish : undefined;
   if (activity || publish) return () => {
     publish?.();

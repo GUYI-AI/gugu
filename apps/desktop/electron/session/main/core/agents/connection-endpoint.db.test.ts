@@ -14,15 +14,19 @@ import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
 import { migrateCustomModels } from './custom-model-migration';
+import { setCustomModelEffortResolver } from './platform-model-catalog-hook';
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null }));
 vi.mock('@main/db/client', () => ({ get db() { return state.fixture!.db; } }));
 vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () => ({ get providerAccountRegistry() { return state.fixture!.registry; } }));
 // Recording a live setting broadcasts the changed row to windows; there are none here.
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
+// The bundled converter is a separate binary; what a launch is told about it is what these tests read.
+vi.mock('./conversion-routers', () => ({ convertedBaseUrl: vi.fn(async () => 'http://127.0.0.1:1/v1') }));
 const { saveCustomModel, customModelNeedsRestart, listCustomModels, storedCustomModel, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, detectCustomModelProtocols, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
 const { recordLiveSessionSetting } = await import('@main/core/sessions/record-live-session-setting');
 const { recordSessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
 const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
+const { connectionDriftAdmission, connectionLaunches } = await import('./connection-launches');
 const endpoints = [{ protocol: 'openai-responses' as const, baseUrl: 'https://provider.test/v1' }, { protocol: 'anthropic-messages' as const, baseUrl: 'https://provider.test/anthropic' }];
 // A Claude session's reviewer reads Gugu's managed config root, as the product does.
 const guguHome = mkdtempSync(join(tmpdir(), 'gugu-home-'));
@@ -32,7 +36,7 @@ beforeEach(async () => {
   state.fixture = await openRegistryFixture('empty');
   state.fixture.sqlite.exec("INSERT INTO projects (id, name, path) VALUES ('project','Project','/repo')");
 });
-afterEach(() => { releaseCustomModelForwarders(); state.fixture?.close(); state.fixture = null; installEnvironmentFetch(createEnvironmentFetch()); vi.unstubAllEnvs(); });
+afterEach(() => { releaseCustomModelForwarders(); connectionLaunches.clear(); state.fixture?.close(); state.fixture = null; installEnvironmentFetch(createEnvironmentFetch()); vi.unstubAllEnvs(); });
 // The connection test leaves through the egress in the agent's environment; a test replaces that transport.
 const stubTransport = (fetcher: (url: string, init?: RequestInit) => Promise<Response>) =>
   installEnvironmentFetch((_env, url, init) => fetcher(String(url), init));
@@ -165,6 +169,132 @@ it('Fast reaches the upstream as the priority tier only for the session that tur
     await expect(customModelFastAllowed('codex', { kind: 'custom', connectionId: record.id, modelId: 'plain-model' })).resolves.toBe(false);
   } finally { upstream.closeAllConnections(); upstream.close(); }
 });
+it('a changed key or address is live on the engine already running; a changed protocol restarts it once', async () => {
+  const received: string[] = [];
+  const upstreams = await Promise.all(['first', 'second'].map(async (name) => {
+    const server = createServer((request, response) => { received.push(`${name} ${request.headers.authorization}`); request.resume(); response.end('{}'); });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return server;
+  }));
+  try {
+    const at = (server: Server) => `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`;
+    const connection = await saveCustomModel({ name: 'Provider', apiKey: 'first-secret', preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: at(upstreams[0]!) }], models: [{ id: 'm' }] });
+    session('a', 'codex', customModelOptionId({ connectionId: connection.id, modelId: 'm' }));
+    await recordSessionPlatformModel('a', null);
+    const launch = (await resolveCustomModelLaunch('codex', 'a'))!;
+    // What the running engine does: the same loopback address and key it was started with.
+    const send = () => fetch(`${launch.endpoint}/responses`, { method: 'POST', headers: { authorization: `Bearer ${launch.apiKey}` }, body: '{"model":"m"}' }).then((response) => response.text());
+    await send();
+    const edit = (protocol: 'openai-responses' | 'openai-chat-completions', server: Server, apiKey?: string) =>
+      saveCustomModel({ id: connection.id, name: 'Provider', preset: null, endpoints: [{ protocol, baseUrl: at(server) }], models: [{ id: 'm' }], ...(apiKey ? { apiKey } : {}) });
+    await edit('openai-responses', upstreams[1]!, 'second-secret');
+    expect(connectionDriftAdmission('a')).toBeNull();
+    await send();
+    expect(received).toEqual(['first Bearer first-secret', 'second Bearer second-secret']);
+    await edit('openai-chat-completions', upstreams[1]!);
+    // A one-off process run as the session does (a PR draft) is not its engine: the change still waits for the engine.
+    await resolveCustomModelRunContext('codex', 'a', undefined, true, { besideSession: true });
+    expect(connectionDriftAdmission('a')).toMatchObject({ result: 'channel-lost' });
+    expect(connectionDriftAdmission('a')).toBeNull();
+    // The restart records the new route: a later save that keeps it asks for nothing.
+    await resolveCustomModelLaunch('codex', 'a');
+    await edit('openai-chat-completions', upstreams[0]!);
+    expect(connectionDriftAdmission('a')).toBeNull();
+  } finally { for (const upstream of upstreams) { upstream.closeAllConnections(); upstream.close(); } }
+});
+it('an address that turns tool search off restarts the engine started with it on', async () => {
+  const preset = providerPresets.find(({ endpoints }) => endpoints.some(({ supportsToolSearch }) => supportsToolSearch))!;
+  const { protocol, baseUrl } = preset.endpoints.find(({ supportsToolSearch }) => supportsToolSearch)!;
+  const save = (address: string, id?: string) => saveCustomModel({ ...(id ? { id } : { apiKey: 'fixture-secret' }),
+    name: 'Provider', preset: preset.id, endpoints: [{ protocol, baseUrl: address }], models: [{ id: 'm' }] });
+  const connection = await save(baseUrl);
+  session('a', 'claude', customModelOptionId({ connectionId: connection.id, modelId: 'm' }));
+  await expect(resolveCustomModelLaunch('claude', 'a')).resolves.toMatchObject({ supportsToolSearch: true });
+  await save('https://proxy.test', connection.id);
+  expect(connectionDriftAdmission('a')).toMatchObject({ result: 'channel-lost' });
+  await expect(resolveCustomModelLaunch('claude', 'a')).resolves.toMatchObject({ supportsToolSearch: false });
+});
+it('a removed connection restarts the session: the new start says where to go, or runs the model picked since', async () => {
+  const save = (name: string) => saveCustomModel({ name, apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm' }] });
+  const [gone, kept] = [await save('Gone'), await save('Kept')];
+  const option = (connectionId: string) => customModelOptionId({ connectionId, modelId: 'm' });
+  for (const id of ['stayed', 'switched']) { session(id, 'codex', option(gone.id)); await resolveCustomModelLaunch('codex', id); }
+  const row = state.fixture!.db.select().from(sessions).where(eq(sessions.id, 'switched')).get()!;
+  state.fixture!.db.update(sessions).set({ config: { ...row.config, model: option(kept.id) } as typeof row.config }).where(eq(sessions.id, 'switched')).run();
+  await removeCustomModel(gone.id);
+  for (const id of ['stayed', 'switched']) expect(connectionDriftAdmission(id)).toMatchObject({ result: 'channel-lost' });
+  await expect(resolveCustomModelLaunch('codex', 'stayed')).rejects.toThrow(/this connection was deleted.*gugu-models:connection-removed/);
+  await expect(resolveCustomModelLaunch('codex', 'switched')).resolves.toMatchObject({ connectionId: kept.id });
+  for (const id of ['stayed', 'switched']) expect(connectionDriftAdmission(id)).toBeNull();
+});
+it('a save or removal made while an engine is starting is noticed by the next message', async () => {
+  // A model of its own per case: catalog facts are kept for a moment, and a start that finds them is not held.
+  const edited = (model: string, protocol: 'openai-responses' | 'openai-chat-completions', id?: string) => saveCustomModel({ ...(id ? { id } : { apiKey: 'fixture-secret' }),
+    name: 'Provider', preset: null, endpoints: [{ protocol, baseUrl: 'https://provider.test/v1' }], models: [{ id: model }] });
+  const changes = { saved: (model: string, id: string) => edited(model, 'openai-chat-completions', id), removed: (_model: string, id: string) => removeCustomModel(id) };
+  try {
+    for (const [name, change] of Object.entries(changes)) {
+      setCustomModelEffortResolver(null); // Saved without a catalog, so the start is the first to read it.
+      const model = `held-${name}`, connection = await edited(model, 'openai-responses');
+      session(name, 'codex', customModelOptionId({ connectionId: connection.id, modelId: model }));
+      // Holds the start after it read the connection, as a slow model catalog does.
+      const read = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      let held = false;
+      setCustomModelEffortResolver(async () => { if (!held) { held = true; read.resolve(); await release.promise; } return new Map(); });
+      const start = resolveCustomModelLaunch('codex', name);
+      await read.promise;
+      await change(model, connection.id);
+      release.resolve();
+      expect((await start)!.converted).toBeUndefined();
+      expect(connectionDriftAdmission(name)).toMatchObject({ result: 'channel-lost' });
+    }
+  } finally { setCustomModelEffortResolver(null); }
+});
+it('sends Codex’s compaction with the previous model to the model the session is on now, direct or converted', async () => {
+  const received: { model: string; ids: (string | undefined)[] }[] = [];
+  const upstream = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; }).on('end', () => {
+      const { model, input } = JSON.parse(body) as { model: string; input?: { id?: string }[] };
+      received.push({ model, ids: (input ?? []).map(({ id }) => id) });
+      response.end('{}');
+    });
+  });
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  try {
+    const baseUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`;
+    const save = (protocol: 'openai-responses' | 'openai-chat-completions', model: string) =>
+      saveCustomModel({ name: model, apiKey: 'fixture-secret', preset: null, endpoints: [{ protocol, baseUrl }], models: [{ id: model }, { id: `${model}-large` }] });
+    const [direct, converted] = [await save('openai-responses', 'gpt-5.5'), await save('openai-chat-completions', 'relay-chat')];
+    session('a', 'codex', customModelOptionId({ connectionId: direct.id, modelId: 'gpt-5.5' }));
+    state.fixture!.db.update(sessions).set({ providerSessionId: 'thread-a' }).where(eq(sessions.id, 'a')).run();
+    await recordSessionPlatformModel('a', null);
+    const label = (reason?: string) => JSON.stringify({ thread_id: 'thread-a', thread_source: 'user', ...(reason ? { compaction: { reason } } : {}) });
+    const send = (url: string, key: string, model: string, reason?: string) => fetch(url, { method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'x-codex-turn-metadata': label(reason) },
+      body: JSON.stringify({ model, store: false, input: [{ type: 'message', role: 'assistant', id: 'item_1' }] }) }).then((response) => response.text());
+
+    const launch = (await resolveCustomModelLaunch('codex', 'a'))!;
+    await send(`${launch.endpoint}/responses`, launch.apiKey, 'glm-5.3-flash', 'comp_hash_changed');
+    // The previous model is on this connection too: it compacts its own history.
+    await send(`${launch.endpoint}/responses`, launch.apiKey, 'gpt-5.5-large', 'model_downshift');
+    // Codex's own side models and every ordinary turn keep the name they came with.
+    await send(`${launch.endpoint}/responses`, launch.apiKey, 'codex-auto-review');
+    // Now on the converted connection: the converter calls the forwarder with the shared key, so the thread names the session.
+    const row = state.fixture!.db.select().from(sessions).where(eq(sessions.id, 'a')).get()!;
+    state.fixture!.db.update(sessions).set({ config: { ...row.config, model: customModelOptionId({ connectionId: converted.id, modelId: 'relay-chat' }) } as typeof row.config })
+      .where(eq(sessions.id, 'a')).run();
+    const shared = (await resolveCustomModelLaunch('codex', 'a'))!.apiKey;
+    const route = launch.endpoint.replace(`${direct.id}/openai-responses`, `${converted.id}/openai-chat-completions`);
+    await send(`${route}/chat/completions`, shared, 'gpt-5.5', 'model_downshift');
+    expect(received).toEqual([
+      { model: 'gpt-5.5', ids: [undefined] },
+      { model: 'gpt-5.5-large', ids: [undefined] },
+      { model: 'codex-auto-review', ids: [undefined] },
+      { model: 'relay-chat', ids: ['item_1'] },
+    ]);
+  } finally { upstream.closeAllConnections(); upstream.close(); }
+});
 it('records Fast for a custom model on any harness, and still refuses it for a harness model that has none', async () => {
   const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm', fast: true }] });
   session('custom', 'opencode', customModelOptionId({ connectionId: record.id, modelId: 'm' }));
@@ -247,6 +377,15 @@ it.each(['claude', 'codex', 'opencode'])('%s launch receives the selected model,
   expect(JSON.stringify(context)).not.toContain('fixture-secret');
   if (provider === 'codex') expect(context.extraArgs).toContain('model="model:1"');
 });
+it.each([['openai-chat-completions', '1'], ['openai-responses', undefined]] as const)(
+  'a Codex launch on a %s connection says whether it goes through the format converter',
+  async (protocol, converted) => {
+    const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null,
+      endpoints: [{ protocol, baseUrl: 'https://provider.test/v1' }], models: [{ id: 'gpt-6-luna' }] });
+    session('converter', 'codex', customModelOptionId({ connectionId: record.id, modelId: 'gpt-6-luna' }));
+    const context = await resolveCustomModelRunContext('codex', 'converter', undefined, true);
+    expect(context.credentialEnv?.GUGU_CODEX_CONVERTED_CONNECTION).toBe(converted);
+  });
 it('Antigravity chat sessions assert the selected model by its gateway id; the gateway environment alone does not choose', async () => {
   // agy lists the gateway's whole catalog and runs its first entry (agy 1.5.24: "Setting default model override: <first>"),
   // so the second model of a relay must be asserted on the chat leg, by the gateway's own id.
@@ -326,7 +465,7 @@ it('restarts for a model that a route puts on another path than the session was 
   const { id } = await saveCustomModel({ ...relay, apiKey: 'fixture-secret', routes: [route] });
   session('live', 'claude', customModelOptionId({ connectionId: id, modelId: 'a' }));
   expect(await customModelNeedsRestart('live', 'b')).toBe(false);
-  await resolveCustomModel('claude', 'live');
+  await resolveCustomModelLaunch('claude', 'live');
   for (const model of ['a', 'b', 'relay/a', 'not-saved']) expect(await customModelNeedsRestart('live', model)).toBe(false);
 
   // Edited in Settings while the engine runs.

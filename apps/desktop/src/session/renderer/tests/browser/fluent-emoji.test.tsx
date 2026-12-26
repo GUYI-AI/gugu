@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cdp, page, userEvent } from 'vitest/browser'
 import { act, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { fluentEmojiAsset } from '@gugu/session-chat-ui/fluent-emoji-assets'
+import { fluentEmojiAsset, fluentEmojiCatalog } from '@gugu/session-chat-ui/fluent-emoji-assets'
 import { FluentEmoji } from '@/components/chat/FluentEmoji'
 import { MessageBody } from '@/components/chat/MessageBody'
 import { MessageBubble } from '@/components/chat/MessageBubble'
@@ -13,6 +13,13 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
+
+// The published files, read from the repository instead of the download site. Not vi.mock: it intercepts requests, which
+// turns the browser's cache off, and then every remounted still loads again.
+for (const { unicode } of fluentEmojiCatalog) {
+  const asset = fluentEmojiAsset(unicode)!
+  if (asset.animated) Object.assign(asset, { animated: '/packages/session-chat-ui/src/emoji/fluent-assets/animated/' + asset.animated.split('/').pop() })
+}
 
 type Cdp = { send(method: string, params: object): Promise<unknown> }
 const motion = (value?: 'reduce' | 'no-preference') => (cdp() as unknown as Cdp).send('Emulation.setEmulatedMedia', {

@@ -24,7 +24,7 @@ import { ThreadComposer } from '@/components/assistant-ui/thread.aui'
 import { ComposerExtrasProvider } from '@/components/assistant-ui/composer-extras'
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
-import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
+import { agentOpensFiles, isAgentHostDevice, isPhoneDevice, opensFile } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
 import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
@@ -75,7 +75,6 @@ import {
   reconcileModel,
   selectedModelName,
   submittedCreationSelection,
-  toSessionSummary,
   type CreateSelection,
   type LastUsedItem,
 } from '../../components/session-watch/create-session-form'
@@ -144,9 +143,10 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, 
   const folderChatId = request.chatId ?? (phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId }))
   if (!folderChatId) throw new Error('The agent chat of this session is not available')
   const linked = await Promise.all(files.map(file => holdTurnFile(file, { folderChatId })))
-  // The new session's first message, under the id the opened session draws it by.
+  // The new session's first message, under the id the opened session draws it by. A phone takes only the request's own id
+  // (a UUID, made once with it): a try after a lost answer is the same message.
   const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, linked), queued: false,
-    id: creationMessageId({ id: result.conversationId, initialMessageId: undefined }, 0) })
+    id: phone ? request.initialMessageId : creationMessageId({ id: result.conversationId, initialMessageId: undefined }, 0) })
   if (draftKey) createdAwaitingFiles.delete(draftKey)
   return sent
 }
@@ -286,7 +286,9 @@ function CreateOnMachine({
   const optionsReading = useReplica(sessionCreateOptions, online && deviceId ? [deviceId, via] : null)
   const options = optionsReading.state === 'value' ? optionsReading.value : null
   const optionsReadError = optionsReading.state === 'error' ? optionsReading.error : null
-  const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: t('agentWatch.create.optionsFailed') })
+  const readFailedText = (error: unknown) => (error as { code?: unknown }).code === 'server_outdated'
+    ? t('agentWatch.create.failure.machine-outdated') : t('agentWatch.create.optionsFailed')
+  const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: readFailedText(optionsReadError) })
   // Read before, read again failed: the options stay offered, the failure is said with the same retry (❌ shown as current).
   const optionsFailure = refreshFailure(optionsReading)
   useEffect(() => {
@@ -381,10 +383,14 @@ function CreateOnMachine({
       const submittedDraft = draft.current
       // Where this draft keeps what its card already put into a chat's folder, across a try that made no session.
       const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
+      const picks = creationDraft?.picks
       submittedDraft?.hold(originalText, files)
+      // Said before a session is made, ❌ a turn spent on a file its agent cannot open.
+      const opened = device ? agentOpensFiles(device) : 'all'
+      const unreadFiles = files.some(({ name, file, contentType }) => !opensFile(opened, { name, type: contentType, size: file?.size }))
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
-      if (!device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt) {
-        setCreateError(blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading'))
+      if (!device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
+        setCreateError(unreadFiles ? tFlow(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading'))
         runtime.thread.composer.setText(originalText)
         await submittedDraft?.restore(originalText, files)
         return
@@ -447,8 +453,8 @@ function CreateOnMachine({
           firstPrompt = { id: sent.id, text, sentAt }
         }
         submittedDraft?.accepted(originalText, files)
-        creationDraft?.completeHandoff()
-        if (page.active) onCreated(device, result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), firstPrompt, result)
+        if (picks) creationDraft?.completeHandoff(picks)
+        if (page.active) onCreated(device, result.session, firstPrompt, result)
       } catch (err) {
         const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null
         // Host errors may include private paths. Log only a locally declared code;
@@ -564,7 +570,7 @@ function CreateOnMachine({
   ) : null
   const optionsNotice = folder.placeReady && online && (!options || optionsFailure) ? (
     <div className={optionsFailure ? 'gg-aw-action-error' : 'gg-aw-create-blocker gg-aw-create-birth-group'} role={optionsFailure ? 'alert' : 'status'} data-testid={optionsFailure ? 'agent-watch-create-options-error' : 'agent-watch-create-options-loading'}>
-      <span>{optionsFailure ? t('agentWatch.create.optionsFailed') : t('agentWatch.create.loadingOptions')}</span>
+      <span>{optionsFailure ? readFailedText(optionsFailure) : t('agentWatch.create.loadingOptions')}</span>
       <Button variant="ghost" size="sm" onClick={reloadOptions} data-testid="agent-watch-create-options-retry">{t('agentWatch.timeline.reload')}</Button>
     </div>
   ) : null
@@ -675,7 +681,7 @@ function CreateOnMachine({
           draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
           prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
-          <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+          <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit} longPasteAsFile={!device || agentOpensFiles(device) !== 'none'}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
             <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           </ComposerExtrasProvider>

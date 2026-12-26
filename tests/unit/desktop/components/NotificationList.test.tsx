@@ -377,6 +377,29 @@ it('a wait is read once its task has moved on, and still says what it was', asyn
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
 })
 
+it('the wait and the failure of a session that was archived or deleted are read: its host no longer lists it', async () => {
+  const stays = sessionRow('stays')
+  state.sessions = [sessionRow('waits'), sessionRow('failed', 'error'), stays]
+  await mount(); await open()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('3')
+  state.sessions = [stays]
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+  expect(rows().map(line => line.dataset.sessionLine).sort()).toEqual(['failed', 'stays', 'waits'])
+})
+
+it('a wait the host recorded after the list it gave last stays unread: that list does not know its session yet', async () => {
+  journal.events = [{ event_id: 'new', seq: 1, at: Date.now(), session_id: 'new', status: 'needs_user', detail: 'approval', unseen: true, title: 'new', agentUserId: 'new' }]
+  state.sessions = []
+  await mount()
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+  state.sessions = [sessionRow('new')]
+  journal.recorded.add('new/needs_user/0')
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+})
+
 // The bell's opening and closing re-render the two slots that swap places, not the conversation list (it is the frame's
 // biggest component on a busy account); its keyboard walk reads the bell when a key comes.
 it('opening and closing the phone bell does not re-render the conversation list', async () => {
@@ -469,6 +492,38 @@ it('opening a card row: a card with an action runs it; a card whose body is the 
   }
 })
 
+it('opening the row of a card whose action must be read first (`onCard`, a restart) puts the card back; it never runs the action', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  const restarted = vi.fn()
+  notify({ key: 'restart-card', title: 'Update ready', ongoing: true, action: { label: 'Restart now', onClick: restarted, onCard: true } })
+  persistentNotices.defer('restart-card')
+  try {
+    await mount(); await open()
+    await act(async () => list()!.querySelector<HTMLElement>('[data-notification^="card:restart-card@"]')!.click())
+    expect(restarted).not.toHaveBeenCalled()
+    expect(persistentNotices.read().find(notice => notice.key === 'restart-card')).toMatchObject({ deferred: false })
+  } finally {
+    dismissNotice('restart-card')
+  }
+})
+
+it('the row of a remote machine card says which machine and what is wrong with it', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'ssh-link:box', title: 'studio-linux', ongoing: true, bell: { name: 'studio-linux', what: 'Gugu is not running there' } })
+  persistentNotices.defer('ssh-link:box')
+  try {
+    await mount(); await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification^="card:ssh-link:box@"]')!
+    expect(line.textContent).toContain('studio-linux')
+    expect(line.textContent).toContain('Gugu is not running there')
+    expect(line.querySelector('[data-gugu]'), 'it is the machine\'s line, not Gugu\'s').toBeNull()
+  } finally {
+    dismissNotice('ssh-link:box')
+  }
+})
+
 it('a deck card closed with ✕ is in the bell as read and not counted; one put off with Later stays unread and counted', async () => {
   const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
   state.sessions = []
@@ -526,11 +581,16 @@ it('an ask of the host, not of the agent, is not answered from the bell: its lin
 it('a request is answered on its line, which stays open; once decided it says so in place of the buttons', async () => {
   const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
   state.sessions = []
-  const acceptRequest = vi.fn(async () => ({ kind: 'group' as const, chatId: 'new-chat', name: 'Room' }))
+  const acceptRequest = vi.fn(async () => ({ kind: 'group' as const, chatId: 'new-chat', name: 'Room', created: true }))
   const refreshRequests = vi.fn(async () => {})
   const toast = vi.fn()
   decideInvitation.mockRejectedValue(new Error('member_limit_reached'))
-  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { acceptRequest, refreshRequests } as never, toast })
+  const sender = { id: 'ann', type: 'human' as const, display_name: 'Ann', avatar: null }
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { refreshRequests }, requests: {
+    acceptRequest,
+    friendRequests: [{ direction: 'received', request: { id: 'r1', sender_id: 'ann', receiver_id: 'user-1', sender, message: null, status: 'pending', created_at: new Date().toISOString() } }],
+    groupInvitations: [{ id: 'i1', chat_id: 'g1', group_name: 'Room', inviter_user_id: 'bo', inviter_type: 'human', inviter_name: 'Bo', inviter_owner_name: '', invitee_user_id: 'user-1', invitee_name: 'Me', invitee_type: 'human', decision_user_id: 'user-1', owner_will_join: false, message: '', status: 'pending', created_at: new Date().toISOString() }],
+  }, toast })
   state.mobile = false
   await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
   const requests = [
@@ -553,6 +613,30 @@ it('a request is answered on its line, which stays open; once decided it says so
   await act(async () => setRequestNotifications('user-1', [{ ...requests[0]!, outcome: 'Added' }, requests[1]!]))
   expect(line('friend-request:r1').querySelector('[data-testid="notification-accept"]')).toBeNull()
   expect(line('friend-request:r1').querySelector('[data-bell-done]')?.textContent).toBe('Added')
+})
+
+it('a request of the organization has no answer on its line: the line opens its organization page', async () => {
+  const { setOrganizationRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
+  state.sessions = []
+  const asked: unknown[] = []
+  const listen = (event: Event) => asked.push((event as CustomEvent).detail)
+  window.addEventListener(UI_EVENTS.openOrganization, listen)
+  const contacts = vi.fn()
+  try {
+    await renderWithAppProviders(shell, <NeedsYouHost onOpenContactRequests={contacts} />)
+    state.mobile = false
+    await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+    await act(async () => setOrganizationRequestNotifications('user-1', [{ key: 'organization-request:a1', at: Date.now(), title: 'Ann',
+      detail: 'Asks for credits', from: { id: 'ann', isAgent: false }, outcome: null, section: 'approvals' }]))
+    await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification="organization-request:a1"]')!
+    expect(line.querySelector('[data-testid="notification-accept"]')).toBeNull()
+    await act(async () => line.click())
+    expect(asked).toEqual([{ section: 'approvals' }])
+    expect(contacts).not.toHaveBeenCalled()
+    expect(list(), 'the list closes over the page it opened').toBeNull()
+  } finally { window.removeEventListener(UI_EVENTS.openOrganization, listen) }
 })
 
 it('a request line names who asks as I call them', async () => {
