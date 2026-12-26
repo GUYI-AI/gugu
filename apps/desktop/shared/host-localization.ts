@@ -113,7 +113,7 @@ const HOST_CATALOG = {
       alerts: '消息',
       quiet: '静音消息',
       backgroundWatch: '后台运行',
-      phoneAgent: '手机智能体',
+      backgroundWatchDescription: '咕咕在后台运行时一直挂着的那一条通知',
     },
     /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
     chatCard: {
@@ -124,15 +124,6 @@ const HOST_CATALOG = {
       authorSaid: '{author}：{body}',
       unsureOne: '{count} 个会话有新消息',
       unsureOther: '{count} 个会话有新消息',
-    },
-    /**
-     * 「后台守着」那条常驻通知的第二行(product spec)。标题由渲染层给(在看管几台机器),
-     * 这一行回答「它凭什么常驻在我的通知栏里」—— 说给用户的好处,不说前台服务这类机制。
-     * ⚠️ 必须给:不给的话插件会填它自带的默认句 "App will start faster" ——
-     * 一句英文,而且讲的是它作者关心的事(2026-09-16 在模拟器通知栏里实际看到)。
-     */
-    backgroundWatch: {
-      text: '有人需要你回复时及时通知你',
     },
     /**
      * 会话页那一侧(electron/session/main)写给人看的字,由宿主整块注入(session/main/core/host-copy.ts)。
@@ -647,7 +638,7 @@ const HOST_CATALOG = {
       alerts: 'Messages',
       quiet: 'Silent messages',
       backgroundWatch: 'Background running',
-      phoneAgent: 'Phone agent',
+      backgroundWatchDescription: 'The one notification that stays while Gugu runs in the background',
     },
     chatCard: {
       messagesOne: '{count} new message',
@@ -657,10 +648,6 @@ const HOST_CATALOG = {
       authorSaid: '{author}: {body}',
       unsureOne: 'New messages in {count} conversation',
       unsureOther: 'New messages in {count} conversations',
-    },
-    /** 见 zh-CN 那条的说明:插件不给正文就会填一句英文默认句,所以这一行必须自己写。 */
-    backgroundWatch: {
-      text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
       finderFailed: 'Could not reveal the file. Check that Finder can open.',
