@@ -50,6 +50,28 @@ describe('a program run from a thread of its own', () => {
     await expect(node("process.stdout.write('x'.repeat(5000)); setInterval(() => {}, 1000)", { maxBuffer: 1000 })).rejects.toThrow('stdout/stderr exceeded maxBuffer');
   });
 
+  it('ends also while another process still holds the output: with the result, or when the time is up', async () => {
+    const file = path.join(dir, 'holders');
+    const leaves = (then: string) => node(`
+      const other = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true });
+      require('node:fs').appendFileSync(${JSON.stringify(file)}, other.pid + ' ');
+      other.unref(); console.log('2.1.358'); ${then}`, { timeout: 4_000 });
+    try {
+      await Promise.all([
+        expect(leaves('')).resolves.toMatchObject({ stdout: '2.1.358\n' }),
+        expect(leaves('process.exitCode = 3')).rejects.toMatchObject({ code: 3, stdout: '2.1.358\n' }),
+        expect(leaves('setInterval(() => {}, 1000)')).rejects.toMatchObject({ timedOut: true, stdout: '2.1.358\n' }),
+      ]);
+    } finally { for (const pid of readFileSync(file, 'utf8').trim().split(' ')) process.kill(Number(pid), 'SIGKILL'); }
+  });
+
+  it('waits for output that is still coming after the program has ended', async () => {
+    const { stdout } = await node(`
+      const lines = "let n = 0; const t = setInterval(() => { console.log('late ' + ++n); if (n === 4) clearInterval(t); }, 400)";
+      require('node:child_process').spawn(process.execPath, ['-e', lines], { stdio: ['ignore', 'inherit', 'inherit'], detached: true }).unref();`);
+    expect(stdout).toBe('late 1\nlate 2\nlate 3\nlate 4\n');
+  });
+
   it('cancels with the reason given, once the whole tree has stopped', async () => {
     const file = path.join(dir, 'cancelled');
     const cancel = new AbortController();
