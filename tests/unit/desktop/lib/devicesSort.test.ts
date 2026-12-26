@@ -29,30 +29,22 @@ it('reads numbers in names by value: mac2 before mac10', () => {
   expect(labels(sortDevices(list, 'en'))).toEqual(['mac1', 'mac2', 'mac10'])
 })
 
-it('reuses a correctly marked phone and clears its local flag on iOS host withdrawal', () => {
-  const host = device('host', [], { is_current_device: true,
-    capabilities: { terminals: [], host_kind: 'phone', host_runtime_capability: 1, runtimes: ['pi'] } })
-  const camera = device('camera', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
-  const { machines, phones } = partitionPhones([host, camera], 'host', true, true)
-  expect(machines[0]).toBe(host)
-  expect(phones[0].is_current_device).toBe(false)
-  expect(partitionPhones(machines, null, true, true).machines[0].is_current_device).toBe(false)
-  expect(host.is_current_device).toBe(true)
-})
-
-it('marks an action-only phone outside iOS without overwriting other device identities', () => {
+it('marks this phone, hosting or action-only, without overwriting other device identities', () => {
   const computer = device('computer', [], { is_current_device: true })
-  const phone = device('phone', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
-  const { machines, phones } = partitionPhones([computer, phone], 'phone', false, true)
-  expect(machines[0]).toBe(computer)
-  expect(phones[0].is_current_device).toBe(true)
-  expect(partitionPhones([phone], null, false, true).phones[0]).toBe(phone)
+  const host = device('host', [], { capabilities: { terminals: [], host_kind: 'phone', host_runtime_capability: 1, runtimes: ['pi'] } })
+  const camera = device('camera', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
+  const hosting = partitionPhones([computer, host, camera], 'host', true)
+  expect(hosting.machines).toEqual([computer, { ...host, is_current_device: true }])
+  expect(hosting.phones).toEqual([camera])
+  expect(partitionPhones([host, camera], 'camera', true).phones[0].is_current_device).toBe(true)
+  expect(partitionPhones([camera], null, true).phones[0]).toBe(camera)
+  expect(host.is_current_device).toBeUndefined()
 })
 
 it('counts a hosting phone as action-only where the installation offers no phone agents', () => {
   const computer = device('computer', [])
   const phone = device('phone', [], { capabilities: { terminals: [], host_kind: 'phone', host_runtime_capability: 1, runtimes: ['pi'] } })
-  const { machines, phones } = partitionPhones([computer, phone], null, false, false)
+  const { machines, phones } = partitionPhones([computer, phone], null, false)
   expect(machines).toEqual([computer])
   expect(phones).toEqual([phone])
 })
