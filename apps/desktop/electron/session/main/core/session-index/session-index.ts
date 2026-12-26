@@ -17,6 +17,8 @@ let indexReady = false;
 let nextId = 0;
 const waiters = new Map<number, Waiter>();
 const followers = new Set<() => void>();
+// A fold can be in flight before it has a worker request. Keep each session ordered across close and reopen.
+const pending = new Map<string, Promise<void>>();
 // A thread that ended (out of its heap: @@@worker-heap) is started again by the next request, after a wait that doubles
 // with each end in a row, so a read that ends it every time does not end it in a loop.
 const RESTART_MS = 1000;
@@ -79,6 +81,7 @@ export async function prepareSessionIndex(): Promise<void> {
 
 export async function stopSessionIndex(): Promise<void> {
   for (const stop of followers) stop();
+  await Promise.all(pending.values());
   const own = worker;
   try {
     // The worker replies in order. Flush timeline changes before closing its database.
@@ -143,9 +146,13 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reset = false;
   let initial = true;
-  let opening: string | undefined;
-  const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
-  const requestSnapshot = (force: boolean) => indexFoldedRecord(sessionId, sources, { force, backfill: true });
+  const enqueue = (work: () => Promise<void>) => {
+    const done = (pending.get(sessionId) ?? Promise.resolve()).then(work).catch((error: unknown) => {
+      log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
+    });
+    pending.set(sessionId, done);
+    void done.then(() => { if (pending.get(sessionId) === done) pending.delete(sessionId); });
+  };
   // What came since the last flush is taken at once: batches that come while a snapshot is read go to the next one.
   const flush = () => {
     timer = undefined;
@@ -157,7 +164,7 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
     reset = false;
     changed.clear();
     removed.clear();
-    void flushed(turns, gone, whole, force).catch(report);
+    enqueue(() => flushed(turns, gone, whole, force));
   };
   const flushed = async (turns: Map<string, TranscriptTurn>, gone: Set<string>, whole: boolean, force: boolean) => {
     let complete = false;
@@ -166,24 +173,17 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
       // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
       const { turns: [first], hasOlder, runtime } = await timeline.getSnapshot({ limit: 1 });
       if (first && !hasOlder && first.id === runtime?.activeTurnId) {
-        opening = first.id;
         turns.clear();
         turns.set(first.id, first);
         complete = true;
       } else {
-        opening = undefined;
-        void requestSnapshot(force).catch(report);
+        await indexFoldedRecord(sessionId, sources, { force, backfill: true });
       }
-    }
-    if (opening && turns.get(opening)?.outcome) {
-      // The closing patch can be just an outcome; retain the opening messages under the same name.
-      const first = (await timeline.getSnapshot()).turns.find(turn => turn.id === opening);
-      if (first) turns.set(opening, first);
-      opening = undefined;
     }
     if (turns.size || gone.size) await run({ kind: 'update', sessionId, turns: [...turns.values()], removed: [...gone], complete });
   };
   timer = setTimeout(flush, FLUSH_MS);
+  // The store replaces all of a turn's text rows. Even an outcome-only patch needs its unchanged messages.
   const stop = timeline.subscribe(timeline.getCursor(), result => {
     if (!result.ok) {
       reset = true;
@@ -194,20 +194,17 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
       for (const turn of result.batch.turns) { changed.set(turn.id, turn); removed.delete(turn.id); }
     }
     timer ??= setTimeout(flush, FLUSH_MS);
-  });
+  }, { wholeTurns: true });
   const unfollow = () => {
     if (!followers.delete(unfollow)) return;
     stop();
     if (timer) { clearTimeout(timer); flush(); }
-    // A reference the record had not caught up with yet (still `waiting`, its turn held out of the checkpoint,
-    // @@@no-resident-turns) is never asked again once nobody follows this session and it goes on to be archived
-    // (`indexSessionsInBackground` never revisits an archived one). A last read here, while the record is at its
-    // latest, gives it a final chance to fill such a reference in before that window closes. No `force`: the cheap
-    // stamp check (`worker.ts`) skips it when nothing changed, and a stamp it cannot trust (`null`, a native source
-    // whose path it could not resolve) already reads as stale, so the one case this matters for is not skipped.
-    // `backfill: false`: archiving sets `archived_at` before this session's entry (and so this follower) closes, and
-    // a backfill read refuses an archived row (`worker.ts`) — this one read must not.
-    void indexFoldedRecord(sessionId, sources, {}).catch(report);
+    enqueue(async () => {
+      // Archived sessions are excluded from backfill. Take one last read even if already archived.
+      // For ACP the journal names separate records (place), whose growth the journal stamp cannot see.
+      const source = sources.plain();
+      await indexFoldedRecord(sessionId, sources, { force: !source.locator && !!source.place });
+    });
   };
   followers.add(unfollow);
   return unfollow;

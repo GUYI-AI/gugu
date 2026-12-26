@@ -91,7 +91,7 @@ export type FoldCheckpoint = {
   readonly stored: StoredTurns;
   /** What the journal turns that left last cover (`StoredCover`): a late record copy of one is not drawn again. */
   readonly cover: readonly StoredCover[];
-  /** Every stored journal turn's line key and its place in the store: a line of it read later replaces it there. */
+  /** Stored journal line keys and positions. A named record awaiting its first line uses a record: key. */
   readonly storedLines: readonly (readonly [string, number])[];
   /** Stored turns whose call still runs (`Parked`), written again as their record goes on. */
   readonly parked: readonly Parked[];
@@ -835,8 +835,17 @@ export class TurnFold {
     const { generation, count } = checkpoint.stored;
     if (count > 0) {
       const newest = Math.ceil(count / TIMELINE_SEGMENT_TURNS) - 1;
-      try { this.segments.set(newest, withinCount(await this.deps.turnStore!.read(generation, newest), count)); }
-      catch (error) {
+      try {
+        const page = withinCount(await this.deps.turnStore!.read(generation, newest), count);
+        // Before record: keys, a late journal line could duplicate a named turn already in the
+        // newest segment. Rebuild just this record on a proven overlap, without invalidating every store.
+        const tail = new Set(checkpoint.journal.map(([, turn]) => turn.id));
+        if (page.turns.some(turn => turn.referenceId !== undefined && turn.seq >= (checkpoint.segment?.base?.count ?? 0) && tail.has(turn.id))) {
+          this.notResumed = new Error('a named turn occurs in both the stored record and journal tail');
+          return false;
+        }
+        this.segments.set(newest, page);
+      } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         this.notResumed = error;
         return false;
@@ -934,8 +943,17 @@ export class TurnFold {
       if (entry.record) { this.deps.onRecordNamed?.(entry.record); continue; }
       if (!entry.committed) continue;
       if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.goingOn(entry.src); continue; }
-      const stored = this.journalKeys.has(entry.key) ? undefined : this.storedLines.get(entry.key);
-      if (stored !== undefined) { this.replaceStored(stored, entry.committed, entry.imageOrigins); continue; }
+      // A named record can already have left memory when the journal catches up. Its first line
+      // replaces it just like a revision. Counted ids restart with a runtime and cannot be matched.
+      const recordKey = entry.committed.referenceId === undefined ? undefined : `record:${entry.committed.id}`;
+      const stored = this.journalKeys.has(entry.key) ? undefined
+        : this.storedLines.get(entry.key) ?? (recordKey === undefined ? undefined : this.storedLines.get(recordKey));
+      if (stored !== undefined) {
+        if (recordKey) this.storedLines.delete(recordKey);
+        this.storedLines.set(entry.key, stored);
+        this.replaceStored(stored, entry.committed, entry.imageOrigins);
+        continue;
+      }
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
     }
@@ -1283,7 +1301,10 @@ export class TurnFold {
       const parts = leaving.slice(first, until).map(({ rows, line }, offset) =>
         ({ turn: tail[first + offset]!, line: line === null ? null : lines[line]!, records: rows.map((row) => committed[row]!) }));
       const readingBack = new Map<JournalTurn, Parked>();
-      for (const { turn, line } of parts) if (line) this.storedLines.set(line.key, turn.seq);
+      for (const { turn, line } of parts) {
+        if (line) this.storedLines.set(line.key, turn.seq);
+        else if (this.journalSource && turn.referenceId !== undefined) this.storedLines.set(`record:${turn.id}`, turn.seq);
+      }
       for (const { turn, line, records } of parts) {
         if (records.length === 0 || !hasRunningItem(turn.items)) continue;
         const one: Parked = { seq: turn.seq, rows: records.map((row) => row.id), journal: line?.turn ?? null, written: records, ...(line && !line.whole ? { reading: true as const } : {}) };
