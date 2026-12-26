@@ -113,7 +113,7 @@ export function computerPageView(page: WebContents, options: {
   const apart = new Map<string, string>()
   /** The dialog the page waits on, which can be older than this loan: nothing else of the page answers until it is answered. */
   let told: string | undefined
-  const dialogs = options.dialogs ?? { waiting: () => told, answer: (accept: boolean) => { told = undefined; return protocol.send('Page.handleJavaScriptDialog', { accept }) } }
+  const waiting = () => options.dialogs ? options.dialogs.waiting() : told
   let interrupt: ((error: Error) => void) | undefined
   const asks = (dialog: string) => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
   let prepared: Promise<unknown> | undefined
@@ -143,14 +143,17 @@ export function computerPageView(page: WebContents, options: {
     // While an address does not answer, Chrome does not answer Page.enable either. A goto is what leaves such an address,
     // so it goes out behind the preparation without waiting for its answers, and waits for them before it says it opened.
     // Nor does it while the page waits on a dialog.
-    if (action.kind !== 'navigate' && !dialogs.waiting()) await until(prepared, signal)
+    if (action.kind !== 'navigate' && !waiting()) await until(prepared, signal)
     if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
     if (action.kind === 'dialog') {
-      if (!dialogs.waiting()) throw new Error('The page shows no dialog')
-      await until(Promise.resolve(dialogs.answer(action.accept)), signal)
+      if (!waiting()) throw new Error('The page shows no dialog')
+      // A call stopped by now answers nothing, and the page still waits.
+      signal.throwIfAborted()
+      if (options.dialogs) options.dialogs.answer(action.accept)
+      else await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
       await settle(signal)
     }
-    const dialog = dialogs.waiting()
+    const dialog = waiting()
     if (dialog) throw asks(dialog)
     if (action.kind === 'dialog') return undefined
     const work = perform(action, signal)

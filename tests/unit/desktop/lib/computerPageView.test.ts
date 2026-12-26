@@ -70,12 +70,43 @@ describe('working a page', () => {
   it('tells of a dialog the click brought up instead of waiting on it, and goes on once it is answered', async () => {
     const view = open({
       'Input.dispatchMouseEvent': params => params['type'] === 'mouseReleased' ? new Promise(() => heard.tell('Page.javascriptDialogOpening', { type: 'confirm', message: 'Sure?' })) : {},
+      'Page.handleJavaScriptDialog': () => heard.tell('Page.javascriptDialogClosed', { result: false }),
     })
     await expect(view.act({ kind: 'click', at: [5, 5], button: 'left', count: 1 }, signal)).rejects.toThrow('confirm "Sure?"')
     await expect(view.act({ kind: 'picture' }, signal)).rejects.toThrow('answerDialog')
     await view.act({ kind: 'dialog', accept: false }, signal)
     expect(sent('Page.handleJavaScriptDialog')[0]![1]).toEqual({ accept: false })
     await expect(view.act({ kind: 'dialog', accept: true }, signal)).rejects.toThrow('shows no dialog')
+  })
+
+  it('answers nothing for a call that was stopped, and the next call can still answer', async () => {
+    let reach = () => {}
+    const connected = new Promise<void>(resolve => { reach = resolve }), answered: unknown[] = []
+    const view = open({
+      'Input.dispatchMouseEvent': params => params['type'] === 'mouseReleased' ? new Promise(() => heard.tell('Page.javascriptDialogOpening', { type: 'confirm', message: 'Delete?' })) : {},
+      // As the page protocol does: it reaches the page first, and sends nothing for a call stopped meanwhile.
+      'Page.handleJavaScriptDialog': async (params, _session, call) => {
+        await connected
+        call?.throwIfAborted()
+        answered.push(params)
+        heard.tell('Page.javascriptDialogClosed', { result: true })
+      },
+    })
+    await expect(view.act({ kind: 'click', at: [5, 5], button: 'left', count: 1 }, signal)).rejects.toThrow('confirm "Delete?"')
+    const stopped = new AbortController(), call = view.act({ kind: 'dialog', accept: true }, stopped.signal)
+    stopped.abort(new Error('stopped'))
+    reach()
+    await expect(call).rejects.toThrow('stopped')
+    expect(answered).toEqual([])
+    await expect(view.act({ kind: 'picture' }, signal)).rejects.toThrow('confirm "Delete?"')
+    await view.act({ kind: 'dialog', accept: false }, signal)
+    expect(answered).toEqual([{ accept: false }])
+  })
+
+  it('answers nothing where the dialog is kept either, for a call that was stopped', async () => {
+    const held = { waiting: () => 'confirm "Delete?"', answer: vi.fn() }
+    await expect(open({}, false, held).act({ kind: 'dialog', accept: true }, AbortSignal.abort(new Error('stopped')))).rejects.toThrow('stopped')
+    expect(held.answer).not.toHaveBeenCalled()
   })
 
   it('answers "leave this page?" where it is kept when the browser did not wait for an answer', async () => {
