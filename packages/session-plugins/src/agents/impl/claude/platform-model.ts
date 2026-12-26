@@ -6,7 +6,6 @@ import {
   type PlatformModelLoad,
   type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
-import { ownAccounts } from '@gugu/core/region';
 import { claudePlatformModelOption } from '@gugu/session-core/acp/platform-model-address';
 import { harnessPlatform } from './platform';
 import { CLAUDE_REVIEWER_MODEL, claudeReviewSettings } from './auto-review';
@@ -130,10 +129,7 @@ function claudeSettingsOverride(
       // page). Only platform sessions get this document, so a user's own Claude account keeps its own setting.
       skipWebFetchPreflight: true,
       ...(Object.keys(deny).length > 0 || reviewer === null ? { permissions: { ...deny, ...autoMode } } : {}),
-      env: {
-        ...ownAccounts.settingsEnv,
-        ...(reviewer === null ? platformSettingsEnv : claudeReviewSettings({ env: platformSettingsEnv }, reviewer).env as Record<string, string>),
-      },
+      env: reviewer === null ? { ...platformSettingsEnv } : claudeReviewSettings({ env: platformSettingsEnv }, reviewer).env,
     },
   }
 }

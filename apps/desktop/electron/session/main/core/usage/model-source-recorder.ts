@@ -1,4 +1,3 @@
-import { modelRoute } from '@gugu/core/region';
 import { asc, desc, eq } from 'drizzle-orm';
 import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db } from '@main/db/client';
@@ -91,9 +90,8 @@ function currentSourceFromKv(value: string | null): ModelSource | null {
   try {
     const parsed = JSON.parse(value) as { platformModel?: unknown };
     if (!('platformModel' in parsed)) return null;
-    const choice = parsed.platformModel;
-    if (choice !== null && typeof choice !== 'object') return null;
-    return modelRoute.of(choice as { modelId: string } | null) === 'own' ? 'byok' : 'gugu';
+    if (parsed.platformModel === null) return 'byok';
+    return typeof parsed.platformModel === 'object' ? 'gugu' : null;
   } catch {
     return null;
   }

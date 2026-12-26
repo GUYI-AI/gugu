@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { sessionDataDirFor } from '../../../../../shared/session-layout';
 import { afterEach, expect, it, vi } from 'vitest';
-import { answerAppWindow } from './app-window';
+import { answerAppWindow } from './app-link-answers';
 import { notifyAppWatchers, setAppWindowCall } from './app-window-link';
 
 const state = vi.hoisted(() => ({
