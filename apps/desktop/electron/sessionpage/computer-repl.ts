@@ -28,8 +28,14 @@ function worker(load: (id: string) => unknown) {
       send({ type: 'command', run: running!.id, id, command })
     })
   }
-  const picture = async (handle: unknown) => Buffer.from(await ask({ kind: 'act', handle, action: { kind: 'picture' } }) as string, 'base64')
   const write = (value: unknown) => { running?.output.push({ text: typeof value === 'string' ? value : inspect(value, { depth: 6, maxArrayLength: 500, maxStringLength: 100_000 }) }) }
+  /** The script holds only the picture. What the App says about it goes to the agent, once a call however many it takes. */
+  const picture = async (handle: unknown) => {
+    const taken = await ask({ kind: 'act', handle, action: { kind: 'picture' } }) as string | { image: string; words: string }
+    if (typeof taken === 'string') return Buffer.from(taken, 'base64')
+    if (!running?.output.some(part => (part as { text?: string }).text === taken.words)) write(taken.words)
+    return Buffer.from(taken.image, 'base64')
+  }
   const emitImage = (image: Uint8Array) => { running?.output.push({ image: Buffer.from(image).toString('base64') }) }
   const target = (opened: unknown) => {
     const { handle, ...facts } = opened as { handle: string; kind: string; title: string }
