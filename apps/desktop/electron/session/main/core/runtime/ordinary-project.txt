@@ -1,0 +1,35 @@
+<root>/project | --no-optional-locks | status | --porcelain=v2 | -z | -uall
+<root>/project | add | -- | a.txt
+<root>/project | add | -A
+<root>/project | branch | -a | --format=%(refname)|%(refname:short)|%(upstream:short)|%(upstream:track)|%(objectname)
+<root>/project | commit | -m | two
+<root>/project | diff | --numstat | -z
+<root>/project | diff | --numstat | -z | --cached
+<root>/project | diff | --quiet | -- | a.txt
+<root>/project | fetch
+<root>/project | log | --max-count=50 | --skip=0 | --decorate=full | --format=%H%P%s%b%an%aI%D | HEAD | --
+<root>/project | ls-files | --error-unmatch | -- | a.txt
+<root>/project | pull
+<root>/project | push
+<root>/project | remote | -v
+<root>/project | reset | HEAD
+<root>/project | rev-list | --count | @{upstream}..HEAD
+<root>/project | rev-list | --remotes | --max-count=10000
+<root>/project | rev-parse | --path-format=absolute | --git-common-dir
+<root>/project | rev-parse | --path-format=absolute | --git-dir
+<root>/project | rev-parse | --path-format=absolute | --git-path | objects
+<root>/project | rev-parse | --show-toplevel
+<root>/project | rev-parse | --verify | --end-of-options | HEAD^{tree}
+<root>/project | rev-parse | --verify | HEAD
+<root>/project | rev-parse | HEAD
+<root>/project | symbolic-ref | --short | HEAD
+
+all with
+LC_ALL=C LANG=C GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= SSH_ASKPASS= GCM_INTERACTIVE=never GIT_OPTIONAL_LOCKS=unset
+
+programs of the project that ran
+hooks/reference-transaction
+watch
+
+what the panel shows
+{"kind":"ok","staged":[],"unstaged":[{"path":"<root>/project/a.txt","status":"modified","additions":1,"deletions":1},{"path":"<root>/project/sub","status":"modified","additions":0,"deletions":0},{"path":"<root>/project/new.txt","status":"added","additions":1,"deletions":0}],"stagedAdded":0,"stagedDeleted":0}
