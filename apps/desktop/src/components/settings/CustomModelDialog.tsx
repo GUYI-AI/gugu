@@ -31,6 +31,8 @@ import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey, modelRefusedMessages } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { customModelEffortCatalog, customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
+import { SUPPORTED_LOCALES } from '../../../shared/locale';
+import { hostCatalog } from '../../../shared/host-localization';
 import { AccountMark } from './AccountMark';
 import { signInAccount } from './sign-in-accounts';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -126,6 +128,8 @@ const SAVE_REFUSALS: readonly (readonly [string, SessionMessageLookupKey])[] = [
   ['An API key is required on this device', 'customModels.saveRefused.keyMissing'],
   ['API key is unavailable on this device', 'customModels.saveRefused.keyMissing'],
   ['Secure secret storage is unavailable', 'customModels.saveRefused.keychain'],
+  // What a machine says since it words this for the person, in its own language.
+  ...SUPPORTED_LOCALES.map(locale => [hostCatalog(locale).hostErrors.noKeychain, 'customModels.saveRefused.keychain'] as const),
   ['-25308', 'customModels.saveRefused.keychain'],
   ['errSecInteractionNotAllowed', 'customModels.saveRefused.keychain'],
   ['Error while encrypting the text provided to safeStorage.encryptString', 'customModels.saveRefused.keychain'],
