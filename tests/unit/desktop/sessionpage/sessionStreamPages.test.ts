@@ -225,6 +225,21 @@ it('however long a phone refuses, its page asks once in ten seconds', async () =
   done()
 })
 
+it('a second failure before the next try puts that try off, ❌ adds one more', async () => {
+  const { phone, refuse, done } = await refusedFor('s-one-timer')
+  refuse()
+  await vi.advanceTimersByTimeAsync(30_000)
+  // Said twice more while the next try waits: still one try comes, and the ones after it stay ten seconds apart.
+  refuse()
+  await vi.advanceTimersByTimeAsync(1_000)
+  refuse()
+  await vi.advanceTimersByTimeAsync(1_000)
+  const asked = phone.subscribeSession.mock.calls.length
+  await vi.advanceTimersByTimeAsync(100_000)
+  expect(phone.subscribeSession.mock.calls.length - asked).toBeLessThanOrEqual(10)
+  done()
+})
+
 it('a page not looked at asks for nothing once its quick tries ran out, and asks at once when it is looked at again', async () => {
   const { phone, refuse, done } = await refusedFor('s-hidden')
   visible('hidden')
