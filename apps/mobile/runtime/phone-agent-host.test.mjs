@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile, mkdir, writeFile, appendFile, rename, utimes, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,6 +7,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
+import { runTurn } from './pi-session.mjs'
 import { admitPhoneJob, openPhoneAgentStore } from './phone-agent-store.mjs'
 import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
@@ -1307,9 +1309,8 @@ test('same-phone delegated input and queued timeline retain host proofs and fail
     assert.equal(queued.status, 'queued')
     assert.match(JSON.stringify(await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])), /受保护的日历原文/)
     fx.config.grants.calendar = false
-    const hidden = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /受保护的日历原文/)
+    const kept = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
+    assert.match(JSON.stringify(kept), /受保护的日历原文/)
     release()
     await until(() => fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === recipientId)?.lastJobStatus === 'failed'), fx.events)
     assert.equal(recipientTurns, 0)
@@ -1348,9 +1349,8 @@ test('completed same-phone delegation carries proof into recipient context and n
     assert.deepEqual(note.groups, ['calendar'])
     assert.deepEqual(note.permissionRequirements, [delegatedCalendarProof])
     fx.config.grants.calendar = false
-    const hidden = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /只属日历的委派秘密/)
+    const kept = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
+    assert.match(JSON.stringify(kept), /只属日历的委派秘密.*手机数据的授权有变动/)
     const directory = await fx.host.invoke('sessionTimeline.sessionsList', [])
     assert.equal(directory.sessions.find((session) => session.conversationId === agents[recipientId].sessionId).supported, true)
     const beforeSecond = fx.events.length
@@ -1358,7 +1358,7 @@ test('completed same-phone delegation carries proof into recipient context and n
     await until(() => recipientTurns === 2 && fx.events.slice(beforeSecond).some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === recipientId)?.lastJobStatus === 'done'), fx.events)
     assert.notEqual(recipientEpochs[0], recipientEpochs[1])
     const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.doesNotMatch(JSON.stringify(snapshot), /只属日历的委派秘密/)
+    assert.match(JSON.stringify(snapshot), /只属日历的委派秘密.*手机数据的授权有变动.*开始新的普通任务/)
   } finally { await fx.close() }
 })
 
@@ -1392,9 +1392,8 @@ test('a cancelled first delegated input carries its epoch and does not block a c
     await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId: agents[recipientId].sessionId }], randomUUID())
     assert.equal((await readJournal()).jobs[queued.id].status, 'cancelled')
     fx.config.grants.calendar = false
-    const hidden = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /取消前排队的日历秘密/)
+    const kept = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
+    assert.match(JSON.stringify(kept), /取消前排队的日历秘密.*手机数据的授权有变动/)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[recipientId].sessionId, text: '撤权后开始普通新任务' }], randomUUID())
     release()
     await until(() => fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === recipientId)?.lastJobStatus === 'done'), fx.events)
@@ -1405,8 +1404,7 @@ test('a cancelled first delegated input carries its epoch and does not block a c
     assert.equal(completed.jobs[queued.id].contextEpoch, queued.contextEpoch)
     assert.equal(completed.jobs[queued.id].status, 'cancelled')
     const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(snapshot), /新的普通回答/)
-    assert.doesNotMatch(JSON.stringify(snapshot), /取消前排队的日历秘密/)
+    assert.match(JSON.stringify(snapshot), /取消前排队的日历秘密.*手机数据的授权有变动.*新的普通回答/)
   } finally { release(); await fx.close() }
 })
 
@@ -1430,13 +1428,69 @@ test('same-phone session_spawn persists its trusted input proof and never execut
     assert.deepEqual(Object.values(journal.jobs).find((job) => job.agentUserId === agentId).inputDataProof, proof)
     fx.config.grants.calendar = false
     const target = fx.host.state().sessions.find((agent) => agent.agentUserId === agentId)
-    const hidden = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: target.sessionId }])
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /创建子任务中的日历秘密/)
+    const kept = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: target.sessionId }])
+    assert.match(JSON.stringify(kept), /创建子任务中的日历秘密/)
     release()
     await until(() => fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === agentId)?.lastJobStatus === 'failed'), fx.events)
     assert.equal(childTurns, 0)
   } finally { release(); await fx.close() }
+})
+
+// The real Pi turn against a provider that keeps what it is sent.
+for (const code of ['revoked', 'not_granted', 'os_permission']) test(`${code}: nothing of the old context is sent to the model again, and the owner still reads it`, async () => {
+  const asked = [], script = []
+  const server = createServer((request, response) => {
+    let body = ''
+    request.on('data', (part) => { body += part }).on('end', () => {
+      asked.push(body)
+      const said = script.shift()
+      const send = (delta, finish_reason = null) => response.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: 'one', choices: [{ index: 0, delta, finish_reason }] })}\n\n`)
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (said.call) { send({ role: 'assistant', tool_calls: [{ index: 0, id: 'read-1', type: 'function', function: { name: 'fixture_read', arguments: '{}' } }] }); send({}, 'tool_calls') }
+      else { send({ role: 'assistant', content: said }); send({}, 'stop') }
+      response.end('data: [DONE]\n\n')
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  let denied = false
+  const secrets = /SECRET-(ASK|EVENT|ANSWER|SUMMARY)|U0VDUkVULVBIT1RP/
+  const fx = await fixture((command, hooks) => runTurn({ ...command, model: 'one', baseUrl: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'k' }, hooks), {
+    nativeCall: async (name) => name === 'permissions.check' && denied ? { ok: false, code, message: 'no longer allowed' } : { ok: true },
+    actionFactory: async () => ({ confirmationForMessage: () => null, cancel: async () => undefined, tools: ({ job }) => [{ name: 'fixture_read', label: 'Read', description: 'Reads the phone', parameters: { type: 'object', properties: {} }, execute: async () => {
+      job.usedGroups = ['calendar', 'photos']; job.permissionRequirements = [structuredClone(delegatedCalendarProof)]
+      return { content: [{ type: 'text', text: 'SECRET-EVENT' }, { type: 'image', mimeType: 'image/png', data: 'U0VDUkVULVBIT1RP' }], details: {} }
+    } }] }),
+  })
+  const allow = (allowed) => { if (code === 'revoked') fx.config.grants.calendar = allowed; else denied = !allowed }
+  try {
+    script.push({ call: true }, 'SECRET-ANSWER')
+    const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'SECRET-ASK' }], randomUUID())
+    const settled = (turns) => until(() => asked.length === turns && !fx.host.state().execution, fx.events)
+    const say = async (text, turns) => { script.push(`re ${text}`); await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId, text }], randomUUID()); await settled(turns) }
+    const shown = async () => JSON.stringify(await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }]))
+    await settled(2)
+    // A summary Pi would hand on in place of what it stands for.
+    const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+    const { path } = journal.agents[agentId].record
+    const entries = (await readFile(path, 'utf8')).trim().split('\n').map((entry) => JSON.parse(entry))
+    await appendFile(path, `${JSON.stringify({ type: 'compaction', id: 'c0mpact0', parentId: entries.at(-1).id, timestamp: new Date().toISOString(), summary: 'SECRET-SUMMARY', firstKeptEntryId: entries.find((entry) => entry.type === 'message').id, tokensBefore: 1 })}\n`)
+
+    allow(false)
+    assert.match(await shown(), /SECRET-ASK.*SECRET-EVENT.*SECRET-ANSWER.*手机数据的授权有变动/)
+    // Allowed again before anything was sent: the agent goes on with what it had.
+    allow(true)
+    assert.doesNotMatch(await shown(), /手机数据的授权有变动/)
+    await say('before', 3)
+    for (const secret of ['SECRET-ASK', 'SECRET-EVENT', 'SECRET-ANSWER', 'SECRET-SUMMARY']) assert.ok(asked[2].includes(secret), secret)
+
+    allow(false)
+    await say('during', 4)
+    allow(true)
+    await say('after', 5)
+    for (const sent of asked.slice(3)) assert.doesNotMatch(sent, secrets)
+    assert.match(asked[4], /re during/)
+    assert.match(await shown(), /SECRET-ASK.*SECRET-EVENT.*SECRET-ANSWER.*re before.*手机数据的授权有变动.*re during.*re after/)
+  } finally { await fx.close(); server.closeAllConnections(); server.close() }
 })
 
 test('RPC connectivity cannot publish ready before the initial heartbeat and startup recovery finish', async () => {

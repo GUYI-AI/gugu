@@ -46,7 +46,7 @@ async function working(timing: Timing, admit?: LegAdapter['dispatch'], leg: LegA
       },
       teardown: async () => {}, onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
   const send = async (text: string, steerIfBusy = false) => {
     life.enqueue({ sessionId: 's', messageId: text, text, kind: 'session-direct', delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}) } });
     await life.quiescent('s');
