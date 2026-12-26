@@ -1,11 +1,14 @@
 // 「云电脑」首页:我的那一台此刻怎么样,或者还没有。
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { ChevronRight } from '@/lib/icons'
+import type { CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
 import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { daysLeft, expiresSoon, hoursNearlyUsed, type CloudComputerData } from './data'
-import { CloudArt, Page, day, tenth, usePlanWords } from './parts'
+import { CloudArt, Page } from './parts'
+import { day, tenth, usePlanWords } from './words'
 
 type Tone = 'ok' | 'idle' | 'warn' | 'danger'
 
@@ -24,18 +27,27 @@ function useStatusLine({ billing, snapshot, view, usage }: CloudComputerData): {
       const percent = snapshot.progress?.percent
       return { text: t('status.delivering', { step: percent == null ? step : `${step} ${percent}%` }), tone: 'idle' }
     }
-    case 'computer': {
-      if (view.trouble === 'gone') {
-        const kept = billing.mine?.filesUntil
-        return { text: kept ? t('status.goneKept', { date: day(kept) }) : t('status.gone'), tone: 'danger' }
-      }
-      if (view.trouble) return { text: t(`status.${view.trouble}`), tone: 'danger' }
-      if (expiresSoon(billing.mine)) return { text: t('status.expiresIn', { count: daysLeft(billing.mine) ?? 0 }), tone: 'warn' }
-      if (usage && usage.overageHours > 0) return { text: t('status.overage'), tone: 'warn' }
-      if (hoursNearlyUsed(usage)) return { text: t('status.hoursLeft', { hours: tenth(usage!.remainingHours) }), tone: 'warn' }
-      return { text: t(view.power === 'awake' ? 'status.on' : view.power === 'waking' ? 'status.waking' : 'status.asleep'), tone: view.power === 'awake' ? 'ok' : 'idle' }
-    }
+    case 'computer': return computerStatus(t, billing.mine, usage, view)
   }
+}
+
+const POWER = { awake: { key: 'status.on', tone: 'ok' }, asleep: { key: 'status.asleep', tone: 'idle' }, waking: { key: 'status.waking', tone: 'idle' } } as const
+
+/** 一台交付过的:先说挡在前面的事,再说快到头的,都没有才说醒没醒。 */
+function computerStatus(
+  t: TFunction<'cloudComputers'>,
+  period: CloudComputerPeriod | null,
+  usage: CloudComputerData['usage'],
+  { trouble, power }: Extract<CloudComputerData['view'], { kind: 'computer' }>,
+): { text: string; tone: Tone } {
+  if (trouble === 'gone') {
+    return { text: period?.filesUntil ? t('status.goneKept', { date: day(period.filesUntil) }) : t('status.gone'), tone: 'danger' }
+  }
+  if (trouble) return { text: t(`status.${trouble}`), tone: 'danger' }
+  if (expiresSoon(period)) return { text: t('status.expiresIn', { count: daysLeft(period) ?? 0 }), tone: 'warn' }
+  if (usage && usage.overageHours > 0) return { text: t('status.overage'), tone: 'warn' }
+  if (hoursNearlyUsed(usage)) return { text: t('status.hoursLeft', { hours: tenth(usage!.remainingHours) }), tone: 'warn' }
+  return { text: t(POWER[power].key), tone: POWER[power].tone }
 }
 
 export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onBuy: () => void; onOpen: () => void }) {

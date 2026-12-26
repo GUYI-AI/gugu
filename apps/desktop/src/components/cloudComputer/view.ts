@@ -28,6 +28,12 @@ export function cloudComputerView(mine: CloudComputerPeriod | null, snapshot: Cl
   if (mine.state === 'being_delivered') {
     return snapshot.reason === 'refund_due' ? { kind: 'refunding', planId } : { kind: 'delivering', planId, failed: snapshot.state === 'error' }
   }
+  return delivered(mine, snapshot)
+}
+
+/** 交付过的那一台。 */
+function delivered(mine: CloudComputerPeriod, snapshot: CloudComputerSnapshot): CloudComputerView {
+  const { planId } = mine
   const power = snapshot.state === 'awake' || snapshot.state === 'waking' ? snapshot.state : 'asleep'
   const computer = (trouble: CloudComputerTrouble | null): CloudComputerView => ({ kind: 'computer', planId, trouble, power })
   if (snapshot.reason === 'computer_lost') return computer('lost')

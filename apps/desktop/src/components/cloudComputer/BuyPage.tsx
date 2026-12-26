@@ -6,7 +6,8 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { setPayingCloudComputer, type CloudComputerOffer, type MyCloudComputer } from '@/lib/billing/myCloudComputer'
 import { ArrowUpRight, Clock, Coins, Files, Moon, ShieldCheck, SquareTerminal } from '@/lib/icons'
 import { openDashboard } from '@/lib/session/openDashboard'
-import { Page, usePlanWords } from './parts'
+import { Page } from './parts'
+import { usePlanWords } from './words'
 
 /** 一个月每天醒这么多小时要多少钱:1 元买 1 积分,超出含的时长才扣。 */
 function monthly(offer: CloudComputerOffer, hoursADay: number): { price: number; over: boolean } {

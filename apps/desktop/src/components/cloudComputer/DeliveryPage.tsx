@@ -1,4 +1,5 @@
 // 交付:等钱到账、管家一步步把机器备好、交到手上。没交成和中途断了也在这一页,说清钱怎么办。
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { StepList, type StepListItem } from '@/components/ui/StepList'
@@ -8,7 +9,8 @@ import { provisionCloudComputer, setPayingCloudComputer } from '@/lib/billing/my
 import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { openDashboard } from '@/lib/session/openDashboard'
 import { offerOf, type CloudComputerData } from './data'
-import { CloudArt, Hero, Page, day, useAction, usePlanWords } from './parts'
+import { CloudArt, Hero, Page } from './parts'
+import { day, useAction, usePlanWords } from './words'
 
 const STEPS = ['machine', 'install', 'sign_in', 'connect'] as const
 
@@ -38,70 +40,98 @@ function useSteps({ billing, snapshot }: CloudComputerData, stage: Stage, planId
   })
 }
 
-export function DeliveryPage({ data, onBack, onBuy, onNewAgent }: {
-  data: CloudComputerData
+type Actions = {
   onBack: () => void
   onBuy: () => void
   /** 在这台云电脑上新建一个智能体;带一句话 = 先填进输入框。宿主开不了新建页时不给。 */
   onNewAgent?: (prompt?: string) => void
-}) {
-  const { t } = useTranslation('cloudComputers')
-  const words = usePlanWords()
-  const { busy, run } = useAction()
-  const { billing, snapshot, view } = data
-  const planId = view.kind === 'none' ? billing.mine?.planId ?? '' : view.planId
-  const stage: Stage = view.kind === 'paying' ? 'paying'
-    : view.kind === 'refunding' ? 'refunding'
-    : view.kind === 'delivering' ? (view.failed ? 'failed' : 'delivering')
-    : 'ready'
-  const steps = useSteps(data, stage, planId)
-  const offer = offerOf(billing, planId)
-  const endsAt = billing.mine?.planId === planId ? billing.mine.endsAt : null
-  const links = billingLinksAvailable()
+}
 
-  const heading = stage === 'paying' ? t('delivery.waiting')
-    : stage === 'refunding' ? t('delivery.refunding')
-    : stage === 'failed' ? t(snapshot.progress?.step === 'install' ? 'delivery.installBroke' : 'delivery.broke')
-    : t(stage === 'ready' ? 'delivery.ready' : 'delivery.going')
-  const detail = stage === 'ready' && endsAt ? t('delivery.until', { date: day(endsAt) })
-    : stage === 'refunding' ? t('delivery.refundSub')
-    : offer ? `¥${offer.priceCny}` : null
-
-  const under = (title: string, lines: string[], extra?: React.ReactNode) => (
+function Note({ title, lines = [], children }: { title: string; lines?: string[]; children?: ReactNode }) {
+  return (
     <section className="mt-3 border-t border-[var(--border)] pt-4">
       <b className="mb-2 block font-semibold">{title}</b>
       {lines.map((line) => <p key={line} className="m-0 text-[var(--text-secondary)]">{line}</p>)}
-      {extra}
+      {children}
     </section>
   )
+}
 
-  const foot = stage === 'paying' ? links && <Button variant="primary" onClick={() => openDashboard({ computer: planId })}>{t('delivery.payAgain')}</Button>
-    : stage === 'refunding' ? links && offer && <Button variant="primary" onClick={onBuy}>{t('delivery.buyAgain')}</Button>
-    : stage === 'failed' ? <Button variant="primary" disabled={busy} onClick={() => run(() => provisionCloudComputer(planId))}>{t('retry')}</Button>
-    : stage === 'ready' ? onNewAgent && <Button variant="primary" onClick={() => onNewAgent()}>{t('delivery.newAgent')}</Button>
-    : <Button onClick={onBack}>{t('delivery.later')}</Button>
+/** 步骤下面那一段:这会儿要不要做什么、钱怎么办。 */
+function Under({ stage, endsAt, onBack, onNewAgent }: Actions & { stage: Stage; endsAt: string | null }) {
+  const { t } = useTranslation('cloudComputers')
+  if (stage === 'paying') {
+    return (
+      <Note title={t('delivery.paidTitle')} lines={[t('delivery.paidBody')]}>
+        <Button size="sm" className="mt-2" onClick={() => { setPayingCloudComputer(null); onBack() }}>{t('delivery.notPaying')}</Button>
+      </Note>
+    )
+  }
+  if (stage === 'refunding') {
+    const back = t('delivery.moneyBack')
+    return <Note title={t('delivery.moneyTitle')} lines={[billingLinksAvailable() ? `${back} ${t('delivery.moneyBills')}` : back]} />
+  }
+  // 以前交付过的(重开、换机):付过的时间还在,随时再试;头一次没交成的,半小时后自动退款。
+  if (stage === 'failed') {
+    return endsAt
+      ? <Note title={t('delivery.keptTitle')} lines={[t('delivery.keptBody', { date: day(endsAt) })]} />
+      : <Note title={t('delivery.moneyTitle')} lines={[t('delivery.autoRefund')]} />
+  }
+  if (stage === 'delivering') return <Note title={t('delivery.waitTitle')} lines={[t('delivery.waitBody')]} />
+  if (!onNewAgent) return null
+  return (
+    <Note title={t('delivery.firstTitle')}>
+      <SettingsGroup>
+        {([[CalendarClock, t('delivery.firstNews')], [ListChecks, t('delivery.firstSort')]] as const).map(([Icon, prompt]) => (
+          <SettingsRow key={prompt} onClick={() => onNewAgent(prompt)} leading={<Icon className="size-[18px]" aria-hidden />} title={prompt}
+            control={<ChevronRight className="size-4 text-[var(--muted-fg)]" aria-hidden />} />
+        ))}
+      </SettingsGroup>
+    </Note>
+  )
+}
+
+/** 底栏那一个按钮:这一步能做的事。 */
+function Foot({ stage, planId, onSale, onBack, onBuy, onNewAgent }: Actions & { stage: Stage; planId: string; onSale: boolean }) {
+  const { t } = useTranslation('cloudComputers')
+  const { busy, run } = useAction()
+  if (stage === 'failed') return <Button variant="primary" disabled={busy} onClick={() => run(() => provisionCloudComputer(planId))}>{t('retry')}</Button>
+  if (stage === 'delivering') return <Button onClick={onBack}>{t('delivery.later')}</Button>
+  if (stage === 'ready') return onNewAgent ? <Button variant="primary" onClick={() => onNewAgent()}>{t('delivery.newAgent')}</Button> : null
+  if (!billingLinksAvailable()) return null
+  if (stage === 'paying') return <Button variant="primary" onClick={() => openDashboard({ computer: planId })}>{t('delivery.payAgain')}</Button>
+  return onSale ? <Button variant="primary" onClick={onBuy}>{t('delivery.buyAgain')}</Button> : null
+}
+
+function stageOf(view: CloudComputerData['view']): Stage {
+  if (view.kind === 'paying' || view.kind === 'refunding') return view.kind
+  if (view.kind === 'delivering') return view.failed ? 'failed' : 'delivering'
+  return 'ready'
+}
+
+const HEADING = { paying: 'delivery.waiting', refunding: 'delivery.refunding', failed: 'delivery.broke', delivering: 'delivery.going', ready: 'delivery.ready' } as const
+
+export function DeliveryPage({ data, ...actions }: Actions & { data: CloudComputerData }) {
+  const { t } = useTranslation('cloudComputers')
+  const words = usePlanWords()
+  const { billing, snapshot, view } = data
+  const planId = view.kind === 'none' ? billing.mine?.planId ?? '' : view.planId
+  const stage = stageOf(view)
+  const steps = useSteps(data, stage, planId)
+  const offer = offerOf(billing, planId)
+  const endsAt = billing.mine?.planId === planId ? billing.mine.endsAt : null
+  const heading = stage === 'failed' && snapshot.progress?.step === 'install' ? 'delivery.installBroke' : HEADING[stage]
+  const detail = stage === 'ready' && endsAt ? t('delivery.until', { date: day(endsAt) })
+    : stage === 'refunding' ? t('delivery.refundSub')
+    : offer ? `¥${offer.priceCny}` : null
+  // 没有按钮可给的那几种,底栏整个不画。
+  const bare = (stage === 'ready' && !actions.onNewAgent) || ((stage === 'paying' || stage === 'refunding') && !billingLinksAvailable())
 
   return (
-    <Page back={onBack} title={t('delivery.heading')} foot={foot || undefined}>
-      <Hero art={<CloudArt size="hero" done={stage === 'ready'} />} title={heading} description={[words.name(planId), detail].filter(Boolean).join(' · ')} />
+    <Page back={actions.onBack} title={t('delivery.heading')} foot={bare ? undefined : <Foot stage={stage} planId={planId} onSale={!!offer} {...actions} />}>
+      <Hero art={<CloudArt size="hero" done={stage === 'ready'} />} title={t(heading)} description={[words.name(planId), detail].filter(Boolean).join(' · ')} />
       <StepList steps={steps} />
-      {stage === 'paying' && under(t('delivery.paidTitle'), [t('delivery.paidBody')], (
-        <Button size="sm" className="mt-2" onClick={() => { setPayingCloudComputer(null); onBack() }}>{t('delivery.notPaying')}</Button>
-      ))}
-      {stage === 'refunding' && under(t('delivery.moneyTitle'), [links ? `${t('delivery.moneyBack')} ${t('delivery.moneyBills')}` : t('delivery.moneyBack')])}
-      {/* 以前交付过的(重开、换机):付过的时间还在,随时再试;头一次没交成的,半小时后自动退款。 */}
-      {stage === 'failed' && (endsAt
-        ? under(t('delivery.keptTitle'), [t('delivery.keptBody', { date: day(endsAt) })])
-        : under(t('delivery.moneyTitle'), [t('delivery.autoRefund')]))}
-      {stage === 'delivering' && under(t('delivery.waitTitle'), [t('delivery.waitBody')])}
-      {stage === 'ready' && onNewAgent && under(t('delivery.firstTitle'), [], (
-        <SettingsGroup>
-          {([[CalendarClock, t('delivery.firstNews')], [ListChecks, t('delivery.firstSort')]] as const).map(([Icon, prompt]) => (
-            <SettingsRow key={prompt} onClick={() => onNewAgent(prompt)} leading={<Icon className="size-[18px]" aria-hidden />} title={prompt}
-              control={<ChevronRight className="size-4 text-[var(--muted-fg)]" aria-hidden />} />
-          ))}
-        </SettingsGroup>
-      ))}
+      <Under stage={stage} endsAt={endsAt} {...actions} />
     </Page>
   )
 }
