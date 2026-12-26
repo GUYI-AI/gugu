@@ -7,15 +7,19 @@ import { TmuxBackend } from '../../../../apps/desktop/electron/sessionpage/tmux-
 const sessionId = 'ses_fixture'
 
 async function withServe(status: number, run: (serve: OpencodeServeSession, posted: Promise<void>,
-  emit: (type: string, fields?: object) => void, edge: ReturnType<typeof vi.fn>, endStream: () => Promise<void>) => Promise<void>, turnStartTimeoutMs?: number) {
+  emit: (type: string, fields?: object) => void, edge: ReturnType<typeof vi.fn>, endStream: (nextStatus?: number) => Promise<void>, subscriptions: () => number) => Promise<void>, turnStartTimeoutMs?: number) {
   let stream: ServerResponse
+  let eventStatus = 200
+  let subscriptions = 0
   const posted = Promise.withResolvers<void>()
   const server = createServer((req, res) => {
     switch (req.url) {
       case '/global/health': res.end(); break
       case `/session/${sessionId}`: res.end(JSON.stringify({ id: sessionId, agent: 'build' })); break
       case '/event':
-        res.writeHead(200, { 'Content-Type': 'text/event-stream' }).flushHeaders()
+        subscriptions += 1
+        res.writeHead(eventStatus, { 'Content-Type': 'text/event-stream' }).flushHeaders()
+        if (eventStatus !== 200) res.end()
         stream = res
         server.emit('subscribed')
         break
@@ -37,11 +41,12 @@ async function withServe(status: number, run: (serve: OpencodeServeSession, post
     await subscribed
     await run(serve, posted.promise, (type, fields) => {
       stream.write(`data: ${JSON.stringify({ type, properties: { sessionID: sessionId, ...fields } })}\n\n`)
-    }, edge, async () => {
+    }, edge, async (nextStatus = 200) => {
+      eventStatus = nextStatus
       const again = once(server, 'subscribed')
       stream.end()
       await again
-    })
+    }, () => subscriptions)
   } finally {
     serve.detach()
     server.closeAllConnections()
@@ -85,3 +90,11 @@ it('subscribes again when a live server ends the event stream', () =>
     emit('session.status', { status: { type: 'busy' } })
     await expect(start).resolves.toBeDefined()
   }))
+
+it.each([503, 404, 401])('does not ask again when the server refuses the new subscription with %s', status =>
+  withServe(204, async (_serve, _posted, _emit, _edge, endStream, subscriptions) => {
+    await endStream(status)
+    // Loopback: a resubscribe without delay would have arrived many times over by now.
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(subscriptions()).toBe(2)
+  }), 5_000)
