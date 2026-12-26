@@ -42,7 +42,8 @@ export type SyncView =
 const b64 = z.string().regex(/^[A-Za-z0-9+/]{43}=$/)
 /** nonce / pinned / pinnedKey: this device's join round (its nonce, and the approver's nonce and key the code covers).
  * trusted: the newest membership entry this device verified; kept only while it is a member. pending: an entry it is
- * writing while not a member yet (creating the vault, recovering), from which it may start trusting. */
+ * writing while not a member yet (creating the vault, recovering), from which it may start trusting; beside `trusted`, one
+ * for a new vault in place of one the cloud says is gone, until the cloud took it (`settle`). */
 const fileSchema = z.strictObject({ schema: z.literal(2), deviceId: z.string().min(1), publicKey: b64, secret: z.string(),
   nonce: b64.optional(), pinned: b64.optional(), pinnedKey: b64.optional(), trusted: z.string().optional(), pending: z.string().optional(),
   revision: z.string().regex(/^\d+$/), versions: z.record(z.string(), z.string().regex(/^\d+$/)), merged: z.boolean(),
@@ -92,6 +93,8 @@ export class VaultSync {
   #synced?: string
   /** The password files are gone from this computer (`DATA_MISSING`), as the last pull found. */
   #missing = false
+  /** The cloud's last answer: nobody's passwords are there. */
+  #nothing = false
   /** The last pull did not get as far as the cloud. */
   #unreached = false
   #closed = false
@@ -229,29 +232,44 @@ export class VaultSync {
         this.#unreached = error instanceof SyncError && error.code === 'OFFLINE'
         if (!this.#unreached) this.#view = { state: 'off' }
         // ❌ left to the next change hint: the person has no passwords until then, and the connection may never have dropped.
-        else if (this.#missing) this.later(BRING_BACK_MS)
+        else if (this.#missing || (this.#file?.trusted && !this.#file.merged)) this.later(BRING_BACK_MS)
         throw error
       } finally { this.#o.changed() }
       return this.#view
     })
   }
   /** Asked when the password files are gone from this computer: what of the cloud's copy? Waits for the first pull since they
-   * are, which brings them back when it can. `none`: this device never joined, was removed, or nothing is there · `unreached`:
+   * are, which brings them back when it can. `none`: this device never joined, was removed, or the last answer was that nothing
+   * is there (its membership stays: that answer can be wrong, and the next one brings them back) · `unreached`:
    * they come back once it is · `unopened`: it answered, and they could not be opened (an answer this version does not know,
    * no key yet). That may pass, so the person can only wait: ❌ this device's key or its membership given up for it. */
   async cloudCopy(): Promise<'none' | 'unreached' | 'unopened'> {
     if (!(await this.track(() => this.load())).trusted) return 'none'
     await this.#queue
     if (!this.#missing) await this.refresh().catch(() => undefined)
-    return !this.#file?.trusted ? 'none' : this.#unreached ? 'unreached' : 'unopened'
+    return !this.#file?.trusted ? 'none' : this.#unreached ? 'unreached' : this.#nothing ? 'none' : 'unopened'
   }
-  private async fetch(file: DeviceFile, since: string, logSince = this.trusted(file)?.seq ?? 0) {
-    const parsed = remoteState.safeParse(await this.call('password_vault_state', { p_device_id: file.deviceId, p_since: Number(since), p_log_since: logSince }))
+  private async fetch(file: DeviceFile, since: string, logSince = file.pending ? 0 : this.trusted(file)?.seq ?? 0) {
+    const answer = await this.call('password_vault_state', { p_device_id: file.deviceId, p_since: Number(since), p_log_since: logSince })
+    this.#nothing = false
+    const parsed = remoteState.safeParse(answer)
     if (!parsed.success) throw new SyncError('INVALID')
-    if (parsed.data.initialized) await this.verify(file, parsed.data)
-    // Nobody's passwords are there any more: what this device was a member of is gone, and its key with it.
-    else if (file.trusted) { delete file.trusted; this.#vaultKey?.key.fill(0); this.#vaultKey = undefined; await this.startOver(file) }
+    if (parsed.data.initialized) { await this.settle(file, parsed.data); await this.verify(file, parsed.data) }
+    // ❌ this device's membership given up for it: the answer can be wrong, and without it the log could not be read again.
+    else { this.#nothing = true; this.#state = undefined }
     return parsed.data
+  }
+  /** This member asked for a new vault (`initializeVault`) and no answer came: it was made if the log holds the entry this
+   * device wrote for it. */
+  private async settle(file: DeviceFile, state: RemoteState) {
+    if (!file.trusted || !file.pending) return
+    if (state.log.some(entry => entry.body === file.pending)) await this.leave(file)
+    else { delete file.pending; await this.save() }
+  }
+  /** What this device was a member of is gone, and its key with it. */
+  private async leave(file: DeviceFile) {
+    delete file.trusted; this.#vaultKey?.key.fill(0); this.#vaultKey = undefined
+    await this.startOver(file)
   }
   /** While this device is a member, the cloud's word on who holds the key and which key is current counts only as far
    * as the signed log agrees. Not a member (any more): nothing to trust; it starts again from the entry that admits it. */
@@ -283,7 +301,8 @@ export class VaultSync {
       file.pending = entry.body; await this.save()
       await this.call('password_vault_initialize', { p_device_id: file.deviceId, p_public_key: file.publicKey,
         p_sealed_key: await c.sealVaultKey(file.publicKey, 1, vaultKey), p_entry: entry })
-      Object.assign(file, { revision: '0', versions: {}, merged: false }); await this.save()
+      // Only now that the cloud took a new one is the old one known to be gone.
+      await this.leave(file)
     } catch (error) {
       if (!(error instanceof SyncError) || error.code !== 'STATE') throw error
       delete file.pending; await this.save()
@@ -598,7 +617,7 @@ export class VaultSync {
     const file = await this.load()
     await this.check(file)
     if (!file.merged) {
-      if (!file.trusted) return
+      if (!file.trusted || this.#nothing) return
       this.later(); throw new VaultError('SYNCING')
     }
     const vault = this.#vault
@@ -606,7 +625,8 @@ export class VaultSync {
       // Until the local write is done (`wrote`), the versions are ahead of vault.json.
       await this.mark('')
       const state = this.#state ?? await this.fetch(file, file.revision)
-      if (!state.initialized) throw new SyncError('NOT_MEMBER')
+      // Not merged any more: the one there is a new one, which this device made.
+      if (!state.initialized || !file.merged) throw new SyncError('NOT_MEMBER')
       const vaultKey = await this.openVaultKey(state, file)
       if (!vaultKey) throw new SyncError('NOT_MEMBER')
       if (change.kind === 'save') {

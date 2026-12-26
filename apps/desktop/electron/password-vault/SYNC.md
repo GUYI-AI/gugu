@@ -72,6 +72,10 @@ Where it answers and they do not open (an answer this version does not know, no 
 just that (`DATA_MISSING_UNOPENED`) and can try again; the next hint does too. Nothing is given up for it, neither the
 device key nor the membership: it may be the only one that opens them. A device that was removed, or whose cloud vault is
 gone, is told what one that never synced is (`DATA_MISSING`), and may start empty.
+An answer that there is no vault is believed only for as long as it is the last one: it can be wrong. The device keeps its
+membership and goes on with it when the vault is there again; what was saved here meanwhile is merged into it. A device that
+has passwords makes a new vault then, and gives its old membership up only once the cloud took that one (it refuses a second).
+Where the answer to that was lost, the device knows the new vault by the log entry it wrote for it (`pending`).
 
 ## Recovery code
 

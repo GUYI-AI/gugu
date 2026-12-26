@@ -230,6 +230,19 @@ describe('a synced computer whose password files are gone', () => {
     } finally { vi.useRealTimers() }
     expect(cloud.writes).toEqual([])
   })
+  it('gets them back by itself when the connection was lost half way', async () => {
+    const { app, cloud } = await gone(); let pulls = 0
+    // The empty vault is made; the pull that fills it does not come.
+    cloud.net.pulled = async () => { if (++pulls === 3) { cloud.net.offline = true; throw new Error('offline') } }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const tries = vi.spyOn(app.sync, 'refresh'), settled = () => Promise.allSettled(tries.mock.results.map(result => result.value as Promise<unknown>))
+      await app.sync.cloudCopy(); expect(await list(app)).toEqual([])
+      await vi.advanceTimersByTimeAsync(30_000); await settled(); expect(await list(app)).toEqual([])
+      cloud.net.offline = false; await vi.advanceTimersByTimeAsync(15_000); await settled()
+      expect(await list(app)).toEqual(['a', 'b'])
+    } finally { vi.useRealTimers() }
+  })
   it('gets them back when they went while Gugu is open', async () => {
     const pc = await computer(), app = pc.start(); await app.sync.refresh()
     await app.vault.lock(); await pc.away('folder')
@@ -270,6 +283,51 @@ describe('a synced computer whose password files are gone', () => {
     pc.cloud.since.length = 0
     expect(await app.sync.cloudCopy()).toBe('none'); expect(await list(app)).toBe('DATA_MISSING')
     expect(pc.cloud.since).toEqual([])
+  })
+})
+
+describe('a cloud that says there is nothing', () => {
+  const pull = (app: App) => app.sync.refresh().then(view => view.state, (error: { code: string }) => error.code)
+  it.each(['once', 'twice'] as const)('wrongly, %s: the computer is in the sync as before, and after a restart', async times => {
+    const { start, cloud, cloudHolds } = await computer(), app = start(); await app.sync.refresh()
+    cloud.net.gone = true; await pull(app); if (times === 'twice') await pull(app)
+    cloud.net.gone = false
+    expect(await pull(app)).toBe('ready'); expect(await edit(app, 'a', 'later')).toBe('saved'); await app.stop()
+    const next = start(); expect(await pull(next)).toBe('ready'); expect(await edit(next, 'b', 'later')).toBe('saved')
+    expect(await cloudHolds()).toEqual(['a=later', 'b=later'])
+  })
+  it('wrongly, while the files are gone: they come back', async () => {
+    const pc = await computer(); await pc.away('folder'); const app = pc.start()
+    pc.cloud.net.gone = true; expect(await app.sync.cloudCopy()).toBe('none')
+    pc.cloud.net.gone = false; expect(await pull(app)).toBe('ready')
+    expect(await passwords(app)).toEqual(['a=a-old', 'b=b-old'])
+  })
+  it('and then gives an answer it does not know: the last one counts, and nothing is offered on the first', async () => {
+    const pc = await computer(); await pc.away('folder'); const app = pc.start()
+    pc.cloud.net.gone = true; expect(await app.sync.cloudCopy()).toBe('none')
+    pc.cloud.net.gone = false; pc.cloud.net.answer = answer => ({ ...answer, epoch: 'new' }); expect(await pull(app)).toBe('INVALID')
+    expect(await app.sync.cloudCopy()).toBe('unopened')
+  })
+  it('wrongly, twice, and the person starts empty and saves one: the cloud\'s come back, and the new one is there and here', async () => {
+    const pc = await computer(); await pc.away('folder'); const app = pc.start()
+    pc.cloud.net.gone = true; expect(await app.sync.cloudCopy()).toBe('none'); await pull(app); expect(await app.sync.cloudCopy()).toBe('none')
+    await app.vault.startEmpty(person); expect(await code(app.vault.save(person, randomUUID(), login('new', 'new')))).toBe('saved'); await pull(app)
+    pc.cloud.net.gone = false; expect(await pull(app)).toBe('ready')
+    expect(await passwords(app)).toEqual(['a=a-old', 'b=b-old', 'new=new'])
+    await app.stop(); const next = pc.start(); expect(await pull(next)).toBe('ready'); expect(await edit(next, 'new', 'later')).toBe('saved')
+    expect(await pc.cloudHolds()).toEqual(['a=a-old', 'b=b-old', 'new=later'])
+  })
+  it.each(['in the same run', 'after a restart'] as const)('rightly, and its answer to the new copy made from here was lost: it is known as this computer\'s own (%s)', async when => {
+    const { start, cloud, mark } = await computer(); let app = start(); await app.sync.refresh()
+    cloud.reset(); cloud.net.written = async () => { throw new Error('connection lost') }
+    expect(await pull(app)).toBe('OFFLINE'); cloud.net.written = async () => {}
+    // Not written with what it knew before.
+    expect(await code(app.vault.save(person, randomUUID(), login('c', 'early')))).not.toBe('saved'); expect(cloud.writes.length).toBe(2)
+    if (when === 'after a restart') { await app.stop(); app = start() }
+    expect(await pull(app)).toBe('ready'); expect(await edit(app, 'a', 'later')).toBe('saved')
+    // Written with the key that is there: another run opens it.
+    await app.stop(); await rm(mark); const next = start()
+    expect(await pull(next)).toBe('ready'); expect(await passwords(next)).toEqual(['a=later', 'b=b-old']); expect(cloud.live()).toBe(2)
   })
 })
 

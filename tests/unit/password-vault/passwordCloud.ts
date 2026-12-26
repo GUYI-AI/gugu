@@ -11,8 +11,10 @@ export function passwordCloud() {
     if (net.offline) throw new Error('offline')
     if (name === 'password_vault_request') return {}
     if (name === 'password_vault_initialize') {
+      // As the real one: a second vault is refused, also while it wrongly says that there is none.
+      if (device) throw Object.assign(new Error('exists'), { code: '55000' })
       device = { deviceId: args.p_device_id, publicKey: args.p_public_key, status: 'approved', scope: 'full', label: null, platform: null, hostKind: null, commitment: null, approverDeviceId: null, approverNonce: null, deviceNonce: null }
-      log.push(args.p_entry); shares.push({ itemId: null, epoch: 1, sealed: args.p_sealed_key }); return {}
+      log.push(args.p_entry); shares.push({ itemId: null, epoch: 1, sealed: args.p_sealed_key }); await net.written(); return {}
     }
     if (name === 'password_vault_save' || name === 'password_vault_delete') {
       const itemId = String(args.p_item_id), version = Number(items.get(itemId)?.version ?? 0), deleted = name === 'password_vault_delete'
