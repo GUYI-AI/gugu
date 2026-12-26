@@ -26,6 +26,15 @@ describe('the product name in a sentence', () => {
     expect(said()).toEqual(['Open Gugu', 'Gugu uses Gugu', 'Gugu credits', 'Gugu is working'])
   })
 
+  it('keeps a name that looks like a translation call literal in both languages', async () => {
+    const name = 'North $t(productName:kept)'
+    setBrand({ ...own, name })
+    expect(said()[0]).toBe('打开' + name)
+    await i18n.changeLanguage('en-US')
+    expect(said()[0]).toBe('Open ' + name)
+    expect(said()[2]).toBe('Gugu credits')
+  })
+
   it('is the organization one while its brand is on, in messages already resolved too, and never touches what people wrote', async () => {
     said()
     setBrand(own)
