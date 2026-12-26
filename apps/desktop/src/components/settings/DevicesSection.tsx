@@ -1,5 +1,6 @@
 import { notifyCopied } from '@/lib/copyFeedback'
 import { billingLinksAvailable } from '../../lib/appLinks'
+import { useAccountCanPurchase } from '../../lib/billing/purchaseFact'
 import { refreshFailure, useReplica, type Reading, retryOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { messageForUser } from '@/lib/userFacingError';
@@ -82,6 +83,8 @@ export function DevicesSection({
   onUpgrade?: () => void
 } = {}) {
   const { t } = useTranslation('settings')
+  // The upgrade offered at the machine limit follows it (billingLinksAvailable).
+  useAccountCanPurchase()
   const mobile = useMobileShell()
   const presentation = deviceListPresentation(mobile)
   const { toast } = useToast()

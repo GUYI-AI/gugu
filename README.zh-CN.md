@@ -10,8 +10,6 @@
 
 **咕咕是一个开源的企业级数字员工平台。数字员工由 Claude Code、Codex 等智能体驱动，运行在你自己的电脑或服务器上，能读写文件、操作浏览器和桌面软件，和团队成员在同一处协作。**
 
-例如：你在群里说一句话，退货登记、研发周报和回归测试就分给几位数字员工。它们在群里互相 @ 交接，超过 500 元的退货单会停下来等你拍板。
-
 [English](README.md) · **简体中文** · [关于咕咕](#关于咕咕) · [常见问题](#常见问题) · [官网](https://gugu.nextmind.space/zh/) · [文档](https://gugu.nextmind.space/help/) · [产品对比](https://gugu.nextmind.space/help/comparison/overview/) · [微信群](#交流)
 
 [Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
@@ -130,7 +128,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 聊天机器人回答问题；数字员工在一台真实的设备上干活，能改文件、用浏览器、操作电脑软件，做完把结果交给你。
 
 **可以自己部署吗？**
-可以，目前要从源码构建客户端。账号、消息和附件存在你自己的 Supabase 项目或 Linux 服务器上，见[部署指南](docs/guides/self-hosting.zh-CN.md)。社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) 授权，不含官方云托管、官方模型、计费、团队组织和手机推送；模型请求会发给你自己配置的模型服务商。
+可以。装好后端，在客户端登录页点**连接到你自己部署的咕咕**就行。账号、消息和附件存在你自己的 Supabase 项目或 Linux 服务器上，见[部署指南](docs/guides/self-hosting.zh-CN.md)。社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) 授权，不含官方云托管、官方模型、计费、团队组织和手机推送；模型请求会发给你自己配置的模型服务商。
 
 **智能体在哪里运行，需要公网 IP 吗？**
 运行在你选的电脑或服务器上。机器登录同一账号后出现在设备列表里，不需要公网 IP。

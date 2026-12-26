@@ -10,8 +10,6 @@
 
 **Gugu is an open-source enterprise platform for AI digital employees. Each one is powered by an agent such as Claude Code or Codex, runs on your own computer or server, reads and writes files, operates a browser and desktop apps, and works with your team in one place.**
 
-For example: you say one sentence in a group, and return entry, the R&D weekly and regression testing go to separate digital employees. They hand work to each other in the group by @mention, and a return over ¥500 waits for your decision.
-
 **English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [FAQ](#faq) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
 
 [Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
@@ -130,7 +128,7 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 A chatbot answers questions. A digital employee works on a real device: it edits files, uses a browser, operates desktop software and hands you the result.
 
 **Can I self-host Gugu?**
-Yes; for now you build the client from source. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
+Yes. Install the backend, then choose **Connect to your own Gugu** on the app's sign-in screen. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
 
 **Where do agents run? Do I need a public IP?**
 On the computer or server you choose. Machines signed into the same account appear in your device list; no public IP is needed.

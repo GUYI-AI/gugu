@@ -1,6 +1,14 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server, type RequestListener } from 'node:http';
-import { afterEach, expect, it } from 'vitest';
-import { customModelForwarder, customModelRoute, customModelSessionKey, releaseCustomModelForwarders, withPriorityTier } from './custom-model-forwarder';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import { redactAll } from '@gugu/session-shared/logger';
+import { initLogging } from '../../../../foundation/lib/logger';
+import { filterPermissionResult } from '../../../../permissions/result-filter';
+import { convertedModelRoute, customModelForwarder, customModelRoute, customModelSessionKey, keepCustomModelForwarder, releaseCustomModelForwarders, restoreCustomModelForwarder, withPriorityTier } from './custom-model-forwarder';
+const converter = vi.hoisted(() => ({ convertedBaseUrl: vi.fn() }));
+vi.mock('./conversion-routers', () => converter);
 const upstreams: Server[] = [];
 afterEach(async () => { releaseCustomModelForwarders(); await Promise.all(upstreams.splice(0).map((server) => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }))); });
 async function upstream(handler: RequestListener) {
@@ -75,7 +83,80 @@ it('a session key names its session to the resolver, and a priority target overw
   expect(bodies.map((body) => JSON.parse(body).service_tier)).toEqual(['priority', 'default', 'default']);
   expect(JSON.parse(bodies[0]!).model).toBe('m');
 });
+it('no part of a local key gets past the log redactors', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gugu-forwarder-'));
+  const mainLog = (text: string) => {
+    initLogging({ dir: directory, stdout: false }).error(text);
+    return JSON.parse(readFileSync(join(directory, 'gugu-main.log'), 'utf8').trim().split('\n').at(-1)!).msg;
+  };
+  const resolve = async () => null;
+  const own = (await customModelForwarder(resolve)).apiKey;
+  for (const key of [own, await customModelSessionKey(resolve, 'conv_1f0c')]) {
+    const signature = key.slice('sk-gugu-'.length, 'sk-gugu-'.length + 43);
+    for (const redact of [redactAll, mainLog, filterPermissionResult]) {
+      const written = String(redact(`request failed: ${key} refused`));
+      expect(written).toMatch(/refused$/);
+      for (let at = 0; at + 6 <= signature.length; at++) expect(written).not.toContain(signature.slice(at, at + 6));
+    }
+  }
+  rmSync(directory, { recursive: true, force: true });
+});
 it('leaves a body that is not a JSON object as it was', () => {
   for (const raw of ['not json', '[1,2]', 'null', '']) expect(withPriorityTier(Buffer.from(raw)).toString()).toBe(raw);
   expect(JSON.parse(withPriorityTier(Buffer.from('{"input":"hi"}')).toString())).toEqual({ input: 'hi', service_tier: 'priority' });
+});
+
+it('an engine that outlived the app keeps its address and key; the model key is not written down', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gugu-forwarder-'));
+  try {
+    keepCustomModelForwarder(directory);
+    const asked: (string | undefined)[] = [];
+    const endpoint = await upstream((_request, response) => { response.end('answered'); });
+    const resolve = async (_id: string, _protocol: string, _route?: string, sessionId?: string) => { asked.push(sessionId); return { endpoint, apiKey: 'provider-secret' }; };
+    await restoreCustomModelForwarder(resolve);
+    expect(readdirSync(directory)).toEqual([]); // Nothing was handed out yet, so nothing listens.
+    const route = customModelRoute((await customModelForwarder(resolve)).endpoint, 'record', 'openai-responses') + '/responses';
+    const key = await customModelSessionKey(resolve, 'terminal');
+    const send = (supplied: string) => fetch(route, { method: 'POST', headers: { authorization: `Bearer ${supplied}` }, body: '{"model":"m"}' });
+    expect(await (await send(key)).text()).toBe('answered');
+    releaseCustomModelForwarders(); await Promise.resolve();
+    await expect(send(key)).rejects.toThrow();
+
+    await restoreCustomModelForwarder(resolve);
+    expect(await (await send(key)).text()).toBe('answered');
+    expect(asked).toEqual(['terminal', 'terminal']);
+    expect((await send(key.replace('sk-gugu-', 'sk-gugu-AA'))).status).toBe(401);
+    for (const file of readdirSync(directory)) {
+      expect(readFileSync(join(directory, file), 'utf8')).not.toContain('provider-secret');
+      if (process.platform !== 'win32') expect(statSync(join(directory, file)).mode & 0o777).toBe(0o600);
+    }
+  } finally { keepCustomModelForwarder(undefined); rmSync(directory, { recursive: true, force: true }); }
+});
+
+it('an engine on a converted protocol keeps its address while the router behind it takes a new port', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'custom-forwarder-'));
+  const resolve = async (id: string) => id === 'record' ? { endpoint: 'http://127.0.0.1:1', apiKey: 'provider-key' } : null;
+  const seen: string[] = [];
+  const router = (name: string) => upstream((request, response) => { seen.push(`${name} ${request.url}`); response.end(name); });
+  keepCustomModelForwarder(directory);
+  try {
+    converter.convertedBaseUrl.mockResolvedValue(`${await router('first')}/v1`);
+    const address = await convertedModelRoute(resolve, 'codex', 'record', 'anthropic-messages');
+    const { endpoint, apiKey } = await customModelForwarder(resolve);
+    expect(converter.convertedBaseUrl).toHaveBeenLastCalledWith('codex', '/r/record/anthropic-messages', `${endpoint}/r/record/anthropic-messages`, apiKey);
+    const send = (key: string) => fetch(`${address}/responses?beta=1`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: '{}' });
+    expect(await (await send(apiKey)).text()).toBe('first');
+    expect((await send('wrong')).status).toBe(401);
+    // No converter is started for a record that is gone.
+    const started = converter.convertedBaseUrl.mock.calls.length;
+    expect((await fetch(address.replace('/record/', '/gone/'), { headers: { authorization: `Bearer ${apiKey}` } })).status).toBe(404);
+    expect(converter.convertedBaseUrl).toHaveBeenCalledTimes(started);
+
+    releaseCustomModelForwarders();
+    converter.convertedBaseUrl.mockResolvedValue(`${await router('second')}/v1`);
+    await vi.waitFor(() => expect(send(apiKey)).rejects.toThrow());
+    await restoreCustomModelForwarder(resolve);
+    expect(await (await send(apiKey)).text()).toBe('second');
+    expect(seen).toEqual(['first /v1/responses?beta=1', 'second /v1/responses?beta=1']);
+  } finally { keepCustomModelForwarder(undefined); rmSync(directory, { recursive: true, force: true }); }
 });

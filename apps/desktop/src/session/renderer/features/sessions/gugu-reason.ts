@@ -131,9 +131,13 @@ const MAX_FAILURE_LINE_LENGTH = 280;
 const EGRESS_FAILURE = /(?:^|: )egress (connect|proxy|proxy-auth|tls|timeout): /;
 const BROWSER_NETWORK_FAILURE = /^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.|Network request failed)$/;
 
+/** Our own deadline on a REST request (lib/account/authBoundedFetch), as raised or as postgrest-js wraps it. */
+const REST_DEADLINE_FAILURE = /^(?:TimeoutError: )?REST request timed out after \d+ ms$/;
+
 export const egressFailureKind = (message: string): string | null => EGRESS_FAILURE.exec(message)?.[1] ?? null;
 /** The network's own words mean nothing to a person: every surface says it could not connect instead. */
-export const isConnectionFailure = (message: string): boolean => EGRESS_FAILURE.test(message) || BROWSER_NETWORK_FAILURE.test(message);
+export const isConnectionFailure = (message: string): boolean =>
+  EGRESS_FAILURE.test(message) || BROWSER_NETWORK_FAILURE.test(message) || REST_DEADLINE_FAILURE.test(message);
 
 /** 拒绝方原话的那一句(`errorSentence` 后的第一行):保留它说的事,去掉路径、profile、令牌与栈。 */
 export function safeFailureLine(message: string): string {

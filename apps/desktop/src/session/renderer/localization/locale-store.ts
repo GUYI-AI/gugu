@@ -5,6 +5,7 @@ import {
   subscribeLocale,
 } from '@/i18n/runtime';
 import { edition } from '@gugu/edition/shared';
+import { accountCannotPurchase } from '@/lib/billing/purchaseFact';
 import { enUSMessages, type SessionMessageKey, zhCNMessages } from './messages';
 export type SessionMessageValues = Readonly<Record<string, string | number>>;
 
@@ -37,11 +38,23 @@ const MISSING = '\u0000missing session message';
 /** Messages without values, as resolved for one language: the composer's menus ask for the same labels on every draw. */
 let plain: { locale: string; texts: Map<string, string> } | null = null;
 
+/** @@@cannot-buy - what an account that cannot buy reads instead: the same fact, nothing to buy, and whom to ask. */
+const CANNOT_BUY: Readonly<Record<string, SessionMessageKey>> = {
+  'guguCatalog.reason.membership-required': 'cannotBuy.guguModel',
+  'guguCatalog.reason.membership-required-readonly': 'cannotBuy.guguModel',
+  'guguCatalog.namedReason.membership-required': 'cannotBuy.namedGuguModel',
+  'guguCatalog.namedReason.membership-required-readonly': 'cannotBuy.namedGuguModel',
+  'transcript.condition.membershipRequired': 'cannotBuy.guguModel',
+  'transcript.creditsExhaustedReadonly': 'cannotBuy.creditsExhausted',
+  'composer.platformModelUpgradeTitle': 'cannotBuy.feature',
+};
+
 export function translateSessionMessage(
-  messageKey: SessionMessageKey | string,
+  asked: SessionMessageKey | string,
   values: SessionMessageValues = {}
 ): string {
   registerSessionLocaleResources();
+  const messageKey = Object.hasOwn(CANNOT_BUY, asked) && accountCannotPurchase() ? CANNOT_BUY[asked]! : asked;
   // The language i18next answers in now (`changeLanguage` moves it, with the locale snapshot or without).
   const locale = i18n.language;
   const valueless = Object.keys(values).length === 0;

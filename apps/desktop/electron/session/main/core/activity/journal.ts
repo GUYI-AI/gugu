@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
   type ActivityQuery } from '../../../../foundation/activity-contract';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
-import { listedSessionRows } from '../sessions/session-row-readers';
+import { sessionName } from '../sessions/session-name';
 import { ATTENTION_CURSOR_AHEAD, type AttentionEvent } from '@shared/core/sessions/attentionEvents';
 
 type Row = { seq: number; data: string };
@@ -121,7 +121,7 @@ export class ActivityJournal {
     const events = rows.slice(0, q.limit).map(row => ({ ...activityEventSchema.parse(JSON.parse(row.data)), sequence: row.seq }));
     // Current session metadata, not input/reply text and not an event-time title.
     const sessionIds = [...new Set(events.flatMap(event => event.session_id ? [event.session_id] : []))];
-    // A session's one name (session-name.ts): its pending-bind record is the only stored copy.
+    // A session's one name (session-name.ts): the roster's while it has the identity, otherwise the row's.
     const named = sessionIds.length === 0 ? [] : this.sql.prepare(
       `SELECT id, json_extract(config, '$.agentDisplayName') AS agentDisplayName FROM sessions WHERE id IN (${sessionIds.map(() => '?').join(',')})`
     ).all(...sessionIds) as Array<{ id: string; agentDisplayName: string | null }>;
@@ -136,8 +136,7 @@ export class ActivityJournal {
       .map(event => ({ since: event.occurred_at!, until: event.sleep_until_at!, source: event.sleep_source! }));
     return {
       events,
-      // Through the one listing source: a session this home cannot name has no title here (@@@session-outside-home).
-      session_titles: Object.fromEntries(listedSessionRows(named.map(row => ({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } }))).map(({ row, name }) => [row.id, name])),
+      session_titles: Object.fromEntries(named.map(row => [row.id, sessionName({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } })])),
       next_cursor: rows.length > q.limit ? Buffer.from(JSON.stringify({ v: 1, signature, after: events.at(-1)!.sequence, high })).toString('base64url') : null,
       order: 'observation_sequence',
       coverage: { scope: 'this_machine', queried_at: this.now(), collector_running: this.segmentId !== null,

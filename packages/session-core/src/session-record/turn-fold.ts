@@ -16,7 +16,7 @@ import { AcpTranscriptParser } from '../acp/reducer';
 import { forEachImage, toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES, recentActionName } from '../acp/recent-actions';
-import { upstreamSaid } from '../acp/upstream-said';
+import { isReplyCut, upstreamSaid } from '../acp/upstream-said';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import { questionAnswered, readQuestion } from './sources/question-tools';
 import type {
@@ -1884,7 +1884,7 @@ function outcomeOf(boundary: RecordBoundary): TranscriptTurnOutcome {
     // A rebuilt transcript says the same as the live one: the recorded words, read by the one shared parser.
     const detail = boundary.detail && redactSecrets(boundary.detail);
     const said = boundary.detail ? upstreamSaid(boundary.detail, boundary.status ? { statusCode: boundary.status } : undefined) : undefined;
-    return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}), ...(boundary.replyCut ? { replyCut: true } : {}) };
+    return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}), ...(isReplyCut(boundary.detail) ? { replyCut: true } : {}) };
   }
   return { kind: 'done', reason: boundary.stopReason ?? 'end_turn' };
 }

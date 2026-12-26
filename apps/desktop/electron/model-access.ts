@@ -1,5 +1,4 @@
 import { isUserFacingModelId } from '@gugu/session-core/acp/client'
-import { modelRoute } from '@gugu/core/region'
 import { customModelEffortResultSchema, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model'
 import { egress } from '@gugu/core/shared/egress'
 import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
@@ -7,6 +6,7 @@ import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { edition } from '@gugu/edition/main'
+import { accountCanPurchase } from './account-purchase'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { createTaskPayerStore } from './task-payer-store'
 import { hostCopy } from './host-locale-store'
@@ -140,6 +140,8 @@ const modelAccessFetch = withServerClock((url: string, init: RequestInit): Promi
  * `reason` 是服务端给的机读定性(目前只有 `membership_required`,#7056);没给 = null。
  */
 export class ModelAccessHttpError extends Error {
+  /** A membership refusal to an account that cannot buy one: its sentence does not ask it to. */
+  cannotPurchase?: boolean
   constructor(message: string, readonly status: number, readonly reason: string | null = null, readonly code?: string, readonly reason_code?: string) {
     super(message)
     this.name = 'ModelAccessHttpError'
@@ -229,10 +231,11 @@ export function invokeToolModelCatalog(auth: RuntimeAuth, modalities: readonly s
 }
 
 async function invokeModelAccessAs(
-  { accessToken }: RuntimeAuth,
+  auth: RuntimeAuth,
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
+  const { accessToken } = auth
   if (!await capabilityOffered('platform_models')) throw new Error('Official model service is not offered by this installation')
   // Model credentials and other cloud requests share the selected egress backend and its connection pool.
   const response = await modelAccessFetch(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/model-access`, {
@@ -250,13 +253,15 @@ async function invokeModelAccessAs(
     const refusal = payload.error && typeof payload.error === 'object' ? payload.error as Record<string, unknown> : null
     // Two shapes: a model session's `{ error: { code, reason_code } }`, a login ticket's `{ reason, error: '…', reason_code }`.
     const named = refusal ?? (typeof payload.reason_code === 'string' ? { code: payload.reason, reason_code: payload.reason_code } : null)
-    throw new ModelAccessHttpError(
+    const failure = new ModelAccessHttpError(
       refusal ? 'Model access was refused' : typeof payload.error === 'string' ? payload.error : `model access HTTP ${response.status}`,
       response.status,
       typeof payload.reason === 'string' && payload.reason ? payload.reason : null,
       typeof named?.code === 'string' ? named.code : undefined,
       typeof named?.reason_code === 'string' ? named.reason_code : undefined,
     )
+    if (failure.reason === 'membership_required') failure.cannotPurchase = !await accountCanPurchase(auth)
+    throw failure
   }
   return payload
 }
@@ -285,7 +290,10 @@ export async function assertAgentModelSelectionOpen(input: {
     throw new Error(hostText(hostCopy().hostErrors.guguModelNotOpen, { model: selection.modelId, protocol: selection.protocol }))
   }
   // 存成 Agent 默认也一样:免费档存一个会员模型,下一次开会话只会在签发那一步被拒(#7056)。
-  if (model.requiresMembership) throw new Error(hostText(hostCopy().hostErrors.membershipRequired, { model: model.displayName }))
+  if (model.requiresMembership) {
+    const can = await accountCanPurchase(await requireRuntimeAuth(input.authProvider, 'model selection'))
+    throw new Error(hostText(hostCopy().hostErrors[can ? 'membershipRequired' : 'membershipUnbuyable'], { model: model.displayName }))
+  }
 }
 
 export async function listPlatformModels(authProvider: RuntimeAuthProvider): Promise<PlatformModelCatalogItem[]> {
@@ -813,11 +821,10 @@ export async function resolveAgentModelLaunch(input: {
   access: IssuedModelAccess | null
 }> {
   // 同上:存下来的协议可能是旧的,签令牌前按引擎重新算 —— 白名单与计费那一栏都看它。
-  const protocol = platformProtocolForEngine(input.engineId)
-  const selection = modelRoute.launchSelection(agentModelSelectionForProtocol(
+  const selection = agentModelSelectionForProtocol(
     input.selection ?? await agentLevelModelSelection(input.agentUserId, input.env),
-    protocol,
-  ), input.engineId, protocol)
+    platformProtocolForEngine(input.engineId),
+  )
   if (selection.source === 'default') return { selection, model: null, env: {}, access: null }
   if (selection.source === 'byok') return { selection, model: selection.modelId, env: {}, access: null }
 

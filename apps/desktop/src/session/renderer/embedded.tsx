@@ -7,6 +7,7 @@ import { MotionConfig } from 'framer-motion';
 // The gugu host sets window.electronAPI (stub or real RPC bridge) BEFORE loading this bundle.
 // 会话页是独立文档,壳里装的垫片不跨文档:非安全上下文(http://<ip>)下 crypto.randomUUID 缺席会让这里启动即白。
 import '@/lib/insecure-context-shims';
+import '@/lib/billing/purchase';
 installLocalRendererDiagnostics();
 import { hasEntryRoot, renderEntryRoot, unmountEntryRoot } from '@/lib/renderer-entry-root';
 import { chatListRestored } from '@/lib/chatSummariesBridge';

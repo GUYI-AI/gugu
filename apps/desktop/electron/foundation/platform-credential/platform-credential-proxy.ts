@@ -221,7 +221,8 @@ export async function proxyPlatformCredentialRequest(
     const status = upstreamResponse.status
     const refuse = (refusal: { code: string; reason_code?: string; message: string }) => {
       if (harnessGone || response.headersSent) return
-      response.writeHead(409, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      // 402: final for Claude Code, which retries a 409 (and a 401/403 when the key comes from apiKeyHelper) for minutes.
+      response.writeHead(402, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
       response.end(JSON.stringify({ type: 'error', error: { type: 'permission_error', ...refusal } }))
     }
     if (options.refusal && (status === 401 || status === 403)) {
