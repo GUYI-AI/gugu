@@ -19,7 +19,7 @@ vi.mock('../../../../apps/desktop/electron/password-vault/credential/credential-
     request: async () => ({ requestId: 'request', useId: 'use', requestExpiresAt: Date.now() + 60_000 }),
   }),
 }))
-vi.mock('../../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: fixture.showRequest }))
+vi.mock('../../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => {}, openPasswordRequest: fixture.showRequest }))
 
 it.each([
   { subjects: ['agent'], hidden: true, remember: 'auto' },

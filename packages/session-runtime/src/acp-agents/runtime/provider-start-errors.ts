@@ -1,10 +1,11 @@
-import { isAcpAuthRequired, isCodexRefreshTokenRevoked } from '@gugu/session-core/acp';
+import { isAcpAuthRequired, isCodexRefreshTokenRevoked, isCodexRoutingRefused } from '@gugu/session-core/acp';
 import { toSerializedError } from '@gugu/session-shared';
 
 export function isAuthRequiredError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const value = error as { code?: unknown; data?: unknown; cause?: unknown };
-  if (isAcpAuthRequired(value) || isCodexRefreshTokenRevoked(toSerializedError(error))) return true;
+  const cause = toSerializedError(error);
+  if (isAcpAuthRequired(value) || isCodexRefreshTokenRevoked(cause) || isCodexRoutingRefused(cause)) return true;
   return isAuthRequiredError(value.cause);
 }
 

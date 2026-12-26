@@ -29,7 +29,7 @@ vi.mock('@renderer/lib/ipc', () => ({ events: { on: () => () => {} }, rpc: { ext
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() }, webContents: { fromId: () => undefined } }));
 vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => h.service }));
 vi.mock('@main/core/apps/app-background', () => ({ appBackgroundWebContentsId: () => null, runningAppBackgrounds: () => [] }));
-vi.mock('@main/core/apps/app-notifications', () => ({ showAppNotification: async () => ({ shown: true }) }));
+vi.mock('@main/core/apps/app-notification-window', () => ({ showAppNotification: async () => ({ shown: true }) }));
 vi.mock('@main/core/apps/app-files', () => ({ resourceChatOf: async (id: string) => id }));
 vi.mock('@main/core/apps/app-programs', () => ({ onAppProgramNotification: () => () => {} }));
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {} }));

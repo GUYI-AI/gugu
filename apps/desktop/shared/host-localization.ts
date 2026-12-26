@@ -38,7 +38,7 @@ const HOST_CATALOG = {
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
       secretsAway: '暂时读不出保存的密钥，请重试。',
-      signInNotKept: '这台电脑没有系统钥匙串，存不了登录。装好并解锁钥匙串，再重启咕咕。',
+      noKeychain: '这台电脑没有系统钥匙串，存不了密钥和登录信息。请装好并解锁钥匙串，再重启咕咕。',
       agentNotOnDevice: '这个智能体不在当前设备上运行。',
       modelSessionUnknown: '模型默认已更新，但暂时无法确定该智能体的当前会话（{detail}）。请稍后重试。',
       modelRuntimeUnavailable: '模型默认已更新，但任务页运行时不可用，当前会话未能切换。',
@@ -54,12 +54,16 @@ const HOST_CATALOG = {
       updateUnsupportedArch: '不支持此 Mac 的架构 {arch}，安装包只有 arm64 和 x64 两种。',
       updateInstallerMissing: '更新清单中没有 {arch} 架构的安装包（{files}）。',
     },
-    /** 密码本(electron/password-vault)。pullTitle = 另一台设备申请用这里的密码时的系统通知;verifyReason 由 macOS 拼进指纹框。 */
+    /** 密码本(electron/password-vault)。pullTitle = 另一台设备申请用这里的密码时的系统通知;verifyReason 由 macOS 拼进指纹框;
+     *  fromComputer 接在条目名字后面:同一网站同一账号,这台和云端存得不一样时两条都留;
+     *  这个名字也有了,就用 fromComputerAgain。 */
     passwordVault: {
       pullTitle: '「{device}」想用你的密码',
       pullNewDevice: '新设备',
       pullBody: '打开咕咕，核对两台设备上的数字。',
       verifyReason: '查看已保存的密码',
+      fromComputer: '（来自 {computer}）',
+      fromComputerAgain: '（来自 {computer}）({count})',
     },
     tray: {
       tooltip: '咕咕',
@@ -145,14 +149,14 @@ const HOST_CATALOG = {
         approved: '你的代填请求已获本人批准。现在用 password_fill 的 action=start 加 requestId 登录。',
         rejected: '你的代填请求被本人拒绝。这次请求已结束，不要继续使用；需要时重新发起。',
         expired: '你的代填请求已过期，本人没有处理。这次请求已结束，不要继续使用；需要时重新发起。',
-        invalidated: '你的代填请求已失效。这次请求已结束，不要继续使用；需要时重新发起。',
+        invalidated: '你的代填请求已失效：咕咕切换了账号或重启过，或者那个页面、用到的密码变了。先看页面上有没有填好；没有的话，需要时重新发起。',
         cancelled: '你的代填请求已取消。这次请求已结束，不要继续使用；需要时重新发起。',
       },
       passwordSave: {
         saved: '你的密码保存请求有结果了：本人已保存。以后用 password_credentials 里的这条 credentialId；保存的值不会返回给你。',
         rejected: '你的密码保存请求有结果了：本人拒绝保存。不要再次请求，除非本人主动要求。',
         expired: '你的密码保存请求有结果了：这次保存请求已过期，本人没有处理。需要时重新发起。',
-        invalidated: '你的密码保存请求有结果了：这次保存请求已失效。需要时重新发起。',
+        invalidated: '你的密码保存请求已失效：咕咕切换了账号或重启过。先用 password_credentials 查有没有存上；没有的话，需要时重新发起。',
       },
       /** 网页自己弹的对话框(session/main/core/browser/browser-page-dialogs.ts)。 */
       pageDialog: { ok: '确定', cancel: '取消', leave: '离开', leaveTitle: '要离开此网站吗？', leaveDetail: '你所做的更改可能不会保存。' },
@@ -191,15 +195,6 @@ const HOST_CATALOG = {
         valueUnavailable: '{value} 不在可选清单中。',
         failedWithoutReason: '修改选项失败，provider 未说明原因。',
       },
-    },
-    /** #6387 点了一条 gugu://ext 链接却没打开时,告诉人为什么。{name} = 扩展名(没装时是它的 id)。 */
-    appLinks: {
-      title: '无法打开链接',
-      notInstalled: '此链接需要打开 App「{name}」,但该 App 未安装。',
-      disabled: '此链接需要打开「{name}」,但它已停用。请在左栏「App」中启用。',
-      noSuchTab: '「{name}」中没有此链接指向的页面,链接可能来自其他版本。',
-      noSession: '此链接需要在任务中打开「{name}」,但该任务不在这台电脑上。',
-      openFailed: '无法打开「{name}」:{detail}',
     },
     // What the agent host on a phone says to its owner. `questions`: what an action asks before it goes ahead, on the task
     // page or relayed as it is by an agent elsewhere.
@@ -255,7 +250,8 @@ const HOST_CATALOG = {
       requestReused: '原请求编号不能更换内容',
       resultUnverifiable: '本机任务没有返回可核验结果',
       requestUnreadable: '本机任务请求无法编码',
-      calendarPermission: '允许这次手机日历操作？',
+      calendarNotConnected: '咕咕还不能用这台手机的日历。请用户在咕咕的「我的 → 本机控制」里连接日历，然后再试一次。',
+      calendarAccessChanged: '日历连接有变动，智能体看不到上面的对话了。可以接着发消息。',
       skillsMax: '每个任务最多配置 {count} 个 Skill',
       skillsTotal: 'Skill 配置总量不能超过 {count} 字节',
       skillsUnreadable: '已保存的 Skill 配置无法读取：{reason}',
@@ -563,7 +559,7 @@ const HOST_CATALOG = {
     },
     hostErrors: {
       secretsAway: 'The saved keys cannot be reached right now. Try again.',
-      signInNotKept: 'This computer has no system keyring, so the sign-in cannot be saved. Install and unlock one, then restart Gugu.',
+      noKeychain: 'This computer has no system keyring, so keys and sign-ins cannot be saved. Install and unlock one, then restart Gugu.',
       agentNotOnDevice: 'This agent does not run on this device.',
       modelSessionUnknown: "The default model was updated, but the agent's current session could not be determined ({detail}). Try again later.",
       modelRuntimeUnavailable: 'The default model was updated, but the task runtime is not available, so the current session was not switched.',
@@ -585,6 +581,8 @@ const HOST_CATALOG = {
       pullNewDevice: 'A new device',
       pullBody: 'Open Gugu and compare the numbers on both devices.',
       verifyReason: 'show saved passwords',
+      fromComputer: ' (from {computer})',
+      fromComputerAgain: ' (from {computer}) ({count})',
     },
     tray: {
       tooltip: 'Gugu',
@@ -654,14 +652,14 @@ const HOST_CATALOG = {
         approved: 'Your fill request was approved. Sign in now: password_fill with action=start and the requestId.',
         rejected: 'Your fill request was declined. It is closed; request again if needed.',
         expired: 'Your fill request expired without an answer. It is closed; request again if needed.',
-        invalidated: 'Your fill request is no longer valid. It is closed; request again if needed.',
+        invalidated: 'Your fill request is no longer valid: Gugu switched accounts or restarted, or the page or the password it used changed. Check whether the page was filled in; if not, request again if needed.',
         cancelled: 'Your fill request was cancelled. It is closed; request again if needed.',
       },
       passwordSave: {
         saved: 'Your request to save a password was accepted: it is saved. Use its credentialId from password_credentials from now on; the saved values are not returned to you.',
         rejected: 'Your request to save a password was declined. Do not ask again unless the person asks you to.',
         expired: 'Your request to save a password expired without an answer. Request again if needed.',
-        invalidated: 'Your request to save a password is no longer valid. Request again if needed.',
+        invalidated: 'Your request to save a password is no longer valid: Gugu switched accounts or restarted. Check password_credentials for whether it was saved; if not, request again if needed.',
       },
       pageDialog: { ok: 'OK', cancel: 'Cancel', leave: 'Leave', leaveTitle: 'Leave site?', leaveDetail: 'Changes you made may not be saved.' },
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
@@ -698,14 +696,6 @@ const HOST_CATALOG = {
         valueUnavailable: '{value} is not one of the available options.',
         failedWithoutReason: 'The option could not be changed. The provider gave no reason.',
       },
-    },
-    appLinks: {
-      title: 'Could not open the link',
-      notInstalled: 'This link opens the App "{name}", which is not installed.',
-      disabled: 'This link opens {name}, which is turned off. Turn it on in Apps, in the left rail.',
-      noSuchTab: '{name} has no page this link points to. The link may come from another version.',
-      noSession: 'This link opens {name} in a task that is not on this computer.',
-      openFailed: 'Could not open {name}: {detail}',
     },
     phoneHost: {
       projectName: 'Phone tasks',
@@ -759,7 +749,8 @@ const HOST_CATALOG = {
       requestReused: 'This request ID was already used for something else',
       resultUnverifiable: 'The task on this phone returned no result that could be verified',
       requestUnreadable: 'The request to this phone could not be read',
-      calendarPermission: 'Allow this calendar action on this phone?',
+      calendarNotConnected: 'Gugu cannot use the calendar on this phone yet. Ask the person to open Me → Device control in Gugu and connect Calendar, then try again.',
+      calendarAccessChanged: 'Your calendar connection changed, so the agent can no longer see the messages above. You can keep chatting.',
       skillsMax: 'A task can have at most {count} skills',
       skillsTotal: 'The skills of a task cannot be larger than {count} bytes',
       skillsUnreadable: 'The saved skills cannot be read: {reason}',

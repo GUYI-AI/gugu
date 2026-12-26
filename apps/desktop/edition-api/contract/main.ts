@@ -10,6 +10,23 @@ export interface MainEdition {
   readonly id: string
   readonly funding: EditionFunding
   readonly tools: EditionTools
+  /** Absent: this edition's Agents say nothing about what they are busy with. */
+  readonly statusLines?: EditionStatusLines
+}
+
+/** A line per Agent saying what it is doing, kept where others who may see the Agent's activity can read it. */
+export interface EditionStatusLines {
+  /** A cheap hint from the session's token: false means this account's Agents get no line, so nothing is followed or spent. */
+  wanted(accessToken: string): boolean
+  /** Stores the line saying what one of this account's own Agents is doing; '' removes the stored one. */
+  publish(input: {
+    supabaseUrl: string
+    anonKey: string
+    auth: RuntimeAuth
+    agentUserId: string
+    line: string
+    signal: AbortSignal
+  }): Promise<void>
 }
 
 /** Read-only catalog tools an edition adds for an Agent session. */

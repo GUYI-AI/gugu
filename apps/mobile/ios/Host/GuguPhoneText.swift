@@ -17,6 +17,12 @@ enum GuguPhoneText {
         if texts[value] != nil { locale = value }
     }
 
+    /// The language in use, for the packaged runtime, which writes a calendar action's question itself.
+    static var current: String {
+        lock.lock(); defer { lock.unlock() }
+        return locale
+    }
+
     /// A key that is missing shows as itself: a unit test keeps the ones used here in the catalog.
     static func say(_ key: String) -> String {
         lock.lock(); defer { lock.unlock() }

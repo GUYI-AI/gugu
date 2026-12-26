@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   router: vi.fn(),
   deferred: [] as string[],
   release: vi.fn(async (_sessionId: string) => {}),
+  releaseUnreported: vi.fn(async (_sessionId: string) => {}),
+  exit: null as null | ((exit: { cause: Error; code: number | undefined; signal: undefined }) => void),
   provision: vi.fn(async (_input: object) => ({ guguAgentUserId: 'agent' })),
   status: null as null | ((change: { sessionId: string; reading: { status: string } }) => void),
 }));
@@ -31,8 +33,8 @@ vi.mock('./session-deferred-messages', () => ({
   withDeferredMessagesBeforeAdmission: async (_sessionId: string, text: string, admit: (text: string) => Promise<unknown>) =>
     admit([...mocks.deferred.splice(0), text].join('\n\n')),
 }));
-vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, releaseUnusedClaim: mocks.release }));
-vi.mock('./pty-engine-life', () => ({ claimPtyEngine: () => {}, onPtyEngineExit: () => () => {}, releasePtyEngine: () => {} }));
+vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, releaseUnusedClaim: mocks.release, releaseUnreportedClaim: mocks.releaseUnreported }));
+vi.mock('./pty-engine-life', () => ({ claimPtyEngine: () => {}, onPtyEngineExit: (_id: string, cb: typeof mocks.exit) => { mocks.exit = cb; return () => {}; }, releasePtyEngine: () => {} }));
 vi.mock('./session-delivery-live', () => ({ clearDeliveryLive: () => {}, untilDeliveryLive: async () => {} }));
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => {} } }));
 
@@ -60,6 +62,7 @@ beforeEach(() => {
   mocks.router.mockReset();
   mocks.deferred = [];
   mocks.release.mockClear();
+  mocks.releaseUnreported.mockClear();
 });
 
 describe('terminal leg delivery', () => {
@@ -129,13 +132,15 @@ it('a fork starts as a session of its own, before its engine has written a recor
 });
 
 describe('a first terminal start whose engine ends', () => {
-  async function run(upTo: 'process' | 'channel', providerSessionId: string | null) {
+  async function run(upTo: 'process' | 'channel', providerSessionId: string | null, endedBy: 'person' | 'itself' = 'person') {
     Object.assign(mocks.row, { providerId: 'amp', providerSessionId });
     const adapter = createPtyLegAdapter('s');
     const ctx = { gen, signal: new AbortController().signal };
     await adapter.run('identity', {} as never, ctx);
     await adapter.run('process', {} as never, ctx);
+    adapter.onExit({} as never, () => {});
     if (upTo === 'channel') await adapter.run('channel', {} as never, ctx);
+    if (endedBy === 'itself') mocks.exit!({ cause: new Error('exit code 3'), code: 3, signal: undefined });
     await adapter.teardown({ process: { projectId: 'p' } } as never, { gen } as never);
     Object.assign(mocks.row, { providerSessionId: null });
   }
@@ -149,5 +154,18 @@ describe('a first terminal start whose engine ends', () => {
     await run('channel', null);
     await run('process', 'thread-1');
     expect(mocks.release).not.toHaveBeenCalled();
+  });
+
+  // OpenCode's channel is up as soon as its terminal is spawned, before its engine named a session.
+  it('by itself after its channel came up: gives the id back if the engine never named a session', async () => {
+    await run('channel', null, 'itself');
+    expect(mocks.releaseUnreported).toHaveBeenCalledExactlyOnceWith('s');
+    expect(mocks.release).not.toHaveBeenCalled();
+  });
+
+  it('stopped by a person after its channel came up, or on a resume: the startup prompt is not sent again', async () => {
+    await run('channel', null);
+    await run('channel', 'thread-1', 'itself');
+    expect(mocks.releaseUnreported).not.toHaveBeenCalled();
   });
 });

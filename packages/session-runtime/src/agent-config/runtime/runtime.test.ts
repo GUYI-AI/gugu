@@ -1311,6 +1311,15 @@ it('lets an account connection sign in again once its login is marked expired, t
   await runtime.dispose();
 });
 
+it.each(['claude', 'codex'] as const)('says %s is not installed instead of starting a login without it', async (providerId) => {
+  const ptySpawner = new FakePtySpawner();
+  const { runtime } = makeRuntime({ ptySpawner, ...(providerId === 'codex' ? { providerId } : {}) });
+  const missing: AgentRunContext = { ...SELECTED_CLI, connectionId: 'new', cli: { kind: 'unresolved', code: 'harness-not-installed', message: 'looked for the CLI everywhere' } };
+  expect(await runtime.startLogin(providerId, 'login', missing, {}, 'new')).toMatchObject({ success: false, error: { type: 'invalid-state', loginReason: 'not-installed' } });
+  expect(ptySpawner.processes).toHaveLength(0);
+  await runtime.dispose();
+});
+
 it('refuses an explicit native connection login even if a stale UI claims it is signed out', async () => {
   const ptySpawner = new FakePtySpawner();
   const check = vi.fn(async (): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));

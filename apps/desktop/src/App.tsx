@@ -20,6 +20,7 @@ import { ImagePreviewProvider } from './components/ImagePreviewProvider'
 import { ComposerLinkNames } from './components/chat/ComposerLinkNames'
 import { AndroidChatBackgroundWatch } from './mobile/AndroidChatBackgroundWatch'
 import { FullScreenLoader } from './components/FullScreenLoader'
+import { PageWait } from './lib/loading/PageWait'
 import { AgentInstallHost } from './components/firstRun/AgentInstallHost'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
@@ -110,6 +111,14 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 }
 
 export default function App() {
+  return <>
+    <AppScreens />
+    {/* Outside every screen, so it stays the same mark while they replace each other (@@@one-page-wait). */}
+    <PageWait />
+  </>
+}
+
+function AppScreens() {
   usePhoneImeDismiss()
 
   const session = useSyncExternalStore(

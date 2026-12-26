@@ -70,12 +70,14 @@ export type RealtimeVoiceCommand =
   | { type: 'speak-report'; id: string; attemptId: string; task: string; output: string }
   | { type: 'cancel-report'; id: string; attemptId: string }
   | { type: 'close'; id: string }
+/** Why a call ended without a hang-up or a fault: a limit, or another call on the same computer. */
+export type VoiceCallEnd = 'idleLimit' | 'durationLimit' | 'replaced'
 export type RealtimeVoiceEvent =
   | { type: 'report-audio'; attemptId: string; pcm: Uint8Array }
   | { type: 'report-end' | 'report-failed'; attemptId: string }
   | { type: 'audio'; pcm: Uint8Array }
   | { type: 'speech-start' | 'speech-end' | 'audio-end' | 'interrupt' }
-  | { type: 'closed'; reason?: 'idleLimit' | 'durationLimit' }
+  | { type: 'closed'; reason?: VoiceCallEnd }
   | { type: 'tool'; callId: string; name: string; args: unknown }
 
 export const streamingAsrChannel = 'agentVoiceCall.streamingAsr'

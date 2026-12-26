@@ -196,6 +196,31 @@ it('says the CLI is not installed, and does not offer an account the host would 
   expect(row('spare')!.querySelector('[data-testid="model-switch-spare"]')).toBeNull()
 })
 
+it('says the same for an account that never signed in, and offers no sign-in without the CLI', async () => {
+  savedClaudeAccounts()
+  runtime.agents.mockReturnValue({ state: 'value', value: [{ ...claude, status: 'missing' }] })
+  runtime.signIn.mockResolvedValue({ success: true, data: { kind: 'unauthenticated' } })
+  await render()
+  await waitForCondition(() => !!row('spare')?.textContent!.includes(translateSessionMessage('harnessCatalog.notInstalled', { name: 'Claude Code' })), 'the row says what is missing')
+  expect(row('spare')!.textContent).not.toContain(words('subscriptions.connections.signedOut'))
+  expect(row('spare')!.querySelector('[data-testid="model-sign-in-spare"]')).toBeNull()
+})
+
+it('says it is reading again, not how the last reading ended, when the page is opened once more', async () => {
+  savedClaudeAccounts()
+  runtime.signIn.mockResolvedValue({ success: true, data: { kind: 'unknown' } })
+  await render()
+  await waitForCondition(() => !!row('spare')?.textContent!.includes(words('customModels.signInUnread')), 'the first reading gave no answer')
+  const answer = Promise.withResolvers<unknown>()
+  runtime.signIn.mockReturnValue(answer.promise)
+  // Not awaited: it ends with the reading, which is still to be answered.
+  void queryClient.invalidateQueries()
+  await waitForCondition(() => !!row('spare')!.textContent!.includes(words('customModels.signInReading')), 'the second reading is shown as one')
+  expect(row('spare')!.textContent).not.toContain(words('customModels.signInUnread'))
+  answer.resolve({ success: true, data: { kind: 'authenticated' } })
+  await waitForCondition(() => !!row('spare')!.querySelector('[data-testid="model-switch-spare"]'), 'the account can be used')
+})
+
 it('keeps saying it is reading until both the accounts and the CLIs have been read', async () => {
   savedClaudeAccounts()
   runtime.signIn.mockResolvedValue({ success: true, data: { kind: 'unauthenticated' } })
