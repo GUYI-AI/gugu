@@ -558,11 +558,16 @@ it('an ask of the host, not of the agent, is not answered from the bell: its lin
 it('a request is answered on its line, which stays open; once decided it says so in place of the buttons', async () => {
   const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
   state.sessions = []
-  const acceptRequest = vi.fn(async () => ({ kind: 'group' as const, chatId: 'new-chat', name: 'Room' }))
+  const acceptRequest = vi.fn(async () => ({ kind: 'group' as const, chatId: 'new-chat', name: 'Room', created: true }))
   const refreshRequests = vi.fn(async () => {})
   const toast = vi.fn()
   decideInvitation.mockRejectedValue(new Error('member_limit_reached'))
-  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { acceptRequest, refreshRequests } as never, toast })
+  const sender = { id: 'ann', type: 'human' as const, display_name: 'Ann', avatar: null }
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { refreshRequests }, requests: {
+    acceptRequest,
+    friendRequests: [{ direction: 'received', request: { id: 'r1', sender_id: 'ann', receiver_id: 'user-1', sender, message: null, status: 'pending', created_at: new Date().toISOString() } }],
+    groupInvitations: [{ id: 'i1', chat_id: 'g1', group_name: 'Room', inviter_user_id: 'bo', inviter_type: 'human', inviter_name: 'Bo', inviter_owner_name: '', invitee_user_id: 'user-1', invitee_name: 'Me', invitee_type: 'human', decision_user_id: 'user-1', owner_will_join: false, message: '', status: 'pending', created_at: new Date().toISOString() }],
+  }, toast })
   state.mobile = false
   await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
   const requests = [

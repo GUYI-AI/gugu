@@ -588,6 +588,7 @@ export default {
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
     "sessionExpired": "Your sign-in has expired. Please sign in again.",
+    "accountSuspended": "This account has been suspended and can’t sign in. If you have questions, contact your administrator, or use “Contact us” on the Gugu website.",
     "sessionUnverified": "Your sign-in could not be verified. Try again, or sign out and sign in again.",
     "sessionStorageFailed": "Your local sign-in state could not be updated. Please try again.",
     "notSignedIn": "You are not signed in.",
