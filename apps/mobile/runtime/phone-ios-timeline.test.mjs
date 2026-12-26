@@ -85,6 +85,16 @@ test('a stopped reply ran until the stop', async () => {
   assert.equal(turn.endedAt - turn.startedAt, 12_000)
 })
 
+test('a reply stopped before the phone recorded anything is not timed from the task before', async () => {
+  const done = job('done'), stopped = job('cancelled')
+  done.events = [{ type: 'message_end', message: { role: 'user', content: done.prompt, timestamp: 1_000 } },
+    { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }], stopReason: 'stop', timestamp: 2_000 } }]
+  stopped.cancelledAtMs = 7_200_000
+  const turn = (await readNativeTimeline({ ...input(), jobs: [done, stopped] })).turns[1]
+  assert.equal(turn.outcome.kind, 'cancelled')
+  assert.equal(turn.endedAt - turn.startedAt, 0)
+})
+
 test('after the calendar is lost the owner keeps the session, with one line where the agent stopped seeing it', async () => {
   const said = (epoch, text, more = {}) => {
     const row = { ...job('done'), prompt: text, ...more }
