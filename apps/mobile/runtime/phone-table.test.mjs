@@ -337,3 +337,10 @@ test('iPhone: the same, through its own runtime and its own reading', async () =
   assert.deepEqual(reads, [['phone_file_read', { file_path: link }]])
   assert.equal(kept.at(-1).at(-1).content[0].text, shown)
 })
+
+test('a sheet that compares things row by row has nothing to add up, and no chart or table is drawn of it', () => {
+  const sheet = '项目,云洁 S3,拾光 X1\n价格,2999,3999\n吸力(Pa),12000,18000\n拖地,旋转双拖布,滚筒拖布\n噪音(dB),62,66\n避障,结构光,三目视觉\n用户好评,拖得干净,地毯能过\n'
+  const { answer } = tableAnswer(sheet, {})
+  assert.deepEqual([answer.put_in_page, answer.results], [[], []])
+  assert.match(answer.next, /phone_file_read/)
+})

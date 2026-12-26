@@ -57,7 +57,8 @@ function readTable([head, ...all]) {
     return inIt ? values[i][o] ?? 0 : 0
   }))) === round(column[r]))
   const odd = all.filter((row, r) => marked[r] && !addsUp(row, r)), kept = values.map((column) => column.filter((_, r) => !marked[r]))
-  const isValue = columns.map((_, i) => kept[i].filter((n) => n !== null).length > rows.length / 2)
+  // Words are the exception in a column of figures. A sheet comparing things row by row mixes both: nothing there adds up.
+  const isValue = columns.map((_, i) => kept[i].filter((n) => n !== null).length > rows.length / 2 && column(rows, i).filter((cell, r) => cell && kept[i][r] === null).length <= rows.length / 3)
   return { columns, rows, odd, times, values: kept, isValue, isName: columns.map((_, i) => !times[i]?.steps && !isValue[i] && new Set(column(rows, i)).size > 1 && new Set(column(rows, i)).size <= MAX_GROUPS) }
 }
 
@@ -168,7 +169,7 @@ export function tableAnswer(text, args, file) {
   const long = raw.find((row) => row.length > raw[0].length)
   if (long) throw fail('unsupported', `A row has more cells than the header row: ${long.join(' | ').slice(0, 200)}`)
   const table = readTable(raw), full = args.value === undefined ? everyTotal(table, pieces, file) : drawn(totals(table, args), args.group_by?.join(' / ') || undefined, pieces, file)
-  const told = (answer) => ({ ok: true, put_in_page: Object.keys(pieces).map(markOf), ...answer, next: NEXT })
+  const told = (answer) => ({ ok: true, put_in_page: Object.keys(pieces).map(markOf), ...answer, next: Object.keys(pieces).length ? NEXT : 'No column of this table holds figures to add up: read it with phone_file_read.' })
   return { answer: told(JSON.stringify(full).length > MAX_ANSWER ? shortened(full) : full), pieces }
 }
 
