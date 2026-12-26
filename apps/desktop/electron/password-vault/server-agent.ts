@@ -1,7 +1,7 @@
 import type { GuguMcpContext } from '../acp-engine-utils'
 import { passwordNativeMcpIdentity } from '../mcp/password-native-identity'
 import type { PasswordApproval, PasswordSaveRequest } from '@gugu/core/shared/passwordBetaProtocol'
-import { openPasswordRequest } from './beta-messages'
+import { openPasswordRequest, unlessStopping } from './beta-messages'
 import type { SaveProposal } from './beta-save'
 import { httpsOrigin } from './schema'
 import { PASSWORD_DESKTOP_AWAY, PasswordAccountNotShownError, PasswordDesktopAwayError, releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp, type WindowFill, type WindowRun } from './server-delivery'
@@ -89,7 +89,7 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
         if (!waiting.includes(value.status)) return done(value)
       } catch (error) {
         // The window shows another account now: what this one had open there ended with the switch.
-        if (error instanceof PasswordAccountNotShownError) return done({ status: 'invalidated' })
+        if (error instanceof PasswordAccountNotShownError) { await unlessStopping(); return done({ status: 'invalidated' }) }
         // Offline for a moment, or starting: keep polling.
       }
       if (Date.now() > until) return done({ status: 'expired' })
