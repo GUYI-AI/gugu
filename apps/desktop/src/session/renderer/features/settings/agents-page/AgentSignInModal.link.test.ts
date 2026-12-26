@@ -69,7 +69,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
   }),
 }));
 
-const { AgentSignInModal } = await import('./AgentSignInModal');
+const { AgentSignInModal, LinkSignIn } = await import('./AgentSignInModal');
 
 const LINK = 'https://claude.ai/oauth/authorize?code=true';
 
@@ -246,6 +246,15 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
     await render();
     expect(q('agent-sign-in-failed')?.textContent).toContain('agentsPage.loginFailureNative');
     expect(q('agent-sign-in-failed')?.textContent).not.toContain('/home/private');
+  });
+
+  it.each([['not-installed', false], ['native-login-refused', true]] as const)('in the add-model dialog, %s offers a new link by retrying: %s', async (reason, offered) => {
+    mocks.startFailure = new LoginRefusedError('raw diagnostic', reason);
+    const inline = { mode: 'code' as const, queue: { current: Promise.resolve() }, prepare: async () => ({ connectionId: 'new', confirm: async () => {}, cancel: async () => {} }), onBack: vi.fn(), onCancel: vi.fn(), onRetry: vi.fn() };
+    await act(async () => root.render(React.createElement(LinkSignIn, { providerId: 'claude', providerName: 'Claude Code', methodId: 'login', onSuccess: vi.fn(), onClose: vi.fn(), inline } as unknown as React.ComponentProps<typeof LinkSignIn>)));
+    const shown = q('subscription-authorization')?.textContent;
+    expect(shown).toContain(reason === 'not-installed' ? 'agentsPage.loginFailureNotInstalled' : 'agentsPage.loginFailureNative');
+    expect(shown?.includes('customModels.authorization.incomplete')).toBe(offered);
   });
 
   it('localizes the structured timeout received from the login replica', async () => {

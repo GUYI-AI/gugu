@@ -430,7 +430,7 @@ export function LinkSignIn({
   );
   if (inline) {
     return <SubscriptionAuthPanel phase={signInPhase()} link={link} userCode={login?.userCode}
-      codeEntry={signInCode()} browser={browser} failure={failure} mode={inline.mode} onClose={onClose} onBack={inline.onBack} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
+      codeEntry={signInCode()} browser={browser} failure={failure} notInstalled={startFailure?.reason === 'not-installed'} mode={inline.mode} onClose={onClose} onBack={inline.onBack} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
   }
   return (
     <>
