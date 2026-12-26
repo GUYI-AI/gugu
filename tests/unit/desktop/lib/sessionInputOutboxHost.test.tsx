@@ -390,6 +390,24 @@ describe('native input shell lifecycle', () => {
     expect(new Set(scope.send.mock.calls.map(([request]) => request.clientRequestId))).toEqual(new Set([input.id]))
   })
 
+  it('does not send again at every heartbeat of a computer whose line does not answer', async () => {
+    const computer = (seen: string) => [{ device_id: 'computer', is_online: true, last_seen_at: seen, capabilities: { host_kind: 'server', remote_protocol: 18 } }]
+    scope.phones = computer('2026-01-01T00:00:00Z')
+    updateDeviceSessions('computer', { cached: false, connected: true, sessions: [{ conversationId: 'task', nativeInputVersion: 2 }] as never })
+    scope.send.mockRejectedValue(new DeviceRpcChannelError('no answer to taskhost.attach', 'unreachable'))
+    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
+    await act(async () => { await enqueueSessionInput({ deviceId: 'computer', sessionId: 'task', text: 'no line', queued: false }) })
+    await vi.waitFor(() => expect(rows()[0]?.failure).toEqual({ code: 'host-offline' }))
+    for (let count = 0; count < 3; count++) await act(kick)
+    const tried = scope.send.mock.calls.length
+    expect(tried).toBeGreaterThan(0)
+    for (const minute of ['01', '02']) {
+      scope.phones = computer(`2026-01-01T00:${minute}:00Z`)
+      await act(async () => { await harness.render(<SessionInputOutboxHost accountId={scope.owner} />); await settle() })
+    }
+    expect(scope.send).toHaveBeenCalledTimes(tried)
+  })
+
   it('keeps offline text visibly queued, then sends once when the host returns, without opening a chat envelope', async () => {
     scope.send.mockImplementation(async (request: { clientMessageId: string; text: string }) => {
       scope.received.set(request.clientMessageId, request.text)
