@@ -66,6 +66,8 @@ const HARDENED: Readonly<Record<string, readonly string[]>> = {
  * read-only in the sandbox (`project-guard.ts`). In every other project git runs as it always did.
  */
 const SANDBOXED: Readonly<Record<string, readonly string[]>> = { fetch: ['--no-recurse-submodules'], pull: ['--no-recurse-submodules'] };
+/** In a sandboxed project large files come from the LFS server only. */
+const NO_LFS_FOLDER = 'lfs.customtransfer.lfs-standalone-file.path=false';
 const SANDBOXED_CONFIG: Readonly<Record<string, readonly string[]>> = { diff: ['diff.autoRefreshIndex=false'], add: ['core.fsmonitor=false'] };
 
 export function hardenGitArgs(args: readonly string[], sandboxed = false): string[] {
@@ -74,7 +76,7 @@ export function hardenGitArgs(args: readonly string[], sandboxed = false): strin
   if (!subcommand) return [...args];
   const missing = [...HARDENED[subcommand] ?? [], ...(sandboxed && SANDBOXED[subcommand]) || []]
     .filter((flag) => !args.includes(flag) && !args.includes(flag.split('=')[0]!));
-  const config = [...(RUNS_HOOKS.has(subcommand) ? [] : ['core.hooksPath=/dev/null']), ...(sandboxed && SANDBOXED_CONFIG[subcommand]) || []];
+  const config = [...(RUNS_HOOKS.has(subcommand) ? [] : ['core.hooksPath=/dev/null']), ...(sandboxed ? [NO_LFS_FOLDER, ...SANDBOXED_CONFIG[subcommand] ?? []] : [])];
   const locks = sandboxed && subcommand === 'status' && !args.includes('--no-optional-locks') ? ['--no-optional-locks'] : [];
   return [...config.flatMap((one) => ['-c', one]), ...locks, ...args.slice(0, i + 1), ...missing, ...args.slice(i + 1)];
 }

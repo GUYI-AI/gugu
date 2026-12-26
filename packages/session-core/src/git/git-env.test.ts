@@ -32,14 +32,15 @@ describe('hardenGitArgs', () => {
     }
   });
 
-  it('in a project a sandbox has run in, goes into no submodule and writes nothing for a read', () => {
+  it('in a project a sandbox has run in, goes into no submodule, writes nothing for a read and takes large files from the LFS server only', () => {
     const hardened = (...args: string[]) => hardenGitArgs(args, true);
-    expect(hardened('fetch', 'origin')).toEqual(['-c', 'core.hooksPath=/dev/null', 'fetch', '--no-recurse-submodules', 'origin']);
-    expect(hardened('pull')).toEqual(['pull', '--no-recurse-submodules']);
-    expect(hardened('add', '-A')).toEqual(['-c', 'core.fsmonitor=false', 'add', '-A']);
-    expect(hardened('status')).toEqual(['-c', 'core.hooksPath=/dev/null', '--no-optional-locks', 'status', '--ignore-submodules=dirty']);
-    expect(hardened('diff').slice(0, 4)).toEqual(['-c', 'core.hooksPath=/dev/null', '-c', 'diff.autoRefreshIndex=false']);
-    expect(hardened('commit', '-m', 'x')).toEqual(['commit', '-m', 'x']);
+    const lfs = ['-c', 'lfs.customtransfer.lfs-standalone-file.path=false'];
+    expect(hardened('fetch', 'origin')).toEqual(['-c', 'core.hooksPath=/dev/null', ...lfs, 'fetch', '--no-recurse-submodules', 'origin']);
+    expect(hardened('pull')).toEqual([...lfs, 'pull', '--no-recurse-submodules']);
+    expect(hardened('add', '-A')).toEqual([...lfs, '-c', 'core.fsmonitor=false', 'add', '-A']);
+    expect(hardened('status')).toEqual(['-c', 'core.hooksPath=/dev/null', ...lfs, '--no-optional-locks', 'status', '--ignore-submodules=dirty']);
+    expect(hardened('diff').slice(0, 6)).toEqual(['-c', 'core.hooksPath=/dev/null', ...lfs, '-c', 'diff.autoRefreshIndex=false']);
+    expect(hardened('commit', '-m', 'x')).toEqual([...lfs, 'commit', '-m', 'x']);
   });
 
   it('runs a project\'s hooks for a commit, and none for the fetch and status Gugu runs by itself', async () => {
