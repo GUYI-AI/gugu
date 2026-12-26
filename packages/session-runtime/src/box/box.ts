@@ -167,11 +167,11 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, ke
  * Makes `launcher`: a program that is this git, inside. What the project's settings have git run then runs inside too, and can
  * do there what the agent can (git-lfs writes in the repository), with the person's own git settings to read.
  */
-export async function boxedGit(launcher: string, git: string, { folder, repository, keep }: { folder: string; repository: string; keep: readonly string[] }, words: Words, load: SrtLoader = loadSrt): Promise<string> {
+export async function boxedGit(launcher: string, git: string, place: Pick<AgentSandboxPlan, 'write' | 'read' | 'keep'>, words: Words, load: SrtLoader = loadSrt): Promise<string> {
   const srt = await startSrt(load, words), home = homedir();
   const settings = existing([join(home, '.gitconfig'), join(home, '.config/git')]);
-  const argv = await wrapped(srt, `eval "exec ${quote(git)} $GUGU_GIT_ARGS"`, folder,
-    { write: [folder], read: [...isWithin(repository, folder) ? [] : [repository], ...settings, ...await programFolders([git], home, words)], keep: [...keep], hide: [] });
+  const argv = await wrapped(srt, `eval "exec ${quote(git)} $GUGU_GIT_ARGS"`, home,
+    { ...place, read: [...place.read, ...settings, ...await programFolders([git], home, words)], hide: [] });
   await writeFile(launcher, `#!/bin/bash
 q="'" escaped="'\\''"
 for one; do GUGU_GIT_ARGS+=" '\${one//$q/$escaped}'"; done

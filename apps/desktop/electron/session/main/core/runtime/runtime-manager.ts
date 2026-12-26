@@ -42,7 +42,8 @@ const nativeRuntimePath: RuntimePath = {
 };
 
 /** The commands that can run a program the repository's settings name while they only read (`@@@git-program`). */
-const READS = new Set(['status', 'diff', 'diff-tree', 'log', 'show', 'cat-file', 'ls-files']);
+const READS = new Set(['status', 'diff', 'diff-tree', 'log', 'show', 'cat-file', 'ls-files', 'merge-tree', 'remote show']);
+const reads = (args: readonly string[]) => { const [command, what] = args.filter((arg) => !arg.startsWith('-')); return READS.has(command!) || READS.has(`${command} ${what}`); };
 
 class DynamicGitExec implements BoundExec {
   readonly file = 'git';
@@ -78,7 +79,7 @@ class DynamicGitExec implements BoundExec {
 
   private async current(args: readonly string[]): Promise<BoundExec> {
     return createBoundExec({
-      file: READS.has(args.find((arg) => !arg.startsWith('-'))!) ? await gitProgram(this.cwd) : getGitExecutable(this.connectionId),
+      file: reads(args) ? await gitProgram(this.cwd) : getGitExecutable(this.connectionId),
       cwd: this.cwd,
       env: this.env,
     });

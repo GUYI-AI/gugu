@@ -137,7 +137,7 @@ describe('boxed', () => {
     const { srt, load } = fakeSrt();
     vi.resetModules();
     const { boxedGit } = await import('./box');
-    const launcher = await boxedGit(join(root, 'launcher'), program, { folder: project, repository: join(root, 'elsewhere/.git'), keep: [join(project, '.claude')] }, (await sandboxPlan()).failed, load);
+    const launcher = await boxedGit(join(root, 'launcher'), program, { write: [project], read: [join(root, 'elsewhere/.git')], keep: [join(project, '.claude')] }, (await sandboxPlan()).failed, load);
     const given = ['log', '--format=%H a  b', "it's", '$HOME "x" \\', '', '文件 1.txt', '*'];
     expect(execFileSync(launcher, given, { cwd: project, encoding: 'utf8' })).toBe(`${project}\n${given.map((one) => `[${one}]\n`).join('')}`);
     const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowWrite: string[]; allowRead: string[]; denyWrite: string[] } };

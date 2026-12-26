@@ -130,6 +130,6 @@ it('where a sandboxed session works, only what reads for Gugu is run by the git 
   await lease.release();
   expect([...new Set(readFileSync(join(root, 'boxed'), 'utf8').trim().split('\n'))].sort()).toEqual(['diff', 'log', 'status']);
   expect(mocks.boxedGit).toHaveBeenCalledOnce();
-  expect(mocks.boxedGit).toHaveBeenCalledWith(expect.any(String), join(root, 'git'), { folder: project, repository: join(project, '.git'), keep: expect.arrayContaining([join(project, '.claude')]) }, expect.anything());
-  expect(await Promise.all([project, join(project, 'sub'), root, join(root, 'server'), `${project}-other`].map(sandboxWorksIn))).toEqual([true, true, true, false, false]);
+  expect(mocks.boxedGit).toHaveBeenCalledWith(expect.any(String), join(root, 'git'), { write: [project], read: [], keep: expect.arrayContaining([join(project, '.claude')]) }, expect.anything());
+  expect([project, join(project, 'sub'), root, join(root, 'server'), `${project}-other`].map(sandboxWorksIn)).toEqual([true, true, true, false, false]);
 }, 60_000);
