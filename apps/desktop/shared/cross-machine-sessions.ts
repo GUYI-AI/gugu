@@ -250,11 +250,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     // 对端的工具错误原样带回(那台机器上同一个工具会说的那句话),前面点名是哪台机器。
     if (response.error) {
       const { code, message } = response.error
-      // Older hosts have no dedicated code for the two missing-row errors. Match only their wire
-      // prefix, before adding the device label; never interpret a different typed failure as absence.
-      const legacyMissing = code === 'session_action_failed' &&
-        (message === 'session not found on this machine' || message.startsWith('session not found on this machine — '))
-      const Failure = code === 'session_not_found' || legacyMissing ? RemoteSessionNotFound : CrossMachineError
+      const Failure = code === 'session_not_found' ? RemoteSessionNotFound : CrossMachineError
       throw new Failure(code || 'SESSION_REMOTE_ERROR', `on ${describe(device)}: ${message}`)
     }
     const result = response.result as { value?: unknown; protocol?: number } | undefined

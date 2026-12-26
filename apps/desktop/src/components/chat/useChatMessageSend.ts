@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildRosterNameIndex } from '@gugu/core/shared/rosterNameMatching.mjs'
 import { activeMentionPicks, firstMentionedUserId, type MentionCandidate } from '@/lib/mention'
@@ -8,11 +8,11 @@ import { scheduleComposerFocus } from '@/lib/focusComposer'
 import { rendererLogger } from '@/lib/log'
 import { chatSendFailureNotice } from './chatSendFailureNotice'
 import { useToast } from '../toastContext'
-import { mergeIntoDraft, revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraftState } from './useChatDraft'
+import { mergeIntoDraft, type ChatDraftState } from './useChatDraft'
 import { contentWithQuote } from './messageQuoteContent'
 import { copiesToCome } from './draftPhotos'
 import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
-import { useChatStore, type DraftAudience } from '../../store/chatContext'
+import { revokeAttachmentPreviewUrls, useChatStore, withPreviewUrl, type DraftAudience } from '../../store/chatContext'
 import { holdUnsent } from '@/lib/unsentNotices'
 import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
@@ -34,7 +34,7 @@ type SendSubmission = {
 export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAudience, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
   const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, groupMembers, heldBack } = props
   const { attachments, mentionTargets } = draft
-  const { writeDraft, takeDraftAudience, returnDraftAudience } = useChatStore('writeDraft', 'takeDraftAudience', 'returnDraftAudience')
+  const { takeDraftAudience, returnDraftAudience } = useChatStore('takeDraftAudience', 'returnDraftAudience')
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const { toast } = useToast()
@@ -42,13 +42,6 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
   const sendingRef = useRef(false)
   const submissions = useRef(new Map<string, SendSubmission>())
   const draftChatId = chatId ?? null
-  const activeChatIdRef = useRef(draftChatId)
-  activeChatIdRef.current = draftChatId
-  const composing = useRef(true)
-  useEffect(() => {
-    composing.current = true
-    return () => { composing.current = false }
-  }, [])
   const rosterNameIndex = useMemo(() => buildRosterNameIndex(groupMembers ?? []), [groupMembers])
   const annotations = annotationDraft?.items ?? EMPTY_COMMENTS
   const planFor = useCallback((text: string) => {
@@ -119,7 +112,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
         annotationDraft?.submitted(annotated)
         if (attempt.succeeded() && submissions.current.get(scope) === submission) submissions.current.delete(scope)
         // The outbox now holds the sent files and their previews.
-        revokeAttachmentPreviewUrls(attachments)
+        revokeAttachmentPreviewUrls(held)
         if (!mobile && isGroupChat && currentUserId && chatId && !whisperTarget) {
           const first = firstMentionedUserId(typed, delivery.explicit, members)
           if (first !== undefined) rememberGroupMention(currentUserId, chatId, first)
@@ -137,19 +130,13 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
         // Words go back only to whom they were written for: a box given another audience meanwhile keeps its own.
         const putBack = () => {
           if (chatId && !returnDraftAudience(chatId, audience, isWhisper)) return false
-          if (composing.current && activeChatIdRef.current === draftChatId) {
-            // Preserve edits made while sending; the restored draft reacquires the same files' previews.
-            writeDraft(chatId, { at: 'start', text: typed })
-            draft.setMentionTargets(current => [...mentions, ...current.filter(item => !mentions.some(mention => mention.userId === item.userId))])
-            draft.setAttachments(current => [...unsent.map(withPreviewUrl), ...current])
-          } else if (chatId) {
-            draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
-          }
+          // Merged into the draft as it is now, so edits made while sending stay.
+          if (chatId) draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
           return true
         }
         const back = putBack()
-        // The restored draft now owns its preview. Release the submission's holder.
-        revokeAttachmentPreviewUrls(attachments)
+        // The restored draft holds its own previews.
+        revokeAttachmentPreviewUrls(held)
         if (back && unchanged) submission.revision = draft.revisionOf(draftChatId)
         if (back || (!typed && !files.length)) return attempt.failed(chatSendFailureNotice(files, error, t))
         // What could not go back is kept in the notice until the person puts it back or closes it. It belongs to
@@ -192,6 +179,8 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       }
     }
     let rollback: (() => void) | undefined
+    // Clearing the box lets go of its previews: the send holds them until the outbox does.
+    const held = attachments.map(withPreviewUrl)
     try {
       draft.clear(typed)
       rollback = await send(draft.revisionOf(draftChatId))
@@ -200,7 +189,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
       setSending(false)
     }
     rollback?.()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, heldBack, whisperTarget, writeDraft, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, heldBack, whisperTarget, takeDraftAudience, returnDraftAudience, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

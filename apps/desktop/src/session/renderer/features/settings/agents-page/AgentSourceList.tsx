@@ -21,7 +21,7 @@ export function agentVersion(version: string | null | undefined) {
   return version ? `v${version.replace(/^v/, '')}` : null;
 }
 
-export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy, hasUpdate, install, upgrade, onSelect }: {
+export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy, hasUpdate, named, replaces, managedOffered, install, upgrade, onSelect }: {
   vm: HostDependencyInstallation;
   agent: AgentPayload | undefined;
   active: Installation | undefined;
@@ -30,6 +30,12 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
   managed: Installation | undefined;
   busy: boolean;
   hasUpdate: boolean;
+  /** The program the person named to run, if they named one. */
+  named: string | null;
+  /** Installing Gugu's copy takes over from the one shown, so the button says it switches. */
+  replaces: boolean;
+  /** Gugu can install its own copy of this program. */
+  managedOffered: boolean;
   install: (() => void) | undefined;
   upgrade: (() => void) | undefined;
   onSelect: (kind: SourceKind) => void;
@@ -42,8 +48,8 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
   const latest = agentVersion(active?.latestVersion ?? agent?.latestVersion);
   const action = vm.lastInstallError && install ? install : available ? upgrade : install ?? upgrade;
   const actionLabel = failure ? 'agentsPage.retry'
-    : available ? 'agentsPage.programUpgrade' : 'apps.installAction';
-  const copies = ([['local', local], ['managed', managed]] as const).filter(([kind, copy]) => kind === 'local' ? copy?.status === 'available' : !!install);
+    : replaces ? 'agentsPage.installAndSwitch' : available ? 'agentsPage.programUpgrade' : 'apps.installAction';
+  const copies = ([['local', local], ['managed', managed]] as const).filter(([kind, copy]) => kind === 'local' ? copy?.status === 'available' : managedOffered);
   return (
     <div className="gg-settings-surface overflow-hidden" data-testid="agent-installation-row">
       <div className="flex min-h-20 items-center justify-between gap-3 px-4 py-4">
@@ -51,8 +57,9 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <strong className="text-xl font-semibold tabular-nums">
               {available ? agentVersion(active.version) ?? translate('agentsPage.sourceVersionUnknown')
-                : translate(active?.status === 'error' ? 'agentsPage.stateBroken' : 'agentsPage.notInstalled')}
+                : translate(active?.status === 'error' ? 'agentsPage.stateBroken' : named ? 'agentsPage.selectedCopyGone' : 'agentsPage.notInstalled')}
             </strong>
+            {!available && named && <span className="break-all text-xs text-foreground-muted">{named}</span>}
             {available && inUse && <span className="text-xs text-foreground-muted">{translate(SOURCE_LABELS[inUse])}</span>}
             {available && hasUpdate && <span className="rounded-full bg-primary-button-background px-2 py-1 text-xs text-primary-button-foreground">
               {translate('agentsPage.updateAvailable')}{latest && ` ${latest}`}
@@ -68,8 +75,9 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
         <p className="whitespace-pre-line break-words">{failure.message}</p>
         <InstallFailureDetails failure={failure} />
       </div>}
-      {!available && !failure && !busy && agent?.lookup && <div className="px-4 pb-4"><AgentLookupLine lookup={agent.lookup} onCheck={vm.refresh} /></div>}
-      {(available || progressing) && copies.length > 0 && <div role="radiogroup" aria-label={translate('agentsPage.sourceHeading')} className="grid gap-1 p-2 pt-0">
+      {/* What auto-detection saw on PATH says nothing about a program named by hand that is gone; the header names it. */}
+      {!available && !failure && !busy && (!named || active?.status === 'error') && agent?.lookup && <div className="px-4 pb-4"><AgentLookupLine lookup={agent.lookup} onCheck={vm.refresh} /></div>}
+      {(available || progressing || replaces || !install) && copies.length > 0 && <div role="radiogroup" aria-label={translate('agentsPage.sourceHeading')} className="grid gap-1 p-2 pt-0">
         {copies.map(([kind, copy]) => (
           <label key={kind} className="flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-sm has-[:checked]:bg-row-selected has-[input:enabled]:cursor-pointer has-[input:enabled]:hover:bg-row-hover">
             <input type="radio" className="peer sr-only focus-visible:[&+span]:outline focus-visible:[&+span]:outline-offset-2"
