@@ -79,7 +79,8 @@ function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBound
  * in the fold process: folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the main
  * thread every viewer, tunnel and inbox waits behind it. It starts from the last checkpoint and reads only what either
  * source grew since. `live`: it follows what is written next, for a session open on the main thread
- * (`fold-worker.ts`); else it reads to now and stops, for the index. This thread is the only writer of the checkpoint.
+ * (`fold-worker.ts`); else it reads to now and stops, for the index. This process saves the checkpoint; the main process
+ * also clears it when replacing the journal, under the same lock (see checkpoint-write.ts).
  */
 export async function openFold(request: FoldRequest, options: {
   live: boolean;

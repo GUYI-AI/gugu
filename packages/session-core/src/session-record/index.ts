@@ -6,7 +6,8 @@
  * `@gugu/session-core/session-record/contract` 那条出口 —— 从这里取会把 node 依赖拖进浏览器包。
  */
 export * from './contract';
-export { resolveRolloutFile } from './sources/codex-jsonl';
+export { resolveSessionFile as resolveClaudeSessionFile } from './sources/claude-jsonl';
+export { resolveRolloutFile, rolloutPrefixes } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
 export { identityKeys } from './runtime-turn';
 export { slimTurn } from './slim-turn';

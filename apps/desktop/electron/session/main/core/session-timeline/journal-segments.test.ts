@@ -14,7 +14,7 @@ vi.mock('../sessions/native-prompt-receipts', () => ({ keepNativePromptReceipts:
 vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('./locate', async (original) => ({ ...await original<typeof import('./locate')>(), sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { journalCommittedTurn, journalConversion, journalLineId, journalLocator, ensureJournal, fillJournalTurn, keepHeldTurnsWhole, heldTurnKeys } = await import('../sessions/session-journal');
+const { journalCommittedTurn, releaseHeldTurn, journalConversion, journalLineId, journalLocator, ensureJournal, fillJournalTurn, keepHeldTurnsWhole, heldTurnKeys } = await import('../sessions/session-journal');
 const { encodeJournalTurn } = await import('@gugu/session-core/session-record');
 const { openFold } = await import('./fold');
 const { rename, unlink } = await import('node:fs/promises');
@@ -525,4 +525,35 @@ it('a turn committed before the session named any record has no record: placed b
   await appendFile(env.rollouts[0]!, lines(2));
   await env.commit(0, turn(2));
   expect(await env.drawn()).toEqual([['q1', 'a1'], ['q2', 'a2']]);
+});
+
+it('inspects journal references against the right source line without touching the session', async () => {
+  const { inspectJournal } = await import('@tooling/inspect-journal');
+  const { rollouts, commit, request } = await session();
+  for (const [source, n] of [[0, 1], [1, 2]]) {
+    await appendFile(rollouts[source], '\n'.repeat(n) + lines(n));
+    await commit(source, turn(n));
+    // The host releases a stored turn before switching records. Otherwise the next source writes it whole.
+    if (source === 0) await releaseHeldTurn('S', journalLineId(turn(n)));
+  }
+  await commit(1, turn(3));
+  const dir = request.journal.roots[0];
+  const paths = [join(dir, 'S.v2.jsonl'), ...rollouts];
+  const snapshot = () => Promise.all(paths.map(path => readFile(path, 'utf8')));
+  const before = await snapshot();
+  const report: string[] = [];
+  await inspectJournal('S', dir, [], false, line => report.push(line));
+  expect(report).toHaveLength(3);
+  expect(report[0]).toContain('message:msg_1/text" resolved');
+  expect(report[0]).toContain(THREADS[0] + '.jsonl:5');
+  expect(report[1]).toContain(THREADS[1] + '.jsonl:6');
+  expect(report[2]).toContain('message:msg_3/text" missing');
+  expect(report.join('\n')).not.toContain('a1"');
+  const messages: string[] = [];
+  await inspectJournal('S', dir, [], true, line => messages.push(line));
+  expect(messages[0]).toContain('assistant "a1"');
+  expect(messages[1]).toContain('assistant "a2"');
+  expect(await snapshot()).toEqual(before);
+  await expect(readFile(request.checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(inspectJournal('../S', dir, [], true, () => {})).rejects.toThrow('Invalid session id');
 });
