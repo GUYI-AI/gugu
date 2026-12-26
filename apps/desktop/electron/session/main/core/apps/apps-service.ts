@@ -603,7 +603,12 @@ export class AppsService {
       const stagedDigest = createHash('sha256').update(readManifestText(staging)).digest('hex');
       assertConsentedInstall(stagedDigest, consentedDigest);
 
-      if (fs.existsSync(target)) {
+      const replaced = fs.statSync(target, { throwIfNoEntry: false });
+      if (replaced) {
+        // Later than the one it replaces, also when the clock has not moved on: a folder's times and number are what
+        // tell two installs apart (installedBundleId), and a file system gives a freed number out again at once.
+        const landed = Math.max(Date.now(), Math.ceil(replaced.mtimeMs) + 1) / 1000;
+        fs.utimesSync(staging, landed, landed);
         if (variantState) this.cacheVariant(manifest.id, variantState.active, target);
         displaced = path.join(this.rootDir, `${TRASH_PREFIX}${manifest.id}-${randomHex()}`);
         fs.renameSync(target, displaced);
