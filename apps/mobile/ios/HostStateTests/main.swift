@@ -164,7 +164,9 @@ final class FixtureModel: GuguModelCompleting {
                 let said = fixtureModel.asked.filter { $0["role"] as? String != "system" }
                 precondition(said.allSatisfy { $0["role"] as? String == "user" }, "\(said)")
                 let words = said.compactMap { $0["content"] as? String }
-                precondition(words.count == 5 && [words[0], words[2], words[4]] == ["fixture", "second", "third"], "\(said)")
+                // What the owner typed here is told to the model with where it came from (#6687).
+                let typed = ["fixture", "second", "third"].map { "\($0)\n[From your owner, straight into this session; they read what you print here.]" }
+                precondition(words.count == 5 && [words[0], words[2], words[4]] == typed, "\(said)")
                 precondition(words[1].contains("was stopped before it was finished") && words[1] == words[3], "\(said)")
             }
             try host.stop()
