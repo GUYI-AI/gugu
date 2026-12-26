@@ -103,7 +103,7 @@ function projectCatalogLookupKeys(): string[] {
 function interpolationVariables(message: string): string[] {
   return [...message.matchAll(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g)]
     .map((match) => match[1])
-    .filter((name) => name !== 'brand')
+    .filter((name) => name !== 'brand' && name !== 'brandLowercaseDefault')
     .sort();
 }
 
