@@ -194,17 +194,20 @@ describe('password_run card at every text size', () => {
     expect(reading.inspected).toEqual({ ...whole, clipped: 1 })
     expect(reading.dom).toBe(Math.round(reading.computed))
   })
-  it.each([667, 844])('keeps a running card whole in the room above the composer, its command giving way (%spx tall)', async (height) => {
+  it.each([[844, 1], [667, 2], [667, 4], [844, 8]])('keeps a running card whole in the room above the composer (%spx tall, %s saved entries)', async (height, entries) => {
     await page.viewport(390, height)
     const host = document.body.appendChild(document.createElement('div'))
     host.style.width = '366px'
-    const dispose = mountPasswordRequestCard(host, { ...request, name: 'Check the key', description: 'Says whether the key works.', command: Array.from({ length: 20 }, (_, at) => `echo ${at}`).join('\n'),
+    const secrets = Array.from({ length: entries }, (_, at) => ({ env: `KEY_${at}`, credential: `Entry ${at}`, credentialId: `c${at}`, field: 'API Key' }))
+    const dispose = mountPasswordRequestCard(host, { ...request, secrets, name: 'Check the key', description: 'Says whether the key works.', command: Array.from({ length: 20 }, (_, at) => `echo ${at}`).join('\n'),
       requestId: 'r', origin: 'https://api.example.com', agent: 'a', sessionTitle: 'Task', sessionId: 's', deviceId: 'd', expiresAt: 0, running: true as const }, { translate: defaultChatTranslator, locale: () => 'en-US' })
     try {
       const card = host.querySelector<HTMLElement>('[data-password-run]')!
       await expect.poll(() => card.getBoundingClientRect().height).toBeLessThanOrEqual(height * 0.6 + 1)
-      const box = card.querySelector('[data-run-command]')!.parentElement!.getBoundingClientRect(), foot = card.querySelector('.gg-ask-foot')!.getBoundingClientRect()
-      expect(box.bottom).toBeLessThanOrEqual(foot.top)
+      const box = card.querySelector('[data-run-command]')!.parentElement!, foot = card.querySelector('.gg-ask-foot')!.getBoundingClientRect()
+      // What the box holds ends at its own edge when it scrolls, and at the end of its content when it does not.
+      const drawn = getComputedStyle(box).overflowY === 'visible' ? box.getBoundingClientRect().top + box.scrollHeight : box.getBoundingClientRect().bottom
+      expect(drawn).toBeLessThanOrEqual(foot.top)
       expect(card.scrollHeight - card.clientHeight).toBe(0)
     } finally { dispose(); host.remove() }
   })

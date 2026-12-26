@@ -215,7 +215,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
   }
   return <div ref={card} class="gg-ask" role="group" aria-label={layout().name} data-password-request={props.request.requestId} data-password-run data-phone={props.onRefuse ? true : undefined}
     // @@@running-card-fits - a running card sits above the composer: it is no taller than the room there, so it is seen
-    // whole, and its command, which scrolls anyway, is what gives way.
+    // whole. Its command gives way first, down to one line; then the box around the command scrolls.
     style={{ 'font-family': vars.fontSans, ...(props.request.running ? { 'max-height': PASSWORD_RUN_ROOM, 'overflow-y': 'auto' } : { 'min-height': `${layout().height}px` }) }}>
     <div class="gg-ask-head" style={{ 'flex-shrink': 0 }}>
       <span class="gg-ask-tile"><IconKey /></span>
@@ -236,7 +236,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
             onClick={() => openEntry(entry.credentialId)}>{entry.credential}</button></Show>
       </div>}</For>
     </div>
-    <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', display: 'flex', 'flex-direction': 'column', 'min-height': 0 }}>
+    <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', display: 'flex', 'flex-direction': 'column', 'overflow-y': 'auto' }}>
       <div style={{ color: 'var(--muted-fg)', 'font-size': '12px', 'font-family': SANS, 'line-height': `${FACT_LINE}px` }}>
         <For each={layout().secrets}>{secret => <div style={wraps}>{secret}</div>}</For>
         <div data-run-folder style={{ ...wraps, ...readingOrder }}><For each={more().where}>{line => <div style={{ position: 'relative' }}><BrokenLine line={line} /></div>}</For></div>
