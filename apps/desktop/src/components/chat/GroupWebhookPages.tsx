@@ -22,7 +22,7 @@ import type { GroupWebhooksState } from './useGroupWebhooks'
 // owner 11-26 定「随时复制」:详情页一直显示完整地址和「复制地址」;重置换新地址,旧地址立刻失效。
 // 指向(21:28)在建时和详情页里设,存在 Webhook 上;不指向就按收听规则。
 
-type Destination = { members: readonly WebhookMember[] } | { agentName: string }
+type Destination = { members: readonly WebhookMember[]; topicName?: string } | { agentName: string }
 type Head = (title: ReactNode, action?: ReactNode) => ReactNode
 
 const firstSectionStyle: CSSProperties = { ...settingsSectionLabelStyle, marginTop: 0 }
@@ -52,6 +52,25 @@ const createTargetsLabelStyle: CSSProperties = { ...settingsRowTitleStyle, margi
 
 const when = (iso: string | null) => (iso ? formatCalendarDay(iso, { withTime: true }) : null)
 
+function TopicDestination({ destination }: { destination: Destination }) {
+  const { t } = useTranslation('messaging')
+  if (!('topicName' in destination)) return null
+  return <p style={introStyle} data-testid="webhook-topic-destination">{t('group.webhooks.topicDestination', { name: destination.topicName })}</p>
+}
+
+function useDestinationCopy(destination: Destination) {
+  const { t } = useTranslation('messaging')
+  if ('agentName' in destination) return {
+    intro: t('group.webhooks.dmIntro'), empty: t('group.webhooks.dmEmpty'),
+    create: t('group.webhooks.dmDestination', { name: destination.agentName }),
+  }
+  if (destination.topicName) return {
+    intro: t('group.webhooks.topicIntro', { name: destination.topicName }), empty: t('group.webhooks.dmEmpty'),
+    create: t('group.webhooks.topicDestination', { name: destination.topicName }),
+  }
+  return { intro: t('group.webhooks.intro'), empty: t('group.webhooks.emptyBody'), create: t('group.webhooks.createBody') }
+}
+
 export function GroupWebhookList({ scrollRef, webhooks, destination, head, bodyStyle, onOpen }: {
   webhooks: GroupWebhooksState
   destination: Destination
@@ -61,6 +80,7 @@ export function GroupWebhookList({ scrollRef, webhooks, destination, head, bodyS
   onOpen: (webhookId: string) => void
 }) {
   const { t } = useTranslation('messaging')
+  const copy = useDestinationCopy(destination)
   const [adding, setAdding] = useState(false)
   const { hooks } = webhooks
   const add = (variant: 'primary' | 'secondary') => (
@@ -70,12 +90,12 @@ export function GroupWebhookList({ scrollRef, webhooks, destination, head, bodyS
     <>
       {head(t('group.webhooks.title'))}
       <div ref={scrollRef} style={bodyStyle} data-testid="group-webhook-list">
-        <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro') : t('group.webhooks.intro')}</p>
+        <p style={introStyle}>{copy.intro}</p>
         {hooks === null ? null : hooks.length === 0 ? (
           <div style={emptyStyle}>
             <WebhookAvatar size={44} />
             <div style={emptyTitleStyle}>{t('group.webhooks.emptyTitle')}</div>
-            <div>{t('agentName' in destination ? 'group.webhooks.dmEmpty' : 'group.webhooks.emptyBody')}</div>
+            <div>{copy.empty}</div>
             <div className="mt-4">{add('primary')}</div>
           </div>
         ) : (
@@ -154,6 +174,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
     <>
       {head(hook.name)}
       <div style={bodyStyle} data-testid="group-webhook-detail">
+        <TopicDestination destination={destination} />
         <div style={firstSectionStyle}>{t('group.webhooks.name')}</div>
         <Field.Root>
           <Field.Input aria-label={t('group.webhooks.name')} data-testid="group-webhook-name" maxLength={GROUP_WEBHOOK_NAME_MAX}
@@ -180,7 +201,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
 
         <div style={settingsSectionLabelStyle}>{t('agentName' in destination ? 'group.webhooks.destination' : 'group.webhooks.targets')}</div>
         {'agentName' in destination ? <p>{t('group.webhooks.dmDestination', { name: destination.agentName })}</p>
-          : <WebhookTargetsSummary ids={hook.targetUserIds} members={destination.members} onEdit={() => setEditingTargets(true)} />}
+          : <WebhookTargetsSummary topic={Boolean(destination.topicName)} ids={hook.targetUserIds} members={destination.members} onEdit={() => setEditingTargets(true)} />}
 
         <div style={settingsSectionLabelStyle}>{t('group.webhooks.sectionRecord')}</div>
         <div style={recordStyle}>
@@ -223,6 +244,7 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
   const { toast } = useToast()
   const [name, setName] = useState('')
   const [targets, setTargets] = useState<string[]>([])
+  const copy = useDestinationCopy(destination)
   const [pickingTargets, setPickingTargets] = useState(false)
   const [busy, setBusy] = useState(false)
   const create = async () => {
@@ -235,7 +257,7 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
     onCreated(row)
   }
   return (
-    <WebhookDialog testId="group-webhook-create" onClose={onClose} title={t('group.webhooks.createTitle')} description={'agentName' in destination ? t('group.webhooks.dmDestination', { name: destination.agentName }) : t('group.webhooks.createBody')}
+    <WebhookDialog testId="group-webhook-create" onClose={onClose} title={t('group.webhooks.createTitle')} description={copy.create}
       body={<>
         <Field.Root className="mt-1">
           <Field.Label>{t('group.webhooks.name')}</Field.Label>
@@ -245,7 +267,7 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
         <div style={hintStyle}>{t('group.webhooks.createNameHint')}</div>
         {'members' in destination ? <>
           <div style={createTargetsLabelStyle}>{t('group.webhooks.targetsOptional')}</div>
-          <WebhookTargetsSummary ids={targets} members={destination.members} onEdit={() => setPickingTargets(true)} />
+          <WebhookTargetsSummary topic={Boolean(destination.topicName)} ids={targets} members={destination.members} onEdit={() => setPickingTargets(true)} />
           {pickingTargets ? <WebhookTargetSheet members={destination.members} initial={targets} actionLabel={t('common.done')}
             onSave={(ids) => { setTargets(ids); setPickingTargets(false) }} onClose={() => setPickingTargets(false)} /> : null}
         </> : null}

@@ -61,6 +61,11 @@ vi.mock('@/lib/chat', async original => ({
   readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
     ? (await topicOriginFixture.arrives, message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' })) : null,
 }))
+const topicHooks = vi.hoisted(() => vi.fn((chatId: string) => ({
+  hooks: [{ id: 'build', chatId, name: 'CI', token: 'fixture-only', targetUserIds: [], createdAt: '2026-01-01T00:00:00Z' }],
+  error: null,
+})))
+vi.mock('@/components/chat/useGroupWebhooks', () => ({ useGroupWebhooks: topicHooks }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
@@ -627,6 +632,31 @@ it('owner 12-19: a long topic name and a long group name end before the keys', a
   expect(header.offsetHeight).toBe(47)
 })
 
+it('opens a group topic webhook with its own destination and recipient controls', async () => {
+  settings.settings = { ...groupPolicy, id: 'topic' }
+  await mountLaneB('topic', 'details')
+  await page.getByTestId('topic-settings-webhooks').click()
+  await expect.element(page.getByTestId('group-webhook-list')).toHaveTextContent('配色')
+  expect(topicHooks).toHaveBeenLastCalledWith('topic')
+  await page.getByTestId('group-webhook-row').click()
+  await expect.element(page.getByTestId('webhook-topic-destination')).toHaveTextContent('配色')
+  await expect.element(page.getByTestId('group-webhook-targets-edit')).toBeVisible()
+  await page.getByTestId('topic-webhooks-back').click()
+  await expect.element(page.getByTestId('group-webhook-list')).toBeVisible()
+})
+
+it('hides webhook management from an ordinary topic member', async () => {
+  settings.settings = { ...groupPolicy, id: 'topic', can_manage: false, my_role: 'member' }
+  const { host } = await mountLaneB('topic', 'details')
+  expect(host.querySelector('[data-testid=topic-settings-webhooks]')).toBeNull()
+})
+
+it('does not expose webhooks for a direct chat topic even to its manager', async () => {
+  settings.settings = { ...groupPolicy, id: 'topic' }
+  const { host } = await mount('topic', 'details', true, 'zh-CN', 'light', false, direct(), laneBViewport)
+  expect(host.querySelector('[data-testid=topic-settings-webhooks]')).toBeNull()
+})
+
 it('Lane B U21: does not create in a topic without an active group source', async () => {
   const { host } = await mount('topic', 'empty', true, 'zh-CN', 'light', false, direct(), laneBViewport, '私聊话题')
   await page.elementLocator(host.querySelector('[data-phone-topic-header] .gg-icon-btn')!).click()
@@ -667,7 +697,10 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect(at('.gg-room-levels button'), 'first notification option').toBe(312)
   expect(at('.gg-room-pin > span'), 'pin label').toBe(366)
   expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(367)
-  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(416)
+  const webhookRow = page.getByTestId('topic-settings-webhooks').element().getBoundingClientRect()
+  expect(webhookRow.height).toBe(48)
+  expect(webhookRow.y).toBeGreaterThanOrEqual(details.querySelector('.gg-room-pin')!.getBoundingClientRect().bottom)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(416 + webhookRow.height)
   // The group page's members row: the label on the text line, the + beside the count, the chevron at the row's end.
   expect(row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x).toBe(20)
   const add = page.getByTestId('topic-add-members')

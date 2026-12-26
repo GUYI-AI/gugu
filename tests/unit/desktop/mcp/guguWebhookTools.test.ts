@@ -35,6 +35,16 @@ function harness(rows: unknown[] = [ROW]) {
 const ADDRESS = `https://db.example.test/functions/v1/group-webhook/${TOKEN}`
 
 describe('group_webhook', () => {
+  it('keeps the topic as the destination independently of the wake targets', async () => {
+    const topic = 'c0000000-0000-4000-8000-000000000042'
+    const h = harness([{ ...ROW, chat_id: topic }])
+    const created = await h.call('create', { chat_id: topic, name: 'CI', targets: [`user:${MEMBER}`] })
+    expect(created).toMatchObject({ chat_id: topic, targets: [`user:${MEMBER}`] })
+    expect(h.calls).toEqual([['group_webhook_create', {
+      p_chat_id: topic, p_name: 'CI', p_target_user_ids: [MEMBER], p_as_user_id: 'agent-1',
+    }]])
+  })
+
   it.each([
     ['list', {}, /list:.*chat_id/],
     ['create', { chat_id: GROUP }, /create:.*name/],

@@ -26,3 +26,11 @@ it.each(['zh-CN', 'en-US'] as const)('%s: a stalled transfer keeps its progress 
   expect(h.container.querySelector('progress')?.value).toBe(0.25)
   expect(h.container.textContent).toContain(locale === 'zh-CN' ? '文件传输暂停' : 'File transfer paused')
 })
+
+it.each(['zh-CN', 'en-US'] as const)('%s: leaving a topic does not imply leaving the group', async locale => {
+  setLocalePreference(locale)
+  await renderWithAppProviders(h, <WebhookTargetsSummary topic ids={['left']} members={[]} onEdit={vi.fn()} />)
+  const alert = h.container.querySelector('[role="alert"]')?.textContent
+  expect(alert).toContain(locale === 'zh-CN' ? '接收成员均已退出话题' : 'All recipients have left the topic')
+  expect(h.container.textContent).not.toContain(locale === 'zh-CN' ? '已退群' : 'Left the group')
+})

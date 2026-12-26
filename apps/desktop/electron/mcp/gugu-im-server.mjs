@@ -2440,7 +2440,7 @@ function groupAdmin(deps) {
 }
 
 const webhookFields = z.object({
-  chat_id: chatIdSchema.describe('Group for list, create, or address.'),
+  chat_id: chatIdSchema.describe('Destination for list, create, or address. Use the topic chat_id to deliver only there.'),
   webhook_id: z.string().uuid().describe('Webhook for update, address, rotate, disable, or delete.'),
   name: z.string().trim().min(1).max(32).describe('Sender name for create or update.'),
   targets: z.array(z.string().trim().min(1)).max(20).describe('Member addresses for create or update: user:<uuid>, gugu:<number>, aid:<Agent ID>, or session:<id> on this machine. An empty list clears targeting.'),
@@ -4040,7 +4040,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'group_webhook', writer: true,
-    description: 'Group owners and admins manage incoming webhooks for external systems to POST {"text": Markdown}, with create/address/rotate returning a secret address to keep out of group chats and rotation invalidating the old address as soon as it completes.',
+    description: 'Group owners and admins manage incoming webhooks for a group or one of its topics. Targets must belong to that destination. Use the address for external systems to POST {"text": Markdown}, with create/address/rotate returning a secret address to keep out of group chats and rotation invalidating the old address as soon as it completes.',
     schema: webhookFields.partial().extend({ action: webhookAction }),
     handler: handleWebhook,
   },
