@@ -172,7 +172,12 @@ export async function boxedGit(launcher: string, git: string, { folder, reposito
   const settings = existing([join(home, '.gitconfig'), join(home, '.config/git')]);
   const argv = await wrapped(srt, `eval "exec ${quote(git)} $GUGU_GIT_ARGS"`, folder,
     { write: [folder], read: [...isWithin(repository, folder) ? [] : [repository], ...settings, ...await programFolders([git], home, words)], keep: [...keep], hide: [] });
-  await writeFile(launcher, `#!/bin/bash\nexport GUGU_GIT_ARGS="$(printf '%q ' "$@")"\nexec ${argv.map(quote).join(' ')}\n`, { mode: 0o700 });
+  await writeFile(launcher, `#!/bin/bash
+q="'" escaped="'\\''"
+for one; do GUGU_GIT_ARGS+=" '\${one//$q/$escaped}'"; done
+export GUGU_GIT_ARGS
+exec ${argv.map(quote).join(' ')}
+`, { mode: 0o700 });
   return launcher;
 }
 

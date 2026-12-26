@@ -130,6 +130,21 @@ describe('boxed', () => {
     expect(execFileSync('git', ['-C', project, 'config', 'user.name'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: join(plan.handed, 'gitconfig') } }).trim()).toBe('Zoë "Z" O\\Neil');
   });
 
+  it('makes a git of its own for a folder: every argument arrives as given, and the settings of other agents stay as they are', async () => {
+    const project = join(root, 'project'), program = join(root, 'git');
+    await mkdir(join(project, '.claude'), { recursive: true });
+    await writeFile(program, '#!/bin/sh\npwd\nfor a; do echo "[$a]"; done\n', { mode: 0o755 });
+    const { srt, load } = fakeSrt();
+    vi.resetModules();
+    const { boxedGit } = await import('./box');
+    const launcher = await boxedGit(join(root, 'launcher'), program, { folder: project, repository: join(root, 'elsewhere/.git'), keep: [join(project, '.claude')] }, (await sandboxPlan()).failed, load);
+    const given = ['log', '--format=%H a  b', "it's", '$HOME "x" \\', '', '文件 1.txt', '*'];
+    expect(execFileSync(launcher, given, { cwd: project, encoding: 'utf8' })).toBe(`${project}\n${given.map((one) => `[${one}]\n`).join('')}`);
+    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowWrite: string[]; allowRead: string[]; denyWrite: string[] } };
+    expect(filesystem).toMatchObject({ allowWrite: [project], denyWrite: [join(project, '.claude')] });
+    expect(filesystem.allowRead).toContain(join(root, 'elsewhere/.git'));
+  });
+
   it('an engine Gugu installed can be read behind its launcher: that version, not the ones beside it', async () => {
     vi.resetModules(); // srt is started once per process: a new one for this case
     const { boxed } = await import('./box');

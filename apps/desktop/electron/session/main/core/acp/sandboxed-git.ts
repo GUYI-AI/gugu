@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
 import { dirname, sep } from 'node:path';
-import { promisify } from 'node:util';
-import { execFile } from '@gugu/core/local/childProcess';
+import { createBoundExec } from '@gugu/session-core/exec';
 import { boxedGit } from '@gugu/session-runtime/box';
 import { eq, sql } from 'drizzle-orm';
 import { sessionHostCopy } from '@main/core/host-copy';
@@ -30,7 +29,7 @@ const launchers = new Map<string, Promise<string>>();
 export async function gitProgram(folder: string): Promise<string> {
   const git = getGitExecutable();
   if (!await sandboxWorksIn(folder)) return git;
-  const { stdout } = await promisify(execFile)(git, ['-C', folder, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
+  const { stdout } = await createBoundExec({ file: git, cwd: folder, env: process.env }).exec(['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']);
   let launcher = launchers.get(stdout);
   if (!launcher) {
     const [folder, repository] = stdout.trim().split('\n') as [string, string];
