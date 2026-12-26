@@ -34,7 +34,10 @@ export async function resolveTmuxEnabled(
  * 升级、重启、崩溃只换掉 server 进程,终端里的程序与回滚历史留在 tmux 服务端,账号进程回来后照名字接回去。
  * 不看项目里存的那颗种子 —— 老项目建的时候出厂值还是 false,server 上没有地方让人改它,它也不该被改。
  * 只在包里真带了 tmux(入口设了 GUGU_TMUX_BIN)时才这么做;开发时手动起的 server 没有它,仍按设置走。
+ * Linux 桌面的账号进程不在其列:桌面包里的 tmux 是从构建机拷来的,缺 Ubuntu 桌面默认没装的库(libutempter、
+ * libevent_core),强制走它终端会话全起不来;它按设置走,和不分进程时一样。包里换成静态 tmux(#6729)后去掉这条。
  */
 function serverAlwaysUsesTmux(env: NodeJS.ProcessEnv): boolean {
+  if (process.platform === 'linux' && env.GUGU_DEVICE_KIND === 'desktop') return false;
   return env.GUGU_SERVER_MODE === '1' && Boolean(env.GUGU_TMUX_BIN?.trim());
 }

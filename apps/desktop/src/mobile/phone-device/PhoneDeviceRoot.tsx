@@ -31,12 +31,8 @@ export function PhoneDeviceRoot(): null {
     return startPhoneDevice({
       userId,
       hostEnabled,
-      noticeLabel: (running) => {
-        const call = running[0]
-        if (!call) return tRef.current('devices.phoneActions.noticeReady')
-        return tRef.current('devices.phoneActions.noticeCalling', { action: call.title })
-      },
-      claimNotice: (label) => claimBackgroundWatch('phoneDevice', label, tRef.current('devices.phoneActions.noticeText')),
+      noticeAction: (running) => running[0]?.title ?? '',
+      claimNotice: (action) => claimBackgroundWatch('phoneDevice', { phone: true, action: action || null }),
     })
   }, [userId, enabled, hostEnabled, installationOwner])
 

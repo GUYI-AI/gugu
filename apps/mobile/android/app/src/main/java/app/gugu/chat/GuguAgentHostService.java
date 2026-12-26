@@ -1,8 +1,5 @@
 package app.gugu.chat;
 
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
@@ -47,7 +44,6 @@ public class GuguAgentHostService extends Service {
     private static volatile String reservedOwner;
     static final PhoneAgentOwnerRuns OWNED_RUNS = new PhoneAgentOwnerRuns();
     private static final String ACTION_CANCEL_NOTIFICATION_TASK = "app.gugu.chat.action.CANCEL_PHONE_AGENT_TASK";
-    private volatile String notificationSignature;
     private final ExecutorService work = Executors.newCachedThreadPool();
     private final ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor();
     private volatile HostRun current;
@@ -96,7 +92,8 @@ public class GuguAgentHostService extends Service {
             JSObject config = GuguAgentHostStore.read(this, owner);
             if (config == null) throw new IllegalStateException("手机宿主尚未配置");
             HostRun running = current;
-            if (running == null || !running.owner.equals(owner) || !running.alive()) foreground(getString(R.string.phone_agent_connecting), getString(R.string.phone_agent_open_hint));
+            if (running == null || !running.owner.equals(owner) || !running.alive()) GuguOngoingNotification.showAgent(this,
+                new OngoingNotificationPolicy.Agent("starting", false, null, 0, false), null, "starting");
             HostRun previous = null;
             HostRun configured;
             boolean launch;
@@ -712,39 +709,23 @@ public class GuguAgentHostService extends Service {
                 .putExtra("sessionId", execution.sessionId).putExtra("jobId", execution.jobId);
             cancel = PendingIntent.getService(this, 7563, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         }
-        String title = getString(PhoneAgentNotificationPolicy.title(run.notificationHostStatus, run.notificationReady, execution, run.notificationWaitingTasks));
-        String text = getString(PhoneAgentNotificationPolicy.detail(run.notificationHostStatus, run.notificationReady, execution, run.notificationWaitingTasks), run.notificationWaitingTasks);
-        if (GuguRecordingSync.enabled(this, run.owner)) text = getString(R.string.recording_sync_notification_prefix) + text;
         String identity = run.notificationNonce + (execution == null ? "" : ":" + execution.sessionId + ":" + execution.jobId + ":" + execution.phase);
-        foreground(title, text, cancel, identity);
+        GuguOngoingNotification.showAgent(this, new OngoingNotificationPolicy.Agent(run.notificationHostStatus, run.notificationReady, execution,
+            run.notificationWaitingTasks, GuguRecordingSync.enabled(this, run.owner)), cancel, identity);
     }
 
-    private void foreground(String title, String text) { foreground(title, text, null, "starting"); }
-
-    private void foreground(String title, String text, PendingIntent cancel, String identity) {
-        String signature = title + "\n" + text + "\n" + identity + ":" + (cancel != null);
-        if (signature.equals(notificationSignature)) return;
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager.getNotificationChannel("phone-agent-host") == null) {
-            manager.createNotificationChannel(new NotificationChannel("phone-agent-host", getString(R.string.phone_agent_channel), NotificationManager.IMPORTANCE_LOW));
-        }
-        PendingIntent open = PendingIntent.getActivity(this, 7562, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification.Builder builder = new Notification.Builder(this, "phone-agent-host").setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false);
-        if (cancel != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, getString(R.string.phone_agent_stop_action), cancel).build());
-        startForeground(7562, builder.build());
-        notificationSignature = signature;
-    }
     @Override public void onDestroy() {
         HostRun run = current;
         if (run != null) { run.stop(); if (run.process != null) run.process.destroy(); }
         if (run != null) releaseReservation(run.owner);
-        current = null;
-        if (active == this) active = null;
+        // Under LOCK so no worker's late refresh can put this service's words back after it left.
+        synchronized (LOCK) {
+            current = null;
+            if (active == this) active = null;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            GuguOngoingNotification.releaseAgent(this);
+        }
         work.shutdown(); timers.shutdown();
-        stopForeground(STOP_FOREGROUND_REMOVE);
-        notificationSignature = null;
         super.onDestroy();
     }
 }
