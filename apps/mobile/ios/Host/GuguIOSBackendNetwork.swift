@@ -22,7 +22,7 @@ extension GuguIOSNativeBackend {
                 let available = self.startupComplete && self.remoteConnected && self.missingDelivery == nil
                     && self.healthError == nil && self.commandError == nil && self.scheduler?.healthFailure() == nil
                 var capabilities: [String: Any] = ["terminals": [], "runtimes": available ? ["pi"] : [],
-                    "host_kind": "phone", "os_name": self.metadata["osName"]!, "remote_protocol": self.runtime.remoteProtocol, "min_client_protocol": self.runtime.minimumClientProtocol, "attention_events": 1,
+                    "host_kind": "phone", "os_name": self.metadata["osName"]!, "remote_protocol": self.runtime.remoteProtocol, "min_client_protocol": self.runtime.minimumClientProtocol, "attention_events": 1, "text_attachments": 1,
                     "actions": ["v": 1, "actions": []]]
                 // Version proof is independent of temporary connection/inbox readiness.
                 if self.proof != nil { capabilities["host_runtime_capability"] = 1 }

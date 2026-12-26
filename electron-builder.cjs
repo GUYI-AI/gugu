@@ -86,10 +86,10 @@ if (!t) {
 }
 
 // @@@bundle-tmux - ship the vendored tmux (scripts/build/build-tmux-bundle.mjs → tmux-bundle/) so agent
-// hosting defaults to tmux without a system tmux. Gated on existence so a build machine without tmux
-// (CI, where build:tmux skips) still packages; desktop main sets GUGU_TMUX_BIN only when it's present.
-// Windows ships psmux's tmux-compatible entrypoint from scripts/build-psmux-bundle.mjs instead of the
-// POSIX tmux bundle, so a macOS cross-build never drops a Mach-O tmux into the Windows installer.
+// hosting defaults to tmux without a system tmux. Mac: beforePack fetches the target's own build and mac.extraResources
+// ships it. Linux: gated on existence so a build machine without tmux (where build:tmux skips) still packages; desktop
+// main sets GUGU_TMUX_BIN only when it is present. Windows ships psmux's tmux-compatible entrypoint from
+// scripts/build-psmux-bundle.mjs instead of the POSIX tmux bundle.
 const fs = require('node:fs')
 const path = require('node:path')
 const { packNpmBundledDependencies, packedAppDir } = require('./scripts/build/pack-npm-bundled-deps.cjs')
@@ -110,7 +110,7 @@ extraResources.push({ from: 'frpc-bundle/${os}-${arch}', to: 'frpc-bundle', filt
 // scripts/cc-switch-release.json). beforePack fetches it per target; at run time it is found in Resources/cc-switch-bundle/
 // (electron/session/main/core/agents/conversion-router.ts). Windows arm64 has no upstream binary, so the folder may be absent.
 extraResources.push({ from: 'cc-switch-bundle/${os}-${arch}', to: 'cc-switch-bundle', filter: ['**/*', '!release.json'] })
-if (!isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'tmux-bundle', 'tmux'))) {
+if (process.platform === 'linux' && !isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'tmux-bundle', 'tmux'))) {
   extraResources.push({ from: 'tmux-bundle', to: 'tmux-bundle', filter: ['**/*'] })
 }
 if (isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'psmux-bundle', 'tmux.exe'))) {
@@ -321,6 +321,7 @@ module.exports = {
     // 它在系统框里的名字取这一档的 productName,Beta 问「咕咕 Beta」),
     // 按架构放进 mac-native/<arch>,再由下面 mac.extraResources 拷进 Resources/mac-native。缺了它,用户点「连接」才发现。
     if (context.electronPlatformName === 'darwin') {
+      execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-tmux-bundle.mjs'), '--arch', arch], { stdio: 'inherit' })
       execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-mac-native.mjs'), '--arch', arch, '--bundle-name', t.productName], { stdio: 'inherit' })
     }
     const { createNativeAddonBuildEnv } = require('./scripts/build/native-addon-build-policy.cjs')
@@ -542,6 +543,7 @@ module.exports = {
     // build-resources/mac-permission-prompts. macOS never falls back from Traditional to Simplified, so both get the file.
     extraResources: [
       { from: 'mac-native/${arch}', to: 'mac-native', filter: ['**/*'] },
+      { from: 'tmux-bundle', to: 'tmux-bundle', filter: ['**/*'] },
       { from: 'build-resources/mac-permission-prompts', to: 'zh_CN.lproj' },
       { from: 'build-resources/mac-permission-prompts', to: 'zh_TW.lproj' },
     ],
