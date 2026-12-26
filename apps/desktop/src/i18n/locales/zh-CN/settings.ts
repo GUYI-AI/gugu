@@ -1356,6 +1356,7 @@ export default {
     "save": "保存",
     "hide": "隐藏",
     "showVerified": "显示（需要验证本人）",
+    "showOnMac": "只有 Mac 上的咕咕能显示原文",
     "secret": "保密",
     "edit": "编辑",
     "authorizedAgents": "已授权的智能体",

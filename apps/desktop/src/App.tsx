@@ -43,6 +43,8 @@ import { startAndroidPush } from './mobile/android-push/startAndroidPush'
 import { startPhoneFreeCredits } from './mobile/phone-free-credits/startPhoneFreeCredits'
 import { startIOSPush } from './mobile/ios-push/startIOSPush'
 import { useCapability } from './lib/installationCapabilities'
+import './lib/billing/purchase'
+import { useAccountCanPurchase } from './lib/billing/purchaseFact'
 import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPublication'
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
@@ -152,6 +154,8 @@ function AppScreens() {
   }, [])
   const mobilePush = useCapability('mobile_push')
   const billing = useCapability('billing')
+  // Read at sign-in, with the membership, so it is here before any upgrade entry is drawn.
+  useAccountCanPurchase()
   useEffect(() => (mobilePush ? startIOSPush() : undefined), [mobilePush])
   useEffect(() => (mobilePush ? startAndroidPush() : undefined), [mobilePush])
   useEffect(() => (billing ? startPhoneFreeCredits() : undefined), [billing])

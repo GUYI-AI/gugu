@@ -11,10 +11,10 @@ import { hostCopy } from '../host-locale-store'
  * shims must never supply vault keys.
  *
  * `verifyOwner` is the system owner check before revealing plaintext, and only macOS has one we use (Touch ID, or this
- * Mac's login password when Touch ID is unavailable). Elsewhere plaintext is never revealed: saving, editing and using
- * are unaffected.
+ * Mac's login password when Touch ID is unavailable). Elsewhere there is no `verifyPerson`, plaintext is never revealed and
+ * the page has no button for it (`canReveal`): saving, editing and using are unaffected.
  */
-export function systemVaultKeyProtector(verifyOwner: ((reason: string) => Promise<void>) | null): VaultKeyProtector {
+export function systemVaultKeyProtector(verifyOwner: (reason: string) => Promise<void>): VaultKeyProtector {
   function available(): void {
     if (!['darwin', 'win32', 'linux'].includes(process.platform) || process.type !== 'browser' || !app.isReady()) throw new VaultError('UNAVAILABLE')
     if (!safeStorage.isEncryptionAvailable()) throw new VaultError('SYSTEM_STORAGE_UNAVAILABLE')
@@ -23,12 +23,11 @@ export function systemVaultKeyProtector(verifyOwner: ((reason: string) => Promis
     if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') throw new VaultError('SYSTEM_STORAGE_UNAVAILABLE')
   }
   return {
-    async verifyPerson() {
+    ...(process.platform === 'darwin' ? { async verifyPerson() {
       available()
-      if (process.platform !== 'darwin' || !verifyOwner) throw new VaultError('UNAVAILABLE')
       try { await verifyOwner(hostCopy().passwordVault.verifyReason) }
       catch { throw new VaultError('CANNOT_UNLOCK') }
-    },
+    } } : {}),
     async wrap(key, binding) {
       available()
       try { return safeStorage.encryptString(JSON.stringify({ binding, key: key.toString('base64') })).toString('base64') }
