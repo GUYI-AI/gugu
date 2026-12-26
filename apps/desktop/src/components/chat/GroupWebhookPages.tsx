@@ -22,7 +22,7 @@ import type { GroupWebhooksState } from './useGroupWebhooks'
 // owner 11-26 定「随时复制」:详情页一直显示完整地址和「复制地址」;重置换新地址,旧地址立刻失效。
 // 指向(21:28)在建时和详情页里设,存在 Webhook 上;不指向就按收听规则。
 
-type Destination = { members: readonly WebhookMember[] } | { agentName: string }
+type Destination = { members: readonly WebhookMember[]; topicName?: string } | { agentName: string }
 type Head = (title: ReactNode, action?: ReactNode) => ReactNode
 
 const firstSectionStyle: CSSProperties = { ...settingsSectionLabelStyle, marginTop: 0 }
@@ -70,12 +70,13 @@ export function GroupWebhookList({ scrollRef, webhooks, destination, head, bodyS
     <>
       {head(t('group.webhooks.title'))}
       <div ref={scrollRef} style={bodyStyle} data-testid="group-webhook-list">
-        <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro') : t('group.webhooks.intro')}</p>
+        <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro') : destination.topicName
+          ? t('group.webhooks.topicIntro', { name: destination.topicName }) : t('group.webhooks.intro')}</p>
         {hooks === null ? null : hooks.length === 0 ? (
           <div style={emptyStyle}>
             <WebhookAvatar size={44} />
             <div style={emptyTitleStyle}>{t('group.webhooks.emptyTitle')}</div>
-            <div>{t('agentName' in destination ? 'group.webhooks.dmEmpty' : 'group.webhooks.emptyBody')}</div>
+            <div>{t('agentName' in destination || destination.topicName ? 'group.webhooks.dmEmpty' : 'group.webhooks.emptyBody')}</div>
             <div className="mt-4">{add('primary')}</div>
           </div>
         ) : (
@@ -154,6 +155,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
     <>
       {head(hook.name)}
       <div style={bodyStyle} data-testid="group-webhook-detail">
+        {'topicName' in destination && <p style={introStyle} data-testid="webhook-topic-destination">{t('group.webhooks.topicDestination', { name: destination.topicName })}</p>}
         <div style={firstSectionStyle}>{t('group.webhooks.name')}</div>
         <Field.Root>
           <Field.Input aria-label={t('group.webhooks.name')} data-testid="group-webhook-name" maxLength={GROUP_WEBHOOK_NAME_MAX}
@@ -235,7 +237,8 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
     onCreated(row)
   }
   return (
-    <WebhookDialog testId="group-webhook-create" onClose={onClose} title={t('group.webhooks.createTitle')} description={'agentName' in destination ? t('group.webhooks.dmDestination', { name: destination.agentName }) : t('group.webhooks.createBody')}
+    <WebhookDialog testId="group-webhook-create" onClose={onClose} title={t('group.webhooks.createTitle')} description={'agentName' in destination ? t('group.webhooks.dmDestination', { name: destination.agentName }) : destination.topicName
+      ? t('group.webhooks.topicDestination', { name: destination.topicName }) : t('group.webhooks.createBody')}
       body={<>
         <Field.Root className="mt-1">
           <Field.Label>{t('group.webhooks.name')}</Field.Label>
