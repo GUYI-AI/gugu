@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, renameSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, renameSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { resolveGuguHome } from '@gugu/core'
@@ -33,6 +33,20 @@ export function configureDesktopUserData(
   return ownDirectory ?? userDataDir
 }
 
+// @@@tmux-outside-appimage - An AppImage's files sit in a mount that goes when the app quits. A tmux server run from it
+// outlives the app and dies (SIGBUS, with every session on it) at the next page it has to read back. So Linux runs a copy
+// under the Gugu home; replacing it by rename leaves a running server its own file.
+function copyOfTmux(bundled: string, guguHome: string): string {
+  // Not `bin`: that directory leads every agent's PATH, and this tmux must not hide the person's own.
+  const directory = join(guguHome, 'tmux-bundle')
+  mkdirSync(directory, { recursive: true })
+  const copy = join(directory, 'tmux')
+  const temporary = `${copy}.${process.pid}`
+  copyFileSync(bundled, temporary)
+  renameSync(temporary, copy)
+  return copy
+}
+
 export function configureDesktopRuntimeEnvironment(
   userDataDir: string | undefined,
   tier: string,
@@ -62,8 +76,8 @@ export function configureDesktopRuntimeEnvironment(
       ? join(resources, 'psmux-bundle', 'tmux.exe')
       : join(resources, 'tmux-bundle', 'tmux')
     if (existsSync(bundledTmux)) {
-      env.GUGU_TMUX_BIN = bundledTmux
-      log(`[tmux] using bundled tmux: ${bundledTmux}`)
+      env.GUGU_TMUX_BIN = process.platform === 'linux' ? copyOfTmux(bundledTmux, env.GUGU_HOME) : bundledTmux
+      log(`[tmux] using bundled tmux: ${env.GUGU_TMUX_BIN}`)
     }
   }
   // @@@account-process-default (shuxue msg:11249262): every build runs each signed-in account in a process of its own

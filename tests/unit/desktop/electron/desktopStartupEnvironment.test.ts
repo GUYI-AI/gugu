@@ -32,6 +32,7 @@ function setup(options: {
     homedir: () => '/user',
     existsSync: (file: string) => options.files?.includes(file) ?? false,
     mkdirSync: vi.fn(),
+    copyFileSync: vi.fn(),
     renameSync: vi.fn(),
     resolveGuguHome: () => '/user/.gugu',
     tierSuffix: (tier: string) => tier === 'production' ? '' : `-${tier}`,
@@ -100,6 +101,16 @@ describe('desktop startup environment', () => {
       GUGU_HOME: '/already-set', GUGU_TMUX_BIN: '/explicit', GUGU_TMUX_SOCKET_LABEL: 'dedicated', GUGU_TIER: 'override',
       GUGU_APP_VERSION: '1.2.3', GUGU_BUILD_DISTRIBUTION: 'published',
     })
+  })
+
+  it('runs the Linux tmux from a copy under the Gugu home, put in place by rename', () => {
+    const f = setup({ platform: 'linux', env: { GUGU_HOME: '/already-set' }, files: ['/resources/tmux-bundle/tmux'] })
+    const copy = '/already-set/tmux-bundle/tmux'
+    expect(f.process.env.GUGU_TMUX_BIN).toBe(copy)
+    const [[from, temporary]] = f.copyFileSync.mock.calls
+    expect(from).toBe('/resources/tmux-bundle/tmux')
+    expect(temporary).not.toBe(copy)
+    expect(f.renameSync).toHaveBeenCalledExactlyOnceWith(temporary, copy)
   })
 
   // shuxue msg:11249262: every build shows the account switcher, and an explicit value wins.
