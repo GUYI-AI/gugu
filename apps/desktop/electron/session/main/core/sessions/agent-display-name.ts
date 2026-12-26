@@ -7,9 +7,12 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { knownSessionName } from './session-name';
+import { boundSessionName, knownSessionName } from './session-name';
 
-/** 这条会话此刻的名字(绑了身份 = 身份名,否则待绑定记录);没有就是 undefined。 */
+/**
+ * 起会话时交给开户那一步的名字:名册里有它的身份就是身份名;否则是行上的名字。行上记着身份(`agentUserId`)而名册里
+ * 没有(身份在另一个 GUGU_HOME)⇒ 不给名字:开户那一步因此拒绝,不会为同一条会话铸出第二个身份。
+ */
 export async function sessionAgentDisplayName(
   sessionId: string
 ): Promise<string | undefined> {
@@ -18,5 +21,6 @@ export async function sessionAgentDisplayName(
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  return row ? knownSessionName({ id: sessionId, config: row.config }) : undefined;
+  if (!row || (row.config?.agentUserId && !boundSessionName(sessionId))) return undefined;
+  return knownSessionName({ id: sessionId, config: row.config });
 }

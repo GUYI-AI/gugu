@@ -85,10 +85,10 @@ describe('restartSession on a session-life session', () => {
   it('a session created before session-life (no earlier pending row): restart then provision leaves exactly one row', async () => {
     await restartSession('p', 's');
     // What provision does for a never-run ACP session (session-service admitFirstMessages), against the real store.
-    const [{ mapSessionRowToLifecycle }, { sessions }, { eq }, { enqueueCreationTurns }] = await Promise.all([
+    const [{ mapSessionRowToSession }, { sessions }, { eq }, { enqueueCreationTurns }] = await Promise.all([
       import('./utils'), import('@main/db/schema'), import('drizzle-orm'), import('./session-life-creation'),
     ]);
-    const session = mapSessionRowToLifecycle(fixture.db.select().from(sessions).where(eq(sessions.id, 's')).get()!);
+    const session = mapSessionRowToSession(fixture.db.select().from(sessions).where(eq(sessions.id, 's')).get()!);
     if (session.initialQueue?.length) enqueueCreationTurns(session);
     const rows = fixture.sqlite.prepare("SELECT m.content AS text FROM session_pending p JOIN messages m ON m.id = p.message_id WHERE p.session_id = 's'").all();
     expect(rows).toEqual([{ text: '把测试跑一遍' }]);
