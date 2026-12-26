@@ -14,12 +14,14 @@ import {
   SESSION_TITLE_MODELS_CHANNEL,
 } from '@shared/core/sessions/session-title-namer';
 import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-session-autonomy';
+import { SESSION_STATUS_DEFAULT_MODEL } from '@shared/core/sessions/session-status-line';
 import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { DeviceSettingsNotice } from './DeviceSettingsScope';
 import { ResetToDefaultButton } from './ResetToDefaultButton';
 import { SettingSwitch, SettingValue } from './SettingControls';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 
 export const AutoGenerateSessionNamesRow: React.FC = () => {
   const sessions = useAppSettingsKey('sessions');
@@ -32,8 +34,8 @@ export const AutoGenerateSessionNamesRow: React.FC = () => {
   );
 };
 
-/** Select 的值不能是 null:「不起名」用一个不会撞上模型 id 的哨兵。 */
-const TITLE_MODEL_OFF = '__off__';
+/** Select 的值不能是 null:「不用模型」用一个不会撞上模型 id 的哨兵。 */
+const MODEL_OFF = '__off__';
 
 /**
  * #7337 候选:这个账号此刻在 Chat Completions 上能用的在售模型(档位不够的也列出来)。问的是 model-access,
@@ -49,33 +51,43 @@ const sessionTitleModels = replica({
   persist: { maxBytes: 4096, maxEntries: 1 },
 });
 
-/**
- * #7337 用哪个平台模型给新会话起名(按积分计费);「不起名」= 标题留在 harness 起的名或第一句话上。
- * 档位不够的列出来但不能选。
- */
-export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxiliary = false }) => {
+/** 一项「用哪个平台模型」的设置(按积分计费,null = 不用模型)。档位不够的列出来但不能选。 */
+const PlatformModelSettingRow: React.FC<{
+  field: 'titleModel' | 'statusModel';
+  defaultModel: string;
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  offLabel: string;
+  /** 辅助模型那一组里的样子:出厂值列成「默认(推荐)」,没有单独的恢复按钮。 */
+  auxiliary: boolean;
+}> = ({ field, defaultModel, title, description, offLabel, auxiliary }) => {
   const sessions = useAppSettingsKey('sessions');
   const catalog = useReplica(sessionTitleModels, []);
   const { translate } = useSessionMessages();
   // 能选的排前面,要会员的排后面(各自保持目录里的顺序):免费档一打开就看得到自己能用的那几个。目录没读到 = null。
+  // 买不了会员的账号不列要会员的:列出来也只是一个解不开的锁。
+  const canPurchase = useAccountCanPurchase();
   const ordered = catalog.state === 'value'
-    ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => option.requiresMembership)]
+    ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => canPurchase && option.requiresMembership)]
     : null;
-  const modelName = (id: string) => ordered?.find(option => option.id === id)?.displayName ?? id;
+  const modelName = (id: string) => {
+    if (catalog.state !== 'value') return id;
+    return catalog.value.find(option => option.id === id)?.displayName ?? id;
+  };
   // 目录还没读到时画占位，读失败才只剩 id。
   const labelOf = (value: string): React.ReactNode =>
-    value === TITLE_MODEL_OFF
-      ? translate('sessionDefaults.titleModelOff')
+    value === MODEL_OFF
+      ? offLabel
       : catalog.state === 'unknown' ? <Unknown className="w-24" /> : modelName(value);
 
   return (
     <SettingsRow
-      title={auxiliary ? <SettingsInfoTitle label={translate('customModels.sessionNaming')} hint={translate('customModels.auxiliaryFallback')} /> : translate('sessionDefaults.titleModel')}
-      description={auxiliary ? undefined : translate('sessionDefaults.titleModelDescription')}
+      title={title}
+      description={description}
       control={
         <SettingValue reading={sessions.settings} placeholder="h-8 w-[252px]">
           {({ value }) => {
-            const current = value.titleModel;
+            const current = value[field];
             // Options: the catalog's, and the current choice when the catalog does not list it; catalog not read (or failed):
             // the current choice alone, with the catalog's state said below it.
             const own = current ? [{ id: current, requiresMembership: false }] : [];
@@ -85,18 +97,18 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
             return (
               <>
                 {!auxiliary && <ResetToDefaultButton
-                  visible={sessions.isFieldOverridden('titleModel')}
-                  defaultLabel={catalog.state === 'unknown' ? undefined : modelName(SESSION_TITLE_DEFAULT_MODEL)}
-                  onReset={() => sessions.resetField('titleModel')}
+                  visible={sessions.isFieldOverridden(field)}
+                  defaultLabel={catalog.state === 'unknown' ? undefined : modelName(defaultModel)}
+                  onReset={() => sessions.resetField(field)}
                   disabled={sessions.isSaving}
                 />}
                 <Select
-                  value={auxiliary && current === SESSION_TITLE_DEFAULT_MODEL ? '__recommended__' : current ?? TITLE_MODEL_OFF}
-                  onValueChange={next => { if (next === '__recommended__') sessions.resetField('titleModel'); else sessions.update({ titleModel: next === TITLE_MODEL_OFF ? null : String(next) }) }}
+                  value={auxiliary && current === defaultModel ? '__recommended__' : current ?? MODEL_OFF}
+                  onValueChange={next => { if (next === '__recommended__') sessions.resetField(field); else sessions.update({ [field]: next === MODEL_OFF ? null : String(next) }) }}
                   disabled={sessions.isSaving}
                 >
                   <SelectTrigger className={auxiliary ? "gg-auxiliary-model-select" : "w-[220px] shrink-0 gap-2"}>
-                    <SelectValue>{auxiliary && current === SESSION_TITLE_DEFAULT_MODEL ? translate('customModels.defaultRecommended') : labelOf(current ?? TITLE_MODEL_OFF)}</SelectValue>
+                    <SelectValue>{auxiliary && current === defaultModel ? translate('customModels.defaultRecommended') : labelOf(current ?? MODEL_OFF)}</SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end" className="min-w-max">
                     {auxiliary && <SelectItem value="__recommended__">{translate('customModels.defaultRecommended')}</SelectItem>}
@@ -113,7 +125,7 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
                     {catalog.state === 'unknown' ? <Unknown className="m-2 w-24" /> : catalog.state === 'error' ? (
                       <div className="p-2 text-sm text-muted-foreground">{translate('sessionDefaults.titleModelsLoadFailed')}</div>
                     ) : null}
-                    <SelectItem value={TITLE_MODEL_OFF}>{translate('sessionDefaults.titleModelOff')}</SelectItem>
+                    <SelectItem value={MODEL_OFF}>{offLabel}</SelectItem>
                   </SelectContent>
                 </Select>
               </>
@@ -121,6 +133,35 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
           }}
         </SettingValue>
       }
+    />
+  );
+};
+
+/** #7337 用哪个平台模型给新会话起名;「不起名」= 标题留在 harness 起的名或第一句话上。 */
+export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxiliary = false }) => {
+  const { translate } = useSessionMessages();
+  return (
+    <PlatformModelSettingRow
+      field="titleModel"
+      defaultModel={SESSION_TITLE_DEFAULT_MODEL}
+      title={auxiliary ? <SettingsInfoTitle label={translate('customModels.sessionNaming')} hint={translate('customModels.auxiliaryFallback')} /> : translate('sessionDefaults.titleModel')}
+      description={auxiliary ? undefined : translate('sessionDefaults.titleModelDescription')}
+      offLabel={translate('sessionDefaults.titleModelOff')}
+      auxiliary={auxiliary}
+    />
+  );
+};
+
+/** 用哪个平台模型写「智能体在干什么」那一句;只给 edition 要这一句的账号看。 */
+export const SessionStatusModelRow: React.FC = () => {
+  const { translate } = useSessionMessages();
+  return (
+    <PlatformModelSettingRow
+      field="statusModel"
+      defaultModel={SESSION_STATUS_DEFAULT_MODEL}
+      title={<SettingsInfoTitle label={translate('customModels.statusLine')} hint={translate('customModels.statusLineHint')} />}
+      offLabel={translate('customModels.statusLineOff')}
+      auxiliary
     />
   );
 };

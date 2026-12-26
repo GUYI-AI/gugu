@@ -1,6 +1,7 @@
 // codex-model-catalog.mjs 的类型面(与 mcp-tool-description-budget.d.mts 同理:.ts 侧的判据要真类型)。
 
 export declare const PLATFORM_MODELS_ENV: 'GUGU_PLATFORM_MODELS'
+export declare const CONVERTED_CONNECTION_ENV: 'GUGU_CODEX_CONVERTED_CONNECTION'
 export declare const CODEX_UNKNOWN_MODEL_CONTEXT_WINDOW: 272000
 
 export interface PlatformModelFact {

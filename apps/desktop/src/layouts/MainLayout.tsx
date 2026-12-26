@@ -1,3 +1,4 @@
+import { useUnsentNotices } from '@/lib/unsentNotices'
 import { messageForUser, serverDenial } from '@/lib/userFacingError';
 import { MemberPicker, MEMBER_PICKER_SHEET } from '../components/member-picker/MemberPicker'
 import { commandLabel } from '@renderer/lib/commands/command-copy'
@@ -20,6 +21,7 @@ import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { useMobileShellDiagnostics } from '@/mobile/useMobileListDiagnostics'
 import { PhoneTabBar as MobileTabBar } from '@/mobile/PhoneTabBar'
 import { MeHost } from '../components/me/MeMenu'
+import { NoticeDeckSlot } from '../components/NoticeHost'
 import { installPhoneScreen, phoneChatUnder, showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { SessionExpiredNotice } from '../components/SessionExpiredNotice'
 import { UpdateBanner } from '../components/UpdateBanner'
@@ -65,7 +67,7 @@ import { OutboxHost } from '../hooks/useOutboxHost'
 import { SentMessageBodyHost } from '../components/chat/SentMessageBodyHost'
 import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
-import { AgentSettingsHost } from '../components/AgentSettingsHost'
+import { AgentDetailsHost } from '../components/AgentDetailsHost'
 import { ContactsProvider } from '../store/contacts'
 import { DevicesProvider } from '../store/devices'
 import { ServerLoginApproveHost } from '../mobile/server-login/ServerLoginApproveHost'
@@ -207,6 +209,7 @@ function composeFromApp(
         id: crypto.randomUUID(),
         file: new File([image.bytes], image.name, { type: image.type }),
         kind: 'image' as const,
+        ...(detail.whisperTo ? { onlyTo: detail.whisperTo } : {}),
       }))
       setDraftAttachments(chatId, [...(readChats().draftAttachments[chatId] ?? []), ...images])
     }
@@ -1141,7 +1144,7 @@ function renderMainShell(view: ShellView) {
   const {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, sessionHostAvailable,
     openSettingsSection, user, slotOpenProfileChat,
-    handleOpenSessionpageAgentFile, openContactRequests, pagerTab, phoneChatShown, phoneLayerOpen,
+    handleOpenSessionpageAgentFile, openContactRequests, pagerTab, phoneChatShown, phoneLayerOpen, tabBarVisible,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile, pagerTab === 'team' && !phoneChatShown && !phoneLayerOpen)
   const desktopSessionHost = !mobile && sessionHostAvailable
@@ -1168,7 +1171,7 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
-      {mobile && <UpdateBanner />}
+      {mobile && <><NoticeDeckSlot tab={pagerTab} atRoot={tabBarVisible} /><UpdateBanner /></>}
       <SessionExpiredNotice mobile={mobile} />
       {!mobile && (
         // 界面减法: no far-left rail; its places are in my menu, at the foot of the session page's sidebar.
@@ -1188,7 +1191,7 @@ function renderMainShell(view: ShellView) {
       {renderShellSettings(view)}
       <RemoteMachinesHost key={user.id} enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
-      <AgentSettingsHost />
+      <AgentDetailsHost />
       {renderPhoneAppSheet(view)}
       <AppForwardHost />
       <ChatFileForwardHost />
@@ -1391,6 +1394,7 @@ function InnerLayout({
   const [chooseDmContact, setChooseDmContact] = useState(false)
   const pendingRequestCount = usePendingRequestCount()
   const readChats = useChatStoreReader()
+  useUnsentNotices(user.id)
   const {
     activeChatId,
     setActiveChatId,

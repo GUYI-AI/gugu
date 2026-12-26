@@ -5,23 +5,39 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { setLocalePreference } from '@/i18n';
-import type { Expert } from '@/lib/experts';
 import { installIdentityDirectoryBridge, publishIdentityDirectory, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
 import { currentAppsLocation } from '@renderer/features/apps/apps-location';
 import { ExpertMarket } from './expert-market';
+import type { MarketExpert } from '@shared/extensions/market-experts';
 import type { Forging } from './expert-forge';
 import '@renderer/lib/stores/app-state';
 
 const row = (id: string, values: Record<string, unknown>) => ({
-  id, slug: id, kind: 'expert', profession: 'Role', category: 'engineering', description: `${id} line`, tags: ['a', 'b', 'c'],
-  quick_prompts: [`${id} one`, `${id} two`, `${id} three`], summary: `${id} works`, avatar: null, team_lead_id: null, team_member_ids: null,
-  owner_user_id: null, name: id, localized: {}, ...values,
+  id, kind: 'expert', profession: 'Role', category: 'engineering', description: `${id} line`, tags: ['a', 'b', 'c'],
+  quick_prompts: [`${id} one`, `${id} two`, `${id} three`], summary: null, avatar: null, team_lead_id: null, team_member_ids: null,
+  market_id: null, market_version: null, name: id, localized: {}, ...values,
 });
-// Only the database's reply is a fixture; the catalog, its search and the page are real.
-const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], refused: null as null | Record<string, unknown> }));
+/** The account's copy of a market expert, at `version`. */
+const copy = (id: string, version = '1.0.0') => row(`copy-${id}`, { name: `${id} ${version}`, market_id: id, market_version: version });
+const offer = (id: string, values: Partial<MarketExpert> = {}): MarketExpert => ({
+  id, version: '1.0.0', author: '咕咕', category: 'engineering', publishedAt: '2026-12-20T00:00:00.000Z', featured: false, name: id, profession: 'Role',
+  description: `${id} line`, tags: ['a', 'b', 'c'], quickPrompts: [`${id} one`, `${id} two`, `${id} three`], summary: `${id} works`, localized: {},
+  avatarUrl: `https://site.test/${id}.webp`, whatsNew: null, skills: [], ...values,
+});
+// Only the database's replies and the download site's are fixtures; the catalog, its search and the page are real.
+const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], counts: [] as unknown[], body: '', refused: null as null | Record<string, unknown>, calls: [] as [string, Record<string, unknown>][] }));
+const site = vi.hoisted(() => ({ experts: [] as unknown[], down: false }));
+vi.mock('@/components/appSlot/hereHost', () => ({ HERE_HOST: 'local' }));
+vi.mock('../apps-api', async (original) => ({
+  ...await original<object>(),
+  appsApiOf: () => ({
+    marketExperts: async () => site.down ? { success: false, error: 'unreachable' } : { success: true, data: site.experts },
+    marketExpert: async ({ id }: { id: string }) => ({ success: true, data: { ...(site.experts as MarketExpert[]).find((expert) => expert.id === id)!, body: `# ${id}\nbody`, skills: [] } }),
+  }),
+}));
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
 const mine = vi.hoisted(() => ({
   agents: [{ id: 'agent-notes', display_name: '发版助手', avatar: null }, { id: 'agent-away', display_name: '周报', avatar: null }],
@@ -38,32 +54,40 @@ vi.mock('@/lib/copyTextWithFeedback', () => ({ copyTextWithFeedback: clipboard.w
 vi.mock('@/components/ui/Illustration', () => ({ Illustration: () => null }));
 vi.mock('@/lib/supabase', async (original) => {
   const reply = (data: unknown) => {
-    const chain = { order: () => chain, abortSignal: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
+    const chain = { not: () => chain, is: () => chain, order: () => chain, eq: () => chain, single: () => chain, abortSignal: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
     return chain;
+  };
+  const identityDb = {
+    from: (table: string) => ({ select: (columns: string) => reply(columns === 'body' ? { body: db.body } : table === 'experts' ? db.experts : db.uses) }),
+    rpc: async (name: string, args: Record<string, unknown>) => { db.calls.push([name, args]); return { data: null, error: null }; },
   };
   return {
     ...await original<object>(),
-    dataClient: { schema: () => ({ from: (table: string) => ({ select: () => reply(table === 'experts' ? db.experts : db.uses) }) }) },
+    identityDb,
+    dataClient: { schema: () => identityDb },
+    chatDb: { rpc: async (name: string) => ({ data: name === 'market_install_counts' ? db.counts : [], error: null }) },
   };
 });
 
 let root: Root;
 let host: HTMLDivElement;
+let reducedMotion: boolean;
 const used: { expert: string; prompt?: string }[] = [];
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // What jsdom has not: the beads are drawn by the browser alone.
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  // Reduced motion unless a test says otherwise: jsdom has no `Element.animate`.
+  reducedMotion = true;
+  vi.stubGlobal('matchMedia', () => ({ matches: reducedMotion, addEventListener: () => {}, removeEventListener: () => {} }));
   queryClient.clear();
   used.length = 0;
-  db.experts = [
-    row('reviewer', { name: '代码审查专家', category: 'engineering', tags: ['审查', '安全', '重构'] }),
-    row('designer', { name: 'UI 设计师', category: 'product_design', tags: ['设计系统', '组件库', '多端适配'] }),
-    row('tester', { name: '测试工程师', category: 'engineering' }),
-    row('launch', { kind: 'team', name: '上线护航团', team_lead_id: 'reviewer', team_member_ids: ['tester'] }),
+  db.experts = [];
+  site.experts = [
+    offer('reviewer', { name: '代码审查专家', category: 'engineering', tags: ['审查', '安全', '重构'] }),
+    offer('designer', { name: 'UI 设计师', category: 'product_design', tags: ['设计系统', '组件库', '多端适配'] }),
+    offer('tester', { name: '测试工程师', category: 'engineering' }),
   ];
-  db.uses = [{ expert_id: 'designer', used_at: '2026-12-05T01:00:00Z' }];
+  site.down = false;
+  db.uses = []; db.counts = []; db.calls = [];
   db.refused = null;
   followRendererSession('SIGNED_IN', 'expert-market-fixture');
   installIdentityDirectoryBridge();
@@ -76,9 +100,8 @@ afterEach(async () => {
 });
 
 function Market({ query = '', installedOnly = false }: { query?: string; installedOnly?: boolean }) {
-  const [kind, setKind] = useState<Expert['kind']>('expert');
   const [forging, setForging] = useState<Forging | null>(null);
-  return <ExpertMarket query={query} installedOnly={installedOnly} kind={kind} onKindChange={setKind} forging={forging} onForge={setForging}
+  return <ExpertMarket query={query} installedOnly={installedOnly} forging={forging} onForge={setForging}
     onUse={(expert, prompt) => used.push({ expert: expert.id, ...(prompt && { prompt }) })} />;
 }
 const render = (props: Parameters<typeof Market>[0] = {}) => act(async () => root.render(
@@ -88,31 +111,35 @@ const cards = () => [...host.querySelectorAll('[data-testid^=expert-market-card-
 const dialog = () => document.querySelector('[data-testid=market-detail-dialog]');
 const click = (element: Element | null | undefined) => act(async () => (element as HTMLElement).click());
 
-it('lists the experts in the catalog\'s order, and the teams under their own kind', async () => {
+it('lists the market\'s experts, the most installed first, under its categories; the account\'s own are under 已安装', async () => {
+  db.experts = [row('own', { name: '发版文案' })];
+  db.counts = [{ app_id: 'expert:tester', installs: 20 }, { app_id: 'tester', installs: 500 }];
   await render();
-  await until('the experts are listed', () => cards().length > 0);
-  expect(cards()).toEqual(['reviewer', 'designer', 'tester']);
-  await click(host.querySelector('[data-testid=expert-market-kind-team]'));
-  expect(cards()).toEqual(['launch']);
+  await until('the counts are in', () => cards()[0] === 'tester');
+  expect(cards()).toEqual(['tester', 'reviewer', 'designer']);
+  await click(host.querySelector('[data-testid=expert-market-chip-product_design]'));
+  expect(cards()).toEqual(['designer']);
+  await render({ installedOnly: true });
+  expect(cards()).toEqual(['own']);
 });
 
-it('offers no team kind while the market has no teams', async () => {
-  db.experts = [row('reviewer', {})];
-  await render();
-  await until('the expert is listed', () => cards().length > 0);
-  expect(host.querySelector('[data-testid=expert-market-kind-team]')).toBeNull();
-});
-
-it('searches name, profession, category, description and tags; no result names the other kind when it has some', async () => {
+it('searches name, profession, category, description, tags and author', async () => {
   await render({ query: '组件库' });
   await until('the search is applied', () => cards().length > 0);
   expect(cards()).toEqual(['designer']);
-  // Nothing among single experts is called 护航; a team is, and the empty list says so.
   await render({ query: '护航' });
-  await until('nothing matches among experts', () => !!host.querySelector('[data-testid=expert-market-empty]'));
+  await until('nothing matches', () => !!host.querySelector('[data-testid=expert-market-empty]'));
   expect(host.textContent).toContain(t('expert.tryOther'));
-  await click(host.querySelector('[data-testid=expert-market-other-kind]'));
-  expect(cards()).toEqual(['launch']);
+});
+
+it('a market that cannot be read says so and offers a retry; what is installed stays', async () => {
+  site.down = true;
+  db.experts = [copy('reviewer')];
+  await render();
+  await until('the failure is shown', () => !!host.querySelector('[role=alert]'));
+  await render({ installedOnly: true });
+  await until('the copy is listed', () => cards().length > 0);
+  expect(cards()).toEqual(['reviewer']);
 });
 
 it('a catalog the database refuses says the experts could not be read, not the App market, and offers a retry', async () => {
@@ -123,14 +150,90 @@ it('a catalog the database refuses says the experts could not be read, not the A
   expect(host.textContent).not.toContain(t('apps.marketUnavailable'));
 });
 
-it('installed shows only what the account used or owns', async () => {
+it('a copy stays at its version until 更新 is clicked, which installs the market\'s whole document', async () => {
+  db.experts = [copy('reviewer')];
+  site.experts = [offer('reviewer', { version: '1.1.0', whatsNew: '也看测试了' })];
   await render({ installedOnly: true });
-  await until('the installed ones are listed', () => cards().length > 0);
-  expect(cards()).toEqual(['designer']);
+  await until('the update is announced', () => host.textContent!.includes(t('expert.hasUpdate')));
+  expect(db.calls).toEqual([]);
+  await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
+  expect(dialog()!.querySelector('[data-testid=expert-market-whats-new]')!.textContent).toContain('也看测试了');
+  db.experts = [copy('reviewer', '1.1.0')];
+  await click(dialog()!.querySelector('[data-testid=expert-market-update]'));
+  await until('the update is gone', () => !dialog()!.querySelector('[data-testid=expert-market-update]'));
+  expect(db.calls).toMatchObject([['install_market_expert', { p_market_id: 'reviewer', p_version: '1.1.0', p_expert: { body: '# reviewer\nbody', avatar: 'https://site.test/reviewer.webp' } }]]);
+});
+
+it('an expert the market took down stays installed and says so', async () => {
+  db.experts = [copy('retired')];
+  await render({ installedOnly: true });
+  await until('the copy is listed', () => cards().length > 0);
+  expect(host.textContent).toContain(t('expert.gone'));
+  await render();
+  expect(cards()).toEqual(['reviewer', 'designer', 'tester']);
+});
+
+it('移除 asks, then takes it out of the list; one not installed has nothing to remove', async () => {
+  db.experts = [copy('reviewer')];
+  await render();
+  await until('the experts are listed', () => cards().length > 0);
+  await click(host.querySelector('[data-testid=expert-market-card-tester]'));
+  expect(dialog()!.querySelector('[data-testid=market-detail-more]')).toBeNull();
+  await click(dialog()!.querySelector('[data-testid=page-modal-close]'));
+  await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
+  await click(dialog()!.querySelector('[data-testid=market-detail-more]'));
+  await until('its menu is open', () => !!document.querySelector('[data-testid=market-detail-uninstall]'));
+  await click(document.querySelector('[data-testid=market-detail-uninstall]'));
+  await until('it asks', () => document.body.textContent!.includes(t('expert.removeInstalled')));
+  expect(db.calls).toEqual([]);
+  db.experts = [];
+  await click([...document.querySelectorAll('button')].filter((button) => button.textContent === t('expert.remove')).at(-1));
+  await until('the dialog is closed', () => !dialog());
+  expect(db.calls).toEqual([['remove_expert', { p_expert_id: 'copy-reviewer' }]]);
+});
+
+it('全文 shows the market\'s text word for word, read only when asked', async () => {
+  await render();
+  await until('the experts are listed', () => cards().length > 0);
+  await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
+  expect(dialog()!.querySelector('[data-testid=expert-market-text]')).toBeNull();
+  await click(dialog()!.querySelector('[data-testid=expert-market-full-text]'));
+  await until('the text is read', () => !!dialog()!.querySelector('[data-testid=expert-market-text]'));
+  expect(dialog()!.querySelector('[data-testid=expert-market-text]')!.textContent).toBe('# reviewer\nbody');
+});
+
+it('全文 of an installed one is the installed version\'s, until the update is taken', async () => {
+  db.experts = [copy('reviewer')];
+  db.body = '# reviewer as installed';
+  site.experts = [offer('reviewer', { version: '1.1.0' })];
+  await render();
+  await until('the experts are listed', () => cards().length > 0);
+  await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
+  await click(dialog()!.querySelector('[data-testid=expert-market-full-text]'));
+  const text = () => dialog()!.querySelector('[data-testid=expert-market-text]')?.textContent;
+  await until('the text is read', () => text() !== undefined);
+  expect(text()).toBe('# reviewer as installed');
+  db.experts = [copy('reviewer', '1.1.0')];
+  db.body = '# reviewer\nbody';
+  await click(dialog()!.querySelector('[data-testid=expert-market-update]'));
+  await until('the new text is read', () => text() === '# reviewer\nbody');
+});
+
+it('上架 copies a prompt naming the account\'s own expert; the market\'s have no such button', async () => {
+  clipboard.write.mockClear();
+  db.experts = [row('own', { name: '发版文案' }), copy('reviewer')];
+  await render({ installedOnly: true });
+  await until('the installed ones are listed', () => cards().length === 2);
+  await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
+  expect(dialog()!.querySelector('[data-testid=expert-market-publish]')).toBeNull();
+  await click(dialog()!.querySelector('[data-testid=page-modal-close]'));
+  await click(host.querySelector('[data-testid=expert-market-card-own]'));
+  await click(dialog()!.querySelector('[data-testid=expert-market-publish]'));
+  expect(clipboard.write).toHaveBeenCalledWith(t('expert.publishPrompt', { name: '发版文案', id: 'own' }));
+  expect(dialog()!.textContent).toContain(t('expert.publishNext'));
 });
 
 it('installed with nothing installed and nothing searched says so in one line, without the search hint', async () => {
-  db.uses = [];
   await render({ installedOnly: true });
   await until('the empty installed list is shown', () => !!host.querySelector('[data-testid=expert-market-empty]'));
   expect(host.querySelector('[data-testid=expert-market-empty]')!.textContent).toBe(t('expert.noneInstalled'));
@@ -145,25 +248,17 @@ it('a card opens in a dialog; its button and its quick prompts use it', async ()
   expect(page.textContent).toContain('reviewer works');
   await click([...page.querySelectorAll('button')].find((button) => button.textContent === 'reviewer two'));
   await click(page.querySelector('[data-testid=expert-market-use]'));
-  expect(used).toEqual([{ expert: 'reviewer', prompt: 'reviewer two' }, { expert: 'reviewer' }]);
-  await click(dialog()!.querySelector('[data-testid=page-modal-close]'));
-  await until('the dialog is closed', () => !dialog());
-  await click(host.querySelector('[data-testid=expert-market-kind-team]'));
-  await click(host.querySelector('[data-testid=expert-market-card-launch]'));
-  const team = dialog()!;
-  expect(team.textContent).toContain('代码审查专家');
-  expect(team.textContent).toContain('测试工程师');
-  expect(team.querySelector('[data-testid=expert-market-use]')?.textContent).toBe(t('expert.useTeam'));
+  expect(used).toEqual([{ expert: 'market:reviewer', prompt: 'reviewer two' }, { expert: 'market:reviewer' }]);
 });
 
-it('reads a platform expert in the UI language where it has that language, and finds it by those words', async () => {
-  db.experts = [
-    row('designer', { name: 'UI 设计师', profession: '界面设计', category: 'product_design', tags: ['设计系统', '组件库', '多端适配'], localized: { 'en-US': {
+it('reads a market expert in the UI language where it has that language, and finds it by those words', async () => {
+  site.experts = [
+    offer('designer', { author: 'Gugu', name: 'UI 设计师', profession: '界面设计', category: 'product_design', tags: ['设计系统', '组件库', '多端适配'], localized: { 'en-US': {
       name: 'UI Designer', profession: 'Interface design', description: 'High-fidelity mocks', tags: ['Design systems', 'Component libraries', 'Responsive layout'],
-      quick_prompts: ['Draw three screens', 'Set button rules', 'Lay it out on a phone'], summary: 'Asks who it is for first.',
+      quickPrompts: ['Draw three screens', 'Set button rules', 'Lay it out on a phone'], summary: 'Asks who it is for first.',
     } } }),
-    row('mine', { name: '我的周报助手', owner_user_id: 'owner' }),
   ];
+  db.experts = [row('mine', { name: '我的周报助手' }), copy('designer')];
   setLocalePreference('en-US');
   await render({ query: 'responsive' });
   await until('the English words find it', () => cards().length > 0);
@@ -175,7 +270,7 @@ it('reads a platform expert in the UI language where it has that language, and f
   expect(page.textContent).toContain('Lay it out on a phone');
   expect(page.textContent).not.toMatch(/[\u4e00-\u9fff]/);
   // An account's own expert has one language: shown as written.
-  await render();
+  await render({ installedOnly: true });
   await until('both are listed', () => cards().length === 2);
   expect(host.textContent).toContain('我的周报助手');
   setLocalePreference('zh-CN');
@@ -208,14 +303,14 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
   expect(material('skill:s2')).toBeNull();
   await click(material('skill:s1'));
   await click(shelf('experts'));
-  await click(material('expert:reviewer'));
+  await click(material('expert:market:reviewer'));
   await type(host.querySelector('[data-testid=expert-forge-goal]')!, '写更新公告');
   expect(prompt()).toBe(`帮我做一个新专家。
 
 用来：写更新公告
 
 参考这些专家：
-- 代码审查专家（expert_id: reviewer）
+- 代码审查专家（expert_id: market:reviewer）
 
 把这些技能的 SKILL.md 全文一起存进专家（从文件夹读，这台电脑上没有就从链接取）：
 - release-notes（/skills/release-notes, https://skills.sh/acme/kit/release-notes）
@@ -230,10 +325,35 @@ it('the forge copies exactly the prompt it shows, made of what was picked', asyn
   await click(copy);
   expect(clipboard.write).toHaveBeenCalledWith(prompt());
   expect(copy.textContent).toBe(t('forge.copied'));
-  // Taking a material off its bead changes the prompt, so what was copied is no longer what is shown.
-  await click(host.querySelector('[data-bead="skill:s1"] button'));
+  expect(host.querySelectorAll('[data-testid=expert-forge-collage] > *')).toHaveLength(3);
+  // One face of all three; changing the prompt takes it apart, since what was copied is no longer what is shown.
+  await click(material('expert:market:reviewer'));
+  expect(host.querySelector('[data-testid=expert-forge-collage]')).toBeNull();
+  await click(host.querySelector('[data-material="skill:s1"] button'));
   expect(prompt()).not.toContain('release-notes');
   expect(copy.textContent).toBe(t('forge.copy'));
+});
+
+it('the picked faces fly into one, a strip and its picture each; a goal alone makes no face', async () => {
+  reducedMotion = false;
+  const animate = vi.fn();
+  Object.assign(Element.prototype, { animate });
+  try {
+    await render();
+    await until('the experts are listed', () => cards().length > 0);
+    await click(host.querySelector('[data-testid=expert-market-forge]'));
+    const copy = host.querySelector('[data-testid=expert-forge-copy]')!;
+    await type(host.querySelector('[data-testid=expert-forge-goal]')!, 'release notes');
+    await click(copy);
+    expect(copy.textContent).toBe(t('forge.copied'));
+    expect(host.querySelector('[data-testid=expert-forge-collage]')).toBeNull();
+    await click(shelf('experts'));
+    await click(material('expert:market:reviewer'));
+    await click(material('expert:market:designer'));
+    await click(copy);
+    expect(host.querySelectorAll('[data-testid=expert-forge-collage] > *')).toHaveLength(2);
+    expect(animate).toHaveBeenCalledTimes(4);
+  } finally { Reflect.deleteProperty(Element.prototype, 'animate'); }
 });
 
 it('the forge leads to the skill market, also with no skill yet, and a search looks through every shelf', async () => {
@@ -254,13 +374,13 @@ it('the forge leads to the skill market, also with no skill yet, and a search lo
   expect(material('skill:s1')).not.toBeNull();
   await render({ query: '审查' });
   expect(material('skill:s1')).toBeNull();
-  expect(material('expert:reviewer')).not.toBeNull();
+  expect(material('expert:market:reviewer')).not.toBeNull();
 });
 
 it('one of the account\'s own experts is updated; a market expert is a reference', async () => {
   setLocalePreference('zh-CN');
-  db.experts = [row('reviewer', { name: '代码审查专家' }), row('own', { slug: null, name: '发版文案', owner_user_id: 'owner' })];
-  await render();
+  db.experts = [row('own', { name: '发版文案' }), copy('reviewer')];
+  await render({ installedOnly: true });
   await until('the experts are listed', () => cards().length > 0);
   await click(host.querySelector('[data-testid=expert-market-card-own]'));
   const forgeWith = () => document.querySelector('[data-testid=expert-market-forge-with]')!;
@@ -270,6 +390,6 @@ it('one of the account\'s own experts is updated; a market expert is a reference
   expect(prompt()).toMatch(/^帮我更新专家「发版文案」（expert_id: own）。/);
   expect(prompt()).not.toContain('参考这些专家');
   await click(host.querySelector('[data-testid=expert-forge-page] button'));
-  expect(cards()).toEqual(['reviewer', 'own']);
+  expect(cards()).toEqual(['own', 'reviewer']);
   expect(dialog()).toBeNull();
 });

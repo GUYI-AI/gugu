@@ -38,7 +38,7 @@ function conversationCommands(hostCommands: ChatTranscriptProps['commands']): Tr
   };
 }
 
-const readableRows = '[data-agent-conversation-message], [data-activity-read-ids]';
+const readableRows = '[data-agent-conversation-message], [data-folded-read-ids]';
 
 function isReadableTranscriptRow(element: Element, host: HTMLDivElement, slot: HTMLElement | null, requiresComposerSlot: boolean) {
   const viewport = host.getBoundingClientRect();
@@ -65,14 +65,14 @@ function createReadReporter(host: HTMLDivElement, slot: HTMLElement | null, requ
     for (const element of elements) {
       if (!isReadableTranscriptRow(element, host, slot, requiresComposerSlot)) { candidates.delete(element); continue; }
       const rect = element.getBoundingClientRect();
-      const activityIds = element.getAttribute('data-activity-read-ids');
-      const geometry = `${rect.top}/${rect.bottom}/${slot?.getBoundingClientRect().top ?? ''}/${activityIds ?? ''}`;
+      const foldedIds = element.getAttribute('data-folded-read-ids');
+      const geometry = `${rect.top}/${rect.bottom}/${slot?.getBoundingClientRect().top ?? ''}/${foldedIds ?? ''}`;
       const candidate = candidates.get(element);
       if (!candidate || candidate.geometry !== geometry) candidates.set(element, { geometry, since: performance.now() });
       else if (performance.now() - candidate.since >= 250) {
         const id = element.getAttribute('data-agent-conversation-message');
         if (id) ids.push(id);
-        if (activityIds) ids.push(...JSON.parse(activityIds) as string[]);
+        if (foldedIds) ids.push(...JSON.parse(foldedIds) as string[]);
       }
     }
     if (settle === undefined && elements.some(element => { const candidate = candidates.get(element); return candidate && performance.now() - candidate.since < 250; })) settle = setTimeout(() => {
@@ -141,7 +141,7 @@ function watchReadableRows(host: HTMLDivElement, slot: HTMLElement | null, requi
     readObserver.observeNew();
     schedule();
   });
-  mutations.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-agent-conversation-message', 'data-activity-read-ids', 'style'] });
+  mutations.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-agent-conversation-message', 'data-folded-read-ids', 'style'] });
   readObserver.observeNew();
   const visibleAgain = () => {
     if (!reporter.active() || document.visibilityState === 'hidden') return;
@@ -198,6 +198,5 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
 }
 
 export function AgentConversationComposer(props: ComponentProps<typeof ChatComposer>) {
-  return <><ConversationCreditNotice modelOptionId={props.selectedModel} /><ChatComposer hideLockedAgent agentLocked {...props} />
-  </>;
+  return <><ConversationCreditNotice modelOptionId={props.selectedModel} /><ChatComposer hideLockedAgent agentLocked {...props} /></>;
 }

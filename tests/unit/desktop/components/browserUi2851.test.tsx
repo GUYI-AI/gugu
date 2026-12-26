@@ -19,7 +19,7 @@ vi.mock('@renderer/lib/ipc', () => {
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { harness = createReactHarness() })
 afterEach(() => { harness.cleanup(); vi.unstubAllGlobals() })
-const session = () => createBrowserSessionSnapshot({ identity: { browserId: 'browser-ui-test', projectId: 'project', workspaceId: 'workspace', sessionId: 'agent' }, currentUrl: 'https://example.test/' })
+const session = () => createBrowserSessionSnapshot({ accountId: null, identity: { browserId: 'browser-ui-test', projectId: 'project', workspaceId: 'workspace', sessionId: 'agent' }, currentUrl: 'https://example.test/' })
 async function toolbar(width: number, phone: boolean, onNavigate = vi.fn()) {
   vi.stubGlobal('innerWidth', width)
   await harness.render(createNode(SessionLocalizationProvider, null, createNode(phone ? PhoneBrowserToolbar : BrowserToolbar, { session: session(), adapter: null, onNavigate })))

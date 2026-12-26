@@ -116,8 +116,16 @@ describe('readable process rows at real split-column widths (#1036)', () => {
       ctx.background = { ownerId: 'running', commands: [{ id: 'c', launchToolCallId: 'c', taskId: 'bg', name: 'sleep 150' }], subagents: [], expanded: false };
       const result = await renderAndMeasureUnit(turnProcessUnitDef, {
         kind: 'turn-process', id: 'running', turnId: 't', live: true, steps: 7, startedAt: Date.now() - 39000,
-      }, ctx, textBounds);
-      expect(result.inspected.hidden).toBeLessThanOrEqual(1);
+      }, ctx, host => ({ ...textBounds(host),
+        head: textBounds(host.querySelector<HTMLElement>('[data-conversation-process]')!).hidden,
+        chevron: host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!.lastElementChild!.getBoundingClientRect().width,
+        past: host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!.lastElementChild!.getBoundingClientRect().right - host.getBoundingClientRect().right,
+      }));
+      // The line never wraps (#6670): at 198px the background words are cut, but their chevron stays there to be pressed.
+      expect(result.inspected.head).toBeLessThanOrEqual(1);
+      expect(result.inspected.chevron).toBeGreaterThan(0);
+      expect(result.inspected.past).toBeLessThanOrEqual(1);
+      if (width > 198) expect(result.inspected.hidden).toBeLessThanOrEqual(1);
       expect(result.dom).toBe(result.computed);
       expect(result.spill).toBeLessThanOrEqual(1);
     });

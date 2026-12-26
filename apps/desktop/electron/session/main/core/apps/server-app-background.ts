@@ -13,6 +13,7 @@ import { APP_FRAME_MARKER, type FrameToHost, type HostToFrame } from '../../../.
 import type { ExtensionHostEvent } from '../../../../../src/session/shared/extensions/bridge-protocol';
 import { log } from '../../lib/logger';
 import { appsService } from './apps-root';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 let nextId = 1;
 // A quick disable/enable must wait for the previous browser to release this App's persistent partition.
@@ -63,7 +64,7 @@ export function serverAppBackground(bundle: AppBundle, entry: string): Backgroun
     const requireHere = createRequire(__filename);
     const requireMcp = createRequire(requireHere.resolve('@playwright/mcp'));
     const { chromium } = requireMcp('playwright-core') as typeof import('playwright-core');
-    const root = path.join(app.getPath('userData'), 'AppBackgrounds', bundle.extensionId);
+    const root = dataPath(app.getPath('userData'), 'AppBackgrounds', bundle.extensionId);
     context = await chromium.launchPersistentContext(root, {
       executablePath: binary,
       headless: true,

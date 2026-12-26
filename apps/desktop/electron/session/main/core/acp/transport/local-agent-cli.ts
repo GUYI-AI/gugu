@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { resolveAgentExecutable } from '@main/core/sessions/impl/resolve-agent-executable';
 import { localDependencyManager } from '@main/core/dependencies/dependency-managers';
@@ -15,9 +14,8 @@ import { LocalExecutionContext } from '@main/core/execution-context/local-execut
 export async function resolveLocalAgentCli(providerId: string, launch = false): Promise<string> {
   const executionContext = new LocalExecutionContext();
   try {
-    // China build runs only an enumerated copy of Gugu's own, so the copies have to be listed first.
-    if ((providerId === 'codex' && launch) || ((providerId === 'codex' || CN_BUILD) && !localDependencyManager.getHostDependency(providerId as never))) {
-      await localDependencyManager.probe(providerId as never, { waitForInstallations: true });
+    if (providerId === 'codex' && (launch || !localDependencyManager.getHostDependency('codex'))) {
+      await localDependencyManager.probe('codex', { waitForInstallations: true });
     }
     return await resolveAgentExecutable({
       providerId,

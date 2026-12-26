@@ -1,15 +1,17 @@
+import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import { metadataSeparator } from '@/i18n/format'
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { rendererLogger } from '@/lib/log';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, ChevronRight, Circle, X } from '@/lib/icons'
 import type { ServerSshInstallFailureReason, ServerSshInstallState, ServerSshInstallStep } from '../../../../shared/server-ssh-install'
 import { cn } from '../../../lib/cn'
 import { platform } from '../../../platform'
 import { useAuth } from '../../../store/auth'
+import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 import { Button } from '../../ui/Button'
 import { Collapse } from '../../ui/Collapse'
 import { CommandBlock } from './CommandBlock'
@@ -33,11 +35,11 @@ const faint = 'text-[var(--faint-fg)]'
 
 // 色只说状态(design.md):正在跑的那一步是 live 蓝,做完的是墨色勾,失败是 destructive 红;
 // ❌ 做完再上一层绿 —— chrome is ink,一列绿勾是装饰色。
-function StepIcon({ status }: { status: ServerSshInstallStep['status'] }) {
+function StepIcon({ status, cancelled }: { status: ServerSshInstallStep['status']; cancelled: boolean }) {
   if (status === 'running') return <LoadingIndicator size="inline" className="text-live" />
   if (status === 'done') return <Check aria-hidden className="size-4 text-[var(--fg)]" />
   if (status === 'skipped') return <Check aria-hidden className={cn('size-4', faint)} />
-  if (status === 'failed') return <X aria-hidden className="size-4 text-[var(--danger-fg)]" />
+  if (status === 'failed') return <X aria-hidden className={cn('size-4', cancelled ? muted : 'text-[var(--danger-fg)]')} />
   return <Circle aria-hidden className={cn('size-4', faint)} />
 }
 
@@ -59,7 +61,7 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
   'connectTimeout',
 ])
 
-/** A retry hits the same refusal: another account holds the machine, or the download site serves another backend. */
+/** A retry hits the same refusal: another account holds the machine, or the download site serves the wrong thing. */
 const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend', 'noDownloadSite'])
 
 export function InstallProgress({
@@ -67,7 +69,6 @@ export function InstallProgress({
   landing = null,
   canOpenNewSession,
   onAnswer,
-  onCancel,
   onRetry,
   onBack,
   onDone,
@@ -81,14 +82,13 @@ export function InstallProgress({
   landing?: InstallLanding | null
   canOpenNewSession: boolean
   onAnswer: (value: string | null, extra?: { installKey?: boolean }) => void
-  onCancel: () => void
   onRetry: () => void
   onBack: () => void
   onDone: () => void
   onNewSession: () => void
   /** 连不上时改用远程隧道;不给就不出。 */
   onSwitchToTunnel?: () => void
-  /** 机器数到上限时句尾的「升级会员」(去「设置 → 会员与额度」)。 */
+  /** 机器数到上限时句尾的「升级会员」(去「设置 → 订阅」)。 */
   onUpgrade?: () => void
   /** 机器数到上限时句尾的「移除一台机器」(收起这块、回到设备列表)。 */
   onRemoveMachine?: () => void
@@ -97,6 +97,7 @@ export function InstallProgress({
   const { user } = useAuth()
   const { prompt, failure, result, warnings, finished, machine } = state
   const [showLog, setShowLog] = useState(false)
+  const cancelled = failure?.reason === 'cancelled'
 
   const stepLabel = (step: ServerSshInstallStep) =>
     step.id === 'connect'
@@ -152,13 +153,13 @@ export function InstallProgress({
   }
 
   const renderFailure = () => failure && (
-    <div className={calloutClassName('danger')} role="alert" data-testid="add-server-failure">
-      <div className={cn(text, 'font-semibold text-[var(--danger-fg)]')}>
-        {failure.reason === 'cancelled'
+    <div className={calloutClassName(cancelled ? 'quiet' : 'danger')} role="alert" data-testid="add-server-failure">
+      <div className={cn(text, 'font-semibold', cancelled ? 'text-[var(--fg)]' : 'text-[var(--danger-fg)]')}>
+        {cancelled
           ? t('devices.addServer.reasons.cancelled')
           : t('devices.addServer.failedAt', { step: t(`devices.addServer.steps.${failure.step}`) })}
       </div>
-      {failure.reason !== 'cancelled' && (
+      {!cancelled && (
         <div className={cn(text, 'text-[var(--fg)]')}>
           {failure.reason === 'machineLimit' ? (
             <MachineLimitNotice refusal={failure.machineLimit ?? null} onUpgrade={onUpgrade} onRemoveMachine={onRemoveMachine} />
@@ -219,17 +220,16 @@ export function InstallProgress({
 
   return (
     <div className="flex flex-col gap-3" data-testid="add-server-progress">
-      <div className={cn(text, muted)}>{t('devices.addServer.installingOn', { target: state.target })}</div>
-
       <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-live="polite">
         {state.steps.map((step) => {
           const detail = stepDetail(step)
           const download = step.id === 'download' && step.status === 'running' ? step : null
           return (
             <li key={step.id} className="flex items-start gap-2" data-step={step.id} data-status={step.status}>
-              <span className="flex h-[21px] shrink-0 items-center"><StepIcon status={step.status} /></span>
+              {/* One cell for every mark, as wide as the running one: a label stays where it is as its step starts and ends. */}
+              <span className="flex h-[21px] w-5 shrink-0 items-center justify-center"><StepIcon status={step.status} cancelled={cancelled} /></span>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className={cn(text, step.status === 'pending' ? muted : 'text-[var(--fg)]', step.status === 'failed' && 'font-semibold')}>
+                <div className={cn(text, step.status === 'pending' ? muted : 'text-[var(--fg)]', step.status === 'failed' && !cancelled && 'font-semibold')}>
                   {stepLabel(step)}
                 </div>
                 {download?.via === 'desktop' && (
@@ -263,7 +263,7 @@ export function InstallProgress({
               ? t('devices.addServer.warnings.lingerMissing')
               : warning.kind === 'runsAsRoot'
                 ? t('devices.addServer.warnings.runsAsRoot')
-                : t('devices.addServer.warnings.noReboot')}
+                : t('devices.addServer.warnings.noReboot', { command: serverCommand() })}
           </div>
           {warning.kind === 'lingerMissing' && <CommandBlock command={lingerCommand(warning.user)} />}
         </div>
@@ -279,10 +279,7 @@ export function InstallProgress({
         </div>
       )}
 
-      <LogDisclosure lines={state.log} open={showLog} onToggle={() => setShowLog((v) => !v)} />
-
-      <div className="flex justify-end gap-2">
-        {!finished && <Button size="sm" onClick={onCancel}>{t('devices.cancel')}</Button>}
+      <LogDisclosure lines={state.log} open={showLog} onToggle={() => setShowLog((v) => !v)}>
         {finished && failure && <Button size="sm" onClick={onBack}>{t('devices.addServer.back')}</Button>}
         {finished && failure && !RETRY_UNCHANGED.has(failure.reason) && (
           <Button size="sm" variant="primary" onClick={onRetry}>{t('devices.retry')}</Button>
@@ -297,30 +294,33 @@ export function InstallProgress({
             )}
           </>
         )}
-      </div>
+      </LogDisclosure>
     </div>
   )
 }
 
-/** 「查看详情」:原始日志,展开时跟着滚到最新一行;可整份复制,方便贴给别人看。 */
-function LogDisclosure({ lines, open, onToggle }: { lines: string[]; open: boolean; onToggle: () => void }) {
+/** 「查看详情」和这一刻能按的按钮同一行,日志在这一行下面展开(按钮不动);展开时跟着滚到最新一行,可整份复制,方便贴给别人看。 */
+function LogDisclosure({ lines, open, onToggle, children }: { lines: string[]; open: boolean; onToggle: () => void; children: ReactNode }) {
   const { t } = useTranslation('settings')
   const pre = useRef<HTMLPreElement>(null)
+  const { copied, confirm } = useCopyConfirmation(open)
   useEffect(() => {
     if (open && pre.current) pre.current.scrollTop = pre.current.scrollHeight
   }, [open, lines])
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <Button size="sm" variant="ghost" className="-ml-2" aria-expanded={open} aria-controls="add-server-log" onClick={onToggle}>
-          {open ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* The chevron sits in the column of the step marks, its label in the column of the step names. */}
+        <Button size="sm" variant="ghost" className="-ml-[9px] gap-2 px-2" aria-expanded={open} aria-controls="add-server-log" onClick={onToggle}>
+          <span className="flex w-5 shrink-0 justify-center">{open ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}</span>
           {open ? t('devices.addServer.hideDetails') : t('devices.addServer.details')}
         </Button>
         {open && lines.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => void platform.writeClipboardText(lines.join('\n')).catch((error) => { rendererLogger('actions/InstallProgress').error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' }); })}>
-            {t('devices.addServer.copyLog')}
+          <Button size="sm" variant="ghost" onClick={() => void platform.writeClipboardText(lines.join('\n')).then(confirm, (error) => { rendererLogger('actions/InstallProgress').error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' }); })}>
+            {copied ? t('devices.addServer.copied') : t('devices.addServer.copyLog')}
           </Button>
         )}
+        <div className="ml-auto flex gap-2">{children}</div>
       </div>
       <Collapse open={open} id="add-server-log">
         <pre

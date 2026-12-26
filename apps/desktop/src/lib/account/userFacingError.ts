@@ -1,13 +1,12 @@
 import { i18n } from '@/i18n/runtime'
 import { rendererLogger } from '@/lib/log'
 import { isAuthError } from '@supabase/supabase-js'
-import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
+import { egressFailureKind, isConnectionFailure, safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
 import { authSessionFailureCopy } from './authSessionFailureCopy'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
-import { moderationRefusal } from '@/lib/moderationRefusal'
 
 const CONVERSATION_FAILURES = {
   GHH01: 'groupSettings.hideHistoryRetired',
@@ -45,9 +44,6 @@ export function serverDenial(error: unknown): ServerDenial | null {
   return isServerDenial(line) ? line : null
 }
 
-/** The existing UI error boundary preserves the cause and removes sensitive text. */
-const networkFailure = /^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.|Network request failed)$/;
-
 const diagnosticNames = new Set([
   'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError',
   'DOMException', 'AbortError', 'TimeoutError', 'NetworkError', 'NotAllowedError', 'NotFoundError', 'InvalidStateError',
@@ -57,7 +53,7 @@ const diagnosticNames = new Set([
 const diagnosticCodes = new Set([
   'EACCES', 'EPERM', 'ENOENT', 'ENOTDIR', 'ENOSPC', 'EIO', 'EEXIST', 'EBUSY', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED',
   'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'ERR_NETWORK', 'ERR_CANCELED', 'ABORT_ERR',
-  'host_call_timeout', 'host_update_required', 'device_offline', 'unreachable', 'timeout', 'method_not_found',
+  'host_call_timeout', 'device_offline', 'unreachable', 'timeout', 'method_not_found',
   'harness_install_failed', 'harness_runtime_missing', 'permission_denied', 'invalid_request', 'unauthenticated',
 ])
 const stableDiagnosticCode = /^(?:(?:[0-9][0-9A-Z]|F0|HV|P0|XX)[0-9A-Z]{3}|PGRST[0-9]{3})$/
@@ -87,8 +83,6 @@ export function messageForUser(error: unknown, display?: ErrorDisplay): string {
   if (auth) return auth
   const kind = codexStartupKind(error)
   if (isCodexProviderStartupKind(kind)) return sessionStartupFailureCopy({ startupReason: kind }, translateSessionMessage)
-  const moderated = moderationRefusal(error)
-  if (moderated) return i18n.t(`safety.denied.${moderated}`, { ns: 'messaging' })
   const denial = serverDenial(error)
   if (denial) return translateSessionMessage(CONVERSATION_FAILURES[denial])
   return transportOrFallback(error, display)
@@ -97,16 +91,15 @@ export function messageForUser(error: unknown, display?: ErrorDisplay): string {
 function transportOrFallback(error: unknown, display?: ErrorDisplay): string {
   const raw = String((error as Error)?.message ?? error)
   // PostgREST can flatten EgressError into a message. Keep only the known category, never the endpoint.
-  const egress = /^(?:EgressError: )?egress (connect|proxy|proxy-auth|tls|timeout):/.exec(raw)
+  const egress = egressFailureKind(raw)
   if (egress) {
-    if (display?.scope) rendererLogger(display.scope).warn({ name: 'EgressError', kind: egress[1] }, 'operation failed')
+    if (display?.scope) rendererLogger(display.scope).warn({ name: 'EgressError', kind: egress }, 'operation failed')
     return i18n.t('errors.offline', { ns: 'common' })
   }
-  // The browser's own words for a dead connection are no sentence for a person, with or without a caller's fallback.
-  if (!display) return networkFailure.test(raw) ? i18n.t('errors.offline', { ns: 'common' }) : safeFailureLine(raw)
+  if (!display) return safeFailureLine(raw)
 
   // This opt-in keeps opaque errors out of normal UI. Never log arbitrary response text, URLs, or identifiers.
-  const network = networkFailure.test(raw)
+  const network = isConnectionFailure(raw)
   if (display.scope) rendererLogger(display.scope).warn({ ...safeErrorDiagnostic(error), ...(network ? { message: raw } : {}) }, 'operation failed')
   if (network) return i18n.t('errors.offline', { ns: 'common' })
   if (raw === 'Wire transport disconnected' || raw.startsWith('[session] host bridge unavailable:')) return safeFailureLine(raw)

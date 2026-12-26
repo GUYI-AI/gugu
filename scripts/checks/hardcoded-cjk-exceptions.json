@@ -3,26 +3,31 @@
     { "text": "简体中文", "reason": "A language's own name, shown in the language picker in every UI language." },
     { "text": "繁體中文", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
     { "text": "日本語", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
-    { "text": "for 咕咕", "reason": "The installed phone app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "find 咕咕", "reason": "The installed app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "Apps → 咕咕 →", "reason": "Android settings path; the installed app is labelled 咕咕." },
-    { "text": "drag 咕咕 into Applications", "reason": "The macOS app bundle in the .dmg is named 咕咕." }
+    { "text": "drag 咕咕 into Applications", "reason": "The macOS app bundle in the .dmg is named 咕咕." },
+    {
+      "text": "Allow 咕咕 to",
+      "reason": "macOS lists the app as 咕咕 in its permission dialogs and System Settings; the sentence quotes that label."
+    },
+    {
+      "text": "allow 咕咕,",
+      "reason": "macOS lists the app as 咕咕 in its permission dialogs and System Settings; the sentence quotes that label."
+    },
+    {
+      "text": "urn on 咕咕 in",
+      "reason": "macOS lists the app as 咕咕 in its permission dialogs and System Settings; the sentence quotes that label."
+    },
+    {
+      "text": "Folders → 咕咕, turn",
+      "reason": "macOS lists the app as 咕咕 in its permission dialogs and System Settings; the sentence quotes that label."
+    }
   ],
   "coreErrorDebt": [
     {
         "file": "packages/core/src/billing/quotaWindows.ts",
         "text": "`额度信息不可用：${what} 不是有效时间（${String(value)}）`",
         "reason": "Existing quota validation diagnostic; requires a separate localized billing error contract. Refs #3447."
-    },
-    {
-        "file": "packages/core/src/cloud/deviceActionCaller.ts",
-        "text": "`你的账号下没有设备 ${deviceId}(不带 device 调 device_actions 列出你的设备)`",
-        "reason": "Existing device-action tool error returned to the calling agent, rather than UI copy."
-    },
-    {
-        "file": "packages/core/src/cloud/deviceActionCaller.ts",
-        "text": "`${device.label} 上没有${filter.name ? `动作 ${filter.name}` : `分组 ${filter.group}`}(带 device 不带 group / name 调 device_actions 看它有哪些)`",
-        "reason": "Existing device-action tool error returned to the calling agent, rather than UI copy."
     },
     {
         "file": "packages/core/src/cloud/devices.ts",
@@ -65,6 +70,7 @@
     { "file": "apps/desktop/src/session/shared/extensions/app-runtime-protocol.ts", "class": "D", "reason": "API documentation for App code; the Chinese is an example folder path." },
     { "file": "apps/desktop/src/session/app-runtime/files-entry.ts", "class": "D", "reason": "API error for App code; the Chinese is an example folder path." },
     { "file": "apps/desktop/src/session/shared/core/sessions/session-title-namer.ts", "class": "D", "reason": "Prompt for the title-naming model; lists Chinese request verbs to leave out." },
+    { "file": "apps/desktop/src/session/shared/core/sessions/session-status-line.ts", "class": "D", "reason": "Prompt for the model that writes what an agent is doing, the placeholders it is told and the keys of its answer." },
 
     { "file": "apps/desktop/src/session/shared/preview/preview-link-script.ts", "class": "E", "reason": "Injected script source; the Chinese is script comments." },
     { "file": "packages/session-chat-ui/src/lib/message-citation.ts", "text": "(?:第 [0-9]+(?:–[0-9]+)? 行|Line [0-9]+|Lines [0-9]+–[0-9]+)", "class": "E", "reason": "Matches file line labels already persisted in annotations before the structured source field existed; does not author or translate UI copy." },

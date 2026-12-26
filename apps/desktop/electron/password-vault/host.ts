@@ -13,15 +13,15 @@ type VaultStoragePorts = Readonly<{ vault: LocalPasswordVault; outcomeAudit: Fix
  */
 export function createVaultStorage(dependencies: VaultStorageDependencies, browser: VaultBrowserSink,
   acquireFeatureGuard: VaultFeatureGuardProvider): VaultStoragePorts {
-  const keys = dependencies.keys, sink = captureBrowserSink(browser)
+  const { keys, sync } = dependencies, sink = captureBrowserSink(browser)
   const fixed: VaultDependencies = Object.freeze({
     root: dependencies.root, accountId: dependencies.accountId, installationBinding: dependencies.installationBinding,
     assertLocalPerson: dependencies.assertLocalPerson.bind(dependencies),
     assertOwnedLocalAgent: dependencies.assertOwnedLocalAgent?.bind(dependencies),
     assertPrivateStorageReady: dependencies.assertPrivateStorageReady.bind(dependencies),
     invalidate: dependencies.invalidate.bind(dependencies), now: dependencies.now?.bind(dependencies),
-    sync: dependencies.sync ? Object.freeze({ publish: dependencies.sync.publish.bind(dependencies.sync) }) : undefined,
-    keys: Object.freeze({ verifyPerson: keys.verifyPerson.bind(keys), wrap: keys.wrap.bind(keys), unwrap: keys.unwrap.bind(keys) }),
+    sync: sync && Object.freeze({ publish: sync.publish.bind(sync), opened: sync.opened.bind(sync), wrote: sync.wrote.bind(sync) }),
+    keys: Object.freeze({ verifyPerson: keys.verifyPerson?.bind(keys), wrap: keys.wrap.bind(keys), unwrap: keys.unwrap.bind(keys) }),
     browser: sink, acquireFeatureGuard,
   })
   const vault = new LocalPasswordVault(fixed)

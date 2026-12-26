@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { enUSMessages, zhCNMessages } from '@renderer/localization/messages';
-import { reasonActions } from '../gugu-reason';
+import { reasonActions, startFailureText } from '../gugu-reason';
 import { initialAuthAction, toLoadError } from './acp-load-error';
 
 function spawnFailed(data: Record<string, string>) {
@@ -68,6 +68,19 @@ it.each([
   }
 });
 
+it('says whose key cannot be read, and offers the settings and another try', () => {
+  const message = 'This computer cannot read the saved model key. (gugu-models:key-unreadable)';
+  const openModelSettings = () => {}, retry = () => {};
+  for (const messages of [enUSMessages, zhCNMessages]) {
+    const say = (key: keyof typeof messages, values?: Record<string, string>) => messages[key].replace('{device}', values?.device ?? '');
+    expect(startFailureText(message, say)).toBe(messages['guguCatalog.reason.key-unreadable']);
+    expect(startFailureText(message, say, 'Study PC')).toContain('Study PC');
+    expect(startFailureText(message, say, 'Study PC', true)).toBe(messages['guguCatalog.reason.key-unreadable-offline'].replace('{device}', 'Study PC'));
+    expect(reasonActions('key-unreadable', { openModelSettings, retry }, say).map(({ label, run }) => [label, run]))
+      .toEqual([[messages['chat.openModelSettings'], openModelSettings], [messages['sessionError.sessionStartRetry'], retry]]);
+  }
+});
+
 describe('initial ACP authentication — Q395 signed-out receipts', () => {
   it('labels auth recovery as opening model settings without changing the key-edit action', () => {
     expect(enUSMessages['chat.recoveryOpenModelSettings']).toBe('Open model settings');
@@ -87,6 +100,16 @@ describe('initial ACP authentication — Q395 signed-out receipts', () => {
 
     expect(failure).toEqual({ kind: 'auth_required', message });
     expect(initialAuthAction(failure, providerId, false)).toBe('model-settings');
+  });
+
+  it.each([
+    ['its sign-in was removed', { code: -32000, message: 'Authentication required: run codex login', data: { signIn: 'gone' } }, 'gone'],
+    ['its sign-in was refused', { code: -32603, message: 'workspace routing discovery unauthorized (401)' }, 'expired'],
+    ['another client took its sign-in over', { code: -32603, message: 'Codex refresh token was revoked' }, 'revoked'],
+    ['nobody has signed in', { code: -32000, message: 'Authentication required: sign in to Codex' }, undefined],
+  ])('tells why Codex needs a sign-in: %s', (_why, cause, signInReason) => {
+    expect(toLoadError(new AcpStartError({ type: 'auth_required', cause: { name: 'ProviderError', ...cause } })))
+      .toEqual({ kind: 'auth_required', message: cause.message, ...(signInReason ? { signInReason } : {}) });
   });
 
   it('keeps a real sign-in action and does not reinterpret revoked or unrelated failures', () => {

@@ -19,6 +19,7 @@ import { encryptedAppSecretsStore } from '../session/main/core/secrets/encrypted
 import { imMessagesController } from '../session/main/core/im-messages/controller'
 import { flushLogWrites, setLogFileOwner } from '../session/main/lib/file-logger'
 import { sqlite } from '../session/main/db/client'
+import { dataPath, homePath } from '@gugu/core/local/state/localData'
 
 interface NativeHost {
   currentOwner(): Promise<string | null | undefined>
@@ -64,7 +65,7 @@ export function createDesktopAccountClosureHost(host: NativeHost) {
       { name: 'account-diagnostic-logs', async run(scope) {
         const mainRoots = await host.detachMainLog(scope.ownerId)
         const target = setLogFileOwner(null)
-        const root = join(app.getPath('userData'), 'logs')
+        const root = dataPath(app.getPath('userData'), 'logs')
         // Explicit custom log destinations have no account attribution. Retain
         // those; only the fixed native account directory is erased here.
         if (target?.startsWith(join(root, 'users', scope.ownerId) + '/')) throw new ClosureFailure('closure_storage_unavailable')
@@ -88,9 +89,9 @@ export function createDesktopAccountClosureHost(host: NativeHost) {
       const home = resolveGuguHome(process.env)
       const caches = await Promise.all(['attachments', 'device-reads', 'project-files'].map(name => nonempty(join(home, name))))
       return readDesktopClosureRetainedItems(sqlite, {
-        logs: await nonempty(join(app.getPath('userData'), 'logs'), 'users'),
+        logs: await nonempty(dataPath(app.getPath('userData'), 'logs'), 'users'),
         sharedCache: caches.some(Boolean),
-        runtimeLedger: await nonempty(join(home, 'engine-pids')),
+        runtimeLedger: await nonempty(homePath(home, 'engine-pids')),
       })
     },
   })

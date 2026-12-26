@@ -31,9 +31,6 @@ const TAB_SLOT_STYLE: CSSProperties = {
  *
  * session-tab-slot 是分隔线与耳朵的锚点:两者都要看**兄弟** slot 的状态(自己或左邻居被选中/悬浮时
  * 线消失、活动 slot 抬到邻居之上),规则在 index.css。
- *
- * ⚠️ 几何一律内联,❌ 不走 utility —— 理由同 <TabStripShell>:tokens.css 里那条未分层的
- * `*{margin:0;padding:0}` 压得过 `@layer utilities`,组件测试的挂载点不在皮肤壳里时会被静默抹平。
  */
 export const TabSlot = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(function TabSlot(
   { className, style, children, ...rest },

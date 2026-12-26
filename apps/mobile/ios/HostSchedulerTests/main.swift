@@ -9,8 +9,11 @@ private func awaitResult<T>(_ work: (@escaping (T) -> Void) -> Void) throws -> T
     work { value = $0; wait.signal() }; try require(wait.wait(timeout: .now() + 10) == .success, "Native scheduler callback timed out"); return value!
 }
 private final class CalendarFixture: GuguNativeToolExecutor {
-    var writes = 0
-    func validateAccess(_ control: GuguNativeToolControl) throws { try control.checkActive() }
+    var writes = 0, granted = true
+    func validateAccess(_ control: GuguNativeToolControl) throws {
+        try control.checkActive()
+        guard granted else { throw GuguHostFailure(code: "not_granted", message: "Fixture calendar is not connected") }
+    }
     func execute(_ request: GuguNativeToolRequest, control: GuguNativeToolControl, completion: @escaping ([String: Any]) -> Void) {
         do {
             try control.checkActive()
@@ -20,11 +23,11 @@ private final class CalendarFixture: GuguNativeToolExecutor {
     }
 }
 private final class ModelFixture: GuguModelCompleting {
-    var calls = 0, held = false, write = false
+    var calls = 0, held = false, write = false, asked: [String] = []
     let started = DispatchSemaphore(value: 0)
     var heldReply: (([String: Any]) -> Void)?
     func complete(id: String, context: GuguHostContext, body: [String: Any], completion: @escaping ([String: Any]) -> Void) {
-        calls += 1
+        calls += 1; asked.append((try? GuguJavaScriptRuntime.json(body)) ?? "unreadable")
         if held { heldReply = completion; started.signal(); return }
         let messages = body["messages"] as! [[String: Any]], hasTool = messages.contains { $0["role"] as? String == "tool" }
         let message: [String: Any] = write && !hasTool ? ["role": "assistant", "content": NSNull(), "tool_calls": [["id": "fixture-exact-call", "type": "function", "function": ["name": "calendar_create", "arguments": "{\"title\":\"Fixture only\",\"start\":\"2026-11-08T12:00:00+08:00\"}"]]]] : ["role": "assistant", "content": "Fixture Pi completed"]
@@ -43,7 +46,7 @@ private final class Fixture {
         let owner = UUID().uuidString.lowercased(), install = UUID().uuidString.lowercased()
         binding = .init(ownerId: owner, deviceId: "phone-\(install)-\(owner)", installationId: install)
         store = try .init(root: root.appendingPathComponent("backend"), binding: binding)
-        runtime = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0")
+        runtime = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
         let captured = binding
         lifecycle = .init(root: root.appendingPathComponent("host"), verifiedIdentity: { captured })
         _ = try store.admit("agents", id: agentId, fingerprint: "synthetic-cloud-command") {
@@ -59,7 +62,7 @@ private final class Fixture {
         var reply: Any
         switch request.url!.lastPathComponent {
         case "set_agent_runtime_state":
-            guard body["p_agent_user_id"] as? String == self.agentId else {
+            guard let id = body["p_agent_user_id"] as? String, (try? self.store.record("agents", id: id)) != nil else {
                 done(nil, nil, GuguHostFailure(code: "fixture", message: "Unexpected agent in runtime state")); return
             }
             let activity = body["p_activity_status"] as? String, status = body["p_agent_status"] as? String
@@ -278,6 +281,7 @@ private final class Fixture {
         let pendingJSON = String(decoding: try JSONSerialization.data(withJSONObject: pending), as: UTF8.self)
         let calls = try write.lifecycle.journal(binding: write.binding).calls(jobId: writeId), request = calls.first!["requestId"] as! String
         try require(request.count == 64 && pendingJSON.contains(request) && write.calendar.writes == 0, "Exact native approval was absent or write ran before approval")
+        try require(pendingJSON.contains("Fixture only") && pendingJSON.contains("2026-11-08T12:00:00+08:00") && !pendingJSON.contains("start_ms"), "The card did not ask about the event as the agent wrote it")
         let declined: Result<[String: Any], Error> = try awaitResult { writeScheduler.respond(agent: try! write.agent, requestId: request, option: "cancel", completion: $0) }; _ = try declined.get(); try write.waitStatus(writeId, "done")
         try require(write.calendar.writes == 0, "Declining exact native approval wrote a calendar event")
         cases.append("real_Pi_pending_approval_uses_original_digest_and_decline_writes_zero")
@@ -288,6 +292,29 @@ private final class Fixture {
         try require(try repeated.get()["accepted"] as? Bool == false && write.calendar.writes == 0, "Resolved rejection was converted into approval")
         cases.append("shared_timeline_retains_resolved_rejection_and_repeated_response_cannot_write")
         let stoppedWrite: Result<Void, Error> = try awaitResult { writeScheduler.stop(completion: $0) }; _ = try stoppedWrite.get()
+
+        // The App was updated while a call waited, saved without a question: opening again ends it, and the session still reads.
+        let updated = try Fixture(root.appendingPathComponent("updated"), asset: asset), waitingId = UUID().uuidString.lowercased()
+        let before = GuguHostContext(ownerId: updated.binding.ownerId, installationId: updated.binding.installationId,
+            agentUserId: updated.agentId, sessionId: updated.sessionId, jobId: waitingId,
+            contextEpoch: try updated.agent["contextEpoch"] as! String, runtimeInstanceId: UUID().uuidString.lowercased())
+        let earlier = try GuguHostJournal(root: root.appendingPathComponent("updated/host"), ownerId: updated.binding.ownerId, installationId: updated.binding.installationId)
+        let asking: [String: Any] = ["role": "user", "content": [["type": "text", "text": "Asked before the update"]], "timestamp": 1]
+        _ = try earlier.admit(before, prompt: "Asked before the update", modelId: "catalog-id", clientMessageId: UUID().uuidString.lowercased())
+        try earlier.record(before, event: ["type": "message_end", "message": asking], messages: [asking])
+        _ = try earlier.admitTool(before, toolCallId: "waiting", action: "calendar.events.create", arguments: ["title": "fixture"], deadlineAtMs: Int64(Date().timeIntervalSince1970 * 1000) + 60000)
+        try require(try earlier.calls(jobId: waitingId).first?["status"] as? String == "needs_confirmation", "The saved call was not waiting")
+        _ = try updated.store.admit("inputs", id: waitingId, fingerprint: "before-the-update") {
+            ["id": waitingId, "agentId": updated.agentId, "sessionId": updated.sessionId, "contextEpoch": before.contextEpoch,
+             "prompt": "Asked before the update", "status": "running", "sequence": 1]
+        }
+        let updatedScheduler = try updated.scheduler()
+        let reread: [String: Any] = try awaitResult { updatedScheduler.timeline(agent: try! updated.agent, method: "snapshot", input: ["trim": false], completion: $0) }
+        let rereadJSON = String(decoding: try JSONSerialization.data(withJSONObject: reread), as: UTF8.self)
+        try require(reread["ok"] as? Bool == true && rereadJSON.contains("Asked before the update"), "A call saved without a question made the session unreadable: \(rereadJSON)")
+        try require(try updated.lifecycle.journal(binding: updated.binding).calls(jobId: waitingId).first?["status"] as? String == "interrupted", "The saved call still waits for an answer")
+        let stoppedUpdated: Result<Void, Error> = try awaitResult { updatedScheduler.stop(completion: $0) }; _ = try stoppedUpdated.get()
+        cases.append("call_saved_without_a_question_ends_on_reopen_and_the_session_reads")
 
         let approved = try Fixture(root.appendingPathComponent("approved"), asset: asset); approved.model.write = true
         let approvedScheduler = try approved.scheduler(), approvedId = UUID().uuidString.lowercased()
@@ -353,6 +380,75 @@ private final class Fixture {
         let heldStop: Result<Void, Error> = try awaitResult { heldScheduler.stop(completion: $0) }; _ = try heldStop.get()
         try require(try held.lifecycle.journal(binding: held.binding).job(heldId)["status"] as? String == "cancelled", "Stop did not persist native cancellation")
         cases.append("same_root_facade_reuses_live_custody_and_stop_cancels_real_Pi")
+
+        // Disconnecting the calendar (or reconnecting it, or iOS taking it away) ends what the agent may still read, not the session.
+        for observed in [true, false] {
+            let lost = try Fixture(root.appendingPathComponent("calendar-lost-\(observed)"), asset: asset); lost.model.write = true
+            var scheduler = try lost.scheduler()
+            func say(_ text: String, as agent: [String: Any]? = nil) throws -> String {
+                let id = UUID().uuidString.lowercased()
+                let accepted: Result<Void, Error> = try awaitResult { scheduler.admit(agent: try! agent ?? lost.agent, text: text, id: id, clientMessageId: id, completion: $0) }
+                try accepted.get(); return id
+            }
+            func shown() throws -> String {
+                let timeline: [String: Any] = try awaitResult { scheduler.timeline(agent: try! lost.agent, method: "snapshot", input: ["trim": false], completion: $0) }
+                try require(timeline["ok"] as? Bool == true, "The owner could not read their own session: \(timeline)")
+                return try GuguJavaScriptRuntime.json(timeline)
+            }
+            let booked = try say("book the private dinner"); try lost.waitStatus(booked, "needs_user")
+            let request = try lost.lifecycle.journal(binding: lost.binding).calls(jobId: booked).first!["requestId"] as! String
+            let approve: Result<[String: Any], Error> = try awaitResult { scheduler.respond(agent: try! lost.agent, requestId: request, option: "approve", completion: $0) }; _ = try approve.get()
+            try lost.waitStatus(booked, "done")
+            let before = try lost.agent, asked = lost.model.asked.count
+            lost.model.write = false
+            if observed { try lost.lifecycle.revokeCalendarAccess(binding: lost.binding) } else { lost.calendar.granted = false }
+            let afterLoss = try shown()
+            try require(afterLoss.contains("book the private dinner") && afterLoss.contains("calendarAccessChanged"), "The owner lost their own record, or was not told")
+            try scheduler.available(agent: before)
+            lost.calendar.granted = true
+            // Two sends that both started before the context was renewed.
+            scheduler.holdTurns()
+            let first = try say("first word after", as: before), second = try say("second word after", as: before)
+            scheduler.releaseTurns()
+            try lost.waitStatus(first, "done"); try lost.waitStatus(second, "done")
+            let late = try say("third word after", as: before); try lost.waitStatus(late, "done")
+            let sent = Array(lost.model.asked.dropFirst(asked))
+            try require(sent.count == 3 && sent.allSatisfy { body in !["private dinner", "synthetic-event", "Fixture only", "fixture-exact-call"].contains { body.contains($0) } }, "What was said before the calendar was lost reached the model")
+            try require(sent[2].contains("first word after") && sent[2].contains("second word after"), "The new context does not continue itself")
+            try require((try lost.agent["endedEpochs"] as? [String]) == [before["contextEpoch"] as! String], "The context was renewed more than once")
+            let again: Result<Void, Error> = try awaitResult { scheduler.admit(agent: before, text: "first word after", id: first, clientMessageId: first, completion: $0) }; try again.get()
+            try require(lost.model.asked.count == asked + 3, "A repeated send ran again")
+            let whole = try shown()
+            try require(["book the private dinner", "calendarAccessChanged", "first word after", "third word after"].allSatisfy(whole.contains), "The session lost a part of itself")
+            let stopped: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try stopped.get()
+            try lost.lifecycle.activate(binding: lost.binding); scheduler = try lost.scheduler()
+            let restarted = try say("after a restart"); try lost.waitStatus(restarted, "done")
+            try require((try lost.agent["endedEpochs"] as? [String])?.count == 1 && lost.model.asked.last!.contains("third word after") && !lost.model.asked.last!.contains("private dinner"), "A restart renewed the context again or revived the ended one")
+            let closed: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try closed.get()
+        }
+        cases.append("losing_the_calendar_starts_one_new_context_with_nothing_earlier_while_the_owner_keeps_the_whole_session")
+        // One agent's unreadable record fails its own message; the phone's other agents go on.
+        let broken = try Fixture(root.appendingPathComponent("broken-record"), asset: asset), brokenScheduler = try broken.scheduler()
+        let otherAgent = UUID().uuidString.lowercased()
+        _ = try broken.store.admit("agents", id: otherAgent, fingerprint: "second-synthetic-cloud-command") {
+            var row = try broken.agent
+            row["agentUserId"] = otherAgent; row["sessionId"] = UUID().uuidString.lowercased(); row["contextEpoch"] = UUID().uuidString.lowercased()
+            return row
+        }
+        func tell(_ agentId: String, _ text: String) throws -> String {
+            let id = UUID().uuidString.lowercased(), agent = try broken.store.record("agents", id: agentId)!
+            let accepted: Result<Void, Error> = try awaitResult { brokenScheduler.admit(agent: agent, text: text, id: id, completion: $0) }
+            try accepted.get(); return id
+        }
+        for text in ["one", "two"] { let id = try tell(broken.agentId, text); try broken.waitStatus(id, "done") }
+        let file = root.appendingPathComponent("broken-record/host/\(broken.binding.ownerId)/host.json")
+        var record = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        record["jobs"] = (record["jobs"] as! [String: [String: Any]]).mapValues { job in var job = job; job.removeValue(forKey: "admissionSequence"); return job }
+        try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]).write(to: file, options: .atomic)
+        let unreadable = try tell(broken.agentId, "three"); try broken.waitStatus(unreadable, "failed")
+        let unaffected = try tell(otherAgent, "still here"); try broken.waitStatus(unaffected, "done")
+        let brokenStop: Result<Void, Error> = try awaitResult { brokenScheduler.stop(completion: $0) }; try brokenStop.get()
+        cases.append("one_agents_unreadable_record_fails_only_its_own_message")
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["kind": "actual_macOS_Pi_JSC_scheduler_APFS_synthetic_cloud_model_calendar", "result": "pass", "cases": cases, "realModelCalls": 0, "realCloudHTTPCalls": 0, "realEventKitCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }
 }

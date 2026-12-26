@@ -17,7 +17,7 @@ import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { makeChatClient, makeIdentityClient } from '../supabase'
-import { loadAppFiles, loadFileHandlers, setFolderFileActions } from './host-api/app-host'
+import { askSaveTarget, loadFileHandlers, setFolderFileActions } from './host-api/app-host'
 import { sanitizeRemoteFileName } from '../remoteFileOpen'
 import { openedCopy, savedCopy } from '../openedFile'
 import { hostCopy } from '../host-locale-store'
@@ -27,6 +27,7 @@ import { sessionpageSurfaceKey } from './session-surface'
 import { platformAudioTranscription } from './sessionpage-platform-transcription'
 import { platformVideoGeneration } from './sessionpage-platform-video'
 import { platformImageGeneration } from './sessionpage-platform-image'
+import { dataPath, homePath } from '@gugu/core/local/state/localData'
 
 export function installDesktopFileHost({
   readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
@@ -40,14 +41,14 @@ export function installDesktopFileHost({
   readOwnSessionExecution?: (sessionId: string) => Promise<unknown> | undefined
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
-  const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
+  const remoteFileTempRoot = dataPath(app.getPath('userData'), 'cache', 'remote-files')
   // @@@offline-now: main's file reads ask the system whether it is offline, and spend no retries then.
   setFileReadsOffline(() => !systemOnline())
   const downloads = join(app.getPath('downloads'), '咕咕')
   const desktopFiles = createDesktopFileAccess({ auth: readAuth, accountProcessDevice, tempRoot: remoteFileTempRoot, downloads,
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
-    deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+    deviceStore: homePath(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
     settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
   })
   // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
@@ -91,7 +92,7 @@ export function installDesktopFileHost({
       const saved = await desktopFiles.download(ref, actor, async revision => {
         const owner = webContents.fromId(scope)
         if (!owner || owner.isDestroyed() || sha !== revision) throw new Error(hostCopy().fileActions.changed)
-        return (await loadAppFiles()).askSaveTarget(owner, sanitizeRemoteFileName(name))
+        return askSaveTarget(owner, sanitizeRemoteFileName(name))
       }, null)
       if ('status' in saved) throw new Error(hostCopy().fileActions.unavailable)
     },
@@ -126,7 +127,7 @@ export function installDesktopFileHost({
     },
     cloud: { ...desktopFiles.cloud,
       download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
-        async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
+        async () => askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
       openWith: async (context, name, known, folder) => {
         const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal, async path => {
           const error = await shell.openPath(path)

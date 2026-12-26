@@ -22,7 +22,7 @@ export const NAMESPACE_ROUTES = {
   app: {
     openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
     clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
-    checkInstalledApps: W, listInstalledFonts: W, openSelectDirectoryDialog: W, saveTextFile: W,
+    checkInstalledApps: W, listInstalledFonts: W, openSelectDirectoryDialog: W, askSavePath: W, saveTextFile: W,
     minimizeWindow: W, toggleMaximizeWindow: W, closeWindow: W, isWindowMaximized: W, getAppVersion: W,
     getHomeDirectory: W, getElectronVersion: W, getPlatform: W,
     // The folder an agent's task works in when none was picked: the account's.
@@ -53,8 +53,8 @@ export const NAMESPACE_ROUTES = {
     variants: A, switchVariant: A, openLink: A, resourceLink: A, list: A, activate: A, appInChat: A, groupFileOpener: A,
     sessionFilePlace: A, readChatFolderText: A, groupWorkspaceChanged: A, groupMountsChanged: A, devicesOnlineChanged: A,
     accountRevisionsSkipped: A, openWithDefaults: A, setOpenWithDefault: A, chatMembersChanged: A,
-    market: A, marketRefresh: A, marketEntry: A, marketHistory: A, marketRead: A, marketListing: A, marketUpdates: A,
-    marketOffers: A, retryFirstRun: A, installFromMarket: A, packInstalled: A, installFromFolder: A,
+    market: A, marketRefresh: A, marketEntry: A, marketHistory: A, marketRead: A, marketListing: A, marketUpdates: A, marketExperts: A, marketExpert: A,
+    marketOffers: A, retryFirstRun: A, installFromMarket: A, packInstalled: A, exportInstalled: A, installFromFolder: A,
     conversationUnreadBindings: A, appCredentials: A, setAppCredential: A, saveAppCredential: A,
     unreadBindingChoices: A, setUnreadBinding: A, appGiven: A, changeAppPlaces: A, installAttachment: A,
     setPermissionGranted: A, setDock: A, setTabHidden: A, appData: A, clearAppData: A, agentSkills: A, setEnabled: A,
@@ -62,9 +62,9 @@ export const NAMESPACE_ROUTES = {
     agentTools: A, revoked: A, uninstall: A,
   },
   // Its history and settings are in the account's database and the terminals it samples run in the account's process;
-  // a capture is of the window.
+  // a capture and a deep sample are recorded in the window.
   resourceMonitor: {
-    history: A, point: A, clearHistory: A, exportHistory: A, getSnapshot: A, setOpen: A, deepSample: A, capture: W,
+    history: A, point: A, clearHistory: A, exportHistory: A, getSnapshot: A, setOpen: A, deepSample: W, capture: W,
   },
   // The layout memory is the account's (owner msg 6bbebd72).
   viewState: { save: A, restoreNavigation: A, getAll: A, getForRestore: A, del: A, reset: A },
@@ -76,6 +76,7 @@ export const NAMESPACE_ROUTES = {
  *    are fetched piece by piece and drawn here, preview-protocol.ts), so the window answers it;
  *  · a streamed read of another machine's file (`readStreamed`, `streamsFrom`): this computer's main process fetches it
  *    over that machine's device link, so the window answers it;
+ *  · a picture pasted into a terminal is read from the clipboard, which only the window has;
  *  · which sessions are on screen is told to this computer's own idle reclamation (sessions-on-screen.ts), which runs
  *    where the sessions do: the account's process.
  */
@@ -90,6 +91,7 @@ export const CHANNEL_ROUTES: Readonly<Record<string, ChannelSide>> = {
   'workspace.files.releasePreview': W,
   'workspace.files.readStreamed': W,
   'workspace.files.streamsFrom': W,
+  'pty.persistClipboardImage': W,
   'sessions.reportSessionsOnScreen': A,
 };
 

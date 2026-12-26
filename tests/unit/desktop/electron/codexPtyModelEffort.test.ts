@@ -771,7 +771,6 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
   })
   it.each(['fresh', 'resume', 'fork'] as const)('%s keeps the engine on the session account after the default account changes', async (lifecycle) => {
     const sessionId = `conv-account-${lifecycle}`
-    const sourceSessionId = lifecycle === 'fork' ? 'source-free-account' : undefined
     vi.mocked(resolveLocalAgentRunContext).mockImplementationOnce(async (_provider, options) => ({
       cli: { kind: 'resolved', path: '/x/codex' },
       env: { OPENAI_API_KEY: 'inherited-wrong-key' },
@@ -781,7 +780,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       extraArgs: [],
     }))
     await provisionAndOverride({
-      sessionId, sourceSessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex',
+      sessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex',
       ...(lifecycle === 'resume' ? { resumeProviderSessionId: 'free-thread', model: 'gpt-6.1-sol' } : {}),
       ...(lifecycle === 'fork' ? { forkFromProviderSessionId: 'free-thread' } : {}),
     }, deps)
@@ -790,7 +789,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       expect(engine.env?.CODEX_HOME).toBe('/accounts/free/.codex')
       expect(engine.env).not.toHaveProperty('OPENAI_API_KEY')
     }
-    expect(resolveLocalAgentRunContext).toHaveBeenLastCalledWith('codex', { role: 'tui', sessionId, sourceSessionId })
+    expect(resolveLocalAgentRunContext).toHaveBeenLastCalledWith('codex', { role: 'tui', sessionId })
   })
   it('全新会话不消费 initialPrompt，而是等待第一条真实投递', async () => {
     const out = await provisionAndOverride(

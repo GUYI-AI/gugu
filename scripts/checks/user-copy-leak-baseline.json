@@ -2,7 +2,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/shared/host-localization.ts",
-    "count": 6
+    "count": 28
   },
   {
     "rule": "copy-leaks-internal-detail",

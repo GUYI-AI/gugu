@@ -21,7 +21,8 @@ import type { DirectTerminalReason } from '../../../src/session/shared/direct-te
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
-import { CN_BUILD } from '@gugu/core/shared/region'
+import type { SupportedLocale } from '../../../shared/locale'
+import { hostCatalog, hostText } from '../../../shared/host-localization'
 import { quoteShellArg } from '../../foundation/shell-escape'
 import { parseStatusJson } from '../server-status'
 import { remoteServerPaths } from '../server-names'
@@ -441,6 +442,13 @@ const TOTAL_MARK = '__GUGU_TOTAL__'
 const MANIFEST_MARK = '__GUGU_MANIFEST__'
 export const NO_INTERNET_MARK = '__GUGU_NO_INTERNET__'
 const ALIVE_MARK = '__GUGU_ALIVE__'
+/**
+ * @@@install-error-mark - `__GUGU_INSTALL_ERROR__ <code>` on stderr, on the line before the sentence for a person.
+ * The desktop reads the code; the sentence is in the desktop's language. install.sh prints both when GUGU_LANG is set.
+ * An install.sh from before the mark fails with sentences only, and the scripts below report it as `old_script`.
+ */
+const INSTALL_ERROR_MARK = '__GUGU_INSTALL_ERROR__'
+type InstallErrorCode = 'download' | 'other_backend' | 'cannot_run' | 'old_script' | 'other'
 /** 下载脚本连不上下载站时的退出码(桌面据此改走「本机下载后传过去」)。 */
 export const NO_INTERNET_EXIT = 3
 
@@ -595,7 +603,9 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
 }
 
 /**
- * 与 electron/server-entry.ts 对不认识的命令打的那一句逐字相同(退出码 2):老版本据此明确说「我不认这条命令」。
+ * What a server released before EXIT_UNKNOWN_COMMAND (../server-exit.ts) prints for a command it does not know, always in
+ * Chinese and with exit code 2, which other usage errors share: the sentence is the only sign. Newer servers know
+ * `protocol` and `link`; for a command added later, read the exit code instead of this.
  */
 export function unknownCommandLine(command: string): string {
   return `不认识的命令:${command}`
@@ -669,6 +679,22 @@ export function installScriptUrl(base: string, channel: string): string {
   return `${base}/${channel}/install.sh`
 }
 
+/** The language of what a remote command prints. Older commands and scripts ignore the variable. */
+function languageEnv(locale: SupportedLocale): string {
+  return `GUGU_LANG=${locale === 'zh-CN' ? 'zh' : 'en'} `
+}
+
+function failLine(code: InstallErrorCode, sentence: string): string {
+  return `{ echo '${INSTALL_ERROR_MARK} ${code}' >&2; printf '%s\\n' ${quoteShellArg(sentence)} >&2; exit 1; }`
+}
+
+/** After install.sh: its exit code, and whether it failed without knowing the mark. */
+const FINISH_INSTALL = [
+  'C=$?',
+  `[ "$C" = 0 ] || grep -q ${INSTALL_ERROR_MARK} "$T" || echo '${INSTALL_ERROR_MARK} old_script' >&2`,
+  'exit $C',
+]
+
 /**
  * 手动命令、SSH 下载与上传共用的安装环境:
  *  - GUGU_SERVER_BACKEND:桌面登着的后端,install.sh 拿它核包(连别的后端的包不装)。用环境变量不用选项:
@@ -677,7 +703,7 @@ export function installScriptUrl(base: string, channel: string): string {
  *    手动命令显式指定站点,不受远端环境影响。SSH 用正式站时省略。
  */
 function installEnv(backend: string, downloadBase: string | null | undefined): string {
-  return `GUGU_SERVER_BACKEND=${quoteShellArg(backend)} ${downloadBase ? `GUGU_SERVER_DOWNLOAD_BASE=${quoteShellArg(downloadBase)} ` : ''}${CN_BUILD ? 'GUGU_SERVER_REGION=cn ' : ''}`
+  return `GUGU_SERVER_BACKEND=${quoteShellArg(backend)} ${downloadBase ? `GUGU_SERVER_DOWNLOAD_BASE=${quoteShellArg(downloadBase)} ` : ''}`
 }
 
 /**
@@ -697,8 +723,10 @@ export function installScript(options: {
   /** 桌面登着的后端(backendIdentity 形式):install.sh 拿它核包,连别的后端的包不装。 */
   backend: string
   downloadBase?: string | null
+  locale: SupportedLocale
 }): string {
-  const env = installEnv(options.backend, options.downloadBase)
+  const env = `${languageEnv(options.locale)}${installEnv(options.backend, options.downloadBase)}`
+  const copy = hostCatalog(options.locale).sshInstall
   return [
     `U=${quoteShellArg(options.installUrl)}`,
     `M=${quoteShellArg(options.manifestUrl)}`,
@@ -711,13 +739,13 @@ export function installScript(options: {
     '  manifest() { wget -q -T 15 -t 1 -O - "$1"; }',
     '  pkgsize() { :; }',
     '  fetch() { wget -q -T 30 -O "$2" "$1"; }',
-    'else echo "安装失败:需要 curl 或 wget 其中之一" >&2; exit 1; fi',
+    `else ${failLine('other', copy.needsFetcher)}; fi`,
     `MAN="$(manifest "$M")" || { echo ${NO_INTERNET_MARK}; exit ${NO_INTERNET_EXIT}; }`,
     `echo "${MANIFEST_MARK} $MAN"`,
     'Z="$(pkgsize "$(printf \'%s\' "$MAN" | awk \'{print $3}\')")"',
     `[ -n "$Z" ] && echo "${TOTAL_MARK} $Z"`,
-    'T="$(mktemp "${TMPDIR:-/tmp}/gugu-server-install.XXXXXX")" || { echo "安装失败:建不了临时文件" >&2; exit 1; }',
-    'fetch "$U" "$T" || { rm -f "$T"; echo "安装失败:下载安装脚本失败($U)" >&2; exit 1; }',
+    `T="$(mktemp "\${TMPDIR:-/tmp}/gugu-server-install.XXXXXX")" || ${failLine('other', copy.noTempFile)}`,
+    `fetch "$U" "$T" || { rm -f "$T"; ${failLine('download', hostText(copy.scriptDownloadFailed, { url: options.installUrl }))}; }`,
     `${env}sh "$T" --channel ${quoteShellArg(options.channel)} --no-service --no-login </dev/null &`,
     'P=$!',
     "trap 'kill $P 2>/dev/null; rm -f \"$T\"' EXIT",
@@ -732,8 +760,7 @@ export function installScript(options: {
     '  done',
     ') &',
     'wait $P',
-    'C=$?',
-    'exit $C',
+    ...FINISH_INSTALL,
     '',
   ].join('\n')
 }
@@ -753,20 +780,23 @@ export function installFromUploadScript(options: {
   sha256: string
   backend: string
   downloadBase?: string | null
+  locale: SupportedLocale
 }): string {
-  if (!/^[A-Za-z0-9._-]{1,64}$/.test(options.version)) throw new Error('版本号格式不对')
-  if (!/^[0-9a-f]{64}$/.test(options.sha256)) throw new Error('校验值格式不对')
+  const copy = hostCatalog(options.locale).sshInstall
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(options.version)) throw new Error(copy.badVersion)
+  if (!/^[0-9a-f]{64}$/.test(options.sha256)) throw new Error(copy.badChecksum)
   const delimiter = '__GUGU_INSTALL_SH_EOF__'
-  if (options.installSh.split(/\r?\n/).includes(delimiter)) throw new Error('安装脚本里含有分隔行')
+  if (options.installSh.split(/\r?\n/).includes(delimiter)) throw new Error(copy.badScript)
   return [
     `PKG="$HOME/${UPLOAD_FILE}"`,
-    'T="$(mktemp "${TMPDIR:-/tmp}/gugu-server-install.XXXXXX")" || { echo "安装失败:建不了临时文件" >&2; exit 1; }',
+    `T="$(mktemp "\${TMPDIR:-/tmp}/gugu-server-install.XXXXXX")" || ${failLine('other', copy.noTempFile)}`,
     "trap 'rm -f \"$T\" \"$PKG\"' EXIT",
     "trap 'exit 1' HUP INT TERM",
     `cat > "$T" <<'${delimiter}'`,
     options.installSh.replace(/\s*$/, ''),
     delimiter,
-    `${installEnv(options.backend, options.downloadBase)}sh "$T" --channel ${quoteShellArg(options.channel)} --package "$PKG" --version ${quoteShellArg(options.version)} --sha256 ${quoteShellArg(options.sha256)} --no-service --no-login </dev/null`,
+    `${languageEnv(options.locale)}${installEnv(options.backend, options.downloadBase)}sh "$T" --channel ${quoteShellArg(options.channel)} --package "$PKG" --version ${quoteShellArg(options.version)} --sha256 ${quoteShellArg(options.sha256)} --no-service --no-login </dev/null`,
+    ...FINISH_INSTALL,
     '',
   ].join('\n')
 }
@@ -780,8 +810,8 @@ export function oneLineInstallCommand(downloadBase: string, backend: string, cha
 
 /** 第四步:注册常驻服务。 */
 
-export function serviceScript(): string {
-  return `${SERVER_BIN} service install </dev/null\n`
+export function serviceScript(locale: SupportedLocale): string {
+  return `${languageEnv(locale)}${SERVER_BIN} service install </dev/null\n`
 }
 
 /**
@@ -789,11 +819,11 @@ export function serviceScript(): string {
  * 内建命令不起新进程,所以它不会出现在任何进程的命令行参数里。
  * 只收 base64url 字符 —— 它被拼进脚本,形状不对就拒绝,❌ 靠引号兜底。
  */
-export function loginScript(deviceCode: string, name: string | null = null): string {
-  if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) throw new Error('登录凭证格式不对')
+export function loginScript(deviceCode: string, name: string | null, locale: SupportedLocale): string {
+  if (!/^[A-Za-z0-9_-]{16,256}$/.test(deviceCode)) throw new Error(hostCatalog(locale).sshInstall.badCredential)
   // 名字只收 HOST_RE 认的字符(machineNameFromTarget 出来的都是),引号里不会有引号。
   const named = name && HOST_RE.test(name) ? ` --name '${name}'` : ''
-  return `printf '%s\\n' '${deviceCode}' | ${SERVER_BIN} login --grant-stdin${named}\n`
+  return `printf '%s\\n' '${deviceCode}' | ${languageEnv(locale)}${SERVER_BIN} login --grant-stdin${named}\n`
 }
 
 /**
@@ -878,26 +908,36 @@ export function lastLines(text: string, count = 3): string {
     .join('\n')
 }
 
-/** install.sh 失败时自己会打「安装失败:…」,优先拿那一行。 */
-export function installFailureDetail(stderr: string, stdout: string): string {
-  const own = stderr.split(/\r?\n/).reverse().find((line) => line.startsWith('安装失败'))
-  return own ?? lastLines(`${stdout}\n${stderr}`)
+/** The last install-error mark of the output, and the sentence printed with it. */
+function installError(stderr: string): { code: string; sentence: string } | null {
+  const lines = stderr.split(/\r?\n/)
+  const at = lines.findLastIndex((line) => line.startsWith(INSTALL_ERROR_MARK))
+  return at < 0 ? null : { code: lines[at]!.slice(INSTALL_ERROR_MARK.length).trim(), sentence: (lines[at + 1] ?? '').trim() }
 }
 
-/** 装的那一步失败了,是哪一种:盘满、没权限、这台机器跑不起来、包连的是别的后端,其余照旧算「安装没完成」。 */
-export function classifyInstallFailure(text: string): 'diskFull' | 'noPermission' | 'noExec' | 'otherBackend' | 'installFailed' {
+/** What install.sh said about its own failure; without that, the last lines of the output. */
+export function installFailureDetail(stderr: string, stdout: string): string {
+  return installError(stderr)?.sentence || lastLines(`${stdout}\n${stderr}`)
+}
+
+/** 装的那一步失败了,是哪一种:盘满、没权限、这台机器跑不起来、包连的是别的后端、下载站上的安装脚本太旧,其余算「安装没完成」。 */
+export function classifyInstallFailure(
+  result: { stdout: string; stderr: string },
+): 'diskFull' | 'noPermission' | 'noExec' | 'otherBackend' | 'installerOutdated' | 'installFailed' {
+  const text = `${result.stdout}\n${result.stderr}`
+  const code = installError(result.stderr)?.code
+  // The system's own messages.
   if (/No space left on device|Disk quota exceeded/i.test(text)) return 'diskFull'
-  // install.sh check_backend:下载站给的包连的是别的后端(自建后端没有指到自己的 server 包)。
-  if (/这个包连的是另一个后端|这个包没有后端标识/.test(text)) return 'otherBackend'
-  if (/在本机跑不起来/.test(text)) return 'noExec'
+  if (code === 'other_backend') return 'otherBackend'
+  if (code === 'cannot_run') return 'noExec'
   if (/Permission denied|Read-only file system|Operation not permitted/i.test(text)) return 'noPermission'
-  return 'installFailed'
+  return code === 'old_script' ? 'installerOutdated' : 'installFailed'
 }
 
 /** 那台机器是不是下载站连不上(→ 改走本机下载后传过去)。 */
 export function isNoInternet(result: { code: number | null; stdout: string; stderr: string }): boolean {
   if (result.code === NO_INTERNET_EXIT && result.stdout.includes(NO_INTERNET_MARK)) return true
-  return /查不到版本信息|下载失败:|下载安装脚本失败/.test(result.stderr)
+  return installError(result.stderr)?.code === 'download'
 }
 
 /** 下载脚本的机器可读行 → 版本 / 总量 / 已下字节(每段输出里取最新的)。 */
@@ -979,7 +1019,7 @@ export function parseLoginOutput(stdout: string): LoginOutcome {
   return { ok: false, error: error ? error.slice(LOGIN_ERROR_MARK.length).trim() || null : null }
 }
 
-/** install.sh 一边装一边打的中文进度,挑最新一行给界面当「此刻在做什么」。 */
+/** install.sh 一边装一边打的进度,挑最新一行给界面当「此刻在做什么」。 */
 export function liveLine(chunk: string): string | null {
   const lines = chunk
     .replace(ANSI_ESCAPE, '')

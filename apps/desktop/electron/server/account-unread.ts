@@ -1,9 +1,9 @@
 import { badgeCount, badgeRowOf, type BadgeRow } from '@gugu/core/shared/chat-list/attention'
 import { emptyConversation, withRow } from '@gugu/core/shared/chat-list/conversation'
-import { readListRow } from '@gugu/core/shared/chat-list/wire'
+import { MY_LIST_BY_ID, readListRow } from '@gugu/core/shared/chat-list/wire'
 import type { LocalConversationHides } from '@gugu/core/shared/ui/chatModels'
 
-export const UNREAD_DEBOUNCE_MS = 2_000
+const UNREAD_DEBOUNCE_MS = 2_000
 
 type Deps = {
   viewerId: string
@@ -65,7 +65,8 @@ export function createAccountUnread(deps: Deps) {
     const ids = [...named]
     named = new Set()
     if (!ids.length) return
-    const answer = readRows(await deps.myList(ids), 'my_list by id')
+    const answer: ReturnType<typeof readRows> = []
+    for (let i = 0; i < ids.length; i += MY_LIST_BY_ID) answer.push(...readRows(await deps.myList(ids.slice(i, i + MY_LIST_BY_ID)), 'my_list by id'))
     const found = new Set(answer.map(row => row.id))
     for (const row of answer) take(row)
     // Asked for and not listed: no longer in my list (left, removed, deleted).

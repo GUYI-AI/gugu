@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { platformOptionId } from '@shared/platform-model-id';
@@ -60,6 +59,7 @@ import { useEffectiveProvider } from '@renderer/features/sessions/use-effective-
 import { openComposerImage } from '@/lib/imageViewer';
 import { rememberedProviderOf, sessionpageLegFor } from '@shared/core/sessions/provider-selection';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
+import { shownControls, useLastShownControls } from './last-shown-controls';
 import { IntegrationIcon } from '@renderer/features/integrations/integration-icon';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { resolveVendorLoginGate } from './vendor-login-prompt';
@@ -107,6 +107,7 @@ import { agentsMetadata, harnessModelCatalog } from '@renderer/lib/stores/agent-
 import { useTranslation } from 'react-i18next';
 import { openAgentAppDetail } from '@renderer/features/apps/agent-app-detail-navigation';
 import { managedInstallOption } from '@renderer/features/settings/agents-page/agent-source-actions';
+import { namedProgram } from '@renderer/features/settings/agents-page/installation-sources';
 import { installAgents } from '@/components/firstRun/agent-installer';
 import { messageForUser } from '@/lib/userFacingError';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
@@ -175,6 +176,8 @@ export type InitialSessionState = {
   /** While false `provider` (`modelKnown`: the model) means nothing and its trigger holds its place. */
   providerKnown: boolean;
   modelKnown: boolean;
+  /** What picks this box's agent and model and is known without asking the other computer (@@@last-shown-controls). Null until read. */
+  controlsFrom: string | null;
   provider: AgentProviderId | null;
   setProvider: (provider: AgentProviderId | null) => void;
   providerError: string | null;
@@ -706,8 +709,7 @@ function useInitialSessionHarnessLogin({
    */
   const signInMethod = resolveSignInMethod(agents?.find((agent) => agent.id === providerId)?.capabilities);
   const vendorLoginGate = resolveVendorLoginGate({ capabilities, catalogState: harnessCatalogState, signInMethod });
-  // China build: the harness runs on Gugu models; its vendor's account is never asked for.
-  const needsVendorLogin = !CN_BUILD && vendorLoginGate.prompt;
+  const needsVendorLogin = vendorLoginGate.prompt;
   return { harnessDefaultCredential, signInMethod, vendorLoginGate, needsVendorLogin };
 }
 
@@ -748,10 +750,10 @@ function initialSessionPlatformSelection({
    *    还会经下面 `harnessNoticeMessage` 的「选了平台模型就闭嘴」把「需要先登录」那句顶掉。
    *    强制登录走弹窗那条路,❌ 不走凭据兜底。
    */
-  const harnessDefaultUncredentialed = CN_BUILD || (
+  const harnessDefaultUncredentialed =
     !needsVendorLogin &&
     (harnessCatalogState.kind === 'auth-required' ||
-      harnessDefaultCredential === 'uncredentialed'));
+      harnessDefaultCredential === 'uncredentialed');
   // 聊天(ACP)与终端(pty)在这件事上没有分别:composer 是会话的唯一决策点,两种会话都
   // 照它跑。所以这里不看 sessionView —— 切展示既不撤走分组,也不动用户已经选好的模型。
   const platformModel = customSelection ? null : resolvePlatformModel(
@@ -1161,6 +1163,7 @@ function useInitialSessionOrigin(
   const preferredSessionpageLeg = remoteGeneralOnly ? 'acp' : sessionpageLegOfView(sessionViewPreference);
   const {
     providerId,
+    providerOverride,
     setProviderOverride,
     error: providerError,
     chosenByUser: providerChosenByUser,
@@ -1178,7 +1181,7 @@ function useInitialSessionOrigin(
   return {
     memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
     terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
-    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, setProviderOverride,
+    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, providerOverride, setProviderOverride,
     providerError, providerChosenByUser, providerKnown, agentsReading, agents,
   };
 }
@@ -1196,9 +1199,10 @@ function useInitialSessionDraftSettings(
   }, [draft]);
   const [mentionContext, setMentionContext] = useState<string | undefined>();
   const [issueContext, setIssueContext] = useState<string | null>(null);
-  const [permissionModeOverride, setPermissionModeOverride] = useState<GuguPermissionMode | null>(
-    () => handed?.permissionMode ?? null
-  );
+  // Kept where the session view is, for the same reason: a new folder, another computer or a visit elsewhere keeps the pick.
+  const [localPermissionMode, setLocalPermissionMode] = useState<GuguPermissionMode | null>(null);
+  const permissionModeOverride = (draft ? draft.permissionMode : localPermissionMode) ?? handed?.permissionMode ?? null;
+  const setPermissionModeOverride = draft ? draft.setPermissionMode : setLocalPermissionMode;
   const [issueContextEditorOpen, setIssueContextEditorOpen] = useState(false);
   const [modelOverrides, setModelOverrides] = useState<Record<string, string>>(
     () => (handed?.model ? { [handed.provider]: handed.model } : {})
@@ -1345,6 +1349,7 @@ function initialSessionEffortOptions({
     state: (targetPlatform || customModelRefFromOption(targetModel)) && capabilities?.effort?.kind === 'model-catalog' ? targetCatalog ?? { kind: 'unknown' }
       : targetCatalog?.kind === 'ready' && targetModel && targetCatalog.selected === runtimeModelId(targetModel) ? targetCatalog : harnessCatalogState,
     effortCapability: capabilities?.effort,
+    agent: providerId && capabilities ? { id: providerId, capabilities } : undefined,
     staticModelsCapability,
     model: targetModel,
     platformModel: targetPlatform,
@@ -1638,6 +1643,20 @@ function useInitialRemoteInstall(
   return { remoteInstall, visibleHarnessNotice: replacesNotice ? null : notice };
 }
 
+/**
+ * `InitialSessionState.controlsFrom`: the defaults, the start memory, and `box` — what this box itself asks for. The agent
+ * is the box's own pick, else the remembered one: two boxes open side by side share the memory, not the pick.
+ */
+function useInitialSessionControlsFrom(
+  memory: ReturnType<typeof useInitialSessionOrigin>['memory'], picked: AgentProviderId | null, box: unknown[],
+): string | null {
+  const { settings: defaultAgent } = useAppSettingsKey('defaultAgent');
+  if (!memory || defaultAgent.state !== 'value') return null;
+  const started = memory.lastStarted;
+  return JSON.stringify([picked ?? rememberedProviderOf(memory), box, defaultAgent.value.value, memory.lastPicked,
+    started && [started.provider, started.providerChosenByUser, started.model, started.platformModel, started.effort]]);
+}
+
 export function useInitialSessionState(
   projectId?: string,
   initialProvider?: AgentProviderId,
@@ -1655,7 +1674,7 @@ export function useInitialSessionState(
   const {
     memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
     terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
-    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, setProviderOverride,
+    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, providerOverride, setProviderOverride,
     providerError, providerChosenByUser, providerKnown, agentsReading, agents,
   } = useInitialSessionOrigin(initialProvider, options, draft);
   const {
@@ -1680,7 +1699,6 @@ export function useInitialSessionState(
       setPickedEffortOverride(undefined);
     }
     setIssueContext(null);
-    setPermissionModeOverride(null);
     setIssueContextEditorOpen(false);
     setIssueMentionContexts({});
   });
@@ -1773,6 +1791,10 @@ export function useInitialSessionState(
     selectedCustom, unattended, platformModel, capabilities, providerId, sessionpageSurface,
     harnessCatalogState, runtimeModel, model, fastModeDraft, customFastSupported,
   });
+  const controlsFrom = useInitialSessionControlsFrom(memory, providerOverride, [
+    initialProvider ?? options.preferredProvider, unattended, preferredSessionpageLeg,
+    modelOverrides, platformModelOverrides, effortOverrides, pickedEffortOverride,
+  ]);
   const { effortsFor, modelEfforts, writeEffort, effortKey } = initialSessionEffortOptions({
     harnessCatalogState, targetCatalog, capabilities, staticModelsCapability, platformCatalog, customReading,
     sessionpageSurface, model, platformModel, providerId, setEffortOverrides,
@@ -1803,6 +1825,7 @@ export function useInitialSessionState(
   return {
     providerKnown,
     modelKnown,
+    controlsFrom,
     acceptsImageAttachments: !selectedCustom || customModelAcceptsImages(customFeatures),
     provider: providerId,
     setProvider,
@@ -2178,7 +2201,7 @@ function useInitialSessionDirectoryDrop(
           log.warn('New task folder placement failed', { error: String(error) });
           const code = (error as { code?: string })?.code;
           toast({ title: translate('composer.attachmentUploadFailed'), description: translate(code === 'folder_too_large'
-            ? 'composer.attachmentFolderTooLarge' : code === 'host_update_required' ? 'composer.attachmentHostUpdateRequired'
+            ? 'composer.attachmentFolderTooLarge'
               : 'composer.attachmentUploadFailed', { limit: formatBytes(REMOTE_WORKSPACE_MAX_FILE_BYTES) }), variant: 'destructive' });
         });
         return;
@@ -2336,6 +2359,26 @@ function initialSessionComposerHeading(
   };
 }
 
+/** The agent and model controls' words, kept once read and drawn while they are read again (@@@last-shown-controls). */
+function useInitialSessionLastShown(
+  state: InitialSessionState,
+  agentsReading: ReturnType<typeof useAgents>,
+  modelOptions: ReturnType<typeof useComposerModelOptions>,
+  machineOnline: boolean,
+) {
+  const agents = agentsReading.state === 'value' ? agentsReading.value : undefined;
+  const reading = agentsReading.state !== 'error' && machineOnline && !state.providerError;
+  const known = state.modelKnown && Boolean(agents && modelOptions);
+  const now = reading && known && modelOptions
+    ? shownControls({
+        agent: agents?.find((agent) => agent.id === state.provider),
+        modelOptions, optionId: composerSelectedOptionId(state) || undefined, platformModel: state.platformModel,
+        efforts: state.effortOptions, effort: state.effort, defaultEffort: state.defaultEffort,
+      })
+    : null;
+  return useLastShownControls(state.machine, state.controlsFrom, now, reading && !known);
+}
+
 export function InitialSessionField({
   state,
   linkedIssue,
@@ -2384,13 +2427,15 @@ export function InitialSessionField({
     composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
+  const lastShown = useInitialSessionLastShown(state, agentsReading, modelOptions, remoteHost?.online !== false);
   const installingAgents = useInstallingAgents();
   // Install starts here, under first run's card; the pick is kept, so the agent is the one in use once it is ready. One
-  // Gugu cannot install on this system opens its page, which says how.
+  // Gugu cannot install on this system, or whose program the person named (installing would not change what runs),
+  // opens its page, which says how.
   const installAgent = (id: AgentProviderId) => {
     if (installingAgents.has(id)) return;
     const agent = agents?.find((item) => item.id === id);
-    if (!agent || !managedInstallOption(agent.installOptions, undefined)) return openAgentAppDetail(navigate, id);
+    if (!agent || !managedInstallOption(agent.installOptions, undefined) || namedProgram(agent.used)) return openAgentAppDetail(navigate, id);
     state.setProvider(id);
     installAgents([id]).catch((error: unknown) => toast({ title: messageForUser(error), variant: 'destructive' }));
   };
@@ -2494,6 +2539,7 @@ export function InitialSessionField({
           onCommand={runPromptCommand}
           agentOptions={agentOptions}
           agentOptionsLoading={agentOptionsLoading}
+          lastShown={lastShown}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
           onAgentAction={remoteCreateForActions ? undefined : (id) => installAgent(id as AgentProviderId)}
           {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds, modelFooter)}

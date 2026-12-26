@@ -44,6 +44,7 @@ vi.mock('@main/core/projects/utils', () => ({
   resolveSession: () => null,
 }));
 vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: () => null } }));
+vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
 vi.mock('@main/core/projects/settings/resolve-tmux-enabled', () => ({ resolveTmuxEnabled: async () => true }));
 vi.mock('@main/core/sessions/session-service', () => ({ sessionService: { ensureSessionMounted: vi.fn() } }));
 vi.mock('@main/core/pty/tmux-session-name', () => ({
@@ -61,7 +62,6 @@ vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
 vi.mock('./sendMessage', () => ({
   sendMessage: mocks.sendMessage,
   readAcceptedMessage: vi.fn(),
-  recordDeliveredSessionDirectMessage: vi.fn(),
   SessionDirectDeliveryError: class SessionDirectDeliveryError extends Error {
     readonly code = 'SESSION_DIRECT_NOT_LIVE';
   },
@@ -226,7 +226,7 @@ describe('resolveCreateModelChoice', () => {
 
   it('refuses a membership model, and a bare Gugu model name the engine does not list as its own', async () => {
     mocks.listLocalPlatformModels.mockResolvedValue({ models: [{ id: 'platform:pro', requires_membership: true }], meta: { available: true, reason: null } });
-    await expect(resolveCreateModelChoice('codex', 'acp', 'platform:pro')).rejects.toThrow("model 'platform:pro' needs a Gugu membership");
+    await expect(resolveCreateModelChoice('codex', 'acp', 'platform:pro')).rejects.toThrow("model 'platform:pro' is not available to this account");
     mocks.listLocalPlatformModels.mockResolvedValue({ models: [{ id: 'platform:luna' }], meta: { available: true, reason: null } });
     await expect(resolveCreateModelChoice('codex', 'acp', 'luna')).rejects.toThrow("'luna' is a Gugu-provided model; pass it as 'platform:luna'");
   });

@@ -1,9 +1,9 @@
 // See docs/design/concepts.md for the shared file index and device-local copies.
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { coreLogger } from '@gugu/core/log'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { fileRefKey, requireFileRevision, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { homePath } from '@gugu/core/local/state/localData'
 
 const FILE_NAME = 'held-files.json'
 /** Items whose file records this device caches per account; past it the least recently written go (a miss asks the database). */
@@ -12,7 +12,7 @@ const FILE_CACHE_MAX = 2000
 /** `{ <account id>: { <item id>: record } }`, oldest first. */
 type Records = Partial<Record<string, Record<string, FileRevision>>>
 
-const filePath = (env: NodeJS.ProcessEnv) => join(resolveGuguHome(env), FILE_NAME)
+const filePath = (env: NodeJS.ProcessEnv) => homePath(resolveGuguHome(env), FILE_NAME)
 
 /** A damaged index is a miss. Only a normal queued write replaces it; I/O errors still stop the caller. */
 async function readRecords(env: NodeJS.ProcessEnv): Promise<Records> {

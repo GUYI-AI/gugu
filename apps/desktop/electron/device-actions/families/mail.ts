@@ -27,6 +27,7 @@ import {
   type Outcome,
 } from '../catalog'
 import { FILE_ROOTS, resolveInsideRoots } from '../paths'
+import { ask, askList, inParens } from '../questions'
 
 const APP = '邮件'
 const DEFAULT_LIMIT = 25
@@ -431,7 +432,8 @@ function validMessageCount(args: Args): number {
 }
 const messageHints = (args: Args) => ({ mailbox: str(args, 'mailbox') || undefined, accountId: str(args, 'accountId') || undefined })
 const preview = (text: string, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
-const quoteList = (items: string[], max = 5) => items.slice(0, max).map((s) => `「${preview(s || '（无主题）', 30)}」`).join('') + (items.length > max ? ` 等 ${items.length} 封` : '')
+const subjectText = (args: Args) => preview(str(args, 'subject') || ask('noSubject'), 40)
+const quoteList = (items: string[], max = 5) => items.slice(0, max).map((s) => ask('mailTrashSubject', { subject: preview(s || ask('noSubject'), 30) })).join('') + (items.length > max ? ask('mailTrashMore', { count: items.length }) : '')
 
 function checkRecipients(args: Args, key: string, required: boolean): string | null {
   if (args[key] === undefined) return required ? `${key} is required (an array of email addresses)` : null
@@ -742,7 +744,7 @@ export function createMailFamily(): ActionFamily {
         const subjects = strArray(args, 'subjects')
         return subjects?.length === count ? null : 'subjects must list the subject of every message, in the same order as messageIds'
       },
-      question: (args) => `要把这 ${ids(args)?.length ?? 0} 封邮件移到废纸篓吗？${quoteList(strArray(args, 'subjects') ?? [])}`,
+      question: (args) => ask('mailTrash', { count: ids(args)?.length ?? 0, subjects: quoteList(strArray(args, 'subjects') ?? []) }),
       async run(args, ctx) {
         const r = await mail(ctx, DELETE_SCRIPT, { messageIds: ids(args), subjects: strArray(args, 'subjects') })
         const failure = scriptFailure(r, {})
@@ -801,9 +803,9 @@ export function createMailFamily(): ActionFamily {
           if (!sender) return bad(`Mail account ${fromAccountId} has no email address to send from.`)
         }
         if (send && args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
-          const extra = [cc.length ? `抄送 ${cc.join('、')}` : '', bcc.length ? `密送 ${bcc.join('、')}` : '', attached.paths.length ? `附件 ${attached.paths.map((p) => path.basename(p)).join('、')}` : '']
-            .filter(Boolean).join(',')
-          const question = `要用${sender ? `「${sender}」` : '默认账户'}给 ${to.join('、')} 发主题为「${subject || '（无主题）'}」的邮件吗？${extra ? `（${extra}）` : ''}`
+          const extra = [cc.length ? ask('mailCc', { list: askList(cc) }) : '', bcc.length ? ask('mailBcc', { list: askList(bcc) }) : '', attached.paths.length ? ask('mailAttachments', { list: askList(attached.paths.map((p) => path.basename(p))) }) : '']
+            .filter(Boolean).join(ask('mailExtraSeparator'))
+          const question = ask('mailSend', { sender: sender ? ask('mailSender', { address: sender }) : ask('mailDefaultSender'), to: askList(to), subject: subject || ask('noSubject'), extra: inParens(extra) })
           return {
             ok: false,
             code: 'needs_confirmation',
@@ -844,9 +846,9 @@ export function createMailFamily(): ActionFamily {
       validate: (args) => messageIdError(args) ?? (typeof args.subject === 'string' ? null : 'subject (of the original message) is required'),
       question(args) {
         const content = typeof args.content === 'string' ? args.content.trim() : ''
-        const who = bool(args, 'replyAll') ? '发件人和所有收件人' : '发件人'
-        const verb = bool(args, 'sendImmediately') === false ? '写一封回复存成草稿' : '发一封回复'
-        return `要给邮件「${preview(str(args, 'subject') || '（无主题）', 40)}」的${who}${verb}吗？${content ? `回复内容「${preview(content)}」` : '（不加正文）'}`
+        const draft = bool(args, 'sendImmediately') === false
+        const question = bool(args, 'replyAll') ? (draft ? 'mailReplyAllDraft' : 'mailReplyAll') : draft ? 'mailReplyDraft' : 'mailReply'
+        return ask(question, { subject: subjectText(args), content: content ? ask('mailReplyContent', { text: preview(content) }) : ask('mailReplyEmpty') })
       },
       run: (args, ctx) => replyOrForward(args, ctx, false),
     },
@@ -875,8 +877,9 @@ export function createMailFamily(): ActionFamily {
       validate: (args) => messageIdError(args) ?? (typeof args.subject === 'string' ? null : 'subject (of the original message) is required') ?? checkRecipients(args, 'to', true),
       question(args) {
         const content = typeof args.content === 'string' ? args.content.trim() : ''
-        const verb = bool(args, 'sendImmediately') === false ? '（先存成草稿）' : ''
-        return `要把邮件「${preview(str(args, 'subject') || '（无主题）', 40)}」转发给 ${(strArray(args, 'to') ?? []).join('、')} 吗？${verb}${content ? `附言「${preview(content)}」` : ''}`
+        return ask(bool(args, 'sendImmediately') === false ? 'mailForwardDraft' : 'mailForward', {
+          subject: subjectText(args), to: askList(strArray(args, 'to') ?? []), note: content ? ask('withNote', { text: preview(content) }) : '',
+        })
       },
       run: (args, ctx) => replyOrForward(args, ctx, true),
     },
@@ -888,7 +891,6 @@ export function createMailFamily(): ActionFamily {
       platforms: ['darwin'],
       iconApp: '/System/Applications/Mail.app',
       settingsUrl: MAC_PRIVACY('Privacy_Automation'),
-      osPermission: '系统设置 → 隐私与安全性 → 自动化 → 咕咕 → 打开「邮件」',
       async probe(ctx) {
         await launchHidden(ctx)
         // 第一次会弹「允许咕咕控制邮件吗」:等人点(-1712 在 2 分钟左右回来),所以给足时间。

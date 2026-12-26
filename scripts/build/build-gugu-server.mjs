@@ -36,7 +36,7 @@ import {
   RUNTIME_PACKAGES,
   serverFileWatchRuntime,
 } from '../gugu-server/runtime-packages.mts'
-import { defaultMiseCacheDir, obtainMiseArchive } from './mise-archive-cache.mts'
+import { unpackPinnedTmux } from './pinned-tmux.mjs'
 import { serverLauncher, windowsLauncher } from '../gugu-server/launcher.mjs'
 import { installServerNodeDependencies } from './install-vendor-node-deps.mjs'
 
@@ -193,29 +193,12 @@ run(process.execPath, [join(root, 'scripts', 'build', 'build-mise-bundle.mjs')],
 const miseOs = windows ? 'win' : osName === 'darwin' ? 'mac' : 'linux'
 cpSync(join(root, 'mise-bundle', `${miseOs}-${arch}`), join(stage, 'app', 'mise-bundle', `${miseOs}-${arch}`), { recursive: true })
 
-// tmux:桌面 Linux 包是把构建机的 tmux 拷进去(动态链接 libevent 等,干净服务器上可能缺),
-// server 要零依赖 → 用 tmux 官方组织的静态构建。版本与哈希钉死(tmux-release.json),❌ 跟 latest 走。
-// 归档走与 mise 同一个内容寻址缓存(<sha256>/<文件名>):CI 上由宿主预取(seed-mise-cache.sh --pin …)、
-// 只读挂进容器,命中即不联网;未命中时只读挂载让写入当场失败 —— ❌ 在容器里直连 GitHub 涓流。
+// tmux:用 tmux 官方组织的静态构建,服务器上零依赖(pinned-tmux.mjs,Mac 桌面包也是这一份)。
 if (windows) {
   run(process.execPath, [join(root, 'scripts', 'build-psmux-bundle.mjs')], { cwd: root })
   cpSync(join(root, 'psmux-bundle'), join(stage, 'app', 'psmux-bundle'), { recursive: true })
 } else {
-  const TMUX = JSON.parse(readFileSync(join(root, 'scripts', 'gugu-server', 'tmux-release.json'), 'utf8'))
-  const pin = TMUX.assets[`${osName}-${arch}`]
-  if (!pin) throw new Error(`tmux-release.json 里没有 ${osName}-${arch}`)
-  const archive = obtainMiseArchive({
-    cacheDir: defaultMiseCacheDir(),
-    downloadBase: 'https://download.gugu.nextmind.space/releases/vendor/tmux',
-    version: TMUX.version,
-    asset: pin.asset,
-    sha256: pin.sha256,
-  })
-  const tmuxDir = join(stage, 'app', 'tmux-bundle')
-  mkdirSync(tmuxDir, { recursive: true })
-  run('tar', ['-xzf', archive, '-C', tmuxDir])
-  if (!existsSync(join(tmuxDir, 'tmux'))) throw new Error(`${pin.asset} 里没有 tmux 可执行文件`)
-  chmodSync(join(tmuxDir, 'tmux'), 0o755)
+  unpackPinnedTmux({ platform: osName, arch, directory: join(stage, 'app', 'tmux-bundle') })
 }
 
 // 远程隧道的中转客户端 frpc(版本与哈希钉在 scripts/frpc-release.json):账号进程用它把本机的 SSH 端点挂到中转上,
@@ -264,8 +247,7 @@ if (process.env.GUGU_SERVER_SKIP_NODE_DOWNLOAD === '1') {
 }
 
 mkdirSync(join(stage, 'bin'), { recursive: true })
-const region = process.env.GUGU_REGION ?? ''
-const launcher = (windows ? windowsLauncher : serverLauncher)(version, serverIdentity.channel, region)
+const launcher = windows ? windowsLauncher(version, serverIdentity.channel) : serverLauncher(version, serverIdentity.channel)
 writeFileSync(join(stage, 'bin', launcherFile), launcher)
 if (windows) {
   cpSync(join(root, 'scripts', 'gugu-server', 'windows-task.ps1'), join(stage, 'bin', 'windows-task.ps1'))

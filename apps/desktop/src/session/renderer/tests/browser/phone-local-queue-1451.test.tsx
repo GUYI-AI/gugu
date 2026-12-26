@@ -14,7 +14,7 @@ import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import { readComposer, writeComposer } from '../../../../../../../tests/support/composerEditor'
-import { ChatStoreProvider, useTextDraftStore, useDraftMentionsStore, useDraftAttachmentsStore } from '@/store/chatContext'
+import { ChatStoreProvider, useDraftStore, useDraftAttachmentsStore } from '@/store/chatContext'
 import { phoneDraftTrace } from '../../../../../../../tests/support/phoneDraftTrace'
 import type { LifeView } from '@shared/core/sessions/session-life'
 
@@ -190,7 +190,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['unchanged', 'shar
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   const render = (epoch: number | null) => {
-    const store = chatStore({ drafts, setDraft })
+    const store = chatStore({ drafts, setDraft, keepDraft: (key, text) => { drafts[key] = text } })
     phoneDraftTrace.note('fixture.render', { epoch, setDraft: phoneDraftTrace.id(store.setDraft), mentions: phoneDraftTrace.id(store.setDraftMentions), attachments: phoneDraftTrace.id(store.setDraftAttachments) })
     return renderWithAppProviders(harness, epoch === null ? null : <SessionConversation key={epoch} timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
     sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
@@ -285,21 +285,20 @@ it.each(['fixture', 'production'] as const)('traces reopened clear with %s persi
     sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   function ProductionStore({ epoch }: { epoch: number | null }) {
-    const text = useTextDraftStore()
-    const mentions = useDraftMentionsStore()
+    const words = useDraftStore()
     const attachments = useDraftAttachmentsStore()
-    currentDrafts = text.drafts
-    const tracedSetDraft = useCallback((key: string, update: Parameters<typeof text.setDraft>[1]) => {
+    currentDrafts = words.drafts
+    const tracedSetDraft = useCallback((key: string, update: Parameters<typeof words.setDraft>[1]) => {
       phoneDraftTrace.note('production.store.write', { key, value: typeof update === 'string' ? update : 'functional' }, true)
-      text.setDraft(key, update)
-    }, [text.setDraft])
-    phoneDraftTrace.note('production.render', { setter: phoneDraftTrace.id(tracedSetDraft), mentions: phoneDraftTrace.id(mentions.setDraftMentions), attachments: phoneDraftTrace.id(attachments.setDraftAttachments) })
-    return <ChatStoreProvider value={chatStore({ ...text, ...mentions, ...attachments, setDraft: tracedSetDraft })}>{conversation(epoch)}</ChatStoreProvider>
+      words.setDraft(key, update)
+    }, [words.setDraft])
+    phoneDraftTrace.note('production.render', { setter: phoneDraftTrace.id(tracedSetDraft), mentions: phoneDraftTrace.id(words.setDraftMentions), attachments: phoneDraftTrace.id(attachments.setDraftAttachments) })
+    return <ChatStoreProvider value={chatStore({ ...words, ...attachments, setDraft: tracedSetDraft })}>{conversation(epoch)}</ChatStoreProvider>
   }
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   const render = (epoch: number | null) => {
-    const store = chatStore({ drafts: fixtureDrafts, setDraft })
+    const store = chatStore({ drafts: fixtureDrafts, setDraft, keepDraft: (key, text) => { fixtureDrafts[key] = text } })
     phoneDraftTrace.note('fixture.render', { epoch, mentions: phoneDraftTrace.id(store.setDraftMentions), attachments: phoneDraftTrace.id(store.setDraftAttachments) })
     return renderWithAppProviders(harness, mode === 'production' ? <ProductionStore epoch={epoch} /> : conversation(epoch), { contacts: {}, chat: store })
   }

@@ -102,9 +102,10 @@ it.each([
   const content = page.getByTestId(target)
   await expect.element(content).toBeVisible()
   if (flow === 'F59') {
-    const notifications = page.getByTestId('phone-device-system-notifications')
-    await expect.element(notifications).not.toHaveTextContent('…')
-    const row = notifications.element()
+    // Notifications and the battery exemption are on the phone's Notifications page, not this list.
+    const camera = page.getByTestId('phone-device-system-camera')
+    await expect.element(camera).not.toHaveTextContent('…')
+    const row = camera.element()
     const title = row.querySelector('.gg-settings-row-title')!
     const value = row.querySelector('.gg-settings-row-value')!
     expect(getComputedStyle(title).fontSize).toBe('15px')

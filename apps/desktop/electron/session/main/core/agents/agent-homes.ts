@@ -1,4 +1,4 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
+import { ownAccounts } from '@gugu/core/region';
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
 import { access } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
@@ -367,9 +367,12 @@ function bringDeclaredSignIn(home: AgentHome) {
  * The upgrade brings the person's sign-in by reference as the harness declares it (`configRoot.signIn`). Codex and
  * Claude keep their account connections, which reference or carry the sign-in themselves.
  */
-async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
-  // China build: configuration is carried over, a sign-in of the person's own is not.
-  if (CN_BUILD) return;
+function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
+  // Configuration is carried over in every edition; a sign-in only where the person's own accounts count.
+  return ownAccounts.read(() => bringUpgradeSignIn(home, providerId, reportNotice), undefined);
+}
+
+async function bringUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
   if (home.signIn) {
     const upgradeSignIn = await bringDeclaredSignIn(home);
     return upgradeSignIn ? { upgradeSignIn } : undefined;

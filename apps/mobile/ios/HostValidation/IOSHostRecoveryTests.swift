@@ -75,7 +75,7 @@ private final class RecoveryServiceFixture {
         a = .init(ownerId: ownerA, deviceId: "phone-\(install)-\(ownerA)", installationId: install)
         b = .init(ownerId: ownerB, deviceId: "phone-\(install)-\(ownerB)", installationId: install)
         current = a
-        runtime = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0")
+        runtime = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
     }
     lazy var access = GuguIOSOwnerAccess(root: root.appendingPathComponent("owner"), verifiedIdentity: { self.lock.lock(); defer { self.lock.unlock() }; return self.current },
         requireOwnerUI: {}, calendarHasFullAccess: { false }, revokeCalendarAccess: { _ in })
@@ -194,7 +194,7 @@ final class IOSHostRecoveryTests: XCTestCase {
         let opened = try window("taskhost.open", ["client": client])
         let result = try XCTUnwrap(opened["result"] as? [String: Any])
         XCTAssertEqual(result["opened"] as? Bool, true)
-        XCTAssertEqual(result["protocol"] as? Int, f.service.backend.sessionHostProtocol)
+        XCTAssertEqual(result["protocol"] as? Int, f.runtime.remoteProtocol)
         let closed = try window("taskhost.close", ["client": client])
         XCTAssertEqual((closed["result"] as? [String: Any])?["closed"] as? Bool, true)
         let refused = try window("taskhost.frame", ["client": client, "seq": 0, "frames": []])

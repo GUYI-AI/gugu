@@ -1,5 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { useIpRegionField } from '../safety/useSafety'
 import { useSettingsSectionsForAccount } from './sectionsForAccount'
 import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
@@ -10,6 +8,7 @@ import { Pane, PaneHeader } from '../ui/Pane'
 import { ListRow } from '../ui/ListRow'
 import { IconButton } from '../ui/IconButton'
 import {
+  Bell,
   Plug,
   PlugFilled,
   ChevronLeft,
@@ -145,6 +144,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'connectors', labelKey: 'settings.nav.connectors', il: <Plug size={15} />, ib: <PlugFilled size={15} /> },
   { key: 'account', labelKey: 'settings.nav.account', il: <IlAccount />, ib: <IbAccount /> },
   { key: 'general', labelKey: 'settings.nav.general', il: <IlGeneral />, ib: <IbGeneral /> },
+  { key: 'notifications', labelKey: 'settings.nav.notifications', il: <Bell size={15} />, ib: <Bell size={15} /> },
   { key: 'data-import', labelKey: 'settings.nav.data-import', il: <LogIn size={15} />, ib: <LogIn size={15} /> },
   { key: 'passwords', labelKey: 'settings.nav.passwords', il: <IlPermissions />, ib: <IbPermissions /> },
   { key: 'permissions', labelKey: 'settings.nav.permissions', il: <IlPermissions />, ib: <IbPermissions /> },
@@ -167,12 +167,6 @@ const NAV_ITEMS: NavItem[] = [
 /** The pointer on a section's entry: read what its first frame needs, once (the model list is the slow one). */
 function warmSettingsSection(key: string): void {
   if (key === 'model' && platformModels.peek().state === 'unknown') void platformModels.prefetch()
-}
-
-/** China edition: my own IP region, under my number. */
-function IpRegionLine({ userId }: { userId: string }) {
-  const field = useIpRegionField(userId)
-  return field ? <div className="gg-settings-identity-id">{field.label} {field.value}</div> : null
 }
 
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
@@ -229,7 +223,6 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                 </span>
               ) : t('settings.guguNumberUnassigned')}
             </div>
-            {CN_BUILD ? <IpRegionLine userId={user.id} /> : null}
           </div>
         )}
 

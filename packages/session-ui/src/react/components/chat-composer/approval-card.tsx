@@ -32,7 +32,7 @@ export type ComposerPermissionOption = {
 };
 
 /** What the request is about, as its icon says it. */
-export type ComposerPermissionSubject = 'command' | 'edit' | 'read' | 'plan' | 'app' | 'device' | 'secret';
+type ComposerPermissionSubject = 'command' | 'edit' | 'read' | 'plan' | 'app' | 'device' | 'secret';
 
 export type ComposerPermissionRequest = {
   requestId: string;

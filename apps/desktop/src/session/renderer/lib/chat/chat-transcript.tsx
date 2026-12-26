@@ -25,6 +25,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { openCreditSettings } from '@/lib/billing/settingsDestination';
 import { billingLinksAvailable } from '@/lib/appLinks';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import type {
   ChatCommands,
   ChatContext,
@@ -56,14 +57,10 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { platform } from '@/platform';
-import { aiCopyText } from '@/lib/aiNote';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 
 const onCopyError = (error: unknown) => toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
 const writeClipboardText = (text: string) => platform.writeClipboardText(text);
-const agentCopyText = (text: string) => aiCopyText(text, true, translateSessionMessage('transcript.aiNote'));
-const agentFileDetail = CN_BUILD ? (detail: string) => [translateSessionMessage('transcript.aiFile'), detail].filter(Boolean).join(metadataSeparator()) : undefined;
 
 export type ChatTranscriptProps = Pick<
   ChatViewOptions,
@@ -127,6 +124,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   const propsRef = useRef(props);
   propsRef.current = props;
   const shown = useContext(SurfaceShownContext);
+  const canPurchase = useAccountCanPurchase();
   const popupLayer = useUiPortalContainer();
   const popupLayerRef = useRef(popupLayer);
   popupLayerRef.current = popupLayer;
@@ -257,7 +255,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
     viewRef.current?.setCommands(transcriptCommands({ popupContainer, onTooltipMount, onQuoteLineMount, quoteLineText: quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
-  }, [popupContainer, onTooltipMount, onQuoteLineMount, quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
+  }, [popupContainer, onTooltipMount, onQuoteLineMount, quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands, canPurchase]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -296,8 +294,6 @@ function transcriptCommands(mountCommands: TranscriptMountCommands, commands: Ch
     ...commands,
     onRechargeCredits: billingLinksAvailable() ? commands?.onRechargeCredits ?? openCreditSettings : undefined,
     writeClipboardText,
-    agentCopyText,
-    agentFileDetail,
   };
 }
 

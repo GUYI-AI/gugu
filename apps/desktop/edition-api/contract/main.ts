@@ -10,6 +10,23 @@ export interface MainEdition {
   readonly id: string
   readonly funding: EditionFunding
   readonly tools: EditionTools
+  /** Absent: this edition's Agents say nothing about what they are busy with. */
+  readonly statusLines?: EditionStatusLines
+}
+
+/** A line per Agent saying what it is doing, kept where others who may see the Agent's activity can read it. */
+export interface EditionStatusLines {
+  /** A cheap hint from the session's token: false means this account's Agents get no line, so nothing is followed or spent. */
+  wanted(accessToken: string): boolean
+  /** Stores the line saying what one of this account's own Agents is doing; '' removes the stored one. */
+  publish(input: {
+    supabaseUrl: string
+    anonKey: string
+    auth: RuntimeAuth
+    agentUserId: string
+    line: string
+    signal: AbortSignal
+  }): Promise<void>
 }
 
 /** Read-only catalog tools an edition adds for an Agent session. */
@@ -90,8 +107,15 @@ export interface EditionFunding {
   /** Asks the service whether this payer may still spend; throws when not. */
   verify(auth: RuntimeAuth, payer: TicketPayer, fetch: (url: string, init: RequestInit) => Promise<Response>,
     within: <T>(work: Promise<T>) => Promise<T>): Promise<void>
-  /** A refusal because the payer's allowance ran out, or null for any other failure. */
-  stop(error: unknown): { reason: 'team-monthly-cap-reached' | 'team-credits-exhausted'; reasonCode: string; message(): string } | null
+  /**
+   * A refusal because the payer's allowance ran out, or null for any other failure. `message()` says it has run out;
+   * `message('this-request')` is for a request refused on its price, where what is left may just not cover it.
+   */
+  stop(error: unknown): {
+    reason: 'team-monthly-cap-reached' | 'team-credits-exhausted'
+    reasonCode: string
+    message(refused?: 'this-request'): string
+  } | null
   /** What the relay answers the harness when a ticket with a payer is refused. */
   refusal(error: unknown): { code: string; reason_code?: string; message: string }
 }

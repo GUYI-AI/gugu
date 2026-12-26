@@ -76,6 +76,8 @@ export interface EgressBackend {
   fetch(input: string | URL | Request, init: RequestInit): Promise<Response>
   webSocket(url: string, options: { protocols?: string | string[]; headers?: Record<string, string> }): globalThis.WebSocket
   classify(error: unknown): EgressErrorKind | null
+  /** What a person reads when the proxy is at fault, in the host's language. Absent: the message stays `egress <kind>: <host>`. */
+  explain?(kind: EgressErrorKind): string | undefined
   /** One line per failure: kind, host, route. Never credentials. */
   log?(event: { kind: EgressErrorKind; host: string; backend: string; cause: unknown }): void
 }
@@ -97,7 +99,7 @@ function isAbort(error: unknown): boolean {
 
 export function createEgress(backend: EgressBackend): Egress {
   const report = (error: EgressError): EgressError => {
-    if (error.kind === 'proxy' || error.kind === 'proxy-auth') error.message = egressErrorText(error.kind)
+    if (error.kind === 'proxy' || error.kind === 'proxy-auth') error.message = backend.explain?.(error.kind) ?? error.message
     backend.log?.({ kind: error.kind, host: error.host, backend: backend.name, cause: error.cause })
     return error
   }
@@ -198,14 +200,4 @@ function current(): Egress {
 export const egress: Egress = {
   fetch: (input, init) => current().fetch(input, init),
   webSocket: (url, options) => current().webSocket(url, options),
-}
-
-/** The one sentence a person or an agent reads when a request got no answer: what is wrong, in their terms, and what to do. */
-export function egressErrorText(kind: EgressErrorKind): string {
-  switch (kind) {
-    case 'proxy-auth': return '代理要求登录，咕咕暂不支持需要认证的代理。请换一个不需要认证的代理，或在代理软件里放行咕咕后再试。'
-    case 'tls': return '咕咕连上了服务器，但证书校验没通过（常见于会解密 HTTPS 的代理或安全软件）。请把它的根证书装进系统信任库，或关掉 HTTPS 解密后再试。'
-    case 'proxy': return '咕咕连不上配置的代理。请检查代理软件和系统代理设置后再试。'
-    default: return '咕咕连不上服务器（网络或代理有问题），这次调用没有得到回答。请检查网络或代理设置后再试。'
-  }
 }
