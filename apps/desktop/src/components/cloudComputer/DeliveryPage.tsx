@@ -68,8 +68,7 @@ function Under({ stage, endsAt, onBack, onNewAgent }: Actions & { stage: Stage; 
     )
   }
   if (stage === 'refunding') {
-    const back = t('delivery.moneyBack')
-    return <Note title={t('delivery.moneyTitle')} lines={[billingLinksAvailable() ? `${back} ${t('delivery.moneyBills')}` : back]} />
+    return <Note title={t('delivery.moneyTitle')} lines={[t('delivery.moneyBack'), ...(billingLinksAvailable() ? [t('delivery.moneyBills')] : [])]} />
   }
   // 以前交付过的(重开、换机):付过的时间还在,随时再试;头一次没交成的,半小时后自动退款。
   if (stage === 'failed') {
