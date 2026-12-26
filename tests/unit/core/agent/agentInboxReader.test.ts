@@ -28,7 +28,8 @@ import {
   postDeliveryDisclosureRow,
   deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
-import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
+import { recordSessionContextRules, recordSessionRulesUnread } from '@gugu/core/local/agent/groupRules'
+import { installEgress, type Egress } from '@gugu/core/shared/egress'
 import { forgetInstructionsTold, recordInstructionsTold } from '@gugu/core/local/agent/agentInstructions'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
@@ -231,7 +232,6 @@ function makeDeps(
     wake: (agentUserId) => { wakes.push(agentUserId) },
     fetchUnread: cloud.fetchUnread,
     markRead: cloud.markRead,
-    failureAutoReply: async () => true,
     readInstructions: async () => ({ text: '', hash: '' }),
     ...overrides,
   }
@@ -1566,21 +1566,6 @@ describe('三态判决与失败面', () => {
     expect((await pullAgentInbox(AGENT, deps)).injected).toBe(0)
   })
 
-  it('with the owner\'s auto-reply off, says nothing in the chat and leaves the failure to the owner', async () => {
-    const cloud = seed()
-    cloud.rows[0]!.toUserIds = [AGENT]
-    const notices: unknown[] = []
-    const { deps } = makeDeps(cloud, {
-      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error('HTTP 429 rate_limit_error: You\'ve hit your 5-hour limit'))) }),
-      postDisclosure: async row => { notices.push(row) },
-      failureAutoReply: async () => false,
-    })
-    const admitted = await pullAgentInbox(AGENT, deps)
-    const failure = await admitted.completion!.catch((error: unknown) => error)
-    expect(notices).toEqual([])
-    expect(failure).toMatchObject({ disclosedInChat: false, reason: 'fiveHourQuota' })
-  })
-
   // Owner 11-30 (「失败不就是失败, 和有没有回复有毛线关系」): a turn that failed is said as failed in its chat, though the
   // agent's message_send there had landed before the provider rejected the next request (Beta 1042's case).
   it('says a failed turn in its chat whatever the agent sent there before it failed', async () => {
@@ -2027,6 +2012,48 @@ describe('group rules on the next delivery (the session context said what the se
     live = true
     await pullAgentInbox(AGENT, d.deps)
     expect(d.told()).toEqual(['Rule A'])
+  })
+
+  it('a failed read of the rules does not cost the message: it is delivered, and the next one tells them', async () => {
+    const recordFailure = vi.fn(async () => {}), postDisclosure = vi.fn(async () => {})
+    const d = rig({ text: 'Rule A' }, { recordFailure, postDisclosure })
+    recordSessionContextRules(AGENT, [])
+    d.readChatFacts.mockRejectedValueOnce(new Error('chat_facts failed: HTTP 500'))
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(2)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Rule A', null])
+    expect(recordFailure).not.toHaveBeenCalled()
+    expect(postDisclosure).not.toHaveBeenCalled()
+  })
+
+  it('after a failed start read, a room whose rules are gone says so once', async () => {
+    const d = rig({ text: '' })
+    recordSessionRulesUnread(AGENT)
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['removed', null])
+  })
+
+  it('once the unread rows are here, no failing server request costs a message', async () => {
+    const asked: string[] = []
+    installEgress({ fetch: async (input: string | URL | Request) => { asked.push(String(input)); return new Response('{"message":"down"}', { status: 500 }) } } as unknown as Egress)
+    vi.stubEnv('GUGU_SUPABASE_URL', 'https://cloud.example')
+    vi.stubEnv('GUGU_SUPABASE_ANON_KEY', 'anon')
+    try {
+      const recordFailure = vi.fn(async () => {})
+      const d = rig({ text: '' }, { readChatFacts: undefined, recordFailure })
+      recordSessionContextRules(AGENT, [])
+      d.post(1)
+      await pullAgentInbox(AGENT, d.deps)
+      expect(asked.length).toBeGreaterThan(0)
+      expect(d.injections.map(entry => entry.messageId)).toEqual([msg(1)])
+      expect(recordFailure).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
   })
 })
 

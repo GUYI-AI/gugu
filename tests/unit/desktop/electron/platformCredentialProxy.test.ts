@@ -1,9 +1,12 @@
 import { createServer, request as httpRequest, type Server, type IncomingMessage, type ServerResponse } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../../../../apps/desktop/electron/foundation/platform-credential/platform-credential-proxy'
 import { egress, EgressError } from '@gugu/core/shared/egress'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { deferred } from '../../../support/testHarness'
+
+beforeEach(() => installHostLocaleStore(new HostLocaleStore(() => ['en-US'])))
 
 const servers: Server[] = []
 async function serve(handler: (request: IncomingMessage, response: ServerResponse) => void) {
@@ -242,6 +245,19 @@ describe('the host credential relay', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/platform-first|platform-next/)
   })
 
+  it('answers a refused funded request with 402, which Claude Code does not retry', async () => {
+    const upstream = await serve((_request, response) => response.writeHead(403).end())
+    const relay = await serve((request, response) => {
+      void proxyPlatformCredentialRequest(request, response, {
+        upstream: () => new URL(upstream), credential: async () => 'platform-credential', refresh: vi.fn(), warn: vi.fn(),
+        refusal: async () => ({ code: 'credits_exhausted', message: 'the team is out of credits' }),
+      })
+    })
+    const response = await fetch(relay, { method: 'POST', body: '{}' })
+    expect(response.status).toBe(402)
+    expect(await response.json()).toMatchObject({ error: { code: 'credits_exhausted', message: 'the team is out of credits' } })
+  })
+
   it('streams the request body to the gateway before the harness has sent all of it', async () => {
     // A resumed long session sends a request body of hundreds of MB; read whole first, the host held several copies.
     const received: Buffer[] = []
@@ -384,7 +400,8 @@ describe('the host credential relay', () => {
     await expect(issued.promise).resolves.toBe('late-fresh')
   })
 
-  it('returns the same safe proxy message to harnesses without exposing cause or credentials', async () => {
+  it.each([['en-US', 'Your proxy requires a sign-in'], ['zh-CN', '代理要求登录']])('returns the same safe proxy message to harnesses in %s without exposing cause or credentials', async (language, sentence) => {
+    installHostLocaleStore(new HostLocaleStore(() => [language]))
     const cause = new Error('private-cause-password')
     const failure = new EgressError('proxy-auth', 'gateway.test', cause)
     const outbound = vi.spyOn(egress, 'fetch').mockRejectedValue(failure)
@@ -398,7 +415,7 @@ describe('the host credential relay', () => {
       const result = await fetch(relay)
       expect(result.status).toBe(502)
       const text = await result.text()
-      expect(JSON.parse(text).error.message).toContain('代理要求登录')
+      expect(JSON.parse(text).error.message).toContain(sentence)
       expect(text).not.toMatch(/private-cause-password|private-platform-token/)
     } finally { outbound.mockRestore() }
   })

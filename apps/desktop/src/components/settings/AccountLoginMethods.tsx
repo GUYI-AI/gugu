@@ -12,17 +12,14 @@ import { SettingsSelect } from './SettingsSelect'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
-import { displayPhone } from '@gugu/core/shared/displayPhone'
-import { CN_BUILD } from '@gugu/core/shared/region'
 
 type Action = 'email' | 'link' | 'unlink'
 
-type LoginMethodsView = { phone?: string; email: string; emailIdentity: boolean; google: boolean; googleEmail: string; provider: string | null; notice: LoginMethodNotice | null }
+type LoginMethodsView = { email: string; emailIdentity: boolean; google: boolean; googleEmail: string; provider: string | null; notice: LoginMethodNotice | null }
 
 function viewOf(user: User): LoginMethodsView {
   const methods = loginMethods(user)
-  // A phone account has no email of its own: its number is the one way it signs in.
-  return { phone: methods.email ? '' : user.phone ?? '', email: methods.email, emailIdentity: !!methods.emailIdentity, google: !!methods.google, googleEmail: methods.googleEmail,
+  return { email: methods.email, emailIdentity: !!methods.emailIdentity, google: !!methods.google, googleEmail: methods.googleEmail,
     provider: typeof user.app_metadata.provider === 'string' ? user.app_metadata.provider : null, notice: loginMethodNotice(user) }
 }
 
@@ -99,6 +96,9 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const errorText = (reason: unknown) => reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`) : userVisibleAuthError(reason)
   const alert = error
   const button = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={onClick}>{label}</Button>
+  // A method's own action: a phone gives it a line of its own, pressable across its whole width.
+  const methodAction = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm"
+    className={mobile ? 'gg-phone-settings-action' : undefined} disabled={busy || disabled} onClick={onClick}>{label}</Button>
 
   const verificationRow = (methods: LoginMethodsView) => {
     const prefersGoogle = methodChoice === 'google' || methodChoice === null && methods.provider === 'google'
@@ -124,25 +124,16 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const emailMethod = (current: LoginMethodsView) => {
     const label = t('loginMethods.email')
     const actionLabel = t('loginMethods.changeEmail')
-    if (!mobile) return <SettingsRow title={label} description={current.email} control={button(actionLabel, () => begin('email'), stage !== 'idle')} />
-    return <>
-      <LoginMethodValue label={label} value={current.email} mobile />
-      <Button className="gg-phone-settings-action" variant="ghost" size="sm" disabled={busy || stage !== 'idle'} onClick={() => begin('email')}>{actionLabel}</Button>
-    </>
+    return <LoginMethodValue label={label} value={current.email} mobile={mobile} action={methodAction(actionLabel, () => begin('email'), stage !== 'idle')} />
   }
-  const phoneMethod = (stored: string) => mobile
-    ? <SettingsRow title={t('loginMethods.phone')} control={<span className="gg-settings-row-value">{displayPhone(stored, true)}</span>} />
-    : <SettingsRow title={t('loginMethods.phone')} description={displayPhone(stored)} />
-  // The China edition offers no Google: the row is there only for an account that already has it.
-  const googleMethod = (current: LoginMethodsView, cannotUnlink: boolean) => (!CN_BUILD || current.google) && <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
-    action={current.google ? button(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
-      : accountGoogleAvailable() ? button(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
     const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
     return <>
       {emailMethod(current)}
-      {googleMethod(current, cannotUnlink)}
+      <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
+        action={current.google ? methodAction(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
+          : accountGoogleAvailable() ? methodAction(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
       {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
       {stage === 'verify' && verificationRow(current)}
       {stage === 'email' && <SettingsRow layout="field" title={<label htmlFor="account-new-email">{t('loginMethods.newEmail')}</label>} control={<div className="flex w-full flex-col gap-2">
@@ -180,16 +171,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     </>
   }
 
-  if (methods?.phone) return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}
-    footer={reading.state === 'value' && <RefreshFailed reading={reading} />}>{phoneMethod(methods.phone)}</SettingsGroup>
-
-  // The China edition signs in by phone, so the email and Google rows are not held open while it is read.
-  if (!methods && CN_BUILD) return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}>
-    <SettingsRow title={t('loginMethods.phone')} description={reading.state === 'error' ? undefined : <Unknown className="w-40" />}
-      control={reading.state === 'error' && <ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />
-  </SettingsGroup>
-
-  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={CN_BUILD ? undefined : t('loginMethods.intro')}
+  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={t('loginMethods.intro')}
     footer={<>
       {alert && <SettingsNote role="alert" tone="danger">{alert}</SettingsNote>}
       {message && <SettingsNote role="status">{message}</SettingsNote>}

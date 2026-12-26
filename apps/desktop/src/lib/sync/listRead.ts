@@ -19,14 +19,13 @@ import { announceRoomChange } from '../roomChanges'
 import { cacheFate } from './access'
 import type { CellTable, Change } from './cells'
 import { isListed, type Conversation, type NewMessage } from '@gugu/core/shared/chat-list/conversation'
+import { MY_LIST_BY_ID } from '@gugu/core/shared/chat-list/wire'
 import { aliasKey, readMyList, readPeople } from './listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent, type ListEvent } from './listEvents'
 
 const WHOLE = 'list'
 /** What the table owes, read on the list's own account: one key on the reads' clock. */
 const OWED = 'list:owed'
-/** chat.my_list answers at most this many conversations by id. */
-const BATCH = 200
 const log = rendererLogger('sync/list')
 
 /** A message a push brought; `first`: the first push of it (@@@announced), what App packages take. Banners take every one. */
@@ -187,7 +186,7 @@ export function createListRead(at: ListReadPorts) {
       if (failures.length) throw failures[0]
       left = left.filter(id => !waited.has(id))
     }
-    for (let i = 0; i < left.length; i += BATCH) await (settles ? readOf : read)(left.slice(i, i + BATCH))
+    for (let i = 0; i < left.length; i += MY_LIST_BY_ID) await (settles ? readOf : read)(left.slice(i, i + MY_LIST_BY_ID))
   }
 
   let soon = false
@@ -214,7 +213,7 @@ export function createListRead(at: ListReadPorts) {
       const { brought } = firstHeads
       const theirs = (id: string): boolean => { const chat = table.get(id)?.chat?.value; return brought.has(chat?.kind === 'topic' ? chat.source_chat_id ?? id : id) }
       const sought = table.unsettled().filter(id => !theirs(id) && !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
-      for (let i = 0; i < sought.length; i += BATCH) readIds(sought.slice(i, i + BATCH))
+      for (let i = 0; i < sought.length; i += MY_LIST_BY_ID) readIds(sought.slice(i, i + MY_LIST_BY_ID))
       readForFirst()
       return
     }
@@ -230,7 +229,7 @@ export function createListRead(at: ListReadPorts) {
       return
     }
     const ids = owed.filter(id => !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
-    for (let i = 0; i < ids.length; i += BATCH) readIds(ids.slice(i, i + BATCH))
+    for (let i = 0; i < ids.length; i += MY_LIST_BY_ID) readIds(ids.slice(i, i + MY_LIST_BY_ID))
   }
 
   // ── Channels ─────────────────────────────────────────────────────────────

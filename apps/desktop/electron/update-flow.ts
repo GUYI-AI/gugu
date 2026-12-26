@@ -70,8 +70,8 @@ interface UpdateFlowDeps {
   /** @@@663 mac ad-hoc 存量包的 dmg 半自动路径:用不用、怎么起(它自己报进度与结果)。 */
   dmg: { applies: (info: UpdateInfoLike | null) => boolean; start: () => void }
   updateQuit: Pick<UpdateQuit, 'installAfterDownload' | 'downloaded' | 'downloadFailed'>
-  /** Same busyAgents reading used by the host's version-switch activity report. */
-  busyAgents: () => number | null
+  /** The sessions a restart would interrupt. */
+  busyAgents: () => Promise<number | null>
   confirmInterrupt: (count: number | null) => Promise<boolean>
   logInfo: (message: string, detail?: Record<string, unknown>) => void
   logWarn: (message: string, detail?: Record<string, unknown>) => void
@@ -296,9 +296,9 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     deps.emit({ success: false, status: 'error', updateInfo: null, message: error.message })
   })
 
-  function readBusyAgents(): number | null {
+  async function readBusyAgents(): Promise<number | null> {
     try {
-      return deps.busyAgents()
+      return await deps.busyAgents()
     } catch (error) {
       deps.logWarn('[updater] activity unavailable; asking before restart without a count', { error: String(error) })
       return null
@@ -322,7 +322,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       return
     }
     if (!offersPackage(result.updateInfo, staged) || !offersPackage(lastUpdateInfo, staged)) return rejectUnverifiable()
-    const current = readBusyAgents()
+    const current = await readBusyAgents()
     if (accepted !== null && (current === null || current > accepted)) {
       if (await deps.confirmInterrupt(current)) return checkAndInstall(current)
       deps.emit(deps.getState())
@@ -333,7 +333,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   }
 
   async function requestInstall(): Promise<void> {
-    const accepted = readBusyAgents()
+    const accepted = await readBusyAgents()
     if ((accepted === null || accepted > 0) && !await deps.confirmInterrupt(accepted)) {
       deps.emit(deps.getState())
       return

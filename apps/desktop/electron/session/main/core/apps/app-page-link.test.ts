@@ -1,18 +1,20 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SurfaceBinding } from '../app-pages/bindings';
-import { answerPageLink, handBackgroundCall, handPageCall, releasePageDocument, resumePageLinks, servePageCall, setPageLink, type PageCall } from './app-page-link';
+import { answerPageLink, resumePageLinks, servePageCall } from './app-link-answers';
+import { handBackgroundCall, handPageCall, releasePageDocument, setPageLink, type PageCall } from './app-page-link';
 
 const h = vi.hoisted(() => ({
   bindings: new Map<number, SurfaceBinding>(), owner: { accountId: 'A' }, request: vi.fn(), answer: vi.fn(),
-  stop: vi.fn(), hear: vi.fn(), broadcast: vi.fn(), refresh: vi.fn(),
+  stop: vi.fn(), closePictures: vi.fn(), hear: vi.fn(), broadcast: vi.fn(), refresh: vi.fn(),
   partitions: new Map<string, { bundle: { networkHosts: string[] } }>(),
   installed: vi.fn(), enabled: vi.fn(), hosts: vi.fn(), background: vi.fn(), backgroundId: vi.fn(),
 }));
 vi.mock('../app-pages/bindings', () => ({ bindings: h.bindings }));
 vi.mock('./app-bridge', () => ({ answerBoundPage: h.answer, answerBackgroundCall: h.background, stopPageWatches: h.stop, deliverWindowEvent: h.broadcast }));
+vi.mock('./app-projection-bridge', () => ({ appProjections: { closePage: h.closePictures } }));
 vi.mock('./app-workspace-account', () => ({ windowWorkspaceRequest: () => ({ page: h.request }) }));
 vi.mock('../app-pages/partitions', () => ({ configuredAppSessions: h.partitions }));
-vi.mock('./app-window', () => ({ answerAppWindow: h.refresh }));
+vi.mock('./app-window', () => ({ applyPageRequest: h.refresh, applyRevision: vi.fn() }));
 vi.mock('./apps-root', () => ({
   windowAppSelection: () => h.owner,
   appsService: () => ({ isInstalled: h.installed, isEnabled: h.enabled, grantedHosts: h.hosts }),
@@ -61,6 +63,7 @@ it('stops account watches on navigation and never sends a late update to the new
   expect(h.hear).toHaveBeenCalledOnce();
   releasePageDocument(page.pageId);
   await vi.waitFor(() => expect(h.stop).toHaveBeenCalledExactlyOnceWith(page.pageId));
+  expect(h.closePictures).toHaveBeenCalledExactlyOnceWith(page.pageId);
   emit({ type: 'cloudHeard' });
   expect(h.hear).toHaveBeenCalledOnce();
 });
@@ -72,9 +75,9 @@ it('reconciles live grants after a disconnect and leaves unchanged partitions al
   h.hosts.mockImplementation((id: string) => id === 'same' ? ['a.example'] : []);
   await answerPageLink({ kind: 'reconnected' }, 'A');
   expect(h.refresh.mock.calls).toEqual([
-    [{ kind: 'disable', appId: 'gone' }, 'A'],
-    [{ kind: 'disable', appId: 'off' }, 'A'],
-    [{ kind: 'permissions', appId: 'changed' }, 'A'],
+    [{ kind: 'disable', appId: 'gone' }],
+    [{ kind: 'disable', appId: 'off' }],
+    [{ kind: 'permissions', appId: 'changed' }],
   ]);
 });
 

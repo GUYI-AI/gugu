@@ -1,7 +1,5 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { egress } from '@gugu/core/shared/egress'
 import { app } from 'electron';
-import { hostCopy } from '../../../../foundation/host-locale-store';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appVersion, events, log } from '../session-extension-services';
@@ -10,6 +8,7 @@ import { marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketSnapshotStore } from '@shared/extensions/market-snapshot';
 import { DownloadSiteMarketBackend } from './download-site';
 import { CloudAppMarket } from './market-catalog';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 // The native host and the renderer read the same build input in vite.config.mts.
 declare const __GUGU_MARKET_URL__: string;
@@ -39,12 +38,6 @@ function snapshotFileStore(file: string): MarketSnapshotStore {
   };
 }
 
-// The China build has no App market: every reader (the page, chat offers, the agents' app tools, updates) gets this.
-const noMarket = async (): Promise<never> => {
-  // Shown to the person as it is (a shared App link's notice).
-  throw new Error(hostCopy().hostErrors.noAppMarket);
-};
-
 let market: CloudAppMarket | null = null;
 
 /**
@@ -53,7 +46,7 @@ let market: CloudAppMarket | null = null;
  * 「文件夹不见了」失败,而用户什么都没做错。
  */
 function marketDir(): string {
-  return path.join(app.getPath('userData'), 'extension-market');
+  return dataPath(app.getPath('userData'), 'extension-market');
 }
 
 /**
@@ -71,7 +64,7 @@ export function cloudAppMarket(): CloudAppMarket {
     const base = marketBase();
     // 读下载站走 Chromium 的网络栈和它的 HTTP 缓存:README、截图、包都是内容哈希路径、immutable,重启后从磁盘答,❌ 每次重取
     // (Node fetch 没有缓存,owner 10-30「既然曾经缓存过,为什么又要失效又要重新读取」);目录照它自己的 max-age=60。
-    market = new CloudAppMarket(new DownloadSiteMarketBackend(base, undefined, CN_BUILD ? noMarket : egress.fetch), {
+    market = new CloudAppMarket(new DownloadSiteMarketBackend(base, undefined, egress.fetch), {
       stagingRoot: path.join(marketDir(), 'staging'),
       heldRoot: path.join(marketDir(), 'held'),
       resolveHost: async () => currentMarketHost(await appVersion(), 'desktop'),

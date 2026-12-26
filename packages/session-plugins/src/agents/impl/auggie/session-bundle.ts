@@ -29,6 +29,7 @@ const unverifiedExtension = unverified('extension');
 
 export const auggieSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: ['.augment'],
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['AUGMENT_SESSION_AUTH'] },
   surfaces: ['acp', 'tui'],

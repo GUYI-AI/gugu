@@ -44,16 +44,8 @@ export async function runGitPush(git: GitWorktreeStore) {
   return result;
 }
 
-export async function runGitPublishBranch({
-  repository,
-  branchName,
-  workspaceId,
-}: {
-  repository: GitRepositoryStore;
-  branchName: string | null | undefined;
-  workspaceId?: string;
-}) {
-  if (!branchName) {
+export async function runGitPublishBranch(git: GitWorktreeStore) {
+  if (!git.branchName) {
     toast({
       title: translateSessionMessage('git.publishBranchFailed', {
         detail: translateSessionMessage('git.noBranchCheckedOut')
@@ -63,7 +55,7 @@ export async function runGitPublishBranch({
     return undefined;
   }
 
-  const result = await repository.publishBranch(branchName, workspaceId);
+  const result = await git.push();
   if (!result.success) {
     toast({
       title: translateSessionMessage('git.publishBranchFailed', {

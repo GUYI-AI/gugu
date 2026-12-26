@@ -1,6 +1,5 @@
 import { acpFailureReason } from '@gugu/session-core/acp';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { join } from 'node:path';
 import {
   acpApiContract,
   acpErr,
@@ -69,11 +68,13 @@ import { desktopWorkerPath, guguMcpStdioRelayEntryPath } from '@main/worker-mani
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
+import { planSandbox, sessionSandboxed } from '../sandbox-plan';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
 import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
 
 import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 const ACP_WIRE_CHANNEL = 'acp-wire';
 
@@ -156,7 +157,8 @@ export async function readSessionInjectionFacts(input: {
     residentNeverRun,
     platformModel,
     agentDisplayName,
-    // 这一格交给 runtime 的 `set_config_option`,原样是记录里那一档(#6447)。按模型收窄在两处:
+    // 这一格交给 runtime 的 `set_config_option`,原样是记录里那一档(#6447);自定义模型除外,上面已按它给得出的档收过。
+    // 平台模型按模型收窄在两处:
     // 选档时(composer = harness 清单 ∩ 目录里该模型的档),与签发之后的注入边界(物化进配置文档的那一档,
     // `platformArmedEffort`)。这里拿不到签发结果;活会话不认这一档时 runtime 已有「确认当前档、转录里说一行」
     // 的路径,codex 按目录逐模型的 catalog 就近落档。#6199 曾在这里按一张全局三档表过滤 —— 那会把用户在
@@ -236,7 +238,7 @@ const acpWorker = lazyWorker(
       scope: acpRuntimeScope,
       env: {
         ...process.env,
-        GUGU_ACP_ATTACHMENTS_DIR: join(app.getPath('userData'), 'acp-attachments'),
+        GUGU_ACP_ATTACHMENTS_DIR: dataPath(app.getPath('userData'), 'acp-attachments'),
         // 桥的入口不走 env:宿主按插件的 `acp.bridge` 声明解析好,随每次 start/resume 的
         // `AgentRunContext.acpAdapterEntry` 递进来(#6394;从前的 GUGU_CODEX_APP_SERVER_ACP_ENTRY 已删)。
       },
@@ -605,7 +607,7 @@ export async function withEmdashPlatformInjection<T extends { input: { sessionId
   capabilityPlatformConfigured = false,
   capabilityPlatformAccessSessionId?: string,
   capabilityPlatformModel?: string,
-): Promise<{ command: T; injected: boolean; autoReview?: ClaudeReviewRunContext }> {
+): Promise<{ command: T; injected: boolean; files?: readonly string[]; autoReview?: ClaudeReviewRunContext }> {
   // 无条件先剥掉入参里的 `sessionMeta` / `platform` / `mcpServers`。这些字段是**宿主签发**的注入信封:
   // `sessionMeta` 会被适配器摊成 claude 的 options.env 与 options.settings —— 也就是任意环境变量
   // 和任意 settings 文件路径。而 `sessionMeta` 就挂在 renderer 面向的 acpStartInputSchema 上,
@@ -668,9 +670,9 @@ export async function withEmdashPlatformInjection<T extends { input: { sessionId
       }),
     },
   };
-  const autoReview = injection.kind === 'session-meta' ? injection.autoReview : undefined;
+  const { autoReview, files } = injection.kind === 'session-meta' ? injection : {};
   return injection.platformAccessSessionId
-    ? { command: reportUnpinnedPlatformModel(command) as T, injected: true, ...(autoReview ? { autoReview } : {}) }
+    ? { command: reportUnpinnedPlatformModel(command) as T, injected: true, ...(files ? { files } : {}), ...(autoReview ? { autoReview } : {}) }
     : { command: command as T, injected: false };
 }
 
@@ -797,13 +799,16 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
  * 解析失败不在这里抛:它作为 `unresolved` 带着解析器的诊断原文进 worker,由会话边界照常报成
  * 「起不来」—— 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; cwd?: string } }>(
+export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; cwd: string; sessionMeta?: unknown; capabilitySpawnEnv?: Record<string, string> } }>(
   command: T,
   /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
   launchedReview?: ClaudeReviewRunContext,
   signal?: AbortSignal,
+  /** The files Gugu wrote for this start's platform model; null = it is on none. */
+  platformFiles: readonly string[] | null = null,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
+  const sandboxed = await sessionSandboxed(sessionId, command.input.sourceSessionId);
   // 这一家配对的桥接还在下载(#6394,只在用户的 CLI 升级后第一次)就等它 —— 这时 worker 还没开始起会话,
   // 启动进度里没有这一步,所以由这里经宿主的启动步骤事件报出去;命中随包 / 缓存时一条都不发。
   const runContext = await resolveLocalAgentRunContext(command.input.providerId, {
@@ -812,6 +817,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
     sessionId,
     sourceSessionId: command.input.sourceSessionId,
     cwd: command.input.cwd,
+    ...(sandboxed ? { sandboxed } : {}),
     startRuntime: { signal },
     bridgeWait: {
       onWaiting: (bridge) =>
@@ -824,6 +830,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
       onSettled: () => events.emit(sessionStartStageChannel, { sessionId, stage: null }),
     },
   });
+  if (sandboxed) Object.assign(runContext, await planSandbox(command.input, runContext, platformFiles));
   return { ...command, input: { ...command.input,
     runContext: launchedReview && command.input.providerId === 'claude' ? withLaunchedReview(runContext, launchedReview) : runContext } };
 }

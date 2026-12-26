@@ -8,6 +8,7 @@ import {
 } from '@gugu/session-shared/plugins';
 import z from 'zod';
 export { PLATFORM_STANDALONE_SEARCH_ROUTE, platformStandaloneSearchGranted } from './platform-search';
+export { JS_APP_NAMES, type JsAppName } from './js-apps';
 import { hostDependencyCapability } from '../../host-dependencies/capability';
 import { acpCapability } from './capabilities/acp';
 import { authCapability } from './capabilities/auth';
@@ -120,6 +121,7 @@ export {
 // Capability behavior interfaces — needed for dts portability
 export type {
   IAcpBehavior,
+  AcpTextOnlyRun,
   AcpErrorExplanation,
   AcpBridgeSource,
   AcpCommandDiscoveryContext,
@@ -209,6 +211,7 @@ export type {
   AgentHomeImportGroup,
   NativeHome,
   HarnessSkills,
+  HarnessSandbox,
   ShellEnv,
   AgentFirstRunState,
   AgentFirstRunStateContext,

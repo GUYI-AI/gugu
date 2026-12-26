@@ -6,8 +6,8 @@ function callFor(sessionId: string): WindowCall {
     sessionId, agentId: null, agentName: sessionId, startedAt: null,
     returnToSession: vi.fn(), close: vi.fn(),
     controls: {
-      connecting: true, muted: false, level: 0, activeDual: true, preferences: { speaker: 'default', rate: 0 },
-      onMode: vi.fn(), onMute: vi.fn(), onEnd: vi.fn(), onPreferences: vi.fn(), onPreview: () => false,
+      connecting: true, muted: false, level: 0, doing: 'listening', activeDual: true,
+      onMute: vi.fn(), onEnd: vi.fn(),
     },
   }
 }

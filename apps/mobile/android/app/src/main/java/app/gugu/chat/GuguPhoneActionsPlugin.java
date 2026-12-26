@@ -10,6 +10,7 @@ import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.location.Address;
@@ -129,7 +130,9 @@ public class GuguPhoneActionsPlugin extends Plugin {
             : null;
         out.put("device_name", deviceName == null || deviceName.trim().isEmpty() ? JSObject.NULL : deviceName.trim());
         try {
-            out.put("app_version", getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName);
+            PackageInfo self = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            out.put("app_version", self.versionName);
+            out.put("updated_install", self.firstInstallTime != self.lastUpdateTime);
         } catch (PackageManager.NameNotFoundException error) {
             out.put("app_version", JSObject.NULL);
         }
@@ -242,6 +245,10 @@ public class GuguPhoneActionsPlugin extends Plugin {
                 } else {
                     intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName()));
                 }
+                break;
+            case "settings":
+                // The settings' first page: for a maker's page that no app may open.
+                intent = new Intent(Settings.ACTION_SETTINGS);
                 break;
             case "app":
             default:

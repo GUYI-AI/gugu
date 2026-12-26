@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {
-    standaloneSessions() { return state.sessions.map((session) => ({ agentUserId: null, time: 0, ...session })); },
+    standaloneSessions() { return state.sessions.map((session) => ({ agentUserId: null, time: 0, title: session.sessionId, ...session })); },
   },
 }));
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
@@ -28,6 +28,7 @@ const walked = vi.hoisted(() => ({ opened: [] as string[], lit: null as string |
 vi.mock('./sidebar-session-item', () => ({ openSidebarSession: (_projectId: string, sessionId: string) => walked.opened.push(`task:${sessionId}`) }));
 vi.mock('./one-list-session-row', () => ({
   OneListSessionRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
+  OneListSessionMenu: () => null,
   oneListSessionLit: (sessionId: string) => walked.lit === `task:${sessionId}`,
 }));
 
@@ -123,6 +124,7 @@ describe('rows that are not a conversation yet', () => {
     expect(readSidebarFreshAgents()).toMatchObject([{ sessionId: 'just-created', agentUserId: null, time: created, lit: false }]);
     readSidebarFreshAgents()[0]!.open();
     expect(walked.opened).toEqual(['task:just-created']);
+    expect(readSidebarFreshAgents()[0]!.menu({ x: 1, y: 2 }, () => {})).toMatchObject({ props: { projectId: 'workspace', sessionId: 'just-created' } });
   });
 
   it('once the host mints its agent, the row has a face to draw; its page open lights it', async () => {

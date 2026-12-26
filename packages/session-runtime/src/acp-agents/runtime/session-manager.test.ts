@@ -1014,7 +1014,6 @@ describe('AcpRuntime session manager', () => {
         forkFromProviderSessionId: 'thread-on-old-route',
         forkKeepsAgent: true,
         replayHistory: false,
-        turnIndexBase: 3,
       })
     );
 

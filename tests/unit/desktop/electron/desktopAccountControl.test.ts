@@ -2,11 +2,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl, grantIfSignedOut, takingAppearance, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, grantIfSignedOut, takingNotices, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
 
 const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
+
+const answers = {
+  'voice-call': async () => ({ delivered: true }), 'device-slept': async () => ({}), 'host-resumed': async () => ({}),
+  'busy-sessions': async () => ({ sessions: [] }), 'stop-terminals': async () => ({ running: null }),
+}
 
 // The account process stops itself through its own stop, never a signal to itself: on Windows process.kill(own pid) is
 // TerminateProcess(1), which skipped every handler and left the process with exit code 1 where Mac and Linux exit 143.
@@ -17,7 +22,7 @@ describe('the desktop account process control channel', () => {
   it('stops through the process stop when the window closes the channel', async () => {
     const kill = vi.spyOn(process, 'kill')
     const stop = vi.fn()
-    await followDesktopControl(lines(), stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {})
+    await followDesktopControl(lines(), stop, answers, () => {})
     expect(stop).toHaveBeenCalledOnce()
     expect(kill).not.toHaveBeenCalled()
   })
@@ -93,21 +98,28 @@ describe('the desktop account process control channel', () => {
 
   it('refuses any other command: a sign-out is no command of a running process', async () => {
     const stop = vi.fn()
-    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {}))
+    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop, answers, () => {}))
       .rejects.toThrow('unknown command sign-out')
     expect(stop).not.toHaveBeenCalled()
   })
 
-  // Design §2: the window's page of this account no longer renews its kept sign-in; this process grants a fresh one.
-  it('answers a page sign-in on the report channel by its id, a failure as its error', async () => {
+  it('hands a command\'s own fields to its answer', async () => {
+    const written: string[] = []
+    const voice = vi.fn(async (_command: object) => ({ delivered: false }))
+    await followDesktopControl(lines('{"op":"voice-call","id":"one","sessionId":"s","active":true,"callId":"c"}'), vi.fn(), { ...answers, 'voice-call': voice }, line => { written.push(line) })
+    await vi.waitFor(() => expect(written).toEqual(['{"event":"voice-call","id":"one","delivered":false}\n']))
+    expect(voice).toHaveBeenCalledWith({ op: 'voice-call', id: 'one', sessionId: 's', active: true, callId: 'c' })
+  })
+
+  it('answers a command on the report channel by its id, a failure as its error', async () => {
     const written: string[] = []
     let calls = 0
-    const pageSignIn = async () => { calls += 1; if (calls === 2) throw new Error('grant refused'); return { accessToken: 'fresh-access', refreshToken: 'fresh-refresh' } }
-    await followDesktopControl(lines('{"op":"page-sign-in","id":"one"}', '{"op":"page-sign-in","id":"two"}'), vi.fn(), pageSignIn, line => { written.push(line) })
+    const busy = async () => { calls += 1; if (calls === 2) throw new Error('cannot count'); return { sessions: ['s'] } }
+    await followDesktopControl(lines('{"op":"busy-sessions","id":"one"}', '{"op":"busy-sessions","id":"two"}'), vi.fn(), { ...answers, 'busy-sessions': busy }, line => { written.push(line) })
     await vi.waitFor(() => expect(written).toHaveLength(2))
     expect(written.map(line => JSON.parse(line))).toEqual([
-      { event: 'page-sign-in', id: 'one', accessToken: 'fresh-access', refreshToken: 'fresh-refresh' },
-      { event: 'page-sign-in', id: 'two', error: 'grant refused' },
+      { event: 'busy-sessions', id: 'one', sessions: ['s'] },
+      { event: 'busy-sessions', id: 'two', error: 'cannot count' },
     ])
   })
 
@@ -128,14 +140,15 @@ describe('the desktop account process control channel', () => {
   // The window can be drawn differently at any time, also while this process waits (offline) for its grant.
   it('takes what the window is drawn in wherever it comes, never as the grant or a command', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
-    const taken: unknown[] = [], stop = vi.fn()
+    const taken: unknown[] = [], answered: unknown[] = [], stop = vi.fn()
     const dark = { locale: 'en-US', dark: true }, light = { locale: 'zh-CN', dark: false }
-    const control = takingAppearance(lines(JSON.stringify({ op: 'appearance', appearance: dark }), '{"op":"grant","grant":"device-code-0123456789"}',
-      JSON.stringify({ op: 'appearance', appearance: light })), appearance => taken.push(appearance))
+    const control = takingNotices(lines(JSON.stringify({ op: 'appearance', appearance: dark }), '{"op":"grant","grant":"device-code-0123456789"}',
+      '{"op":"keys","id":"k1","result":"opened"}', JSON.stringify({ op: 'appearance', appearance: light })), { appearance: appearance => taken.push(appearance), keys: answer => answered.push(answer) })
     await expect(grantIfSignedOut(control, dir, () => undefined)).resolves.toBe('device-code-0123456789')
     expect(taken).toEqual([dark])
-    await followDesktopControl(control, stop, async () => ({ accessToken: 'a', refreshToken: 'r' }), () => {})
+    await followDesktopControl(control, stop, answers, () => {})
     expect(taken).toEqual([dark, light])
+    expect(answered).toEqual([{ op: 'keys', id: 'k1', result: 'opened' }])
     expect(stop).toHaveBeenCalledOnce()
   })
 

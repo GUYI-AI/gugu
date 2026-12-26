@@ -2,12 +2,13 @@ import { resolveGuguHome } from '@gugu/core'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readFile, readdir, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { atomicWrite, oneWriterAtATime } from '../session-materialization'
 import { liveTmuxSessionIds } from './detached-runtime'
+import { homePath } from '@gugu/core/local/state/localData'
+import { atomicWriteText, oneWriterAtATime } from '@gugu/core/local/state/paths'
 
 // A reattach can have a different bundle (e.g. no MCP). Persist what was actually
 // written, not what today's argv would use. Never accept a pathname from disk.
-const root = () => join(resolveGuguHome(), 'runtime-sessions', 'codebuddy-capability-runs')
+const root = () => homePath(resolveGuguHome(), 'runtime-sessions', 'codebuddy-capability-runs')
 const key = (id: string) => 'tui-' + createHash('sha256').update(id).digest('hex')
 const host = randomUUID()
 const socket = () => JSON.stringify([process.env.TMUX_TMPDIR || '/tmp', process.env.GUGU_TMUX_SOCKET_LABEL?.trim() ?? ''])
@@ -104,7 +105,7 @@ export async function trackTerminalFiles(
       if (!stamp) throw new Error('Missing terminal artifact')
       owner ??= { generation: randomUUID(), host, pid: process.pid, socket: socket(), tmux: !!tmuxSessionName, files: {} }
       owner.files[name] = stamp
-      await atomicWrite(marker(dir), JSON.stringify(owner), 0o600)
+      await atomicWriteText(marker(dir), JSON.stringify(owner))
     }
     try {
       await write({ start, record })

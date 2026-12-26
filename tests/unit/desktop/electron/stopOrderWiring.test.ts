@@ -4,6 +4,7 @@ import path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { cliText } from '../../../../apps/desktop/electron/server/cli-text'
 
 /** One top-level function of a source file, transpiled, run with the given globals. */
 function sliceFunction<T>(file: string, name: string, globals: Record<string, unknown>): T {
@@ -52,7 +53,7 @@ describe('stop order', () => {
       stopServerProcess: vi.fn(),
       removeStoredSession: vi.fn(() => { order.push('remove sign-in') }),
       writeSignedOutMark: vi.fn(() => { order.push('mark') }),
-      printAndExit: vi.fn(), out: vi.fn(), applyAccountEnv: vi.fn(),
+      printAndExit: vi.fn(), cliText, out: vi.fn(), applyAccountEnv: vi.fn(),
       require: (module: string) => module.endsWith('server-revoke-login')
         ? { storedLogin: () => 'login-1' }
         : { AccountInstanceLock: class { acquire() { order.push('lock'); return true } release() { order.push('unlock') } } },
@@ -77,7 +78,7 @@ describe('stop order', () => {
       readServerAccount: () => ({ signedIn: true, email: 'a@example.test', userId: 'a', dataDir }),
       lockHolder: () => null, process: { platform: 'linux', kill: vi.fn(), exit },
       waitForPidExit: vi.fn(), stopServerProcess: vi.fn(), removeStoredSession, writeSignedOutMark: vi.fn(),
-      printAndExit: vi.fn(), out: vi.fn(), applyAccountEnv: vi.fn(),
+      printAndExit: vi.fn(), cliText, out: vi.fn(), applyAccountEnv: vi.fn(),
       require: (module: string) => module.endsWith('server-revoke-login')
         ? { storedLogin: () => logins.shift() }
         : { AccountInstanceLock: class { acquire() { return true } release() {} } },

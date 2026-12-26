@@ -124,7 +124,8 @@ export const userSearch = replica({
     const sent = askPeople()
     const found = await contactsService.searchUsers(query)
     await (await openedImRepository(owner)).putIdentities(found, sent)
-    return found
+    // Contacts are added between people: an agent is reached through its owner.
+    return found.filter((user) => user.type !== 'agent')
   },
 })
 
@@ -152,10 +153,3 @@ export async function refreshStrictly<A extends unknown[], V>(model: Replica<A, 
   if (reading.state === 'error') throw reading.error
   if (reading.state === 'value' && reading.error) throw reading.error
 }
-
-/** Whether an owned agent answers the people it cannot reply to (its detail page's switch). */
-export const agentFailureAutoReply = replica({
-  name: 'agentFailureAutoReply',
-  scope: 'account',
-  networkRead: ({ signal }, _owner: string, agentUserId: string) => contactsService.readAgentFailureAutoReply(agentUserId, signal),
-})

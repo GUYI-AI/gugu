@@ -17,7 +17,7 @@ export function MenuTableItems<A extends string>({ items, onAction, testIdPrefix
   const hotkeyText = useHotkeyText()
   const row = (item: MenuTableItem<A>) => {
     const Icon = menuTableIcon(item.icon)
-    return <MenuItem key={item.id} icon={<Icon size={15} />} danger={item.danger} disabled={item.disabled} shortcut={item.command && hotkeyText(item.command)}
+    return <MenuItem key={item.id} icon={<Icon size={15} />} danger={item.danger} disabled={item.disabled} closeOnClick={!item.keepsMenu} shortcut={item.command && hotkeyText(item.command)}
       data-testid={`${testIdPrefix}-${item.id}`} onClick={() => onAction(item.id)}>
       {menuTableLabel(item.label)}
     </MenuItem>

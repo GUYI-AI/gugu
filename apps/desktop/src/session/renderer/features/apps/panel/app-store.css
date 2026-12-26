@@ -820,6 +820,7 @@
 .mk-market-extension-icon { grid-template: 'icon' / 1fr; }
 .mk-icon.mk-market-extension-icon > * { grid-area: icon; width: var(--icon-size, 36px); height: var(--icon-size, 36px); }
 .mk-market-extension-icon > img[data-loaded='false'] { visibility: hidden; }
+.mk-market-extension-icon[data-round] { border-radius: var(--radius-circle); }
 
 .mk-featured {
   display: grid;

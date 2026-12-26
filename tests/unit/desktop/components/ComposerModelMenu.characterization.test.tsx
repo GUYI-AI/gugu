@@ -32,6 +32,21 @@ describe('composer model menu', () => {
   beforeEach(() => { harness = createReactHarness(); });
   afterEach(() => { harness.cleanup(); });
 
+  it('draws what it last showed only while the model is still unread', async () => {
+    const unread = {
+      panel: { kind: 'hidden' }, selectedModel: '', modelItems: [],
+      lastShown: { name: 'Old model', effort: 'High' },
+    } satisfies Partial<ComposerModelMenuProps>;
+    const last = () => document.querySelector('[data-testid="composer-model-last"]');
+    await renderMenu({ ...unread, modelUnknown: true });
+    expect(last()?.textContent).toBe('Old model High');
+    expect(last()?.getAttribute('aria-busy')).toBe('true');
+    expect(trigger()).toBeNull();
+
+    await renderMenu({ ...unread, modelUnknown: false });
+    expect(last()).toBeNull();
+  });
+
   it('keeps the registered command current and tears it down when the trigger is disabled', async () => {
     const cleanup = vi.fn();
     const firstOpen = vi.fn();

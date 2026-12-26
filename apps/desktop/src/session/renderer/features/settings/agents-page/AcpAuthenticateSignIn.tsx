@@ -89,7 +89,7 @@ export function AcpAuthenticateSignIn({
 
   const failed = startError !== null || view.phase === 'failed';
   const detail = startError ?? (view.phase === 'failed' ? view.failure : null);
-  const failure = detail ? loginFailureText(detail, translate) : null;
+  const failure = detail ? loginFailureText(detail, translate, providerName) : null;
   const link = view.phase === 'waiting' ? view.fallbackUrl : null;
   const browser = useSignInBrowserLink(link, attempt);
 

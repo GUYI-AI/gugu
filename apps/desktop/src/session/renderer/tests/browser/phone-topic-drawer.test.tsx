@@ -151,8 +151,8 @@ it('rises over the group, which stays mounted where it was read, and goes down t
   expect(reach).toEqual([['aria-hidden', 0]])
   const box = drawer()!.getBoundingClientRect()
   expect([box.left, box.top, box.width, box.bottom]).toEqual([0, STATUS_BAR + PEEK, 347, 754])
-  // At rest nothing on it makes it the frame of what it has fixed to the screen.
-  expect([getComputedStyle(drawer()!).translate, getComputedStyle(drawer()!).transform]).toEqual(['none', 'none'])
+  // At rest nothing on it makes it the frame of what it has fixed to the screen, and it keeps the layer it moved on.
+  expect([getComputedStyle(drawer()!).translate, getComputedStyle(drawer()!).transform, getComputedStyle(drawer()!).willChange]).toEqual(['none', 'none', 'opacity'])
   expect(behind().contains(group)).toBe(true)
   expect(behind().ariaHidden).toBe('true')
   const back = behind().getBoundingClientRect()
@@ -399,7 +399,7 @@ describe('back over an open topic', () => {
     gesture('started'); gesture('progressed', 0.6); gesture('cancelled')
     await still()
     expect(atRest()).toEqual(rest)
-    expect([getComputedStyle(drawer()!).translate, getComputedStyle(drawer()!).willChange]).toEqual(['none', 'auto'])
+    expect([getComputedStyle(drawer()!).translate, getComputedStyle(drawer()!).willChange]).toEqual(['none', 'opacity'])
     expect([opened.chatIds, leave.mock.calls.length]).toEqual([[], 0])
   })
 

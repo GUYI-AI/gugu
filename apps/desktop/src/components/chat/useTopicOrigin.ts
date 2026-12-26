@@ -9,7 +9,6 @@ import { subscribeRosterChanges } from '@/lib/rosterChanges'
 import { subscribeRoomChanges } from '@/lib/roomChanges'
 import { replica, useReplica, valueOf } from '@/lib/replica'
 import { useChatsWhile } from '@/store/chatContext'
-import { hiddenSenders } from '@/lib/hiddenSenders'
 
 type Origin = { message: MessageItem; author: string | null }
 type OriginKey = [topicId: string, sourceChatId: string, sourceMessageId: string, accountId: string]
@@ -29,8 +28,7 @@ const topicOrigin = replica<OriginKey, Origin | null>({
     if (owner !== accountId) return null
     const message = await readAuthorizedMessageById(sourceMessageId, owner, signal)
     if (!message || message.id !== sourceMessageId || message.chat_id !== sourceChatId
-      || message.retracted_at || message.is_whisper || message.unreadable
-      || (message.sender_user_id && hiddenSenders().has(message.sender_user_id))) return null
+      || message.retracted_at || message.is_whisper || message.unreadable) return null
     const [visible] = await visibleMessageRows(owner, [message])
     signal.throwIfAborted()
     if (!visible) return null

@@ -4,7 +4,7 @@ import { lifeIsStarting, startPhase, type LifeView } from '@/session/shared/core
 import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
-import { sessionStartFailureLine } from '@/session/renderer/features/sessions/session-input-failure-copy'
+import { startFailureText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { lifeNewer, lifeReadable, readLifeVia, watchLife } from '@renderer/features/sessions/stores/session-life-views'
 import { machineRpc } from './sessionpage-rpc'
@@ -14,8 +14,10 @@ import { phoneLifeRoute } from './useSessionLifeView'
 type RestartAttempt = { key: string; after: LifeView | null }
 
 /** Restart is the desktop's existing host action; only its lifecycle, never a local timer, says Starting. */
-export function useSessionRestart({ deviceId, projectId, sessionId, missing, online, local, onReady }: {
+export function useSessionRestart({ deviceId, projectId, sessionId, missing, online, local, machine, onReady }: {
   deviceId: string; projectId: string; sessionId: string; missing: boolean; online: boolean; local: boolean
+  /** The name of the other computer it runs on; null = this one. */
+  machine: string | null
   onReady(): void | Promise<void>
 }) {
   const key = `${deviceId}:${sessionId}:${local}`
@@ -123,7 +125,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     pendingPrompt,
     // A failed start says the same line as the desktop chat panel: its error as is.
     error: error?.key === key ? error.message
-      : life?.failure ? sessionStartFailureLine(life.failure, translateSessionMessage) : null,
+      : life?.failure ? startFailureText(life.failure.message, translateSessionMessage, machine) : null,
     startFresh: () => start(true),
     retry: life?.kind === 'failed' ? () => start(false) : null,
   }

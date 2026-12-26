@@ -30,7 +30,7 @@ it('does not mark a cached available action as usable while the device is offlin
   const row = h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')!
   expect(row.textContent).not.toContain('可用')
   expect(row.querySelector('button')).toBeNull()
-  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote离线')
   expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
   expect(h.container.querySelector('[data-testid="settings-device-actions-rename"]')).toBeNull()
   await h.render(<DeviceActionsPage device={device(true)} isThisDevice={false} embedded />)
@@ -218,9 +218,9 @@ it('shows the machine offline note only when every version is offline', async ()
   const old = { ...device(false), device_id: 'old' }
   const recent = { ...device(false), device_id: 'recent' }
   await h.render(<DeviceActionsPage device={recent} isThisDevice={false} configurations={[recent, old]} />)
-  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote离线')
   await clickElement(h.container.querySelector<HTMLElement>('[data-testid="device-configuration-old"]')!)
-  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote离线')
 })
 
 it('shares permission purpose copy with settings and omits the remote management note', async () => {

@@ -988,8 +988,10 @@ it.each([300, 360, 390, 430])('keeps the background pill on one line when it ren
     view.host.append(wider);
     const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
     const pill = view.host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!;
-    const text = pill.firstElementChild!.getBoundingClientRect();
-    expect(text.height, 'the label is one line').toBe(22);
+    const label = pill.firstElementChild as HTMLElement, text = label.getBoundingClientRect();
+    expect(label.getClientRects()).toHaveLength(1);
+    expect(text.height, 'the label is one line').toBeLessThanOrEqual(22);
+    expect(label.scrollWidth, 'with room left on the row, no word is cut').toBeLessThanOrEqual(label.clientWidth);
     expect(Math.min(process.bottom, text.bottom) - Math.max(process.top, text.top) > 0 && Math.min(process.right, text.right) - Math.max(process.left, text.left) > 0,
       'the label does not sit on the process header').toBe(false);
     expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);

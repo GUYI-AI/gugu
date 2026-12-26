@@ -86,3 +86,8 @@ button.gg-one-line-quote-open { cursor: pointer; }
 .gg-composer-context[data-phone] > .gg-one-line-quote { padding-inline-start: 7px; max-width: none; background: transparent; box-shadow: none; }
 .gg-composer-context[data-phone] > .gg-one-line-quote > .gg-one-line-quote-open { gap: 6px; }
 .gg-composer-context[data-phone] > .gg-one-line-quote .gg-one-line-quote-sender { max-width: 40%; }
+/* The whisper's line with its exit in words: whom it is for is not capped, the words after it give way. Above a quote,
+   the exit stays clear of the column the quote's × is in. */
+.gg-composer-context[data-phone] > .gg-composer-whisper .gg-one-line-quote-sender { flex: 0 1 auto; max-width: calc(100% - 2em); }
+.gg-composer-exit-whisper { flex: none; font-size: var(--font-caption); }
+.gg-composer-context[data-phone] > .gg-one-line-quote:not(:last-child) > .gg-composer-exit-whisper { margin-inline-end: 36px; }

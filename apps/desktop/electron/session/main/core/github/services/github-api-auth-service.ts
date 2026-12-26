@@ -13,6 +13,7 @@ import {
   githubApiTokenMissing,
   type GitHubApiAuthError,
 } from './github-api-auth-errors';
+import { unreadableAsNone } from '../../../../../foundation/secrets/secret-unreadable';
 
 export type GitHubApiAuthContext = {
   accountId?: string;
@@ -61,7 +62,7 @@ export class GitHubApiAuthService {
     if (account.credentialSource === 'cli') {
       return this.cliTokenLookup.readToken(account.host, account.login || undefined);
     }
-    return this.accountLookup.resolveSecret(GITHUB_PROVIDER_ID, account.id);
+    return this.accountLookup.resolveSecret(GITHUB_PROVIDER_ID, account.id).catch(unreadableAsNone);
   }
 
   private async resolveAccount(

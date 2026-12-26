@@ -7,7 +7,7 @@ import type { NotificationEntry } from '@/lib/notification-center'
  *   - an agent's wait: that session's waits (two sessions waiting are two lines);
  *   - a message not delivered: that chat;
  *   - a card: that card's key (an agent program's update keeps its newest version only).
- * Anything else (a request, a password request) is its own line.
+ * Anything else (a request, a new device) is its own line.
  *
  * @@@bell-error-groups - agents that fail at about the same time are one line (shuxue 12-18, plan A): error lines whose
  * newest is within GROUP_WINDOW_MS of the newest of them, of two or more agents, make a group, counted in agents. Entries

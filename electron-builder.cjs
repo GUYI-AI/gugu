@@ -80,33 +80,16 @@ if (acceptance && !TIERS[tier]) {
     feedUrl: FEEDS.stable
   }
 }
-if (!TIERS[tier]) {
+const t = TIERS[tier]
+if (!t) {
   throw new Error(`Unknown GUGU_TIER '${tier}' — expected one of: ${Object.keys(TIERS).join(', ')} or acceptance[-<tag>]`)
 }
 
-// @@@region - `GUGU_REGION=cn` is the China edition: the same tier with its own names and download site, taken from
-// apps/desktop/electron/regions.json. It ships production only; acceptance builds take the tag after each name.
-const region = process.env.GUGU_REGION || ''
-if (region !== '' && region !== 'cn') throw new Error(`Unknown GUGU_REGION '${region}' — expected cn or unset`)
-function chinaTier(base) {
-  const cn = require('./apps/desktop/electron/regions.json').cn
-  const empty = ['productName', 'appId', 'macAppId', 'artifactPrefix', 'dbHost', 'siteOrigin', 'feeds.stable', 'feeds.market', 'feeds.serverDownload']
-    .filter((key) => !key.split('.').reduce((value, part) => value?.[part], cn))
-  if (empty.length) throw new Error(`The China edition cannot be packaged yet: fill apps/desktop/electron/regions.json (empty: ${empty.join(', ')})`)
-  if (tier === 'production') {
-    return { ...base, appId: cn.appId, macAppId: cn.macAppId, productName: cn.productName, artifactPrefix: cn.artifactPrefix, feedUrl: cn.feeds.stable }
-  }
-  if (!acceptance) throw new Error(`The China edition ships production only, not GUGU_TIER=${tier}`)
-  // ❌ beta-install-dir.nsh, which acceptance builds use otherwise: it forces the install into `gugu-beta`.
-  return { ...base, nsisInclude: TIERS.production.nsisInclude, appId: `${cn.appId}.${tier}`, productName: `${cn.productName} ${tier}`, artifactPrefix: `${cn.artifactPrefix}-${tier}`, feedUrl: cn.feeds.stable }
-}
-const t = region === 'cn' ? chinaTier(TIERS[tier]) : TIERS[tier]
-
 // @@@bundle-tmux - ship the vendored tmux (scripts/build/build-tmux-bundle.mjs → tmux-bundle/) so agent
-// hosting defaults to tmux without a system tmux. Gated on existence so a build machine without tmux
-// (CI, where build:tmux skips) still packages; desktop main sets GUGU_TMUX_BIN only when it's present.
-// Windows ships psmux's tmux-compatible entrypoint from scripts/build-psmux-bundle.mjs instead of the
-// POSIX tmux bundle, so a macOS cross-build never drops a Mach-O tmux into the Windows installer.
+// hosting defaults to tmux without a system tmux. Mac: beforePack fetches the target's own build and mac.extraResources
+// ships it. Linux: gated on existence so a build machine without tmux (where build:tmux skips) still packages; desktop
+// main sets GUGU_TMUX_BIN only when it is present. Windows ships psmux's tmux-compatible entrypoint from
+// scripts/build-psmux-bundle.mjs instead of the POSIX tmux bundle.
 const fs = require('node:fs')
 const path = require('node:path')
 const { packNpmBundledDependencies, packedAppDir } = require('./scripts/build/pack-npm-bundled-deps.cjs')
@@ -127,7 +110,7 @@ extraResources.push({ from: 'frpc-bundle/${os}-${arch}', to: 'frpc-bundle', filt
 // scripts/cc-switch-release.json). beforePack fetches it per target; at run time it is found in Resources/cc-switch-bundle/
 // (electron/session/main/core/agents/conversion-router.ts). Windows arm64 has no upstream binary, so the folder may be absent.
 extraResources.push({ from: 'cc-switch-bundle/${os}-${arch}', to: 'cc-switch-bundle', filter: ['**/*', '!release.json'] })
-if (!isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'tmux-bundle', 'tmux'))) {
+if (process.platform === 'linux' && !isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'tmux-bundle', 'tmux'))) {
   extraResources.push({ from: 'tmux-bundle', to: 'tmux-bundle', filter: ['**/*'] })
 }
 if (isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'psmux-bundle', 'tmux.exe'))) {
@@ -277,7 +260,7 @@ module.exports = {
   artifactName: t.artifactPrefix + '-${version}-${arch}.${ext}',
   // #6387 一条通道一个链接前缀(与 src/session/shared/extensions/link-scheme.ts 同一条规则):
   // 正式版与 Beta 同机并存,两家都认 gugu:// 时,系统把链接交给谁取决于谁最后启动过。
-  protocols: [{ name: 'gugu', schemes: [guguLinkScheme({ tier, devLaunch: false, region })] }],
+  protocols: [{ name: 'gugu', schemes: [guguLinkScheme({ tier, devLaunch: false })] }],
   // @@@native-abi-owner (#2282) - native ABI 的唯一 rebuild owner = 下方 beforePack 里的
   // @electron/rebuild(electron 44 ABI 149,按 context.arch 逐架构重建后再打该架构的包)。
   // electron-builder 自带的 npmRebuild 阶段在本仓不可用,必须关:#2274 把 node-pty/better-sqlite3/
@@ -338,6 +321,7 @@ module.exports = {
     // 它在系统框里的名字取这一档的 productName,Beta 问「咕咕 Beta」),
     // 按架构放进 mac-native/<arch>,再由下面 mac.extraResources 拷进 Resources/mac-native。缺了它,用户点「连接」才发现。
     if (context.electronPlatformName === 'darwin') {
+      execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-tmux-bundle.mjs'), '--arch', arch], { stdio: 'inherit' })
       execFileSync(process.execPath, [path.join(__dirname, 'scripts/build/build-mac-native.mjs'), '--arch', arch, '--bundle-name', t.productName], { stdio: 'inherit' })
     }
     const { createNativeAddonBuildEnv } = require('./scripts/build/native-addon-build-policy.cjs')
@@ -445,14 +429,13 @@ module.exports = {
   // 连传递依赖按 npm 发布原样整包复制进 app/node_modules,与代码里怎么 import 无关。而渲染层依赖
   // (react / mermaid / framer-motion …)早被 vite 编译进 dist/,运行时只读那一份 ——
   // 留在 dependencies 里就是同一批代码装箱两次(0.2.40 实测:458 个包 / 150 MiB 没有任何主进程字符串
-  // 引用它们)。所以**渲染层依赖一律放 devDependencies**(tests/unit/packaging/rendererDepsAreDev4917
-  // 守着 dependencies 的准入名单)。dependencies 的目标是只留主进程在运行时真要从磁盘加载的东西:
+  // 引用它们)。所以**渲染层依赖一律放 devDependencies**。dependencies 的目标是只留主进程在运行时真要从磁盘加载的东西:
   //  · 原生模块及其解析链(EMDASH_EXTERNAL + bindings/detect-libc/file-uri-to-path/is-glob…,#2282);
   //  · 按字符串 require.resolve 的 ACP 适配器(@agentclientprotocol/claude-agent-acp、codex-acp),以及
   //    claude-agent-acp 自己 import 的 @anthropic-ai/claude-agent-sdk —— 后者不是谁 resolve 它,而是
   //    pnpm 严格布局下 transitive 包不在顶层、electron-builder 收集不到,只能由根声明(acpAdapterDeps.test);
   //  · engine-downloader 用 Electron 内嵌 node 跑的 npm CLI;
-  //  · rollup 没能内联、产物里仍有运行时 require 的(@supabase/* drizzle-orm @modelcontextprotocol/sdk)。
+  //  · rollup 没能内联、产物里仍有运行时 require 的(@modelcontextprotocol/sdk 带来的 ajv、ajv-formats)。
   // 「运行时真要从磁盘加载」的判据不是猜的:把真包 dist-electron 全部 js 里残留的 require/import 裸包名
   // 扫一遍(0.2.40-beta.643.1),出现的留、没出现的挪 —— 被 rollup 内联的 SDK(
   // @octokit/*、pino、ssh2 …)一个都没出现,已全部挪走。ssh2 挪走连带它 optional 的
@@ -496,17 +479,21 @@ module.exports = {
     '!**/node_modules/better-sqlite3/build/Release/test_extension.node',
     '!node_modules/**/deps/**/*.{c,h,cc,cpp,hpp}',
     '!node_modules/**/*.{ts,mts,cts}',
-    // @@@target-prebuilds - only the target's native prebuilds ship (the rebuilt Release/conpty payload stays).
+    // @@@one-native-copy - beforePack rebuilds node-pty and better-sqlite3 for the target, and both load build/Release
+    // first (Windows' conpty payload is restored into it). The other copies never load: npm's prebuilds, the
+    // bin/<platform>-<arch>-<abi> copy electron-rebuild leaves, and node-pty's vendored conpty for both architectures.
     // ❌ Never as a mac/win/linux `files` list: a platform list of only `!` patterns makes electron-builder
     // add `**/*` and pack the whole checkout (0.3.1 betas shipped the repo and the CD overlay that way).
-    '!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**',
-    // SQLite 13 prefers our verified per-arch Release build; do not ship eight unused npm prebuilds.
-    '!**/node_modules/better-sqlite3/prebuilds/**',
+    '!**/node_modules/{node-pty,better-sqlite3}/{prebuilds,bin}/**',
+    '!**/node_modules/node-pty/third_party/**',
     '!**/node_modules/@parcel/watcher-!(${platform}-${arch}*)/**',
     // sharp draws image previews in plain-Node processes only (the headless server, the phone); the desktop is Electron
     // and draws with nativeImage (main.ts), so sharp and its libvips never ship in the desktop package.
     '!**/node_modules/sharp/**',
     '!**/node_modules/@img/**',
+    // Reading matter for people: cursor-history's readme pictures and translations, and what `npm help` opens.
+    '!**/node_modules/cursor-history/docs/**',
+    '!**/node_modules/npm/{docs,man}/**',
   ],
   // @@@kill-asar (#2299 / 0.2.26 闪退治本) — asar 关闭:整个 app 落地为 Contents/Resources/app/ 一棵
   // 真实目录树,不再有 app.asar(虚拟 fs)+ app.asar.unpacked(真实旁挂)的「双世界」。原本 asarUnpack
@@ -552,22 +539,32 @@ module.exports = {
     // ad-hoc 包,它自己也会被判成 'other' 而走 dmg 路径,不会自食其果。
     target: t.macZip ? [{ target: 'dmg' }, { target: 'zip' }] : [{ target: 'dmg' }],
     // #7199 原生组件(beforePack 编好的那一份),与顶层 extraResources 合并(app-builder-lib fileMatcher.getFileMatchers)。
-    extraResources: [{ from: 'mac-native/${arch}', to: 'mac-native', filter: ['**/*'] }],
+    // @@@permission-prompt-languages - the text below is what every Mac language reads; Chinese comes from
+    // build-resources/mac-permission-prompts. macOS never falls back from Traditional to Simplified, so both get the file.
+    extraResources: [
+      { from: 'mac-native/${arch}', to: 'mac-native', filter: ['**/*'] },
+      { from: 'tmux-bundle', to: 'tmux-bundle', filter: ['**/*'] },
+      { from: 'build-resources/mac-permission-prompts', to: 'zh_CN.lproj' },
+      { from: 'build-resources/mac-permission-prompts', to: 'zh_TW.lproj' },
+    ],
     // #7199 这台电脑能做的事:系统授权弹窗里说的「为什么要」。缺了这些键,日历 / 通讯录 / 定位的授权请求直接被拒(或进程被系统杀掉),
     // 「允许咕咕控制邮件」这类自动化授权在 hardened runtime 下也不会弹。
     extendInfo: {
-      NSCalendarsUsageDescription: '你的助理要查看、新建你在「日历」里的日程(只在你于 咕咕 → 设置 → 设备 里连上「日历」之后)。',
-      NSCalendarsFullAccessUsageDescription: '你的助理要查看、新建你在「日历」里的日程(只在你于 咕咕 → 设置 → 设备 里连上「日历」之后)。',
-      NSRemindersUsageDescription: '你的助理要查看、新建你在「提醒事项」里的提醒(只在你于 咕咕 → 设置 → 设备 里连上「提醒事项」之后)。',
-      NSRemindersFullAccessUsageDescription: '你的助理要查看、新建你在「提醒事项」里的提醒(只在你于 咕咕 → 设置 → 设备 里连上「提醒事项」之后)。',
-      NSContactsUsageDescription: '你的助理要查找、管理你的联系人(只在你于 咕咕 → 设置 → 设备 里连上「通讯录」之后)。',
-      NSLocationUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
-      NSLocationWhenInUseUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
-      NSMicrophoneUsageDescription: '用于语音输入，把你说的话转成文字；也用于你主动录制的语音笔记。',
+      NSCalendarsUsageDescription: 'Your agents can view and add events in your calendars, only after you connect Calendar in Gugu → Settings → Device control.',
+      NSCalendarsFullAccessUsageDescription: 'Your agents can view and add events in your calendars, only after you connect Calendar in Gugu → Settings → Device control.',
+      NSRemindersUsageDescription: 'Your agents can view and add reminders, only after you connect Reminders in Gugu → Settings → Device control.',
+      NSRemindersFullAccessUsageDescription: 'Your agents can view and add reminders, only after you connect Reminders in Gugu → Settings → Device control.',
+      NSContactsUsageDescription: 'Your agents can find and manage your contacts, only after you connect Contacts in Gugu → Settings → Device control.',
+      NSLocationUsageDescription: 'Your agents can use this computer’s location to answer questions such as “What’s nearby?”, only after you connect Location in Gugu → Settings → Device control.',
+      NSLocationWhenInUseUsageDescription: 'Your agents can use this computer’s location to answer questions such as “What’s nearby?”, only after you connect Location in Gugu → Settings → Device control.',
+      NSMicrophoneUsageDescription: 'Used for voice input, which turns what you say into text, and for voice notes you choose to record.',
       NSAppleEventsUsageDescription: 'Allow your agents and installed Apps to communicate with desktop applications when you ask them to.'
     },
     ...macSigning
   },
+  // @@@dmg-lzma - a quarter smaller to download than the default UDZO; copying the app out takes longer, once per
+  // manual install. Needs macOS 10.15, Gugu needs 13. In-place updates use the zip, which this leaves alone.
+  dmg: { format: 'ULMO' },
   win: {
     // 9 档尺寸 16→256,scripts/build/gen-app-icons.py 生成。此前这一项是空的,electron-builder 只能
     // 临时从 icns 转一份出来 —— 尺寸档位由它自己定,任务栏/开始菜单的小尺寸得不到专门优化。

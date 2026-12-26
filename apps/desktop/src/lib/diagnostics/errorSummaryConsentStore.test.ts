@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest'
 import { createErrorSummaryConsentStore } from '../../../shared/error-summary-consent'
 
-function store(saved: { value: unknown } = { value: null }, optIn = false) {
+function store(saved: { value: unknown } = { value: null }) {
   let scope: string | undefined = 'anonymous'
   const account = 'a'.repeat(64)
   const made = createErrorSummaryConsentStore({
-    eligible: true, optIn, scope: () => scope,
+    eligible: true, scope: () => scope,
     read: () => saved.value, save: (record) => { saved.value = structuredClone(record) },
     changed: () => {}, withdraw: () => {},
   })
@@ -53,22 +53,5 @@ it('the box is ticked again once carried, so the next account never sees it off 
   expect(made.snapshot().decision).toBe('allowed')
   signOut()
   signIn()
-  expect(made.snapshot().decision).toBe('denied')
-})
-
-it('China edition: off until turned on, on the sign-in page or in settings, and each account for itself', () => {
-  const { made, saved, signIn, signOut } = store({ value: null }, true)
-  expect(made.snapshot().decision).toBe('denied')
-  made.set('allowed', 'anonymous')
-  signIn()
-  expect(made.snapshot().decision).toBe('allowed')
-  signOut()
-  // The sign-in page does not show the last person's tick to the next one, who stays off.
-  expect(made.snapshot().decision).toBe('denied')
-  signIn('b'.repeat(64))
-  expect(made.snapshot().decision).toBe('denied')
-  made.set('allowed', made.snapshot().context)
-  expect(store(saved, true).made.snapshot().decision).toBe('denied')
-  made.set('denied', made.snapshot().context)
   expect(made.snapshot().decision).toBe('denied')
 })

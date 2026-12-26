@@ -13,6 +13,12 @@ export function outcomeFromStopReason(stopReason: StopReason): TranscriptTurnOut
   return { kind: 'done', reason: stopReason };
 }
 
+/** What a failed turn says where only words go (its sender, the session row, the source chat): the failing side's, else ours. */
+export function failedTurnText(outcome: Extract<TranscriptTurnOutcome, { kind: 'error' }>): string | null {
+  const ours = outcome.reason === 'empty_reply' ? 'The model returned nothing. Please try again later.' : outcome.reason;
+  return outcome.detail ?? outcome.said ?? ours ?? null;
+}
+
 function toStopReason(reason: TranscriptTurnOutcome['reason']): StopReason {
   switch (reason) {
     case 'interrupted_for_message':

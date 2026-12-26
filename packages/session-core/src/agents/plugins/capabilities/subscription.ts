@@ -1,5 +1,6 @@
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
+import { helpLinkSchema } from '../../../acp/models/help-link';
 import type { AgentAuthContext, AgentAuthStatus } from './auth';
 
 /**
@@ -108,6 +109,8 @@ export const subscriptionUsageReadingSchema = z.discriminatedUnion('kind', [
     /** 去厂商后台看的地址。 */
     consoleUrl: z.string().optional(),
     message: z.string().optional(),
+    /** The page the vendor's refusal gave for lifting it, shown with `message`. */
+    helpLink: helpLinkSchema.optional(),
     readAt: z.number(),
     onDemand: z.boolean().optional(),
     /**

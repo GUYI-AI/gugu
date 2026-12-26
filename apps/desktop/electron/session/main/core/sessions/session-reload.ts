@@ -8,11 +8,13 @@ import { sessions } from '@main/db/schema'
 import { eq } from 'drizzle-orm'
 import { announceSessionModel, recordLiveModelSwitch } from '@main/core/sessions/live-model-switch'
 import { armSwitchedModelMemory } from '@main/core/sessions/switched-model-memory'
-import { readSessionOptions } from '@main/core/session-timeline/live-options'
+import { readSessionOptions, SessionOptionsError } from '@main/core/session-timeline/live-options'
 import { platformModelIdFromRuntimeOption } from '@shared/platform-model-id'
 import { resolveWorkspace } from '@main/core/projects/utils'
 import { getSessions } from '@main/core/sessions/getSessions'
 import { recordedSessionModelOption } from '@main/core/sessions/utils'
+import { withoutFirstLine } from '@main/core/sessions/first-line'
+import { sessionHasRecordedTurn } from '@main/core/session-timeline/recorded-turn'
 import { clearProviderSessionId, setProviderSessionId } from '@main/core/sessions/set-session-id'
 import {
   type SessionPlatformModel,
@@ -43,7 +45,7 @@ import { codexChannelSwitchNeedsNewThread } from '@main/core/agents/codex-channe
  * `sourceChangeSession=replace` 起了一条新的原生会话(咕咕这边的对话记录仍在,harness 自己的上下文从零开始)。
  * `route-switched` = 按 `sourceChangeSession=fork` 换了计费路:新的原生会话带着这段对话过去,带过去多少由会话里那一行说
  * (压缩摘要可能带不过去),所以这里只说「换了计费路」,❌ 说成「接着原来的」(ACP 腿由 LifeView 报)。
- * `not-started` = 这条会话从没起来过(#7092):只把新选择落进了记录,没停也没起 —— 调用方按正常首启起它。
+ * `not-started` = 这条会话从没起来过(#7092):没有可重开的,把新选择落进记录,首启失败停着的就按它再起一次。
  */
 export type ReloadNativeSession = 'issued' | 'preserved' | 'replaced' | 'route-switched' | 'not-started'
 
@@ -70,7 +72,7 @@ export type ReloadNativeSession = 'issued' | 'preserved' | 'replaced' | 'route-s
  * session 引用和持久化 transcript，并以 `restart_failed` 停住；这条入口只返回成功的原会话恢复。
  *
  * 没有 provider 会话 id 的会话(从没起来过)没有历史可续、也没有进程可停:带着新模型 / 档位来的,只把选择落进记录
- * 并答 `not-started`,由调用方走正常首启(#7092:会员模型首启被拒,换个模型再起);其余(MCP 开关、手动重开)直接拒。
+ * 首启失败停着的就在这里再起一次,答 `not-started`(#7092:会员模型首启被拒,换个模型再起);其余(MCP 开关、手动重开)直接拒。
  */
 export async function reloadEmdashSession(input: Parameters<typeof reloadEmdashSessionNow>[0]): ReturnType<typeof reloadEmdashSessionNow> {
   const reloaded = await reloadEmdashSessionNow(input)
@@ -141,6 +143,8 @@ async function reloadEmdashSessionNow(input: {
    */
   permissionMode?: GuguPermissionMode
   contextChoice?: SessionContextChoice
+  /** Said once under the new settings when this reload stopped a running reply; not when that reply ended by itself. */
+  continueWith?: { text: string; messageId: string }
 }): Promise<{ warning?: string; nativeSession: ReloadNativeSession }> {
   const { sessionId, reason } = input
   if (input.resetModel && typeof input.model === 'string' && input.model.trim()) {
@@ -171,6 +175,8 @@ async function reloadEmdashSessionNow(input: {
       effort: input.effort,
       contextChoice: input.contextChoice,
     })
+    // Started here: a caller whose link dropped before this answered never asks for the start.
+    if (sessionLife().read(sessionId).kind === 'failed') sessionLife().start(sessionId, 'retry')
     return { nativeSession: 'not-started' }
   }
   if (!providerSessionId) {
@@ -269,6 +275,12 @@ async function reloadEmdashSessionNow(input: {
       // Life rests the run and starts it again on the new settings; a replaced provider session is forgotten first.
       await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' })
       if (replaceProviderSession && providerSessionId) {
+        // Asked once the engine has stopped, so its record is final. A session still on its own claim (`spawnPtySession`)
+        // never had an engine session: its first line is still to be delivered.
+        if (providerSessionId !== sessionId && await sessionHasRecordedTurn(sessionId)) {
+          const [row] = await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId))
+          if (row?.config) await db.update(sessions).set({ config: withoutFirstLine(row.config) }).where(eq(sessions.id, sessionId))
+        }
         await clearProviderSessionId(sessionId, providerSessionId)
         replacedProviderSession = true
       }
@@ -452,83 +464,88 @@ async function reloadEmdashSessionNow(input: {
     }
   }
 
-  try {
-    await endRunningReply(sessionId, async () => (await getAcpRuntimeClient()).cancelTurn({ sessionId }))
-  } catch (error) {
-    const message = `could not stop its running reply for reload (${reason}): ${error instanceof Error ? error.message : String(error)}`
-    throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
-  }
   // session-life reconfigures (contract v3.1 #13): stop without a barrier, patch the record, start again. The
   // attempt's channel reports preserved/replaced in the LifeView; this call returns once the reload is issued.
   const life = sessionLife()
-  await life.interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' })
-  if (life.read(sessionId).kind === 'failed') {
-    const message = `could not be stopped for reload (${reason})`
-    throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
-  }
-  if (sourceChanged || needsNewThread) {
-    // Clear transient provider state before the source-change reload. The descriptor decides
-    // whether the provider session id is retained or replaced by the new billing route.
-    if (configAfterPatch) {
-      const { providerSessionState: _cleared, ...configWithoutProviderState } = configAfterPatch
-      // `fork`:原生会话 id 不动,只记下「下一次起要把它分叉到新路上」。起不来也留着 —— 重试仍得分叉。
-      // 起不来时的 `restoreConfig` 写回的是重开前那一份(没有这一格),与把模型选择写回原样同一个回滚。
-      if (needsNewThread && providerSessionIdBeforeReload) {
-        if (configWithoutProviderState.type !== 'acp') {
-          const message = `has no ACP record to fork its provider session from (${reason})`
-          throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+  await life.reconfigure(sessionId, {
+    continueWith: input.continueWith,
+    endReply: async () => {
+      try {
+        return await endRunningReply(sessionId, async () => (await getAcpRuntimeClient()).cancelTurn({ sessionId, beforeStop: true }))
+      } catch (error) {
+        const message = `could not stop its running reply for reload (${reason}): ${error instanceof Error ? error.message : String(error)}`
+        throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+      }
+    },
+    record: async () => {
+      if (life.read(sessionId).kind === 'failed') {
+        const message = `could not be stopped for reload (${reason})`
+        throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+      }
+      if (sourceChanged || needsNewThread) {
+        // Clear transient provider state before the source-change reload. The descriptor decides
+        // whether the provider session id is retained or replaced by the new billing route.
+        if (configAfterPatch) {
+          const { providerSessionState: _cleared, ...configWithoutProviderState } = configAfterPatch
+          // `fork`:原生会话 id 不动,只记下「下一次起要把它分叉到新路上」。起不来也留着 —— 重试仍得分叉。
+          // 起不来时的 `restoreConfig` 写回的是重开前那一份(没有这一格),与把模型选择写回原样同一个回滚。
+          if (needsNewThread && providerSessionIdBeforeReload) {
+            if (configWithoutProviderState.type !== 'acp') {
+              const message = `has no ACP record to fork its provider session from (${reason})`
+              throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+            }
+            configWithoutProviderState.forkOnStartProviderSessionId = providerSessionIdBeforeReload
+          }
+          await db.update(sessions)
+            .set({ config: configWithoutProviderState })
+            .where(eq(sessions.id, sessionId))
+          // ⚠️ provider 会话 id **单独经 `clearSessionId` 写**,不跟着上面那次 config 一起落
+          // (#5869):这一格渲染进程手里也留着一份,而全仓只有 `set-session-id.ts` 那两个写口会把
+          // 改动广播出去。跟着 config 一起裸写的话,记录里已经没有可续的会话,渲染端却还以为有 ——
+          // 两边都不报错,只是下一次它会拿一个作废的 id 去续。
+          // `preserve` 与 `fork` 都留着原值,所以只有「换掉」这一支要动。
+          if (sourceChangeSession === 'replace' && providerSessionIdBeforeReload) {
+            await clearProviderSessionId(sessionId, providerSessionIdBeforeReload)
+          }
         }
-        configWithoutProviderState.forkOnStartProviderSessionId = providerSessionIdBeforeReload
       }
-      await db.update(sessions)
-        .set({ config: configWithoutProviderState })
-        .where(eq(sessions.id, sessionId))
-      // ⚠️ provider 会话 id **单独经 `clearSessionId` 写**,不跟着上面那次 config 一起落
-      // (#5869):这一格渲染进程手里也留着一份,而全仓只有 `set-session-id.ts` 那两个写口会把
-      // 改动广播出去。跟着 config 一起裸写的话,记录里已经没有可续的会话,渲染端却还以为有 ——
-      // 两边都不报错,只是下一次它会拿一个作废的 id 去续。
-      // `preserve` 与 `fork` 都留着原值,所以只有「换掉」这一支要动。
-      if (sourceChangeSession === 'replace' && providerSessionIdBeforeReload) {
-        await clearProviderSessionId(sessionId, providerSessionIdBeforeReload)
+      // ⚠️ **重读**会话记录:上面那次写之后,函数开头读到的那份就是旧的了。
+      //    拿旧的去 start = 带着旧模型重开,而界面会显示「重开成功」—— 白重开比报错更坏。
+      const fresh = (await getSessions()).find((candidate) => candidate.id === sessionId)
+      if (!fresh) {
+        const message = `session vanished during reload (${reason})`
+        throw new Error(
+          `session ${sessionId} ${message}`
+          + await restoreConfig(message),
+        )
       }
-    }
-  }
-  // ⚠️ **重读**会话记录:上面那次写之后,函数开头读到的那份就是旧的了。
-  //    拿旧的去 start = 带着旧模型重开,而界面会显示「重开成功」—— 白重开比报错更坏。
-  const fresh = (await getSessions()).find((candidate) => candidate.id === sessionId)
-  if (!fresh) {
-    const message = `session vanished during reload (${reason})`
-    throw new Error(
-      `session ${sessionId} ${message}`
-      + await restoreConfig(message),
-    )
-  }
-  const recordedModel = recordedSessionModelOption(fresh)
-  if (input.resetModel && recordedModel) {
-    // #5276 清模型:写了删键却读回来还有 = 记录层没生效。响亮停,❌ 带着旧模型重开。
-    const message = `did not drop its model (${reason}): record still says ${recordedModel}`
-    throw new Error(
-      `session ${sessionId} ${message}`
-      + await restoreConfig(message),
-    )
-  }
-  const modelRecordMatches = input.modelSource === 'platform'
-    ? !recordedModel
-    : recordedModel === nextModel
-  if (nextModel && !modelRecordMatches) {
-    // 写进去了却读不回来 = 记录层没生效。响亮停,❌ 不带着旧模型重开。
-    // getSessions splits a custom option into model + customModel; compare the complete choice,
-    // not its native model ID, or every successful custom switch is rolled back before start.
-    const message = `did not take the new model (${reason}): asked ${nextModel} via ${input.modelSource}, record still says ${String(recordedModel)}`
-    throw new Error(
-      `session ${sessionId} ${message}`
-      + await restoreConfig(message),
-    )
-  }
-  if (nextModel || input.resetModel) {
-    announceSessionModel(sessionId, session.projectId, recordedModel, fresh.effort ?? null)
-  }
-  life.start(sessionId, 'reconfigure')
+      const recordedModel = recordedSessionModelOption(fresh)
+      if (input.resetModel && recordedModel) {
+        // #5276 清模型:写了删键却读回来还有 = 记录层没生效。响亮停,❌ 带着旧模型重开。
+        const message = `did not drop its model (${reason}): record still says ${recordedModel}`
+        throw new Error(
+          `session ${sessionId} ${message}`
+          + await restoreConfig(message),
+        )
+      }
+      const modelRecordMatches = input.modelSource === 'platform'
+        ? !recordedModel
+        : recordedModel === nextModel
+      if (nextModel && !modelRecordMatches) {
+        // 写进去了却读不回来 = 记录层没生效。响亮停,❌ 不带着旧模型重开。
+        // getSessions splits a custom option into model + customModel; compare the complete choice,
+        // not its native model ID, or every successful custom switch is rolled back before start.
+        const message = `did not take the new model (${reason}): asked ${nextModel} via ${input.modelSource}, record still says ${String(recordedModel)}`
+        throw new Error(
+          `session ${sessionId} ${message}`
+          + await restoreConfig(message),
+        )
+      }
+      if (nextModel || input.resetModel) {
+        announceSessionModel(sessionId, session.projectId, recordedModel, fresh.effort ?? null)
+      }
+    },
+  })
   const currentConfigRows = await db.select({ config: sessions.config })
     .from(sessions).where(eq(sessions.id, sessionId))
   const currentConfig = currentConfigRows[0]?.config
@@ -563,7 +580,12 @@ async function recordReportedDefaultModel(
   sessionId: string,
   platformBefore: SessionPlatformModel | null,
 ): Promise<void> {
-  const reported = (await readSessionOptions(sessionId)).model?.selected ?? null
+  // A session that was not running is not up yet: it has reported nothing, and the record stays 「default」.
+  const options = await readSessionOptions(sessionId).catch((error: unknown) => {
+    if (error instanceof SessionOptionsError && error.code === 'session_not_live') return null
+    throw error
+  })
+  const reported = options?.model?.selected ?? null
   if (!reported) return
   const left = platformBefore?.modelId
   // 只认平台寻址形式(`gugu-platform/<id>`):裸 id 相等说明不了什么 —— 用户自己的默认完全可能与平台同名

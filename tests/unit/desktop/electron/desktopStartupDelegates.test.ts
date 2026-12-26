@@ -124,12 +124,12 @@ describe('desktop startup delegates', () => {
       mainWindow(): object | null
       deviceRuntimeHost(): object | null
       setDeviceRuntimeHost(host: object): void
-      desktopAuthProvider(): unknown
+      signedInProvider(): unknown
     }) => void>()
     const noop = () => undefined
-    const desktopAuthProvider = vi.fn(noop)
+    const signedInProvider = vi.fn(noop)
     const globals = {
-      startDeviceRuntime, state: { mainWindow: null as object | null, deviceRuntimeHost: null as object | null }, desktopAuthProvider,
+      startDeviceRuntime, state: { mainWindow: null as object | null, deviceRuntimeHost: null as object | null }, signedIn: { provider: signedInProvider }, anotherAccount: noop, restartForAccount: noop,
       SERVER_MODE: false, accountProcessHost: null, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
       loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop, desktopClosureHost: noop,
       createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilities: noop, localDeviceId: noop,
@@ -145,8 +145,8 @@ describe('desktop startup delegates', () => {
     globals.state.mainWindow = window
     expect(deps.deviceRuntimeHost()).toBe(host)
     expect(deps.mainWindow()).toBe(window)
-    expect(deps.desktopAuthProvider).toBe(desktopAuthProvider)
-    expect(desktopAuthProvider).not.toHaveBeenCalled()
+    expect(deps.signedInProvider).toBe(signedInProvider)
+    expect(signedInProvider).not.toHaveBeenCalled()
     expect(startDeviceRuntime.mock.calls[0][0]).toMatchObject({ accountProcessesOwnDevice: false })
   })
 
@@ -193,7 +193,7 @@ describe('desktop startup delegates', () => {
     const createDesktopClosureV2Host = vi.fn(createFactory)
     const globals = {
       createDesktopClosureV2Host, desktopClosureReady: boot, loadEmdashBridge,
-      desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
+      desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, signedIn: { accountId },
       state: { pushedHumanAuth: pending },
     }
     const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)

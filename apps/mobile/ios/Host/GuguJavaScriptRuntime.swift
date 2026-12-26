@@ -43,6 +43,7 @@ final class GuguJavaScriptRuntime {
             let encode: @convention(block) (String) -> String = { value in
                 "[" + value.utf8.map { String($0) }.joined(separator: ",") + "]"
             }
+            let decode: @convention(block) (String, String) -> String? = { Self.decode($0, $1) }
             let clock: @convention(block) () -> Double = { ProcessInfo.processInfo.systemUptime * 1000 }
             let nativeRequest: @convention(block) (String, String, String) -> Void = { [weak self] id, method, json in
                 guard let self else { return }
@@ -75,6 +76,7 @@ final class GuguJavaScriptRuntime {
             }
             context.setObject(uuid, forKeyedSubscript: "__guguUUID" as NSString)
             context.setObject(encode, forKeyedSubscript: "__guguUTF8Encode" as NSString)
+            context.setObject(decode, forKeyedSubscript: "__guguDecode" as NSString)
             context.setObject(clock, forKeyedSubscript: "__guguMonotonic" as NSString)
             context.setObject(nativeRequest, forKeyedSubscript: "__guguNativeRequest" as NSString)
             context.setObject(nativeCancel, forKeyedSubscript: "__guguNativeCancel" as NSString)
@@ -83,6 +85,12 @@ final class GuguJavaScriptRuntime {
             context.evaluateScript(script, withSourceURL: URL(string: "gugu-bundle://HostRuntime/agent.js"))
         }
         if let scriptError { throw GuguHostFailure(code: "runtime_load_failed", message: scriptError) }
+    }
+
+    /// Foundation's strict decoder by the encoding's web name; nil when the bytes are not text in it.
+    static func decode(_ base64: String, _ name: String) -> String? {
+        let encoding = CFStringConvertIANACharSetNameToEncoding(name as CFString)
+        return Data(base64Encoded: base64).flatMap { String(data: $0, encoding: .init(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))) }
     }
 
     func diagnostics() throws -> [String: Any] {

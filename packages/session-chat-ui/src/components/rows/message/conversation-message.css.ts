@@ -53,6 +53,16 @@ globalStyle(`${conversationProcessButton} svg`, { flexShrink: 0 });
 /** 过程行里「执行中」与「后台 · …」之间那道细竖线。 */
 export const conversationTimeSeparator = style({ width: 1, height: 10, background: vars.border, flexShrink: 0 });
 
+// The process and its background tasks share one line, which takes the room its row has left: the measured width only says
+// where the row breaks, and the words may paint a hair wider than it. Short of room, the blank the process button keeps for
+// a longer time goes first, then the tasks' words; the time and the steps never do.
+export const conversationProcessLine = style({ flexWrap: 'nowrap', flexGrow: 1 });
+globalStyle(`${conversationProcessLine} > ${conversationProcessButton}`, { flexShrink: 999, minWidth: 'fit-content' });
+export const conversationBackground = style({ display: 'inline-flex', alignItems: 'center', gap: 9, minWidth: 0 });
+// Flush right: with no room even for the chevron's gap, the chevron moves into it and stays on the row, where it can be pressed.
+globalStyle(`${conversationBackground} > button`, { flexShrink: 1, minWidth: 0, justifyContent: 'flex-end' });
+globalStyle(`${conversationBackground} > button > :first-child`, { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' });
+
 // 设计稿 0 号:过程里的步骤组是「› 跑了 5 条命令」,箭头在字前面。
 globalStyle(`[data-chat-root][data-agent-conversation="true"] ${collapseHeader} ${chevron}`, { order: -1 });
 

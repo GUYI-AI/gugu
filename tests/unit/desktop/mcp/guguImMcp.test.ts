@@ -627,7 +627,7 @@ describe('the gugu MCP server requires an explicit chat target', () => {
   test('lookup resolves a Gugu number through search_users and answers with a typed user: id', async () => {
     const bob = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
     const restRpc = vi.fn(async (name: string) => (name === 'search_users'
-      ? [{ id: bob, display_name: 'Bob', type: 'human', gugu_number: 157330, agent_public: null }]
+      ? [{ id: bob, display_name: 'Bob', type: 'human', gugu_number: 157330 }]
       : []))
     const restGet = vi.fn(async (path: string) => (path.startsWith('active_friendships?')
       ? [{ user_a_id: 'owner-1', user_b_id: bob }]
@@ -640,16 +640,15 @@ describe('the gugu MCP server requires an explicit chat target', () => {
       display_name: 'Bob',
       type: 'human',
       gugu_number: 157330,
-      agent_public: null,
       is_owner_contact: true,
     })
   })
   test('lookup of a number nobody visible holds fails loud instead of guessing', async () => {
-    const restRpc = vi.fn(async () => [{ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', display_name: 'Almost', type: 'agent', gugu_number: 1573301, agent_public: true }])
+    const restRpc = vi.fn(async () => [{ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', display_name: 'Almost', type: 'agent', gugu_number: 1573301 }])
     const restGet = vi.fn(async () => [])
     await expect(callTool('profile_lookup', { gugu_number: 157330 }, { restRpc, restGet }))
-      .rejects.toThrow('no person or public agent with Gugu number 157330 is visible to you')
-    expect(restGet).toHaveBeenCalledWith('users?id=eq.owner-1&gugu_number=eq.157330&select=id,display_name,type,gugu_number,agent_public', 'identity')
+      .rejects.toThrow('no person or agent of your owner with Gugu number 157330 is visible to you')
+    expect(restGet).toHaveBeenCalledWith('users?id=eq.owner-1&gugu_number=eq.157330&select=id,display_name,type,gugu_number', 'identity')
   })
   test('chat_id schema points agents at the delivery envelope chat', () => {
     const message = TOOL_DEFS.find((tool: { name: string }) => tool.name === 'message_send')
@@ -1193,7 +1192,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
           if (name === 'search_users' && body.p_query === '1003') {
             return [
               { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', display_name: '1003 号房', type: 'human', gugu_number: 91003 },
-              { id: CHILD_USER_ID, display_name: '观甲一', type: 'agent', gugu_number: 1003, agent_public: true },
+              { id: CHILD_USER_ID, display_name: '观甲一', type: 'agent', gugu_number: 1003 },
             ]
           }
           // ❌ 不许在这里 return [] 兜底:chat_facts / list_member_ids 也走 restRpc,
@@ -1225,7 +1224,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: '行动开始', to_user_ids: ['gugu:4242'] },
       })
       expect(result.isError).toBe(true)
-      expect(text(result)).toMatch(/no person or public agent with Gugu number 4242/)
+      expect(text(result)).toMatch(/no person or agent of your owner with Gugu number 4242/)
       expect(h.calls.inserts).toHaveLength(0)
       await client.close()
     })
@@ -1258,7 +1257,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         restGet: async (path: string) => {
           gets.push(path)
           if (path.startsWith(`users?id=eq.${OWNER}&gugu_number=eq.7&`)) {
-            return [{ id: OWNER, display_name: '老板', type: 'human', gugu_number: 7, agent_public: null }]
+            return [{ id: OWNER, display_name: '老板', type: 'human', gugu_number: 7 }]
           }
           if (path.startsWith('users?id=eq.')) return []
           return origGet(path)
@@ -1272,7 +1271,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(text(sent)).toMatch(/^sent/)
       expect((h.calls.inserts[0][1] as Record<string, unknown>).to_user_ids).toEqual([OWNER])
       expect(gets.filter((path) => path.includes('gugu_number=eq.7'))).toEqual([
-        `users?id=eq.${OWNER}&gugu_number=eq.7&select=id,display_name,type,gugu_number,agent_public`,
+        `users?id=eq.${OWNER}&gugu_number=eq.7&select=id,display_name,type,gugu_number`,
       ])
       const miss = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: '收到', to_user_ids: ['gugu:8'] } })
       expect(miss.isError).toBe(true)
@@ -1297,7 +1296,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         {
           restRpc: h.deps.restRpc,
           restGet: async (path: string) => path.startsWith(`users?id=eq.${CHILD_USER_ID}`)
-            ? [{ id: CHILD_USER_ID, display_name: '观甲一', type: 'agent', gugu_number: 1003, agent_public: true }]
+            ? [{ id: CHILD_USER_ID, display_name: '观甲一', type: 'agent', gugu_number: 1003 }]
             : [],
         },
       )
@@ -2588,6 +2587,17 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(result.items[2]).toMatchObject({ owner_dm: true, name: 'Bob', friend_display_name: 'Bob', pinned: true })
     expect(result.items[0]).not.toHaveProperty('friends_since')
     expect(result.items[2]).not.toHaveProperty('friends_since')
+
+    // In the sandbox it sees its own chats only, and reads one of the owner's as itself: the server then refuses.
+    const asked: unknown[] = []
+    const boxed = splitTestDeps({ ...h.deps, restGet,
+      restRpc: async (name: string, body: Record<string, unknown>) => { if (name.startsWith('message_history')) asked.push(body.p_as_user_id); return restRpc(name, body) } })
+    const inBox = (name: string, args: Record<string, unknown>) => callToolImpl({ ...boxed.context, sandboxed: () => true }, name, args, boxed.injected)
+    expect(JSON.parse(await inBox('message_conversations', {})).items.map((row: { id: string }) => row.id))
+      .toEqual(['group-tie', 'group-invalid', 'group-empty'])
+    await inBox('message_history', { chat_id: '00000000-0000-4000-8000-00000000000f' }).catch(() => undefined)
+    expect(asked.length).toBeGreaterThan(0)
+    expect(asked.every((as) => as === 'agent-1')).toBe(true)
   })
 
   // 按 agent 自己的座位读(chat_facts),❌ 不拿主人的令牌直读 chats:主人不在、agent 在的群照样读得到群规。

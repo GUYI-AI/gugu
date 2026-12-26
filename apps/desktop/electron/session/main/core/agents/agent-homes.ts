@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
 import { access } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
@@ -368,8 +367,6 @@ function bringDeclaredSignIn(home: AgentHome) {
  * Claude keep their account connections, which reference or carry the sign-in themselves.
  */
 async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
-  // China build: configuration is carried over, a sign-in of the person's own is not.
-  if (CN_BUILD) return;
   if (home.signIn) {
     const upgradeSignIn = await bringDeclaredSignIn(home);
     return upgradeSignIn ? { upgradeSignIn } : undefined;

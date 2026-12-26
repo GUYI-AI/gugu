@@ -6,7 +6,7 @@
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { readWindowPublication as read, writeWindowPublication as write } from '../windowPublication';
 import { subscribeWindowSignal } from '../windowSignal';
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import type { JoinedGroup } from '../sidebarJoinedGroups'
@@ -56,14 +56,18 @@ export type SidebarPinnedAgent = {
  */
 export type SidebarFreshAgent = {
   readonly sessionId: string
-  /** null until the host has minted the agent's identity (provisioning). */
+  /** null until the host has minted the agent's identity (provisioning), and while it is not on this computer's roster. */
   readonly agentUserId: string | null
+  /** The task's name, shown until the identity directory has the agent. */
+  readonly title: string
   /** When it was created (ms): placed by it as a conversation is by its activity. */
   readonly time: number
   /** Its page is the one on screen. Data, ❌ a predicate: the chat list draws it, and its tree observes nothing here. */
   readonly lit: boolean
   /** `beside`: a Ctrl/Cmd-click, as a conversation row's (ChatRow). */
   readonly open: (beside?: boolean) => void
+  /** Its right-click menu, drawn at a point: the one every other row without a conversation has. */
+  readonly menu: (at: { x: number; y: number }, onClose: () => void) => ReactNode
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
@@ -230,7 +234,7 @@ export function useSidebarRoomAgentActivity(): Readonly<Record<string, number>> 
 
 const subscribeFreshAgents = subscribeTo(FRESH_AGENTS_EVENT)
 const NO_FRESH_AGENTS: readonly SidebarFreshAgent[] = []
-const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',')
+const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',')
 
 /** 会话页:the tasks just created whose agents have no conversation yet (整份替换;没变不通知). */
 export function publishSidebarFreshAgents(next: readonly SidebarFreshAgent[]): void {

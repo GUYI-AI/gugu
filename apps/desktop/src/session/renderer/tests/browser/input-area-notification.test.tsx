@@ -174,7 +174,7 @@ it.each([['no members are read yet', null], ['the members read so far lack them'
   await mount(roster && [...roster], undefined, { chatId })
   audienceRpc.mockResolvedValue(answer)
   await type('你好')
-  await until('the answer is here', () => notificationAudience.peek(chatId, null, null).state === 'value')
+  await until('the answer is here', () => notificationAudience.peek(chatId, null, null, null).state === 'value')
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   expect(page.getByTestId('composer-notification-pending').elements()).toHaveLength(1)
   await mount([...roster ?? [], { id: 'late', type: 'agent', role: 'member', account_status: 'active', listen_mode: 'active' }], undefined, { chatId, groupMembers: [...members, late] })
@@ -229,7 +229,7 @@ it('signed phone chat says nothing while the recipients are being looked up, in 
   await type('你')
   await until('the recipients are being read', () => audienceRpc.mock.calls.some(call => call[0] === 'preview_message_notifications'))
   await until('the row is held', () => page.getByTestId('composer-notification-pending').elements().length === 1)
-  expect(notificationAudience.peek('signed-recipient-pending', null, null).state).toBe('unknown')
+  expect(notificationAudience.peek('signed-recipient-pending', null, null, null).state).toBe('unknown')
   expect(page.getByTestId('composer-notification-pending').element().textContent).toBe('')
   expect(page.getByTestId('composer-notification-status').elements()).toHaveLength(0)
 })
@@ -239,7 +239,7 @@ it('keeps an actual phone recipient error not drawn in the signed chat', async (
   await mount(agents, undefined, { chatId: 'signed-recipient-error' })
   audienceRpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'Fixture preview unavailable' } })
   await type('需要检查')
-  await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null).state !== 'unknown')
+  await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null, null).state !== 'unknown')
   await expect.element(page.getByTestId('composer-notification-status')).toBeVisible()
 })
 
@@ -277,7 +277,7 @@ it('lets an avatar mention its own person, and one token deletion restores the a
 })
 it('opens all agents when none are listening, and Escape closes the list', async () => {
   await mount(agents.map(agent => ({ ...agent, listen_mode: 'passive' }))); await type()
-  await expect.element(page.getByText('不通知智能体，@ 谁通知谁', { exact: true })).toBeVisible()
+  await expect.element(page.getByText('不通知智能体', { exact: true })).toBeVisible()
   await expect.element(page.getByTestId('composer-notification')).toBeVisible()
   await userEvent.click(label())
   await until('passive list', () => page.getByTestId('composer-notification-list').elements().length === 1)
@@ -382,7 +382,7 @@ it('previews inherited recipients and submits a self-reply without explicit ment
   await type('hello')
   await expect.element(page.getByText('只通知 Agent 2', { exact: true }).first()).toBeVisible()
   expect(audienceRpc).toHaveBeenCalledWith('preview_message_notifications', {
-    p_chat_id: 'notification-room', p_reply_to_message_id: 'my-message', p_to_user_ids: null,
+    p_chat_id: 'notification-room', p_reply_to_message_id: 'my-message', p_to_user_ids: null, p_annotations: null,
   })
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await until('reply sent', () => send.mock.calls.length === 1)
@@ -395,7 +395,7 @@ it('keeps sending available when the backend has no preview RPC', async () => {
   audienceRpc.mockResolvedValue({ data: null, error: missing })
   await type('hello')
   await until('missing RPC recorded', () => {
-    const reading = notificationAudience.peek('notification-room', null, null)
+    const reading = notificationAudience.peek('notification-room', null, null, null)
     return reading.state !== 'unknown' && reading.error?.message === missing.message
   })
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
@@ -452,7 +452,8 @@ const draftCases: ReadonlyArray<{
     rect: { x: 0, y: 0, width: 32, height: 32 }, viewport: { width: 65, height: 48, scrollX: 0, scrollY: 0 },
     text: '', annotation: 'Check this button', screenshot: await sampleImage(),
   }) },
-  // A comment, on a file or on someone's words, addresses no one: the message goes to the group as typed.
+  // A comment, on a file or on someone's words, names no one: the send carries no names and the preview asks with no
+  // list. Whom the server then picks for a comment on a folder file is input-area-default-recipients' case.
   { id: 'file comment only', comment: true, edit: addFileComment },
   { id: 'message comment only', comment: true, edit: draft => draft.add({
     kind: 'message', messageId: 'quoted-2', authorId: members[2].id, authorName: members[2].name, text: 'Earlier note', annotation: 'Review this',

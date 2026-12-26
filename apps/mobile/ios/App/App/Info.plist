@@ -29,13 +29,13 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>用于读取和管理你选择的日历日程，完成你批准的任务。</string>
+	<string>Used to read and manage events in the calendars you choose, for tasks you approve.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>用于读取和管理你选择的日历日程，完成你批准的任务。</string>
+	<string>Used to read and manage events in the calendars you choose, for tasks you approve.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>用于拍照并发送聊天图片。</string>
+	<string>Used to take photos you send in chats.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>用于语音输入、与 Agent 语音通话和录制聊天附件。</string>
+	<string>Used for voice input, voice calls with agents, and recording chat attachments.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

@@ -96,7 +96,7 @@ describe('background tasks at the end of the transcript', () => {
     state.session.setBackgroundTasks({ commands: [command], subagents: [agent()] })
 
     await until('the background line is on screen', () => row(host) !== null)
-    expect(row(host)?.textContent).toContain('Background tasks (1 command, 1 subagent)')
+    expect(row(host)?.textContent).toContain('2 in background')
     // 收着:只有那一句,单子不画。
     expect(items(host)).toHaveLength(0)
 
@@ -152,7 +152,7 @@ describe('background tasks at the end of the transcript', () => {
     state.transcript.history.seed([settled])
     state.session.setBackgroundTasks({ commands: [command], subagents: [] })
     await until('the background line is on screen', () => row(host) !== null)
-    expect(row(host)?.textContent).toContain('Background tasks (1 command)')
+    expect(row(host)?.textContent).toContain('1 in background')
     expect(row(host)?.textContent).not.toContain('subagent')
     host.querySelector<HTMLElement>('[data-collapse-id="background-tasks:open"]')?.click()
     await until('the list opens', () => items(host).length === 1)
@@ -172,7 +172,7 @@ describe('background tasks at the end of the transcript', () => {
     const { state, host } = mount()
     state.session.setBackgroundTasks({ commands: [], subagents: [agent()] })
     await until('the background line is on screen', () => row(host) !== null)
-    expect(row(host)?.textContent).toContain('Background tasks (1 subagent)')
+    expect(row(host)?.textContent).toContain('1 in background')
   })
 
   // owner 2026-10-27 原型:末尾那条回复带着过程行时,后台那一句与「执行中」同一行,单子就地展开在它下面。
@@ -254,7 +254,7 @@ describe('background tasks at the end of the transcript', () => {
     // 对话布局里一轮回复拆成「名字 + 过程行」那一行(w1:process:head)和气泡那一行(answer)。
     const pill = () => host.querySelector<HTMLElement>('[data-agent-conversation-message="w1:process:head"] [data-slot="background-tasks-pill"]')
     await until('the background line sits on the reply\'s process line', () => pill() !== null)
-    expect(pill()?.textContent).toContain('Background tasks (1 command, 1 subagent)')
+    expect(pill()?.textContent).toContain('2 in background')
     expect(row(host)).toBeNull()
     const process = host.querySelector<HTMLElement>('[data-agent-conversation-message="w1:process:head"] [data-conversation-process]')!
     // 同一行
@@ -474,7 +474,7 @@ it('keeps background tasks on the completed process with a trailing change card'
   const head = host.querySelector<HTMLElement>('[data-agent-conversation-message="edited:process:head"]')!
   const pill = head.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')
   expect(pill).not.toBeNull()
-  expect(pill!.textContent).toContain('Background tasks (1 command, 1 subagent)')
+  expect(pill!.textContent).toContain('2 in background')
   expect(row(host)).toBeNull()
   const process = head.querySelector<HTMLElement>('[data-conversation-process]')!
   expect(Math.abs(process.getBoundingClientRect().top - pill!.getBoundingClientRect().top)).toBeLessThanOrEqual(2)

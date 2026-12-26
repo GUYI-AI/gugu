@@ -31,7 +31,7 @@ import { linkRefusal, readLinkAck } from './link-cli'
 
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/
 
-/** 与 electron/server-entry.ts 的「不认识的命令」同一句:那台机器上的 gugu-server 还不认 link。 */
+/** That machine's gugu-server is from before `link`: see unknownCommandLine. */
 const UNKNOWN_COMMAND = unknownCommandLine('link')
 
 /** 从起进程到那边说「接上了」最多等多久(握手 + 登录 shell 的 rc + 起 CLI)。 */

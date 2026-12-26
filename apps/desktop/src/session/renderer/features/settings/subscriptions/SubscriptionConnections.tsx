@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, t
 import { ChevronDown, MoreHorizontal, Plus } from '@/lib/icons'
 import { useMutation } from '@tanstack/react-query'
 import type { HarnessConnection } from '@gugu/session-core/workspace-server/agent-config'
-import { type AgentPayload } from '@shared/core/agents/agent-payload'
+import { type OfferedAgent } from '@shared/core/agents/agent-payload'
 import { getAgentConfigRuntimeClient, type AgentConfigRuntimeRpcClient } from '@renderer/lib/agent-config/runtime-client'
 import { onMachineEvent } from '@renderer/lib/ipc'
 import { subscriptionSwitchProgressChannel } from '@shared/core/sessions/subscriptionSwitchEvents'
@@ -100,7 +100,7 @@ function accountSignInLabel(status: ConnectionAuth | undefined) {
 }
 
 function useSignInTargets({ agent, machine, host, form, native, cliSignIn }:
-  Pick<Listed, 'form' | 'native' | 'cliSignIn'> & { agent: AgentPayload; machine: string | null; host: ReturnType<typeof useLibraryHost> }) {
+  Pick<Listed, 'form' | 'native' | 'cliSignIn'> & { agent: OfferedAgent; machine: string | null; host: ReturnType<typeof useLibraryHost> }) {
   const method = resolveSignInMethod(agent.capabilities)
   // 账号连接(多个账号、各自登录)只有 Claude / Codex;其余家的账号就是它 CLI 自己那份登录(`cliSignIn`)。
   const canSignIn = !!form?.accounts && method?.kind === 'cli-login' && (!machine || !!method.headlessArgs)
@@ -123,7 +123,7 @@ function useSignInTargets({ agent, machine, host, form, native, cliSignIn }:
 }
 
 function switchFeedback(action: { error: unknown; isPending: boolean; variables?: { kind: string; stopBusySessions?: true } },
-  agent: AgentPayload, translate: ReturnType<typeof useSessionMessages>['translate']) {
+  agent: OfferedAgent, translate: ReturnType<typeof useSessionMessages>['translate']) {
   // 跟最近一次动作走:新动作一开始 `action.error` 就清空,重叠的两次里先失败的那次不会把原因留下。
   const busy = sessionsBusyOf(action.error)
   // 点了「关掉并切换」到切完之间(等进程退出，最多几十秒):原地说正在做什么,❌ 那一行先空掉、像没反应。
@@ -170,7 +170,7 @@ export function SubscriptionConnections({
   open?: boolean
   onOpenChange?: (open: boolean, details?: { reason?: string; event?: Event }) => void
   anchor?: { getBoundingClientRect(): DOMRect }
-  agent: AgentPayload
+  agent: OfferedAgent
   machine: string | null
   onError?: (notice: SwitchNotice | null) => void
 }) {
@@ -594,7 +594,7 @@ export function SubscriptionConnections({
 }
 
 type ModelPlanSignInProps = {
-  agent: AgentPayload
+  agent: OfferedAgent
   remote: ReturnType<typeof signInRemote>
   methodId?: string
   queue: RefObject<Promise<void>>
@@ -660,7 +660,7 @@ function ConnectionOption({
   onSignIn
 }: {
   connection: HarnessConnection
-  agent: AgentPayload
+  agent: OfferedAgent
   machine: string | null
   busy: boolean
   onRemove?: () => void
@@ -778,7 +778,7 @@ function remainingLine(
 }
 
 function ConnectionForm({ agent, machine, account, vendorKey, onCreated, onCliSignIn, onLeave }: {
-  agent: AgentPayload
+  agent: OfferedAgent
   machine: string | null
   account: AccountMethod
   vendorKey: boolean

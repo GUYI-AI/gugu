@@ -6,6 +6,7 @@ import type { NormalizedEvent } from '@gugu/session-core/acp';
 import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import { pluginRegistry } from '../../registry';
 import { withLoggedTurnFailures } from './executor-log';
+import { REFUSED_QUOTA, VERIFY_LINK } from './refusal.fixture';
 
 // The line agy 1.6.4 logged for each refused model call (fake endpoint, 2026-12-24).
 const REFUSED = 'E1224 19:01:06.197253     438 errorreport.go:271] agent executor error: generating and executing: INVALID_ARGUMENT (code 400): Unable to process input\n';
@@ -63,6 +64,14 @@ describe('a turn agy gave up on', () => {
   it('names the error that ended the turn when a subagent was refused before it', () => {
     const { end } = turn(usage, tool, REFUSED.replace('Unable to process input', 'subagent refused'), REFUSED);
     expect(end).toMatchObject({ error: { message: 'INVALID_ARGUMENT (code 400): Unable to process input' } });
+  });
+
+  it('carries the page Google gave when the account was refused at session start', () => {
+    writeFileSync(file, REFUSED_QUOTA);
+    const refused = REFUSED.replace('INVALID_ARGUMENT (code 400): Unable to process input', 'PERMISSION_DENIED (code 403): Verify your account to continue.');
+    expect(turn(says('\n⚠ Verification Required\n'), refused).end).toMatchObject({ stopReason: 'error', _meta: { helpLink: VERIFY_LINK } });
+    // Another failure of the same process is not that refusal.
+    expect(turn(REFUSED).end).not.toHaveProperty('_meta');
   });
 
   it('reads only what this turn added to the log', () => {

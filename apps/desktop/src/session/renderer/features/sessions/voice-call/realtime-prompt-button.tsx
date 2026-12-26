@@ -24,7 +24,7 @@ export function RealtimePromptButton({ mode }: { mode: 'single' | 'dual' }) {
   }
 
   return <>
-    <Button type="button" size="sm" variant="ghost" className="w-full justify-between px-0 text-xs" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => {
+    <Button type="button" size="sm" variant="ghost" className="w-full justify-between px-0" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => {
       setPrompt(readCallSettings()[key])
       setDraft(null)
       setOpen(true)

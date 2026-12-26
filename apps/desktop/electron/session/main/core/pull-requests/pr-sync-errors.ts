@@ -35,7 +35,7 @@ export function toPrApiError(
   return classifyGitHubApiError(error, { host, nameWithOwner, fallback });
 }
 
-export function prSyncEngineErrorMessage(error: PrSyncEngineError): string {
+function prSyncEngineErrorMessage(error: PrSyncEngineError): string {
   return match(error)
     .with({ type: 'invalid-repository-ref' }, (e) => `Invalid GitHub repository URL: "${e.input}"`)
     .with(

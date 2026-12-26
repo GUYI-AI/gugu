@@ -42,7 +42,7 @@ export async function loadSessionpageCanonicalAgentIdentities(
   const missing = reportPrivate ? ids.filter(id => !rows.some(row => row?.id === id)) : []
   const privateAgents = await fetchInChunks(missing, async (chunk) => {
     const { data, error } = await client.from('active_users').select('id')
-      .eq('type', 'agent').neq('owner_user_id', auth.userId).eq('agent_public', false).in('id', chunk)
+      .eq('type', 'agent').neq('owner_user_id', auth.userId).in('id', chunk)
     if (error) throw new Error(`session-page identity visibility lookup failed: ${error.message}`)
     return Array.isArray(data) ? data : []
   })

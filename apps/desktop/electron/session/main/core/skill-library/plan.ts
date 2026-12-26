@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { SHARED_SKILLS_GROUP, type LibrarySkill, type LibrarySkillSource } from '@shared/skill-library';
+import { homePath } from '@gugu/core/local/state/localData';
 
 /**
  * #1800 Which Imported group a library skill sits in (owner msg:2eed1d6f): one harness's own folder is that harness, a home
@@ -38,7 +39,7 @@ export function planLibrarySkills(skills: readonly LibrarySkill[], own: Readonly
 function libraryRoot(): string {
   const home = process.env.GUGU_HOME?.trim();
   if (!home) throw new Error('GUGU_HOME is not set, so the skill library has no folder');
-  return join(home, 'skill-library');
+  return homePath(home, 'skill-library');
 }
 
 /** #1800 Where copies from outside apps live (Data import → Grok Bot, WorkBuddy): the skill library lists them. */

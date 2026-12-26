@@ -13,7 +13,8 @@ type HistoryState = { page: { matched: number } | null; error: string | null };
 const state = vi.hoisted(() => ({
   open: true,
   shell: null as unknown,
-  machines: [] as { device_id: string; sessions: Session[] }[],
+  machines: [] as { device_id: string; sessions: Session[]; session_digest?: [] }[],
+  live: {} as Record<string, { sessions: Session[]; cached: boolean; error: string | null }>,
   history: { page: null, error: null } as HistoryState,
   queries: [] as unknown[],
   navigate: (() => undefined) as (...args: unknown[]) => void,
@@ -24,10 +25,11 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: state.navigate }) }));
 vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutContext: () => ({ isLeftOpen: state.open }) }));
 vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => state.shell }));
+vi.mock('@/store/thisDevice', () => ({ useThisDeviceId: () => 'mac' }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: vi.fn() } }));
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   useDirectoryDevices: () => state.machines,
-  useLiveDeviceSessions: () => ({}),
+  useLiveDeviceSessions: () => state.live,
   deviceSessionsOf: (device: { sessions: Session[] }) => ({ sessions: device.sessions }),
 }));
 // 会话历史按机器读(useSessionHistoryDirectories):这里只记问了哪几台,这台电脑('local')答 state.history。
@@ -49,7 +51,8 @@ const asked = () => state.queries.some((query) => query !== null);
 beforeEach(() => {
   state.open = true;
   state.shell = { retiredAssistantState: 'found', retiredAssistant: { id: 'assistant' } };
-  state.machines = [{ device_id: 'mac', sessions: [{ conversationId: 's-a', agent: { userId: 'assistant' } }] }];
+  state.machines = [{ device_id: 'mac', sessions: [] }];
+  state.live = { mac: { sessions: [{ conversationId: 's-a', agent: { userId: 'assistant' } }], cached: false, error: null } };
   state.history = { page: { matched: 3 }, error: null };
   state.queries = [];
   state.navigate = vi.fn();
@@ -89,7 +92,7 @@ describe('SidebarOneListEmpty', () => {
   });
 
   it('with tasks: nothing, and this computer is not asked', async () => {
-    state.machines = [{ device_id: 'mac', sessions: [{ conversationId: 's-1', agent: { userId: 'agent-1' } }] }];
+    state.live.mac!.sessions = [{ conversationId: 's-1', agent: { userId: 'agent-1' } }];
     await render();
     expect(asked()).toBe(false);
     expect(host.innerHTML).toBe('');
@@ -97,6 +100,16 @@ describe('SidebarOneListEmpty', () => {
 
   it('while it is not known whose sessions those are: nothing', async () => {
     state.shell = { retiredAssistantState: 'loading', retiredAssistant: null };
+    await render();
+    expect(asked()).toBe(false);
+    expect(host.innerHTML).toBe('');
+  });
+
+  it.each([
+    ['this computer', () => { state.live = {}; }],
+    ['another computer, out of reach and with no list of its own', () => { state.machines.push({ device_id: 'office', sessions: [] }); }],
+  ])('while the list of %s is not read: nothing', async (_whose, unread) => {
+    unread();
     await render();
     expect(asked()).toBe(false);
     expect(host.innerHTML).toBe('');

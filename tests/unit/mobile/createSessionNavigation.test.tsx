@@ -78,7 +78,8 @@ const device: Device = {
   device_id: 'creation-device', label: 'Mac', hostname: 'mac', platform: 'darwin', status: 'online',
   is_online: true, last_seen_at: '2026-10-21T00:00:00.000Z', capabilities: { terminals: [], runtimes: ['codex'] },
 }
-const result: SessionpageSessionCreateResult = { conversationId: 'created-task', projectId: 'project', title: 'Created task' }
+const row = { conversationId: 'created-task', projectId: 'project', title: 'Created task' }
+const result: SessionpageSessionCreateResult = { ...row, session: { ...row, harness: 'codex', runtime: 'acp', agentStatus: null, lastInteractedAt: null, supported: true } }
 let harness: ReturnType<typeof createReactHarness>
 const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0], 'onBack'> & { onBack?: () => void }) => {
   store.devices = [on]

@@ -1,7 +1,6 @@
 import type { Session, User } from '@supabase/supabase-js'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { platform } from '../../platform'
 import { googleAuthorizationUrl, googleIdentityLinkUrl } from '../../../shared/google-authorization-url'
 import { MAIN_PKCE_STORAGE_KEY, OAUTH_PENDING_STORAGE_KEY } from '../../../shared/auth-storage-keys'
@@ -147,7 +146,7 @@ async function googleAccountFlow(userId: string, link: boolean): Promise<User> {
 
 export const localLoginNoticeKey = (userId: string) => `gugu-login-method-notice:${userId}`
 export const cancelAccountGoogle = async () => { await cancelGoogle?.() }
-export const accountGoogleAvailable = () => Boolean(!CN_BUILD && platform.authCallbacks && (platform.accountOAuthBrowser ?? platform.oauthBrowser)?.openLinkBrowser)
+export const accountGoogleAvailable = () => Boolean(platform.authCallbacks && (platform.accountOAuthBrowser ?? platform.oauthBrowser)?.openLinkBrowser)
 
 export function createAccountLinking(userId: string): AccountLinking {
   let unlinkSession: Session | null = null

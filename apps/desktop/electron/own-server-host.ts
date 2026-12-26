@@ -2,21 +2,26 @@
 // to it (accounts, caches, sessions, Gugu home) in a directory of its own, so two backends never share local state.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename } from 'node:path'
 import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { causeCode, egress } from '@gugu/core/shared/egress'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import {
   OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
-  probeServer, serverUrl, type ProbeFetch,
+  probeServer, type ProbeFetch,
 } from '../shared/own-server'
-export { serverUrl }
+import { edition } from '@gugu/edition/shared'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** The egress keeps the runtime's own error, which names what failed, as the cause. */
 export const probeOwnServer = (input: string, fetchImpl: ProbeFetch) => probeServer(input, fetchImpl, causeCode)
+
+const LINK_ENV = 'GUGU_OWN_SERVER_LINK'
+let handedOver: string | undefined
+/** The link this app was started again with on this server. It was never an argument, which other users could read. */
+export const linkHandedOver = () => handedOver
 
 /**
  * Applies the saved server before anything reads the backend address. Returns the data directory this launch uses,
@@ -24,36 +29,38 @@ export const probeOwnServer = (input: string, fetchImpl: ProbeFetch) => probeSer
  */
 export function configureOwnServer(): string | undefined {
   const root = app.getPath('userData')
-  const file = join(root, 'own-server.json')
+  const file = dataPath(root, 'own-server.json')
   // A relaunch inherits the environment: remember the person's own GUGU_HOME so leaving restores it.
   const launchHome = process.env.GUGU_OWN_SERVER_LAUNCH_HOME ?? process.env.GUGU_HOME ?? ''
+  // Before any child process starts: none gets the link.
+  handedOver = process.env[LINK_ENV]
+  delete process.env[LINK_ENV]
   delete process.env[OWN_SERVER_ENV]
   let server: OwnServer | null = null
   let directory: string | undefined
-  if (!CN_BUILD && existsSync(file)) {
+  if (existsSync(file)) {
     server = parseOwnServer(readFileSync(file, 'utf8'))!
-    directory = join(root, 'own-server', createHash('sha256').update(server.url).digest('hex').slice(0, 16))
+    directory = dataPath(root, 'own-server', createHash('sha256').update(server.url).digest('hex').slice(0, 16))
     mkdirSync(directory, { recursive: true })
     app.setPath('userData', directory)
     process.env[OWN_SERVER_ENV] = JSON.stringify(server)
     process.env.GUGU_OWN_SERVER_LAUNCH_HOME = launchHome
-    process.env.GUGU_HOME = join(directory, 'gugu-home')
+    process.env.GUGU_HOME = dataPath(directory, 'gugu-home')
     // A tmux server keeps the environment it started with: each backend has its own.
     process.env.GUGU_TMUX_SOCKET_LABEL = `gugu-own-${basename(directory)}`
     delete process.env.GUGU_CLOUD_COMPUTER_URL
   }
-  registerOwnServerIpc(server, file, () => {
-    delete process.env[OWN_SERVER_ENV]
-    delete process.env.GUGU_OWN_SERVER_LAUNCH_HOME
-    if (server) delete process.env.GUGU_TMUX_SOCKET_LABEL
-    if (launchHome) process.env.GUGU_HOME = launchHome
-    else delete process.env.GUGU_HOME
-    scheduleDesktopRelaunch(createLogger('own-server'))
+  registerOwnServerIpc(server, file, link => {
+    void scheduleDesktopRelaunch(createLogger('own-server'), {
+      [OWN_SERVER_ENV]: undefined, GUGU_OWN_SERVER_LAUNCH_HOME: undefined, GUGU_HOME: launchHome || undefined,
+      ...(server ? { GUGU_TMUX_SOCKET_LABEL: undefined } : {}),
+      [LINK_ENV]: link,
+    })
   })
   return directory
 }
 
-function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch: () => void): void {
+function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch: (link?: string) => void): void {
   // Only the app's own page may ask: a web tab or a link can never set the server.
   const appOrigin = process.env.VITE_DEV_SERVER_URL || 'gugu-app://app/'
   const fromApp = (event: IpcMainInvokeEvent) => {
@@ -64,13 +71,14 @@ function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch:
   const probe = (url: string) => probeOwnServer(url, (input, init) => egress.fetch(input, init))
   ipcMain.on(OWN_SERVER_CURRENT_CHANNEL, (event: IpcMainEvent) => { event.returnValue = current })
   ipcMain.handle(OWN_SERVER_PROBE_CHANNEL, (event, url: string) => { fromApp(event); return probe(url) })
-  ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string) => {
+  ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string, link?: string) => {
     fromApp(event)
+    if (link !== undefined && !edition.isAccountLink(link)) throw new Error('Only an account link goes along to another server')
     // Ask again here: the key saved is the one the server answered, never one a page supplied.
     const answer = await probe(url)
     if (answer.ok) {
       writeFileSync(file, JSON.stringify(answer.server), { mode: 0o600 })
-      relaunch()
+      relaunch(link)
     }
     return answer
   })

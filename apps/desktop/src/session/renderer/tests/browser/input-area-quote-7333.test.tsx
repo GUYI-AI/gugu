@@ -13,6 +13,8 @@ import { i18n, LocalizationProvider, setLocalePreference } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { ChatStoreProvider } from '@/store/chatContext'
+import { chatStore, displayIdentity } from '../../../../../../../tests/support/testHarness'
 
 const LONG = '这一段被引用的原话很长很长,长到引用预览一定放不下,只能在末尾收成省略号。'.repeat(2)
 let root: Root | null = null
@@ -25,14 +27,15 @@ afterEach(() => {
 })
 
 describe('the composer\'s quote preview in the master\'s tiers (#7333)', () => {
-  const renderDesktop = async (width: number, props: Partial<Parameters<typeof ChatMessageComposer>[0]>) => {
+  const renderDesktop = async (width: number, props: Partial<Parameters<typeof ChatMessageComposer>[0]>, whisper = false) => {
     await page.viewport(1280, 800)
     setLocalePreference('zh-CN')
     host = document.createElement('div')
     host.style.width = `${width}px`
     document.body.appendChild(host)
     root = createRoot(host)
-    root.render(<LocalizationProvider><ChatMessageComposer onSend={vi.fn(async () => {})} {...props} /></LocalizationProvider>)
+    const store = chatStore(whisper ? { draftWhispers: { room: 'ada' }, identitiesById: { ada: displayIdentity('ada', { display_name: '杨小满' }) } } : {})
+    root.render(<LocalizationProvider><ChatStoreProvider value={store}><ChatMessageComposer chatId={whisper ? 'room' : undefined} onSend={vi.fn(async () => {})} {...props} /></ChatStoreProvider></LocalizationProvider>)
     await until('the desktop quote line rendered', () => !!host!.querySelector('[data-testid="composer-quote"]'))
     return host.querySelector<HTMLElement>('[data-testid="composer-quote"]')!
   }
@@ -62,17 +65,16 @@ describe('the composer\'s quote preview in the master\'s tiers (#7333)', () => {
   })
 
   it('on desktop a whisper is the same line beside the quote, and the quote wraps below it when the two do not fit', async () => {
-    const whisperTarget = { userId: 'ada', displayName: '杨小满' }
     const quoteContent = { messageId: 'msg-0', senderName: '林知夏', content: '周六几点集合？我想早点到帮忙布置' }
     const lineOf = (testId: string) => host!.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!
-    let quote = await renderDesktop(720, { quoteContent, whisperTarget, onExitWhisper: vi.fn() })
+    let quote = await renderDesktop(720, { quoteContent }, true)
     const whisper = lineOf('composer-whisper')
     expect(whisper.getBoundingClientRect().height).toBe(28)
     expect(whisper.textContent).toBe('悄悄话给 杨小满：只有你们两人能看到')
     expect(whisper.querySelector('.gg-one-line-quote-bar'), 'the eye stands where a quote has its bar').toBeNull()
     expect(quote.getBoundingClientRect().top, 'side by side when they fit').toBe(whisper.getBoundingClientRect().top)
     root!.unmount(); host!.remove()
-    quote = await renderDesktop(440, { quoteContent, whisperTarget, onExitWhisper: vi.fn() })
+    quote = await renderDesktop(440, { quoteContent }, true)
     expect(quote.getBoundingClientRect().top, 'the quote wraps below the whisper').toBeGreaterThan(lineOf('composer-whisper').getBoundingClientRect().bottom)
   })
 

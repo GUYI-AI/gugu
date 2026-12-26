@@ -35,9 +35,9 @@ import {
 } from './acp-engine-utils'
 import type { AgentAppContribution, AppSessionMcp } from './app-session-mcp'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
+import { sessionSandbox } from './foundation/session-sandbox'
 import type { McpServer as CanonicalMcpServer } from '@gugu/session-core/mcp'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { GUGU_PLATFORM_BLOCK, estimatePromptTokens } from './product-platform-prompt'
 import { mcpEnvSuffix } from '../src/session/shared/mcp-library'
 import { createLogger } from './lib/logger'
@@ -1166,12 +1166,6 @@ function guguToolNamingLine(
   }
 }
 
-/** China edition only: a document the agent writes says so inside the file (标识办法 art. 4). Code and data files do not. */
-const AI_FILE_LABEL = CN_BUILD ? `<gugu_ai_label>
-你为用户生成或改写 Word、PDF、幻灯片、Excel、TXT、Markdown 文件时，要在文件里写明「内容由 AI 生成」：Word 和 PDF 写在每一页的页脚左边，9 磅，灰色 #666666，原来的页脚和页码保留，Word 的每一节、首页和奇偶页页脚都要写；幻灯片写在每一页的左下角，12 磅，同样的灰色；Excel 在每张表的数据下面空一行，写在 A 列，9 磅，同样的灰色，打印页脚左边也写，以后往下加数据时先把这行挪走；TXT 和 Markdown 在最后单独一行写「（内容由 AI 生成）」。字体跟正文一样，同一处已经有了就不再加。CSV、JSON 和代码文件里不要写，代码仓库里的文件（比如 README）也不要写。用户自己的文件，你只改格式、错别字或填几个数时不要加。
-</gugu_ai_label>
-` : ''
-
 export function guguSessionSurfaceBlock(
   surface: HarnessSessionSurface,
   providerId: string,
@@ -1181,7 +1175,7 @@ export function guguSessionSurfaceBlock(
 ${guguSessionSurfaceBody(surface)}
 ${guguToolNamingLine(providerId, surface, carriesGuguMcp)}${SESSION_SPAWN_ROUTING_RULE}
 </gugu_session_surface>
-${AI_FILE_LABEL}`
+`
 }
 
 // ⚠️ 这段住在这里而不是 product-platform-prompt.ts，理由是**模块边界**，不是就近：
@@ -1190,6 +1184,14 @@ ${AI_FILE_LABEL}`
 // 在那里 TypeScript 6.0.3 会崩在 packages/session-wire/src/live/replica/replica.ts 上
 // （`Debug Failure. No error for last overload signature`，无任何诊断）。
 // 本文件本来就 import 了 HarnessSessionSurface，也正是 surface 被穷举声明与物化的地方。
+/** Said only to a session in the sandbox: its commands fail there in words of their own. */
+function sandboxBlock(sessionId: string | undefined): string {
+  return sessionId && sessionSandbox(sessionId) ? `<gugu_sandbox>
+You run in Gugu's sandbox. Your commands can use the internet, but no other service on this computer or its local network. They can write only the project folder. The person's home folder is hidden, with the programs, keys and sign-ins in it, so git push to a private place fails: ask the person to do that. The settings agents have in this project (.claude, .codex, .mcp.json, .gugu.json and the like) are read-only. Apps and connected services do not work here. Do not work around this.
+</gugu_sandbox>
+` : ''
+}
+
 /**
  * @@@surface-block (#3577) — L2：surface 自述块接在 platform 常量之后。
  *
@@ -1210,7 +1212,7 @@ function withSurfaceSelfDescription(
   const apps = guguAppsBlock(bundle.apps, nativeSkills ? [] : bundle.appSkills, bundle.guguToolsOff)
   return {
     ...bundle,
-    promptBlocks: { ...bundle.promptBlocks, platform: `${platform}${guguSessionSurfaceBlock(surface, providerId, bundle.mcpServers.some((server) => server.owner === 'gugu'))}${apps}` },
+    promptBlocks: { ...bundle.promptBlocks, platform: `${platform}${guguSessionSurfaceBlock(surface, providerId, bundle.mcpServers.some((server) => server.owner === 'gugu'))}${sandboxBlock(bundle.sessionKey)}${apps}` },
   }
 }
 

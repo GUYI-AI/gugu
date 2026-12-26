@@ -508,6 +508,8 @@ export type NormalizedEvent =
        */
       kind: 'context_reset';
       reason: string;
+      /** What the row says, when the source knows more than "a new session started". */
+      title?: string;
     }
   | {
       /**

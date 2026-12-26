@@ -46,6 +46,10 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   subscribeAppForeground: (listener: () => void) => { mocks.foreground.push(listener); return () => { mocks.foreground = mocks.foreground.filter(value => value !== listener) } },
 } }))
 vi.mock('../../../../apps/desktop/src/components/ui/Sheet', () => ({ Sheet: ({ children, testId }: { children: ReactNode; testId?: string }) => createElement('section', { role: 'dialog', 'data-testid': testId }, children) }))
+// The first-run notification page comes ahead of this guide and has its own tests (phoneNotificationSetup.test.tsx).
+vi.mock('../../../../apps/desktop/src/mobile/local-agent/notificationStep', async original => ({
+  ...await original<typeof import('../../../../apps/desktop/src/mobile/local-agent/notificationStep')>(), notificationSetupDone: () => true,
+}))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: mocks.owner } }) }))
 import { PhoneDeviceActionsPage } from '../../../../apps/desktop/src/mobile/phone-device/PhoneDeviceActionsPage'
 import { PhoneAgentSetupGate } from '../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetupGate'
@@ -164,11 +168,13 @@ describe('single phone permissions destination', () => {
 })
 
 describe('phone permission actions and real Android state', () => {
-  it('lists four system permissions and ten distinct phone capability permissions, without changing consent on mount', async () => {
+  it('lists the permissions messages do not need and ten distinct phone capability permissions, without changing consent on mount', async () => {
     await render()
     for (const row of PHONE_PERMISSION_ROWS) expect(byId(`phone-device-group-${row.id}`)?.textContent).toContain(i18n.t(`phonePermissions.rows.${row.id}.purpose`, { ns: 'mobileWorkspace' }))
-    for (const p of mocks.permissions) expect(byId(`phone-device-system-${p}`)).not.toBeNull()
-    expect(byId('phone-permissions-list')?.querySelectorAll('[role="button"]')).toHaveLength(14)
+    for (const p of ['camera', 'microphone']) expect(byId(`phone-device-system-${p}`)).not.toBeNull()
+    // Notifications and running in the background are on the Notifications page.
+    for (const p of ['notifications', 'batteryOptimization']) expect(byId(`phone-device-system-${p}`)).toBeNull()
+    expect(byId('phone-permissions-list')?.querySelectorAll('[role="button"]')).toHaveLength(12)
     expect(byId('phone-permissions-list')?.textContent).toContain('这台手机上的智能体权限')
     expect(readPhoneDeviceSettings(mocks.owner)).toMatchObject({ enabled: false, hostEnabled: false })
     expect(mocks.runtimeRequest).not.toHaveBeenCalled(); expect(mocks.dataRequest).not.toHaveBeenCalled(); expect(mocks.nativeSettings).not.toHaveBeenCalled()

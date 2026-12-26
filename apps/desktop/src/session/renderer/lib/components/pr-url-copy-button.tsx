@@ -1,4 +1,5 @@
 import { Check, Copy } from '@/lib/icons'
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Button } from '@renderer/lib/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
@@ -39,7 +40,7 @@ export function PrUrlCopyButton({ url }: PrUrlCopyButtonProps) {
     resetTimerRef.current = window.setTimeout(() => {
       setCopied(false);
       resetTimerRef.current = null;
-    }, 1500);
+    }, COPY_CONFIRMATION_MS);
   };
 
   return (

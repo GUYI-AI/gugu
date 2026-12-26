@@ -29,30 +29,10 @@ if (!guguNode || !new File(guguNode).isAbsolute()) {
 }
 def guguLinkScheme = providers.exec {
     workingDir rootProject.file("../../..")
-    commandLine guguNode, "--input-type=module", "-e", "import { guguLinkScheme } from './packages/core/src/shared/ui/linkScheme.mjs'; console.log(guguLinkScheme({tier: process.env.GUGU_TIER, devLaunch: false, region: process.env.GUGU_REGION?.trim() ?? ''}))"
+    commandLine guguNode, "--input-type=module", "-e", "import { guguLinkScheme } from './packages/core/src/shared/ui/linkScheme.mjs'; console.log(guguLinkScheme({tier: process.env.GUGU_TIER, devLaunch: false}))"
 }.standardOutput.asText.get().trim()
-// @@@region-android — 国内版(GUGU_REGION=cn)是另一个应用:包名、名字、更新清单和市场根来自 regions.json,
-// 与桌面读同一份。第一版只出正式版,不带 FCM,手机当设备的权限由 src/cn 的清单拿掉。不设 = 现在这个包,一字不变。
-def guguRegion = (System.getenv("GUGU_REGION")?.trim()) ?: ""
-if (!(guguRegion in ["", "cn"])) {
-    throw new GradleException("Unknown GUGU_REGION '${guguRegion}' — expected cn or unset")
-}
-def guguCn = guguRegion == "cn"
-def guguCnValues = null
-if (guguCn) {
-    if (guguIsBeta) {
-        throw new GradleException("国内版第一版只出正式版,没有 GUGU_TIER=beta")
-    }
-    def cn = new JsonSlurper().parseText(rootProject.file("../../desktop/electron/regions.json").text).cn
-    guguCnValues = [androidAppId: cn?.androidAppId, productName: cn?.productName,
-                    "feeds.android": cn?.feeds?.android, "feeds.market": cn?.feeds?.market]
-    def missing = guguCnValues.findAll { !it.value?.toString()?.trim() }.keySet()
-    if (missing) {
-        throw new GradleException("regions.json 的 cn 段还空着:${missing.join(', ')}")
-    }
-}
-def guguApplicationId = guguCn ? guguCnValues.androidAppId : (guguIsBeta ? "app.gugu.chat.beta" : "app.gugu.chat")
-def guguAppLabel = guguCn ? guguCnValues.productName : (guguIsBeta ? "咕咕 Beta" : "咕咕")
+def guguApplicationId = guguIsBeta ? "app.gugu.chat.beta" : "app.gugu.chat"
+def guguAppLabel = guguIsBeta ? "咕咕 Beta" : "咕咕"
 
 // @@@build-version (#4703) — 版本是**构建参数**,不改 package.json。桌面那两条(electron-builder 的
 // extraMetadata.version、vite 的 __APP_VERSION__)读的是同一个 GUGU_BUILD_VERSION,安卓这条原先漏了:
@@ -78,14 +58,10 @@ def guguVersionCode = ((guguVersionNumbers[0] ?: '0') as int) * 10000 \
 // 判据本身不在这里:原生这边只把这三样事实交给 capacitorAppUpdate.ts,由它套用与桌面同一份
 // shared/update-policy.ts。
 def guguUpdateFeeds = new JsonSlurper().parseText(rootProject.file("../../desktop/electron/updateFeeds.json").text)
-// 国内版的清单地址和市场根来自 regions.json;下面的读法两个版本共用。
-if (guguCn) {
-    guguUpdateFeeds = [androidStable: guguCnValues["feeds.android"], market: guguCnValues["feeds.market"]]
-}
 def guguUpdateChannel = guguIsBeta ? "beta" : "stable"
 def guguUpdateManifestUrl = (guguIsBeta ? guguUpdateFeeds.androidBeta : guguUpdateFeeds.androidStable) as String
 if (!guguUpdateManifestUrl?.startsWith("https://")) {
-    throw new GradleException("updateFeeds.json(国内版是 regions.json)里没有 ${guguUpdateChannel} 线的安卓清单地址")
+    throw new GradleException("updateFeeds.json 里没有 ${guguUpdateChannel} 线的安卓清单地址(androidStable / androidBeta)")
 }
 def guguBuildDistribution = (System.getenv("GUGU_BUILD_DISTRIBUTION")?.trim()) ?: "local"
 if (!(guguBuildDistribution in ["local", "published"])) {
@@ -98,7 +74,7 @@ def guguAllowLocalHttp = guguBuildDistribution == "local" && System.getenv("GUGU
 // 本地测试市场,与桌面开发形态的同名开关一样;正式包只认 updateFeeds.json 那一个地址。
 def guguMarketRoot = guguUpdateFeeds.market as String
 if (!guguMarketRoot?.startsWith("https://") || !guguMarketRoot.endsWith("/")) {
-    throw new GradleException("updateFeeds.json(国内版是 regions.json)里的 market 要是 https:// 开头、/ 结尾的地址")
+    throw new GradleException("updateFeeds.json 里的 market 要是 https:// 开头、/ 结尾的地址")
 }
 // @@@server-login-app-link — `gugu-server login` 打出的 `https://<库>/functions/v1/server-login?code=…` 直接进 App
 // (AndroidManifest 的 autoVerify 那一条;库那一侧的 assetlinks.json 随后端部署)。
@@ -114,7 +90,7 @@ if (!(guguDbHost ==~ /^([A-Za-z0-9.-]+|\[::1\])(:\d+)?$/)) {
 def guguMarketOverride = System.getenv("GUGU_MARKET_BASE")?.trim()
 def guguDebugMarketRoot = guguMarketOverride ? (guguMarketOverride.endsWith("/") ? guguMarketOverride : guguMarketOverride + "/") : guguMarketRoot
 
-def guguFcmEnabled = !guguCn && file('google-services.json').exists()
+def guguFcmEnabled = file('google-services.json').exists()
 if (guguFcmEnabled) {
     def config = new JsonSlurper().parse(file('google-services.json'))
     if (!config.client?.any { it.client_info?.android_client_info?.package_name == guguApplicationId }) {
@@ -147,7 +123,8 @@ android {
         resValue "string", "app_name", guguAppLabel
         resValue "string", "title_activity_main", guguAppLabel
         // 系统「打开方式」里那一项(AndroidManifest 的 VIEW intent-filter):跟着档位走,beta 与正式版同机时分得清发给谁。
-        resValue "string", "share_target_open_with", "发送到${guguAppLabel}"
+        // It follows the phone's language: res/values and res/values-zh.
+        manifestPlaceholders.guguShareLabel = guguIsBeta ? "@string/share_target_open_with_beta" : "@string/share_target_open_with"
         // App Links 的 <data android:host> 不带端口(本地库 127.0.0.1:54321 那种只是没有可验证的链接,不影响别的)。
         manifestPlaceholders.guguLinkScheme = guguLinkScheme
         manifestPlaceholders.guguDbHost = guguDbHost.replaceFirst(/:\d+$/, "")
@@ -193,10 +170,6 @@ android {
     packagingOptions {
         jniLibs { useLegacyPackaging = true }
     }
-}
-
-if (guguCn) {
-    ["debug", "release"].each { android.sourceSets.getByName(it).manifest.srcFile 'src/cn/AndroidManifest.xml' }
 }
 
 // A combined build must never let a release consume debug-only HTTP settings.

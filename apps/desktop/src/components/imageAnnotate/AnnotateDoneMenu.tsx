@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronDown } from '@/lib/icons'
+import { Check, ChevronDown, Copy, Download, Folder } from '@/lib/icons'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
@@ -22,10 +22,10 @@ export function AnnotateDoneMenu({ actions, mobile }: { actions: Actions; mobile
     </div>
     {open && mobile ? <Sheet onClose={() => setOpen(false)} mobileFitContent ariaLabel={t('export')} zIndex="var(--z-overlay)">
       <div className="ia-completion-sheet">
-        <Button disabled={actions.busy} onClick={() => void actions.copy()} aria-label={actions.copied ? t('copied') : undefined}>{actions.copied ? <Check size={16} /> : t('copy')}</Button>
+        <Button variant="ghost" disabled={actions.busy} onClick={() => void actions.copy()}>{actions.copied ? <Check /> : <Copy />}{t(actions.copied ? 'copied' : 'copy')}</Button>
         <output aria-live="polite" className="sr-only">{actions.copied ? t('copied') : ''}</output>
-        <Button disabled={actions.busy} onClick={() => void actions.save()}>{t('save')}</Button>
-        {actions.canSaveToFolder ? <Button disabled={actions.busy} onClick={() => void actions.saveToFolder()}>{t('saveFolder')}</Button> : null}
+        <Button variant="ghost" disabled={actions.busy} onClick={() => void actions.save()}><Download />{t('save')}</Button>
+        {actions.canSaveToFolder ? <Button variant="ghost" disabled={actions.busy} onClick={() => void actions.saveToFolder()}><Folder />{t('saveFolder')}</Button> : null}
       </div>
     </Sheet> : null}
     {mobile ? null : <DropdownMenu.Content zIndex="var(--z-overlay)">

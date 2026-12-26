@@ -61,6 +61,11 @@ export function parseVoiceAttachmentContent(content: string | null): VoiceAttach
   }
 }
 
+/** What an attachment message says in words: a voice message's transcript, else the caption sent with it. */
+export function attachmentWords(content: string | null, caption: string | null | undefined): string | null {
+  return parseVoiceAttachmentContent(content)?.transcript ?? caption ?? null
+}
+
 export function formatVoiceDuration(durationMs: number): string {
   const totalSeconds = Math.max(1, Math.round(durationMs / 1000))
   const minutes = Math.floor(totalSeconds / 60)

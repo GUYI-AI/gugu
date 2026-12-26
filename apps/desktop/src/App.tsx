@@ -2,11 +2,8 @@ import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
-import { CnConsentDialog } from './components/CnConsentDialog'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
-import { ReportSheetHost } from './components/safety/ReportSheet'
-import { BlockListFollow } from './components/safety/SafetyActions'
 import { watchReferralLinks } from './lib/referral'
 import { googleLogin } from './lib/googleLogin'
 import { LoginMethodChangeNotice } from './components/LoginMethodChangeNotice'
@@ -23,6 +20,7 @@ import { ImagePreviewProvider } from './components/ImagePreviewProvider'
 import { ComposerLinkNames } from './components/chat/ComposerLinkNames'
 import { AndroidChatBackgroundWatch } from './mobile/AndroidChatBackgroundWatch'
 import { FullScreenLoader } from './components/FullScreenLoader'
+import { PageWait } from './lib/loading/PageWait'
 import { AgentInstallHost } from './components/firstRun/AgentInstallHost'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
@@ -35,6 +33,7 @@ import { ThemeProvider } from './store/theme'
 import { rendererCommandEventName } from '../shared/renderer-command-protocol'
 import { imageCommandHandlers } from './lib/imagePreview'
 import { sessionCoordinator } from './lib/sessionCoordinator'
+import { LostAccountNotice } from './features/accounts/LostAccountNotice'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
@@ -45,6 +44,8 @@ import { startAndroidPush } from './mobile/android-push/startAndroidPush'
 import { startPhoneFreeCredits } from './mobile/phone-free-credits/startPhoneFreeCredits'
 import { startIOSPush } from './mobile/ios-push/startIOSPush'
 import { useCapability } from './lib/installationCapabilities'
+import './lib/billing/purchase'
+import { useAccountCanPurchase } from './lib/billing/purchaseFact'
 import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPublication'
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
@@ -53,7 +54,6 @@ import { queryClient } from './lib/replica'
 import { takeLegacyLocalStorage } from './lib/viewStateTable'
 import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
 
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { platform } from './platform'
 import { type RendererRpcHandlers, useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
@@ -101,8 +101,9 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
             <AgentStatusFeedBridge />
             <ShareIntakeHost active={effectsActive} />
             <AndroidChatBackgroundWatch active={effectsActive} />
-            {CN_BUILD && <BlockListFollow />}
             <ReleaseNotesOpener />
+            {/* Only once the shell is up: a notice shown while the account still loads is gone before the person sees it. */}
+            {effectsActive && <LostAccountNotice />}
             <AppModalHost />
             {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
           </ImagePreviewProvider>
@@ -113,6 +114,14 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 }
 
 export default function App() {
+  return <>
+    <AppScreens />
+    {/* Outside every screen, so it stays the same mark while they replace each other (@@@one-page-wait). */}
+    <PageWait />
+  </>
+}
+
+function AppScreens() {
   usePhoneImeDismiss()
 
   const session = useSyncExternalStore(
@@ -148,6 +157,8 @@ export default function App() {
   }, [])
   const mobilePush = useCapability('mobile_push')
   const billing = useCapability('billing')
+  // Read at sign-in, with the membership, so it is here before any upgrade entry is drawn.
+  useAccountCanPurchase()
   useEffect(() => (mobilePush ? startIOSPush() : undefined), [mobilePush])
   useEffect(() => (mobilePush ? startAndroidPush() : undefined), [mobilePush])
   useEffect(() => (billing ? startPhoneFreeCredits() : undefined), [billing])
@@ -211,11 +222,9 @@ export default function App() {
               <edition.shell.Overlays />
               <IOSHostRoot />
               <ReferralLinkPrompt />
-              {CN_BUILD && <ReportSheetHost />}
               {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
               {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
               {session.status === 'authenticated' && !AccountFrame && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
-              {CN_BUILD && session.session && <CnConsentDialog key={`cn-consent:${user.id}`} user={session.session.user} onSignOut={() => { void logout() }} />}
               <ViewStateGate key={user.id} account={user.id}>
                 {AccountFrame ? <AccountFrame user={user} aside={platform.kind === 'electron' && <AgentInstallHost />}>
                   <AuthenticatedProduct user={user} />

@@ -99,8 +99,12 @@
 
 /* Its messages start below the screen, where the browser would leave them out (@@@chat-offscreen-rows): they would come up empty. */
 .gg-phone-topic-drawer[data-rising] .gg-msg-row > [data-row-body] { content-visibility: visible; }
-/* At rest it has no transform of any kind: its details and folder pages are fixed to the screen, not to it. */
+/* At rest it has no transform of any kind: its details and folder pages are fixed to the screen, not to it.
+   @@@own-layer - It is a layer of its own for as long as it is there. Given one only while it moves, it gives it up as it
+   lands, and Android's WebView then shows a frame without its ground and head, the conversation behind coming through its
+   messages. `will-change: opacity` keeps the layer and, unlike a transform, leaves its fixed pages placed from the screen. */
 .gg-phone-topic-drawer {
+  will-change: opacity;
   --ta-panel-bg: var(--card);
   position: absolute;
   inset: var(--phone-topic-peek) 0 0;

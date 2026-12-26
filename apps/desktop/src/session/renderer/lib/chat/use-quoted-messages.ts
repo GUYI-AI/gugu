@@ -4,8 +4,6 @@ import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
 import { messageById } from '@/lib/messages/messageById';
 import { useReplicas, valueOf } from '@/lib/replica';
-import { hiddenSenders } from '@/lib/hiddenSenders';
-import { i18n } from '@/i18n/runtime';
 
 const noSubscribe = () => () => {};
 
@@ -45,8 +43,7 @@ export function useQuotedMessages(state: () => ChatState): (messageId: string) =
 
 /** `undefined` while the sender's name is not in the directory yet: the line stays neutral rather than show an address. */
 function quotedMessage(row: MessageItem, identities: IdentityDirectorySnapshot | null, ensure: (id: string) => void): QuotedMessage | undefined {
-  const hidden = !!row.sender_user_id && hiddenSenders().has(row.sender_user_id);
-  const base = { content: hidden ? i18n.t('safety.hidden', { ns: 'messaging' }) : row.content ?? '', gone: !hidden && !!row.retracted_at };
+  const base = { content: row.content ?? '', gone: !!row.retracted_at };
   if (!row.sender_user_id) return { ...base, from: row.via_webhook_name ?? null, fromId: null };
   const identity = identities?.[row.sender_user_id];
   if (!identity) {

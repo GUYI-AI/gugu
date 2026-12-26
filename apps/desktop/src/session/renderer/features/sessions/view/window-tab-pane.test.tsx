@@ -32,6 +32,8 @@ vi.mock('../view/session-main-column', () => ({ SessionMainColumn: () => null })
 vi.mock('../../live-window/DesktopLiveWindowHeader', () => ({ DesktopLiveWindowHeader: () => null }));
 vi.mock('../session-tab-registry', () => ({ sessionTabView: { TabLayoutProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> } }));
 vi.mock('../use-cloud-computer-gate', () => ({ useCloudComputerGate: () => null }));
+vi.mock('../session-details-tab-view', () => ({ SessionDetails: () => null }));
+vi.mock('../stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => undefined } }));
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: {} }));
 vi.mock('@renderer/features/remote-hosts/connection-status', () => ({ cloudWakeFailureText: () => '' }));
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({ getProjectManagerStore: () => ({ ensureMounted: () => Promise.resolve() }) }));

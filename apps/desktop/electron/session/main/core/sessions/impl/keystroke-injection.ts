@@ -4,14 +4,14 @@ import type { Pty } from '../../pty/pty';
 import { ptyOutputActivity } from '../../pty/pty-output-activity';
 import { writeHostInput } from '../../pty/terminal-input';
 import { log } from '../../../lib/logger';
-import type { LifecycleSession } from '../../../../../../src/session/shared/core/sessions/sessions';
+import type { Session } from '../../../../../../src/session/shared/core/sessions/sessions';
 import {
   buildPromptInjectionPayload,
   buildSessionpageChatContextBlock,
 } from '../../../../../../src/session/shared/prompt-injection';
 import { birthChatSeat, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 
-function multilineEncodingFor(session: LifecycleSession): 'bracketed-paste' | 'plain' {
+function multilineEncodingFor(session: Session): 'bracketed-paste' | 'plain' {
   return resolveSessionpageSessionIntegration(session.providerId, 'tui').promptInput?.multiline
     ?? 'bracketed-paste';
 }
@@ -140,7 +140,7 @@ type DeliveryPlan = {
 };
 
 /** The one delivery plan both inject paths use: the error for a provider that cannot take bytes, else how to write. */
-function deliveryPlan(session: LifecycleSession, text: string): { error: Error } | DeliveryPlan {
+function deliveryPlan(session: Session, text: string): { error: Error } | DeliveryPlan {
   const plugin = getPlugin(session.providerId);
   const promptDelivery = plugin.capabilities.prompt;
   if (promptDelivery.kind === 'none') {
@@ -168,7 +168,7 @@ function deliveryPlan(session: LifecycleSession, text: string): { error: Error }
  * included, together on the PTY's input queue and refuses it once the PTY no longer takes writes.
  */
 function typeMessage(
-  args: { pty: Pty; session: LifecycleSession; beforeAdmission?: () => void },
+  args: { pty: Pty; session: Session; beforeAdmission?: () => void },
   plan: DeliveryPlan,
 ): Promise<'accepted' | 'not-ready'> {
   const separationMs = resolveSessionpageSessionIntegration(args.session.providerId, 'tui')
@@ -189,7 +189,7 @@ function typeMessage(
 }
 
 /** A refusal before any byte (`delivery-rejection.ts`): the delivery fails visibly and is not read. */
-function firstTurnNotStartedError(session: LifecycleSession): Error {
+function firstTurnNotStartedError(session: Session): Error {
   return Object.assign(
     new Error(
       `${getPlugin(session.providerId).metadata.name} did not start the first turn it was given within `
@@ -199,7 +199,7 @@ function firstTurnNotStartedError(session: LifecycleSession): Error {
   );
 }
 
-function warnInjectFailed(session: LifecycleSession, messageId: string | undefined, error: unknown): void {
+function warnInjectFailed(session: Session, messageId: string | undefined, error: unknown): void {
   log.warn('SessionProvider: failed to inject ordinary message', {
     providerId: session.providerId,
     sessionId: session.id,
@@ -210,7 +210,7 @@ function warnInjectFailed(session: LifecycleSession, messageId: string | undefin
 
 function injectWhenReady(args: {
   pty: Pty;
-  session: LifecycleSession;
+  session: Session;
   text: string;
   messageId?: string;
   beforeAdmission?: () => void;
@@ -296,7 +296,7 @@ function injectWhenReady(args: {
 
 export function injectSessionMessageWhenReady(args: {
   pty: Pty;
-  session: LifecycleSession;
+  session: Session;
   message: { id: string; text: string };
   beforeAdmission?: () => void;
   /** This spawn's engine, from its hooks: once it has taken input, startup is over. */
@@ -311,7 +311,7 @@ export function injectSessionMessageWhenReady(args: {
 
 function injectSessionMessagePastGate(args: {
   pty: Pty;
-  session: LifecycleSession;
+  session: Session;
   message: { id: string; text: string };
   beforeAdmission?: () => void;
   engineInput?: EngineInput;
@@ -335,7 +335,7 @@ function injectSessionMessagePastGate(args: {
 
 function typeImmediately(args: {
   pty: Pty;
-  session: LifecycleSession;
+  session: Session;
   message: { id: string; text: string };
   beforeAdmission?: () => void;
 }): Promise<'accepted' | 'not-ready'> {
@@ -349,7 +349,7 @@ function typeImmediately(args: {
 
 export function injectSystemBootstrapWhenReady(args: {
   pty: Pty;
-  session: LifecycleSession;
+  session: Session;
   text: string;
 }): Promise<void> {
   return afterStartupGate(args.pty, () => injectSystemBootstrapPastGate(args), () => undefined);
@@ -357,7 +357,7 @@ export function injectSystemBootstrapWhenReady(args: {
 
 function injectSystemBootstrapPastGate(args: {
   pty: Pty;
-  session: LifecycleSession;
+  session: Session;
   text: string;
 }): Promise<void> {
   const context = localAgentForSession(args.session.id, process.env)

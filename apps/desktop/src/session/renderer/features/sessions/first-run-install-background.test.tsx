@@ -47,7 +47,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', InitialResizeObserver);
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   record.wanted = []; f.cancel.mockReset().mockResolvedValue(true);
-  f.install.mockReset(); f.probe.mockReset().mockResolvedValue(undefined); f.list.mockReset().mockResolvedValue([]); f.status.mockReset().mockResolvedValue({ used: { kind: 'method', method: 'mise' }, installations: [{ provenance: { ours: true, kind: 'mise' }, status: 'available' }] });
+  f.install.mockReset(); f.probe.mockReset().mockResolvedValue(undefined); f.list.mockReset().mockResolvedValue([]); f.status.mockReset().mockResolvedValue({ used: { kind: 'auto' }, installations: [{ isActive: true, provenance: { ours: true, kind: 'mise' }, status: 'available' }] });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); queryClient.clear(); });
@@ -68,12 +68,25 @@ describe('managed installations survive leaving the selection step (#7582)', () 
     expect(record.wanted).toEqual([]);
     expect(f.status).toHaveBeenCalledWith('codex'); expect(f.status).toHaveBeenCalledWith('claude');
   });
+  it('Cancel can be pressed again on a retry, when the first one lost the race to a failure', async () => {
+    const first = Promise.withResolvers<unknown>();
+    f.install.mockReturnValueOnce(first.promise).mockReturnValue(new Promise(() => {}));
+    record.wanted = ['codex'];
+    await act(async () => root.render(<><NoticeHost /><AgentInstallHost /></>));
+    const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('.first-run-install-task button')].find((item) => item.textContent === label);
+    await act(async () => button('agentsPage.installCancel')!.click());
+    expect(button('agentsPage.installCancel')!.disabled).toBe(true);
+    await act(async () => first.resolve({ success: false, error: { type: 'command-failed', message: 'network', output: '' } }));
+    await act(async () => button('firstRun.retry')!.click());
+    expect(button('agentsPage.installCancel')!.disabled).toBe(false);
+  });
   it('does not report an external installed copy as a successful managed install', async () => {
     f.install.mockResolvedValue({ success: true });
-    f.status.mockResolvedValue({ used: { kind: 'auto' }, installations: [{ provenance: { ours: false, kind: 'path' }, status: 'available' }] });
+    f.status.mockResolvedValue({ used: { kind: 'auto' }, installations: [{ isActive: true, provenance: { ours: false, kind: 'path' }, status: 'available' }] });
     await act(async () => root.render(<><NoticeHost /><AgentInstallHost /><Flow /></>));
     await act(async () => host.querySelector('button')!.click());
-    expect(host.querySelectorAll('[role="alert"]')).toHaveLength(2);
+    expect(host.querySelector('[role="alert"]')!.getAttribute('data-tier')).toBe('error');
+    expect(host.querySelectorAll('[role="alert"] .first-run-install-task-line')).toHaveLength(2);
     expect(record.wanted).toEqual(['codex', 'claude']);
   });
   it('does not queue an agent again when someone goes back and continues while it is installing', async () => {

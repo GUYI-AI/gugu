@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ContactSearch } from '../../../../apps/desktop/src/components/contacts/ContactSearch'
-import { ShareAgentModal } from '../../../../apps/desktop/src/components/contacts/ShareAgentModal'
 import { ChannelAgentPicker } from '../../../../apps/desktop/src/components/settings/channels/ChannelAgentPicker'
 import { MemberProfileCard } from '../../../../apps/desktop/src/components/MemberProfileCard'
 import { ContactsIndex } from '../../../../apps/desktop/src/components/contacts/ContactsIndex'
@@ -37,13 +36,6 @@ it('keeps the original name in contact search results and the selected contact',
   expect(open).toHaveBeenCalledExactlyOnceWith(agent)
 })
 
-it('identifies the real agent name in the sharing dialog', async () => {
-  await renderWithAppProviders(harness, createNode(ShareAgentModal, { agent, contacts: [], onClose: vi.fn() }), providers)
-  const dialog = document.body.querySelector('[role="dialog"]')!
-  expect(dialog.textContent).toContain('Codex 5')
-  expect(dialog.textContent).not.toContain('正在生成名称…')
-})
-
 it('keeps settings selector values and options addressed by the real name', async () => {
   const pick = vi.fn()
   await renderWithAppProviders(harness, createNode(ChannelAgentPicker, { agentId: agent.id, onPick: pick, testId: 'agent-picker' }), providers)
@@ -51,7 +43,7 @@ it('keeps settings selector values and options addressed by the real name', asyn
   expect(trigger.textContent).toContain('Codex 5')
   expect(trigger.textContent).not.toContain('正在生成名称…')
   await clickElement(trigger)
-  expect(document.body.querySelector('[data-testid="channel-agent-option-fresh-agent"]')?.textContent).toContain('Codex 5')
+  expect(document.body.querySelector('[data-testid="agent-option-fresh-agent"]')?.textContent).toContain('Codex 5')
 })
 
 it.each(['user-1', 'other-owner'])('uses the same placeholder for either viewer, preserving the owner’s rename input (%s)', async ownerUserId => {

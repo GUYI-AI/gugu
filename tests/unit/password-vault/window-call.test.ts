@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { VaultKeyProtector } from '../../../apps/desktop/electron/password-vault/contracts'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import { privatePasswordVaultDirectory } from '@gugu/core/local/state/protectedPrivateStorage'
-import { PasswordAccountNotShownError, type RemoteCaller } from '../../../apps/desktop/electron/password-vault/server-delivery'
+import type { RemoteCaller } from '../../../apps/desktop/electron/password-vault/server-delivery'
 
 const h = vi.hoisted(() => ({ root: '', keys: undefined as unknown as VaultKeyProtector,
   changes: undefined as unknown as (owner: string, changed: () => void) => Promise<() => Promise<void>> }))
@@ -43,7 +43,7 @@ beforeEach(async () => {
   const key = randomBytes(32)
   h.keys = { verifyPerson: async () => {}, wrap: async (bytes, binding) => JSON.stringify(seal(key, bytes, binding)),
     unwrap: async (wrapped, binding) => unseal(key, JSON.parse(wrapped), binding) }
-  installPasswordBetaHost({ window: () => null, account: async () => shown, device: () => 'this-device', deliver: async () => {}, deliverSave: async () => {},
+  installPasswordBetaHost({ window: () => null, account: async () => shown, device: () => 'this-device', deliver: async () => {}, runCommand: async () => ({ exitCode: 0, signal: null, stdout: '', stderr: '' }), runRefusal: async () => null, deliverRun: async () => {}, deliverSave: async () => {},
     readPolicy: async () => ({}) as never, verifyOwner: async () => {}, presence: () => 'active', notify() {},
     changes: async (owner, changed) => h.changes(owner, changed), atMachine: () => () => {}, rpc: async () => ({ initialized: false }) })
 })
@@ -53,12 +53,13 @@ afterEach(async () => {
 })
 
 describe('the window answers its account processes\' password requests', () => {
-  it('refuses another account than the one it shows before any vault is opened, and answers the shown one', async () => {
-    await expect(answerPasswordWindowCall({ op: 'list', caller }, b)).rejects.toBeInstanceOf(PasswordAccountNotShownError)
-    for (const owner of [a, b]) await expect(lstat(join(privatePasswordVaultDirectory(), owner))).rejects.toMatchObject({ code: 'ENOENT' })
-
+  // The link refuses an account this window does not show (windowCalls.test.ts); the vault still answers only its owner.
+  it('answers the shown account, and never another one from its vault', async () => {
     await expect(answerPasswordWindowCall({ op: 'list', caller }, a)).resolves.toEqual({ result: [] })
     await expect(lstat(join(privatePasswordVaultDirectory(), a))).resolves.toBeTruthy()
+
+    await expect(answerPasswordWindowCall({ op: 'list', caller }, b)).resolves.toMatchObject({ error: { code: 'PASSWORD_UNAVAILABLE' } })
+    await expect(lstat(join(privatePasswordVaultDirectory(), b))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 })
 

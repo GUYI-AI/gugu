@@ -17,7 +17,7 @@ const identitySchema = z.object({
 /** @@@profile-cell — everything else about a person, read where a profile is shown. No field in common with the identity. */
 const profileSchema = z.object({
   id: z.string().trim().min(1),
-  bio: z.string().nullable(), agent_public: z.boolean().nullable(), desired_status: z.enum(['online', 'offline']).nullable(),
+  bio: z.string().nullable(), desired_status: z.enum(['online', 'offline']).nullable(),
   session_archived_at: z.string().nullable().optional(), session_lifecycle_revision: z.number().int().nonnegative().optional(),
   device_id: z.string().nullable(), category: z.string().nullable(), is_official: z.boolean().nullable(), local_path: z.string().nullable(),
   updated_at: z.string().nullable(),

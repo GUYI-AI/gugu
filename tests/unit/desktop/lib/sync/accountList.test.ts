@@ -5,7 +5,8 @@ import { IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake
 import { ownDatabases } from '../../../../support/ownIndexedDb'
 import { olderDatabase, olderRow } from './olderBuild'
 import { asked, backend, counts, goOffline, goOnline, logs, push, pushOpen, resetBackend, startAccount, wait } from './account'
-import { PAGE, PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
+import { PAGE } from '@gugu/core/shared/accountLog'
+import { PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
 
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
 vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
@@ -48,6 +49,15 @@ afterEach(async () => { await at?.stop(); at = null; await wait(2_000); vi.useRe
 const joins = () => sockets.sockets.at(-1)!.frames.filter(frame => frame.event === 'phx_join').map(frame => frame.topic).sort()
 
 describe('what a start, a break and a push read', () => {
+  it('a start with nothing kept here and no connection: the list is said to be waited for at once, and is read when the link is back', async () => {
+    const { requests } = await import('../../../../../apps/desktop/src/lib/connection/clock')
+    link.os(false)
+    const account = await start()
+    // The App's first page waits for this word (chatListRestored): never said, it would not be drawn before there is a network.
+    expect(account.loads).toEqual([{ read: false, state: 'loading' }]); expect(requests.waiting('list')).toBe(true); expect(asked).toEqual([])
+    link.os(true); await wait(1_000)
+    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2']); expect(account.loads.at(-1)).toEqual({ read: true, state: 'idle' })
+  })
   it('a first start: drawn after the first answer; the list twice, the log no page, each channel joined once', async () => {
     const account = await start()
     expect(account.rows()).toEqual([])

@@ -1,3 +1,5 @@
+import { remoteFailureKind } from '@gugu/session-core/session-record/contract'
+
 /**
  * 「这次读失败了,要不要自己再试一次?」—— 读时间线**唯一**的重试判据。它不等任何记录:新会话的记录还没写出来时,
  * 宿主先给替身、记录写出来时经订阅推过来(宿主 `record-arrival.ts`,@@@record-arrival)。
@@ -21,6 +23,27 @@
  */
 const TRANSIENT_READ_CODES = new Set(['record_unreadable', 'timeline_failed', 'empty_reply', 'timeout'])
 export const LOAD_RETRY_DELAYS_MS = [600, 1_500, 3_000]
+/** After those: how often a page that shows a copy asks to be subscribed again, for as long as it is looked at. */
+export const LOST_RETRY_MS = 10_000
+
+/**
+ * The host ended the subscription for good: the record never came or watching for it failed, the session is gone from that
+ * machine, or it may no longer be read. The page's error, ❌ subscribed again.
+ */
+export const ENDED_FOR_GOOD: ReadonlySet<string | null> = new Set(['record_not_found', 'record_watch_failed', 'session_not_found', 'SESSION_NOT_FOUND', 'not_granted', 'revoked'])
+/** What only a person puts right: a disk to connect, a sign-in, an app to update. */
+const NEEDS_A_PERSON: ReadonlySet<string | null> = new Set(['journal_unreachable', 'ssh_sign_in_required', 'ssh_host_key_changed', 'server_outdated'])
+
+/** The machine is away and may be back by itself. A code not known counts as this: asking once too often costs less than a page that stays still. */
+export const comesBack = (code: string | null): boolean => !ENDED_FOR_GOOD.has(code) && !NEEDS_A_PERSON.has(code)
+
+/**
+ * How a phone says that it cannot be asked now: its last report to the cloud failed, it does not reach the cloud to check
+ * who reads, or its host gave its own page no answer.
+ */
+const PHONE_AWAY: ReadonlySet<string | null> = new Set(['host_not_ready', 'cloud_transport_uncertain', 'host_call_timeout'])
+/** Nobody answers there, ❌ a machine that answers and cannot read this one record: that one can still be written to. */
+export const unanswered = (code: string | null): boolean => PHONE_AWAY.has(code) || remoteFailureKind(code) === 'machine-unreachable'
 
 export function readRetryDelay(input: {
   code: string | null

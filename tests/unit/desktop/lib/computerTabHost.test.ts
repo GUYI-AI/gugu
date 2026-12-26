@@ -25,7 +25,8 @@ import { acquireBrowserPage } from '@main/core/browser/browser-page-runtime'
 import { liveWindowActivity } from '@main/core/apps/live-window-activity'
 import { observeLiveWindowSources } from '@main/core/app-pages/live-window-source-changes'
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
-import { answerComputerPageRequest, giveBackAccountPages, setComputerPageWindow, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { takeBack } from '@main/core/lent-to-account'
+import { answerComputerPageRequest, browserOfTab, setComputerPageWindow, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 
 const request = () => new AbortController().signal
@@ -159,11 +160,19 @@ describe('computer tabs on this computer', () => {
 
       // The link to the account's process is gone: the window takes back what that account held, and no other's.
       await api.borrow(link, request())
-      giveBackAccountPages('account-b')
+      takeBack('account-b')
       expect(f.giveBack).toHaveBeenCalledTimes(2)
-      giveBackAccountPages('account-a')
+      takeBack('account-a')
       await vi.waitFor(() => expect(f.giveBack).toHaveBeenCalledTimes(3))
     } finally { setComputerPageWindow(null); vi.unstubAllEnvs() }
+  })
+
+  it('finds the browser of a session\'s own web tab by its link, and of nothing else', async () => {
+    f.read.mockResolvedValue([{ scope: 'session', scopeId: 'mine', kind: 'browser', title: 'Order', tabId: 'tab-1', browserId: 'web-1' },
+      { scope: 'session', scopeId: 'mine', kind: 'file', title: 'a.txt', tabId: 'tab-2' }])
+    expect(await browserOfTab('mine', 'gugu-session://mine/tab/tab-1', request())).toBe('web-1')
+    for (const link of ['gugu-session://mine/tab/tab-2', 'gugu-session://mine/tab/gone', 'gugu-session://other/tab/tab-1', 'gugu-chat://mine/tab/tab-1', 'web-1'])
+      expect(await browserOfTab('mine', link, request())).toBeUndefined()
   })
 
   it('has an App tab that is not shown drawn while it is lent, and says when its page does not come', async () => {

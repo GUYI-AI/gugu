@@ -36,3 +36,19 @@ it('shows source metadata only after the viewer can read the original, and navig
   expect(harness.container.querySelector('[data-reference-retracted]')).not.toBeNull()
   for (const text of ['Visible origin', 'Visible author', 'Authorized original body']) expect(harness.container.textContent).not.toContain(text)
 })
+
+it('quotes a linked voice message or file by what it says, never by how it is stored', async () => {
+  harness = createReactHarness()
+  const chatId = '11111111-1111-4111-8111-111111111111', messageId = '22222222-2222-4222-8222-222222222222'
+  const show = async (content: string) => {
+    state.read = { status: 'readable', message: message({ id: messageId, chat_id: chatId, sender_user_id: 'sender', content_type: 'attachment', content }) }
+    await harness.render(<MessageReferenceContent key={content} content={`gugu-chat://${chatId}/${messageId}`} chatId="current" slotMessageId="quote" renderText={text => <p>{text}</p>} />)
+    return harness.container.textContent
+  }
+  const voice = await show('[附件] voice.m4a (audio/mp4)\n[语音] durationMs=1200\n[转写] Meet at three')
+  expect(voice).toContain('Meet at three')
+  expect(voice).not.toContain('durationMs')
+  const file = await show('[附件] list.docx (application/msword)\n[Size] 12\n[Kind] file')
+  expect(file).not.toContain('[Size]')
+  expect(file).not.toContain('[附件]')
+})

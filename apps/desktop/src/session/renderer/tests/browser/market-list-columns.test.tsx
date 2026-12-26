@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest'
-import type { MarketListItem } from '@shared/extensions/market'
 import { MarketRailList, MarketRailRow, MarketShell, MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { MarketList, MarketRow } from '@renderer/features/apps/panel/desktop-market-list'
 import { MarketFeatured } from '@renderer/features/apps/panel/market-featured'
@@ -9,10 +8,7 @@ import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@renderer/features/apps/panel/app-store.css'
 
-const items = ['alpha', 'beta', 'gamma'].map(id => ({
-  manifest: { id, name: id, subtitle: `${id} subtitle`, defaultLocale: 'en' },
-  cloud: { iconUrl: null, firstRun: false },
-})) as unknown as MarketListItem[]
+const items = ['alpha', 'beta', 'gamma'].map(id => ({ id, name: id, subtitle: `${id} subtitle`, icon: <span />, onOpen: () => {} }))
 
 /** @@@market-list: the column count is what fits the list's own width at 256 or more each, 24 apart; no breakpoints. */
 it.each([1280, 1080, 900, 700, 520])('fits as many 256 px columns as the list is wide (market %i px wide)', async (width) => {
@@ -23,7 +19,7 @@ it.each([1280, 1080, 900, 700, 520])('fits as many 256 px columns as the list is
     await harness.render(
       <div className="mk">
         <MarketShell tabs={<span>Apps</span>}>
-          <MarketFeatured items={items} onOpen={() => {}} />
+          <MarketFeatured picks={items} others={[]} />
           <MarketList title="All apps" testId="list">
             {Array.from({ length: 9 }, (_, i) => (
               <MarketRow key={i} testId={`row-${i}`} name={`App ${i}`} icon={<span />} description="One line" onOpen={() => {}} />

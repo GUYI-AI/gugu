@@ -12,7 +12,6 @@
 // (codex-app-server-acp 的 session/fork,仅持久分叉)。
 
 const IDENTITY_BLOCK = /<agent_identity\b[^>]*>[\s\S]*?<\/agent_identity>/
-const SPECIAL_FOCUS_BLOCK = /<special_focus\b[^>]*>[\s\S]*?<\/special_focus>/
 
 const HANDOFF = `<fork_handoff reason="forked_conversation">
 This conversation was forked from another agent's conversation. Everything above this point is that source conversation's history: any identity stated there belonged to the source agent and no longer applies to you. Your identity from now on is the one below.
@@ -32,10 +31,9 @@ export function codexForkHandoffItems(developerInstructions) {
       + '分叉出来的会话会顶着源 agent 的身份跑(openai/codex#19045),拒绝继续(fail-loud)',
     )
   }
-  const focus = text.match(SPECIAL_FOCUS_BLOCK)?.[0]
   return [{
     type: 'message',
     role: 'developer',
-    content: [{ type: 'input_text', text: [HANDOFF, identity, ...(focus ? [focus] : [])].join('\n') }],
+    content: [{ type: 'input_text', text: [HANDOFF, identity].join('\n') }],
   }]
 }

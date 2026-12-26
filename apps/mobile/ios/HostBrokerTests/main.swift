@@ -31,7 +31,7 @@ private final class HTTPFixture {
         }, send: http.send)
         var cases: [String] = [], result: Result<Any, Error>?
         let operation = UUID().uuidString, provision = UUID().uuidString
-        broker.perform(.startProvision(operationId: operation, provisionId: provision, displayName: "fixture", modelId: "catalog-id"), binding: original) { result = $0 }
+        broker.perform(.startProvision(operationId: operation, provisionId: provision, displayName: "fixture", modelId: "catalog-id", locale: "en-US"), binding: original) { result = $0 }
         let request = http.pending[0].0
         let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
         try require(request.url!.path == "/gateway/rest/v1/rpc/start_agent_provision_operation" && request.httpMethod == "POST", "Wrong existing provision endpoint")

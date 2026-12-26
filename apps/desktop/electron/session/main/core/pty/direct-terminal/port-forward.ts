@@ -110,6 +110,8 @@ type ForwardDialContext = {
   readyTimeoutMs: number;
   pollMs: number;
   publish: ForwardPublisher;
+  /** Nobody has closed it since it was asked for. */
+  open: (forward: Forward) => boolean;
 };
 
 async function pickLocalPort(deps: PortForwardDeps, forward: Forward): Promise<number> {
@@ -172,9 +174,9 @@ function spawnForwardChild(
 
 /** 起一次 ssh,等它真的在本机端口上监听。成功 = 本机端口;失败抛 PortForwardError。 */
 async function dialForward(context: ForwardDialContext, forward: Forward, sessionId: string, localPort: number): Promise<number> {
-  const { deps, now, sleep, readyTimeoutMs, pollMs, publish } = context;
+  const { deps, now, sleep, readyTimeoutMs, pollMs, publish, open } = context;
   const spec = await deps.resolve({ deviceId: forward.deviceId, sessionId, localPort, remotePort: forward.remotePort });
-  if (!spec) throw new PortForwardError('not-direct');
+  if (!spec || !open(forward)) throw new PortForwardError('not-direct');
   if (spec.mux) return dialShared(context, forward, spec, spec.mux, localPort);
   publish(forward, { label: spec.label });
   const askpass = spec.askpass ?? null;
@@ -400,7 +402,7 @@ export function createPortForwards(deps: PortForwardDeps) {
     deps.emit(forward.link);
   };
 
-  const context = { deps, now, sleep, readyTimeoutMs, pollMs, publish };
+  const context = { deps, now, sleep, readyTimeoutMs, pollMs, publish, open: (forward: Forward) => forwards.get(forward.key) === forward };
   return {
     /**
      * 持有者 `holder` 要用那台机器的 `remotePort`:已经转好就直接给本机端口,正在转就一起等,没有就转一条。
@@ -465,7 +467,7 @@ export function createPortForwards(deps: PortForwardDeps) {
     /** 这台电脑上的某个端口是不是这台机器某条转发的本机那一头(活着的,或上次用过的);是 ⇒ 远端端口。 */
     remoteForLocal: (deviceId: string, localPort: number) => localForwardDestination(forwards, deviceId, localPort),
 
-    /** 应用退出:所有 ssh 进程一并收掉。 */
+    /** 应用退出,或窗口换了账号:所有 ssh 进程一并收掉。 */
     closeAll(): void {
       for (const forward of forwards.values()) stopForward(deps, forward);
       forwards.clear();

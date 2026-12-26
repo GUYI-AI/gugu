@@ -23,7 +23,7 @@ vi.mock('@renderer/lib/components/titlebar/shell-titlebar', async (original) => 
 vi.mock('@renderer/features/settings/use-app-settings-key', () => ({ useAppSettingsKey: () => ({ settings: { state: 'loading' }, update: () => {} }) }));
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: () => {} }), useWorkspaceSlots: () => ({ pageView: 'home' }), isCurrentView: () => false }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { history: { canGoBack: false } } }));
-vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: () => {} }));
+vi.mock('@renderer/lib/components/nav-buttons', () => ({ togglePage: () => {} }));
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => <button type="button" style={{ flexShrink: 0, width: 34, height: 34 }}>Search</button> }));
 
 let harness: ReturnType<typeof createReactHarness>;

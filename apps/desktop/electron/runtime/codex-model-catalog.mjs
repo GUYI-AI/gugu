@@ -1,5 +1,6 @@
 import { codexStartupKind, tagCodexStartupFailure } from '../../../../packages/core/src/local/codex-startup-failure.mjs'
-// Codex's model metadata for Gugu platform models — rendered from the gateway model directory.
+// The model metadata Gugu hands Codex: platform models (rendered from the gateway model directory) and
+// connections that go through the format converter.
 //
 // Codex sizes context, compaction and reasoning from a per-model descriptor looked up by slug.
 // A gateway alias (`glm-5.3`, …) has no entry in its bundled catalog, so codex builds a fallback
@@ -12,8 +13,8 @@ import { codexStartupKind, tagCodexStartupFailure } from '../../../../packages/c
 // directory). The launcher renders them into a `model_catalog_json` file it owns for the
 // lifetime of the app-server. That file REPLACES codex's bundled catalog, so:
 //  · a platform model codex already knows (same longest-prefix lookup codex does, e.g. `gpt-5.5`)
-//    keeps codex's own entry — prompt, tools, effort ladder — exactly as before; only its slug is
-//    the platform id. The launcher asks the installed codex for that catalog
+//    keeps codex's own entry — prompt, tools, effort ladder — plus the declared levels that ladder
+//    lacks; its slug is the platform id. The launcher asks the installed codex for that catalog
 //    (`codex debug models --bundled`, codex ≥ 0.122), so the entry always matches the binary.
 //  · a model codex has no metadata for gets the gateway's facts over codex's own fallback
 //    descriptor (`model_info_from_slug`, rust-v0.147.0…v0.153.4): the only behaviour that
@@ -25,6 +26,8 @@ import { join } from 'node:path'
 import { CODEX_GENERIC_BASE_INSTRUCTIONS } from './codex-generic-base-instructions.mjs'
 
 export const PLATFORM_MODELS_ENV = 'GUGU_PLATFORM_MODELS'
+/** `1` when this session's connection goes through the bundled format converter (Responses → Chat Completions). */
+export const CONVERTED_CONNECTION_ENV = 'GUGU_CODEX_CONVERTED_CONNECTION'
 
 /**
  * codex's own window for a model it knows nothing about (`model_info_from_slug`: context_window =
@@ -84,12 +87,16 @@ export function bundledEntryFor(id, bundled) {
 
 /** `ModelsResponse` in codex's `model_catalog_json` shape. `bundled` = the installed codex's own catalog. */
 export function codexModelCatalog(facts, bundled) {
+  // The levels this codex can read: those its own table names, and the two no ladder there lists. A word it does not know
+  // fails the whole catalog (0.136.0 on `max`).
+  const spoken = new Set(['none', 'minimal', ...bundled.flatMap((entry) => (entry.supported_reasoning_levels ?? []).map((level) => level.effort))])
   return {
     models: facts.map((model, priority) => {
       const known = bundledEntryFor(model.id, bundled)
+      const efforts = model.efforts.filter((effort) => spoken.has(effort))
       // Listed in directory order, callable over the platform provider's API key.
       const listing = { visibility: 'list', supported_in_api: true, priority }
-      return known ? { ...known, slug: model.id, ...listing } : unknownModelEntry(model, listing)
+      return known ? { ...knownModelEntry(known, efforts), slug: model.id, ...listing } : unknownModelEntry(model, listing, efforts)
     }),
   }
 }
@@ -105,17 +112,26 @@ export function codexAutoCompactLimits(model, configuredWindow) {
   return { defaultTokens: Math.min(model.auto_compact_token_limit ?? ceiling, ceiling), ceiling }
 }
 
-function unknownModelEntry(model, listing) {
+// The directory declares the levels the gateway takes, and codex refuses a change to one its entry does not list: GPT-5.6's
+// own ladder has no `none`, so switching thinking off did not take and the session ran on medium.
+function knownModelEntry(known, efforts) {
+  const listed = known.supported_reasoning_levels ?? []
+  const missing = efforts.filter((effort) => !listed.some((level) => level.effort === effort))
+  return missing.length ? { ...known, supported_reasoning_levels: [...listed, ...missing.map(reasoningLevel)] } : known
+}
+
+function reasoningLevel(effort) {
+  return { effort, description: `reasoning_effort=${effort}` }
+}
+
+function unknownModelEntry(model, listing, efforts) {
   return {
     // ── declared by the gateway directory ──
     slug: model.id,
     display_name: model.displayName,
     context_window: model.contextWindow ?? CODEX_UNKNOWN_MODEL_CONTEXT_WINDOW,
     max_context_window: model.contextWindow ?? CODEX_UNKNOWN_MODEL_CONTEXT_WINDOW,
-    supported_reasoning_levels: model.efforts.map((effort) => ({
-      effort,
-      description: `reasoning_effort=${effort}`,
-    })),
+    supported_reasoning_levels: efforts.map(reasoningLevel),
     ...listing,
     // ── codex's own fallback descriptor, field for field ──
     base_instructions: CODEX_GENERIC_BASE_INSTRUCTIONS,
@@ -126,6 +142,8 @@ function unknownModelEntry(model, listing) {
     include_skills_usage_instructions: false,
     include_plugin_usage_instructions: false,
     include_apps_usage_instructions: false,
+    // Older Codex also gates sending the chosen effort on this flag.
+    supports_reasoning_summaries: efforts.length > 0,
     default_reasoning_summary: 'auto',
     support_verbosity: false,
     default_verbosity: null,
@@ -138,21 +156,31 @@ function unknownModelEntry(model, listing) {
   }
 }
 
+// @@@converter-tools - For a model marked `use_responses_lite` Codex sends its tools as an `additional_tools` input item,
+// and after the first request reports changed tools as developer text. The converter drops that item, so such a model had
+// no `exec`: it could neither call a Gugu tool nor run a command (cc-switch 5.11.4 with Codex 0.179.0 and 0.180.0).
+// Without lite the same tools travel in the request's `tools` field, which the converter carries.
+function forConverter(model) {
+  return { ...model, use_responses_lite: false }
+}
+
 /**
  * Write this launcher's catalog and return the config override that points codex at it, plus the
  * models whose window the directory did not state (the caller logs them).
- * No facts in `env` (a session on the user's own Codex account) → nothing to write.
+ * No facts and no converter in `env` (the user's own account, or a connection Codex reaches directly) → nothing to
+ * write. A converted connection that names no model runs Codex's own default, so its whole bundled catalog is rewritten.
  */
 export async function writeCodexModelCatalog(env, readBundledCatalog) {
   const raw = env[PLATFORM_MODELS_ENV]?.trim()
-  if (!raw) return { args: [], windowUnknown: [], dispose() {} }
-  const facts = platformModelFacts(raw)
+  const converted = env[CONVERTED_CONNECTION_ENV] === '1'
+  if (!raw && !converted) return { args: [], windowUnknown: [], dispose() {} }
+  const facts = raw ? platformModelFacts(raw) : null
   let bundled
   try {
     bundled = JSON.parse(await readBundledCatalog()).models
     if (!Array.isArray(bundled)) throw tagCodexStartupFailure(new Error('no "models" array'), 'protocol')
   } catch (error) {
-    // Without it every platform model codex does know (gpt-5.x) would lose its own metadata.
+    // Without it every model codex does know would lose its own metadata.
     throw tagCodexStartupFailure(new Error(
       `Codex bundled model catalog (codex debug models --bundled) failed: ${error?.message ?? error}`,
       { cause: error },
@@ -160,13 +188,14 @@ export async function writeCodexModelCatalog(env, readBundledCatalog) {
   }
   const dir = await mkdtemp(join(tmpdir(), 'gugu-codex-catalog-'))
   const file = join(dir, 'model-catalog.json')
-  const catalog = codexModelCatalog(facts, bundled)
+  const described = facts ? codexModelCatalog(facts, bundled).models : bundled
+  const catalog = { models: converted ? described.map(forConverter) : described }
   await writeFile(file, JSON.stringify(catalog), { mode: 0o600 })
   return {
     // TOML basic string: JSON escaping is valid TOML for a path, backslashes included.
     args: ['-c', `model_catalog_json=${JSON.stringify(file)}`],
     autoCompactLimits: (modelId, window) => codexAutoCompactLimits(catalog.models.find(model => model.slug === modelId), window),
-    windowUnknown: facts
+    windowUnknown: (facts ?? [])
       .filter((fact) => fact.contextWindow === null && !bundledEntryFor(fact.id, bundled))
       .map((fact) => fact.id),
     // Synchronous on purpose: the bridge disposes from its `exit` handler.

@@ -11,6 +11,8 @@ import type {
 import type { DeviceActionOutcome, DeviceActionRunContext } from '@gugu/core/cloud/deviceActionHost'
 import type { MacHelperClient } from './native/mac-helper-client'
 import type { ExecResult, runJxa } from './mac-scripts'
+import { hostText } from '../../shared/host-localization'
+import { hostCopy } from '../foundation/host-locale-store'
 
 export type Args = Record<string, unknown>
 export type Outcome = DeviceActionOutcome
@@ -26,8 +28,6 @@ export interface ActionGroupDef {
   iconApp?: string
   /** 系统权限没给时,去系统设置的哪一页(x-apple.systempreferences:… / ms-settings:…)。 */
   settingsUrl?: string
-  /** 系统权限没给时给人看的一句「去哪打开」。 */
-  osPermission?: string
   /** 要靠咕咕带的原生助手;它不在(开发环境没编译)时这一组整组不可用、并说清为什么。 */
   needs?: 'macHelper'
   /**
@@ -131,21 +131,20 @@ export const clampInt = (value: number | undefined, fallback: number, min: numbe
 
 /** 本地时间的写法(给 agent 看的说明里共用)。 */
 /** Where a person connects a group, turns an action back on or switches "Deny all" (the settings nav's Device control). */
-export const DEVICE_CONTROL = '咕咕 → Settings → Device control'
+export const DEVICE_CONTROL = 'Gugu → Settings → Device control'
 export const TIME_HINT = 'ISO 8601. Without an offset it is read as this device\'s local time (see `timezone` in device_actions).'
 
 export const MAC_PRIVACY = (pane: string) => `x-apple.systempreferences:com.apple.preference.security?${pane}`
 
 /**
  * 「连接」时请原生助手要一项系统授权(第一次弹 macOS 的授权框),要到了才算连上。
- * kind:calendar / reminders / contacts / location / accessibility / screen(见 native/mac-helper Permissions.swift)。
+ * kind 见 native/mac-helper Permissions.swift。
  */
-export async function requestHelperPermission(ctx: FamilyContext, kind: string, label: string): Promise<Outcome> {
+export async function requestHelperPermission(ctx: FamilyContext, kind: 'calendar' | 'reminders' | 'contacts'): Promise<Outcome> {
   const r = await ctx.deps.macHelper().call<{ status: string; settingsUrl?: string }>('permissions.request', { kind }, { signal: ctx.signal, timeoutMs: 120_000 })
   if (r.status === 'granted') return ok(null)
-  const failed = fail('os_permission', r.status === 'not_determined'
-    ? `macOS 尚未响应：请在这台电脑的系统弹窗中允许咕咕使用「${label}」，然后再次点击「连接」`
-    : `macOS 未允许咕咕使用「${label}」：请在 系统设置 → 隐私与安全性 → ${label} 中开启咕咕，然后再次点击「连接」`)
+  const copy = hostCopy().deviceActions
+  const failed = fail('os_permission', hostText(r.status === 'not_determined' ? copy.permissionPending : copy.permissionDenied, { permission: copy.permissions[kind] }))
   // 缺的是哪一项,设置里就去哪一页(#7317 实测:缺屏幕录制,「连接」却总把人带去辅助功能)。
   return r.settingsUrl ? Object.assign(failed, { settingsUrl: r.settingsUrl }) : failed
 }

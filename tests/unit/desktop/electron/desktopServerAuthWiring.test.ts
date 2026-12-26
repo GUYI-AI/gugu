@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import type { AccountWindowCalls } from '../../../../apps/desktop/electron/account-ready'
 
 function setup(SERVER_MODE: boolean) {
   const invalidate = vi.fn()
@@ -16,9 +17,14 @@ function setup(SERVER_MODE: boolean) {
   const getSupabaseAnonKey = vi.fn(() => 'test-key')
   const process = { pid: 72, kill: vi.fn() }
   const SERVER_LOGIN_ACTION = 'signed-out-help'
+  const serveAccountWindowCalls = vi.fn((_calls: AccountWindowCalls) => {})
+  const powerMonitor = { emit: vi.fn() }
+  const announceVoiceCallHere = vi.fn(async () => true)
+  const recordDeviceSleep = vi.fn()
   const globals = {
+    serveAccountWindowCalls, powerMonitor, announceVoiceCallHere, recordDeviceSleep,
     SERVER_MODE, createServerAuthProvider, getSupabaseUrl, getSupabaseAnonKey, SERVER_LOGIN_ACTION,
-    createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout, stopAccountProcess: vi.fn(), serveAccountAuth: vi.fn(), readAuth: vi.fn(),
+    createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout, stopAccountProcess: vi.fn(), readAuth: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('if (SERVER_MODE) {\n  state.serverAuth =')
@@ -26,6 +32,7 @@ function setup(SERVER_MODE: boolean) {
   if (start < 0 || end < 0) throw new Error('Missing server authentication wiring')
   const { outputText } = ts.transpileModule(`
     const state = { authProvider: null, serverAuth: null }
+    const mainAccount = { adoptSource: (source) => { state.authProvider = source } }
     ${source.slice(start, end)}
     ;state
   `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
@@ -47,6 +54,20 @@ describe('desktop server authentication wiring', () => {
     expect(f.serverAuth).toBeNull()
     expect(f.createServerAuthProvider).not.toHaveBeenCalled()
     expect(f.getSupabaseUrl).not.toHaveBeenCalled()
+    expect(f.serveAccountWindowCalls).not.toHaveBeenCalled()
+  })
+
+  // The account process hosts the sessions; the window hears the computer and passes it on.
+  it('takes the window\'s calls: a voice call, a sleep, and a wake on its own power monitor', async () => {
+    const f = setup(true)
+    const [calls] = f.serveAccountWindowCalls.mock.calls[0]
+    await expect(calls.announceVoiceCall({ sessionId: 's', active: true, callId: 'c', prompt: 'p' })).resolves.toBe(true)
+    expect(f.announceVoiceCallHere).toHaveBeenCalledExactlyOnceWith('s', true, 'c', 'p')
+    const sleep = { since: 1, until: 2, source: 'native-power' as const }
+    calls.deviceSlept(sleep)
+    expect(f.recordDeviceSleep).toHaveBeenCalledExactlyOnceWith(sleep)
+    calls.hostResumed()
+    expect(f.powerMonitor.emit).toHaveBeenCalledExactlyOnceWith('resume')
   })
 
   it('adopts the provider and invalidates device projections before the delayed expiry exit', () => {

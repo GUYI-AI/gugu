@@ -121,18 +121,19 @@ vi.mock('../sessions/agent-question-store', () => ({
   },
 }));
 
-vi.mock('../sessions/session-conversation-read', () => ({ nativeConversationUnread: () => state.nativeUnread, nativeConversationAliases: () => ({}), nativeOwnerNotificationUnread: () => [] }));
+vi.mock('../sessions/session-conversation-read', () => ({ nativeConversationReadSummary: () => ({ nativeUnreadKeys: state.nativeUnread, nativeUnreadAliases: {}, nativeOwnerNotificationUnreadCount: 0, nativeOwnerNotifications: [] }) }));
 const notificationFiles = vi.hoisted(() => new Map<string, string[]>());
 vi.mock('../sessions/owner-notifications', () => ({ ownerNotificationFile: async (sessionId: string, path: string) => notificationFiles.get(sessionId)?.includes(path) ?? false }));
 vi.mock('../sessions/session-conversation-activity', () => ({ nativeConversationActivity: () => null }));
 
 
 // The session index has tests of its own (session-index.db.test.ts); here the timelines it follows are fakes.
-const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0) }));
+const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0), fold: vi.fn(async () => {}) }));
 vi.mock('../session-index/session-index', () => ({
   followSessionIndex: () => () => {},
   prepareSessionIndex: index.prepare,
   indexedTurnCount: index.count,
+  indexFoldedRecord: index.fold,
 }));
 vi.mock('@main/db/client', () => ({
   db: {
@@ -549,6 +550,21 @@ describe('session timeline service', () => {
     await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
   });
 
+  it('an open timeline without a turn asks the record as it is now, and a record that cannot be read is not "never ran"', async () => {
+    const { timeline } = makeTimeline();
+    const base = await timeline.getSnapshot();
+    timeline.getSnapshot = async () => ({ ...base, turns: [] });
+    service.setSessionTimelineFactory(async () => timeline);
+    expect((await service.snapshot({ conversationId: 'conv-1' })).ok).toBe(true);
+
+    index.count.mockReturnValue(0);
+    index.fold.mockImplementationOnce(async () => { index.count.mockReturnValue(1); });
+    await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
+    index.count.mockReturnValue(0);
+    index.fold.mockRejectedValueOnce(new Error('database is locked'));
+    await expect(service.sessionHasRecordedTurn('conv-1')).rejects.toThrow('database is locked');
+  });
+
   it('a reader that merges terminals by id gets only the changed ones and ends up holding what the whole list says', async () => {
     const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
     const { applyBatch, applySnapshot, emptyAgentWatchTimeline } = await import('../../../../../src/components/session-watch/agent-watch-store');
@@ -676,13 +692,6 @@ describe('session timeline service', () => {
     expect([byId.get('conv-1')?.chatId, byId.get('conv-2')?.chatId]).toEqual(['dm-1', undefined]);
   });
 
-  it('a session this Gugu home cannot name is left out of the machine\'s list, and the others load (@@@session-outside-home)', async () => {
-    // Bound elsewhere: its own name was cleared at binding and this home's roster has no record for it.
-    state.rows = [row(), row({ id: 'conv-orphan', config: { agentDisplayName: undefined } })];
-    expect((await service.listSessions()).sessions.map((s) => s.conversationId)).toEqual(['conv-1']);
-    expect(service.listSessionStates().sessions.map((s) => s.conversationId)).toEqual(['conv-1']);
-  });
-
   it('心跳摘要那一份(listSessionStates)不读名录、不报 agent', () => {
     state.rows = [row()];
     expect(service.listSessionStates().sessions[0]).not.toHaveProperty('agent');
@@ -723,6 +732,18 @@ describe('session timeline service', () => {
       ok: false,
       error: { code: 'timeline_unavailable', message: expect.any(String) },
     });
+  });
+
+  // @@@unreachable-journal: a journal behind a disk not connected is said as such, with the link to look at: readers say
+  // where it is and offer a retry, never a generic read failure retried in silence.
+  it('a journal behind a disk not connected is journal_unreachable, its message the link', async () => {
+    const { JournalUnreachableError } = await import('@gugu/session-core/session-record');
+    service.setSessionTimelineFactory(async () => { throw new JournalUnreachableError('/data/session-journal/conv-1.jsonl', '/data/session-journal'); });
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toEqual({
+      ok: false, error: { code: 'journal_unreachable', message: '/data/session-journal' } });
+    // Through the fold process the error keeps its name and link (fold-client `errorFrom`).
+    service.setSessionTimelineFactory(async () => { throw Object.assign(new Error('unreachable'), { name: 'JournalUnreachableError', link: '/data/j' }); });
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: false, error: { code: 'journal_unreachable', message: '/data/j' } });
   });
 
   it('找不到会话报 session_not_found', async () => {
@@ -2611,6 +2632,18 @@ describe('session timeline service', () => {
       expect(state.hostWaits.at(-1)).toEqual({ sessionId: 'conv-1', id: 'host-ask:agent-question:async', open: false, waitKind: 'question' });
       expect(await service.respond({ conversationId: 'conv-1', itemId: 'agent-question:async', kind: 'question', answers: [{ selected: ['one'] }], by: 'desktop' }))
         .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
+    });
+
+    it.each(['session:archived', 'session:deleted'] as const)('on %s, withdraws what its agent asked the person for, and no other session\'s', async event => {
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      state.rows = [row({ runtime: 'acp' }), row({ id: 'conv-2', runtime: 'acp' })];
+      const request = { itemId: 'password:1', kind: 'permission' as const, title: 'Fill?', options: [], origin: { source: 'password' as const, payload: {} } };
+      const [gone, other] = ['conv-1', 'conv-2'].map(id => asks.ask(id, request, { signal: new AbortController().signal }));
+      const { sessionEvents } = await import('../sessions/session-events');
+      sessionEvents._emit(event, 'conv-1');
+      await expect(gone).resolves.toBe('withdrawn');
+      expect(await settled(other!)).toBe('still asked');
+      asks.withdrawAll('conv-2', 'password');
     });
 
     it('leaves a host question pending when sent only an option identifier', async () => {

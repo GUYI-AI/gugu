@@ -155,6 +155,8 @@ export type AcpSpawnContext = {
   env: Record<string, string>;
   /** Absolute path to the resolved host CLI binary (mirrors prompt's CommandContext.cli). */
   cli: string;
+  /** This launch goes inside Gugu's sandbox: the harness must not put its own sandbox inside it. */
+  sandboxed?: true;
   /** Main-process-issued platform credentials. Present only on the private ACP worker path. */
   platform?: AcpPlatformInjection;
   /**
@@ -205,6 +207,20 @@ export type AcpSpawnContext = {
 export type AcpBridgeSource =
   | { kind: 'package'; alias: string; entry: string; pairWith?: 'claude' }
   | { kind: 'app-runtime'; file: string };
+
+/** See `IAcpBehavior.textOnly`. */
+export type AcpTextOnlyRun = {
+  /** The session mode in which this harness asks before it writes or runs anything; set before the prompt. */
+  modeId?: string;
+  /** `_meta` of `session/new`: switches the tools off, or keeps the run out of the harness's own history. */
+  sessionMeta?: Record<string, unknown>;
+  /** Environment the process starts with, for a harness that takes its restriction from there. */
+  env?: Readonly<Record<string, string>>;
+  /** Command-line arguments added after `buildSpawn`'s. */
+  args?: readonly string[];
+  /** Files put in the run's empty directory, its cwd, before it starts: name → content. */
+  files?: Readonly<Record<string, string>>;
+};
 
 export type AcpSpawnResult = {
   command: string;
@@ -326,7 +342,7 @@ export type AcpReviewContext = { cliVersion?: string; autoReviewAllowed?: boolea
   autoReviewer?: { label: string; kind: 'platform' | 'connection' }; autoReviewReason?: string };
 
 /** What the host knows about the one process `connect` talks to. */
-export type AcpConnectContext = AcpReviewContext & Pick<AcpSpawnResult, 'harnessLog'>;
+type AcpConnectContext = AcpReviewContext & Pick<AcpSpawnResult, 'harnessLog'>;
 
 /** A failure explained in the person's language: a session-catalog key and its parameters. */
 export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
@@ -474,6 +490,16 @@ export interface IAcpBehavior {
    * requirement), for flags that only some versions have.
    */
   catalogProbeOverlay?(scratchDir: string, harnessVersion: string | null): { args: string[]; files: Array<{ path: string; content: string }> };
+
+  /**
+   * @@@text-only-run - How this harness answers one prompt as text, for a job that is not a session (drafting a pull
+   * request's title and description). Declared = started this way it offers its model no tool, whatever the person's
+   * own config allows; measured against an endpoint that records each request's tool list (the version is noted at
+   * each declaration). Absent = it cannot be, and is not used for such a job. The runner (`runAcpTextPrompt`) also
+   * gives no MCP server, refuses every permission request and ends the run at any tool call, but none of that is what
+   * keeps a tool from running.
+   */
+  textOnly?: AcpTextOnlyRun;
 
   /**
    * This harness answers `session/new` without a model option and publishes it right after in a

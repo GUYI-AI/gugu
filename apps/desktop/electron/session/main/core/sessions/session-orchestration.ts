@@ -22,6 +22,7 @@ import '@shared/extensions/manifest';
 import '@shared/extensions/file-openers';
 import './session-deferred-messages';
 import './child-harness-default';
+import { sessionLife } from './session-life';
 import { platformOptionId } from '@shared/platform-model-id';
 import {
   listLocalHarnesses,
@@ -96,7 +97,9 @@ function needsCallerActivitySource(
   caller: SessionRow,
 ): action is Extract<SessionAction, { action: 'spawn' | 'message' | 'ask_user' }> {
   return (action.action === 'spawn' || action.action === 'message' || action.action === 'ask_user')
-    && !action.source_link && transportOf(caller) === 'acp';
+    && !action.source_link && transportOf(caller) === 'acp'
+    // Only a session that is up has a turn the action could come from (one whose start failed tells its spawner so).
+    && sessionLife().status(caller.id).kind === 'ready';
 }
 
 async function listCallerHarnesses(caller: SessionRow) {

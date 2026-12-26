@@ -55,6 +55,7 @@ import {
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import { mountGroupFolder, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { agentsForOwner } from '@gugu/core/local/state/agentOwner'
+import { resolveGuguHome } from '@gugu/core/local/state/paths'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
 import { registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
 // #5419 撤回一行没落地的本机身份 = 释放它的本机足迹,与「owner 删 agent」「回收器收 agent」
@@ -117,13 +118,11 @@ export { isImplicitSessionHomeProjectId } from '@gugu/core/shared/sessionProject
 
 /**
  * The project the roster records for a conversation (PROJECT_CACHE_KEY, read back as the session's address): '' for the
- * implicit task home (readers map '' back to it) and on a cloud computer (#7199, `GUGU_CLOUD_COMPUTER=1`).
+ * implicit task home (readers map '' back to it).
  */
-function rosterProjectIdFor(rawProjectId: string | null | undefined, env: NodeJS.ProcessEnv): string {
+function rosterProjectIdFor(rawProjectId: string | null | undefined): string {
   const projectId = (rawProjectId ?? '').trim()
-  if (isImplicitSessionHomeProjectId(projectId)) return ''
-  if (env.GUGU_CLOUD_COMPUTER === '1') return ''
-  return projectId
+  return isImplicitSessionHomeProjectId(projectId) ? '' : projectId
 }
 
 export { defaultTaskAgentName, refreshAgentNamingFacts } from './agent-naming'
@@ -204,15 +203,6 @@ export interface ProvisionedSessionpageAgent {
   guguAgentUserId: string
   /** Canonical owner-agent DM. Group membership is a separate collaboration fact. */
   chatId: string
-  /**
-   * #5323 这个身份的**会话系统块所需字段**,在铸它的那一步就已经全知道。
-   *
-   * 只在**刚铸出来**的那条路上给:persona 那时必然为空(会话页从不设 persona)。
-   * 复用既有身份的那条路给 `undefined` —— 它的 persona 可能被别处改过,调用方仍需去读一次。
-   * ❌ 别为一个自己 0.4 秒前刚写进库的字段再走一趟网络(真机实测 416 ms,与 #4320 同一类)。
-   * 显示名不在这里(#6490):系统块不写名字,agent 要知道就调 profile_whoami。
-   */
-  agentIdentityFacts?: { specialFocus: string | null }
   /** Dynamic facts for the session system bootstrap: the chat this session belongs to; absent when it belongs to none. */
   chatContext?: SessionpageChatContext
   /**
@@ -579,7 +569,6 @@ async function readBindingOf(
   const seat = birthChatSeat(row, (await deps.birthGroupOf?.(sessionId))?.chatId)
   return {
     guguAgentUserId: row.gugu_user_id, chatId: directChatId, ...(seat ? { chatContext: seat } : {}),
-    ...(cloudStateByAgent.get(row.gugu_user_id) === 'pending' ? { agentIdentityFacts: { specialFocus: null } } : {}),
     event: { sessionId, agentUserId: row.gugu_user_id, displayName: row.name ?? '', chatId: directChatId },
   }
 }
@@ -654,8 +643,7 @@ async function provisionLocked(
   deliveryOwnerKind: SessionpageDeliveryOwnerKind,
 ): Promise<ProvisionedSessionpageAgent> {
   const env = deps.env ?? process.env
-  // Task-home and cloud sessions record no project on the roster.
-  const projectId = rosterProjectIdFor(info.projectId, env)
+  const projectId = rosterProjectIdFor(info.projectId)
   const mark = provisionStage(`session ${info.sessionId}`, Date.now())
   mark('provision-begin', { providerId: info.providerId, surface: info.surface })
   // #5331 后台那些云端回写要等前台把名册写完(读-改-写不加锁,撞车就是「Agent 不存在」)。
@@ -897,8 +885,6 @@ async function provisionNewSessionpageAgentBinding(
   return {
     guguAgentUserId,
     chatId: directChatId,
-    // 刚铸的身份:persona 必然为空 —— 不必再去库里读。
-    ...(identityCreated ? { agentIdentityFacts: { specialFocus: null } } : {}),
     // The chat answers in the background (admission); until then the seat is unconfirmed.
     ...(birth ? { chatContext: { chatId: birth.chatId, membership: 'unconfirmed' as const } } : {}),
     ...(admission ? { admission } : {}),
@@ -928,9 +914,13 @@ async function provisionFreshLocalFirst(
   mark('identity-inputs-loaded', { rosterSize: roster.length, minting: true, localFirst: true })
   // #6396 序号只增不减:起点 = max(服务端账本记的这个前缀用到几号, 本机名册里归这个账号的最大号) + 1。
   const rosterNames = agentsForOwner(roster, ownerAuth.userId).map((a) => ({ display_name: a.name }))
-  // The session was named at creation (session-name.ts); binding only makes that name unique.
+  // The session was named at creation (session-name.ts); binding only makes that name unique. No name to mint under: the
+  // session's identity exists and is not in this home (sessionAgentDisplayName). The code leads: an agent sees only the message.
   const requested = info.displayName?.trim()
-  if (!requested) throw new Error(`session ${info.sessionId} reached provisioning without a name`)
+  if (!requested) {
+    // Nothing here changes it: no retry on its own.
+    throw Object.assign(new Error(`session_outside_home: session ${info.sessionId} has no name to mint an identity under; its agent identity is not in this Gugu home (${resolveGuguHome(env)})`), { awaitsPerson: true })
+  }
   const label = getAgentTypeLabel(agentType)
   const displayName = uniqueAgentDisplayName(rosterNames, requested)
   noteAgentName(ownerAuth.userId, displayName, label)

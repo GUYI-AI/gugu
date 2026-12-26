@@ -18,7 +18,7 @@ const SEEN_MS = 500
  * `item` one value: a ↻ where it would be, the sentence for a screen reader only.
  * `stale` the last content is shown: a small ↻ and 「不是最新内容」.
  */
-export type ReadFailedKind = 'page' | 'block' | 'item' | 'stale'
+type ReadFailedKind = 'page' | 'block' | 'item' | 'stale'
 
 export interface ReadFailedProps extends ReadFailedLineProps {
   kind: ReadFailedKind
@@ -26,16 +26,18 @@ export interface ReadFailedProps extends ReadFailedLineProps {
   phoneMessage?: string
   /** Why, in a second smaller line (phone `page` only). */
   reason?: string
+  /** In place of `reason`: what to do about it, shown as written (「…后再试」 is the advice here, not a second 「重试」). */
+  advice?: string
   /** For tests: on the phone's retry button. */
   retryTestId?: string
 }
 
 /** A failed reading where its content would be. A computer shows it as one line (read-failed-line). */
-export function ReadFailed({ kind, phoneMessage, reason, retryTestId, ...line }: ReadFailedProps) {
+export function ReadFailed({ kind, phoneMessage, reason, advice, retryTestId, ...line }: ReadFailedProps) {
   const mobile = useMobileShell()
   if (!mobile) return <ReadFailedLine {...line} />
   const { message, center: _center, onRetry, ...rest } = line
-  return <PhoneReadFailed {...rest} kind={kind} message={phoneMessage ?? message} reason={reason} onRetry={onRetry} retryTestId={retryTestId} />
+  return <PhoneReadFailed {...rest} kind={kind} message={phoneMessage ?? message} reason={reason} advice={advice} onRetry={onRetry} retryTestId={retryTestId} />
 }
 
 /** Drawn on a phone only, where a page needs more than swapping one look for the other. */
@@ -50,12 +52,12 @@ export function OnComputer({ children }: { children: ReactNode }) {
 
 type PhoneProps = Omit<ReadFailedProps, 'center' | 'phoneMessage'>
 
-function PhoneReadFailed({ kind, message, reason, onRetry, className, retryTestId, ...marks }: PhoneProps) {
+function PhoneReadFailed({ kind, message, reason, advice, onRetry, className, retryTestId, ...marks }: PhoneProps) {
   const { t } = useTranslation('common')
   const [reading, setReading] = useState(false)
   // Beside its button a sentence leaves the asking to it, as the computer's line does.
   const said = onRetry ? besideRetry(message) : message
-  const why = reason && onRetry ? besideRetry(reason) : reason
+  const why = advice ?? (reason && onRetry ? besideRetry(reason) : reason)
 
   const retry = async () => {
     if (reading || !onRetry) return

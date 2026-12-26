@@ -7,6 +7,8 @@
  * fetch 与文件目录都注入,单测里换成假的。
  */
 import { egress } from '@gugu/core/shared/egress'
+import { hostText } from '../../../shared/host-localization'
+import { hostCopy } from '../../foundation/host-locale-store'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -55,14 +57,14 @@ export async function downloadServerOnDesktop(options: {
     const want = options.expectVersion
     const first = await readManifest(options.manifestUrl).catch(() => '')
     manifest = first.split(/\s+/)[0] === want ? first : options.fallbackManifestUrl ? await readManifest(options.fallbackManifestUrl) : first
-    if (manifest.split(/\s+/)[0] !== want) throw new DesktopDownloadError(`下载站上没有 ${want} 这一版:${options.manifestUrl}`)
+    if (manifest.split(/\s+/)[0] !== want) throw new DesktopDownloadError(hostText(hostCopy().sshInstall.versionMissing, { version: want, url: options.manifestUrl }))
   } else {
     manifest = await readManifest(options.manifestUrl)
   }
   const [version, sha256, url]: (string | undefined)[] = manifest.split(/\s+/)
-  if (!version || !/^[0-9a-f]{64}$/.test(sha256 ?? '') || !url) throw new DesktopDownloadError(`版本清单格式不对:${manifest.slice(0, 200)}`)
+  if (!version || !/^[0-9a-f]{64}$/.test(sha256 ?? '') || !url) throw new DesktopDownloadError(hostText(hostCopy().sshInstall.badManifest, { manifest: manifest.slice(0, 200) }))
   const installSh = await (await get(options.installUrl)).text()
-  if (!installSh.startsWith('#!')) throw new DesktopDownloadError('安装脚本内容不对')
+  if (!installSh.startsWith('#!')) throw new DesktopDownloadError(hostCopy().sshInstall.notAScript)
 
   const response = await get(url)
   const lengthHeader = Number(response.headers.get('content-length'))
@@ -73,7 +75,7 @@ export async function downloadServerOnDesktop(options: {
   let done = 0
   let lastReport = 0
   try {
-    if (!response.body) throw new DesktopDownloadError('下载站没有返回内容')
+    if (!response.body) throw new DesktopDownloadError(hostCopy().sshInstall.emptyDownload)
     const reader = response.body.getReader()
     for (;;) {
       const { done: finished, value } = await reader.read()
@@ -94,7 +96,7 @@ export async function downloadServerOnDesktop(options: {
   const actual = hash.digest('hex')
   if (actual !== sha256) {
     fs.rmSync(file, { force: true })
-    throw new DesktopDownloadError(`包校验不通过(期望 ${sha256},实际 ${actual})`)
+    throw new DesktopDownloadError(hostText(hostCopy().sshInstall.checksumMismatch, { expected: sha256, actual }))
   }
   return { version, sha256, file, size: done, installSh }
 }

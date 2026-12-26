@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { useCapability } from '@/lib/installationCapabilities';
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
@@ -19,6 +18,7 @@ import { platformModelIdFromOption, platformOptionId } from '@/session/shared/pl
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
 import { billingLinksAvailable } from '@/lib/appLinks';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import { openDashboard } from '@/lib/session/openDashboard';
 import type { ComposerModelUpgrade } from '@gugu/session-ui/react/components';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
@@ -64,7 +64,7 @@ export function useComposerModelOptions(
       if (agentName === null) return undefined;
       const options = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag,
         { connections: records, providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
-      if (!CN_BUILD && providerId && (!records || error)) {
+      if (providerId && (!records || error)) {
         return { ...options, 'custom-models-status': {
           name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
           disabled: true,
@@ -99,8 +99,6 @@ export function assembleComposerModelOptions(
     currentOptionId?: string | null;
   }
 ): Record<string, ComposerModelOption> | null {
-  // China build: every menu lists Gugu models only, never the harness's own tier or a model of the person's own.
-  if (CN_BUILD) { harnessOptions = null; custom = undefined; ownTag = null; }
   const providerId = custom?.providerId ?? custom?.agent?.id;
   const connections = custom?.connections ?? [];
   const visibleHarness = custom ? nativeModelMenuOptions(providerId, connections, harnessOptions) : harnessOptions;
@@ -176,7 +174,9 @@ export function composerModelFooter(
 /** Desktop import counts use the same read-only list as Settings; phone menus keep their existing footer. */
 export function useComposerModelFooter(platformModels: readonly PlatformModelRow[], machine: string | null) {
   const { translate } = useSessionMessages();
-  const billing = useCapability('billing');
+  const installationBills = useCapability('billing');
+  const canPurchase = useAccountCanPurchase();
+  const billing = installationBills && canPurchase;
   const reading = useReplica(customModels, platform.capabilities.modelSettings ? [machine] : null);
   if (reading.state !== 'value') return composerModelFooter(platformModels, machine, translate, billing);
   const pending = reading.value.filter(model => model.pendingImport).length;

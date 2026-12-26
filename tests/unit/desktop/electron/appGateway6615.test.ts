@@ -14,6 +14,7 @@ import {
   SWITCHED_OFF,
   type AppGatewayHost,
 } from '../../../../apps/desktop/electron/app-gateway'
+import { recordSessionSandbox } from '../../../../apps/desktop/electron/foundation/session-sandbox'
 import type { CloudMarketEntry } from '../../../../apps/desktop/src/session/shared/extensions/market'
 import { parseExtensionTabKind, type ExtensionManifest } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import type { CatalogTool } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
@@ -208,6 +209,19 @@ describe('the extension gateway (#6615)', () => {
     const refused = await client.callTool({ name: 'refresh_view', arguments: {} })
     expect(refused).toMatchObject({ isError: true, content: [{ type: 'text', text: "tool refresh_view is for the App's own pages only" }] })
     expect(calls).toHaveLength(0)
+  })
+
+  it('refuses a sandboxed session: the program runs outside its sandbox', async () => {
+    const host = hostOf()
+    hosts.push(host)
+    const { servers } = await buildAppGateway(host, { grantKey: 'taskpage:boxed', ownerUserId: 'owner-1', subjectId: 'agent-boxed', agentId: 'boxed' }, [notes], (message) => { throw new Error(message) })
+    const client = await connect(servers[0]!)
+    recordSessionSandbox('boxed', { write: ['/project'], read: [], keep: [], hide: [], loopback: [], tmp: '/t', handed: '/h', tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }, {})
+    expect(await client.callTool({ name: 'add_note', arguments: {} })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('它在沙盒外运行') }] })
+    expect(calls).toHaveLength(0)
+    recordSessionSandbox('boxed', 'open', {})
+    await client.callTool({ name: 'add_note', arguments: {} })
+    expect(calls).toHaveLength(1)
   })
 
   it('refuses the next call of a running session once the extension may no longer give agents tools', async () => {

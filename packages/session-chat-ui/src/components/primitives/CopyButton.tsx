@@ -26,8 +26,6 @@ type CopyButtonProps = {
    * 收紧成键联合之后，那种写法在编译期就被拒收。
    */
   labelKey?: ChatTranslationKey;
-  /** The text is the agent's words: the host may mark the copy. */
-  agent?: boolean;
 };
 
 export function CopyButton(props: CopyButtonProps) {
@@ -50,7 +48,7 @@ export function CopyButton(props: CopyButtonProps) {
       type="button"
       class={copyButtonInline}
       aria-label={ariaLabel()}
-      onClick={() => copy(props.agent ? commands().agentCopyText?.(props.text) ?? props.text : props.text)}
+      onClick={() => copy(props.text)}
     >
       <Show when={copied()} fallback={<IconCopy />}>
         <IconCheck />

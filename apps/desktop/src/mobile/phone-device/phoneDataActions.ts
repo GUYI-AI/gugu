@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
-import type { PhoneActionDefinition } from './phoneActionCatalog'
+import type { PhoneActionBase, PhoneActionDefinition } from './phoneActionCatalog'
 
 type PhoneDataGroup = 'sms' | 'recordings' | 'photos'
 export interface PhoneDataStatus {
@@ -101,7 +101,7 @@ function readArgs(args: Record<string, unknown>, kind: string): Record<string, u
   return out
 }
 
-type Definition = Omit<PhoneActionDefinition, 'risk' | 'confirm'>
+type Definition = Omit<PhoneActionBase, 'risk'>
 const readOnly = (definition: Definition): PhoneActionDefinition => ({ ...definition, risk: 'low', confirm: 'never' })
 
 export const PHONE_DATA_ACTIONS: readonly PhoneActionDefinition[] = [

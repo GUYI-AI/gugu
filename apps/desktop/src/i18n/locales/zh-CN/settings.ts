@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { zhCNDeviceActionGroups } from '../../../../shared/locale-subtables'
 
 export default {
@@ -15,7 +14,6 @@ export default {
     "cancelling": "正在取消…",
     "continueLocalCleanup": "继续清理本机",
     "code": "邮箱验证码",
-    "smsCode": "短信验证码",
     "resend": "重新发送",
     "cancel": "取消",
     "deleting": "正在注销账号…",
@@ -111,7 +109,6 @@ export default {
     "unlinked": "未绑定",
     "linkGoogle": "绑定 Google",
     "unlinkGoogle": "解绑 Google",
-    "phone": "手机号",
     "sameEmailNote": "登录邮箱与 Google 地址相同，请先更换邮箱再解绑。",
     "working": "正在处理…",
     "retry": "重试",
@@ -272,7 +269,7 @@ export default {
       "notRunning": {
         "status": "服务已停止",
         "title": "启动咕咕服务",
-        "body": "SSH 已连通。启动工作站上的咕咕服务后，即可继续使用智能体。",
+        "body": "SSH 已连通。启动这台设备上的咕咕服务后，即可继续使用智能体。",
         "action": "启动并重连"
       },
       "connected": {
@@ -282,19 +279,19 @@ export default {
       },
       "unreachable": {
         "status": "正在重连",
-        "title": "正在重新连接工作站",
+        "title": "正在重新连接设备",
         "body": "连接恢复后，智能体会在这里继续同步。",
         "action": "立即重试"
       },
       "signInRequired": {
         "status": "需要登录",
         "title": "重新登录 SSH",
-        "body": "工作站要求重新验证身份。验证成功后会回到当前智能体。",
+        "body": "这台设备要重新验证身份。登录后，智能体会继续同步。",
         "action": "登录 SSH"
       },
       "hostKeyChanged": {
         "status": "待核对指纹",
-        "title": "工作站的身份已变化",
+        "title": "设备的身份已变化",
         "body": "已暂停连接。请找管理员独立核对新指纹。",
         "action": "查看指纹"
       },
@@ -358,7 +355,7 @@ export default {
       },
       "offline": {
         "status": "暂时连不上",
-        "title": "还没有连到工作站",
+        "title": "还没有连到设备",
         "body": "请检查设备的网络或电源。原智能体保留在这里。",
         "action": "重新连接"
       },
@@ -374,7 +371,7 @@ export default {
       "manual": "在设备上手动运行",
       "verified": "我已通过独立渠道核对，指纹一致",
       "trust": "更新信任并连接",
-      "promptTitle": "SSH 登录 · {{name}}",
+      "promptTitle": "SSH 登录，{{name}}",
       "backToTask": "返回智能体",
       "heartbeat": "设备心跳",
       "reportedUpdate": "上次上报的更新",
@@ -451,6 +448,39 @@ export default {
       "readFailed": "读取系统权限失败",
       "statusUnknown": "未读取",
       "localAgentOnly": "仅这台手机上的智能体可使用。",
+      "notify": {
+        "askTitle": "打开消息通知",
+        "notifyRow": "通知",
+        "line": { "blocked": "系统里关着", "banner": "横幅没开", "seen": "弹出来了吗" },
+        "seenYes": "看到了",
+        "seenNo": "没有",
+        "maker": {
+          "oppo": { "how": "点「耗电管理」，\n选「完全允许后台行为」。" },
+          "xiaomi": { "how": "点「省电策略」，选「无限制」。" },
+          "huawei": { "how": "在设置里搜「应用启动管理」，找到咕咕，关掉「自动管理」，把弹出的开关都打开。" },
+          "vivo": { "how": "在设置里搜「后台耗电管理」，找到咕咕，选「允许后台高耗电」。" }
+        },
+        "changedYes": "改好了",
+        "allowMain": "允许",
+        "backgroundRow": "后台运行",
+        "open": "去打开",
+        "later": "以后再说",
+        "sampleName": "周报助手",
+        "sampleText": "本周周报写好了，等你看",
+        "sampleTime": "现在",
+        "rows": {
+          "guide": "打开消息通知",
+          "allow": "允许通知",
+          "banner": "横幅",
+          "bannerText": "从屏幕顶上弹出来",
+          "background": "后台运行",
+          "backgroundText": "离开咕咕后也能收到消息",
+          "vibration": "震动",
+          "on": "已开启",
+          "off": "未开启",
+          "look": "去查看"
+        }
+      },
       "setupTitle": "设置这台手机",
       "setupBack": "返回咕咕",
       "setupDone": "完成",
@@ -622,7 +652,6 @@ export default {
     },
     "link": {
       "afterVerify": "独立核对指纹后，在本机移除这台设备的旧记录，再重新连接。",
-      "startService": "请在设备上运行 gugu-server start，然后重新连接。",
       "deviceGone": "这台设备已从你的设备列表移除。",
       "connectFailed": "未能重新连接这台设备。",
       "disconnectFailed": "未能断开设备连接。",
@@ -636,7 +665,6 @@ export default {
       "confirmationRequired": "更新「{{name}}」上的咕咕需要重启，你可以选择重启时间。",
       "waitingIdle": "「{{name}}」有智能体在运行，空闲后自动更新。",
       "updateNow": "现在重启更新",
-      "later": "稍后",
       "updateNowConfirm": "现在重启「{{name}}」上的咕咕？正在运行的智能体可能被中断。",
       "confirmRestart": "重启",
       "reinstall": "「{{name}}」上的咕咕 server 版本过旧，无法自动更新。请在该设备上重新运行安装命令：",
@@ -658,14 +686,14 @@ export default {
       "user": "系统用户",
       "from": "从这个地址发起",
       "code": "短码",
-      "warning": "仅当你本人刚在该设备上执行了 gugu-server login 时才点击允许。请勿批准他人发来的链接。",
+      "warning": "仅当你本人刚在该设备上执行了 {{command}} login 时才点击允许。请勿批准他人发来的链接。",
       "allow": "允许 {{host}} 登录",
       "deny": "不是我，拒绝",
       "close": "关闭",
       "final": {
         "approved": { "title": "已允许", "body": "{{host}} 将在几秒内完成登录，随后显示在设备列表和「在哪跑」中。" },
         "denied": { "title": "已拒绝", "body": "此登录请求已被拒绝，该设备不会登录你的账号。" },
-        "expired": { "title": "短码已过期", "body": "短码 15 分钟内有效。请在该设备上重新执行 gugu-server login。" },
+        "expired": { "title": "短码已过期", "body": "短码 15 分钟内有效。请在该设备上重新执行 {{command}} login。" },
         "refused": { "title": "已达机器上限" }
       }
     },
@@ -713,7 +741,6 @@ export default {
         "waiting": "等待机器上线…",
         "appeared": "{{name}} 已添加"
       },
-      "installingOn": "正在添加 {{target}}",
       "steps": {
         "connect": "连接",
         "detect": "识别系统",
@@ -781,7 +808,7 @@ export default {
       },
       "warnings": {
         "lingerMissing": "请管理员运行下面这条命令，否则断开 SSH 或重启后咕咕 server 会停。",
-        "noReboot": "没有可用的 crontab，重启后需运行 gugu-server service install。",
+        "noReboot": "没有可用的 crontab，重启后需运行 {{command}} service install。",
         "runsAsRoot": "正以 root 连接，智能体将能改动整台机器的文件。建议改用普通用户。"
       },
       "failedAt": "在「{{step}}」步骤失败",
@@ -804,6 +831,7 @@ export default {
         "noExec": "家目录所在磁盘禁止执行程序（noexec）。请联系管理员或换用其他机器。",
         "noDownloadSite": "请先为自己的后端构建咕咕 server 安装包，放到自己的下载站。构建桌面端时，用 GUGU_SERVER_DOWNLOAD_BASE 指定该站点。",
         "otherBackend": "下载站提供的咕咕 server 连的是另一个后端。请发布为当前后端构建的安装包。",
+        "installerOutdated": "下载站上的安装脚本太旧。请先更新下载站上的 install.sh，然后重试。",
         "desktopDownloadFailed": "下载咕咕 server 失败。请检查这台电脑的网络。",
         "uploadFailed": "传输到该设备失败，请重试。",
         "installFailed": "安装未完成，请重试。",
@@ -890,7 +918,7 @@ export default {
       "signInNoAccount": "打开咕咕并以此账号登录，该设备将显示在上方。",
       "steps": {
         "mac1": "打开下载的 .dmg，将「咕咕」拖入「应用程序」。",
-        "mac3": "如需让助理在该 Mac 上创建日程、读取文件，请在其咕咕中打开「设置 → 设备 → 这台电脑能做的事」并连接。",
+        "mac3": "如需让助理在该 Mac 上创建日程、读取文件，请在其咕咕中打开「设置 → 本机控制」并连接。",
         "windows1": "运行下载的安装程序。",
         "desktop3": "智能体可在这台电脑上运行；助理调用日历、文件等功能目前仅支持 Mac。",
         "linux1": "授予运行权限：右键文件 →「属性」→ 打开「允许作为程序执行」，或在终端运行下面的命令。",
@@ -932,7 +960,6 @@ export default {
       "sshHostKeyChanged": "SSH 主机指纹已变更",
       "sshOldEntry": "旧记录：{{location}}",
       "expired": "登录已失效（{{time}}起）",
-      "offlineHint": "请在该设备上运行 gugu-server status 查看原因。",
       "relogin": "重新登录",
       "reloginHint": "经 SSH 重新登录，智能体和文件保留",
       "signedOut": "已退出登录"
@@ -954,7 +981,7 @@ export default {
       "rolledBack": "更新失败，已回退",
       "rolledBackHint": "{{version}} 未能运行，已回退到 {{restored}}。",
       "serverTooOld": "需要更新",
-      "serverTooOldHint": "请更新该设备上的咕咕，以使用这些功能。"
+      "serverTooOldHint": "请更新该设备上的咕咕，才能使用全部功能。"
     },
     "offline": "离线",
     "online": "在线",
@@ -1135,7 +1162,7 @@ export default {
     "invalidTier": "无法读取会员信息，请更新应用后重试"
   },
   "model": {
-    "membersOnly": CN_BUILD ? '当前账号无法使用以下模型' : "开通会员后可用",
+    "membersOnly": "开通会员后可用",
     "noMatch": "没有匹配的模型",
     "providerName": "咕咕",
     "providedDescription": "咕咕账号自带",
@@ -1279,13 +1306,22 @@ export default {
     "password": "密码",
     "listSeparator": "、",
     "levelRead": "可读",
-    "levelWrite": "可写",
+    "levelWrite": "可读写",
     "secretOn": "{{label}}保密",
     "secretOff": "{{label}}不保密",
     "secretOnHint": "保密：智能体无法读取该值，仅由咕咕代填。点击改为不保密",
     "secretOffHint": "不保密：已授权的智能体可读取该值。点击改为保密",
     "add": "添加",
     "intro": "安全存储密码以供你的智能体使用。",
+    "missing": "找不到以前存的密码",
+    "missingInstruction": "这台电脑上的密码文件不见了。如果是你移走的，把整个密码文件夹放回原处再重试；找不回来，就从空白开始。其他电脑上可能还有，从空白开始后可以从那里同步过来。",
+    "missingSynced": "这台电脑上的密码文件不见了。连上网络后会自动从云端恢复。",
+    "missingUnopened": "云端存有你的密码，但暂时恢复不了。请稍后重试，或把咕咕更新到最新版本。",
+    "missingRetry": "重试",
+    "startEmpty": "从空白开始",
+    "startEmptyTitle": "从空白开始？",
+    "startEmptyBody": "这台电脑上将没有任何已存的密码。以后找回原来的文件，把整个密码文件夹放回去仍能使用，但会换掉这期间新存的密码。",
+    "startEmptyAction": "从空白开始",
     "search": "搜索密码",
     "searchPlaceholder": "搜索名称、网站或账号",
     "clearSearch": "清除搜索",
@@ -1320,6 +1356,7 @@ export default {
     "save": "保存",
     "hide": "隐藏",
     "showVerified": "显示（需要验证本人）",
+    "showOnMac": "只有 Mac 上的咕咕能显示原文",
     "secret": "保密",
     "edit": "编辑",
     "authorizedAgents": "已授权的智能体",
@@ -1332,13 +1369,10 @@ export default {
     "deleteBody": "删除后智能体不能再用它登录。网站上的密码不受影响。",
     "permission": "权限",
     "revoke": "取消授权",
-    "searchAgents": "搜索智能体",
-    "searchAgentsPlaceholder": "搜索智能体",
     "grantsNote": "不在名单里的智能体，每次使用都要你在私聊里允许。",
     "removedAgent": "已移除的智能体",
     "noGrants": "暂无授权",
-    "grantAgent": "授权智能体",
-    "chooseSubject": "选择智能体",
+    "grantAgent": "授权",
     "noCandidates": "暂无可选项",
     "newDevice": "新设备",
     "deviceRequestLabel": "新设备请求使用密码",
@@ -1388,6 +1422,7 @@ export default {
     "recover": "恢复",
     "bellSave": "请求保存 {{site}} 的密码",
     "bellUse": "请求使用 {{site}} 的密码",
+    "bellRun": "请求用你的密钥运行「{{name}}」",
     "bellDevice": "请求使用你的密码",
     "errors": {
       "systemStorage": "这台电脑的系统密码存储不可用，请稍后重试。",
@@ -1395,6 +1430,8 @@ export default {
       "invalidInput": "请填写 https 网址、账号和密码；字段名不能重复。",
       "stale": "该密码已被修改，请返回后重试。",
       "recoveryInvalid": "恢复码不正确，请核对后重新输入。",
+      "replaced": "这台电脑上的密码文件被换成了另一份，刚才的改动没有保存。请再试一次。",
+      "syncing": "正在同步这台电脑上的密码，刚才的改动没有保存。请保持联网，稍等后再试。",
       "generic": "暂时无法完成，请稍后重试。"
     }
   }

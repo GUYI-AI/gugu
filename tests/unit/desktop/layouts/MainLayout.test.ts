@@ -1079,6 +1079,29 @@ describe('MainLayout', () => {
     expect(harness.container.querySelector('[data-phone-tabbar]')).toBeNull()
     expect(pager.style.overflowX).toBe('hidden')
   })
+  it('keeps the way back to a conversation while a linked page of the organization tab opens another of its pages', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    chatStoreMock.chats = [{ id: 'chat-1' }]
+    chatStoreMock.activeChatId = 'chat-1'
+    let openPhoneTab: (linked?: boolean) => void = () => {}
+    const { useNavigation } = edition.shell
+    edition.shell.useNavigation = (input) => { openPhoneTab = input.openPhoneTab }
+    edition.shell.phoneTab = {
+      useEntry: () => ({ label: '团队', pending: 0 }),
+      Page: ({ leaveLink }) => createNode('button', { 'data-testid': 'mock-team-page', onClick: leaveLink }),
+    }
+    onTestFinished(() => { edition.shell.useNavigation = useNavigation; delete edition.shell.phoneTab })
+    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    await clickElement(harness.container.querySelector('[data-testid="mock-chat-row"]') as HTMLElement)
+    const area = () => harness.container.querySelector('[data-testid="mock-chat-area"]')
+    await act(async () => { openPhoneTab(true) })
+    expect(area()?.getAttribute('data-hidden')).toBe('true')
+    // The page a link opened asks for another page of the same tab, then the person backs out of both.
+    await act(async () => { openPhoneTab(false) })
+    await clickElement(harness.container.querySelector('[data-testid="mock-team-page"]') as HTMLElement)
+    expect(area()?.getAttribute('data-hidden')).toBe('false')
+  })
   it('keeps a single settings page in the pager and locks it only while viewing a detail', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
@@ -1529,7 +1552,7 @@ it.each(['group', 'topic'] as const)('keeps a private annotated image private in
   } })) })
   expect(chatStoreMock.setDraftWhisper).toHaveBeenCalledWith(target, 'agent')
   expect(chatStoreMock.setDraftQuote).not.toHaveBeenCalled()
-  expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png' }) })])
+  expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png' }), onlyTo: 'agent' })])
 })
 
 // Links and notifications retain the topic address. A file with no conversation to open from opens in the shared source
@@ -1627,6 +1650,11 @@ describe('MainLayout: opening a topic on the desktop', () => {
     // Nothing is read before the conversation opens: a tap on a slow or lost line still moves at once.
     expect(chatServiceMock.getMessageById).not.toHaveBeenCalled()
     expect((window as unknown as Record<string, unknown>)[filters]).toEqual(['group'])
+    // What an agent said on its own is no message of the conversation: the tap opens it and looks for none.
+    revealRoute.asked.mockClear()
+    await act(async () => { notificationClicks.listener!({ chatId: SRC }) })
+    expect(chatStoreMock.setActiveChatId).toHaveBeenLastCalledWith(SRC)
+    expect(revealRoute.asked).not.toHaveBeenCalled()
   })
 })
 

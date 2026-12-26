@@ -33,7 +33,7 @@ export const StagedSection = observer(function StagedSection() {
   const diffView = sessionView.diffView;
   const changesView = diffView?.changesView;
 
-  const changes = git.stagedFileChanges;
+  const changes = changesView?.held ? [] : git.stagedFileChanges;
   const hasChanges = changes.length > 0;
 
   const _activeDiff = activeDiffResource(sessionView.activePane);

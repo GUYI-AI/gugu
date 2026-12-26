@@ -13,6 +13,11 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useToast } from '../toastContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
+import { useContactAliases } from '@/hooks/useContactAliases'
+import { shownAs } from '@/lib/contactDisplayName'
+import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
+import { useChatStoreReader } from '@/store/chatContext'
 import { annotateCaption, type AnnotateDocument } from './annotateModel'
 import { annotationItem, hasAnnotationSource } from './annotateSource'
 
@@ -20,6 +25,8 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
   const { t } = useTranslation('main', { keyPrefix: 'imageAnnotate' })
   const { toast } = useToast()
   const mobile = useMobileShell()
+  const readChat = useChatStoreReader()
+  const aliases = useContactAliases()
   const { copied, confirm } = useCopyConfirmation(doc)
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const running = useRef(false)
@@ -33,6 +40,15 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
     catch (failure) { setError(messageForUser(failure)) }
     finally { running.current = false; setBusy(false) }
   }
+  // A whisper's annotation never joins what the box already holds for other readers.
+  const refuseOtherReaders = (chatId: string, peer: string) => {
+    const box = readChat()
+    const to = box.draftWhispers[chatId]
+    if (to === peer) return
+    const comments = sessionAnnotations.forConversation({ kind: 'chat', chatId }).items
+    if (!box.drafts[chatId]?.trim() && !box.draftAttachments[chatId]?.length && !comments.length) return
+    throw new Error(to ? t('boxForOther', { name: shownAs(box.identitiesById[to]?.display_name ?? to, aliases[to]) }) : t('boxForEveryone'))
+  }
   const putInComposer = () => run(async () => {
     if (item.replace) {
       await item.replace(new File([await output()], filename, { type: 'image/png' }), annotateCaption(doc, ''))
@@ -44,7 +60,8 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
     if (!session) throw new Error(t('notSignedIn'))
     // Not a quote, but the original's audience: a whisper's annotation goes back to the same pair.
     const original = source.messageId ? await chatService.getMessageById(source.messageId, session.user.id) : undefined
-    const delivery = original?.chat_id === source.chatId ? resolveReplyDelivery({ senderUserId: session.user.id, source: original }) : null
+    const delivery = original?.chat_id === source.chatId ? resolveReplyDelivery({ senderUserId: session.user.id, source: original,
+      ownsAgent: (id) => isOwnedAgent(readChat().identitiesById[id], session.user.id) }) : null
     if (source.messageId && !delivery) throw new Error(t('originalUnavailable'))
     const blob = await output()
     const detail = await composeInChat({ account: async () => ({ token: session.access_token, userId: session.user.id }) }, {
@@ -52,7 +69,9 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
       images: [{ name: filename, type: 'image/png', bytes: await blob.arrayBuffer() }],
     })
     // The annotated image is the new content; the original is not quoted (owner 11-07).
-    composeChatDraft({ ...detail, ...(delivery?.isWhisper ? { whisperTo: delivery.toUserIds[0] } : {}) })
+    const peer = delivery?.isWhisper ? delivery.toUserIds[0] : undefined
+    if (peer) refuseOtherReaders(detail.chatId, peer)
+    composeChatDraft({ ...detail, ...(peer ? { whisperTo: peer } : {}) })
     onDone()
   })
   const copy = () => run(async () => { await writeImageBlobToClipboard(await output()); if (mobile) confirm(); else toast(t('copied'), 'success') })

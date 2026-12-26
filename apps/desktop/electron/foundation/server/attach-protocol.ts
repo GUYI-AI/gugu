@@ -16,6 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 export const ATTACH_PROTOCOL_VERSION = 1;
 
@@ -239,7 +240,7 @@ export function ptyAttachSocketPath(dataDir: string, platform = process.platform
     const hash = createHash('sha256').update(path.win32.resolve(dataDir).toLowerCase()).digest('hex');
     return '\\\\.\\pipe\\gugu-pty-' + hash;
   }
-  const preferred = path.join(dataDir, 'run', 'pty-attach.sock');
+  const preferred = dataPath(dataDir, 'run', 'pty-attach.sock');
   if (Buffer.byteLength(preferred, 'utf8') <= SOCKET_PATH_LIMIT) return preferred;
   const hash = createHash('sha256').update(dataDir).digest('hex').slice(0, 16);
   return path.posix.join('/tmp', `gugu-pty-${hash}`, 'pty-attach.sock');

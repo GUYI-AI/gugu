@@ -26,7 +26,6 @@ export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, dev
     // The box is this press's while the folder is made ready: typing, attaching or a later press ends it.
     const claim = { hiddenContext: '', sendWhenReady: false };
     draft.setPrompt(''); // the words of an earlier press
-    draft.setFailedCreationInput(null);
     draft.setDeliveryError(null);
     draft.setHandoff(claim);
     const { folder: path, file } = await rpc.app.prepareExample(card.example.id, locale);

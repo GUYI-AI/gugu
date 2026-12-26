@@ -2,64 +2,60 @@
 
 English | [简体中文](self-hosting.zh-CN.md)
 
-Store accounts, messages and attachments in your own Supabase project, run the client from source, and use your local Agent CLI login or your own model API configuration.
+Store accounts, messages and attachments in your own Supabase project, connect the released Gugu app to it, and use your local Agent CLI login or your own model API configuration.
 
 ## Prerequisites
 
-- Git, the Node version in [`.node-version`](../../.node-version), and the pnpm version in [`package.json`](../../package.json).
-- On macOS, Xcode command line tools to compile native modules.
-- On Linux, install `make`, `g++`, Python 3 and `curl`. Leave memory available for type checking. One build ran out of memory in a 7 GB container. Actual requirements depend on the checkout and concurrent jobs.
+- Git, Node 24 and pnpm 10.28.2 on the computer that installs the backend.
 - A dedicated Supabase Cloud project or a [Linux server with Docker](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md). Use SMTP for sign-in codes outside local testing.
 - An installed and authenticated Agent CLI, such as Claude Code or Codex, or your own model API configuration.
 
 ## Install the community backend
 
-Clone the client and community backend into neighboring directories:
-
 ```sh
-git clone --branch dev https://github.com/GUYI-AI/gugu.git
 git clone --branch dev https://github.com/GUYI-AI/gugu-backend.git
 ```
 
-For Docker, run the [Linux installer](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md) with `--client-dir ../gugu`, then continue with client setup. For Cloud, follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
+For Docker, run the [Linux installer](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md), then [connect the app](#connect-the-app). For Cloud, follow the backend's [self-hosting guide](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md) to prepare the project, configure SMTP, and set `SUPABASE_PROJECT_REF` and `SUPABASE_ACCESS_TOKEN` locally. Then initialize it:
 
 ```sh
 cd gugu-backend
 pnpm install --frozen-lockfile
-pnpm run setup --client-dir ../gugu
+pnpm run setup
 ```
 
-Here, `setup` is a repository script, so use `pnpm run setup`; `pnpm setup` is pnpm's built-in command. Initialization writes the client's `.envs/local.env` with public connection settings only. Keep administration tokens in your local environment, outside the client and Git.
+Here, `setup` is a repository script, so use `pnpm run setup`; `pnpm setup` is pnpm's built-in command. The script prints the server address when it is done. Keep administration tokens in your local environment, outside Git.
 
-## Start the client
+## Connect the app
+
+Install the released Gugu app from the [download page](https://gugu.nextmind.space/en/#downloads), on every computer and phone that will use your backend. On the sign-in screen choose **Connect to your own Gugu**, enter the address of your backend, and sign in with an emailed code. For Supabase Cloud the address is `https://<ref>.supabase.co`; the installer prints it at the end. The backend needs the `server-info` function, which setup deploys.
+
+After signing in, use your local CLI login, or sign in to a plan or add a model under Settings → Models, then create a local agent.
+
+The address must be reachable from each device:
+
+- Phones connect over HTTPS only; the desktop app also accepts `http://`. An Android phone also needs a certificate from a publicly trusted authority: with a self-signed certificate or a private (internal) authority it will most likely fail to connect, and the app only says “This server does not answer. Check that it is running”.
+- A Docker backend without HTTPS listens on `127.0.0.1` of the server only. For a trial, forward the same port over SSH and leave the command running: `ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <user>@<server>`, then connect to `http://127.0.0.1:8000`. Port 8025 is the test inbox with everyone's sign-in codes, so forward it only for yourself.
+- With a certificate from a private authority, install its root certificate in the system store and also start the desktop app with `NODE_EXTRA_CA_CERTS=/path/to/root.crt`. Without the second step, text messages can work while files fail to send. Certificates from a public authority need neither.
+
+## Run the client from source
+
+You need this only to change the client or to make builds of your own. Clone it next to `gugu-backend` and let setup write its connection file:
 
 ```sh
+git clone --branch dev https://github.com/GUYI-AI/gugu.git ../gugu
+pnpm run setup --client-dir ../gugu
 cd ../gugu
 pnpm install --frozen-lockfile
 pnpm rebuild:native
 GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 ```
 
+For Docker, add `--client-dir ../gugu` to the Linux installer's command instead. Setup writes `.envs/local.env` with public connection settings only, so you can copy it to another computer that builds the client.
+
+On macOS you need the Xcode command line tools to compile native modules. On Linux, install `make`, `g++`, Python 3 and `curl`, and leave memory available for type checking. One build ran out of memory in a 7 GB container. Actual requirements depend on the checkout and concurrent jobs.
+
 Run `rebuild:native` after each dependency installation to compile native modules for Electron. `GUGU_DB_TARGET=local` selects `.envs/local.env`; the launch script sets isolated `GUGU_HOME` and `GUGU_USER_DATA_DIR` paths and prints the directories, debugging port and log location. See [development tools](development-tools.md) to customize the development directories.
-
-After signing in, use your local CLI login, or sign in to a plan or add a model under Settings → Models, then create a local agent.
-
-### Connect another computer
-
-Every computer builds its own client. Clone the client there and copy `.envs/local.env` from the first computer into the same place. It holds only public connection settings, so you can send it to the people who use your backend. Then follow [Start the client](#start-the-client).
-
-The address in that file must be reachable from the other computer:
-
-- With HTTPS configured for your Docker backend, or with Supabase Cloud, the file works as it is.
-- A Docker backend without HTTPS listens on `127.0.0.1` of the server only. For a trial, forward the same port over SSH and leave the command running: `ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <user>@<server>`. Port 8025 is the test inbox with everyone's sign-in codes, so forward it only for yourself.
-
-With a certificate from a private authority, install its root certificate in the system store and also start the client with `NODE_EXTRA_CA_CERTS=/path/to/root.crt`. Without the second step, text messages can work while files fail to send. Certificates from a public authority need neither.
-
-When the backend address changes, run setup again, copy the new file to every computer and restart the clients. Accounts and messages stay on the backend.
-
-### Connect without building a client
-
-A client that already points somewhere else can connect to your backend from its sign-in screen: choose **Connect to your own Gugu** and enter the address. The backend needs the `server-info` function, which setup deploys. Phones connect over HTTPS only; the desktop app also accepts `http://`. An Android phone also needs a certificate from a publicly trusted authority: with a self-signed certificate or a private (internal) authority it will most likely fail to connect, and the app only says “This server does not answer. Check that it is running”.
 
 ## Headless servers
 
@@ -84,7 +80,7 @@ The official download site only serves packages for the official backends. If yo
 
 Update both copies of the installer from current sources and start the rebuilt desktop app. Both the curl and wget commands pass your download site (`GUGU_SERVER_DOWNLOAD_BASE`) and desktop backend URL (`GUGU_SERVER_BACKEND`) to the installer. The target machine needs access to your backend and, for manual installation, your download site. The installer refuses older packages that lack a backend identity.
 
-To approve `gugu-server login`, copy the complete link from the terminal. In the signed-in Gugu desktop app connected to the same backend, open **Settings → Devices → Add a machine → Remote tunnel** and paste it under the install command. Check the machine name and short code, then choose **Allow** only if you just started this request. Keep the link private. Some Supabase gateways prevent web forms from submitting or [display them as plain text](https://supabase.com/docs/guides/functions/limits). In-app approval works without a separate website.
+To approve `gugu-server-beta login`, copy the complete link from the terminal. In the signed-in Gugu desktop app connected to the same backend, open **Settings → Devices → Add a machine → Remote tunnel** and paste it under the install command. Check the machine name and short code, then choose **Allow** only if you just started this request. Keep the link private. Some Supabase gateways prevent web forms from submitting or [display them as plain text](https://supabase.com/docs/guides/functions/limits). In-app approval works without a separate website.
 
 ## Your website (share links, Google sign-in, legal pages)
 

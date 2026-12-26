@@ -11,17 +11,18 @@ import { handlesServerLogin } from './inAppLinks'
 import { resolveShareLinkRoute, type QrScanRoute } from './qrScanRoute'
 import { isOwnLink } from '@gugu/core/shared/siteOrigin'
 import { edition } from '@gugu/edition/shared'
+import type { LinkOpenOutcome } from '../../session/shared/extensions/open-link'
 import { readMobileShell } from '../../hooks/useMobileShell'
 
 /** One shell request for a resolved target, shared by the main and session renderer roots. */
 export const OPEN_LINK_TARGET = 'gugu:open-link-target'
 export type SenderFile = { path: string; at?: FilePlace }
 /** `beside`: a Ctrl/Cmd-click (a message's avatar): the sender's 1:1 opens beside what the screen view shows, as a row's does. */
-export type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
+type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
 /** A share link (a group invite, a contact): it opens where a scan of its code does. */
-export type ShareLinkTarget = { kind: 'share'; route: QrScanRoute }
+type ShareLinkTarget = { kind: 'share'; route: QrScanRoute }
 /** A sign-in link the edition takes (`isAccountLink`), whether the system opens it or a message carries it. */
-export type AccountLinkTarget = { kind: 'account-link'; link: string }
+type AccountLinkTarget = { kind: 'account-link'; link: string }
 export type LinkNavigation = {
   target: GuguLinkTarget | SenderChatTarget | ShareLinkTarget | AccountLinkTarget
   /** The message it was clicked in: its chat is where a file's tab waits for the host's answer. */
@@ -121,13 +122,23 @@ export async function openTarget(target: OpenTarget, groupParticipantRequestId?:
         const { i18n } = await import('../../i18n')
         throw new Error(i18n.t('messaging:agent.turnFailure.reply.sessionUnavailable'))
       }
-      throw new Error(`${outcome.name}: ${outcome.detail ?? outcome.reason}`)
+      throw new Error(await openFailureMessage(outcome))
     }
     return true
   } catch (error) {
     if (target.kind === 'file') throw new Error(await fileFailureMessage(target), { cause: error })
     throw error
   }
+}
+
+const OPEN_FAILURE = {
+  'not-installed': 'appNotInstalled', disabled: 'appDisabled', 'no-such-tab': 'appNoSuchTab', 'no-session': 'appNoSession',
+} as const
+
+async function openFailureMessage({ reason, name, detail }: Extract<LinkOpenOutcome, { kind: 'failed' }>): Promise<string> {
+  if (reason === 'open-failed') return `${name}: ${detail ?? reason}`
+  const [{ i18n }] = await Promise.all([import('../../i18n'), import('../../i18n/registerLinksCatalog')])
+  return i18n.t(`links:${OPEN_FAILURE[reason]}`, { name })
 }
 
 async function fileFailureMessage(target: Extract<GuguLinkTarget, { kind: 'file' }>): Promise<string> {
@@ -161,4 +172,13 @@ export function followLink(raw: string | OpenTarget, source?: Pick<LinkSource, '
   const asked = ++followed
   void opened.catch((error: unknown) => { if (asked === followed) notify({ tier: 'error', title: error instanceof Error ? error.message : String(error) }) })
   return true
+}
+
+/**
+ * A link the OS handed the app: any web page can, so only what names a place in this app is opened; nothing is said of
+ * any other. Sign-in answers and invitations never come here (opened-link-mailbox.ts).
+ */
+export function followOpenedLink(raw: string): void {
+  const target = parseGuguLink(raw)
+  if (target) followLink(target)
 }

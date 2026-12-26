@@ -21,7 +21,7 @@ describe('the vault key under the system protection of each platform', () => {
     state.available = true
     for (const platform of ['win32', 'linux']) {
       on(platform)
-      const keys = systemVaultKeyProtector(null), key = Buffer.alloc(32, 7)
+      const keys = systemVaultKeyProtector(async () => {}), key = Buffer.alloc(32, 7)
       const wrapped = await keys.wrap(key, 'binding-a')
       expect(await keys.unwrap(wrapped, 'binding-a')).toEqual(key)
       await expect(keys.unwrap(wrapped, 'binding-b')).rejects.toMatchObject({ code: 'CANNOT_UNLOCK' })
@@ -31,7 +31,7 @@ describe('the vault key under the system protection of each platform', () => {
   it('refuses Linux without a keyring (basic_text) loudly, never stores the key readable', async () => {
     state.available = true; state.backend = 'basic_text'
     on('linux')
-    await expect(systemVaultKeyProtector(null).wrap(Buffer.alloc(32), 'b')).rejects.toMatchObject({ code: 'SYSTEM_STORAGE_UNAVAILABLE' })
+    await expect(systemVaultKeyProtector(async () => {}).wrap(Buffer.alloc(32), 'b')).rejects.toMatchObject({ code: 'SYSTEM_STORAGE_UNAVAILABLE' })
   })
 
   it('reveals plaintext only on macOS, after the owner check; Windows and Linux never do', async () => {
@@ -39,10 +39,10 @@ describe('the vault key under the system protection of each platform', () => {
     const verify = vi.fn(async (_reason: string) => {})
     // macOS writes the reason into its prompt: `"Gugu" is trying to <reason>`, in the host's language.
     installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
-    on('darwin'); await expect(systemVaultKeyProtector(verify).verifyPerson()).resolves.toBeUndefined()
+    on('darwin'); await expect(systemVaultKeyProtector(verify).verifyPerson!()).resolves.toBeUndefined()
     expect(verify).toHaveBeenCalledExactlyOnceWith('show saved passwords')
     for (const platform of ['win32', 'linux']) {
-      on(platform); await expect(systemVaultKeyProtector(verify).verifyPerson()).rejects.toMatchObject({ code: 'UNAVAILABLE' })
+      on(platform); expect(systemVaultKeyProtector(verify)).not.toHaveProperty('verifyPerson')
     }
     expect(verify).toHaveBeenCalledOnce()
   })

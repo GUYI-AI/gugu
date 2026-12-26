@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n/runtime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 // All user-facing failures share the reason catalog and redacted first-line exit below.
 import { guguReasonInText, type GuguCatalogReason } from '@gugu/session-core/session-record/contract';
@@ -48,6 +49,8 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
   'team-credits-exhausted': { copy: 'transcript.sharedCreditsExhausted', action: null },
   'key-rejected': { copy: 'guguCatalog.reason.key-rejected', action: 'model-settings' },
   'key-missing': { copy: 'customModels.saveRefused.keyMissing', action: 'model-settings' },
+  'key-unreadable': { copy: 'guguCatalog.reason.key-unreadable', action: 'model-settings' },
+  'connection-removed': { copy: 'guguCatalog.reason.connection-removed', action: 'retry' },
 };
 
 export function guguReasonCopy(kind: GuguCatalogReason): GuguReasonCopy {
@@ -104,7 +107,11 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
     case 'switch-model':
       return switchModel ? [{ kind: 'switch-model', label: translate('chat.membershipSwitchModel'), run: switchModel }] : [];
     case 'model-settings':
-      return openModelSettings ? [{ kind: 'model-settings', label: translate(modelSettingsLabel(kind)), run: openModelSettings }] : [];
+      // The key is changed there; the start that failed on it is tried again here.
+      return [
+        ...(openModelSettings ? [{ kind: 'model-settings' as const, label: translate(modelSettingsLabel(kind)), run: openModelSettings }] : []),
+        ...(retry ? [{ kind: 'retry' as const, label: translate('sessionError.sessionStartRetry'), run: retry }] : []),
+      ];
     case 'sign-in':
       return retry ? [{ kind: 'signed-in', label: translate('chat.signInDone'), run: retry }] : [];
     case 'retry':
@@ -120,6 +127,18 @@ function modelSettingsLabel(kind: GuguCatalogReason): SessionMessageKey {
 
 const MAX_FAILURE_LINE_LENGTH = 280;
 
+/** No answer from a service: the app's own request error, which names the endpoint (`EgressError`), alone or inside another error's words. */
+const EGRESS_FAILURE = /(?:^|: )egress (connect|proxy|proxy-auth|tls|timeout): /;
+const BROWSER_NETWORK_FAILURE = /^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.|Network request failed)$/;
+
+/** Our own deadline on a REST request (lib/account/authBoundedFetch), as raised or as postgrest-js wraps it. */
+const REST_DEADLINE_FAILURE = /^(?:TimeoutError: )?REST request timed out after \d+ ms$/;
+
+export const egressFailureKind = (message: string): string | null => EGRESS_FAILURE.exec(message)?.[1] ?? null;
+/** The network's own words mean nothing to a person: every surface says it could not connect instead. */
+export const isConnectionFailure = (message: string): boolean =>
+  EGRESS_FAILURE.test(message) || BROWSER_NETWORK_FAILURE.test(message) || REST_DEADLINE_FAILURE.test(message);
+
 /** 拒绝方原话的那一句(`errorSentence` 后的第一行):保留它说的事,去掉路径、profile、令牌与栈。 */
 export function safeFailureLine(message: string): string {
   // These host-authored failures contain a repair path, not settings or provider output.
@@ -127,6 +146,7 @@ export function safeFailureLine(message: string): string {
   const said = message
     .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
     .replace(/^Error:\s*/, '');
+  if (isConnectionFailure(said)) return i18n.t('errors.offline', { ns: 'common' });
   if (said.startsWith('[session] host bridge unavailable:')) return translateSessionMessage('sessionError.hostUnavailable');
   // A database rule's own words (table and constraint names) mean nothing to a person.
   if (/\bviolates (?:check|foreign key|unique|not-null|exclusion) constraint\b/.test(said)) return translateSessionMessage('sessionError.serverRefused');
@@ -169,8 +189,11 @@ export function failureText(message: string, translate: Translate, modelName?: s
 /**
  * What a session that could not start says: a Gugu-side reason or a repairable assistant file the same as failureText;
  * anything else is the error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d, msg:54458bdc).
+ * `device`: the other computer the session runs on, whose key it is; null = this one. While it is `offline`, its key can
+ * be neither entered nor tried again: the line says so.
  */
-export function startFailureText(message: string, translate: Translate): string {
+export function startFailureText(message: string, translate: Translate, device: string | null = null, offline = false): string {
+  if (device && failureReason(message) === 'key-unreadable') return translate(offline ? 'guguCatalog.reason.key-unreadable-offline' : 'guguCatalog.reason.key-unreadable-on', { device });
   if (failureReason(message) || assistantFileFailure(message)) return failureText(message, translate);
   return message.trim() || guguReasonText('service-unavailable', translate);
 }

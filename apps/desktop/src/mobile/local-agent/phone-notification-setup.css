@@ -1,0 +1,30 @@
+/* Notifications, the first page of "Set up this phone": the picture and title above, a row for each missing thing near the thumb.
+ * The rows and their heights stay as they are while each one is ticked. */
+.gg-phone-notify { position: relative; }
+.gg-phone-notify > .gg-phone-notify-later[data-slot='button'] { position: absolute; z-index: 1; top: 16px; right: 8px; min-height: 44px; padding-inline: 12px; color: var(--muted-fg); font-size: var(--font-prose-phone); font-weight: 400; }
+.gg-phone-notify > div.gg-phone-setup-body { gap: 0; padding-top: 72px; }
+.gg-phone-notify-top { display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; justify-content: center; gap: 32px; padding-bottom: 16px; text-align: center; }
+.gg-phone-notify-top > h2.gg-phone-setup-heading { font-size: calc(var(--font-size-xl) * min(var(--text-scale, 1), 1.3)); line-height: 1.35; }
+.gg-phone-notify-item { display: flex; align-items: center; gap: 12px; min-height: 72px; padding-block: 12px; }
+.gg-phone-notify-item + .gg-phone-notify-item { border-top: 1px solid var(--border); }
+.gg-phone-notify-item > span { flex: 1; min-width: 0; }
+.gg-phone-notify-item b { display: block; color: var(--fg); font-size: var(--font-prose); font-weight: var(--font-weight-medium); line-height: var(--lh-prose); }
+.gg-phone-notify-item small { display: block; margin-top: 2px; color: var(--muted-fg); font-size: var(--font-body); line-height: var(--lh-body); text-wrap: balance; white-space: pre-line; }
+.gg-phone-notify-acts { display: flex; flex: none; justify-content: flex-end; gap: 8px; min-width: 76px; }
+.gg-phone-notify-acts[data-wide] { width: 164px; }
+.gg-phone-notify .gg-phone-notify-acts > [data-slot='button'] { position: relative; min-width: 76px; min-height: 36px; padding-inline: 14px; border-radius: 18px; font-size: var(--font-prose-phone); white-space: nowrap; }
+.gg-phone-notify .gg-phone-notify-acts > [data-slot='button']::after { content: ''; position: absolute; inset: -4px 0; }
+.gg-phone-notify .gg-phone-notify-acts > [data-slot='button'][data-variant='secondary'] { border-color: transparent; background: var(--muted); }
+.gg-phone-notify-tick { display: grid; width: 24px; height: 24px; margin-block: 6px; place-items: center; border-radius: 50%; background: var(--fg); color: var(--bg); animation: gg-phone-notify-tick .26s cubic-bezier(.2, .9, .3, 1.3); }
+@keyframes gg-phone-notify-tick { from { opacity: 0; transform: scale(.5); } }
+@media (prefers-reduced-motion: reduce) { .gg-phone-notify-tick { animation: none; } }
+@media (max-height: 700px) { .gg-phone-notify-top { gap: 20px; } }
+/* The next button takes the place of the one just tapped; a finger leaves no hover behind. */
+@media (hover: none) { .gg-phone-notify .gg-phone-notify-acts > [data-slot='button'][data-variant='primary']:hover { opacity: 1; } }
+
+/* The rows of the phone's Notifications page: what is missing stands out, what is on stays quiet. */
+[data-settings-section='notifications'] .gg-settings-detail[data-mobile] div.gg-phone-notify-row { min-height: 48px; }
+[data-settings-section='notifications'] .gg-settings-detail[data-mobile] div.gg-phone-notify-row:has(> .gg-settings-row-body > .gg-settings-row-description) { min-height: 60px; }
+.gg-settings-detail[data-mobile] .gg-phone-notify-row:is([data-value='off'], [data-value='look']) .gg-settings-row-value { color: var(--fg); font-weight: var(--font-weight-medium); }
+/* A finger leaves no hover behind on the button it tapped. */
+@media (hover: none) { .gg-phone-notify [data-slot='button'][data-variant='ghost']:hover { background: transparent; } }

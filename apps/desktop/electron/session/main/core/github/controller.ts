@@ -1,7 +1,6 @@
 import { Result } from '@gugu/session-shared/result';
 import { githubAccountService } from '@main/core/github/accounts/github-account-service-instance';
 import { githubDeviceFlowService } from '@main/core/github/services/github-device-flow-service-instance';
-import { repoService } from '@main/core/github/services/repo-service';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { githubAuthErrorChannel, githubAuthSuccessChannel } from '@shared/events/githubEvents';
@@ -125,71 +124,5 @@ export const githubController = createRPCController({
     }).unwrapOrElse((error) => {
       log.error('Failed to cancel GitHub auth:', error);
       return { success: false, error: 'Failed to cancel' };
-    }),
-
-  // -- Repositories --------------------------------------------------------
-
-  getOwners: (
-    accountId?: string
-  ): Promise<
-    | { success: true; owners: Awaited<ReturnType<typeof repoService.getOwners>> }
-    | { success: false; error: string }
-  > =>
-    Result.tryAsync<
-      | { success: true; owners: Awaited<ReturnType<typeof repoService.getOwners>> }
-      | { success: false; error: string }
-    >(async () => {
-      const owners = await repoService.getOwners({ accountId });
-      return { success: true, owners };
-    }).unwrapOrElse((error) => {
-      log.error('Failed to get owners:', error);
-      return { success: false, error: error.message ?? 'Failed to get owners' };
-    }),
-
-  createRepository: (params: {
-    name: string;
-    owner: string;
-    description?: string;
-    isPrivate?: boolean;
-    visibility?: 'public' | 'private';
-    accountId?: string | null;
-  }): Promise<
-    | {
-        success: true;
-        repoUrl: string;
-        cloneUrl: string;
-        nameWithOwner: string;
-        defaultBranch: string;
-      }
-    | { success: false; error: string }
-  > =>
-    Result.tryAsync<
-      | {
-          success: true;
-          repoUrl: string;
-          cloneUrl: string;
-          nameWithOwner: string;
-          defaultBranch: string;
-        }
-      | { success: false; error: string }
-    >(async () => {
-      const isPrivate = params.isPrivate ?? params.visibility === 'private';
-      const repoInfo = await repoService.createRepository({
-        name: params.name,
-        owner: params.owner,
-        description: params.description,
-        isPrivate,
-        authContext: { accountId: params.accountId ?? undefined },
-      });
-      return {
-        success: true,
-        repoUrl: repoInfo.url,
-        cloneUrl: repoInfo.cloneUrl,
-        nameWithOwner: repoInfo.nameWithOwner,
-        defaultBranch: repoInfo.defaultBranch,
-      };
-    }).unwrapOrElse((error) => {
-      log.error('Failed to create repository:', error);
-      return { success: false, error: error.message ?? 'Failed to create repository' };
     }),
 });

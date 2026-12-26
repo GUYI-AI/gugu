@@ -5,7 +5,7 @@ import type { ComputerSession } from '../sessionpage/computer-commands'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 
 const schema = z.object({
-  code: z.string().min(1).max(100_000).describe('JavaScript, with await at the top level. cua and nodeRepl are there.'),
+  code: z.string().min(1).max(100_000).describe('JavaScript, with await at the top level and no `return`: the last expression is the result. cua and nodeRepl are there.'),
   title: z.string().max(120).optional().describe('What this does, in a few words, for the person watching.'),
   timeout_ms: z.number().int().min(1_000).max(120_000).optional().describe('Default 30000.'),
 }).strict()

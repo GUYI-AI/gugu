@@ -72,7 +72,7 @@ describe('a REST read waiting for the single session recovery', () => {
 })
 
 describe('a REST read waiting for its pass to be renewed before it goes', () => {
-  function fixture(renewal: (sent: string) => Promise<string | null>) {
+  function fixture(renewal: (sent: string, gaveUp: AbortSignal) => Promise<string | null>) {
     vi.spyOn(AbortSignal, 'timeout').mockReturnValue(new AbortController().signal)
     const usable = vi.fn(renewal)
     setAccessTokenOwner({ usable, rejected: async () => null })
@@ -104,6 +104,33 @@ describe('a REST read waiting for its pass to be renewed before it goes', () => 
     const { error } = await h.client.from('messages_view').select('*').abortSignal(caller.signal)
     expect(isLifecycleCancellation(new Error(error!.message))).toBe(true)
     expect(h.usable).toHaveBeenCalledOnce()
+    expect(h.fetch).not.toHaveBeenCalled()
+  })
+
+  // The coordinator listens to the signal before the wait does, and answers null there. A real browser runs microtasks
+  // between the two listeners, so that null arrives first; this owner does the same under a fake clock.
+  const answersOnAbort = (_sent: string, gaveUp: AbortSignal) =>
+    new Promise<null>(resolve => gaveUp.addEventListener('abort', () => resolve(null), { once: true }))
+
+  it.each(['/rest/v1/messages_view', '/storage/v1/object/files/a', '/functions/v1/f'])(
+    'ends as a timeout, not as the session ending, when the wait runs out: %s', async path => {
+      const h = fixture(answersOnAbort), deadline = new AbortController()
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal)
+      const read = authBoundedFetch(`https://db.example.test${path}`, { headers: { Authorization: `Bearer ${token}` } }, h.fetch)
+        .catch((error: unknown) => error as Error)
+      deadline.abort(new DOMException('deadline', 'TimeoutError'))
+      const error = await read
+      expect(error).toMatchObject({ name: 'TimeoutError' })
+      expect(isLifecycleCancellation(error)).toBe(false)
+      expect(h.fetch).not.toHaveBeenCalled()
+    })
+
+  it('still ends quietly when the session ends while the owner answers first', async () => {
+    const h = fixture(answersOnAbort)
+    const read = authBoundedFetch('https://db.example.test/rest/v1/messages_view', { headers: { Authorization: `Bearer ${token}` } }, h.fetch)
+      .catch((error: unknown) => error)
+    abortAuthSessionBoundary()
+    expect(isLifecycleCancellation(await read)).toBe(true)
     expect(h.fetch).not.toHaveBeenCalled()
   })
 })

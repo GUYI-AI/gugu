@@ -13,6 +13,11 @@ export function openMessageSender(target: MessageSenderTarget, beside = false): 
   void openLinkTarget(beside ? { ...target, beside: true } : target).catch((error: unknown) => notify({ tier: 'error', title: error instanceof Error ? error.message : String(error) }))
 }
 
+/** The 1:1 with a person, as their 「发消息」 opens it; a chat that cannot be opened is said in a notice. */
+export function openPersonChat(userId: string): void {
+  openMessageSender({ kind: 'sender', userId })
+}
+
 /** What is known of an identity: its directory row or its member model, whichever the caller holds. */
 type KnownIdentity = { type: string; ownerUserId?: string | null }
 

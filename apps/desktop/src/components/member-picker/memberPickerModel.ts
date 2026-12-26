@@ -109,9 +109,9 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       if (withPeople) people.push({ contact, lastAt: chatAt, session: null, project: null })
       continue
     }
-    // @@@1761 云 agent 不进群;别人的 agent 只有公开的能邀请(通讯录本来只给自己的)。资料还没读到 = 两样都不知道,先不列。
+    // @@@1761 云 agent 不进群;只能拉自己的智能体(通讯录本来只给自己的)。资料还没读到 = 不知道是不是云 agent,先不列。
     if (bots.mine.has(contact.id) && !bots.returning.has(contact.id)) continue
-    if (!hasProfile(contact) || isCloudAgentMarked(contact) || contact.id === retiredAssistantId || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
+    if (!hasProfile(contact) || isCloudAgentMarked(contact) || contact.id === retiredAssistantId || contact.owner_user_id !== currentUserId) continue
     const session = sessions.get(contact.id)
     agents.push({
       contact,

@@ -391,7 +391,7 @@ private func testPoison(root: URL, runtime: GuguPackagedRuntime, binding: GuguIO
             guard localUI else { throw GuguHostFailure(code: "not_granted", message: "Synthetic foreground UI unavailable") }
         }, calendarHasFullAccess: { false }, revokeCalendarAccess: { _ in })
         let lifecycle = GuguIOSHostLifecycle(root: root.appendingPathComponent("journal"), verifiedIdentity: { current })
-        let runtime = GuguPackagedRuntime(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0")
+        let runtime = GuguPackagedRuntime(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
         let lock = NSLock(); var network = 0, sealedOrdinaryAttempts = 0, advertisements: [[String: Any]] = [], acknowledgeJoins = false
         let retirementId = UUID().uuidString.lowercased(), retirementDeadline = Date().addingTimeInterval(120)
         let service = try GuguIOSHostService(root: root.appendingPathComponent("service"), runtime: runtime, lifecycle: lifecycle, ownerAccess: access,

@@ -11,7 +11,6 @@ export { MentionIssueIcon } from './icons/MentionIssueIcon';
 export { MentionSymbolIcon } from './icons/MentionSymbolIcon';
 export { PlanCompletedIcon } from './icons/PlanCompletedIcon';
 export { PlanPendingIcon } from './icons/PlanPendingIcon';
-export { FileTile } from './icons/FileTile';
 export { IconChevronDown, IconGlobe, IconMore } from './icons/OutputIcons';
 export { IconSquareTerminal } from './icons/IconSquareTerminal';
 export { IconUser } from './icons/IconUser';

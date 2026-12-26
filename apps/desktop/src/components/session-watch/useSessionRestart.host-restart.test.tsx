@@ -57,7 +57,7 @@ const ready = vi.fn()
 function Probe() {
   latest = useSessionRestart({
     deviceId: 'device-restart', projectId: 'project-restart', sessionId: 's-restart',
-    missing: true, online: true, local: false, onReady: ready,
+    missing: true, online: true, local: false, machine: 'Studio', onReady: ready,
   })
   return null
 }

@@ -67,7 +67,13 @@ export interface DeviceActionProvider {
   record?(entry: DeviceActionCallRecord): void
 }
 
+/** What this device says when a call is refused or stopped. The host words it, in its language. */
+export type DeviceActionHostText =
+  | 'timedOut' | 'grantUnknown' | 'revokedRunning' | 'unknownRunning' | 'stopped'
+  | 'revokedDone' | 'unknownDone' | 'incomplete' | 'callIdTaken' | 'expired'
+
 interface DeviceActionHostOptions {
+  say(text: DeviceActionHostText, values?: Readonly<Record<string, string>>): string
   provider: DeviceActionProvider
   /** 往这台设备的频道推事件(进度 / 结果)。 */
   publishEvent(payload: unknown): Promise<unknown> | unknown
@@ -92,7 +98,7 @@ type CallOwner = { remote: boolean; action: string }
 type Finished = { result: DeviceActionResult; owner: CallOwner; at: number; resend?: ReturnType<typeof setInterval>; resendUntil: number }
 
 export function createDeviceActionHost(options: DeviceActionHostOptions): DeviceActionHost {
-  const { provider } = options
+  const { provider, say } = options
   const now = options.now ?? (() => Date.now())
   const log = options.log
   const running = new Map<string, { job: Promise<void>; owner: CallOwner }>()
@@ -174,21 +180,22 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     let lastNote: string | undefined
     const controller = new AbortController()
     // 放在对象里:定时器回调里改它,TS 的收窄看不见闭包里的赋值。
-    const stop: { code: 'timeout' | 'revoked' | null; message: string } = { code: null, message: '' }
+    const stop: { code: 'timeout' | 'revoked' | 'no_answer' | null; message: string } = { code: null, message: '' }
     record(call, startedAt)
     const timeout = setTimeout(() => {
       stop.code = 'timeout'
-      stop.message = `${Math.round(call.timeout_ms / 1000)} 秒内没做完；已请求取消，操作可能部分执行，结果未确认，请先检查结果`
+      stop.message = say('timedOut', { seconds: String(Math.round(call.timeout_ms / 1000)) })
       controller.abort(new Error('timeout'))
     }, remainingMs())
     ;(timeout as { unref?: () => void }).unref?.()
     // 每 15 秒:先查一次授权(撤销立刻生效),再报「还在跑」。
     const progress = setInterval(() => {
       void (async () => {
-        const permit = await Promise.resolve(provider.permit(call.action)).catch((): DeviceActionPermit => ({ ok: false, code: 'execution_failed', message: '查不到授权' }))
+        const permit = await Promise.resolve(provider.permit(call.action)).catch((): DeviceActionPermit => ({ ok: false, code: 'execution_failed', message: say('grantUnknown') }))
         if (!permit.ok) {
-          stop.code = 'revoked'
-          stop.message = `执行中授权被撤销:${permit.message}；已请求取消，操作可能部分执行，结果未确认`
+          // Whoever keeps the grants not answering is not the person taking one back.
+          stop.code = permit.code === 'no_answer' ? 'no_answer' : 'revoked'
+          stop.message = say(stop.code === 'revoked' ? 'revokedRunning' : 'unknownRunning', { reason: permit.message })
           controller.abort(new Error('revoked'))
           return
         }
@@ -216,7 +223,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
       })
       // 动作自己不理 signal 时,到点也不再等它:超时 / 撤销以这里为准。
       const stopped = new Promise<DeviceActionOutcome>((resolve) => {
-        controller.signal.addEventListener('abort', () => resolve({ ok: false, code: stop.code ?? 'execution_failed', message: stop.message || '已请求取消，操作可能部分执行，结果未确认' }), { once: true })
+        controller.signal.addEventListener('abort', () => resolve({ ok: false, code: stop.code ?? 'execution_failed', message: stop.message || say('stopped') }), { once: true })
       })
       outcome = await Promise.race([work, stopped])
     } catch (error) {
@@ -230,8 +237,12 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     if (stop.code && outcome.ok) outcome = { ok: false, code: stop.code, message: stop.message }
     // 交结果前再查一次:做完的那一刻授权已经撤了,结果不交出去(动作本身可能已经做了 —— 如实说)。
     if (outcome.ok) {
-      const permit = await Promise.resolve(provider.permit(call.action)).catch((): DeviceActionPermit => ({ ok: false, code: 'execution_failed', message: '查不到授权' }))
-      if (!permit.ok) outcome = { ok: false, code: 'revoked', message: `动作已执行,但交结果前授权被撤销,结果不交出:${permit.message}` }
+      const permit = await Promise.resolve(provider.permit(call.action)).catch((): DeviceActionPermit => ({ ok: false, code: 'execution_failed', message: say('grantUnknown') }))
+      if (!permit.ok) {
+        outcome = permit.code === 'no_answer'
+          ? { ok: false, code: 'no_answer', message: say('unknownDone', { reason: permit.message }) }
+          : { ok: false, code: 'revoked', message: say('revokedDone', { reason: permit.message }) }
+      }
     }
     const result = stamp(call.call_id, outcome)
     record(call, startedAt, result, new Date(now()).toISOString())
@@ -246,13 +257,13 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
         const callId = payload && typeof payload === 'object' && typeof (payload as { call_id?: unknown }).call_id === 'string'
           ? (payload as { call_id: string }).call_id
           : ''
-        return { result: stamp(callId, { ok: false, code: 'invalid_args', message: '请求不完整(缺 call_id / action / deadline_at)' }) }
+        return { result: stamp(callId, { ok: false, code: 'invalid_args', message: say('incomplete') }) }
       }
       // 同一个 call_id 再来(调用方没收到「收到」重发了一次 / 重连后补问):在跑就再说一次收到,做完了就回那份结果。
       const owner: CallOwner = { remote: !!remote, action: call.action }
       const earlier = finished.get(call.call_id)?.owner ?? running.get(call.call_id)?.owner
       if (earlier && (earlier.remote !== owner.remote || earlier.action !== owner.action)) {
-        return { result: stamp(call.call_id, { ok: false, code: 'invalid_args', message: 'call_id 已被这台设备上的另一次调用占用,换一个 call_id 再试' }) }
+        return { result: stamp(call.call_id, { ok: false, code: 'invalid_args', message: say('callIdTaken') }) }
       }
       const done = finished.get(call.call_id)
       if (done) return { result: done.result }
@@ -265,7 +276,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
       }
       // The caller stamped `deadline_at` on the server's clock (`@@@server-clock`), so two devices' clocks never meet.
       if (serverNow() > Date.parse(call.deadline_at)) {
-        return refuse({ ok: false, code: 'expired', message: '这次调用到这台设备时已经过了最晚开始时刻,没有执行' })
+        return refuse({ ok: false, code: 'expired', message: say('expired') })
       }
       const permit = await Promise.resolve(provider.permit(call.action))
       if (!permit.ok) return refuse({ ok: false, code: permit.code, message: permit.message })

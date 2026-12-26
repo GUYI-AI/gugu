@@ -19,13 +19,28 @@ export interface VoiceCallTransport {
   subscribeAudio(listener: (audio: VoiceCallAudio) => void): () => void
 }
 
+/** The reply can overtake audio the window has not handled yet: the empty block after the last one ends the speech. */
+async function spoken<T>(api: NonNullable<typeof window.electronAPI>, request: VoiceCallRequest & { type: 'synthesize' }, signal?: AbortSignal): Promise<T> {
+  const end = Promise.withResolvers<void>()
+  const off = api.eventOn(voiceCallAudioChannel, data => {
+    const audio = data as VoiceCallAudio
+    if (audio.id === request.id && !audio.pcm.byteLength) end.resolve()
+  })
+  signal?.addEventListener('abort', () => end.resolve(), { once: true })
+  try {
+    const result = await api.invoke(voiceCallChannel, request) as T
+    await end.promise
+    return result
+  } finally { off() }
+}
+
 export const desktopVoiceCallTransport: VoiceCallTransport = {
   realtime: command => window.electronAPI!.invoke(realtimeVoiceChannel, command),
   subscribeRealtime: listener => window.electronAPI!.eventOn(realtimeVoiceEvents, data => listener(data as Parameters<VoiceEventListener>[0])),
   async request<T>(request: VoiceCallRequest, signal?: AbortSignal) {
     const api = window.electronAPI
     if (!api) throw new Error('Voice call unavailable')
-    const pending = api.invoke(voiceCallChannel, request) as Promise<T>
+    const pending = request.type === 'synthesize' ? spoken<T>(api, request, signal) : api.invoke(voiceCallChannel, request) as Promise<T>
     if (!signal) return await pending
     if (signal.aborted) {
       if (request.type === 'transcribe' || request.type === 'synthesize') {
@@ -60,6 +75,7 @@ export function deviceVoiceCallTransport(deviceId: string): VoiceCallTransport {
   }
 
   let sequence = 0
+  let startedId: string | undefined
   let activeId: string | undefined
   let streamId: string | undefined
   return {
@@ -103,6 +119,12 @@ export function deviceVoiceCallTransport(deviceId: string): VoiceCallTransport {
           void ask({ type: 'cancel', id: request.id }).catch(() => {})
           throw error
         }
+      }
+      if (request.type === 'state' && request.active && request.id !== startedId) {
+        // Starting a call takes its ticket: the computer waits up to 20 seconds for it.
+        const result = await ask<T>(request, signal, 25_000)
+        startedId = request.id
+        return result
       }
       if (request.type !== 'synthesize') return ask<T>(request, signal)
       const stream = { received: 0, bytes: 0, failed: false }

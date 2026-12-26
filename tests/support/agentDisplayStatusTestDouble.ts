@@ -98,6 +98,6 @@ export function useAgentDisplayStatuses(): Record<string, typeof DEFAULT_AGENT_D
   return Object.fromEntries(statusOverrides)
 }
 
-export function useAgentRecentActivity(): Record<string, { actions: string[]; lastActiveAt: string | null }> {
+export function useAgentRecentActivity(): Record<string, { lastInteractedAt: string | null }> {
   return {}
 }

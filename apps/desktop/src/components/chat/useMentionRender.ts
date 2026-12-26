@@ -6,17 +6,36 @@ import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { sendWords } from './messageAlbum'
 import { parseQuotedContent } from './messageQuoteContent'
+import { attachmentWords } from '@gugu/core/shared/ui/voiceAttachmentModels'
+import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
+import type { MessageMenuAbout } from './messageActionItems'
 
 /** A caption has its own recipients. In a quoted reply only the sender's new words can address someone. */
 export function messageWords(msg: MessageItem, album: readonly MessageItem[] | null) {
+  // `stored`: what the row holds, a widget's in words. The menu has something to act on, and a report quotes it.
+  const stored = msg.content_type === 'widget' ? parseWidgetMessage(msg.content)?.text ?? '[Widget]' : msg.content ?? ''
   if (msg.content_type === 'attachment') {
     const words = sendWords(album ?? [msg])
     const addressed = { ...(words?.row ?? msg), content: words?.caption ?? '' }
-    return { addressed, hasWords: !!words, quotedReply: false }
+    // `said`, what a copy pastes: the person's words, never how the row is stored. A file sent without words has none.
+    const said = attachmentWords(msg.content, words?.caption)
+    return { addressed, hasWords: !!words, quotedReply: false, said, stored }
   }
   const text = msg.content_type === 'text'
   const reply = text && parseQuotedContent(msg.content ?? '')?.replyText
-  return { addressed: reply ? { ...msg, content: reply } : msg, hasWords: text, quotedReply: !!reply }
+  return { addressed: reply ? { ...msg, content: reply } : msg, hasWords: text, quotedReply: !!reply, said: stored, stored }
+}
+
+/**
+ * What a message menu's 复制 does. A picture's own menu copies the picture, and so does the message's menu of a picture
+ * sent without words, which has nothing else to paste. Otherwise the words picked, else the message's. Undefined: no row.
+ */
+export function menuCopy(about: MessageMenuAbout, said: string | null, picked: string,
+  { picture, ownPicture, paste }: { picture?: () => void; ownPicture: () => (() => void) | undefined; paste: (content: string) => void },
+): ((content?: string) => void) | undefined {
+  if (about === 'image' || about === 'image-only') return picture
+  if (said === null && !picked) return ownPicture()
+  return (content = picked || said!) => paste(content)
 }
 
 // @@@2017 019f64ea 二审终版 — 从路由真源 to_user_ids 构建一条消息的渲染模型(单重显示,每对象恰好一个可见表达):

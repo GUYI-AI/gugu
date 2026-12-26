@@ -1,8 +1,9 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
+import { createElement } from 'react'
 import { i18n } from '@/i18n'
 import { customModels } from '@renderer/features/sessions/session-config/custom-models'
+import { Import } from '@/lib/icons'
 import { notify, persistentNotices, withdrawNotice } from '@/lib/notices'
-import { replica } from '@/lib/replica'
+import { ofMachine, replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentConfigImportHomes, openAgentHomeImportPage } from './ensure-agent-home'
@@ -34,7 +35,7 @@ async function scanFirstInstallHomes(): Promise<AgentHomeScan[]> {
 
 export const firstInstallImportHomes = replica({
   name: 'firstInstallImportHomes',
-  scope: 'device',
+  ...ofMachine,
   read: async (_device: string, machine: string | null = null): Promise<AgentHomeScan[]> =>
     (await (machine ? agentConfigImportHomes.fetch(machine) : scanFirstInstallHomes())).filter(offersImport),
 })
@@ -52,8 +53,8 @@ export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], ma
   const t = i18n.getFixedT(null, 'main')
   // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.
   notify({
-    key: noticeKey, title: () => t('firstInstallImport.title'), description: () => machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t(CN_BUILD ? 'firstInstallImport.descriptionWithoutModels' : 'firstInstallImport.description'),
-    ongoing: true,
+    key: noticeKey, title: () => t('firstInstallImport.title'), description: () => machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t('firstInstallImport.description'),
+    ongoing: true, icon: createElement(Import, { size: 16 }),
     action: { label: () => t('settings.dataImport.action'), onClick: () => {
       openAgentHomeImportPage(machine)
       persistentNotices.close(noticeKey)

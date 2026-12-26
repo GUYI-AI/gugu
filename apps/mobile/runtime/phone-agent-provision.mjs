@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { buildSessionDirectEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { stableId, uuid } from './phone-agent-store.mjs'
+import { phoneLocale, phoneText } from './phone-text.mjs'
 
 const first = (data) => Array.isArray(data) ? data[0] : data
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(name + ' is required'); return value.trim() }
@@ -37,7 +38,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
           birthGroupChatId = data.id
         }
         const modelId = await models.resolve(action.model ?? caller?.platformModel)
-        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || '手机任务智能体', modelId, prompt, caller, ...(later ? { firstTurnLater: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
+        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || phoneText().newAgentName, modelId, prompt, caller, locale: phoneLocale(), ...(later ? { firstTurnLater: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
       }
     } catch (cause) {
       // Only validation before durable admission is safe to edit. A recorded intent, a failed
@@ -50,8 +51,10 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       store.state.requests[requestId] = request
       await store.save()
     }
+    // The language of the agent's greeting. The backend refuses a retry whose blueprint differs, so it is the one saved with
+    // the request, and a request saved before there was one goes without.
     const member = { provision_id: request.provisionId, member_key: 'single', display_name: request.displayName, agent_type: 'pi', inherit_memory: false, history_import_required: false }
-    await cloud.rpc('identity', 'start_agent_provision_operation', { p_operation_id: request.operationId, p_device_id: deviceId, p_blueprint: { kind: 'single', concurrency_limit: 1, members: [member] }, p_memory_content: null, p_initial_message: null, p_model: `platform:${request.modelId}`, p_effort: null, p_permission_mode: null })
+    await cloud.rpc('identity', 'start_agent_provision_operation', { p_operation_id: request.operationId, p_device_id: deviceId, p_blueprint: { kind: 'single', concurrency_limit: 1, members: [member], ...(request.locale ? { locale: request.locale } : {}) }, p_memory_content: null, p_initial_message: null, p_model: `platform:${request.modelId}`, p_effort: null, p_permission_mode: null })
     const readProvision = async () => {
       const { data, error } = await cloud.identity.from('agent_provisions').select('*').eq('id', request.provisionId).single()
       if (error) throw new Error(error.message)

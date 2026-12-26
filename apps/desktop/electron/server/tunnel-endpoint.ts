@@ -26,6 +26,7 @@ import {
 } from '@gugu/core/cloud/remoteTunnel'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { frpcConfig, startFrpc, type FrpcRunner } from './frpc-runner'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** 桌面登进来用的用户名(只是个标签:命令一律以账号进程的系统用户跑)。 */
 const TUNNEL_SSH_USER = 'gugu'
@@ -239,7 +240,7 @@ export async function startTunnelEndpoint(input: {
   frpcBinary: string
   log: Log
 }): Promise<TunnelEndpoint> {
-  const dir = path.join(input.dataDir, 'tunnel')
+  const dir = dataPath(input.dataDir, 'tunnel')
   const hostKey = ensureHostKey(path.join(dir, 'host_ed25519'))
   const keys = createAuthorizedKeys()
   const { server, port } = await listenTunnelSsh({ hostPrivateKey: hostKey.privateKey, keys, log: input.log })

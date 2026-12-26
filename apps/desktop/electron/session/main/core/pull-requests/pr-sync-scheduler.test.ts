@@ -297,10 +297,11 @@ describe('PrSyncScheduler', () => {
       kind: 'incremental',
       status: 'error',
       error: 'No GitHub account is configured for this project.',
+      noAccount: true,
     });
   });
 
-  it('stays silent when project GitHub API is explicitly disabled', async () => {
+  it('says there is no account when GitHub is turned off for the project', async () => {
     const { project } = createProject();
     mocks.getProject.mockReturnValue(project);
     mocks.resolveRepository.mockResolvedValue(
@@ -325,7 +326,7 @@ describe('PrSyncScheduler', () => {
     await scheduler.onProjectMounted('project-1');
 
     expect(prSyncEngine.sync).not.toHaveBeenCalled();
-    expect(mocks.emit).not.toHaveBeenCalled();
+    expect(mocks.emit).toHaveBeenCalledWith(prSyncProgressChannel, expect.objectContaining({ status: 'error', noAccount: true }));
   });
 
   it('re-resolves project account context for each scheduled sync tick', async () => {

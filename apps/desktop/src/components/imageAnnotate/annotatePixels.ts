@@ -1,7 +1,8 @@
 import { intersect, type Box } from './annotateModel'
 
-/** Mutates only the working bitmap, with averaged RGBA cells, not an opaque cover. */
-export function mosaicPixels(data: Uint8ClampedArray, width: number, height: number, area: Box, cellSize = 12): void {
+/** Mutates only the working bitmap, with averaged RGBA cells, not an opaque cover. Cells grow with the box: at most two rows
+ * of them cover it, so large text cannot be read back through a fine grid. */
+export function mosaicPixels(data: Uint8ClampedArray, width: number, height: number, area: Box, cellSize = Math.max(12, Math.ceil(area.height / 2))): void {
   if (data.length !== width * height * 4 || !Number.isInteger(cellSize) || cellSize < 1) throw new Error('Invalid pixel buffer or cell size')
   const region = intersect({ x: 0, y: 0, width, height }, area)
   if (!region) return

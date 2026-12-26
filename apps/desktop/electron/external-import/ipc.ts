@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { join } from 'node:path'
 import { app, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from 'electron'
 import {
   externalImportChannels as channels,
@@ -12,6 +11,7 @@ import type { CursorSelection } from './cursor'
 import { runCursorProcess } from './cursor-process'
 import { desktopWorkerPath } from '../sessionpage/host-api/external-import'
 import { ExternalHistoryStore } from './store'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 type ImportRun = {
   id: string
@@ -44,7 +44,7 @@ export function registerExternalImportIpc(input: {
   let store: ExternalHistoryStore | undefined
   let activeScope: Scope | undefined
 
-  const historyDirectory = () => join(app.getPath('userData'), 'external-conversation-history')
+  const historyDirectory = () => dataPath(app.getPath('userData'), 'external-conversation-history')
   const history = () => store ??= new ExternalHistoryStore(historyDirectory())
   const ownerChanged = () => {
     if (!activeScope || activeScope.owner === input.getOwner()) return

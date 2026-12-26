@@ -28,7 +28,7 @@ vi.mock('@/components/session-watch/useAgentSessionRow', () => ({
   },
 }))
 const token = (id: string, mine: boolean): RunningToken => ({
-  id, name: id, mine, avatarUrl: null, avatarSeed: id, stateKey: 'running', toolCount: 1, lastActiveAt: null,
+  id, name: id, mine, avatarUrl: null, avatarSeed: id,
 })
 
 describe('running token interactions', () => {

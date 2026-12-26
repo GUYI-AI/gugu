@@ -190,7 +190,7 @@ final class ChatConversationNotifications {
         Face shown = face != null && face.chatId.equals(top.chatId) ? face : null;
 
         Intent open = openIntent(context, accountId, top.chatId);
-        if (!latest.id.startsWith(ChatInbox.LISTED_ID_PREFIX)) open.putExtra(EXTRA_MESSAGE_ID, latest.id);
+        if (latest.hasMessageId()) open.putExtra(EXTRA_MESSAGE_ID, latest.id);
         Bundle mark = new Bundle();
         mark.putBoolean(EXTRA_CARD, true);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channelId)

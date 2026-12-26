@@ -1,9 +1,8 @@
-import { REGION_MODELS } from '@gugu/core/shared/regionModels'
 import { explainNoCredits, gatewayVoiceInvoke, spendBlocked, VoiceAccessError, type VoiceAccessInvoke } from './voice-access'
 import type { TranscriptionLanguage } from './voice-language'
 
 const ROUTE = '/v1/audio/transcriptions'
-const { model: MODEL, warmUp: WARM_UP } = REGION_MODELS.voiceInput
+const MODEL = 'gpt-transcribe'
 const UPLOAD_TIMEOUT_MS = 15000
 export const BYTES_PER_SECOND = 24000 * 2
 /**
@@ -93,7 +92,7 @@ export function segmentTranscriber(userId: string | undefined, { languages = [] 
     const idle = lastUse === undefined || Date.now() - lastUse >= WARM_AFTER_IDLE_MS
     lastUse = Date.now()
     const granted = await ticket(signal)
-    if (idle && WARM_UP) warm(granted, signal)
+    if (idle) warm(granted, signal)
     return granted
   }, async transcribe(audio, before, signal) {
     lastUse = Date.now()

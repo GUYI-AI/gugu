@@ -17,7 +17,7 @@ import type {
   SessionMaterializationContext,
   SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
-import { agentHomesHome, agentHomeSegments } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, agentHomeSegments, JS_APP_NAMES } from '@gugu/session-core/agents/plugins';
 import {
   sessionMcpAuthorization,
   sessionMcpProtocolServers,
@@ -245,6 +245,7 @@ export const antigravitySessionBundleDescriptor = {
    * ⇒ 咕咕要往这家的 skill / hook 里放任何东西,唯一的门就是它读的那一整根。
    */
   injectionMode: 'managed-config-root',
+  projectSettings: ['.agents', '.gemini'],
   // owner 2026-09-24:只能走订阅 —— 咕咕没有 Gemini 原生上游,格式转换又被禁止(见上面 platformModelUnnameable)。
   platform: { kind: 'unsupported', reason: '只能走用户自己的订阅:咕咕没有 Gemini 原生上游' },
   // 品牌数据根,与 `KIMI_CODE_HOME` 同类:咕咕托管配置根的那把钥匙(`configRoot.envVar`),也是用户自己挪过家时唯一的告知方式 ——
@@ -537,6 +538,9 @@ function sessionMcpBearerEnv(name: string): string {
   return `GUGU_SESSION_MCP_BEARER_${sessionMcpEnvSuffix(name)}`;
 }
 
+/** The relay's file name, by which a delivery entry written by any installed version of Gugu is known. */
+const RELAY_PROGRAM = 'gugu-mcp-stdio-relay.mjs';
+
 type RelayMcpDelivery = { overlay: JsonOverlay; env: Record<string, string> };
 type SessionServer = SessionCapabilityBundle['mcpServers'][number];
 
@@ -590,6 +594,9 @@ export function antigravityServerName(called: string): string {
  * ⚠️ 中继用宿主自己那份 node(Electron 配 `ELECTRON_RUN_AS_NODE=1`,与 codex / claude 适配器同一个起法),
  *    用户机器上不要求装 node。
  * ⚠️ **key 级合并**(`conflict: 'gugu-owns'`):文件首次是从用户 `~/.gemini` 整份带过来的,只改咕咕那几个名字。
+ * 合并只增不减:Computer Use 改走 `js` 之前写下的 `computer-use-gugu` 会一直留着,被列给模型时是一台没有工具的
+ * server,模型据此说「电脑控制没接上」⇒ 走 `js` 的那几个 App 的中继条目随写撤掉(`retire`)。❌ 不按「本次运行
+ * 没人写过」撤:各账号进程共用这一份文件,看不到彼此在用哪些。
  * ⚠️ stdio server 不接:它要每会话的环境值,写进共用文件就串了 ⇒ 响亮失败。终端腿由宿主按 `transports: ['http']`
  *    把资源库里的 stdio 那几台留在外面,聊天面板腿只递咕咕托管的那几台(`hostedByGugu`)。
  * `deliveredName`:条目、中继参数与环境变量用同一个名字;同一份文件里别的名字的条目(终端腿写下的 `gugu`)
@@ -629,7 +636,14 @@ function relayMcpDelivery(
   }
   const path = managedRootPath(bundle, ...ANTIGRAVITY_MCP_CONFIG_REL);
   return {
-    overlay: { sourcePath: path, path, patch: { mcpServers: servers }, conflict: 'gugu-owns', mode: 0o600 },
+    overlay: {
+      sourcePath: path, path, patch: { mcpServers: servers }, conflict: 'gugu-owns', mode: 0o600,
+      retire: {
+        table: 'mcpServers',
+        program: RELAY_PROGRAM,
+        names: JS_APP_NAMES.flatMap((name) => [name, `${name}${HOSTED_SUFFIX}`]),
+      },
+    },
     env,
   };
 }
@@ -764,7 +778,10 @@ function materializeSessionTui(
   bundle: SessionCapabilityBundle,
   env: Record<string, string>
 ): SessionMaterialization {
-  const mcp = relayMcpDelivery(bundle, bundle.mcpServers);
+  // `retire` removes relay entries under the `js` Apps' names, and no session is given those Apps: a server here carrying
+  // one of the names is the person's own, so it goes in under another.
+  const mcp = relayMcpDelivery(bundle, bundle.mcpServers, (server) =>
+    (JS_APP_NAMES as readonly string[]).includes(server.name) ? `${server.name}-library` : server.name);
   const context = tuiInvocationContext(bundle);
   return {
     argsAppend: [],

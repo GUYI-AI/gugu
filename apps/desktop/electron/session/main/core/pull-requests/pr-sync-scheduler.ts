@@ -166,12 +166,13 @@ export class PrSyncScheduler implements IInitializable, IDisposable {
     kind: 'incremental' | 'single',
     error: ProjectGitHubAuthContextError
   ): void {
-    if (error.type !== 'unconfigured') return;
+    if (error.type === 'project_not_found') return;
     events.emit(prSyncProgressChannel, {
       remoteUrl,
       kind,
       status: 'error',
       error: error.message,
+      noAccount: true,
     });
   }
 

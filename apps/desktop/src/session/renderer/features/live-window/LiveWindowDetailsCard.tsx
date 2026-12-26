@@ -36,14 +36,14 @@ const BoundCard = observer(function BoundCard({ projectId, sessionId, agentId }:
   return (
     <>
     <DetailsGroupTitle>{t('computer')}</DetailsGroupTitle>
-    <ButtonPrimitive data-testid="details-computer-card" data-kind={source.kind} title={t('tab')}
+    <ButtonPrimitive data-testid="details-computer-card" data-kind={source.kind} title={t(live.visible ? 'hide' : 'show')} aria-pressed={live.visible}
       onClick={() => live.dispatch({ type: 'toggle-window' })}
       className="mx-auto mb-[22px] block w-[260px] overflow-hidden rounded-[var(--radius-surface)] bg-[var(--card)] text-left shadow-[0_0_0_1px_var(--border),var(--shadow-lift)]">
       <span aria-hidden className="relative block h-[146px] overflow-hidden bg-[var(--muted)]">
         <LiveFrameMirror conversation={live.conversation} sourceId={source.id} />
       </span>
       <span className="flex items-center gap-2 px-3 py-[10px] text-[length:var(--font-body)]">
-        <span className={`size-[7px] shrink-0 rounded-full ${live.connected ? 'bg-[var(--ok)]' : 'bg-[var(--faint-fg)]'}`} />
+        <span className={`size-[7px] shrink-0 rounded-full ${live.operating ? 'bg-[var(--ok)]' : 'bg-[var(--faint-fg)]'}`} />
         <span className="min-w-0 flex-1 truncate">{status}</span>
         <Maximize2 className="size-3.5 text-[var(--muted-fg)]" />
       </span>

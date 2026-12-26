@@ -7,7 +7,8 @@ import { onErrorEvent } from '@gugu/session-shared'
 import { createLogger } from './lib/logger'
 import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './foundation/stable-endpoint'
 import { defaultServicePermissionRuntime } from './permissions/default-runtime'
-import { permissionTransport } from './permissions/transport'
+import { openToSandbox } from './foundation/session-sandbox'
+import { permissionTransport, type AdmitCall } from './permissions/transport'
 import type { ServicePermissionRuntime } from './permissions/runtime'
 import type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
 export type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
@@ -122,6 +123,8 @@ export class GuguMcpHost<TContext> {
     private readonly permissions: ServicePermissionRuntime = defaultServicePermissionRuntime(),
     /** What a session holding this grant is told at its start (SessionStart hook, `GET <grant url>/session-context`). */
     private readonly sessionContext?: (context: TContext) => Promise<string>,
+    /** A call of a session holding this grant, as its tool may get it, or throws why not (`permissionTransport`). */
+    private readonly admit?: (context: TContext, ...call: Parameters<AdmitCall>) => ReturnType<AdmitCall>,
   ) {
     this.createMcpServer = createMcpServer
     this.invariantOf = invariantOf
@@ -205,6 +208,7 @@ export class GuguMcpHost<TContext> {
     this.starting = starting
     try {
       await starting
+      openToSandbox(this.endpoint!)
     } catch (error) {
       this.server = null
       server.close()
@@ -477,12 +481,20 @@ export class GuguMcpHost<TContext> {
       if (!response.headersSent) response.writeHead(500).end()
     }
   }
-  /** The session context of the grant at `url` (a harness with no SessionStart hook gets it when its session opens). */
+  /**
+   * The session context of the grant at `url` (a harness with no SessionStart hook gets it when its session opens).
+   * A failed read answers '': the session starts without it, as one whose hook failed does, and its deliveries tell the
+   * rules. A refused one (401, 403) is no failed read: it is thrown.
+   */
   async sessionContextAt(url: string): Promise<string> {
     const record = [...this.grants.values()].find((grant) => this.grantUrl(grant.slot) === url && !grant.revoked)
     if (!record) throw new Error('session context: no live Gugu MCP grant at this URL')
     if (!this.sessionContext) throw new Error('session context: this host does not serve one')
-    return this.sessionContext(record.context)
+    return this.sessionContext(record.context).catch((error: { status?: unknown } | null) => {
+      if (error?.status === 401 || error?.status === 403) throw error
+      log.error({ err: error, grantKey: record.key }, 'session context could not be read; the session starts without it')
+      return ''
+    })
   }
   /**
    * The harness's SessionStart hook reads this on start, resume and compaction. The answer is already in the shape both
@@ -551,7 +563,7 @@ export class GuguMcpHost<TContext> {
       if (record.revoked) throw new Error('Gugu MCP grant is revoked')
       await server.connect(permissionTransport(transport, this.permissions, {
         ...record.invariant, sessionId: record.key,
-      }, record.abortController.signal))
+      }, record.abortController.signal, this.admit && ((tool, args) => this.admit!(record.context, tool, args))))
       // SDK 拒掉请求(400/406/…)时只把原因交给 onerror,响应体里的那句客户端未必会报出来;接到日志里,
       // 否则只看得到「没有 session id」(#6264 实测:codex 的 initialize 被 400,原因一个字都没有)。
       const onerror = transport.onerror

@@ -5,6 +5,7 @@ import { SessionHydrationReconciler } from './session-hydration-reconciler';
 import { sessionRegistry } from './session-registry';
 import { getSessionPageStore } from './session-selectors';
 import { sessionStartupFailures } from './session-startup-failures';
+import { sessionLifeView } from './session-life-views';
 import { events, rpc } from '@renderer/lib/ipc';
 import { sessionDeliveryFailedChannel } from '@shared/core/sessions/sessionEvents';
 import { askPlatformAgain } from '../platform-retry';
@@ -26,6 +27,7 @@ class SessionPtyManager {
   private readonly _reconciler: SessionHydrationReconciler;
   private readonly _offDeliveryFailure: () => void;
   private readonly _offRegistryChange: () => void;
+  private readonly _offReady: () => void;
   /** Ref counts per conversationId — session stays alive while count > 0. */
   private readonly _refCounts = new Map<string, number>();
   /**
@@ -70,6 +72,11 @@ class SessionPtyManager {
       () => [sessionRegistry.get(sessionId), this.isSuspended()],
       () => this._reconciler.sync(this.wanted()),
       { equals: comparer.shallow }
+    );
+    // The session's own computer started it after this page's start had failed: attach to that run.
+    this._offReady = reaction(
+      () => sessionLifeView(sessionId)?.kind === 'ready',
+      (ready) => { if (ready) this._reconciler.retry(sessionId); }
     );
     this._offDeliveryFailure = events.on(sessionDeliveryFailedChannel, (payload) => {
       if (payload.sessionId !== this.sessionId) return;
@@ -162,6 +169,7 @@ class SessionPtyManager {
 
   dispose(): void {
     this._offRegistryChange();
+    this._offReady();
     this._offDeliveryFailure();
     for (const sessionId of [...this._surfacedFailures]) {
       this.withdrawFailure(sessionId);

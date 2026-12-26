@@ -23,6 +23,7 @@ import {
   type WindowLayerContent,
 } from '../../../../foundation/window-layers';
 import { wirePageDialogs, type PageDialogs } from './browser-page-dialogs';
+import { watchLeaving } from './page-leaving';
 import { BrowserPageRuntime } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { isPreviewPageUrl } from '@shared/preview/preview-url';
@@ -383,6 +384,9 @@ function wirePage(page: BrowserPage): void {
     host: () => (page.runtime.host && !page.runtime.host.isDestroyed() ? page.runtime.host : null),
   });
   webContents.on('dom-ready', () => {
+    watchLeaving(webContents).catch((error: unknown) => {
+      log.warn('could not watch how a browser page is left', { browserId: page.browserId, error: String(error) });
+    });
     notifyPresentation(page);
     if (page.runtime.initializing) return;
     page.ready = true;

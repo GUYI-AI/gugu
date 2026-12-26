@@ -34,11 +34,7 @@ export const ENV_REGISTRY_DIR: string = '.envs'
 // literal at their existing format-neutral boundary so safety checks share one fact without crossing
 // the loader boundary.
 const OFFICIAL_DB_HOST = 'db.gugu.nextmind.space'
-// The China edition has its own production database (apps/desktop/electron/regions.json).
-const chinaDbHost = (): string => (process.env.GUGU_REGION === 'cn'
-  ? JSON.parse(readFileSync(new URL('../../apps/desktop/electron/regions.json', import.meta.url), 'utf8')).cn.dbHost
-  : '')
-export const PRODUCTION_DB_HOST: string = process.env.GUGU_PRODUCTION_DB_HOST || chinaDbHost() || OFFICIAL_DB_HOST
+export const PRODUCTION_DB_HOST: string = process.env.GUGU_PRODUCTION_DB_HOST || OFFICIAL_DB_HOST
 
 export function registryFileFor(target: string): string {
   return `${ENV_REGISTRY_DIR}/${target}.env`

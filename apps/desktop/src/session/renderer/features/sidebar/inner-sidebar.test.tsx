@@ -388,11 +388,11 @@ describe('inner sidebar', () => {
     const selectorOf = (declaration: string) => css.split('}').find((rule) => rule.includes(declaration))!.split('{')[0].trim();
     const mine = host.querySelector('[data-inner-sidebar-section="agents"] > :first-child')!;
     const joined = host.querySelector('[data-inner-joined-agents] > :first-child')!;
-    for (const declaration of ['padding: 4px 12px 6px 26px', 'font-size: var(--font-body); font-weight: 400']) {
+    for (const declaration of ['padding: 4px 11px 6px 42px', 'font-size: var(--font-body); font-weight: 400']) {
       expect(mine.matches(selectorOf(declaration)), `My agents title: ${declaration}`).toBe(true);
       expect(joined.matches(selectorOf(declaration)), `From other groups sub-title: ${declaration}`).toBe(false);
     }
-    expect(joined.matches(selectorOf('padding: 10px 12px 0 26px')), 'From other groups sub-title: same 26px left edge').toBe(true);
+    expect(joined.matches(selectorOf('padding: 10px 12px 0 42px')), 'From other groups sub-title: same 42px left edge').toBe(true);
   });
 
   it('no 「From other groups」 block when none of my agents was pulled in', async () => {

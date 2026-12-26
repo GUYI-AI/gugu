@@ -119,6 +119,9 @@ async function loginWithAlias(row: { device_id: string; label: string; label_cus
   expect(devices.renameDevice).not.toHaveBeenCalled()
 }
 
+// These read the Chinese sentences; the language follows the shell (cli-text.ts).
+beforeEach(() => { vi.stubEnv('LC_ALL', 'zh_CN.UTF-8') })
+
 describe('#6264 gugu-server login --grant-stdin --name', () => {
   it('refuses an unmigrated layout before consuming the grant or requesting tokens', async () => {
     layout.checkLayout.mockImplementation(() => { throw new Error('Run gugu-server start to migrate one@example.test') })
@@ -126,6 +129,15 @@ describe('#6264 gugu-server login --grant-stdin --name', () => {
     expect(fetch).not.toHaveBeenCalled()
     expect(layout.writeServerConnectVia).not.toHaveBeenCalled()
   })
+
+  it.each([['zh_CN.UTF-8', '需要先执行 gugu-server start 迁移账号目录：one@example.test (/a)'], ['en_US.UTF-8', 'Run gugu-server start first to move the account directory: one@example.test (/a)']])(
+    'says which command moves the account directory (%s)', async (locale, sentence) => {
+      vi.stubEnv('LC_ALL', locale)
+      layout.checkLayout.mockImplementation(() => { throw Object.assign(new Error('x'), { needsMigration: 'one@example.test (/a)' }) })
+      const lines: string[] = []
+      expect(await login(['--grant-stdin'], lines)).toBe(78)
+      expect(lines).toEqual([sentence])
+    })
 
   it('refuses an already signed-in installation before consuming the grant or requesting tokens', async () => {
     layout.accounts = [{ userId: 'existing', email: 'existing@example.test', signedIn: true, addedAt: null,
@@ -269,6 +281,13 @@ describe('server login poll refusals', () => {
     expect(poll).toHaveBeenCalledOnce()
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(writeStoredServerSession).not.toHaveBeenCalled()
+  })
+
+  it('says it could not reach Gugu, with the code the desktop app recognises, instead of a stack', async () => {
+    const lines: string[] = []
+    const poll = vi.fn(async () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) }) })
+    expect(await login(['--grant-stdin'], lines, undefined, poll)).toBe(1)
+    expect(lines).toEqual([expect.stringMatching(/^连不上咕咕服务器:.+ \(ENOTFOUND\)。/)])
   })
 
   it.each([

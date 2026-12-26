@@ -7,6 +7,12 @@ vi.mock(
   '../../../../apps/desktop/electron/session/main/core/settings/provider-settings-service',
   () => ({ providerOverrideSettings: { getItemWithMeta: async () => ({ value: {}, defaults: {}, overrides: {} }) } }),
 )
+const versions = vi.hoisted(() => ({ cleaned: [] as string[] }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/dependencies/managed-agent-versions', async (original) => ({
+  ...await original<object>(),
+  launchMayRemoveUnregistered: async () => false,
+  cleanupOldManagedAgentVersions: async (target: { binary: string }) => { versions.cleaned.push(target.binary) },
+}))
 
 const dependencies = await import('../../../../apps/desktop/electron/session/main/core/dependencies/dependency-managers')
 const { buildManagementAgentPayloads } = await import('../../../../apps/desktop/electron/session/main/core/agents/agent-payload-builder')
@@ -37,12 +43,18 @@ describe('the agents a computer publishes come from its dependency manager', () 
     }))
 
     const probed = dependencies.ensureAgentDependenciesProbed(manager)
+    // Clearing old versions starts programs too: it lets the first look go ahead.
+    const cleanup = dependencies.cleanupOldManagedAgentVersionsAtLaunch()
+    await new Promise((resolve) => setTimeout(resolve, 20))
     expect(dependencies.installedOfferedAgents()).toBeNull()
+    expect(versions.cleaned).toEqual([])
 
     finish()
     await probed
     await dependencies.offeredAgentsInventoried
     const runtimes = dependencies.installedOfferedAgents()
+    await cleanup
+    expect(versions.cleaned).toContain('claude')
 
     // The phone market's mark for each library agent, against this computer's row, is the library's own reading here.
     const shown = await buildManagementAgentPayloads('windows', manager)

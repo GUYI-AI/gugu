@@ -47,6 +47,7 @@ export default {
     rowLabel: '{{title}}, {{status}}',
     partialReadFailed: 'Some permission states could not be read. Tap an item to read it again.',
     openSettingsFailed: 'Could not open system permission settings. Open system settings and find 咕咕.',
+    appGroup: 'Gugu',
     agentGroup: 'Available to agents on this phone',
   },
   ios: {

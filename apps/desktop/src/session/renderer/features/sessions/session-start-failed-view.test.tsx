@@ -15,7 +15,12 @@ vi.mock('@renderer/lib/ipc', () => ({
   invokeOnMachine: (...args: unknown[]) => invoke(...args),
   rpcOn: () => ({ agents: { modelCatalog: async () => ({ state: { kind: 'unknown' }, refreshing: false, gugu: { offered: true } }) } }),
 }));
-vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
+const machine = vi.hoisted(() => ({ id: null as string | null, connection: 'connected' }));
+vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => machine.id } }));
+vi.mock('@renderer/lib/machine-clients', () => ({ machineLabel: () => 'Study PC' }));
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { connectionState: () => machine.connection } }));
+const openShellSettings = vi.fn();
+vi.mock('@renderer/lib/open-shell-settings', () => ({ openShellSettings: (...args: unknown[]) => openShellSettings(...args) }));
 vi.mock('@renderer/features/library/library-host', () => ({ useLibraryHost: () => ({ remote: null }) }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ state: 'value', value: [], stale: false, error: null }) }));
 vi.mock('@renderer/features/settings/agents-page/AgentDetailModal', () => ({ AgentDetailModal: () => null }));
@@ -75,6 +80,9 @@ beforeEach(() => {
   seedPlatformCatalog({ rows: ROWS, providers: ['codex'] });
   invoke.mockReset().mockResolvedValue(CATALOG);
   openMembershipPage.mockReset();
+  openShellSettings.mockReset();
+  machine.id = null;
+  machine.connection = 'connected';
 });
 
 afterEach(() => {
@@ -182,6 +190,39 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     );
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
     expect(detail).toBe(message);
+  });
+});
+
+describe('SessionStartFailedView — the saved model key cannot be read', () => {
+  const failure: SessionStartupFailure = {
+    sessionId: 'session-1', message: 'Error: gugu-models:key-unreadable', retrying: false, runtimeUpgrade: null,
+  };
+  const detail = () => container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent;
+
+  it('speaks of this computer and opens its model settings', async () => {
+    const onRetry = vi.fn();
+    await render(<SessionStartFailedView failure={failure} onRetry={onRetry} />);
+    expect(detail()).toBe(translateSessionMessage('guguCatalog.reason.key-unreadable'));
+    act(() => button('session-start-model-settings').click());
+    expect(openShellSettings).toHaveBeenCalledWith('model', undefined, null);
+    act(() => button('session-start-retry').click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the other computer it runs on and opens the settings there', async () => {
+    machine.id = 'study-pc';
+    await render(<SessionStartFailedView failure={failure} onRetry={() => {}} />);
+    expect(detail()).toBe(translateSessionMessage('guguCatalog.reason.key-unreadable-on', { device: 'Study PC' }));
+    act(() => button('session-start-model-settings').click());
+    expect(openShellSettings).toHaveBeenCalledWith('model', undefined, 'study-pc');
+  });
+
+  it('offers nothing to press while that computer is offline', async () => {
+    machine.id = 'study-pc';
+    machine.connection = 'offline';
+    await render(<SessionStartFailedView failure={failure} onRetry={() => {}} />);
+    expect(detail()).toBe(translateSessionMessage('guguCatalog.reason.key-unreadable-offline', { device: 'Study PC' }));
+    expect(container!.querySelector('button')).toBeNull();
   });
 });
 

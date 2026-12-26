@@ -2,7 +2,7 @@ import type { AgentStatusView } from '@gugu/core/shared/agentStatus';
 import { shouldNotify } from '@gugu/core/shared/ui/notificationModels';
 import type { OpenTarget } from '@gugu/core/shared/ui/guguLink';
 import { eq } from 'drizzle-orm';
-import { app, BrowserWindow, Notification } from 'electron';
+import { app, type BrowserWindow } from 'electron';
 import { getMainWindow } from '@main/app/window';
 import { getPluginMetadata } from '@main/core/agents/plugin-registry';
 import { appSettingsService } from '@main/core/settings/settings-service';
@@ -10,15 +10,19 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { sessionHostCopy } from '../host-copy';
-import { systemNotificationsUsable } from './system-notifications';
 import { sessionName } from '@main/core/sessions/session-name';
 
-const activeNotifications = new Set<Notification>();
 type NotificationTarget = Extract<OpenTarget, { kind: 'session' }>;
-let openNotificationLink: ((target: NotificationTarget) => Promise<unknown>) | undefined;
+/** Boot hands these in (boot-services.ts): the window side imports the code that raises a banner, so not the reverse. */
+type NotificationPorts = {
+  /** Shows the banner in the window of its account; true once the person clicks it and the window is in front. */
+  bannerClicked(banner: { title: string; body: string; silent: boolean }): Promise<boolean>;
+  open(target: NotificationTarget): Promise<unknown>;
+};
+let ports: NotificationPorts | undefined;
 
-export function setAgentNotificationOpener(opener: typeof openNotificationLink): void {
-  openNotificationLink = opener;
+export function setAgentNotificationPorts(next: NotificationPorts | undefined): void {
+  ports = next;
 }
 
 export function focusAppFromNotification(): BrowserWindow | null {
@@ -71,7 +75,6 @@ export async function maybeShowNotification(
     // 拿它当「用户已经看见了」的证据,结果就是人离开时该响的不响(owner 2026-09-09 定)。
     // 要不要打扰由用户自己的显式选择决定:通知总开关；声音只跟横幅。
     if (!shouldNotify({ kind: 'agent', previous, next }, { enabled, onScreen: false })) return;
-    if (!(await systemNotificationsUsable())) return;
 
     const body = getNotificationBody(next);
 
@@ -79,29 +82,12 @@ export async function maybeShowNotification(
     const providerName = label.provider ? getPluginMetadata(label.provider).name : 'Agent';
     const title = label.title ? `${providerName} — ${label.title}` : providerName;
 
-    const notification = new Notification({ title, body, silent: !sound });
-    activeNotifications.add(notification);
-
-    const releaseNotification = () => activeNotifications.delete(notification);
-    notification.on('close', releaseNotification);
-    // @@@5301 `failed` 带着**系统给的原因**(macOS 从 Electron 42 起走 UNNotification,
-    // 被拒时 `addNotificationRequest` 回一个 NSError,Electron 原样转成这个事件)。
-    // 从前这里只把对象从集合里摘掉,把原因丢了 —— 于是「跑完没横幅」在日志里一个字都没有。
-    notification.on('failed', (_event, error) => {
-      releaseNotification();
-      log.warn('notification: OS refused to show the agent notification', { error: String(error) });
-    });
-    notification.on('show', () => log.debug('notification: agent notification accepted by the OS', { title }));
-    notification.on('click', () => {
-      if (!focusAppFromNotification()) return;
-      releaseNotification();
-      // The window first (a banner's click comes from outside it), then the one way a session is opened.
-      void openNotificationLink?.({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId });
-    });
-
-    notification.show();
+    // The window shows it, wherever the session runs; it is in front by the time a click is told.
+    if (await ports!.bannerClicked({ title, body, silent: !sound })) {
+      void ports!.open({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId });
+    }
   } catch (error) {
-    log.error('notification: failed to show OS notification', { error: String(error) });
+    log.warn('notification: the agent notification was not shown, or its click was lost', { sessionId: session.sessionId, error: String(error) });
   }
 }
 

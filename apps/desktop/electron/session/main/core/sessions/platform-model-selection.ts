@@ -9,6 +9,7 @@
 // / view-state 都用它),同一个 SQLite 文件、同一次备份,不需要迁移。
 
 import { KV } from '@main/db/kv';
+import type { DrizzleTx } from '@main/db/client';
 import { forgetReportedSessionModel } from './session-reported-model';
 import { getPlatformModelCatalogResolver } from '@main/core/agents/platform-model-catalog-hook';
 
@@ -113,4 +114,9 @@ export async function sessionModelLabel(sessionId: string, decision: SessionPlat
   const now = await sessionPlatformModel(sessionId);
   if (now?.modelId === decision.modelId) await platformModelKV.set(sessionId, { platformModel: { ...now, label } });
   return label || null;
+}
+
+/** The choice a creation carries, written with the row it makes: a creation whose id is taken leaves the made agent's alone. */
+export function writeSessionPlatformModel(tx: DrizzleTx, sessionId: string, platformModel: SessionPlatformModel): void {
+  platformModelKV.setIn(tx, sessionId, { platformModel });
 }

@@ -6,8 +6,10 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer } from 'ws'
 import { Request as UndiciRequest } from 'undici'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEgress, egressErrorText, type EgressBackend } from '@gugu/core/shared/egress'
+import { createEgress, type EgressBackend } from '@gugu/core/shared/egress'
 import { nodeEgressBackend } from '../../../../apps/desktop/electron/foundation/egress/node'
+import { egressErrorText } from '../../../../apps/desktop/electron/foundation/egress/error-text'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { cachedProxyAnswers, chromiumRoutes, envRoutes, installProxyRoutes, parseProxyAnswer } from '../../../../apps/desktop/electron/foundation/egress/proxy-route'
 import { TEST_CERT, TEST_KEY } from '../../../support/testTlsIdentity'
 
@@ -21,8 +23,8 @@ async function listen(server: Server): Promise<number> {
   cleanups.push(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) }))
   return (server.address() as { port: number }).port
 }
-function nodeTransport(routes: Parameters<typeof nodeEgressBackend>[0]['routes'], ca?: string[], keepAliveTimeoutMs?: number, connectTimeoutMs?: number) {
-  const backend = nodeEgressBackend({ name: 'test-node', routes, ca, keepAliveTimeoutMs, connectTimeoutMs })
+function nodeTransport(routes: Parameters<typeof nodeEgressBackend>[0]['routes'], ca?: string[], keepAliveTimeoutMs?: number, connectTimeoutMs?: number, explain?: EgressBackend['explain']) {
+  const backend = nodeEgressBackend({ name: 'test-node', routes, ca, keepAliveTimeoutMs, connectTimeoutMs, explain })
   cleanups.push(() => backend.closeConnections?.())
   return createEgress(backend)
 }
@@ -254,9 +256,14 @@ describe('egress contract on a real Node transport', () => {
     const proxy = createServer()
     proxy.on('connect', (_request, socket) => socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n'))
     const port = await listen(proxy)
-    const transport = nodeTransport(async () => `http://127.0.0.1:${port}`)
-    const failure = await transport.fetch('https://unresolvable.invalid/').catch((error: unknown) => error)
-    expect(failure).toMatchObject({ kind: 'proxy-auth', message: egressErrorText('proxy-auth') })
+    const refused = (explain?: EgressBackend['explain']) => nodeTransport(async () => `http://127.0.0.1:${port}`, undefined, undefined, undefined, explain)
+      .fetch('https://unresolvable.invalid/').catch((error: unknown) => error)
+    // Without `explain` (a worker) the message stays the category the renderer translates.
+    expect(await refused()).toMatchObject({ kind: 'proxy-auth', message: 'egress proxy-auth: unresolvable.invalid' })
+    installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
+    expect(await refused(egressErrorText)).toMatchObject({ kind: 'proxy-auth', message: expect.stringMatching(/^Your proxy requires a sign-in/) })
+    installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
+    expect(await refused(egressErrorText)).toMatchObject({ kind: 'proxy-auth', message: expect.stringMatching(/^代理要求登录/) })
     const closed = await listen(createServer())
     await cleanups.pop()?.()
     await expect(nodeTransport(async () => `http://127.0.0.1:${closed}`).fetch('https://unresolvable.invalid/')).rejects.toMatchObject({ kind: 'proxy' })

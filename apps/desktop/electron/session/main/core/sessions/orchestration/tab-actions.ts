@@ -394,25 +394,21 @@ export async function openAppInTab(
  * request-and-wait as `open_in_tab`; one already open anywhere in the task stays where it is, and the tab the person is
  * looking at stays in front. Resolves with the tab kinds it brought up.
  */
-export async function openSessionAppPagesOfApp(
-  target: SessionKey,
-  appId: string,
-  signal?: AbortSignal,
-): Promise<string[]> {
+export async function openSessionAppPagesOfApp(target: SessionKey, appId: string): Promise<string[]> {
   const manifest = appManifestOf(appId);
   if (!manifest) throw new Error(`no installed App with id: ${appId}`);
   const kinds = manifest.contributes.tabs.filter((tab) => tab.perSession).map((tab) => extensionTabKind(appId, tab.name));
+  // Not bound to the program's call: once handed over, the tab opens whether or not that call is still running (a fast
+  // tool call ending first would only drop the reply, and the App would ask again and reopen a tab the person closed).
   for (const tabKind of kinds) {
     // #1607 On a Gugu server the desktop showing this task draws it (or gets it when it opens the task).
-    // Not bound to the program's call: once handed over, the desktop opens it whether or not that call is still running
-    // (a fast tool call ending first would only drop the reply, and the App would ask again on every call).
     if (remotePaneOpener) {
       await remotePaneOpener.open(target.sessionId, { kind: 'app-tab', tabKind, ifAbsent: true }, 'pinned');
       continue;
     }
     const here = requestPaneOpen(sessionOpenAppInPaneResultChannel, 'App tab', (requestId) => {
       events.emit(sessionOpenAppInPaneChannel, { requestId, ...target, tabKind, intent: 'pinned', ifAbsent: true });
-    }, signal);
+    });
     // A desktop task watched from another computer: that computer draws it too (the same hand-over as a server's).
     const elsewhere = remoteSessionViewers?.watching(target.sessionId)
       ? remoteSessionViewers.open(target.sessionId, { kind: 'app-tab', tabKind, ifAbsent: true }, 'pinned')

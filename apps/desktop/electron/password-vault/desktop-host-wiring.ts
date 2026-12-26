@@ -12,6 +12,7 @@ import { callWindow } from '../server/window-calls'
 import { deviceKind } from '../../shared/device-kind'
 import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from './server-delivery'
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
+import { passwordVaultOfWindow } from './window-relay'
 
 type EmdashBridge = typeof import('../sessionpage/emdash-main-bridge')
 type NativeHost = Parameters<EmdashBridge['installPasswordBetaHost']>[0]
@@ -41,8 +42,10 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     const ownerId = async () => (await getSessionpageAuth())?.userId ?? null
     const thisDevice = async () => { const id = await localDeviceId(); if (!id) throw new Error('not registered'); return id }
     // The desktop's own account process (accounts in their own processes): the vault is the window's of this computer,
-    // asked over its own link and for this account only (server-delivery.ts PASSWORD_WINDOW_CALL), never another desktop.
+    // asked over its own link and for this account only (server-delivery.ts PASSWORD_WINDOW_CALL), never another desktop;
+    // it also fills in the Agent's tabs, which are that window's.
     const thisWindow = deviceKind() === 'desktop'
+    if (thisWindow) emdash.bindHostPasswordVault(passwordVaultOfWindow)
     bindPasswordBetaAgent(emdash.createServerPasswordAgent({
       ownerId,
       thisDevice,
@@ -51,7 +54,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
       call: thisWindow
         ? async (_deviceId, payload) => {
           try {
-            return await callWindow(PASSWORD_WINDOW_CALL, payload) as { result?: unknown; error?: unknown }
+            return await callWindow(PASSWORD_WINDOW_CALL, payload) as { result?: unknown; error?: { code?: unknown } }
           } catch (error) {
             if ((error as { code?: unknown })?.code === WINDOW_ACCOUNT_NOT_SHOWN) throw new PasswordAccountNotShownError()
             throw error
@@ -66,8 +69,9 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
       describe: (ownerId, agentId, sessionId) => emdash.passwordRequestPresentation(ownerId, agentId, sessionId),
       deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
       deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
+      runs: thisWindow ? { refusal: sessionId => emdash.passwordRunRefusal(sessionId), deliver: (result, output) => emdash.deliverPasswordRunResult(result, output) } : null,
       home: () => app.getPath('userData'),
-      privateLogin: (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
+      privateLogin: thisWindow ? null : (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
     }))
     return
   }
@@ -80,6 +84,9 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     device: localDeviceId,
     deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
     deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
+    runCommand: (command, cwd, env, signal, started) => emdash.runPasswordCommand(command, cwd, env, signal, started),
+    runRefusal: sessionId => emdash.passwordRunRefusal(sessionId),
+    deliverRun: (result, output) => emdash.deliverPasswordRunResult(result, output),
     readPolicy: createPasswordBetaPolicyReader(getSessionpageAuth),
     verifyOwner: async (reason) => {
       const helper = deviceActionsRuntime().macHelper()

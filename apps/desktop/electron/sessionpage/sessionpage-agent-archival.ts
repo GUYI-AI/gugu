@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { archiveAgents, listAgents, restoreArchivedAgents, type LocalAgentRecord } from '@gugu/core'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
@@ -8,6 +7,7 @@ import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
 import { OWNER_CACHE_KEY, SESSION_CACHE_KEY } from './emdash-agent-provisioning'
 import { cacheString } from './roster-cache'
 import { createLogger } from '../lib/logger'
+import { homePath } from '@gugu/core/local/state/localData'
 
 interface SyncedAgent {
   ownerUserId: string
@@ -68,7 +68,7 @@ export class SessionpageAgentArchivalSync {
   private readonly clicks = new Set<SessionArchivalState>()
 
   constructor(private readonly deps: SessionpageArchivalSyncDeps) {
-    this.path = join(resolveGuguHome(deps.env ?? process.env), 'taskpage-agent-archival-sync.json')
+    this.path = homePath(resolveGuguHome(deps.env ?? process.env), 'taskpage-agent-archival-sync.json')
   }
 
   // This is the existing outbox's acknowledgement, sampled before the inbox fetch.

@@ -6,6 +6,9 @@ import { agentSteersActiveAcpTurn } from '@shared/core/agents/agent-payload';
 import { providerOverrideSettings } from '../settings/provider-settings-service';
 import { buildAgentMetadataList, buildAgentPayload, toAgentInstallationStatus } from './agent-payload-builder';
 
+// Whether a saved model has Persistent is read from the database, which is not what this file is about.
+vi.mock('./custom-models', () => ({ hasPersistentCustomModel: async () => false }));
+
 /**
  * 直通判据(spec: harness-auth-surface):payload 的 auth 就是插件声明的那一份。
  * 从前 `buildAuthDescriptor` 会把没声明 auth 的家兜成 supported + `args: []` 的通用

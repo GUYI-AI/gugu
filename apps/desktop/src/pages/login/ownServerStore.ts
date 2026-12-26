@@ -6,7 +6,7 @@ import {
   OWN_SERVER_ADDRESS, typedAddress, type OwnServerFault, type OwnServerHost, type OwnServerScheme,
 } from '../../../shared/own-server'
 
-export type OwnServerPhase = 'idle' | 'checking' | 'found' | 'bad' | 'joining'
+type OwnServerPhase = 'idle' | 'checking' | 'found' | 'bad' | 'joining'
 export interface OwnServerState {
   /** The server this app is running against; null for the built-in one. */
   server: string | null
@@ -152,7 +152,3 @@ export function editAddress(): void {
   set({ server: null, open: true, scheme: `${url.protocol}//` as OwnServerScheme, own: url.protocol === 'http:', address: url.host, tail: '', phase: 'idle' })
 }
 
-export function resetOwnServerStateForTest(): void {
-  stop()
-  state = null
-}

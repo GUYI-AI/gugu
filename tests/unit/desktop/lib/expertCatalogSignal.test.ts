@@ -8,15 +8,15 @@ vi.mock("../../../../apps/desktop/src/lib/connection", () => ({
 }))
 vi.mock("../../../../apps/desktop/src/lib/supabase", () => ({
   dataClient: { schema: () => ({ from: (table: string) => ({ select: () => table === "experts"
-    ? { order: () => ({ order: () => ({ abortSignal: async () => { reads.count += 1; return { data: experts.map((row) => ({ ...row })), error: null } } }) }) }
+    ? { not: () => ({ is: () => ({ order: () => ({ order: () => ({ abortSignal: async () => { reads.count += 1; return { data: experts.map((row) => ({ ...row })), error: null } } }) }) }) }) }
     : { abortSignal: async () => ({ data: [], error: null }) } }) }) },
 }))
 
 const { followRendererSession, queryClient, readToldAgain } = await import("../../../../apps/desktop/src/lib/replica")
 const { expertCatalog } = await import("../../../../apps/desktop/src/lib/experts")
 const OWNER = "expert-owner"
-const row = (id: string) => ({ id, slug: null, kind: "expert", name: id, profession: "p", category: "data_ai", description: "d", tags: [], quick_prompts: [],
-  summary: null, avatar: null, team_lead_id: null, team_member_ids: [], owner_user_id: OWNER, localized: {} })
+const row = (id: string) => ({ id, kind: "expert", name: id, profession: "p", category: "data_ai", description: "d", tags: [], quick_prompts: [],
+  summary: null, avatar: null, team_lead_id: null, team_member_ids: [], market_id: null, market_version: null, localized: {} })
 const settled = () => vi.waitFor(() => expect(expertCatalog.isFetching()).toBe(false))
 
 beforeEach(() => {

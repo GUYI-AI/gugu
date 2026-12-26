@@ -39,6 +39,7 @@ import type {
   TranscriptTurn,
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp';
+import { helpLinkSchema } from '@gugu/session-core/acp';
 import {
   providerRejectedMissingSession,
   AcpTranscriptParser,
@@ -82,7 +83,7 @@ import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, typ
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
-import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
+import { failedTurnText, isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
 import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
 import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
 import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
@@ -266,6 +267,10 @@ export class SessionCell {
   private readonly settingsBlockedReasons = new Map<LiveSettingDimension, string>();
   private get settingsBlockedReason(): string | null {
     return [...this.settingsBlockedReasons.values()].join('; ') || null;
+  }
+  /** A setting is still being confirmed, or one was not: waiting messages stay in the queue until it is. */
+  private get settingsHoldQueue(): boolean {
+    return this.settingsInFlight > 0 || this.settingsBlockedReason !== null;
   }
   /**
    * 刚落定的那一轮**还能不能被改口** —— 只由 `classifyTurnFailure` 在 prompt 边界上打开,
@@ -513,7 +518,6 @@ export class SessionCell {
   beginReplay(at = Date.now()): void {
     this.replayHistoryUnknown = false;
     this.recordedDeliveryIds = undefined;
-    this.transcript.setTurnIndexBase(0);
     this.replayingHistory = true;
     this.replayedEvents = [];
     this.promptSequence += 1;
@@ -533,7 +537,7 @@ export class SessionCell {
    * message is read for it.
    */
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
-    this.lastTurnError = outcome?.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome?.kind === 'error' ? failedTurnText(outcome) : null;
     this.foldingReplay = true;
     try {
       for (const event of this.replayedEvents.splice(0)) this.push(event);
@@ -546,7 +550,8 @@ export class SessionCell {
     this.transcript.replaceHistory(this.recordedDeliveryIds instanceof Set ? [] : withoutReplayedContext(this.transcript.history));
     this.reconcileReplayedQueue();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
-    this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete' });
+    this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete',
+      dequeueQueuedPrompt: !this.settingsHoldQueue });
     this.emitTranscriptChanged();
   }
 
@@ -560,11 +565,6 @@ export class SessionCell {
    */
   useRecordedDeliveries(ids: readonly string[] | null): void {
     this.recordedDeliveryIds = ids ? new Set(ids) : null;
-  }
-
-  /** #980 没有重放把回合序号顶上去:从宿主给的序号接着数,❌ 与库里上一次运行的同名回合撞号。 */
-  continueTurnIndexAt(base: number): void {
-    this.transcript.setTurnIndexBase(base);
   }
 
   private reconcileReplayedQueue(): void {
@@ -630,7 +630,7 @@ export class SessionCell {
   }
 
   applySessionReady(meta?: SessionMeta): void {
-    this.applyEvent({ type: 'SessionReady' });
+    this.applyEvent({ type: 'SessionReady', dequeueQueuedPrompt: !this.settingsHoldQueue });
     this.seedTranscriptMeta(meta);
   }
 
@@ -712,7 +712,7 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'transcript_path') {
-      if (event.path === this.reportedTranscriptPath) return;
+      if (this.deps.sandboxed || event.path === this.reportedTranscriptPath) return;
       this.reportedTranscriptPath = event.path;
       this.deps.callbacks?.onSessionStateChanged?.();
       return;
@@ -1006,8 +1006,7 @@ export class SessionCell {
   }
 
   private releaseQueueAfterEdit(): void {
-    if (this.machine.phase.kind === 'ready' && this.settingsInFlight === 0
-      && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0) {
+    if (this.machine.phase.kind === 'ready' && this.machine.pendingPermissions.length === 0) {
       this.applyEvent({ type: 'AdmissionReady' });
     }
   }
@@ -1063,7 +1062,7 @@ export class SessionCell {
   }
 
   /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
-  async cancel(turnId?: string, personStop?: true, forMessage?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(turnId?: string, personStop?: true, forMessage?: true, beforeStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
     // The first stop says why: a message sent while the person's stop is still landing leaves it theirs.
     const stopping = this.machine.phase.kind === 'cancelling';
@@ -1071,6 +1070,8 @@ export class SessionCell {
       'invalid_state',
     ]);
     if (!dispatchResult.success) return dispatchResult;
+    // A message steered into this turn and not read yet stays in the queue the stop keeps.
+    if (beforeStop) this.closeRequested = true;
     this.nativeAdmissionGeneration += 1;
     if (personStop) this.stoppedForMessageTurn = undefined;
     else if (forMessage && !stopping) this.stoppedForMessageTurn = this.transcript.activeTurn?.id;
@@ -1476,7 +1477,6 @@ export class SessionCell {
 
   private finishSetting(): void {
     this.settingsInFlight = Math.max(0, this.settingsInFlight - 1);
-    if (this.settingsInFlight !== 0 || this.settingsBlockedReason) return;
     if (this.machine.phase.kind === 'ready') this.applyEvent({ type: 'AdmissionReady' });
   }
 
@@ -1682,30 +1682,10 @@ export class SessionCell {
     return 'acp-config-option';
   }
 
-  private async sendQueuedPromptAfterSettings(
-    prompt: QueuedPrompt,
-  ): Promise<Result<SessionPromptResult, AcpSendPromptError>> {
-    if (!this.settingsInFlight && !this.settingsBlockedReason) {
-      return this.sendPromptInternal(prompt, { fromQueue: true, skipAdmission: true });
-    }
-    await this.settingsTail;
-    if (this.settingsBlockedReason) {
-      // The machine dequeued this prompt at the turn boundary before the setting result arrived.
-      // Put it back so an explicit retry can send it after the setting is resolved; this is the
-      // one failure class where retaining the queued prompt is part of the contract.
-      this.dispatch({ type: 'QueuePrompt', prompt });
-      this.deps.logger.error('SessionCell: queued prompt held because live setting was not confirmed', {
-        sessionId: this.sessionId,
-        reason: this.settingsBlockedReason,
-        promptId: prompt.id,
-      });
-      return acpErr.invalidState(this.settingsBlockedReason);
-    }
-    return this.sendPromptInternal(prompt, { fromQueue: true, skipAdmission: true });
-  }
-
   private openTurnCompletion(): void {
     if (this.activeTurnCompletion) return;
+    // Cleared as a turn opens: a replay, or the tail of the last turn, also passes through the transcript.
+    this.turnHadAgentOutput = false;
     this.activeTurnCompletion = new Promise<Result<SessionPromptResult, AcpSendPromptError>>((resolve) => {
       this.resolveActiveTurnCompletion = resolve;
     });
@@ -1717,7 +1697,6 @@ export class SessionCell {
     this.providerStderrFailure = null;
     this.providerTurnSignIn = false;
     this.credentialRefusal = null;
-    this.turnHadAgentOutput = false;
     const resolve = this.resolveActiveTurnCompletion;
     this.dequeueAfterFailure = true;
     this.requeuedAfterTokenBoundary = false;
@@ -1742,7 +1721,7 @@ export class SessionCell {
   private releaseDispatch(): void {
     // Closing keeps the queue for the closing side to decide (#743), like WorkEnded in endWork.
     if (this.closeRequested) return;
-    if (this.machine.phase.kind === 'ready' && this.settingsInFlight === 0 && !this.settingsBlockedReason) {
+    if (this.machine.phase.kind === 'ready') {
       // The drain sends the next queued batch; its failure is reported as endWork reports it.
       try { this.applyEvent({ type: 'AdmissionReady' }); } catch (error) {
         this.deps.logger.error('SessionCell: queued dispatch failed', { sessionId: this.sessionId, error });
@@ -1778,7 +1757,7 @@ export class SessionCell {
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.settleTurn(outcome, Date.now(), opts?.foreground);
     this.lastWorkEndedAt = Date.now();
-    this.lastTurnError = outcome.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome.kind === 'error' ? failedTurnText(outcome) : null;
     this.settleRequests();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.emitTranscriptChanged();
@@ -1802,7 +1781,8 @@ export class SessionCell {
       // ⇒ 人排的话凭空没了(2026-10-28 07:34:06)。关的时候不出队,队列原样留给关闭那一侧决定去留。
       // A turn that ended before running still records its outcome (machine: WorkEnded in ready).
       if (working || this.machine.phase.kind === 'ready') this.applyEvent({ type: 'WorkEnded', outcome: machineOutcome(outcome),
-        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.closeRequested) ? { dequeueQueuedPrompt: false } : {}) });
+        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.settingsHoldQueue || this.closeRequested)
+          ? { dequeueQueuedPrompt: false } : {}) });
       // Commands can finish without ever reporting running. Their explicit completion releases
       // the same lane; WorkEnded in ready records the outcome but does not itself drain it.
       if (!working && opts?.dequeueQueuedPrompt !== false) this.releaseDispatch();
@@ -1815,7 +1795,7 @@ export class SessionCell {
 
   private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
     return outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      ? acpErr.promptFailed({ name: 'ForegroundError', message: failedTurnText(outcome) ?? 'Foreground failed' })
       : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 
@@ -1891,7 +1871,7 @@ export class SessionCell {
       const reason = event.stopReason;
       this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
         || reason === 'max_tokens' || reason === 'max_turn_requests'
-        ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
+        ? this.settledOutcome(reason, event.usage) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
     }
   }
 
@@ -1899,12 +1879,15 @@ export class SessionCell {
     // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
     // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
     const requeued = this.requeuedAfterTokenBoundary;
+    // The link is kept once, on the outcome: the turn keeps the rest of the end event.
+    const { helpLink, ...meta } = event._meta ?? {};
+    const foreground = event._meta ? { ...event, _meta: meta } : event;
     const classified = classifyTurnFailure({ at: 'prompt', providerId: this.deps.providerId,
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-      credentialRefusal: this.credentialRefusal });
+      credentialRefusal: this.credentialRefusal, helpLink: helpLinkSchema.safeParse(helpLink).data });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-    if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
+    if (this.endWork(classified.outcome, { foreground, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
   }
 
@@ -2048,7 +2031,7 @@ export class SessionCell {
   }
 
   private applyEvent(event: DomainEvent): void {
-    if (event.type === 'AdmissionReady' && this.context().dispatchPending) return;
+    if (event.type === 'AdmissionReady' && (this.context().dispatchPending || this.settingsHoldQueue)) return;
     this.interpretEffects(this.machine.apply(event));
   }
 
@@ -2104,12 +2087,8 @@ export class SessionCell {
 
   private sendQueuedPromptEffect(effect: Extract<Effect, { type: 'sendPrompt' }>): void {
     const outgoing = this.composeQueuedBatch(effect.sources);
-    void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
-      // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
-      // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
-      // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
-      // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
-      // 不是有读数的路径 —— 它红不了,别把它当判据。
+    void this.sendPromptInternal(outgoing, { fromQueue: true, skipAdmission: true }).then((result) => {
+      // 出队发送必须**真的开轮**:`queued: true` 说明 decide 又把它排了回去。
       if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
         // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
         // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
@@ -2189,7 +2168,7 @@ export class SessionCell {
   }
 
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
-  private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
+  private settledOutcome(stopReason: StopReason, usage: IdleAgentState['usage']): TranscriptTurnOutcome {
     // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
     // the host knows it sent the cancel; every reader takes the outcome from here (turn-identity C6).
     // A harness that reports a turn it gave up on as cancelled (`turnFailure.cancelledWithoutCancel`): when the host
@@ -2211,6 +2190,12 @@ export class SessionCell {
         detail: stderrFailure,
         ...(this.providerTurnSignIn ? { signInRequired: true } : {}),
       };
+    }
+    // @@@empty-reply - a model gateway that loses its upstream can answer with a well-formed reply that has nothing in
+    // it, and the engine ends the turn `end_turn` (claude asks once more first). Its own count tells this from a turn that
+    // never called a model (a slash command): tokens were spent and none were written.
+    if (stopReason === 'end_turn' && !this.turnHadAgentOutput && usage?.outputTokens === 0 && Number(usage.totalTokens) > 0) {
+      return { kind: 'error', reason: 'empty_reply' };
     }
     return outcomeFromStopReason(stopReason);
   }
@@ -2924,7 +2909,7 @@ export class SessionCell {
     ).length;
     if (nextRunningAgentCount === previousRunningAgentCount) return;
     this.lastRunningAgentCount = nextRunningAgentCount;
-    this.applyEvent({ type: 'AgentsChanged', runningCount: nextRunningAgentCount, dequeueQueuedPrompt: !this.context().dispatchPending });
+    this.applyEvent({ type: 'AgentsChanged', runningCount: nextRunningAgentCount, dequeueQueuedPrompt: !this.context().dispatchPending && !this.settingsHoldQueue });
   }
 
   /**

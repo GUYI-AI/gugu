@@ -18,7 +18,7 @@ vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionI
 vi.mock('./session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { commitLeftRunningTurns, ensureJournal, journalCommittedTurn, journalLocator, journalTurnIndexBase, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, onJournalWritten, revertJournal } = await import('./session-journal');
+const { commitLeftRunningTurns, ensureJournal, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, onJournalWritten, revertJournal } = await import('./session-journal');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; mocks.row = undefined; });
 /** The record of a Codex thread `T`, as a running turn's copy names it. */
@@ -331,7 +331,9 @@ it.each([
     ],
   });
   const before = Date.now() - 10_000;
-  await keepHistoryAcrossRestart('S', 'old', (async function* () { yield [turn(0, before, before)]; })());
+  await keepHistoryAcrossRestart('S', 'old', (async function* () { yield [{ ...turn(0, before, before), ahead: 1 }]; })());
+  // Where a waiting message was drawn is the timeline's, not the journal's.
+  expect(await readFile(journalFile(), 'utf8')).not.toContain('ahead');
   const at = (await journalTurns('S'))[1]!.startedAt!;
   const open = () => createSessionTimeline(emptyRecordSource(journalLocator('S')), {
     sessionId: 'S', journal: createSessionRecordSource(journalLocator('S')),
@@ -760,7 +762,6 @@ describe('a journal whose last line was cut short (@@@torn-line)', () => {
       // The cut line stays as it was, on a line of its own; the new turn is a whole line after it.
       if (!kept.length) expect(lines[3]).toBe(v === 2 ? torn.replace('"src":0', '"recorded":true') : torn);
       expect(JSON.parse(lines[4]!)).toMatchObject({ k: 'turn', key: 'S:turn:8@9000' });
-      expect(await journalTurnIndexBase('S')).toBe(9);
     });
   });
 
@@ -770,36 +771,5 @@ describe('a journal whose last line was cut short (@@@torn-line)', () => {
     await lay([head(5), source, whole.slice(0, -40)].join('\n'));
     expect(await commitLeftRunningTurns()).toEqual(['S']);
     expect((await journalTurns('S')).map((turn) => [turn.id, turn.outcome])).toEqual([['S:turn:7', { kind: 'error', reason: 'process_closed' }]]);
-  });
-});
-
-// A resumed runtime (its process restarted, no replay) numbers its turns from here. Its turns are named by their source
-// reference, not by an index: the journal's seq is all that says how many there were. From 0, the next turn took the
-// seq of the session's first turn and the timeline, keyed by seq, drew the person's next message nowhere.
-describe('where a resumed runtime numbers its turns from', () => {
-  const named = (reference: string, seq: number): TranscriptTurn => ({
-    id: `S:source:${reference}`, referenceId: `source:${reference}`, seq, initiator: 'user', startedAt: 1000 + seq, endedAt: 2000 + seq,
-    outcome: { kind: 'done' }, items: [{ kind: 'message', id: `S:source:${reference}:message:u`, seq: 7, role: 'user', text: `turn ${seq}` }],
-  } as TranscriptTurn);
-
-  it('is past every turn the journal holds, when they are named by their source reference', async () => {
-    for (const [reference, seq] of [['a', 0], ['b', 1], ['c', 2], ['d', 3]] as const) {
-      await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: named(reference, seq) });
-    }
-    expect(await journalTurnIndexBase('S')).toBe(4);
-  });
-
-  it('reads a turn\'s own seq, not its items\'', async () => {
-    await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: named('a', 2) });
-    expect(await journalTurnIndexBase('S')).toBe(3);
-  });
-
-  it('is past a turn named by its index, as before', async () => {
-    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: { ...committed(undefined), seq: 0 } });
-    expect(await journalTurnIndexBase('S')).toBe(8);
-  });
-
-  it('is 0 with no journal', async () => {
-    expect(await journalTurnIndexBase('S')).toBe(0);
   });
 });

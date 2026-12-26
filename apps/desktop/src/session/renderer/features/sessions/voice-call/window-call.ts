@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react'
 import type { VoiceCallToolbar } from './voice-call-toolbar'
 
-type Controls = ComponentProps<typeof VoiceCallToolbar>
+type Controls = Omit<ComponentProps<typeof VoiceCallToolbar>, 'agentId' | 'agentName' | 'startedAt'>
 export type WindowCall = {
   sessionId: string
   agentId: string | null

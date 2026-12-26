@@ -6,7 +6,7 @@ import type { SessionRuntime } from '@shared/core/sessions/sessions';
 
 /**
  * An agent created in a chat exists only if that chat admits it (GUYI-AI/gugu-dev#2550). Every creation that names a
- * chat binds the session's identity through here before it writes its session row (child-session, prepareCreateSession).
+ * chat binds the session's identity through here before it writes its session row (prepareCreateSession).
  * Binding is local and immediate; the mint and the chat's admission run as one server transaction
  * (provision_agent_in_chat) while the creation goes on, so the engine starts in the same time the chat takes to answer.
  *
@@ -23,7 +23,7 @@ export async function bindBirthIdentity(input: {
   displayName: string;
   runtime: SessionRuntime;
   birthGroup: BirthGroup;
-}): Promise<{ admitted: Promise<void> }> {
+}): Promise<{ agentUserId: string; admitted: Promise<void> }> {
   const cwd = (await resolveWorkspace(input.projectId, input.workspaceId))?.path;
   if (!cwd) throw new Error(`workspace ${input.workspaceId} is unknown`);
   const identity = await getEmdashIdentityProvisioner()({
@@ -42,7 +42,7 @@ export async function bindBirthIdentity(input: {
   identity.admission.catch(() => undefined);
   // Seen full: the chat answers before anything is written, so a refusal fails the bind and leaves nothing to take back.
   if (input.birthGroup.seenFull) await identity.admission;
-  return { admitted: identity.admission };
+  return { agentUserId: identity.guguAgentUserId, admitted: identity.admission };
 }
 
 /** A creation its chat refused: the session goes the way a permanently deleted one does, as if it was never created. */

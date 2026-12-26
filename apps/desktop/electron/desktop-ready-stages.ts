@@ -72,6 +72,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     // Install egress before any service can open a connection.
     installHostEgress()
     if (!hasSingleInstanceLock) return false
+    // Before the MCP endpoints below: a tool call that fails on the network answers in this language.
+    installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
     // The MCP endpoints handed to agents belong to the sessions: with accounts in their own processes, the window runs
     // none, so it binds none back (each account's process does, as any session host).
     if (!deps.sessionsInAccountProcesses) {
@@ -100,8 +102,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     return true
   }
 
-  function installLocaleAndPasskeys(): void {
-    installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
+  function installPasskeys(): void {
     try {
       enableMacTouchIdPasskeys(loadEmdashBridge)
     } catch (error) {
@@ -189,7 +190,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   ): Promise<void> {
     if (!installHostServices()) return
     await reapDesktopStartupEngines(reapLog)
-    installLocaleAndPasskeys()
+    installPasskeys()
     await removeRetiredDesktopCodexRuns(retiredRunsLog)
     prepareRenderer()
     let sessionModule: EmdashBridgeModule

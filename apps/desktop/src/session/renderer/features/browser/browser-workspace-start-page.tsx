@@ -10,7 +10,7 @@ import type { TabViewContext } from '../tabs/core/tab-provider';
 import { recentToolPanel, useRecentTools, type RecentTool } from './workspace-recent-tools';
 import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import type { WorkspacePanelAction } from '../sessions/pane-empty-state';
-import { hasMarket, openAppsLocation } from '@renderer/features/apps/apps-location';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 
 type WorkspaceRecentItem = {
   id: string;
@@ -35,7 +35,7 @@ function BrowserWorkspaceStartPage({ actions, recent }: {
           {ordered.map((item) => <StartTile key={item.id} icon={item.icon} label={item.label} disabled={item.disabled}
             disabledReason={item.disabled ? item.title : undefined}
             title={shortcutTitle(item.title ?? item.label, item.shortcutSettingsKey)} onClick={item.onClick} corner={item.trailing} />)}
-          {hasMarket('market') && <StartTile icon={<Plus className="size-3.5" />} label={translate('browser.workspaceAddApp')} onClick={() => openAppsLocation({ tab: 'market' })} />}
+          <StartTile icon={<Plus className="size-3.5" />} label={translate('browser.workspaceAddApp')} onClick={() => openAppsLocation({ tab: 'market' })} />
         </div>
         <section aria-label={translate('browser.workspaceRecent')} className="flex flex-col gap-3">
           <h2 className="text-sm font-semibold text-foreground">{translate('browser.workspaceRecent')}</h2>

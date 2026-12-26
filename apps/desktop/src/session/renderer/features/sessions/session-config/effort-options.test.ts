@@ -2,8 +2,8 @@ import { afterEach, expect, it } from 'vitest';
 import { i18n } from '@/i18n';
 import { harnessCatalogToEfforts, harnessCatalogToModelsCapability, resolveCreateEfforts, resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { CODEX_EFFORT_OPTIONS } from '../../../../../../../../packages/session-plugins/src/agents/impl/codex/efforts';
-import { localizeEffortOptions } from './effort-options';
+import { CODEX_DECLARED_EFFORT_OPTIONS, CODEX_EFFORT_OPTIONS } from '../../../../../../../../packages/session-plugins/src/agents/impl/codex/efforts';
+import { localizeEffortOptions, resolveComposerTargetEfforts } from './effort-options';
 
 const previousLanguage = i18n.language;
 afterEach(async () => { await i18n.changeLanguage(previousLanguage); });
@@ -82,4 +82,21 @@ it('projects only an advertised Persistent level and keeps the choice literal', 
   expect(resolveCreateEfforts({ ...input, state: unoffered })?.options.persistent).toBeUndefined();
   expect(resolveCreateEfforts({ ...input, platformModel: { reasoningEfforts: ['medium', 'ultra', 'persistent'] } })?.options.persistent)
     .toBeUndefined();
+});
+
+it('offers Persistent for a custom model that checks it on Codex, over an address Codex speaks itself', () => {
+  const connectionId = '3f2b8c1e-7d4a-4e5f-9a1b-2c3d4e5f6a7b';
+  const codex = { kind: 'selectable' as const, effortOptions: CODEX_EFFORT_OPTIONS, declaredOnlyOptions: CODEX_DECLARED_EFFORT_OPTIONS };
+  const offered = (protocol: string, persistent: boolean, effortCapability: Parameters<typeof resolveComposerTargetEfforts>[0]['effortCapability'] = codex) =>
+    Object.keys(resolveComposerTargetEfforts({
+      state: { kind: 'unsupported' as const }, effortCapability, staticModelsCapability: undefined, leg: 'acp' as const,
+      agent: { id: 'codex', capabilities: { modelProtocols: ['openai-responses'], customModel: { convertFrom: ['openai-chat-completions'] } } },
+      model: `custom:${connectionId}:relay`, platformModel: null, platformModels: [],
+      customModels: [{ id: connectionId, keySaved: true, endpoints: [{ protocol, baseUrl: 'https://relay.test/v1' }],
+        models: [{ id: 'relay', efforts: ['high'], persistent }] }] as never,
+    })!.options);
+  expect(offered('openai-responses', true)).toEqual(['high', 'persistent']);
+  expect(offered('openai-responses', false)).toEqual(['high']);
+  expect(offered('openai-chat-completions', true)).toEqual(['high']);
+  expect(offered('openai-responses', true, { kind: 'selectable', effortOptions: CODEX_EFFORT_OPTIONS })).toEqual(['high']);
 });

@@ -1,5 +1,6 @@
 import { compatOf, marketCompatText, pickForHost, type CloudMarketEntry, type MarketCodeSource, type MarketHost, type MarketIndex, type MarketIndexVersion, type MarketReleaseProof, type MarketUpdatesSummary, type MarketVersionHistoryEntry } from '../../session/shared/extensions/market'
 import { marketEntriesFrom, marketHistoryFrom, marketListingFrom, marketMetaPath, marketUpdatesFrom, type MarketListing } from '../../session/shared/extensions/market-entries'
+import { marketExpertsFrom, readMarketExpert, type MarketExpert, type MarketExpertDocument } from '../../session/shared/extensions/market-experts'
 import { marketSnapshotSource, type MarketRefreshed, type MarketSnapshotStore } from '../../session/shared/extensions/market-snapshot'
 import { appPlatformDeclarationProblems, requireAppPlatform, type AppPlatform } from '../../session/shared/extensions/app-platforms'
 import {
@@ -36,6 +37,9 @@ interface PhoneMarket {
   history(appId: string): Promise<MarketVersionHistoryEntry[]>
   /** Updates, withdrawn versions, deprecations for these installed Apps — from the index in hand. */
   updatesFor(installed: readonly { id: string; version: string; fromMarket?: boolean }[]): Promise<MarketUpdatesSummary>
+  /** The market's experts, and one of them whole (the desktop's `experts` and `expert`). */
+  experts(): Promise<{ experts: MarketExpert[]; invalid: string[] }>
+  expert(id: string): Promise<MarketExpertDocument>
   /** One version — this phone's when none is named — fetched and checked; what cannot be installed says why. */
   fetch(appId: string, version?: string): Promise<MarketPackage>
   /** #1931 Fetch the compatible release on any platform for its data (such as assistant rules), without installing or running it. */
@@ -76,6 +80,8 @@ export function phoneMarket(
       if (!relativePath.startsWith('media/')) throw new Error(`Not a market media path: ${relativePath}`)
       return read(relativePath)
     },
+    experts: async () => marketExpertsFrom(await index(false), urlOf),
+    expert: async (id) => readMarketExpert(await index(true), id, read, urlOf),
     history: async (appId) => {
       const snapshot = await index(false)
       return marketHistoryFrom(snapshot.apps.find((app) => app.id === appId) ?? null, host(), snapshot.hostApi)

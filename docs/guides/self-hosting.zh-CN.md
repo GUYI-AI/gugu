@@ -2,64 +2,60 @@
 
 [English](self-hosting.md) | 简体中文
 
-用自己的 Supabase 项目保存账号、消息与附件，从源码运行客户端，并使用本机 Agent CLI 的登录或自己的模型 API 配置。
+用自己的 Supabase 项目保存账号、消息与附件，用官方客户端连上去，并使用本机 Agent CLI 的登录或自己的模型 API 配置。
 
 ## 准备
 
-- Git、[`.node-version`](../../.node-version) 指定的 Node 和 [`package.json`](../../package.json) 指定的 pnpm。
-- macOS 上的 Xcode 命令行工具，用于编译原生模块。
-- Linux 需要 `make`、`g++`、Python 3 和 `curl`。给类型检查留足内存。一次在限制为 7 GB 的容器中构建时内存不足，具体用量随代码版本与并行任务变化。
+- 装后端的那台电脑上要有 Git、Node 24 和 pnpm 10.28.2。
 - 专用的 Supabase Cloud 项目或[装有 Docker 的 Linux 服务器](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md)。在本机测试以外使用时，还需配置 SMTP 发送登录验证码。
 - 本机安装并登录的 Claude Code、Codex 等 Agent CLI，或自己的模型 API 配置。
 
 ## 安装社区后端
 
-将客户端与社区后端放在相邻目录：
-
 ```sh
-git clone --branch dev https://github.com/GUYI-AI/gugu.git
 git clone --branch dev https://github.com/GUYI-AI/gugu-backend.git
 ```
 
-使用 Docker 时，按 [Linux 安装指南](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md) 运行安装命令并加上 `--client-dir ../gugu`，然后继续安装客户端。使用 Cloud 时，按后端的[自部署指南](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md)准备项目、配置 SMTP，并在本机设置 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`。然后初始化：
+使用 Docker 时，按 [Linux 安装指南](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md) 运行安装命令，然后[连接客户端](#连接客户端)。使用 Cloud 时，按后端的[自部署指南](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md)准备项目、配置 SMTP，并在本机设置 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`。然后初始化：
 
 ```sh
 cd gugu-backend
 pnpm install --frozen-lockfile
-pnpm run setup --client-dir ../gugu
+pnpm run setup
 ```
 
-这里的 `setup` 是仓库脚本，需要写成 `pnpm run setup`；`pnpm setup` 是 pnpm 自带命令。初始化会写入客户端 `.envs/local.env`，其中只有公共连接配置；管理令牌留在本机环境中，不放进客户端或 Git。
+这里的 `setup` 是仓库脚本，需要写成 `pnpm run setup`；`pnpm setup` 是 pnpm 自带命令。最后会打印服务器地址。管理令牌留在本机环境中，不放进 Git。
 
-## 启动客户端
+## 连接客户端
+
+在每台要用的电脑和手机上，从[下载页](https://gugu.nextmind.space/zh/#downloads)装官方咕咕。登录页点**连接到你自己部署的咕咕**，填你的后端地址，再用邮件里的验证码登录。用 Supabase Cloud 时地址是 `https://<ref>.supabase.co`，安装命令最后会打印出来。后端要有 `server-info` 函数，安装命令会部署它。
+
+登录后，沿用本机 CLI 的登录，或在设置 → 模型里登录订阅、添加模型，再创建本地 Agent。
+
+地址要能从每台设备访问到：
+
+- 手机只能连 https 地址；电脑端也接受 `http://`。安卓手机还要求证书由公网受信任的机构签发：自签证书或内网 CA 多半连不上，界面只提示“这台没有回应，看看它开着没有”。
+- Docker 后端没配 HTTPS 时，只监听服务器本机的 `127.0.0.1`。试用时可以用 SSH 转发同一个端口，并让命令一直运行：`ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <用户>@<服务器>`，然后填 `http://127.0.0.1:8000`。8025 是测试收件箱，里面有所有人的登录验证码，只转发给自己用。
+- 使用自签证书时，除了把根证书装进系统，启动电脑端时还要设置 `NODE_EXTRA_CA_CERTS=/path/to/root.crt`。少了后一步，会出现文字能发、文件发不出去的情况。公共机构签发的证书不需要这两步。
+
+## 从源码运行客户端
+
+只有要改客户端，或者要自己打包时才需要。把它克隆到 `gugu-backend` 旁边，由安装命令写好连接配置：
 
 ```sh
+git clone --branch dev https://github.com/GUYI-AI/gugu.git ../gugu
+pnpm run setup --client-dir ../gugu
 cd ../gugu
 pnpm install --frozen-lockfile
 pnpm rebuild:native
 GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 ```
 
+使用 Docker 时，改成给 Linux 安装命令加上 `--client-dir ../gugu`。写出的 `.envs/local.env` 里只有公共连接配置，可以拷到另一台要构建客户端的电脑上。
+
+macOS 需要 Xcode 命令行工具，用于编译原生模块。Linux 需要 `make`、`g++`、Python 3 和 `curl`，并给类型检查留足内存。一次在限制为 7 GB 的容器中构建时内存不足，具体用量随代码版本与并行任务变化。
+
 每次安装依赖后执行 `rebuild:native`，为 Electron 编译原生模块。`GUGU_DB_TARGET=local` 选择 `.envs/local.env`；启动脚本设置隔离的 `GUGU_HOME` 和 `GUGU_USER_DATA_DIR`，并打印目录、调试端口与日志位置。开发目录自定义方式见[开发入口](development-tools.md)。
-
-登录后，沿用本机 CLI 的登录，或在设置 → 模型里登录订阅、添加模型，再创建本地 Agent。
-
-### 连接另一台电脑
-
-每台电脑都要自己构建客户端。在那台电脑上克隆客户端，把第一台的 `.envs/local.env` 拷到同样的位置。文件里只有公共连接配置，可以发给使用这套后端的人。然后按[启动客户端](#启动客户端)操作。
-
-文件里的地址要能从那台电脑访问到：
-
-- 用 Supabase Cloud，或 Docker 后端已配好 HTTPS：拷过去直接能用。
-- Docker 后端没配 HTTPS 时，只监听服务器本机的 `127.0.0.1`。试用时可以用 SSH 转发同一个端口，并让命令一直运行：`ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <用户>@<服务器>`。8025 是测试收件箱，里面有所有人的登录验证码，只转发给自己用。
-
-使用自签证书时，除了把根证书装进系统，启动客户端时还要设置 `NODE_EXTRA_CA_CERTS=/path/to/root.crt`。少了后一步，会出现文字能发、文件发不出去的情况。公共机构签发的证书不需要这两步。
-
-后端地址变了以后，重新运行安装命令，把新文件拷到每台电脑，再重启客户端。账号和消息都在后端，不受影响。
-
-### 不构建客户端直接连接
-
-已经装好的客户端也能从登录页连到你的后端：点**连接到你自己部署的咕咕**，填地址。后端要有 `server-info` 函数，安装命令会部署它。手机只能连 https 地址；电脑端也接受 `http://`。安卓手机还要求证书由公网受信任的机构签发：自签证书或内网 CA 多半连不上，界面只提示“这台没有回应，看看它开着没有”。
 
 <a name="headless-servers"></a>
 
@@ -86,7 +82,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 请用当前源码的安装脚本更新这两个位置，再启动重新构建的桌面端。远程隧道的 curl 和 wget 命令都会把下载站地址（`GUGU_SERVER_DOWNLOAD_BASE`）和桌面端的后端地址（`GUGU_SERVER_BACKEND`）传给安装脚本。目标机器必须能访问后端，手动安装时还须能访问下载站。安装脚本会拒绝缺少后端标识的旧包。
 
-执行 `gugu-server login` 后，复制终端给出的完整链接。在连接同一后端、已登录的咕咕桌面端里打开「设置 → 设备 → 添加一台机器 → 远程隧道」，粘贴到安装命令下方的输入框。请勿把链接转给他人。核对机器名和短码，只在刚刚亲自发起登录时点「允许」。有些 Supabase 网关会禁止网页提交表单，或[把网页显示成纯文本](https://supabase.com/docs/guides/functions/limits)。在咕咕里确认无需另建网站。
+执行 `gugu-server-beta login` 后，复制终端给出的完整链接。在连接同一后端、已登录的咕咕桌面端里打开「设置 → 设备 → 添加一台机器 → 远程隧道」，粘贴到安装命令下方的输入框。请勿把链接转给他人。核对机器名和短码，只在刚刚亲自发起登录时点「允许」。有些 Supabase 网关会禁止网页提交表单，或[把网页显示成纯文本](https://supabase.com/docs/guides/functions/limits)。在咕咕里确认无需另建网站。
 
 ## 你的网站(分享链接、Google 登录、条款页)
 

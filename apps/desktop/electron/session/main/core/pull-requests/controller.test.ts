@@ -33,6 +33,8 @@ vi.mock('@main/lib/logger', () => ({
   },
 }));
 
+vi.mock('./draft/draft-pull-request', () => ({ canDraftPullRequest: vi.fn(), cancelDraft: vi.fn(), draftPullRequest: vi.fn() }));
+
 vi.mock('./pr-query-service', () => ({
   prQueryService: {
     getSessionPullRequests: vi.fn(),

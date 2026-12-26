@@ -30,16 +30,18 @@ import {
   type FamilyContext,
   type Outcome,
 } from '../catalog'
+import { hostText } from '../../../shared/host-localization'
+import { hostCopy } from '../../foundation/host-locale-store'
 import { MacScriptPermissionError } from '../mac-scripts'
 import { NativeCallError } from '../native/mac-helper-client'
 import { expandHome, grantedRootTitles, resolveInsideRoots, resolveTargetInsideRoots, rootDir, type FileRoot } from '../paths'
+import { ask, inParens } from '../questions'
 
 type Resolved = { ok: true; path: string } | { ok: false; message: string }
 type NamedRoot = Exclude<FileRoot, 'files.other'>
 type Tag = { name: string; color: string }
 
 const NAMED: readonly NamedRoot[] = ['files.desktop', 'files.documents', 'files.downloads']
-const LABEL: Record<FileRoot, string> = { 'files.desktop': '桌面', 'files.documents': '文稿', 'files.downloads': '下载', 'files.other': '个人文件夹' }
 /** Finder 的八种标签颜色(顺序 = Finder 写进文件的颜色序号)。 */
 const TAG_COLORS = ['none', 'gray', 'green', 'purple', 'blue', 'yellow', 'red', 'orange'] as const
 const CONFIRMED = { [DEVICE_ACTION_CONFIRMED_ARG]: { type: 'boolean', description: 'true only after the person agreed to exactly what the previous needs_confirmation asked' } }
@@ -530,11 +532,11 @@ async function defaultFindRipgrep(): Promise<string | null> {
 }
 
 /** 安全相关的扩展属性:改它 / 删它会改变 macOS 对这个文件的把关(去掉 quarantine = 打开下载来的程序前不再检查)。 */
-const SECURITY_XATTRS: Record<string, string> = {
-  'com.apple.quarantine': 'macOS 打开这个下载来的文件前做的安全检查',
-  'com.apple.provenance': 'macOS 记的这个文件的来源',
-  'com.apple.macl': '系统记的哪些 App 可以打开它',
-  'com.apple.rootless': '系统完整性保护',
+const SECURITY_XATTRS: Record<string, 'attributeQuarantine' | 'attributeProvenance' | 'attributeAccess' | 'attributeSystemProtection' | undefined> = {
+  'com.apple.quarantine': 'attributeQuarantine',
+  'com.apple.provenance': 'attributeProvenance',
+  'com.apple.macl': 'attributeAccess',
+  'com.apple.rootless': 'attributeSystemProtection',
 }
 
 /** 「连接」时真读一次那个文件夹:第一次会弹「允许咕咕访问…文件夹」,读得到才算连上。 */
@@ -547,13 +549,13 @@ function probeRoot(root: FileRoot) {
       return ok(null)
     } catch (error) {
       const code = errnoOf(error)
+      const copy = hostCopy().deviceActions
+      const folder = copy.folders[root]
       if (code === 'EPERM' || code === 'EACCES') {
-        return fail('os_permission', root === 'files.other'
-          ? `macOS 没让咕咕读个人文件夹（${dir}）：去 系统设置 → 隐私与安全性 → 完全磁盘访问权限 里打开咕咕，再点一次「连接」`
-          : `macOS 没允许咕咕访问「${LABEL[root]}」文件夹：去 系统设置 → 隐私与安全性 → 文件与文件夹 → 咕咕，打开「${LABEL[root]}文件夹」，再点一次「连接」`)
+        return fail('os_permission', root === 'files.other' ? hostText(copy.homeFolderDenied, { path: dir }) : hostText(copy.folderDenied, { folder }))
       }
-      if (code === 'ENOENT') return fail('execution_failed', `这台电脑上没有「${LABEL[root]}」文件夹（${dir}）`)
-      return fail('execution_failed', `读不了「${LABEL[root]}」文件夹：${error instanceof Error ? error.message : String(error)}`)
+      if (code === 'ENOENT') return fail('execution_failed', hostText(copy.folderMissing, { folder, path: dir }))
+      return fail('execution_failed', hostText(copy.folderUnreadable, { folder, detail: error instanceof Error ? error.message : String(error) }))
     }
   }
 }
@@ -565,20 +567,17 @@ function rootGroup(root: FileRoot): ActionGroupDef {
     platforms: ['darwin'],
     section: 'files',
     settingsUrl: MAC_PRIVACY(other ? 'Privacy_AllFiles' : 'Privacy_FilesAndFolders'),
-    osPermission: other
-      ? '系统设置 → 隐私与安全性 → 完全磁盘访问权限 → 打开咕咕（个人文件夹里受保护的地方才需要）'
-      : `系统设置 → 隐私与安全性 → 文件与文件夹 → 咕咕 → 打开「${LABEL[root]}文件夹」`,
     probe: probeRoot(root),
   }
 }
 
 /** 目标已经有东西:没说 overwrite 就拒;说了也先问人(被替换的进废纸篓)。 */
-function conflict(args: Args, verb: string, from: string, to: string, existing: fs.Stats): Outcome | null {
+function conflict(args: Args, question: 'fileMoveOver' | 'fileCopyOver', from: string, to: string, existing: fs.Stats): Outcome | null {
   if (args.overwrite !== true) return bad(`${to} already exists. To replace it, call again with overwrite: true (the person will be asked first; the replaced item goes to the Trash).`)
   if (args[DEVICE_ACTION_CONFIRMED_ARG] === true) return null
   return askFirst(
     `${to} already exists. Ask the person, then call again with overwrite: true and confirmed: true.`,
-    `「${to}」已经有了${existing.isDirectory() ? '（是个文件夹）' : `（${sizeText(existing.size)}）`}，要用${verb}的「${from}」替换它吗？被替换的那个会移到废纸篓。`,
+    ask(question, { to, from, existing: inParens(existing.isDirectory() ? ask('fileIsFolder') : sizeText(existing.size)) }),
     { source: from, destination: to, destinationType: typeOf(existing) },
   )
 }
@@ -829,7 +828,7 @@ const fileActions = {
       if (existing && mode === 'overwrite' && args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
         return askFirst(
           `${where.path} already exists (${sizeText(existing.size)}). Ask the person, then call again with confirmed: true to replace it.`,
-          `要覆盖「${where.path}」吗？现有 ${sizeText(existing.size)}（${isoLocal(existing.mtime)} 改过），会换成新的 ${sizeText(data.length)}。`,
+          ask('fileOverwrite', { path: where.path, size: sizeText(existing.size), modified: isoLocal(existing.mtime), newSize: sizeText(data.length) }),
           { path: where.path, existingSize: existing.size, existingModified: isoLocal(existing.mtime), newSize: data.length },
         )
       }
@@ -1000,7 +999,7 @@ const fileActions = {
       // 只改大小写(a.txt → A.txt):目标「存在」其实就是它自己。
       const same = existing !== null && existing.ino === srcStat.ino && existing.dev === srcStat.dev
       if (existing && !same) {
-        const stop = conflict(args, '移过来', src.path, dst.path, existing)
+        const stop = conflict(args, 'fileMoveOver', src.path, dst.path, existing)
         if (stop) return stop
       }
       const parent = await lstatOrNull(path.dirname(dst.path))
@@ -1058,7 +1057,7 @@ const fileActions = {
       if (isDir && bool(args, 'recursive') === false) return bad(`${str(args, 'source')} is a folder: pass recursive: true to copy it`)
       const existing = await lstatOrNull(dst.path)
       if (existing) {
-        const stop = conflict(args, '复制过来', src.path, dst.path, existing)
+        const stop = conflict(args, 'fileCopyOver', src.path, dst.path, existing)
         if (stop) return stop
       }
       const parent = await lstatOrNull(path.dirname(dst.path))
@@ -1109,9 +1108,9 @@ const fileActions = {
     },
     question(args) {
       const paths = trashPaths(args)
-      if (paths.length === 1) return `要把「${paths[0]}」移到废纸篓吗？`
+      if (paths.length === 1) return ask('trashOne', { path: paths[0]! })
       const shown = paths.slice(0, 10).map((p) => `· ${p}`).join('\n')
-      return `要把这 ${paths.length} 项移到废纸篓吗？\n${shown}${paths.length > 10 ? `\n…等共 ${paths.length} 项` : ''}`
+      return ask('trashMany', { count: paths.length, list: shown + (paths.length > 10 ? ask('trashMore', { count: paths.length }) : '') })
     },
     async run(args, ctx) {
       const granted = ctx.granted()
@@ -1544,10 +1543,9 @@ const fileActions = {
       })
       if (hits.length === 0) return ok({ filesModified: 0, note: `no file in the connected locations has the tag "${from}"` })
       if (args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
-        const what = action === 'rename' ? `把 ${hits.length} 个文件上的标签「${from}」改成「${str(args, 'newName')}」` : `去掉 ${hits.length} 个文件上的标签「${from}」`
         return askFirst(
           `${hits.length} file(s) carry the tag "${from}". Ask the person, then call again with confirmed: true.`,
-          `要${what}吗？`,
+          action === 'rename' ? ask('tagRename', { count: hits.length, from, to: str(args, 'newName') }) : ask('tagRemove', { count: hits.length, from }),
           { files: hits.slice(0, 20), total: hits.length },
         )
       }
@@ -1659,11 +1657,11 @@ const fileActions = {
           ...(bytes.subarray(0, 8).toString('latin1') === 'bplist00' ? { note: 'binary property list' } : {}),
         })
       }
-      const security = SECURITY_XATTRS[name] ?? (name.startsWith('com.apple.cs.') ? '代码签名相关的信息' : undefined)
+      const security = SECURITY_XATTRS[name] ?? (name.startsWith('com.apple.cs.') ? 'attributeCodeSignature' : undefined)
       if (security && args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
         return askFirst(
           `${name} is a security attribute. Ask the person, then call again with confirmed: true.`,
-          `要${action === 'set' ? '改写' : '删掉'}「${where.path}」的 ${name}（${security}）吗？`,
+          ask(action === 'set' ? 'attributeSet' : 'attributeRemove', { path: where.path, name, what: ask(security) }),
           { path: where.path, name, action },
         )
       }

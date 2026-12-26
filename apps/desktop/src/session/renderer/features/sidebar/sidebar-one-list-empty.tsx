@@ -1,7 +1,8 @@
 import { useSidebarFilters } from '@/lib/sidebarChatsBridge';
 import { useEffect, useMemo } from 'react';
-import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
+import { useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { useShellIdentity } from '@/lib/shellIdentity';
+import { useThisDeviceId } from '@/store/thisDevice';
 import { retiredAssistantIdOf } from '@gugu/core/shared/retiredAssistant';
 import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';
 import { useSessionHistoryDirectories } from '@renderer/features/session-history/use-session-history';
@@ -36,10 +37,11 @@ export function SidebarOneListEmpty() {
   const shell = useShellIdentity();
   const devices = useDirectoryDevices();
   const directory = useLiveDeviceSessions();
+  const thisDeviceId = useThisDeviceId();
   const assistantId = retiredAssistantIdOf(shell);
   const noSessions = useMemo(
-    () => listHasNoSessions(devices.map((device) => deviceSessionsOf(device, directory)), assistantId),
-    [devices, directory, assistantId]
+    () => listHasNoSessions(devices, directory, thisDeviceId, assistantId),
+    [devices, directory, thisDeviceId, assistantId]
   );
   const importable = useSessionHistoryDirectories(IMPORT_PART_QUERY, noSessions === true ? THIS_COMPUTER : NO_MACHINE).byMachine[LOCAL_IMPORT_DEVICE];
   const readError = importable?.error ?? null;

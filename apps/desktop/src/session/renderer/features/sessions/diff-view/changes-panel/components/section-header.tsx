@@ -8,7 +8,10 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 interface SectionHeaderProps {
   /** null = not known yet. */
   label: string | null;
-  count: number | null;
+  /** null = not known yet; left out = nothing to count. */
+  count?: number | null;
+  /** Stands before the label in place of the count. */
+  lead?: React.ReactNode;
   selectionState?: SelectionState;
   onToggleAll?: () => void;
   actions?: React.ReactNode;
@@ -19,6 +22,7 @@ interface SectionHeaderProps {
 export function SectionHeader({
   label,
   count,
+  lead,
   selectionState,
   onToggleAll,
   actions,
@@ -31,10 +35,13 @@ export function SectionHeader({
     <div className="flex h-10 shrink-0 items-center justify-between gap-2 px-4">
       <button onClick={onToggleCollapsed} aria-expanded={!collapsed} className="group/header flex h-full min-w-0 flex-1 items-center text-left">
         <span className="flex min-w-0 items-center gap-2 text-sm text-foreground-muted">
+          {lead}
           <span className="truncate">{label ?? <Unknown className="w-24" />}</span>{' '}
-          <span className="shrink-0 text-xs text-foreground-passive tabular-nums">
-            {count ?? <Unknown className="w-3" />}
-          </span>{' '}
+          {!lead && count !== undefined && (
+            <span className="shrink-0 text-xs text-foreground-passive tabular-nums">
+              {count ?? <Unknown className="w-3" />}
+            </span>
+          )}{' '}
           <span className="-ml-1 shrink-0 text-foreground-muted group-hover/header:text-foreground">
             <ChevronDown
               className={cn(

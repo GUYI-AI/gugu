@@ -1,10 +1,10 @@
 import { observer } from 'mobx-react-lite';
-import { MarketFeatured } from './market-featured';
+import { MarketFeatured, type FeaturedItem } from './market-featured';
 import { useMemo, type Ref } from 'react';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { localizedManifestText, MARKET_CATEGORIES, marketCategoryOf, type MarketCategory } from '@shared/extensions/catalog';
 import { marketHome } from '@renderer/lib/apps/market-home';
-import type { MarketListItem } from '@shared/extensions/market';
+import { FEATURED_COUNT, type MarketListItem } from '@shared/extensions/market';
 import type { ResourceContext } from '@shared/resource-actions';
 import type { MarketShelfFull } from '../market-replicas';
 import { MarketRow, MarketCategoryBar, MarketList, type MarketCategoryChoice } from './desktop-market-list';
@@ -79,7 +79,7 @@ export const DesktopAppMarket = observer(function DesktopAppMarket({
       {/* No counts here: the market is read a page at a time, so this list cannot say how many a category holds. */}
       <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="apps-market-chip" />
       {!selectedId && !query && activeCategory === 'all' && home && home.length > 0 && (
-        <MarketFeatured items={home} onOpen={onOpen} />
+        <FeaturedApps home={home} onOpen={onOpen} />
       )}
       {visible.length > 0 ? (
         <MarketList title={title} heading={!!query} stale={stale} testId={`apps-market-section-${query ? 'results' : activeCategory}`}>
@@ -104,3 +104,14 @@ export const DesktopAppMarket = observer(function DesktopAppMarket({
     </>
   );
 });
+
+/** The home's first Apps, less those everyone starts with; the pictures around them are of the next ones. */
+function FeaturedApps({ home, onOpen }: { home: readonly MarketListItem[]; onOpen: (item: MarketListItem) => void }) {
+  const { locale } = useSessionMessages();
+  const featured = (item: MarketListItem): FeaturedItem => {
+    const { name, subtitle } = localizedManifestText(item.manifest, locale);
+    return { id: item.manifest.id, name, subtitle, icon: <MarketAppIcon name={name} iconUrl={item.cloud.iconUrl} />, onOpen: () => onOpen(item) };
+  };
+  const picks = home.filter((item) => !item.cloud.firstRun).slice(0, FEATURED_COUNT);
+  return <MarketFeatured picks={picks.map(featured)} others={home.filter((item) => item.cloud.iconUrl && !picks.includes(item)).slice(0, 5).map(featured)} />;
+}

@@ -3,7 +3,6 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { Session } from '@supabase/supabase-js'
 import { authBoundedFetch } from './authBoundedFetch'
 import { withoutLibraryRetry } from './account/withoutLibraryRetry'
-import { wrapDataClient } from '@gugu/edition/shared'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
 import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey, phoneSignInStorageKey } from '../../shared/auth-storage-keys'
 export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
@@ -171,26 +170,24 @@ const authClient = createGuguSupabaseClient({
 })
 export const supabase: Pick<typeof authClient, 'auth'> = authClient
 
-const editionFetch: typeof fetch = (input, init) => fetch(input, init)
-
 /** The socket and every realtime channel are this client's, and only `lib/connection` uses them. */
-export const dataClient = wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
+export const dataClient = withoutLibraryRetry(createGuguSupabaseClient({
   accessToken: mainAccessToken,
   // The library's own reconnect is off (it has no switch: the longest timer there is). `lib/connection` reconnects.
   realtime: { reconnectAfterMs: () => 2 ** 31 - 1 },
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, editionFetch)
+}))
 
-export const chatDb = wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
+export const chatDb = withoutLibraryRetry(createGuguSupabaseClient({
   schema: 'chat',
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, editionFetch)
-export const identityDb = wrapDataClient(withoutLibraryRetry(createGuguSupabaseClient({
+}))
+export const identityDb = withoutLibraryRetry(createGuguSupabaseClient({
   schema: 'identity',
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
-})), mainAccessToken, editionFetch)
+}))
 
 export async function getCurrentAuthUserId(): Promise<string> {
   const userId = getRendererSession()?.user.id

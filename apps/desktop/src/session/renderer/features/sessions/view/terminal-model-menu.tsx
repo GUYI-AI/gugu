@@ -18,8 +18,7 @@ import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { localizeEffortOptions, resolveComposerTargetEfforts } from '../session-config/effort-options';
-import { sessionStartupFailures } from '../stores/session-startup-failures';
+import { localizeEffortOptions, resolveComposerTargetEfforts, shownTerminalEffort } from '../session-config/effort-options';
 import { requestTerminalModelMenu, useTerminalModelMenuRequest } from './terminal-model-menu-request';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { sessionStartupFailureCopy } from '../session-input-failure-copy';
@@ -126,6 +125,7 @@ export function TerminalModelMenu({
       return resolveComposerTargetEfforts({
         state: harnessCatalog.state,
         effortCapability: capabilities?.effort,
+        agent: capabilities ? { id: providerId, capabilities } : undefined,
         staticModelsCapability:
           capabilities?.models.kind === 'selectable' ? capabilities.models : undefined,
         model: platformId === null ? (optionId ?? null) : null,
@@ -165,7 +165,7 @@ export function TerminalModelMenu({
   const menuRequests = useTerminalModelMenuRequest(sessionId);
   const menuRequestsAtMount = useRef(menuRequests);
 
-  /** 宿主按新选择重开(或从没起来过时只记下);成了返回 true,没成就把原话给用户。 */
+  /** 宿主按新选择重开(从没起来过的按它首启);成了返回 true,没成就把原话给用户。 */
   const apply = useCallback(
     async (target: PendingSwitch): Promise<boolean> => {
       setReloading(true);
@@ -201,8 +201,6 @@ export function TerminalModelMenu({
           effort: target.effort !== undefined ? target.effort : current.effort,
         }));
         if (target.model) platformCatalog.retry();
-        // 从没起来过:宿主只记下了选择,这里按正常首启再起一次。
-        if (result.notStarted) sessionStartupFailures.retry(sessionId);
         return true;
       } finally {
         setReloading(false);
@@ -285,7 +283,8 @@ export function TerminalModelMenu({
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
         {...modelFooter}
         effortItems={effortItems}
-        selectedEffort={currentEffort && effortOptions?.[currentEffort] ? currentEffort : undefined}
+        selectedEffort={shownTerminalEffort({ optionId: selectedOptionId, recorded: currentEffort, options: effortOptions,
+          customModels: customConnections, providerId, capabilities })}
         onEffortChange={handleEffortChange}
         defaultEffort={efforts?.defaultId ?? undefined}
         pickedEffort={pickedEffort(sessionId)}

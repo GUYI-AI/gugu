@@ -34,8 +34,8 @@ it('lists each kept account with what it said it is, and hands back its latest t
   await phonePageSignIns.keep(session('a', 'renewed'))
   await phonePageSignIns.keep(session('b'))
   await expect(phonePageSignIns.list()).resolves.toEqual([
-    { accountId: 'a', email: 'a@example.test', space: { kind: 'personal', name: null } },
-    { accountId: 'b', email: 'b@example.test', space: null },
+    { accountId: 'a', email: 'a@example.test', space: { kind: 'personal', name: null }, signedOut: false },
+    { accountId: 'b', email: 'b@example.test', space: null, signedOut: false },
   ])
   await expect(phonePageSignIns.open('a')).resolves.toEqual({ access_token: 'access-a', refresh_token: 'renewed' })
   expect(localStorage.getItem('gugu.phoneSignIns.v1')).not.toContain('renewed')
@@ -46,6 +46,17 @@ it('forgets one account and only that one', async () => {
   await phonePageSignIns.forget('a')
   await expect(phonePageSignIns.open('a')).resolves.toBeNull()
   expect((await phonePageSignIns.list()).map(row => row.accountId)).toEqual(['b'])
+})
+
+it('keeps the row of an account whose sign-in was ended, without its tokens, until it is signed in again', async () => {
+  await phonePageSignIns.keep(session('a'))
+  await phonePageSignIns.describe('a', { kind: 'organization', name: 'Lab' })
+  await phonePageSignIns.lost('a')
+  await phonePageSignIns.lost('never-kept')
+  await expect(phonePageSignIns.open('a')).resolves.toBeNull()
+  await expect(phonePageSignIns.list()).resolves.toEqual([{ accountId: 'a', email: 'a@example.test', space: { kind: 'organization', name: 'Lab' }, signedOut: true }])
+  await phonePageSignIns.keep(session('a'))
+  expect((await phonePageSignIns.list())[0]!.signedOut).toBe(false)
 })
 
 it.each(['ios', 'android'])('keeps an account left on %s, releasing its push registration and then the host', async platform => {
@@ -62,10 +73,4 @@ it('still leaves when the push registration cannot be released', async () => {
   await phonePageSignIns.leave(session('a'))
   expect(test.order).toEqual(['host a'])
   expect(test.error).toHaveBeenCalledOnce()
-})
-
-it('tells an account with no email apart by its masked number, never the whole one', async () => {
-  await phonePageSignIns.keep({ access_token: 'a', refresh_token: 'r', user: { id: 'p', email: 'u-1@machine.gugu.invalid', phone: '8613800138000' } } as Session)
-  await expect(phonePageSignIns.list()).resolves.toContainEqual({ accountId: 'p', email: null, phone: '+86 138 **** 8000', space: null })
-  expect(localStorage.getItem('gugu.phoneSignIns.v1')).not.toContain('13800138000')
 })

@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
 import type { Platform } from '@gugu/session-core/deps';
+import { homePath } from '@gugu/core/local/state/localData';
 
 /**
  * 咕咕自己拥有的 agent 安装位置。
@@ -24,7 +25,7 @@ import type { Platform } from '@gugu/session-core/deps';
  * 跟着 `GUGU_HOME` 走,所以隔离开发实例、beta、正式版天然各用各的(见 main.ts 的 @@@home-unify)。
  */
 export function managedAgentPrefix(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(resolveGuguHome(env), 'agents');
+  return homePath(resolveGuguHome(env), 'agents');
 }
 
 /** Stable application entrypoints into mise's versioned installations. */

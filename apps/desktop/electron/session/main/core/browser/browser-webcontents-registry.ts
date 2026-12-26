@@ -35,6 +35,7 @@ import {
 } from '@shared/events/browserEvents';
 import { COMMANDS, type CommandId } from '@shared/commands';
 import { effectiveAliases, getEffectiveHotkey } from '@shared/effective-hotkey';
+import { leavePage } from './page-leaving';
 import { userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { decideWindowOpen, isExternalHttpUrl } from './browser-window-open';
@@ -146,6 +147,9 @@ export class BrowserWebContentsRegistry {
       if (command && onCommand(command)) event.preventDefault();
     });
   }
+
+  /** Select this tab where its session is shown, as a click into its page does. */
+  showBrowser(browserId: string): void { events.emit(browserFocusedChannel, { browserId }); }
 
   get registeredPartitions(): ReadonlySet<string> {
     return new Set(Array.from(this.sessionsByBrowserId.values(), ({ partition }) => partition));
@@ -288,9 +292,9 @@ export class BrowserWebContentsRegistry {
     return true;
   }
 
-  async clearProfileStorage(profileId: string): Promise<boolean> {
+  async clearProfileStorage(profileId: string, accountId: string | null): Promise<boolean> {
     if (!isNamedBrowserProfileId(profileId)) return false;
-    await session.fromPartition(browserProfilePartition(profileId)).clearData();
+    await session.fromPartition(browserProfilePartition(profileId, accountId)).clearData();
     return true;
   }
 
@@ -408,7 +412,7 @@ export class BrowserWebContentsRegistry {
       : target?.kind === 'image'
         ? [
           { id: 'copy-link', label: 'Copy Image URL', click: () => copyTarget('image', target.url) },
-          { id: 'open-link', label: 'Open Image', click: () => { void webContents.loadURL(target.url); } },
+          { id: 'open-link', label: 'Open Image', click: () => { void leavePage(webContents, () => webContents.loadURL(target.url)); } },
           { id: 'open-tab', label: 'Open Image in New Tab', click: () => openInNewTab(target.url) },
         ]
         : [];
@@ -417,7 +421,7 @@ export class BrowserWebContentsRegistry {
       ...(selectionText && targetItems.length ? [{ type: 'separator' as const }] : []),
       ...targetItems,
       ...(selectionText || targetItems.length ? [{ type: 'separator' as const }] : []),
-      { id: 'reload', label: 'Reload', click: () => webContents.reload() },
+      { id: 'reload', label: 'Reload', click: () => leavePage(webContents, () => webContents.reload()) },
     ];
 
     // 右键的坐标是网页自己的;菜单弹在网页所在的窗口上,换成窗口内容区的坐标。

@@ -212,7 +212,7 @@ final class GuguHostJournal {
     }
 
     func admitTool(_ context: GuguHostContext, toolCallId: String, action: String,
-                   arguments: [String: Any], deadlineAtMs: Int64) throws -> (GuguNativeToolRequest, [String: Any]?) {
+                   arguments: [String: Any], confirmation: [String: String]? = nil, deadlineAtMs: Int64) throws -> (GuguNativeToolRequest, [String: Any]?) {
         try lock.lock(); defer { lock.unlock() }
         try checkActive(context)
         guard ["calendar.events.list", "calendar.events.create", "calendar.events.update", "calendar.events.delete"].contains(action), !toolCallId.isEmpty else {
@@ -235,6 +235,8 @@ final class GuguHostJournal {
                 "toolCallId": toolCallId, "actionName": action, "argumentsJSON": argumentsJSON,
                 "argumentsSHA256": digest, "deadlineAtMs": deadlineAtMs,
                 "status": action == "calendar.events.list" ? "admitted" : "needs_confirmation", "mutationClaimed": false]
+            // What the card shows. Only the arguments above are approved and run.
+            calls[requestId]!["confirmation"] = confirmation
             next["calls"] = calls
             return nil
         }
@@ -326,7 +328,8 @@ final class GuguHostJournal {
 
     /// A timeline may not infer admission order from dictionary iteration, UUIDs
     /// or summaries. Pre-ordering prototype journals fail explicitly if ambiguous.
-    func jobs(in context: GuguHostContext) throws -> [[String: Any]] {
+    /// `everyEpoch`: the whole session for its owner to read, contexts that ended included. A model only ever gets one epoch.
+    func jobs(in context: GuguHostContext, everyEpoch: Bool = false) throws -> [[String: Any]] {
         try validate(context)
         try lock.lock(); defer { lock.unlock() }
         state = try readLatest()
@@ -335,7 +338,7 @@ final class GuguHostJournal {
             guard let raw = job["context"] as? [String: Any] else { throw Self.failure("invalid_journal", "Task binding is missing") }
             let saved = try Self.context(raw)
             return saved.ownerId == context.ownerId && saved.installationId == context.installationId &&
-                saved.agentUserId == context.agentUserId && saved.sessionId == context.sessionId && saved.contextEpoch == context.contextEpoch
+                saved.agentUserId == context.agentUserId && saved.sessionId == context.sessionId && (everyEpoch || saved.contextEpoch == context.contextEpoch)
         }
         if matching.count <= 1 { return Array(matching) }
         let sequence = matching.compactMap { $0["admissionSequence"] as? Int }
@@ -395,6 +398,10 @@ final class GuguHostJournal {
                     "isError": recovered["ok"] as? Bool != true, "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
                     "details": ["source": "native_journal_recovery", "requestId": call?["requestId"] ?? NSNull()]])
             }
+        }
+        // Nothing is saved after a stop, so the reply it cut off is missing here. The runtime tells the model what this record means.
+        if job["status"] as? String == "cancelled", let last = result.last, last["role"] as? String != "assistant" {
+            result.append(["role": "assistant", "content": [[String: Any]](), "stopReason": "aborted", "timestamp": Int64(Date().timeIntervalSince1970 * 1000)])
         }
         return result
     }
