@@ -1,3 +1,4 @@
+import { connectionDriftAdmission } from '@main/core/agents/connection-launches';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import type {
@@ -99,8 +100,9 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       ctx.signal.throwIfAborted();
       return (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, ctx.signal, ctx.gen);
     },
+    // A harness that never says it is idle may be in a turn now: its process is not replaced under it.
     dispatch: async (have, pending, ctx) => !ctx.steer && agentBusy ? { result: 'agent-busy' }
-      : dispatchPty(sessionId, read<Spawned>(have.process), known(), pending),
+      : (!ctx.steer && !have.channel.noIdleSignal && connectionDriftAdmission(sessionId)) || dispatchPty(sessionId, read<Spawned>(have.process), known(), pending),
     onAgent: (_have, cb) => {
       agentBusy = false;
       return agentStatusWriter.on('agent:status', change => {

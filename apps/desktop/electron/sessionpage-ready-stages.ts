@@ -213,6 +213,8 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   }
 
   function publishSessionOwner(emdash: EmdashBridgeModule) {
+    // The device runtime sees to the change of account: a page waiting for it has it looked at now.
+    emdash.onAnotherAccountShown(() => state.deviceRuntimeHost?.notifyAuthChanged())
     return emdash.setSessionNameOwner(accountId())
   }
 

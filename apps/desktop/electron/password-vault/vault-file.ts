@@ -27,7 +27,7 @@ export class VaultFile {
   async prepareInstallationIdentity(): Promise<{ installationId: string; status: 'pending_setup' | 'persisted' }> {
     try { return { installationId: (await this.installation()).id, status: 'persisted' } }
     catch (error) { if (!(error instanceof VaultError) || error.code !== 'NOT_INITIALIZED') throw error }
-    if ((await this.disk.list('.')).length !== 0) throw new VaultError('DATA_DAMAGED')
+    if (await this.traces('.')) throw new VaultError('DATA_DAMAGED')
     this.#installationId ??= randomUUID()
     return { installationId: this.#installationId, status: 'pending_setup' }
   }
@@ -43,7 +43,7 @@ export class VaultFile {
     }
     if (this.#installationPersisted) { this.#identityFailed = true; throw new VaultError('DATA_MISSING') }
     if (!create) throw new VaultError('NOT_INITIALIZED')
-    if ((await this.disk.list('.')).length !== 0) throw new VaultError('DATA_DAMAGED')
+    if (await this.traces('.')) throw new VaultError('DATA_DAMAGED')
     this.#installationId ??= randomUUID()
     const value: Installation = { schema: 1, id: this.#installationId, binding: hash(this.dependencies.installationBinding), owners: [] }
     await this.register(value)
@@ -57,12 +57,15 @@ export class VaultFile {
       if (bytes && parse(installationSchema, readJson(bytes)).id !== value.id) throw new VaultError('REPLACED')
     })
   }
+  /** Whether a vault is or was in this folder, by the names ours goes by: an account's folder, its records, and any copy of
+   * its files, whatever a person or a sync folder made of their names. What the system leaves (.DS_Store) is none. */
+  private async traces(folder: string): Promise<boolean> { return (await this.disk.list(folder)).some(file => /^[0-9a-f]{64}$|^audit$|\.json/i.test(file)) }
   /** Whether this account ever had a vault here, asked when vault.json is not there. The registration alone does not say:
    * it is written first, and a process that stopped before vault.json was in place left it with nothing. That is a setup
    * to do again, with nothing in it to lose. A finished vault has an audit directory beside vault.json, so one whose
    * vault.json is gone is missing data. */
   private async created(installation: Installation): Promise<boolean> {
-    return installation.owners.includes(this.owner) && (await this.disk.list(this.owner)).length > 0
+    return installation.owners.includes(this.owner) && await this.traces(this.owner)
   }
   async assertEmpty(): Promise<Installation> {
     const installation = await this.installation(true)

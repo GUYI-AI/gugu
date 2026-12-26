@@ -36,6 +36,7 @@ vi.mock('./pty-engine-life', () => ({ claimPtyEngine: () => {}, onPtyEngineExit:
 vi.mock('./session-delivery-live', () => ({ clearDeliveryLive: () => {}, untilDeliveryLive: async () => {} }));
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => {} } }));
 
+import { connectionLaunches } from '../agents/connection-launches';
 import { createPtyLegAdapter } from './session-life-pty';
 import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
@@ -51,7 +52,7 @@ async function terminal(providerId: string) {
   const signal = new AbortController().signal;
   await adapter.run('identity', {} as never, { gen, signal });
   adapter.onAgent!({} as never, () => {});
-  const dispatch = (text: string, steer: boolean) => adapter.dispatch({ process: { projectId: 'p' } } as never, pending(text), { gen, signal, steer });
+  const dispatch = (text: string, steer: boolean, noIdleSignal = false) => adapter.dispatch({ process: { projectId: 'p' }, channel: { noIdleSignal } } as never, pending(text), { gen, signal, steer });
   return { dispatch, busy: (working: boolean) => mocks.status!({ sessionId: 's', reading: { status: working ? 'working' : 'idle' } }) };
 }
 
@@ -101,6 +102,21 @@ describe('terminal leg delivery', () => {
     }
     expect(mocks.router.mock.calls.map(([sessionId, message]) => [sessionId, message.text])).toEqual([['s', 'hello'], ['s', 'hello']]);
     expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('restarts for a changed connection before writing, and leaves a terminal that never says it is idle alone', async () => {
+    mocks.router.mockResolvedValue({ status: 'accepted', messageId: 'row-7' });
+    const { dispatch } = await terminal('claude');
+    const changed = () => connectionLaunches.set('s', { providerId: 'claude', ref: { kind: 'custom', connectionId: 'c' }, route: 'r', stale: true });
+    changed();
+    await expect(dispatch('hello', false)).resolves.toMatchObject({ result: 'channel-lost' });
+    expect(mocks.router).not.toHaveBeenCalled();
+    await expect(dispatch('hello', false)).resolves.toMatchObject({ result: 'accepted' });
+    changed();
+    await expect(dispatch('in the turn', false, true)).resolves.toMatchObject({ result: 'accepted' });
+    await expect(dispatch('steered', true)).resolves.toMatchObject({ result: 'accepted' });
+    expect(mocks.router).toHaveBeenCalledTimes(3);
+    connectionLaunches.clear();
   });
 });
 
