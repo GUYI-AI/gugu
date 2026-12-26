@@ -203,7 +203,11 @@ export async function runServerLogin(out: Out = defaultOut, args: readonly strin
 async function signIn(out: Out, args: readonly string[]): Promise<number> {
   const text = cliText().login
   try { assertAccountLayoutReady(serverHome()) }
-  catch (error) { out(error instanceof Error ? error.message : String(error)); return EXIT_CONFIG }
+  catch (error) {
+    const accounts = (error as { needsMigration?: string }).needsMigration
+    out(accounts ? cliText().status.needsMigration(accounts) : error instanceof Error ? error.message : String(error))
+    return EXIT_CONFIG
+  }
   const existing = readServerAccount()
   if (existing?.signedIn) {
     out(text.alreadySignedIn(existing.email ?? existing.userId))
@@ -388,7 +392,7 @@ async function finishApprovedLogin(
   if (!controllerOwnsUpdates(serverHome())) {
     const { restartServerAfterLogin } = await import('./server-service')
     try { restartServerAfterLogin(out) }
-    catch (error) { out(`Signed in, but the server could not be started: ${String(error)}. Run gugu-server start.`) }
+    catch (error) { out(cliText().login.serverNotStarted(String(error))) }
   }
   out(cliText().login.next)
   return 0

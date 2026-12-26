@@ -118,6 +118,8 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 老版本不认这一格会把它剥掉,照旧显示成一次普通的失败 —— 不会读坏。
      */
     signInRequired: z.boolean().optional(),
+    /** The model's reply stopped before its end: the page says so in its own words, `detail` keeps the harness's. Older readers ignore it. */
+    replyCut: z.boolean().optional(),
     /** A refresh token explicitly revoked by the provider; older readers ignore this optional reason. */
     signInReason: z.literal('revoked').optional(),
     /**
