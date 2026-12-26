@@ -24,9 +24,9 @@ describe('how a password_run is told to the Agent', () => {
   })
   it('says that an allowed command did not run, to the Agent and to the card', async () => {
     sent.length = 0
-    await deliverPasswordRunResult({ request, decision: 'allowed', notRun: true }, { error: 'the sandbox is on' })
+    await deliverPasswordRunResult({ request, decision: 'allowed', notRun: true }, { error: 'no longer in Full access' })
     const body = readDeliveryEnvelope(sent[0]!.text)!.segments[0]!.body
-    expect(body).toContain('但命令没有运行：the sandbox is on')
+    expect(body).toContain('但命令没有运行：no longer in Full access')
     expect(passwordRunResultOf(body)).toMatchObject({ decision: 'allowed', notRun: true })
     expect(passwordRunResultOf(body)).not.toHaveProperty('ran')
   })

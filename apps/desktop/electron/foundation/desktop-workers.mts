@@ -10,8 +10,6 @@ export const desktopWorkers = {
   'codex-task-scan': { entry: 'main/core/session-import/codex-task-worker.ts', file: 'codex-task-scan.js' },
   // Claude Code's managed model policy, read once per app run (#4019): the Agent SDK it loads is too big to keep in the app.
   'claude-managed-settings': { entry: 'main/core/agents/claude-managed-settings-worker.ts', file: 'claude-managed-settings.js' },
-  // Whether Claude Code's sandbox is on for a folder (password_run refuses there): the same SDK, all settings tiers.
-  'claude-sandbox-setting': { entry: 'main/core/agents/claude-sandbox-setting-worker.ts', file: 'claude-sandbox-setting.js' },
   'cursor-import': { entry: '../external-import/cursor-worker.ts', file: 'cursor-import.js' },
   'local-session-preview': { entry: '../sessionpage/local-session-preview-worker.ts', file: 'local-session-preview.js', heapMb: 64 },
   // Three folds at most at a time (`fold-schedule.ts`). A child process (@@@fold-process, `fold-client.ts`): out of
