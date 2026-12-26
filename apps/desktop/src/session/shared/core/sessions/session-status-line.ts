@@ -321,3 +321,9 @@ export function parseSessionStatusReply(content: string): { state: string; line:
   const line = redactForStatus(collapse(said)).replace(/^["'“”‘’「」『』`]+|["'“”‘’「」『』`。.!！?？,，;；:：]+$/gu, '').trim();
   return { state: head(state.trim(), STATE_CHARS), line: line && displayWidth(line) <= MAX_LINE_WIDTH ? line : null };
 }
+
+/** Who gave the name a task has now: null unless it is the recorded one, or that one numbered apart from a namesake. */
+export function nameGivenBy(name: string, given: { by: 'person' | 'opening'; name: string } | undefined): 'person' | 'opening' | null {
+  if (!given || !name.startsWith(given.name)) return null;
+  return /^( \d+)?$/.test(name.slice(given.name.length)) ? given.by : null;
+}

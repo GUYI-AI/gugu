@@ -4,6 +4,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import {
   firstHeard,
+  nameGivenBy,
   parseSessionStatusReply,
   readStatusActivity,
   sessionStatusRequestBody,
@@ -165,7 +166,7 @@ describe('when a line is written', () => {
   let wanted = true
   let model: string | null = 'gpt-6-luna'
   let title = '修登录页'
-  let renamedByPerson = false
+  let givenBy: 'person' | 'opening' | null = 'opening'
   let opening: Heard | null = null
   let push: ((turns: readonly TranscriptTurn[]) => void) | null = null
   const stop = vi.fn()
@@ -187,7 +188,7 @@ describe('when a line is written', () => {
       english: () => false,
       own: async (senders) => ({ ids: new Set(senders.filter((sender) => sender === 'user:mine')), complete: lookupWorks }),
       follow,
-      name: () => ({ name: title, byPerson: renamedByPerson }),
+      name: () => givenBy && { name: title, by: givenBy },
       opener,
       generate,
       publish,
@@ -208,7 +209,7 @@ describe('when a line is written', () => {
     wanted = true
     model = 'gpt-6-luna'
     title = '修登录页'
-    renamedByPerson = false
+    givenBy = 'opening'
     lookupWorks = true
     opener.mockReset().mockImplementation(async () => opening)
     opening = firstHeard([turn(1, [said('修一下登录页')])])
@@ -244,7 +245,7 @@ describe('when a line is written', () => {
 
   const opened = (text: string) => firstHeard([turn(1, [said(text)])])
 
-  it('shows the title only when the first message was the owner’s or the owner’s agent’s', async () => {
+  it('shows a name made from the first message only when that message was the owner’s or the owner’s agent’s', async () => {
     for (const text of [
       delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: 'THEIRS' }),
       delivery({ route: 'chat', chat: '100', fromId: 'user:other', content: '' }),
@@ -273,10 +274,28 @@ describe('when a line is written', () => {
     const host = await working()
     expect(publish).toHaveBeenLastCalledWith('agent-1', null, null)
     title = '周报'
-    renamedByPerson = true
+    givenBy = 'person'
     host.renamed('session-1')
     await settle()
     expect(publish).toHaveBeenLastCalledWith('agent-1', '周报', null)
+  })
+
+  it('shows no title whose source is not known', async () => {
+    givenBy = null
+    await working()
+    expect(publish.mock.calls).toEqual([['agent-1', null, null]])
+    push!([turn(1, [said('查日志'), ran('first')])])
+    await settle()
+    expect(publish).toHaveBeenLastCalledWith('agent-1', null, '查第1处')
+    expect(opener).not.toHaveBeenCalled()
+  })
+
+  it('knows who gave a name only while the task still has it, also numbered apart from a namesake', () => {
+    const given = { by: 'person' as const, name: '周报' }
+    expect(nameGivenBy('周报', given)).toBe('person')
+    expect(nameGivenBy('周报 2', given)).toBe('person')
+    for (const name of ['周报整理', '周报 2 版', '月报', '周']) expect(nameGivenBy(name, given)).toBeNull()
+    expect(nameGivenBy('周报', undefined)).toBeNull()
   })
 
   it('reads the first message of a session once, whatever it says', async () => {

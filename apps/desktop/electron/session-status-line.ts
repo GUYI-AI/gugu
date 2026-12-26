@@ -45,8 +45,8 @@ export interface SessionStatusLineDeps {
   own: (senders: readonly string[]) => Promise<OwnSenders>
   /** 现在读一次这条会话最新的几轮,之后每有改动再读;返回停止。 */
   follow: (sessionId: string, read: (turns: readonly TranscriptTurn[]) => void) => () => void
-  /** 这条会话现在的名字;`byPerson` = 主人自己改的。还没有名字 = null。 */
-  name: (sessionId: string) => { name: string; byPerson: boolean } | null
+  /** 这条会话现在的名字和它的来历:主人改的,或由第一条消息起的。还没有名字、来历说不清 = null。 */
+  name: (sessionId: string) => { name: string; by: 'person' | 'opening' } | null
   /** 发给这条会话的第一条消息;还没有、读不到开头 = null。 */
   opener: (sessionId: string) => Promise<Heard | null>
   generate: (input: {
@@ -99,11 +99,11 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     record.stop = null
   }
 
-  /** 能给别人看的标题:主人改过的名,或第一条消息是主人、主人自己的智能体发的;认不出 = null。 */
+  /** 能给别人看的标题:主人改过的名;或由第一条消息起的名,而那条消息是主人、主人自己的智能体发的。其余 = null。 */
   async function titleOf(sessionId: string): Promise<string | null> {
     const named = deps.name(sessionId)
     if (!named) return null
-    if (named.byPerson) return named.name
+    if (named.by === 'person') return named.name
     let ours = openedByOwner.get(sessionId)
     if (ours === undefined) {
       const first = await deps.opener(sessionId)

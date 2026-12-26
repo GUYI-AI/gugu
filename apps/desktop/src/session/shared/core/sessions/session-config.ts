@@ -123,8 +123,8 @@ const sessionLaunchFields = {
    * gets an identity. Optional only for rows written before 0043; the migration filled every one.
    */
   agentDisplayName: z.string().optional(),
-  /** A person renamed the task: unlike a name taken from its first message, others may be shown it (session-status-line.ts). */
-  namedByPerson: z.literal(true).optional(),
+  /** The last name a person gave the task, or gugu made from its first message; a task named anything else now has its name from elsewhere. */
+  givenName: z.object({ by: z.enum(['person', 'opening']), name: z.string() }).optional(),
   providerSessionState: providerSessionStateSchema.optional(),
   pendingRestart: pendingRestartSchema.optional(),
   /**

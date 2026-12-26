@@ -10,7 +10,7 @@ import { callUtilityModel } from '../platform-utility-model'
 import { createSessionStatusLines, type OwnSenders, type SessionStatusLineDeps } from '../session-status-line'
 import { agentStatusFeed } from './agent-status-feed'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage-agent-identity'
-import { firstHeard, redactForStatus, type Heard } from '@shared/core/sessions/session-status-line'
+import { firstHeard, nameGivenBy, redactForStatus, type Heard } from '@shared/core/sessions/session-status-line'
 import { appSettingsService, knownSessionName, readSessionRow, sessionEvents, sessionHostLocale } from './host-api/session-state'
 
 const log = createLogger('session-status-line')
@@ -138,7 +138,8 @@ function sessionStatusLineDeps(
     name: (sessionId) => {
       const row = readSessionRow(sessionId)
       const name = row && knownSessionName(row)
-      return name ? { name, byPerson: !!row.config?.namedByPerson } : null
+      const by = name ? nameGivenBy(name, row.config?.givenName) : null
+      return name && by ? { name, by } : null
     },
     opener: firstMessage,
     generate: async (input) => {
