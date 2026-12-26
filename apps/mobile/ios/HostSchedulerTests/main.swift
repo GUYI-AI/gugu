@@ -62,7 +62,7 @@ private final class Fixture {
         var reply: Any
         switch request.url!.lastPathComponent {
         case "set_agent_runtime_state":
-            guard body["p_agent_user_id"] as? String == self.agentId else {
+            guard let id = body["p_agent_user_id"] as? String, (try? self.store.record("agents", id: id)) != nil else {
                 done(nil, nil, GuguHostFailure(code: "fixture", message: "Unexpected agent in runtime state")); return
             }
             let activity = body["p_activity_status"] as? String, status = body["p_agent_status"] as? String
