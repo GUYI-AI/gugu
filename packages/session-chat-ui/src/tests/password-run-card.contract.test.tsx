@@ -8,7 +8,9 @@ import { PASSWORD_RUN_RESULT_PREFIX, type PasswordRunResult } from '@gugu/core/s
 import { DEFAULT_CONFIG } from '@session-chat/core/config'
 import { applySoftWraps, measureSoftWrap } from '@session-chat/core/measure/soft-wrap'
 import { messageUnitDef, normalizeMessage } from '@session-chat/components/rows/message/message.def'
+import { defaultChatTranslator } from '@session-chat/localization'
 import type { ChatMessage } from '@session-chat/model'
+import { mountPasswordRequestCard } from '@session-chat/password-card-mount'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import '../../../../apps/desktop/src/session/renderer/index.css'
@@ -191,5 +193,19 @@ describe('password_run card at every text size', () => {
       ...cut(host), clipped: getComputedStyle(host.querySelector('h3')!).overflowY === 'hidden' ? 1 : 0 }))
     expect(reading.inspected).toEqual({ ...whole, clipped: 1 })
     expect(reading.dom).toBe(Math.round(reading.computed))
+  })
+  it.each([667, 844])('keeps a running card whole in the room above the composer, its command giving way (%spx tall)', async (height) => {
+    await page.viewport(390, height)
+    const host = document.body.appendChild(document.createElement('div'))
+    host.style.width = '366px'
+    const dispose = mountPasswordRequestCard(host, { ...request, name: 'Check the key', description: 'Says whether the key works.', command: Array.from({ length: 20 }, (_, at) => `echo ${at}`).join('\n'),
+      requestId: 'r', origin: 'https://api.example.com', agent: 'a', sessionTitle: 'Task', sessionId: 's', deviceId: 'd', expiresAt: 0, running: true }, { translate: defaultChatTranslator, locale: () => 'en-US' })
+    try {
+      const card = host.querySelector<HTMLElement>('[data-password-run]')!
+      await expect.poll(() => card.getBoundingClientRect().height).toBeLessThanOrEqual(height * 0.6 + 1)
+      const box = card.querySelector('[data-run-command]')!.parentElement!.getBoundingClientRect(), foot = card.querySelector('.gg-ask-foot')!.getBoundingClientRect()
+      expect(box.bottom).toBeLessThanOrEqual(foot.top)
+      expect(card.scrollHeight - card.clientHeight).toBe(0)
+    } finally { dispose(); host.remove() }
   })
 })

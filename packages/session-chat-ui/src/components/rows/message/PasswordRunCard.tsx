@@ -127,6 +127,9 @@ const words = { ...wraps, 'text-wrap': 'wrap', overflow: 'hidden', 'flex-shrink'
 const scaled = (px: number) => `calc(${px}px * var(--text-scale, 1))`
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 
+/** The height a running card has above the composer; a phone's settlements there get the same. */
+export const PASSWORD_RUN_ROOM = '60dvh'
+
 /**
  * password_run: what an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery that
  * ended it, in the transcript) it shows how it ended; without, it follows the request in this computer's vault.
@@ -211,7 +214,9 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     return read() ? t('transcript.password.ended') : ''
   }
   return <div ref={card} class="gg-ask" role="group" aria-label={layout().name} data-password-request={props.request.requestId} data-password-run data-phone={props.onRefuse ? true : undefined}
-    style={{ 'min-height': `${layout().height}px`, 'font-family': vars.fontSans }}>
+    // @@@running-card-fits - a running card sits above the composer: it is no taller than the room there, so it is seen
+    // whole, and its command, which scrolls anyway, is what gives way.
+    style={{ 'font-family': vars.fontSans, ...(props.request.running ? { 'max-height': PASSWORD_RUN_ROOM, 'overflow-y': 'auto' } : { 'min-height': `${layout().height}px` }) }}>
     <div class="gg-ask-head" style={{ 'flex-shrink': 0 }}>
       <span class="gg-ask-tile"><IconKey /></span>
       <h3 class="gg-ask-title" style={{ ...words, 'flex-shrink': 1 }}>{layout().title}</h3>
@@ -231,14 +236,14 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
             onClick={() => openEntry(entry.credentialId)}>{entry.credential}</button></Show>
       </div>}</For>
     </div>
-    <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0 }}>
+    <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', display: 'flex', 'flex-direction': 'column', 'min-height': 0 }}>
       <div style={{ color: 'var(--muted-fg)', 'font-size': '12px', 'font-family': SANS, 'line-height': `${FACT_LINE}px` }}>
         <For each={layout().secrets}>{secret => <div style={wraps}>{secret}</div>}</For>
         <div data-run-folder style={{ ...wraps, ...readingOrder }}><For each={more().where}>{line => <div style={{ position: 'relative' }}><BrokenLine line={line} /></div>}</For></div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
       {/* Not a <pre>: the app draws those in a font of its own, not the one measured here. */}
-      <div data-run-command style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
+      <div data-run-command style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${props.request.running ? LINE : more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
         'overflow-y': 'auto', 'font-size': '12px', 'font-family': MONO, 'font-variant-ligatures': 'none', 'line-height': `${LINE}px` }}>
         <For each={more().code.rows}>{(row, at) => <div data-code-line={at() + 1} style={{ display: 'flex' }}>
           <span aria-hidden="true" style={{ ...aside, flex: 'none', width: `${GUTTER}px` }}>{at() + 1}</span>
@@ -247,10 +252,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
         </div>}</For>
       </div>
     </div>}</Show>
-    {/* @@@running-row-in-sight - a phone holds a running card in a box shorter than a long command's card: how the run
-        is going stays at the bottom of what is seen. */}
-    <div class="gg-ask-foot" style={{ height: `calc(${FOOT_PAD}px + ${LINE}px * var(--text-scale, 1))`, 'flex-shrink': 0,
-      ...(props.request.running ? { position: 'sticky', bottom: 0, background: 'var(--bg)' } : {}) }}>
+    <div class="gg-ask-foot" style={{ height: `calc(${FOOT_PAD}px + ${LINE}px * var(--text-scale, 1))`, 'flex-shrink': 0 }}>
       <Show when={!props.result && waiting()} fallback={<>
         <span class="gg-ask-state" role="status" title={status()} data-bad={props.result?.ran === 'failed' || undefined} style={line}>{status()}</span>
         <Show when={props.onRefuse && !props.request.running}><div class="gg-ask-answers">

@@ -48,7 +48,7 @@ export type PasswordRunDecision = 'allowed' | 'rejected' | 'expired' | 'invalida
 export interface PasswordRunResult { request: PasswordRunShown; decision: PasswordRunDecision; note?: string
   /** Allowed, but the command never started (a check at that moment refused it, or it could not start). */
   notRun?: true
-  /** How the command that started ended: `failed` also for a signal, a time limit or a lost result. */
+  /** How the command that started ended: `failed` also for a signal or a time limit. Absent when its result was lost. */
   ran?: 'completed' | 'failed' }
 /** What the card draws of a run request. The Agent reads it too, so no request, session or device id is in it. */
 export type PasswordRunShown = Pick<PasswordRunRequest, 'kind' | 'agentName' | 'name' | 'description' | 'command' | 'cwd' | 'secrets'>

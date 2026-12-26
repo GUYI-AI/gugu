@@ -5,6 +5,7 @@ import { SettlementCard } from '@/components/session-watch/TimelineView'
 import { latestAgentQuestion } from '../../lib/agents/agentQuestion'
 import { passwordAskOf } from '@gugu/core/shared/passwordBetaProtocol'
 import { drawsPasswordCard, PasswordRequestDock } from '@/session/renderer/features/apps/session-password-request'
+import { PASSWORD_RUN_ROOM } from '@gugu/session-chat-ui/password-card'
 
 /**
  * Same question controls as the project conversation, backed by the host's first-answer-wins result. An approval this
@@ -18,7 +19,8 @@ export function ConversationSettlements({ sessionId, settlements, runtime, mobil
 }) {
   const pending = Object.values(settlements).filter(item => item.state === 'pending')
   const discussion = latestAgentQuestion(settlements)
-  return <div data-conversation-settlements="" style={{ maxHeight: '45dvh', overflowY: 'auto' }}>
+  const runs = pending.some(item => drawsPasswordCard(passwordAskOf(item.origin), !!mobile))
+  return <div data-conversation-settlements="" style={{ maxHeight: runs ? PASSWORD_RUN_ROOM : '45dvh', overflowY: 'auto' }}>
     {discussion?.state === 'resolved' && <AgentQuestionCard scope={sessionId} settlement={discussion} respond={answers => respond({ itemId: discussion.itemId, kind: 'question', answers })} />}
     {pending.map(item => drawsPasswordCard(passwordAskOf(item.origin), !!mobile)
       // An Agent's password request as its card: on a computer answered with its vault; on a phone an allowed run.
