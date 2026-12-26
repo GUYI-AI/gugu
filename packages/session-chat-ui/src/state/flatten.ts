@@ -353,7 +353,6 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       type ConversationSegment = Extract<ReturnType<typeof planConversationSegments>[number], { kind: 'segment' }>;
       const blocks = planConversationSegments(turn, live);
       let inputActivity: AgentActivityEvent | undefined;
-      let sentActivity: AgentActivityEvent | undefined;
       for (const block of blocks) {
         closeReply();
         // The answered approval card is not something that reached the agent: what it was working for stays.
@@ -362,23 +361,18 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
         }
         if (block.kind === 'input') {
           inputActivity = block.item.kind === 'message' ? incomingActivity(block.item as ChatMessage, ctx) ?? undefined : undefined;
-          sentActivity = undefined;
           activityEvent = inputActivity;
           resultOwner = undefined; processItem(block.item); activityEvent = undefined; continue;
         }
         emitSegment(block);
       }
 
-      function projectActivity(block: ConversationSegment, output: ReturnType<typeof conversationOutput>, ops: EmitOp[]) {
+      function projectActivity(block: ConversationSegment, output: ReturnType<typeof conversationOutput>) {
         activityEvent = output.reply
           ? outgoingActivity(output.reply.id.replace(/:sent:[^:]+$/, ''), output.reply.sentAddresses, ctx,
             output.reply.sentAttachments?.length ? new Set(output.reply.sentAttachments.map(file => file.messageId)).size : 1,
             /:sent:([^:]+)$/.exec(output.reply.id)?.[1]) ?? undefined
           : pendingActivity(block.items as TranscriptItem[], sendInputs!, ctx) ?? inputActivity;
-        // A successful send closes its segment before the trailing silence.
-        // Keep that empty tail with its proven A2A owner, not a new process.
-        if (!activityEvent && !block.live && output.silent && !output.stopReason && ops.length === 0) activityEvent = sentActivity;
-        sentActivity = output.reply && activityEvent?.direction === 'sent' ? activityEvent : undefined;
         if (activityEvent && live && block === blocks.at(-1)) activityEvent.live = true;
         const replyActivity = activityEvent;
         if (keepsProcessOutsideFold(block, replyActivity)) activityEvent = undefined;
@@ -406,10 +400,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       function emitSegment(block: ConversationSegment) {
         const output = conversationOutput(block.items, block.live);
         let ops = planRows(outsideProcess(output.rest));
-        const { replyActivity, standIn } = projectActivity(block, output, ops);
+        const { replyActivity, standIn } = projectActivity(block, output);
         if (standIn) ops = planRows(outsideProcess(output.rest.filter(item => item.id !== standIn.id)));
-        const silentCopyText = output.silent && block === blocks.at(-1) && completionResult !== null ? completionResult : undefined;
-        if (silentCopyText !== undefined) inlineCompletion = true;
         const owner = output.reply ? `${block.id}:head` : block.id;
         const summary = activityEvent && !ctx.active ? fileChangeSummary([{ items: block.items }], turn.id) : null;
         const outputs = turnOutputs(block.items, turnOutputsOpened, summary ?? allChanges, turn.id, block.id, live, turn.outcome?.kind === 'cancelled');
@@ -490,8 +482,6 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
             emitOutputs();
           } else {
             processItem({ kind: 'turn-process', ...process, turnId: turn.id,
-              ...(output.silent ? { silent: true } : {}),
-              ...(silentCopyText !== undefined ? { silentCopyText } : {}),
               ...(ops.length ? { withBody: true } : { placeholder: true }) });
             steps();
             emitOutputs();

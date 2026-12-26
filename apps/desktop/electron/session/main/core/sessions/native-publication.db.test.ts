@@ -72,11 +72,11 @@ it('uses the original input owner and UUID at settlement, then keeps reply IDs a
   expect(new Set(pendingNativePublications().map(entry => entry.id)).size).toBe(3);
 });
 
-it('publishes attachment-only personal replies and owner notifications, excluding background and NO_REPLY', () => {
+it('publishes attachment-only personal replies and owner notifications, excluding background', () => {
   const turn: TranscriptTurn = { ...record(), initiator: 'agent', trigger: { kind: 'delivery' }, items: [
     { kind: 'message', id: 'background', seq: 0, role: 'assistant', text: 'group work' },
     { kind: 'message', id: 'owner', seq: 1, role: 'user', text: 'my input', _meta: { guguOrigin: 'manual' } },
-    { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '[NO_REPLY]' },
+    { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '' },
     { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', attachments: [{ id: 'f', name: 'file.png', mimeType: 'image/png' }] },
     { kind: 'message', id: 'delivery', seq: 4, role: 'user', text: 'another delivery', _meta: { guguOrigin: 'communication' } },
     { kind: 'message', id: 'background-again', seq: 5, role: 'assistant', text: 'group work again' },

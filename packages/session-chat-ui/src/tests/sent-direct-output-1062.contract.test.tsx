@@ -27,7 +27,6 @@ it.each([['ADJ', 900], ['DISTANT', 900], ['FILE', 900], ['FILE', 390]] as const)
   const turn: TranscriptTurn = { id: 'direct-output', seq: 0, initiator: 'user', startedAt: 1000, endedAt: 9000, outcome: { kind: 'done' }, items: [
     { kind: 'message', id: 'input', seq: 0, role: 'user', text: '<gugu_delivery route="chat" from="Owner" from_id="user:owner" msg="msg:source" chat="fixture-dm" chat_kind="dm"><![CDATA[Please respond]]></gugu_delivery>' }, send,
     { kind: 'message', id: 'direct', seq: 2, role: 'assistant', text: directText, at: 4000 },
-    { kind: 'message', id: 'silent', seq: 3, role: 'assistant', text: '[NO_REPLY]' },
   ] };
   state.transcript.history.seed([turn]);
   await until('the input is rendered', () => host.querySelector('[data-user-card="input"]') !== null);
@@ -38,8 +37,6 @@ it.each([['ADJ', 900], ['DISTANT', 900], ['FILE', 900], ['FILE', 390]] as const)
     const direct = host.querySelector('[data-agent-conversation-message="direct"]')!;
     expect(direct.querySelector('[data-slot="conversation-quote-line"]')).toBeNull();
     expect(host.querySelectorAll('[data-user-card="direct"]')).toHaveLength(1);
-    expect(host.querySelector('[data-agent-conversation-message="silent"]')).toBeNull();
-    expect(host.textContent).not.toContain('[NO_REPLY]');
     if (mode === 'FILE') {
       expect(host.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);
       const destinations = host.querySelectorAll('[data-slot="sent-to"]');

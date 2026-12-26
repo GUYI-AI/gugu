@@ -1,7 +1,6 @@
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
 import { fencedLineMask } from '@gugu/core/shared/markdownFences';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ToolNode, TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
 import { z } from 'zod';
@@ -127,7 +126,6 @@ function tailOfReply(text: string): string {
 function pushItemEntries(
   item: TranscriptItem,
   turn: TranscriptTurn,
-  lastItem: TranscriptItem | undefined,
   activity: (item: TranscriptItem) => PreviewActivity,
   push: (entry: MessagePreviewEntry) => void,
 ): void {
@@ -137,8 +135,6 @@ function pushItemEntries(
       push({ kind: 'prompt', id: messageId ? `${item.id}:${messageId}` : item.id, messageId, ...activity(item) });
     }
   } else if (item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '') {
-    // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
-    if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) return;
     // Line breaks stay: the card needs them to tell Markdown's headings, lists and tables from the words.
     // A blank line stays too: it is what ends a table.
     const text = withoutLinkTargets(item.text).replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -180,7 +176,7 @@ export function projectMessagePreview(
     } : {};
     const items = [...turn.items].sort((a, b) => a.seq - b.seq);
     lastItem = items.at(-1);
-    for (const item of items) pushItemEntries(item, turn, lastItem, activity, push);
+    for (const item of items) pushItemEntries(item, turn, activity, push);
   }
 
   const last = ordered.at(-1);

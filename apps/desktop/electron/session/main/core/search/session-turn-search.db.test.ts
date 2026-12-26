@@ -153,14 +153,13 @@ describe('task content search (turn_text, written from each session timeline)', 
     expect(hit!.itemId).toBe('source:u');
   });
 
-  it('indexes what a delivery said, not its envelope, and never the silence marker', async () => {
+  it('indexes what a delivery said, not its envelope', async () => {
     const { buildSystemNoticeEnvelope } = await import('@gugu/core/local/agent/deliveryEnvelope');
     const delivered = buildSystemNoticeEnvelope({ messageId: '0b1e7c1a-0000-4000-8000-000000000001', content: '主人把你改名为小橘', at: '2026-10-31T10:00:00Z' });
-    await writeSessionIndex('s1', [turn('t0', [said('u', 'user', delivered), said('a', 'assistant', '[NO_REPLY]')])]);
+    await writeSessionIndex('s1', [turn('t0', [said('u', 'user', delivered)])]);
     expect(indexed()).toEqual([{ session_id: 's1', turn_id: 't0', role: 'user', text: '主人把你改名为小橘' }]);
     expect(found('小橘')).toEqual(['主人把你改名为小橘']);
     expect(found('gugu_delivery')).toEqual([]);
-    expect(found('NO_REPLY')).toEqual([]);
   });
 
   it('follows a changed turn, a removed one and a session delete', async () => {

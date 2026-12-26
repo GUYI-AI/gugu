@@ -10,7 +10,7 @@ import { until } from '../../../../tests/support/awaitCondition';
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach(fn => fn()));
 const empty = (id: string): TranscriptTurn => ({ id, seq: 0, initiator: 'agent', startedAt: 1000, endedAt: 4000,
-  outcome: { kind: 'done' }, items: [{ kind: 'message', id: `${id}-silence`, seq: 0, role: 'assistant', text: '[NO_REPLY]' }],
+  outcome: { kind: 'done' }, items: [{ kind: 'message', id: `${id}-empty`, seq: 0, role: 'assistant', text: '' }],
 });
 function mount() {
   const context = createChatContext({ locale: () => 'en-US' });

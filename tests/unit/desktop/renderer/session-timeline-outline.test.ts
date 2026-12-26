@@ -29,7 +29,7 @@ const transcript: TranscriptTurn[] = [
   turn(0, 'user', [msg('s:turn:s0:u', 'user', '  typed ask  '), tool('s:turn:s0:t'), msg('s:turn:s0:a', 'assistant', 'first reply'), msg('s:turn:s0:b', 'assistant', 'later')]),
   // Three inputs in one provider turn; the second has no reply before the third.
   turn(1, 'user', [msg('s:turn:s1:u1', 'user', 'first'), msg('s:turn:s1:a1', 'assistant', 'first reply'),
-    msg('s:turn:s1:u2', 'user', 'second'), msg('s:turn:s1:u3', 'user', 'third'), msg('s:turn:s1:a3', 'assistant', '[NO_REPLY] third reply')]),
+    msg('s:turn:s1:u2', 'user', 'second'), msg('s:turn:s1:u3', 'user', 'third'), msg('s:turn:s1:a3', 'assistant', 'third reply')]),
   turn(2, 'agent', [msg('s:turn:s2:u', 'user', envelope()), msg('s:turn:s2:a', 'assistant', 'to Ada')]),
   // An agent's delivery, a system notice and a session's direct message draw nothing.
   turn(3, 'agent', [msg('s:turn:s3:u', 'user', envelope({ fromType: 'agent', from: 'Worker', fromId: 'user:worker' })), msg('s:turn:s3:a', 'assistant', 'to the worker')]),

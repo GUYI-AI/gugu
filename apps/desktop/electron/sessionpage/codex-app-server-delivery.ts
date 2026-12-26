@@ -2365,7 +2365,7 @@ export function killAllCodexAppServerProcessGroupsSync(): void {
  * app-server 会话,`injectMessage` = 往该会话投一条新一轮(闲时排进 codex 队列,忙时 steer;见 deliver)。实现 SessionpageDeliveryTarget:
  * 未映射 → `boundSessionIdByAgent` 返回 null(delivery-bridge 透传给下一 target / inner);映射了但会话死 →
  * `tryInjectMessage` 返回 false,上层保留本机债务(❌ 无 pty 兜底)。回复由 agent 经注入的
- * gugu MCP 自发回(与 ACP 路一致),此处不写回、不做 NO_REPLY。
+ * gugu MCP 自发回(与 ACP 路一致),此处不写回。
  */
 export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
   readonly deliveryTargetName = 'codex-app-server'

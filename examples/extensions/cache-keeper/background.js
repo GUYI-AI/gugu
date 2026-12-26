@@ -23,7 +23,7 @@ const BACKOFF_MS = 30 * 60_000;
 /** 排队续上报错的会话时,两条之间隔多久 —— 别让一群会话在同一分钟里一起重写上下文。 */
 const RESUME_GAP_MS = 2 * 60_000;
 
-const PING_TEXT = '(cache 保温器)保温 ping:这一轮什么都不用做,不调用工具,只输出 [NO_REPLY]。';
+const PING_TEXT = '(cache 保温器)保温 ping:这一轮什么都不用做,不调用工具,回一个「好」就结束。';
 const RESUME_TEXT = '(cache 保温器)你上一轮报错停下了。额度应当已经恢复:接着做被打断的那件事。';
 
 const g = window.gugu;

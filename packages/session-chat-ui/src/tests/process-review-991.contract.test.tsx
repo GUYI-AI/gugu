@@ -191,7 +191,7 @@ describe('process review boundaries', () => {
     const text = 'A sent reply that must remain readable. '.repeat(70);
     const send: TranscriptItem = { kind: 'mcp-tool-call', id: 'send', seq: 1, toolCallId: 'send', title: 'message_send', toolName: 'mcp__gugu__message_send', server: 'gugu', tool: 'message_send', status: 'done',
       rawInput: JSON.stringify({ chat_id: 'other', text }), outputText: 'sent (id=msg:00000000-0000-4000-8000-000000000991)', at: 2000, completedAt: 3000 };
-    const v = mount([send, { kind: 'message', id: 'silence', seq: 3, role: 'assistant', text: '[NO_REPLY]' }, hook,
+    const v = mount([send, hook,
       ...(continuation ? [bash('echo continued', 5), { ...reply(), seq: 6 }] : [])]);
     await until('the sent bubble appears', () => v.host.querySelector('[data-user-card*="send:sent:"]') !== null);
     const bubble = v.host.querySelector<HTMLElement>('[data-user-card*="send:sent:"]')!;

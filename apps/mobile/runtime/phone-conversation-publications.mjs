@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 /** The owner's own words, typed on a page: not a delivery from another agent or chat. */
 export const isPhoneOwnerInput = (store, job) => job.route?.kind === 'task' && job.route.personalAdmission === 'owner-input' && job.route.senderUserId === store.state.ownerId
-const visibleContent = content => Array.isArray(content) && content.some(block => block?.type === 'image' || (block?.type === 'text' && block.text?.trim() && block.text.trim() !== '[NO_REPLY]'))
+const visibleContent = content => Array.isArray(content) && content.some(block => block?.type === 'image' || (block?.type === 'text' && block.text?.trim()))
 
 // Called only at live admission, never while opening a journal or reading a transcript.
 // The caller saves message + publication together before acknowledging or making an RPC.
