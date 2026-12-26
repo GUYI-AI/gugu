@@ -1356,6 +1356,7 @@ export default {
     "save": "Save",
     "hide": "Hide",
     "showVerified": "Show (requires identity verification)",
+    "showOnMac": "Only Gugu on a Mac can show it.",
     "secret": "Secret",
     "edit": "Edit",
     "authorizedAgents": "Authorized Agents",
