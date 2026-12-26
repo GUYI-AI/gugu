@@ -466,6 +466,9 @@ export class TextModelRegistry {
       return uri;
     }
 
+    const kept = await this.keptText(uri);
+    // Another view of the file may have made it meanwhile.
+    if (this.modelMap.get(uri)?.type === 'buffer') return this.registerBuffer(Model, uri, language);
     const diskEntry = this.modelMap.get(this.toDiskUri(uri));
     const seedContent = diskEntry?.type === 'disk' ? diskEntry.model.getValue() : '';
     const projectId = diskEntry?.projectId ?? '';
@@ -486,6 +489,7 @@ export class TextModelRegistry {
       external,
     });
     this.watchBuffer(uri, model);
+    if (kept) this.restoreText(uri, model, kept);
 
     runInAction(() => this.modelStatus.set(uri, 'ready'));
     // Mark the buffer as having content so markdown/other renderers that depend
@@ -501,6 +505,32 @@ export class TextModelRegistry {
     }
 
     return uri;
+  }
+
+  /**
+   * What this editor kept of a file it did not save, with the file's text it was typed against. Text kept without that
+   * (by an earlier version) stays where it is: put back, it could undo what the file has become since.
+   */
+  private async keptText(uri: string): Promise<{ content: string; base: string } | null> {
+    const disk = this.modelMap.get(this.toDiskUri(uri));
+    if (disk?.type !== 'disk') return null;
+    try {
+      const kept = await workspaceRpc(disk.projectId).editor.listBuffers(disk.projectId, disk.workspaceId);
+      const mine = kept.find(({ filePath }) => filePath === disk.filePath);
+      return mine && typeof mine.base === 'string' ? { content: mine.content, base: mine.base } : null;
+    } catch (error) {
+      log.error('Failed to read the unsaved text kept for a file', { path: disk.filePath, error });
+      return null;
+    }
+  }
+
+  /** Puts it back as unsaved edits, beside what the file has become since: the same merge as a change on disk while open. */
+  private restoreText(uri: string, model: TextModel, kept: { content: string; base: string }): void {
+    const [base, mine] = [kept.base, kept.content].map(text => text.replace(/\r\n?/g, '\n'));
+    const theirs = model.doc.toString();
+    const next = base === theirs || mine === theirs ? mine : mergeThreeWay(base, mine, theirs);
+    if (next === theirs) this.scheduleBufferPersistence(uri);
+    else model.edit(diffHunks(theirs, next).map(hunk => ({ from: hunk.from, to: hunk.to, insert: hunk.insert })), { addToHistory: false });
   }
 
   /** Dirty tracking, content version and the crash-recovery save for one buffer. */
@@ -545,7 +575,7 @@ export class TextModelRegistry {
         const content = entry.model.getValue();
         const dirty = this.isDirty(uri);
         const editor = workspaceRpc(entry.projectId).editor;
-        if (dirty) await editor.saveBuffer(entry.projectId, entry.workspaceId, entry.filePath, content);
+        if (dirty) await editor.saveBuffer(entry.projectId, entry.workspaceId, entry.filePath, content, this.getDiskValue(uri));
         else await editor.clearBuffer(entry.projectId, entry.workspaceId, entry.filePath);
         if (entry.model.getValue() === content && this.isDirty(uri) === dirty) break;
       }
@@ -626,9 +656,9 @@ export class TextModelRegistry {
     }, 60_000);
     this.evictionTimers.set(uri, t);
 
-    // 最后一个视图关闭前保存恢复副本，再取消监听和延迟任务。
+    // 最后一个视图关闭前保存恢复副本，再取消监听和延迟任务。只存还没存下的编辑:只是看过一眼的文件,不动它存着的字。
     if (entry.type === 'buffer') {
-      this.keepBuffer(uri, entry);
+      if (this.bufferAutosaveTimers.has(uri)) this.keepBuffer(uri, entry);
       this.bufferContentDisposables.get(uri)?.();
       this.bufferContentDisposables.delete(uri);
       const autosaveTimer = this.bufferAutosaveTimers.get(uri);
