@@ -16,7 +16,6 @@ import { platform } from '../../platform'
 import { ProductTour } from '../productTour/ProductTour'
 import { openTourSidebar } from '../productTour/tourTargets'
 import type { TourLaunch } from '@/lib/productTourTask'
-import { FeatureFilms } from '../productTour/FeatureFilms'
 import { GroupTour, type GroupTourRequest } from '../productTour/GroupTour'
 import { TOUR_STEPS, type ProductTourRequest, type TourStepId } from '../../lib/productTour'
 import { agentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
@@ -34,12 +33,11 @@ type GateState =
   | { kind: 'loading' }
   | { kind: 'unreadable'; message: string }
   | { kind: 'tour'; run: number; start: TourStepId; replay: boolean; chatId?: string; launch?: TourLaunch }
-  | { kind: 'films' }
   | { kind: 'done' }
 
 /**
  * 登录之后、主界面之前。新账号不再过任何引导页(首页就是第一步):记下「走完」就放行。
- * 记不上、读不到 = 如实说 + 重试,❌ 当走完放行。「帮助与导览」里的导览和短片仍从这里打开。
+ * 记不上、读不到 = 如实说 + 重试,❌ 当走完放行。「帮助与导览」里的导览仍从这里打开。
  */
 export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
   return (
@@ -90,7 +88,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     const start = TOUR_STEPS.find((step) => step === from) ?? 'menu'
     setState({ kind: 'tour', run: ++tourRun.current, start, replay, chatId, launch })
   }, [])
-  // 「帮助与导览」(规范 4.3):从第 n 步继续、从头开始、看功能短片。导览只从这里看,❌ 自动播。
+  // 「帮助与导览」(规范 4.3):从第 n 步继续、从头开始。导览只从这里看,❌ 自动播。
   useEffect(() => {
     if (platform.kind !== 'electron') return
     let stopWaiting: (() => void) | undefined
@@ -98,8 +96,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       stopWaiting?.()
       const detail = (event as CustomEvent<ProductTourRequest | undefined>).detail
       setGroupTourRequest(null)
-      if (detail?.mode === 'films') setState({ kind: 'films' })
-      else if (detail?.mode === 'group') { setState({ kind: 'done' }); setGroupTourRequest({ at: Date.now() }) }
+      if (detail?.mode === 'group') { setState({ kind: 'done' }); setGroupTourRequest({ at: Date.now() }) }
       else if (detail?.mode === 'resume' && detail.chatId) {
         const { chatId, step, launch } = detail
         // A list not yet read (or a failed read) cannot tell us that the group is gone.
@@ -121,7 +118,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
   }, [startTour, user.id])
 
   // 一旦进入过主界面,回到前置页也保留它:嵌入入口每个文档只求值一次。
-  const productVisible = ['done', 'tour', 'films'].includes(state.kind)
+  const productVisible = state.kind === 'done' || state.kind === 'tour'
   const [productMounted, setProductMounted] = useState(productVisible)
   if (productVisible && !productMounted) setProductMounted(true)
 
@@ -139,7 +136,6 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       <div className="contents" inert={!productVisible} style={productVisible ? undefined : { display: 'none' }}>{children}</div>
       {!productVisible && waiting()}
       {state.kind === 'tour' && <ProductTour key={`${user.id}:${state.run}`} userId={user.id} steps={TOUR_STEPS} start={state.start} chatId={state.chatId} launch={state.launch} replay={state.replay} onDone={done} />}
-      {state.kind === 'films' && <FeatureFilms onClose={done} />}
       {/* Standalone group replay is explicit only. No second auto-start follows the product guide. */}
       {state.kind === 'done' && platform.kind === 'electron' && <GroupTour key={user.id} userId={user.id} request={groupTourRequest} />}
     </PhoneAgentSetupGate>
