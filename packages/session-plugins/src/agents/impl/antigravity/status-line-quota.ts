@@ -47,8 +47,9 @@ import { rememberAgyAccount } from './account-memory';
  * keystroke would answer whatever agy shows first (the trust question, or the sign-in menu of a signed-out agy).
  * Still `authenticating` when the time is up ⇒ not signed in.
  *
- * An account whose quota request Google refuses (403, e.g. it must be verified first) stays `initializing` and never
- * reports a quota (agy 1.6.4, measured). The probe's own log holds the refusal (./refusal.ts), so it is the answer.
+ * An account whose quota request Google refuses (403, e.g. it must be verified first) stays `initializing` with `email`
+ * and never reports a quota (agy 1.6.4, measured). The probe's own log holds the refusal (./refusal.ts), so it is the
+ * answer for that account.
  */
 
 const TIMEOUT_MS = 30_000;
@@ -86,8 +87,7 @@ export async function readAntigravityStatusLineQuota(
   } catch (error) {
     return failed(error instanceof Error ? error.message : String(error));
   }
-  if ('refused' in answer) return failed(answer.refused.message, answer.refused.helpLink);
-  const reading = quotaFromStatusLine(answer, signIn.kind === 'authenticated' ? signIn.account : undefined);
+  const reading = quotaFromStatusLine(answer.payload, signIn.kind === 'authenticated' ? signIn.account : undefined, answer.refused);
   // The row of a keychain sign-in names this account from now on, while the sign-in stays the same (./account-memory.ts).
   if (reading.kind === 'windows' && reading.account) {
     await rememberAgyAccount(ctx, generation, reading.account)
@@ -97,16 +97,14 @@ export async function readAntigravityStatusLineQuota(
 }
 
 /**
- * The reading from one status-line payload. The figures belong to `email`; when the row names an account and it is not
- * that one, there are no figures. A known group or window agy leaves out is listed as not reported, never filled in.
+ * The reading from one status-line payload. The figures, and a refusal to give them, belong to `email`; when the row
+ * names an account and it is not that one, neither is shown. A known group or window agy leaves out is listed as not
+ * reported, never filled in.
  */
-export function quotaFromStatusLine(payload: AgyStatusLine, rowAccount: string | undefined): SubscriptionUsageReading {
-  if (payload.agent_state === 'authenticating') return usageUnavailable('not-signed-in', { replacesPrevious: true });
-  const email = typeof payload.email === 'string' ? payload.email.trim() : '';
-  if (!email) return failed('agy 没说它登的是哪个账号，额度不显示。');
-  if (rowAccount && rowAccount.trim().toLowerCase() !== email.toLowerCase()) {
-    return usageUnavailable('account-mismatch', { replacesPrevious: true, message: 'agy 当前登录的账号与这一行的账号不是同一个，额度不显示。' });
-  }
+export function quotaFromStatusLine(payload: AgyStatusLine, rowAccount: string | undefined, refused?: AgyRefusal): SubscriptionUsageReading {
+  const account = accountFor(payload, rowAccount);
+  if (typeof account !== 'string') return account;
+  if (refused) return failed(refused.message, refused.helpLink);
   const quota = payload.quota && typeof payload.quota === 'object' && !Array.isArray(payload.quota)
     ? payload.quota as Record<string, Record<string, unknown> | undefined> : null;
   if (!quota) return failed('agy 报了账号，但没有报额度。');
@@ -128,7 +126,18 @@ export function quotaFromStatusLine(payload: AgyStatusLine, rowAccount: string |
   const unknown = Object.keys(quota).filter(id => !(id in ANTIGRAVITY_QUOTA_BUCKETS));
   if (unknown.length) log.warn('Antigravity status line reported quota buckets Gugu does not know', { buckets: unknown });
   if (!windows.length) return failed('agy 报的额度里没有咕咕认得的额度组。');
-  return { kind: 'windows', windows, account: email, ...(notReported.length ? { notReported } : {}), readAt: Date.now() };
+  return { kind: 'windows', windows, account, ...(notReported.length ? { notReported } : {}), readAt: Date.now() };
+}
+
+/** The account a payload is about, or why the row shows nothing of it. */
+function accountFor(payload: AgyStatusLine, rowAccount: string | undefined): string | SubscriptionUsageReading {
+  if (payload.agent_state === 'authenticating') return usageUnavailable('not-signed-in', { replacesPrevious: true });
+  const email = typeof payload.email === 'string' ? payload.email.trim() : '';
+  if (!email) return failed('agy 没说它登的是哪个账号，额度不显示。');
+  if (rowAccount && rowAccount.trim().toLowerCase() !== email.toLowerCase()) {
+    return usageUnavailable('account-mismatch', { replacesPrevious: true, message: 'agy 当前登录的账号与这一行的账号不是同一个，额度不显示。' });
+  }
+  return email;
 }
 
 function failed(message: string, helpLink?: HelpLink): SubscriptionUsageReading {
@@ -136,10 +145,10 @@ function failed(message: string, helpLink?: HelpLink): SubscriptionUsageReading 
 }
 
 /**
- * Run agy interactively until its status line names the account and its quota, or its log says Google refused the quota
- * request; the probe's files go with it.
+ * Run agy interactively until its status line names the account and either its quota or, in agy's log, Google's refusal
+ * to give it; the probe's files go with it.
  */
-async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Promise<AgyStatusLine | { refused: AgyRefusal }> {
+async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Promise<{ payload: AgyStatusLine; refused?: AgyRefusal }> {
   const managed = ctx.env.GEMINI_HOME?.trim();
   if (!managed) throw new Error('宿主没给 GEMINI_HOME，找不到 agy 的账号目录。');
   const scratch = await mkdtemp(join(tmpdir(), 'gugu-agy-quota-'));
@@ -174,14 +183,11 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
       const payloads = (await readFile(status, 'utf8').catch(() => '')).split('\n').flatMap(line => {
         try { return line.trim() ? [JSON.parse(line) as AgyStatusLine] : []; } catch { return []; }
       });
-      const reading = payloads.findLast(payload => typeof payload.email === 'string' && payload.email && hasQuota(payload));
-      if (reading) return reading;
-      const refused = agyRefusals(await readFile(agyLog, 'utf8').catch(() => ''))
-        .find(refusal => refusal.method === 'retrieveUserQuotaSummary');
-      if (refused) return { refused };
+      const answer = answerFrom(payloads, await readFile(agyLog, 'utf8').catch(() => ''));
+      if (answer) return answer;
       if (exit) throw new Error(exit);
       if (Date.now() - started > timeoutMs) {
-        if (payloads.at(-1)?.agent_state === 'authenticating') return { agent_state: 'authenticating' };
+        if (payloads.at(-1)?.agent_state === 'authenticating') return { payload: { agent_state: 'authenticating' } };
         throw new Error(`agy ${Math.round(timeoutMs / 1000)} 秒内没有报出账号和额度。`);
       }
       await new Promise(resolve => setTimeout(resolve, POLL_MS));
@@ -191,6 +197,16 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
     if (pty && exited) await stopped(pty, exited);
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+/** What the probe has so far: the account's quota, or the account and Google's refusal to give it. */
+function answerFrom(payloads: AgyStatusLine[], agyLog: string): { payload: AgyStatusLine; refused?: AgyRefusal } | undefined {
+  const named = payloads.filter(payload => typeof payload.email === 'string' && payload.email);
+  const reading = named.findLast(hasQuota);
+  if (reading) return { payload: reading };
+  const account = named.at(-1);
+  const refused = account && agyRefusals(agyLog).find(refusal => refusal.method === 'retrieveUserQuotaSummary');
+  return refused ? { payload: account, refused } : undefined;
 }
 
 async function stopped(pty: PtyProcess, exited: Promise<void>): Promise<void> {

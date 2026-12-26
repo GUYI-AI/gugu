@@ -147,6 +147,13 @@ describe.skipIf(process.platform === 'win32')('Antigravity quota comes from agyâ
     });
   });
 
+  it('shows neither Googleâ€™s refusal nor its page on a row of another account', async () => {
+    const { ctx } = await fixture({ mode: 'refused', email: 'other@example.test' });
+    const reading = await readAntigravityStatusLineQuota(ctx, signedIn(ROW));
+    expect(reading).toMatchObject({ kind: 'unavailable', reason: 'account-mismatch' });
+    expect(reading).not.toHaveProperty('helpLink');
+  });
+
   it('gives the reason and no stale figure when agy fails', async () => {
     const { ctx } = await fixture({ mode: 'exit' });
     await expect(readAntigravityUsage(ctx, plan, signedIn(ROW))).resolves.toMatchObject({

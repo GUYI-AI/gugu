@@ -211,6 +211,7 @@ function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
       ...(said ? { said } : {}),
       ...(fact.helpLink ? { helpLink: fact.helpLink } : {}),
     },
-    provisional,
+    // A refusal the harness recorded a page for is its own word, so final: a later process exit keeps the page.
+    provisional: provisional && !fact.helpLink,
   };
 }

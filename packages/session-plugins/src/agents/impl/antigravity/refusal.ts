@@ -17,14 +17,19 @@ type GoogleError = {
   details?: Array<{ '@type'?: string; links?: Array<{ description?: string; url?: string }> }>;
 };
 
+let unreadableBodySaid = false;
+
 /** The requests Google refused (HTTP 403) in this log, oldest first. */
 export function agyRefusals(text: string): AgyRefusal[] {
   return [...text.matchAll(REFUSED_REQUEST)].flatMap(([, method, body]) => {
     let error: GoogleError | undefined;
     try {
       error = (JSON.parse(body!) as { error?: GoogleError }).error;
-    } catch (cause) {
-      log.warn('Antigravity logged a refused request whose body is not JSON', { method, cause });
+    } catch {
+      // Said once: the quota probe reads its log several times a second. The parser's message quotes the body, so it
+      // stays out of Gugu's log.
+      if (!unreadableBodySaid) log.warn('Antigravity logged a refused request whose body is not JSON', { method });
+      unreadableBodySaid = true;
     }
     if (error?.code !== 403 || !error.message) return [];
     const helpLink = googleLink(error.details?.find((detail) => detail['@type'] === HELP_DETAIL)?.links?.[0]);
@@ -35,8 +40,9 @@ export function agyRefusals(text: string): AgyRefusal[] {
 /** The address comes out of a log, and becomes a button: only an https page of Google's own does. */
 function googleLink(link: { description?: string; url?: string } | undefined): HelpLink | undefined {
   if (!link?.description || !link.url || !URL.canParse(link.url)) return undefined;
-  const { protocol, hostname } = new URL(link.url);
+  const { protocol, hostname, href } = new URL(link.url);
+  // The address that was checked is the one that opens.
   return protocol === 'https:' && (hostname === 'google.com' || hostname.endsWith('.google.com'))
-    ? { label: link.description, url: link.url }
+    ? { label: link.description, url: href }
     : undefined;
 }
