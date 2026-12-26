@@ -469,7 +469,11 @@ describe('voice call audio', () => {
     ['打开 https://example.com/a;v=1;w=2 看看。', ['打开 https://example.com/a;v=1;w=2 看看。']],
     ['好的 ;) 没问题 (；´д｀) 马上来。', ['好的 ;) 没问题 (；´д｀) 马上来。']],
     ['Q&amp; A 在这里。', ['Q&amp; A 在这里。']],
-  ])('ends a sentence at a semicolon in prose only: %s', (text, sentences) => {
+    ['Choose [the first; the second](https://example.com). Then go.', ['Choose the first; the second.', 'Then go.']],
+    ['先看 [怎么装？装完。再跑](https://example.com/?a=1)；然后继续。', ['先看 怎么装？装完。再跑；', '然后继续。']],
+    ['数组 a[0]；括号 [先装。再跑] 也一样。', ['数组 a[0]；', '括号 [先装。', '再跑] 也一样。']],
+    ['先写 [ 再写别的；\n下一行。', ['先写 [ 再写别的；', '下一行。']],
+  ])('ends a sentence in prose, not inside code or a link: %s', (text, sentences) => {
     expect(readableSentences(text, { offset: 0, inCode: false }, true)).toEqual(sentences)
     // The same when the reply arrives a character at a time.
     const cursor = { offset: 0, inCode: false }
