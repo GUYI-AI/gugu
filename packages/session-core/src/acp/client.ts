@@ -13,4 +13,5 @@ export {
   type RecentActionSummary,
 } from './recent-actions';
 export { runningBackgroundCommands, type RunningBackgroundCommand } from './background-commands';
+export { withoutSessionContext } from './session-context';
 export { isCodexRefreshTokenRevoked, isCodexRoutingRefused } from './sign-in-failure';

@@ -94,6 +94,11 @@ export interface RendererEdition {
   settings: {
     /** Translation key of what an organization is called, on its row in the account switcher. */
     organizationLabelKey: string
+    /**
+     * Draws the settings row choosing the model that says what an Agent is busy with, for an account whose Agents say it.
+     * Absent: no Agent does.
+     */
+    StatusLineSetting?: ComponentType<{ children: ReactNode }>
   }
   me: {
     /** Null for an account that is not managed. */
