@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, X } from '@/lib/icons'
 import { isImeComposing } from '@/lib/ime'
-import { IconButton } from '../contactsDetailControls'
+import { IconButton } from '../ui/IconButton'
 import { ct, inlineInputClass } from './contactsPanelStyles'
 
 /** A group's name, edited in place: Enter saves, Escape cancels; Enter that commits an IME candidate does neither. */
@@ -44,11 +44,11 @@ export function GroupNameEditor({
         placeholder={placeholder}
         className={inlineInputClass}
       />
-      <IconButton title={ct('profile.saveAlias')} onClick={save}>
-        <Check size={14} />
+      <IconButton size="sm" tone="strong" className="[--icon-sm:14px]" aria-label={ct('profile.saveAlias')} title={ct('profile.saveAlias')} onClick={save}>
+        <Check />
       </IconButton>
-      <IconButton title={ct('common.cancel')} onClick={onCancel}>
-        <X size={14} />
+      <IconButton size="sm" tone="strong" className="[--icon-sm:14px]" aria-label={ct('common.cancel')} title={ct('common.cancel')} onClick={onCancel}>
+        <X />
       </IconButton>
     </div>
   )

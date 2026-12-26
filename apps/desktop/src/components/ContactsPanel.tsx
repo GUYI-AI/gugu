@@ -27,7 +27,7 @@ import { useAuth } from '../store/auth'
 import { NewFriendsPanel } from './NewFriendsPanel'
 import { AddFriendSearch } from './AddFriendSearch'
 import { ContactsHeaderActions } from './contacts/AddContactMenu'
-import { IconButton } from './contactsDetailControls'
+import { IconButton } from './ui/IconButton'
 import { CreateGroupChatSheet } from './CreateGroupChatModal'
 import { ContactsGroupSectionState } from './contacts/ContactsSectionState'
 import { ContactsSectionNav } from './contacts/ContactsDeviceSections'
@@ -288,8 +288,8 @@ function ContactsNav({
         <SectionLabel
           className="!mt-3"
           trailing={
-            <IconButton title={ct('tags.create')} touchTarget={mobile} onClick={() => setCreatingGroup(true)}>
-              <Plus size={mobile ? 16 : 14} />
+            <IconButton size="sm" tone="strong" className="[--icon-sm:14px]" aria-label={ct('tags.create')} title={ct('tags.create')} onClick={() => setCreatingGroup(true)}>
+              <Plus />
             </IconButton>
           }
         >
@@ -333,16 +333,20 @@ function ContactsNav({
                   onClick={() => onSelect(`group:${group.id}`)}
                 />
               </div>
-              <IconButton title={ct('tags.rename', { name: group.name })} onClick={() => setEditingGroupId(group.id)}>
-                <Pencil size={13} />
+              <IconButton size="sm" tone="strong" className="[--icon-sm:13px]" aria-label={ct('tags.rename', { name: group.name })} title={ct('tags.rename', { name: group.name })} onClick={() => setEditingGroupId(group.id)}>
+                <Pencil />
               </IconButton>
               <IconButton
+                size="sm"
+                tone="strong"
+                className="[--icon-sm:13px]"
+                aria-label={ct('tags.delete', { name: group.name })}
                 title={ct('tags.delete', { name: group.name })}
                 onClick={async () => {
                   if (await confirmDelete(ct('tags.deleteConfirm', { name: group.name }))) await onDeleteGroup(group.id)
                 }}
               >
-                <Trash2 size={13} />
+                <Trash2 />
               </IconButton>
             </div>
           )

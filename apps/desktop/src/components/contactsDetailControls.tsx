@@ -58,33 +58,6 @@ export function FieldRow({ label, value }: { label: string; value: ReactNode }) 
   )
 }
 
-/** 28×28 图标按钮（详情面板顶栏、标签编辑器返回键等）；移动端新增标签入口可显式请求 44×44 命中框。
- *  纯图标按钮必须自带无障碍名：title 在部分读屏下不作数，aria-label 才是可靠的那个（HIG 11.1）。 */
-export function IconButton({
-  title,
-  children,
-  onClick,
-  touchTarget = false,
-}: {
-  title: string
-  children: ReactNode
-  onClick: () => void
-  /** Expand only the mobile hit box; the icon and its visual geometry stay unchanged. */
-  touchTarget?: boolean
-}) {
-  return (
-    <button
-      className={`window-no-drag-region gg-ghost inline-flex items-center justify-center rounded-[var(--radius-control)] ${touchTarget ? 'size-[44px]' : 'size-[28px]'}`}
-      data-tone="strong"
-      title={title}
-      aria-label={title}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  )
-}
-
 /** agent 详情头上那枚状态胶囊(标识 + 那一句,标识同头像角);不画状态(#7199 宿主闲时收回着)= 不出这一枚。 */
 export function AgentContactStatusChip({ agentId, tone, label }: { agentId: string; tone: AgentContactTone | null; label: string }) {
   if (tone === null || !label) return null
