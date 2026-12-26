@@ -29,7 +29,7 @@ export async function answerAppWindow(params: unknown, account: string): Promise
   const answer = async () => {
     if (windowAppSelection() !== current) throw notShown('Account changed before App window request');
     const result = 'appId' in request ? await applyPageRequest(request)
-      : request.kind === 'backgrounds' ? (await import('./app-background')).showWindowBackgrounds(account, request.appIds, request.from)
+      : request.kind === 'backgrounds' ? (await import('./app-background')).showWindowBackgrounds(request.appIds, request.from)
         : await applyRevision(request);
     if (windowAppSelection() !== current) throw notShown('Account changed during App window request');
     return result ?? null;
