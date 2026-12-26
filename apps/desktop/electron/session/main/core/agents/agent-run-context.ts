@@ -20,6 +20,8 @@ type ResolveLocalAgentRunOptions = {
   sourceSessionId?: string;
   /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
   cwd?: string;
+  /** For a start inside the sandbox: nothing from the person's shell and no account credential goes in. */
+  sandboxed?: boolean;
   forLogin?: boolean;
   /**
    * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
@@ -57,7 +59,8 @@ export async function resolveLocalAgentRunContext(
   ]);
 
   const env = buildAgentEnv({
-    agentApiVars: true,
+    agentApiVars: !options.sandboxed,
+    includeUserShellEnv: !options.sandboxed,
     includeShellVar: true,
     shellProfile: options.shellProfile,
     // 用户在 Agents 设置里填的环境变量。从前只有终端腿读得到这一格 —— 聊天腿、登录、
@@ -161,6 +164,7 @@ async function resolveRunConnection(
       // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
       nativeEnv: env,
     }));
+  if (options.sandboxed) delete connection.credentialEnv;
   if (options.sessionId) {
     const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
     const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',

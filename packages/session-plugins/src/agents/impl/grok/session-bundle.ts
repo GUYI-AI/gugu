@@ -29,6 +29,7 @@ const unverifiedExtension = unverified('extension');
 
 export const grokSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: ['.grok'],
   platform: PLATFORM_NOT_WIRED,
   shellEnv: {
     passThrough: [

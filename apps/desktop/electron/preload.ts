@@ -1,5 +1,5 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
-import { OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
+import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
@@ -138,6 +138,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   describePageSignIn: accountProcessModeOn()
     ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
     : undefined,
+  lostPageSignIn: accountProcessModeOn()
+    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId)
+    : undefined,
   openPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
     : undefined,
@@ -227,7 +230,8 @@ function readHostSystemLanguages(): readonly string[] {
 contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
 contextBridge.exposeInMainWorld('guguOwnServerHost', {
   probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
-  connect: (url) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url),
+  connect: (url, link) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url, link),
+  busyAgents: () => ipcRenderer.invoke(OWN_SERVER_BUSY_CHANNEL),
   leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
 } satisfies OwnServerHost)
 

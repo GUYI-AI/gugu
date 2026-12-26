@@ -86,19 +86,13 @@ export function useAgentDisplayStatuses(
   return statuses
 }
 
-// @@@group-recent-activity (#518/#437) - per-agent recent-action data for the avatar pop-out (group bar +
 export interface AgentRecentActivity {
-  actions: string[]
-  /** Newest tool call (the running card's「近 5 分钟」). */
-  lastActiveAt: string | null
   /** When its session last started, stopped, waited or failed: what lists order agents by (compareByRecentActivity). */
   lastInteractedAt: string | null
 }
 
 type PresencePayload = NonNullable<ReturnType<typeof getAgentPresenceSnapshot>>['payload']
 const activityOf = (payload: PresencePayload | null | undefined): AgentRecentActivity => ({
-  actions: payload?.recentActions ?? [],
-  lastActiveAt: payload?.lastActionAt ?? null,
   lastInteractedAt: payload?.lastInteractedAt ?? null,
 })
 
@@ -147,12 +141,5 @@ export function useAgentRecentActivity(
 }
 
 function sameActivity(a: AgentRecentActivity | undefined, b: AgentRecentActivity): boolean {
-  if (!a || a.lastActiveAt !== b.lastActiveAt || a.lastInteractedAt !== b.lastInteractedAt) return false
-  return sameSeq(a.actions, b.actions)
-}
-
-function sameSeq(a: readonly string[] | undefined, b: readonly string[]): boolean {
-  if (!a || a.length !== b.length) return false
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false
-  return true
+  return a?.lastInteractedAt === b.lastInteractedAt
 }

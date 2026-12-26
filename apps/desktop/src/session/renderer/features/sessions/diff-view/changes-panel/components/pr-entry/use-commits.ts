@@ -1,7 +1,7 @@
 import type { Commit } from '@gugu/session-core/git';
 import { commitRef } from '@shared/core/git/utils';
 import type { PullRequest } from '@shared/core/pull-requests/pull-requests';
-import { replica } from '@/lib/replica';
+import { ofMachine, replica } from '@/lib/replica';
 import { useReplicaPages } from '@/lib/replicaPages';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 
@@ -29,7 +29,7 @@ type CommitPage = { commits: Commit[]; aheadCount: number; next: string | null }
 
 const commitPage = replica({
   name: 'commitPage',
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner, projectId: string, workspaceId: string, baseRefOid: string, headRefOid: string, cursor: string | null): Promise<CommitPage> => {
     const offset = cursor === null ? 0 : Number(cursor);
     const result = await workspaceRpc(projectId).gitWorktree.getLog(

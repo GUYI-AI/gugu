@@ -12,7 +12,6 @@ module.exports = {
         '^apps/desktop/preinstalled-apps/',
         '^apps/desktop/session-tooling/node-deps/',
         '^apps/mobile/(android|ios)/',
-        '^examples/',
       ],
     },
     // Keep imports that are used only as types, so a type-level dependency is still seen; the ratchet drops

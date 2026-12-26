@@ -27,6 +27,9 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { cn } from '@renderer/utils/utils'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
+import { followRendererSession } from '@/lib/replica'
+
+followRendererSession('SIGNED_IN', 'me')
 
 let root: Root
 let host: HTMLDivElement

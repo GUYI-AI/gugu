@@ -43,6 +43,7 @@ import { LocalSessionProvider } from './local-session';
 import { resolveHarnessConnection } from '@main/core/agents/harness-connections';
 
 const writeReport = vi.hoisted(() => vi.fn());
+vi.mock('@main/core/acp/sandbox-plan', () => ({ sessionSandboxed: async () => false }));
 vi.mock('../../../../../capability-report-store', () => ({ writeCapabilityLoadReport: writeReport }));
 vi.mock('../../../../../sessionpage/emdash-agent-provisioning', () => ({
   readSessionpageAgentBinding: async () => null, assertSessionpageIdentityForReattach: vi.fn(),

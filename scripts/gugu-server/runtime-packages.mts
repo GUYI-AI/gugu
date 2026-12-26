@@ -16,7 +16,7 @@ import { builtinModules, createRequire } from 'node:module'
 import { join, sep } from 'node:path'
 
 /** 主进程 external 的原生模块:按 Node ABI 装(桌面那份是 Electron ABI,不能混用)。 */
-export const NATIVE_EXTERNAL_PACKAGES: readonly string[] = ['better-sqlite3', 'node-pty', '@parcel/watcher', 'ws']
+export const NATIVE_EXTERNAL_PACKAGES: readonly string[] = ['better-sqlite3', 'node-pty', '@parcel/watcher', 'ws', '@anthropic-ai/sandbox-runtime']
 
 /**
  * 插件 `acp.bridge` 里声明的 `kind: 'package'` 桥,宿主从应用根解析的那个说明符(`<alias>/<entry>`)。

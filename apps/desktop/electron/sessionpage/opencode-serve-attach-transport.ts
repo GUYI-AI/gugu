@@ -676,9 +676,14 @@ export class OpencodeServeSession {
           this.consumeFrame(frame)
         }
       })
+      // @@@event-stream-resubscribe - Kilo ends the stream when it rebuilds its instance (/connect does)
+      // and keeps serving. Without a new subscription every later turn reads as never started. Only a
+      // stream that opened is subscribed again: a server refusing /event would be asked again at once, forever.
       res.on('end', () => {
-        if (!this.disposed) serveLogger().warn({ port: this.port }, 'opencode serve /event stream ended')
+        if (this.disposed) return
+        serveLogger().warn({ port: this.port, status: res.statusCode }, 'opencode serve /event stream ended')
         this.noticeBackendGone()
+        if (res.statusCode === 200 && this.isAlive()) this.connectEventStream()
       })
     })
     req.on('error', (error) => {

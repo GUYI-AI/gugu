@@ -20,6 +20,7 @@ import { locateRecordPlace, locateSessionRecord, type SessionRecordLocation } fr
 import type { RecordPlace } from './record-place';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
 import { sessionLife } from '../sessions/session-life';
+import { sandboxConfigRoot } from '../sessions/sandbox-home';
 import { isAgentActive, parseAgentStatus } from '@gugu/core/shared/agentStatus';
 import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots';
 
@@ -161,6 +162,8 @@ function toolSpellingFor(row: SessionRow): GuguToolSpelling {
 
 /** Where the row's harness keeps its records: the roots looked in, whichever session's record; a string: why none. */
 function recordHomes(row: SessionRow, managedOnly: boolean) {
+  // Only in its own folder, whatever it says of itself (`sandbox-home.ts`).
+  if (row.config?.sandbox) return { provider: row.provider, managedConfigRoot: sandboxConfigRoot(row.id), managedOnly: true, fallbackConfigRoots: [] };
   const managed = managedConfigRootFor(row.provider);
   if (managed.problem) return managed.problem;
   const legacy = managedOnly && managed.root ? null : connectionRootFor(row);

@@ -1246,16 +1246,6 @@
   },
   {
     "rule": "complexity",
-    "file": "examples/extensions/cache-keeper/background.js",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "examples/extensions/session-lens/lens.js",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/core/src/cloud/cloudComputer.ts",
     "count": 1
   },
@@ -1487,11 +1477,6 @@
   {
     "rule": "complexity",
     "file": "scripts/normalize-mac-feed.cjs",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "scripts/smoke/p0-agent-acp-smoke.mjs",
     "count": 1
   },
   {
