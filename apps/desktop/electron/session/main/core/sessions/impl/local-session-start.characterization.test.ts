@@ -1,3 +1,4 @@
+import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveSessionRuntimeCompatible } from '@gugu/session-core/agents/plugins';
 import { ensureHooksInstalled } from '@main/core/agent-hooks/hook-config-service';
