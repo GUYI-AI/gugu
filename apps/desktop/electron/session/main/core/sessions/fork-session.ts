@@ -5,7 +5,6 @@ import {
 } from '@shared/core/sessions/sessions';
 import { attachAgentToSession } from './attach-agent-to-session';
 import { mapSessionRowToSession, recordedSessionModelOption } from './utils';
-import { sessionName } from '@main/core/sessions/session-name';
 
 type ForkSessionParams = {
   projectId: string;
@@ -44,7 +43,7 @@ export function forkTitle(title: string): string {
 export async function forkSession(params: ForkSessionParams): Promise<Session> {
   const row = await sessionRowInProject(params.projectId, params.sourceSessionId);
 
-  const source = mapSessionRowToSession(row, false, sessionName(row));
+  const source = mapSessionRowToSession(row);
   const name = forkTitle(source.title);
   // 先把「这次分叉成不成立」说清楚,再落任何一行。
   const forkFromProviderSessionId = providerSessionIdForFork(source);

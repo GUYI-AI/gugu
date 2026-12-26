@@ -28,7 +28,8 @@ import {
   postDeliveryDisclosureRow,
   deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
-import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
+import { recordSessionContextRules, recordSessionRulesUnread } from '@gugu/core/local/agent/groupRules'
+import { installEgress, type Egress } from '@gugu/core/shared/egress'
 import { forgetInstructionsTold, recordInstructionsTold } from '@gugu/core/local/agent/agentInstructions'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
@@ -2011,6 +2012,48 @@ describe('group rules on the next delivery (the session context said what the se
     live = true
     await pullAgentInbox(AGENT, d.deps)
     expect(d.told()).toEqual(['Rule A'])
+  })
+
+  it('a failed read of the rules does not cost the message: it is delivered, and the next one tells them', async () => {
+    const recordFailure = vi.fn(async () => {}), postDisclosure = vi.fn(async () => {})
+    const d = rig({ text: 'Rule A' }, { recordFailure, postDisclosure })
+    recordSessionContextRules(AGENT, [])
+    d.readChatFacts.mockRejectedValueOnce(new Error('chat_facts failed: HTTP 500'))
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(2)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Rule A', null])
+    expect(recordFailure).not.toHaveBeenCalled()
+    expect(postDisclosure).not.toHaveBeenCalled()
+  })
+
+  it('after a failed start read, a room whose rules are gone says so once', async () => {
+    const d = rig({ text: '' })
+    recordSessionRulesUnread(AGENT)
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['removed', null])
+  })
+
+  it('once the unread rows are here, no failing server request costs a message', async () => {
+    const asked: string[] = []
+    installEgress({ fetch: async (input: string | URL | Request) => { asked.push(String(input)); return new Response('{"message":"down"}', { status: 500 }) } } as unknown as Egress)
+    vi.stubEnv('GUGU_SUPABASE_URL', 'https://cloud.example')
+    vi.stubEnv('GUGU_SUPABASE_ANON_KEY', 'anon')
+    try {
+      const recordFailure = vi.fn(async () => {})
+      const d = rig({ text: '' }, { readChatFacts: undefined, recordFailure })
+      recordSessionContextRules(AGENT, [])
+      d.post(1)
+      await pullAgentInbox(AGENT, d.deps)
+      expect(asked.length).toBeGreaterThan(0)
+      expect(d.injections.map(entry => entry.messageId)).toEqual([msg(1)])
+      expect(recordFailure).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
   })
 })
 
