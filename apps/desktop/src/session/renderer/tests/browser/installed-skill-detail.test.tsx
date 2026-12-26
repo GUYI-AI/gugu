@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { createRoot } from 'react-dom/client'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import { queryClient } from '@/lib/replica'
+import { followRendererSession, queryClient } from '@/lib/replica'
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager'
 import { MarketShell } from '@renderer/features/apps/panel/market-rail'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
@@ -10,6 +10,8 @@ import '@renderer/lib/stores/app-state'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+
+followRendererSession('SIGNED_IN', 'me')
 
 const readSkill = vi.hoisted(() => vi.fn())
 vi.mock('@renderer/features/apps/installed/use-installed-machines', () => ({

@@ -98,10 +98,12 @@ export interface RendererEdition {
   login: {
     /**
      * The sign-in page's other way in: `pane` replaces the personal card while chosen; `footer` goes under the card.
-     * `busy`: a personal sign-in is under way. `brand`: the phone page's own brand mark. `personal`: opened to sign a
-     * personal account in, so it starts on the personal card.
+     * `overlay` is drawn over the page whatever it shows, but not where the page itself is over a signed-in window,
+     * which has `shell.Overlays`. `busy`: a personal sign-in is under way. `brand`: the phone page's own brand mark.
+     * `personal`: opened to sign in a personal account, so the personal card is shown first.
+     * `ownServer`: on a server the person typed, which one it is and the way back to the built-in one; a pane shows both.
      */
-    useSignIn: (input: { busy: boolean; googleAvailable: boolean; personal?: boolean; brand?: ReactNode }) => { pane: ReactNode; footer: ReactNode }
+    useSignIn: (input: { busy: boolean; googleAvailable: boolean; personal?: boolean; brand?: ReactNode; ownServer?: { address: ReactNode; leave: ReactNode } }) => { pane: ReactNode; footer: ReactNode; overlay?: ReactNode }
   }
   account: {
     /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */

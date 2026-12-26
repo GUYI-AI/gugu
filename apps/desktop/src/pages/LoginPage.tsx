@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, useRef } from 'react'
+import { useEffect, useState, useSyncExternalStore, useRef, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Trans, useTranslation } from 'react-i18next'
@@ -26,6 +26,7 @@ import './login/login.css'
 import { inLanguage, inTheme } from '@/lib/brand'
 import { brandViews, useBrand } from '@/lib/brand-react'
 import { Fold, OwnServerEntry, OwnServerField, OwnServerLine } from './login/OwnServer'
+import { useOwnServerParts } from './login/useOwnServerParts'
 import { useOwnServerForm } from './login/ownServerStore'
 import { edition } from '@gugu/edition/renderer'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -87,6 +88,9 @@ function selectField(input: HTMLInputElement | null) {
   input?.select()
 }
 
+/** Only on the page itself, not in the dialog over a signed-in window. */
+function OnPage({ overWindow, children }: { overWindow?: boolean; children: ReactNode }) { return overWindow ? null : children }
+
 /** `overWindow`: the dialog over a signed-in window, which signs in on the server in use and cannot change it. No
  *  Google there: its flow only runs signed out (googleLogin, authCallbacks), so the button would do nothing. */
 export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
@@ -127,7 +131,8 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const loginInProgress = otpBlocked || otpRequestPending
   const googleAvailable = !overWindow && googleLogin.available
   const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable, personal: overWindow,
-    brand: mobile ? <LoginBrandMark mobile label={name} /> : undefined })
+    brand: mobile ? <LoginBrandMark mobile label={name} /> : undefined,
+    ownServer: useOwnServerParts(otpBlocked, overWindow) })
   const showConsent = !other.pane && needsConsent && registering && !confirmedConsent
 
   const clearErrors = () => { setError(''); setSubmitFailed(false) }
@@ -265,7 +270,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
       <OwnServerLine text={t('auth.subtitle')} />
     </header>
-    {!overWindow && <OwnServerField locked={step !== 'email' || otpBlocked} />}
+    <OnPage overWindow={overWindow}><OwnServerField locked={step !== 'email' || otpBlocked} /></OnPage>
     <AnimatePresence initial={false}>{form()}</AnimatePresence>
     {step === 'email' && !own.addressing && (registering || needsConsent) && <div className="gugu-signup-consent-entry">
       <Button type="button" variant="ghost" size="sm" disabled={loading || otpRequestPending || (!registering && google.busy)} onClick={toggleRegistering}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
@@ -286,5 +291,6 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       {loginPane()}
     </section>
     <div className="gugu-auth-window-drag" aria-hidden="true" />
+    <OnPage overWindow={overWindow}>{other.overlay}</OnPage>
   </main>
 }

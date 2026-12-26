@@ -17,6 +17,7 @@ import { publishProjectVisibility } from '../projects/operations/project-visibil
 import { dropTimelineArchive } from '../session-timeline/archive-store';
 import { viewStateService } from '../view-state/view-state-service';
 import { archiveOneLocked } from './archiveSession';
+import { dropSandboxHome } from './sandbox-home';
 import { sessionWasPermanentlyDeleted, tombstoneDeletedSession } from './session-tombstones';
 import { forgetSessionPlatformModel } from './platform-model-selection';
 import { serializeSessionArchival, sessionArchivalState } from './session-archival';
@@ -196,7 +197,7 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
   if (row.workspaceId) dropWorkspaceRowIfUnused(row.workspaceId);
   // Files are derived or engine records; the row is already gone, so a file that will not go is logged, not a failure.
   const files = await Promise.allSettled([
-    dropJournal(row.id), dropTimelineArchive(row.id), dropManagedNativeRecords(row.provider, row.providerSessionId),
+    dropJournal(row.id), dropTimelineArchive(row.id), row.config?.sandbox ? dropSandboxHome(row.id) : dropManagedNativeRecords(row.provider, row.providerSessionId),
   ]);
   for (const file of files) {
     if (file.status === 'rejected') log.warn('permanentlyDeleteSessions: a file was left behind', { sessionId: row.id, error: String(file.reason) });

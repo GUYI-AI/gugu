@@ -61,6 +61,7 @@ const autonomyViaAcpModes: Degradation = {
  */
 export const geminiSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: ['.gemini'],
   platform: harnessPlatform,
   // `GOOGLE_GEMINI_BASE_URL` 是宿主回环中转的根(不带 /v1),`GEMINI_API_KEY` 是宿主口令,经 `x-goog-api-key` 送到中转;
   // 网关令牌留在宿主,到期在中转上续 / 换,适配器不重开。

@@ -1,4 +1,4 @@
-import { refreshTag, replica } from '@/lib/replica';
+import { refreshTag, ofMachine, replica } from '@/lib/replica';
 import { events } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import type { AppAgentStatus } from '@shared/extensions/agent-status';
@@ -158,22 +158,21 @@ export const marketVersionHistory = replica({
 
 export const appSettings = replica({
   name: 'extensionSettings',
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string, appId: string): Promise<AppSettings> =>
     unwrap(await appsApiOf(hostKey).settings({ extensionId: appId }), 'App settings'),
 });
 
-/** Who an App is given to (D-30): account scope, so an account switch never shows the last one's. */
+/** Who an App is given to (D-30). */
 export const appGiven = replica({
   name: 'appGiven',
-  scope: 'account',
-  networkMode: 'always',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string, appId: string): Promise<AppGiven> => unwrap(await appsApiOf(hostKey).appGiven({ extensionId: appId }), 'App given'),
 });
 
 export const appAgentTools = replica({
   name: 'extensionAgentTools',
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string, appId: string, _version: string) => {
     const result = await appsApiOf(hostKey).agentTools({ extensionId: appId });
     if (!result.success) throw new Error(result.error ?? 'tools unreadable');
@@ -184,7 +183,7 @@ export const appAgentTools = replica({
 
 export const appAgentSkills = replica({
   name: 'extensionAgentSkills',
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string, appId: string, _version: string): Promise<string[]> => {
     const result = await appsApiOf(hostKey).agentSkills({ extensionId: appId });
     if (!result.success) throw new Error(result.error ?? 'skills unreadable');
@@ -195,7 +194,7 @@ export const appAgentSkills = replica({
 
 export const appDataBytes = replica({
   name: 'extensionDataBytes',
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string, appId: string): Promise<number> => unwrap(await appsApiOf(hostKey).appData({ extensionId: appId }), 'App data').bytes,
 });
 
@@ -203,7 +202,7 @@ export const appDataBytes = replica({
 export const appAgentStatus = replica({
   name: 'extensionAgentStatus',
   tags: [INSTALLED],
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string): Promise<Record<string, AppAgentStatus>> => unwrap(await appsApiOf(hostKey).agentStatus(), 'agent status'),
   fresh: 60_000,
 });

@@ -11,6 +11,10 @@ import { installedApps, type InstalledAppsList } from '../../features/apps/insta
 import { EXTENSION_API_VERSION, parseExtensionManifest } from '../../../shared/extensions/manifest';
 import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
+import { followRendererSession } from '@/lib/replica';
+
+// The person renderWithAppProviders signs in.
+followRendererSession('SIGNED_IN', 'user-1');
 
 let harness: ReturnType<typeof createReactHarness>;
 let viewport: { width: number; height: number };

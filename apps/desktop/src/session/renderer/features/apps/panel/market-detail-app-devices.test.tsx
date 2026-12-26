@@ -10,7 +10,7 @@ import { parseExtensionManifest } from '@shared/extensions/manifest';
 import type { MarketListItem } from '@shared/extensions/market';
 import { MarketDetailDialog } from './market-detail-dialog';
 import { MarketAppDevices } from './market-detail-app-devices';
-import { queryClient as replicaClient } from '@/lib/replica';
+import { followRendererSession, queryClient as replicaClient } from '@/lib/replica';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 
 const mocks = vi.hoisted(() => {
@@ -80,6 +80,7 @@ describe('actions for other devices in Marketplace details', () => {
   };
 
   beforeEach(() => {
+    followRendererSession('SIGNED_IN', 'me');
     vi.clearAllMocks();
     // What each device holds is a replica (one cache for the app): every case reads its devices afresh.
     replicaClient.clear();
