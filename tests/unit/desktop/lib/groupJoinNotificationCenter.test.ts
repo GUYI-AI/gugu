@@ -88,12 +88,13 @@ it('includes recent server decisions as read history without reviving expired on
 })
 
 it('a list that cannot be read keeps its own read marks and leaves the other lists in the bell', () => {
+  const joining = notice()
   const invitation = notice({ key: 'group-invitation:inv-1' })
-  setRequestNotifications('approver', [notice(), invitation])
+  setRequestNotifications('approver', [joining, invitation])
   markAllEntriesRead()
   setRequestNotifications('approver', [invitation], ['group-join-request'])
   expect(readEntries().map(entry => entry.key)).toEqual(['group-invitation:inv-1'])
-  setRequestNotifications('approver', [notice(), invitation])
+  setRequestNotifications('approver', [joining, invitation])
   expect(unreadCount()).toBe(0)
 })
 
