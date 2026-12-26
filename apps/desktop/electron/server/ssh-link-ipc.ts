@@ -80,15 +80,13 @@ export function registerSshLinkIpc(options: {
    */
   tunnels?: Pick<TunnelMachines, 'linkMachine' | 'reportBroken' | 'linkRefused' | 'linkOpened'>
   /**
-   * This computer's own account process when `deviceId` is its device: the link goes to its attach
+   * The signed-in account, when `deviceId` is its process on this computer: the link goes to that process's attach
    * socket. Never upgraded or signed in to: it is this build, started by this window.
    */
-  localAccountSocket?: (deviceId: string) => string | null
-  /** Which of this computer's account processes `deviceId` is, shown or not: null for any other machine. */
-  localAccountOf?: (deviceId: string) => string | null
+  localAccount?: (deviceId: string) => { accountId: string; socket: string } | null
   /** What this window answers its own account process (window-calls.ts): only over a link to that process, whose account it names. */
   answerWindowCall?: (method: string, params: unknown, account: string) => Promise<unknown>
-  /** The link to an account's process of this computer that had asked this window something is gone. */
+  /** The link to an account's process of this computer is gone. */
   accountLinkLost?: (account: string) => void
 }): SshLinkManager & SharedSshLinks & HeldFileSshLinks {
   const send = (channel: string, payload: unknown) => {
@@ -107,7 +105,8 @@ export function registerSshLinkIpc(options: {
   }
   // 同一条连接,窗口之外主进程也在用(agent 的 session_* 跨机器,main.ts):它们按机器挂在这里,❌ 各开一条。
   const taps = new Map<string, Set<Parameters<SharedSshLinks['tap']>[1]>>()
-  // Which account's process asked over which link: what it holds here goes back once that link is gone.
+  // Whose process each link of this computer's own goes to, from its opening on, left or not: what that process asks is
+  // answered here, and what it holds here goes back once the link is gone.
   const callers = new Map<string, string>()
   const lostCaller = (deviceId: string) => {
     const account = callers.get(deviceId)
@@ -115,8 +114,11 @@ export function registerSshLinkIpc(options: {
   }
   const links = createSshLinkManager({
     machineFor: async (deviceId) => {
-      const socket = options.localAccountSocket?.(deviceId)
-      if (socket) return { via: 'local', socket }
+      const local = options.localAccount?.(deviceId)
+      if (local) {
+        callers.set(deviceId, local.accountId)
+        return { via: 'local', socket: local.socket }
+      }
       const machine = await machineFor(deviceId)
       if (machine) return { target: sshTargetOf(machine), accountUserId: machine.ownerUserId, deviceLinkPaused: machine.deviceLinkPaused }
       const tunnel = options.tunnels?.linkMachine(deviceId)
@@ -125,12 +127,9 @@ export function registerSshLinkIpc(options: {
     controlPath: terminalControlPath,
     onMessage: (deviceId, message) => {
       const asked = (message as { payload?: { type?: unknown; request_id?: unknown; method?: unknown; params?: unknown } } | null)?.payload
-      // Every account process of this computer is answered, the ones in the background too: never handed to the page.
-      const caller = asked?.type === WINDOW_CALL ? options.localAccountOf?.(deviceId) : null
-      if (asked && caller) {
-        callers.set(deviceId, caller)
-        return answerWindow(deviceId, caller, asked)
-      }
+      // An account's process of this computer is answered here, one being left too: never handed to the page.
+      const caller = asked?.type === WINDOW_CALL ? callers.get(deviceId) : null
+      if (asked && caller) return answerWindow(deviceId, caller, asked)
       if (asked?.type !== ACCOUNT_APP_REPLY) send(SSH_LINK_CHANNELS.message, { deviceId, message })
       for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onMessage(message)
     },
@@ -149,7 +148,7 @@ export function registerSshLinkIpc(options: {
     log: options.log,
   })
   // The account process asks the window (design §16.3); the answer goes back on the same link.
-  // An account the window does not show is refused at once (shuxue: «该账号不在前台»), never queued until it is shown.
+  // An account the window has left is refused at once (shuxue: «该账号不在前台»), while its process stops.
   const answerWindow = (deviceId: string, account: string, call: { request_id?: unknown; method?: unknown; params?: unknown }) => {
     const send = (body: { result: unknown } | { error: { code: string; message: string } }) =>
       links.send(deviceId, { type: 'broadcast', event: 'broadcast', payload: { type: WINDOW_REPLY, request_id: call.request_id, ...body } })
@@ -158,7 +157,7 @@ export function registerSshLinkIpc(options: {
       if (!send(body)) send({ error: { code: 'answer_too_large', message: 'The answer is too large to send back (over 8 MB)' } })
     }
     if (!options.answerWindowCall) return void reply({ error: { code: 'unknown_method', message: 'This window answers no calls' } })
-    const shown = () => !!options.localAccountSocket?.(deviceId)
+    const shown = () => !!options.localAccount?.(deviceId)
     const notShown = { error: { code: WINDOW_ACCOUNT_NOT_SHOWN, message: 'This window does not show that account now' } }
     if (!shown()) return void reply(notShown)
     const answer = options.answerWindowCall

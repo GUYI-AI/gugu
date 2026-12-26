@@ -41,7 +41,7 @@ export async function runTurn(command, { emit, extraTools: tools = [], systemPro
     const modelRuntime = await ModelRuntime.create({ modelsPath: null, authPath: join(cwd, 'auth.json'), refreshOnCreate: false })
     modelRuntime.registerProvider('gugu', {
       baseUrl: modelConfig.baseUrl, apiKey: modelConfig.apiKey, api: 'openai-completions',
-      models: [{ id: modelConfig.model, name: modelConfig.model, reasoning: modelConfig.reasoning === true, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: modelConfig.contextWindow || 128000, maxTokens: modelConfig.maxTokens || 4096 }],
+      models: [{ id: modelConfig.model, name: modelConfig.model, reasoning: modelConfig.reasoning === true, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: modelConfig.contextWindow || 128000, maxTokens: 32000 }],
     })
     turn.controller.signal.throwIfAborted()
     const sessionManager = SessionManager.continueRecent(cwd, join(cwd, 'sessions'))

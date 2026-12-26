@@ -22,7 +22,7 @@ export function platformAudioTranscription(): SessionAudioTranscription {
       const ticket = await accountToolsTicket(auth, signal)
       if (!ticket.callableRoutes[TRANSCRIPTION_ROUTE]?.includes(model)) {
         throw platformToolFailure(`This account cannot transcribe${diarize ? ' with speaker labels' : ''}.`, 'not-charged',
-          diarize ? 'Try again without diarize.' : 'Transcription is not available on this plan.')
+          diarize ? 'Try again without diarize.' : 'Transcription is not available to this account.')
       }
       if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
       signal.throwIfAborted()
