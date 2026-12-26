@@ -388,7 +388,7 @@ async function resolveLiveRollout(locator: SessionRecordLocator): Promise<string
 type RolloutPrefix = { path: string; endByteOffset: number };
 
 /** Each history_base names one physical file; its ordinal is chain-global, its byte cutoff is file-local. */
-async function rolloutPrefixes(locator: SessionRecordLocator, tail: string): Promise<RolloutPrefix[]> {
+export async function rolloutPrefixes(locator: SessionRecordLocator, tail: string): Promise<RolloutPrefix[]> {
   const prefixes: RolloutPrefix[] = [];
   const seen = new Set<string>();
   for (let path = tail; ;) {
