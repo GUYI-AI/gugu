@@ -63,7 +63,7 @@ describe('an App install asked from an account process', () => {
     // The link carries JSON.
     callWindow.mockImplementation((method, params) => answerWindowCall(method, JSON.parse(JSON.stringify(params))))
     const channel = accountProcessChannel()
-    const request = { requestId: 'ask-1', sourceDir: '/tmp/app', manifestDigest: 'digest' } as Parameters<AppHostWindowChannel['requestExtensionInstallConsent']>[0]
+    const request = { requestId: 'ask-1', sourceDir: 'demo-app', manifestDigest: 'digest' } as Parameters<AppHostWindowChannel['requestExtensionInstallConsent']>[0]
 
     await expect(channel.requestExtensionInstallConsent(request, { raise: true })).resolves.toEqual({ outcome: 'confirmed' })
     expect(window.requestExtensionInstallConsent).toHaveBeenCalledWith(request, { raise: true })
