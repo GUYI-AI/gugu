@@ -22,6 +22,30 @@ export function ownerNoticeArrival(notice: OwnerNotice, chat: ChatItem): Message
   }
 }
 
+type Unread = Map<string, Set<string>>
+
+function unreadByAgent(lists: Iterable<readonly SessionpageSessionSummary[]>): Unread {
+  const now: Unread = new Map()
+  for (const sessions of lists) for (const session of sessions) {
+    const agent = session.agent?.userId
+    if (!agent || !session.nativeOwnerNotificationUnreadCount) continue
+    let ids = now.get(agent)
+    if (!ids) now.set(agent, ids = new Set<string>())
+    for (const notice of session.nativeOwnerNotifications ?? []) ids.add(notice.id)
+  }
+  return now
+}
+
+// The old card may have been read on another device while we were offline.
+function replacedCards(previous: Unread, now: Unread): Set<string> {
+  const replaced = new Set<string>()
+  for (const [agent, ids] of now) {
+    const old = previous.get(agent)
+    if (old?.size && ids.size && ![...old].some(id => ids.has(id))) replaced.add(agent)
+  }
+  return replaced
+}
+
 export function watchOwnerNotices(at: {
   /** False while the agent's conversation is missing from the list. */
   tell: (notice: OwnerNotice) => boolean
@@ -31,7 +55,7 @@ export function watchOwnerNotices(at: {
   // Keep identities across archive/restore. Only undelivered, still unread sends need their text.
   const seen = new Set<string>()
   const waiting = new Map<string, OwnerNotice>()
-  let unread = new Map<string, Set<string>>()
+  let unread: Unread = new Map()
   const retry = (): void => { for (const [id, notice] of waiting) if (at.tell(notice)) waiting.delete(id) }
   const read = (): void => {
     let changed = false
@@ -51,21 +75,9 @@ export function watchOwnerNotices(at: {
       }
     }
     if (!changed) return
-    const now = new Map<string, Set<string>>()
-    for (const sessions of lists.values()) for (const session of sessions) {
-      const agent = session.agent?.userId
-      if (!agent || !session.nativeOwnerNotificationUnreadCount) continue
-      let ids = now.get(agent)
-      if (!ids) now.set(agent, ids = new Set<string>())
-      for (const notice of session.nativeOwnerNotifications ?? []) ids.add(notice.id)
-    }
+    const now = unreadByAgent(lists.values())
     for (const [id, entry] of waiting) if (!now.get(entry.agentUserId)?.has(id)) waiting.delete(id)
-    // The old card may have been read on another device while we were offline.
-    const replaced = new Set<string>()
-    for (const [agent, ids] of now) {
-      const old = unread.get(agent)
-      if (old?.size && ids.size && ![...old].some(id => ids.has(id))) replaced.add(agent)
-    }
+    const replaced = replacedCards(unread, now)
     const previous = unread
     unread = now
     if (replaced.size || now.size !== previous.size || [...now.keys()].some(agent => !previous.has(agent))) at.unreadChanged(replaced)
