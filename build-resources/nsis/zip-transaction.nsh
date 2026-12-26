@@ -1,3 +1,8 @@
+# @@@installer-compressed-mise - applies to what the installer carries beside the application ZIP, which is stored
+# as it is: mise.exe (216 MB, 67 MB as ZIP, 40 MB here). A window smaller than this gives most of that back.
+SetCompressor lzma
+SetCompressorDictSize 64
+
 !ifndef BUILD_UNINSTALLER
 Var guguStage
 Var guguPowerShell
@@ -243,7 +248,6 @@ FunctionEnd
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "Target" "$INSTDIR"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "AppId" "${APP_ID}"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "Executable" "${APP_EXECUTABLE_FILENAME}"
-  WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "ProductName" "${PRODUCT_NAME}"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "Version" "${VERSION}"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "InstallKey" "${INSTALL_REGISTRY_KEY}"
   WriteINIStr "$PLUGINSDIR\transaction-request.ini" "transaction" "UninstallKey" "${UNINSTALL_REGISTRY_KEY}"
@@ -297,6 +301,8 @@ FunctionEnd
   !ifdef UNINSTALLER_ICON
     File /oname=uninstallerIcon.ico "${UNINSTALLER_ICON}"
   !endif
+  SetOutPath "$guguStage\resources\mise-bundle\mise\bin"
+  File "${PROJECT_DIR}\mise-bundle\win-x64\mise\bin\mise.exe"
   # Release NSIS's current-directory handle before renaming the staged tree.
   SetOutPath "$PLUGINSDIR"
   !insertmacro guguTransaction commit

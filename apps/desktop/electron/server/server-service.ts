@@ -9,6 +9,7 @@ import { windowsSystemProgram, execFileSync } from '@gugu/core/local/childProces
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { cliText } from './cli-text'
 import { WINDOWS_ACCOUNT_BOOT_TIMEOUT_MS } from './server-health'
 import { isProcessAlive } from './process-alive'
 import { SUPERVISOR_HEALTH_FILE } from '@gugu/core/cloud/deviceHostInfo'
@@ -193,15 +194,15 @@ function windowsTask(action: 'Install' | 'Start' | 'Status' | 'Uninstall'): stri
 /** A renewed login wakes the existing manager; a live server discovers it in its login wait. */
 export function restartServerAfterLogin(out: Out): void {
   if (!process.env.GUGU_SERVER_HOME) return
-  const home = serverHome()
+  const home = serverHome(), text = cliText().login
   clearStopped(home)
   const running = readRunningServer()
   if (process.platform === 'win32') {
     if (!running) windowsTask('Start')
-    out(running ? 'Server is running and will pick up the account.' : 'Server start requested.')
+    out(running ? text.serverRunning : text.startRequested)
     return
   }
-  if (running) { out(`An active process already holds the server lock (pid ${running.pid}). Run gugu-server status for details.`); return }
+  if (running) { out(text.serverRunningPid(running.pid)); return }
   let result: { ok: boolean; out: string }
   if (process.platform === 'linux' && fs.existsSync(unitPath())) {
     result = startSystemdService()
@@ -211,18 +212,17 @@ export function restartServerAfterLogin(out: Out): void {
     if (!result.ok) result = tryRun('launchctl', ['kickstart', `user/${uid}/${names().launchdLabel}`])
   } else {
     const keeper = liveKeeperPid(home)
-    if (keeper) { out(`The server keeper is already running (pid ${keeper}). Run gugu-server status for details.`); return }
-    result = { ok: Boolean(startDetached(serviceExecutable())), out: 'The background server could not be started' }
+    if (keeper) { out(text.keeperRunning(keeper)); return }
+    result = { ok: Boolean(startDetached(serviceExecutable())), out: text.backgroundNotStarted }
   }
-  if (!result.ok) out(`Signed in, but the server could not be started: ${result.out}. Run gugu-server start.`)
-  else out('Server start requested. Run gugu-server status to check its PID and version.')
+  out(result.ok ? text.startRequestedCheck : text.serverNotStarted(result.out))
 }
 
 /** A manager-owned stop must inhibit its restart policy, including TERM escalation. */
 export function stopSystemdService(): void {
-  if (!reachSystemdUserSession()) throw new Error('无法连接 systemd 用户会话，server 尚未停止。')
+  if (!reachSystemdUserSession()) throw new Error(cliText().stop.systemdUnreachable)
   const result = tryRun('systemctl', ['--user', 'stop', names().systemdUnit])
-  if (!result.ok) throw new Error(`systemd 停止 server 失败:${result.out}`)
+  if (!result.ok) throw new Error(cliText().stop.systemdFailed(result.out))
 }
 
 /** Stop any start or restart job. The caller may bring the host back for fresh task archival. */
@@ -277,16 +277,16 @@ function registerSystemd(out: Out, executable: string, home: string): void {
   for (const step of [['daemon-reload'], ['enable', unit], ['restart', unit]]) {
     const args = ['--user', ...step]
     const r = tryRun('systemctl', args)
-    if (!r.ok) throw new Error(`systemctl ${args.join(' ')} 失败:${r.out}`)
+    if (!r.ok) throw new Error(cliText().service.commandFailed(`systemctl ${args.join(' ')}`, r.out))
   }
   removeCronEntry()
   const user = os.userInfo().username
   if (!lingerEnabled(user)) tryRun('loginctl', ['enable-linger', user])
-  out(`已注册为 systemd 用户服务(${unitPath()})。`)
+  out(cliText().service.systemdRegistered(unitPath()))
   if (lingerEnabled(user)) {
-    out('SSH 断开后继续运行、机器重启后自动启动。')
+    out(cliText().service.staysRunning)
   } else {
-    out('⚠ 断开 SSH 或重启后 server 会停。请管理员执行一次:')
+    out(cliText().service.needsLinger)
     out(`  sudo loginctl enable-linger ${user}`)
   }
 }
@@ -372,7 +372,7 @@ async function registerLaunchd(out: Out, executable: string, home: string): Prom
   for (const domain of domains) {
     const r = run(['bootstrap', domain, plistPath()])
     if (r.ok) {
-      out(`已注册为 launchd 用户代理(${plistPath()})。`)
+      out(cliText().service.launchdRegistered(plistPath()))
       return
     }
   }
@@ -497,16 +497,17 @@ const expectedSupervisor = (mode: ServiceMode): RunningServer['supervisedBy'] =>
 // Database history and tmux sessions remain. Return false after reporting a failure to confirm the target version.
 export async function installServiceWith(out: Out, deps: InstallServiceDeps): Promise<boolean> {
   const { mode, targetVersion } = deps
+  const text = cliText().service
   const deadline = deps.now() + CONFIRM_TIMEOUT_MS
   const before = deps.running()
   const accountsReady = (running: RunningServer): boolean => !running.managedCloud || deps.accountsMatchPackage?.(targetVersion) === true
   const alreadyRunning = matchesServiceTarget(before, targetVersion, mode)
   if (before && alreadyRunning && accountsReady(before)) {
-    out(`${serviceVersionLabel(targetVersion)} 已在运行(进程 ${before.pid})。`)
+    out(text.alreadyRunning(text.server(targetVersion), before.pid))
     return true
   }
   if (before && !alreadyRunning && deps.requireIdle && deps.isBusy()) {
-    out('账号尚未确认空闲,保留正在运行的版本,等待下次换版。')
+    out(text.waitsForIdle)
     return false
   }
   if (!alreadyRunning) {
@@ -523,8 +524,8 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
   return confirmInstalled()
 
   function prepareReplacement(before: RunningServer): void {
-    out(`正在把 ${serviceVersionLabel(before.version)}(进程 ${before.pid})换成 ${targetVersion}。`)
-    if (deps.isBusy()) out('⚠ 有 agent 正在运行,正在进行的回复会被中断。')
+    out(text.replacing(text.server(before.version), before.pid, targetVersion))
+    if (deps.isBusy()) out(text.interrupts)
     if (before.version && before.version !== targetVersion && mode !== 'systemdUnreachable') {
       deps.beforeReplace?.(before)
     }
@@ -536,7 +537,7 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
       now = deps.running()
       const replaced = alreadyRunning || !before || now?.pid !== before.pid
       if (now && replaced && (!now.version || now.version === targetVersion) && accountsReady(now)) {
-        out(`${serviceVersionLabel(now.version ?? targetVersion)} 已在运行(进程 ${now.pid})。`)
+        out(text.alreadyRunning(text.server(now.version ?? targetVersion), now.pid))
         return true
       }
       if (deps.now() >= deadline) break
@@ -548,19 +549,15 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
 
   function reportFailure(now: RunningServer | null): void {
     if (now && now.managedCloud && now.version === targetVersion && !accountsReady(now)) {
-      out(`⚠ 守护进程已运行 ${targetVersion},账号尚未运行目标包。日志:${deps.logHint}`)
+      out(text.accountsBehind(targetVersion, deps.logHint))
     } else if (now && before && now.pid === before.pid) {
-      out(`⚠ 旧的 ${serviceVersionLabel(before.version)}(进程 ${before.pid})没有退出。请执行 gugu-server stop,再执行 gugu-server service install。`)
+      out(text.oldStillRunning(text.server(before.version), before.pid))
     } else if (now) {
-      out(`⚠ 在运行的是 ${serviceVersionLabel(now.version)}(进程 ${now.pid}),不是 ${targetVersion}。请执行 gugu-server stop,再执行 gugu-server service install。`)
+      out(text.otherVersionRunning(text.server(now.version), now.pid, targetVersion))
     } else {
-      out(`⚠ server 没有启动。日志:${deps.logHint}`)
+      out(text.didNotStart(deps.logHint))
     }
   }
-}
-
-function serviceVersionLabel(version: string | null): string {
-  return version ? `咕咕 server ${version}` : '咕咕 server'
 }
 
 function matchesServiceTarget(before: RunningServer | null, targetVersion: string, mode: ServiceMode): boolean {
@@ -572,7 +569,7 @@ async function waitForSupervisorTakeover(out: Out, deps: InstallServiceDeps, bef
   deps.stop(before.pid)
   while (deps.isAlive(before.pid) || deps.running() !== null) {
     if (deps.now() >= deadline) {
-      out(`⚠ 旧的 ${serviceVersionLabel(before.version)}(进程 ${before.pid})没有退出或释放锁。请执行 gugu-server stop,再执行 gugu-server service install。`)
+      out(cliText().service.oldHoldsLock(cliText().service.server(before.version), before.pid))
       return false
     }
     await deps.sleep(CONFIRM_POLL_MS)
@@ -586,6 +583,7 @@ function registerServiceForMode(
   mode: Exclude<ServiceMode, 'launchd'>,
   before: RunningServer | null,
 ): boolean {
+  const text = cliText().service
   switch (mode) {
     case 'systemd':
       deps.registerSystemd(out)
@@ -594,19 +592,18 @@ function registerServiceForMode(
       const cronOk = deps.registerCron()
       deps.startDetached(before?.pid)
       if (before) deps.stop(before.pid)
-      out('没有 systemd 用户会话,改用后台进程常驻。')
-      out(cronOk ? '已加入 crontab @reboot,重启后自动启动。'
-        : '⚠ 没有可用的 crontab,重启后需再执行:gugu-server service install')
+      out(text.noSystemdSession)
+      out(cronOk ? text.cronAdded : text.noCrontab)
       break
     }
     case 'systemdUnreachable': {
       if (!before) {
-        out('⚠ 当前 shell 无法连接 systemd 用户会话(su、docker exec 时常见)。请任选其一:')
-        out(`  · 以 ${deps.user} 直接 SSH 登录后执行:gugu-server service install`)
-        out(`  · 请管理员执行 sudo loginctl enable-linger ${deps.user},再重新安装`)
+        out(text.shellHasNoSession)
+        out(text.signInDirectly(deps.user))
+        out(text.askForLinger(deps.user))
         return false
       }
-      out('当前 shell 无法连接 systemd 用户会话,改由 systemd 以新版本重启。')
+      out(text.systemdRestarts)
       // 旧的那个不归 systemd 管(以前兜底起的):照兜底的办法自己接上。
       if (before.supervisedBy === 'none') deps.startDetached(before.pid)
       deps.restart(before.pid)
@@ -713,22 +710,22 @@ export async function uninstallService(out: Out): Promise<void> {
     }
     removeCronEntry()
   }
-  out('已移除常驻服务。停止当前进程:gugu-server stop')
+  out(cliText().service.removed)
 }
 
 /** 一句话说清服务状态,给 `gugu-server status` 用。 */
 export function describeService(): string {
+  const text = cliText().service
   if (process.platform === 'win32') return windowsTask('Status')
   if (process.platform === 'darwin') {
-    return fs.existsSync(plistPath()) ? `launchd 用户代理(${plistPath()})` : '未注册常驻服务'
+    return fs.existsSync(plistPath()) ? text.launchdState(plistPath()) : text.unregistered
   }
   if (fs.existsSync(unitPath())) {
     const active = tryRun('systemctl', ['--user', 'is-active', names().systemdUnit]).out || 'unknown'
-    const linger = lingerEnabled(os.userInfo().username) ? '断开 SSH 后继续运行' : '⚠ 未开启 linger,断开 SSH 后会停'
-    return `systemd 用户服务,${active},${linger}`
+    return text.systemdState(active, lingerEnabled(os.userInfo().username))
   }
   const cron = hasCrontab() ? tryRun('crontab', ['-l']) : { ok: false, out: '' }
-  if (cron.ok && cron.out.split('\n').some(isCronLine)) return 'crontab @reboot 自启(无 systemd 用户会话)'
-  if (liveKeeperPid(serverHome()) !== null) return 'keeper 正在守护,未登记开机自启(执行 gugu-server service install)'
-  return '未注册常驻服务(执行 gugu-server service install)'
+  if (cron.ok && cron.out.split('\n').some(isCronLine)) return text.cronState
+  if (liveKeeperPid(serverHome()) !== null) return text.keeperState
+  return text.unregisteredNext
 }

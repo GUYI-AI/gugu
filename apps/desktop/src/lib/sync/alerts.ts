@@ -1,4 +1,3 @@
-import { hiddenSenders } from '../hiddenSenders'
 /**
  * @@@message-alerts - a message one of my list's channels announced, told on once its row is drawn: to the app packages
  * that wait for it, and as a system notification. The row says muted, read and the title. A read of the list announces
@@ -71,8 +70,6 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
   replaces?: string
 }): Promise<void> {
   if (!platform.capabilities.notifications) return
-  // @@@safety: someone this person blocked does not reach them.
-  if (message.sender_user_id && hiddenSenders().has(message.sender_user_id)) return
   if (!shouldNotify({ kind: 'message', accountId: at.accountId, chat, message }, { enabled: at.settings.chatMessages, onScreen: at.onScreen(chat.id) })) return
   if (!at.claim(chat, message)) return
   const words = sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) })

@@ -82,7 +82,7 @@ export async function openWindows(use: ComputerUse, signal: AbortSignal) {
       .map(window => ({ app: window.app_name ?? '', title: window.title!, windowId: window.window_id }))
   } catch (error) {
     signal.throwIfAborted()
-    return error instanceof Error ? error.message : String(error)
+    return `${error instanceof Error ? error.message : String(error)} (Only this computer's own software needs that. Web tabs and Apps' pages work without it.)`
   }
 }
 

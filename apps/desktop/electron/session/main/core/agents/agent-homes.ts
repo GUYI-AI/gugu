@@ -1,4 +1,4 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
+import { ownAccounts } from '@gugu/core/region';
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
 import { access } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
@@ -21,7 +21,6 @@ import type { DependencyId } from '@gugu/session-core/deps/runtime';
 import { codexTerminalSignedIn, migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appShutdownSignal } from '@main/app/app-shutdown';
-import { assertImportOffered } from '@main/core/import-offered';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
@@ -159,8 +158,7 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
     pending = (async () => {
       // The carry does not wait on the import: a deferred or failed import must not leave Gugu's chats behind.
       let importFailure: unknown;
-      // China build: nothing is imported from the person's own configuration; Gugu's chats are still carried.
-      if (!CN_BUILD && providers?.has(providerId) && !await readAgentHomeMarker(home)) {
+      if (providers?.has(providerId) && !await readAgentHomeMarker(home)) {
         migrationPreparation.set(providerId, { phase: 'copying', startedAt: Date.now(), attempt: 1 });
         await admitAutomaticImports(providers)
           .then(() => importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups), false, true))
@@ -344,7 +342,6 @@ const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
  * `signInSource`: first run's answer, which no other import gives.
  */
 export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, automatic = false, signInSource?: AgentSignInSource) {
-  assertImportOffered();
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   const existing = imports.get(home.configRoot);
@@ -370,9 +367,12 @@ function bringDeclaredSignIn(home: AgentHome) {
  * The upgrade brings the person's sign-in by reference as the harness declares it (`configRoot.signIn`). Codex and
  * Claude keep their account connections, which reference or carry the sign-in themselves.
  */
-async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
-  // China build: configuration is carried over, a sign-in of the person's own is not.
-  if (CN_BUILD) return;
+function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
+  // Configuration is carried over in every edition; a sign-in only where the person's own accounts count.
+  return ownAccounts.read(() => bringUpgradeSignIn(home, providerId, reportNotice), undefined);
+}
+
+async function bringUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
   if (home.signIn) {
     const upgradeSignIn = await bringDeclaredSignIn(home);
     return upgradeSignIn ? { upgradeSignIn } : undefined;
@@ -428,7 +428,6 @@ export async function diffHarnessHome(providerId: string) {
   return diffAgentHome(home);
 }
 export async function reimportHarnessHome(providerId: string, decisions: readonly { id: string; revision: string }[]) {
-  assertImportOffered();
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   return reimportAgentHome(home, new Set(decisions.map((entry) => entry.id)), new Map(decisions.map((entry) => [entry.id, entry.revision])));

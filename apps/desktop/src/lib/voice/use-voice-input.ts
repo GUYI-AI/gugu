@@ -8,6 +8,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
+import { isMicrophoneDenied } from './microphone-denied'
 import { segmentTranscriber } from './segment-transcription'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
@@ -39,12 +40,27 @@ interface Run {
 const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
 const LEVELS = 600
+/** The refusals that say more than "it failed". */
+const REFUSAL_COPY = new Map<string | undefined, Parameters<typeof translate>[0]>([
+  ['signed_out', 'guguCatalog.reason.signed-out'],
+  ['membership_required', 'guguCatalog.reason.membership-required'],
+  ['team-monthly-cap-reached', 'transcript.allowanceReached'],
+  ['team-credits-exhausted', 'transcript.sharedCreditsExhausted'],
+])
+
+/** What a refused microphone says and where it is changed. */
+export const microphoneDeniedNotice = { title: () => translate('voice.denied'), description: () => translate('voice.deniedDescription'),
+  action: { label: () => translate('voice.openSettings'), onClick: () => { void platform.openSystemPermissionSettings('microphone') } } }
 
 export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createAccess: () => VoiceAccess = createGatewayVoiceAccess, enabled = true, placement?: Parameters<PromptEditorRef['beginDictation']>[0]) {
   const [state, setState] = useState(IDLE)
-  const [busy, setBusy] = useState(false)
   const [denied, setDenied] = useState(false)
   const [levels, setLevels] = useState<readonly number[]>([])
+  /** Where this recording is, the only record of it. `kept` is `done` with the words already the draft's to edit. */
+  const [step, setStep] = useState<ComposerVoice['phase'] | 'kept'>()
+  /** This recording has written a word. */
+  const [words, setWords] = useState(false)
+  const [failures, setFailures] = useState(0)
   const current = useRef<Run | null>(null)
   const retry = useRef<symbol | undefined>(undefined)
   const shown = useContext(SurfaceShownContext)
@@ -61,7 +77,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       if (restore) run.draft.restore()
       else run.draft.partial([])
     }
-    setState(IDLE); setBusy(false); setLevels([])
+    setState(IDLE); setLevels([]); setStep(undefined)
   }, [])
   const failed = useCallback((kind: VoiceFailure, reason?: string) => {
     const run = current.current
@@ -70,13 +86,13 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       run.draft.retain?.()
       if (!available.current || document.hidden) { cancel(false); return }
       run.finishing = undefined
-      setBusy(false); setLevels([]); setState(IDLE)
+      setLevels([]); setState(IDLE); setStep(undefined)
       const attempt = retry.current = Symbol()
       const again = () => {
         const client = current.current?.client
         if (retry.current !== attempt || !client?.incomplete) return
         retry.current = undefined
-        setBusy(true)
+        setStep(current.current?.editable ? 'kept' : 'done')
         dismissNotice('voice-input')
         void client.retry()
       }
@@ -88,6 +104,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     else {
       if (reason !== 'signed_out') run.draft.retain?.()
       run.failed = true
+      setFailures(count => count + 1)
       cancel(false)
     }
     // The voice service itself has no upstream credit: a retry now cannot help. The code goes to the log, not the
@@ -111,10 +128,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       notify({ key: 'voice-input', ongoing: true, tier: 'error', title: text, action })
       return
     }
-    const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout'
-      : reason === 'signed_out' ? 'guguCatalog.reason.signed-out'
-      : reason === 'membership_required' ? 'guguCatalog.reason.membership-required'
-      : reason === 'forbidden' ? 'voice.personalIdentity' : 'voice.failedDescription'
+    const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout' : REFUSAL_COPY.get(reason) ?? 'voice.failedDescription'
     notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
       description: () => translate(descriptionKey) })
   }, [cancel])
@@ -134,7 +148,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       run.stopped = true
       if (run.draft.retain?.()) run.editable = true
     }
-    setBusy(!run.editable)
+    setStep(run.editable ? 'kept' : 'done')
     run.finishing = (async () => {
       try {
         await run.microphone?.stop()
@@ -143,7 +157,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
         await run.client?.finish(send ? 'send' : 'stop')
         if (current.current !== run || run.client?.incomplete) return false
         run.access.dispose()
-        current.current = null; setState(IDLE); setBusy(false); setLevels([])
+        current.current = null; setState(IDLE); setLevels([]); setStep(undefined)
         return !run.failed
       } catch { if (current.current === run) failed('transcription'); return false }
     })()
@@ -163,7 +177,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     const draft = editor.current?.beginDictation(placement)
     if (!draft) return
     const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId, failed: false }
-    current.current = run; setBusy(true)
+    current.current = run; setStep('prep'); setWords(false)
     // A new attempt: the last one's failure card is over (kept in the bell), so a failure now arrives as a new one.
     dismissNotice('voice-input')
     const runFailed = (kind: VoiceFailure, reason?: string) => { if (current.current === run) failed(kind, reason) }
@@ -172,7 +186,8 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const held: Uint8Array[] = []
       const microphone = captureMicrophone(run.abort.signal, (pcm, level) => {
         if (current.current !== run) return
-        if (run.client) run.client.audio(pcm)
+        // Stop is offered only once something can take the words: before that a tap is the cancel it says it is.
+        if (run.client) { run.client.audio(pcm); setStep(now => now === 'prep' ? 'live' : now) }
         else held.push(pcm)
         setLevels(previous => [...previous.slice(1 - LEVELS), level])
       }, () => runFailed('transcription'))
@@ -187,20 +202,21 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const client = new RealtimeTranscription({
         connect: () => run.access.connect(), language, files: segmentTranscriber(run.userId, language),
         autoStop: () => { if (current.current === run) void finish() },
-        append: segments => flushSync(() => draft.append(segments.map(convert))),
+        append: segments => flushSync(() => { if (segments.some(Boolean)) setWords(true); draft.append(segments.map(convert)) }),
         partial: segments => {
+          if (segments.some(Boolean)) setWords(true)
           draft.partial(segments.map(convert))
           // A short utterance may get its first word after Stop.
           if (run.stopped && segments.some(Boolean) && draft.retain?.()) {
             run.editable = true
-            setBusy(false)
+            setStep('kept')
           }
         }, failure: runFailed,
         changed: next => { if (current.current === run) setState(next) },
         completed: () => {
           if (current.current !== run || run.finishing) return
           retry.current = undefined
-          run.access.dispose(); current.current = null; setState(IDLE); setBusy(false); setLevels([])
+          run.access.dispose(); current.current = null; setState(IDLE); setLevels([]); setStep(undefined)
         } })
       run.client = client
       // The connection starts beside the microphone. Only this run retains the PCM.
@@ -208,20 +224,18 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       if (current.current !== run) return
       // Nothing can arrive between these lines, so the held frames stay in order.
       for (const pcm of held) client.audio(pcm)
+      if (held.length) setStep(now => now === 'prep' ? 'live' : now)
       run.microphone = await microphone
       if (current.current !== run) { await run.microphone.stop(); return }
-      setDenied(false); setBusy(false)
+      setDenied(false)
     } catch (error) {
       if (run.abort.signal.aborted) return
-      const permission = error instanceof DOMException && ['NotAllowedError', 'SecurityError'].includes(error.name)
+      const permission = isMicrophoneDenied(error)
       setDenied(permission)
+      setFailures(count => count + 1)
       cancel(false)
       notify({ key: 'voice-input', ongoing: true, tier: 'error',
-        title: () => translate(permission ? 'voice.denied' : 'voice.failed'),
-        description: () => translate(permission ? 'voice.deniedDescription' : 'voice.failedDescription'),
-        action: permission ? { label: () => translate('voice.openSettings'), onClick: () => {
-          void platform.openSystemPermissionSettings('microphone')
-        } } : undefined })
+        ...(permission ? microphoneDeniedNotice : { title: () => translate('voice.failed'), description: () => translate('voice.failedDescription') }) })
     }
   }, [createAccess, editor, cancel, failed, finish, consent, placement])
   useEffect(() => {
@@ -246,8 +260,10 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     document.addEventListener('visibilitychange', hidden)
     return () => document.removeEventListener('visibilitychange', hidden)
   }, [enabled, shown, finish, cancel])
-  const pending = state.pending && !current.current?.editable
-  const voice: ComposerVoice = { ...state, pending, busy: busy || pending && !state.recording, denied, levels, start: () => { void start() }, cancel: () => cancel(),
-    stop: () => { void finish() }, send: () => {} }
+  const phase = step === 'kept' ? 'done' : step
+  const pending = state.pending && step !== 'kept'
+  const busy = step === 'prep' || step === 'done' || pending && !state.recording
+  const voice: ComposerVoice = { ...state, pending, busy, denied, levels, phase, words, failures, start: () => { void start() }, cancel: () => cancel(),
+    dismiss: () => { const run = current.current; if (run?.finishing) run.client?.stopWaiting(); else cancel(false) }, stop: () => { void finish() }, send: () => {} }
   return { voice, finish, active: () => current.current !== null }
 }

@@ -55,9 +55,12 @@ it('keeps the small window read-only, resizes it proportionally from its corners
   expect(host.querySelector('button[aria-label="Enlarge"],button[aria-label="放大"]')).toBeNull();
   const sidebar = host.querySelector<HTMLButtonElement>('button[aria-label="Open in sidebar"],button[aria-label="在侧边栏打开"]')!;
   await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-  expect(getComputedStyle(sidebar).visibility).toBe('hidden');
+  expect(getComputedStyle(sidebar).opacity).toBe('0');
   await page.elementLocator(host.querySelector('[data-live-window]')!).hover();
-  expect(getComputedStyle(sidebar).visibility).toBe('visible');
+  expect(getComputedStyle(sidebar).opacity).toBe('1');
+  // The button stays clear of the corner that resizes the window.
+  const corner = host.querySelector('[data-live-window-resize="top-right"]')!.getBoundingClientRect(), button = sidebar.getBoundingClientRect();
+  expect(button.right <= corner.left || button.top >= corner.bottom || button.right <= corner.right - 8).toBe(true);
   // A click on the picture does not reach the source.
   const at = window();
   await mouse('mouseMoved', at.left + 80, at.top + 150); await mouse('mousePressed', at.left + 80, at.top + 150); await mouse('mouseReleased', at.left + 80, at.top + 150);

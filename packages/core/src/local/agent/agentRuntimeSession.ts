@@ -1,5 +1,4 @@
 import { readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '../state/paths'
 import {
   isGuestAgentRecord,
@@ -11,6 +10,7 @@ import {
   type AgentProviderSessionDetection
 } from './agentProviderSession'
 import { CLOUD_AGENT_TYPE } from '../../agentTypes'
+import { homePath } from '../state/localData'
 
 // #1229 ACP parity — 外部 CLI ACP runtime（刀1 gemini、刀2 opencode、刀3 hermes、刀4 openclaw）。
 export type AgentRuntimeKind = 'claude-code' | 'codex' | 'gemini' | 'opencode' | 'hermes' | 'openclaw'
@@ -38,7 +38,7 @@ export function agentRuntimeSessionFile(
   env: NodeJS.ProcessEnv = process.env
 ): string {
   if (!agentUserId) throw new Error('Agent runtime session file requires agentUserId')
-  return join(resolveGuguHome(env), 'runtime-sessions', `${agentUserId}.json`)
+  return homePath(resolveGuguHome(env), 'runtime-sessions', `${agentUserId}.json`)
 }
 
 

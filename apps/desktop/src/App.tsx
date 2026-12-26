@@ -1,12 +1,9 @@
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { CN_BUILD } from '@gugu/core/shared/region'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
-import { ReportSheetHost } from './components/safety/ReportSheet'
-import { BlockListFollow } from './components/safety/SafetyActions'
 import { watchReferralLinks } from './lib/referral'
 import { googleLogin } from './lib/googleLogin'
 import { LoginMethodChangeNotice } from './components/LoginMethodChangeNotice'
@@ -68,7 +65,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
   useAndroidNotificationReminder(effectsActive)
   const onShellCommitted = useCallback(() => setEffectsActive(true), [])
   useEffect(() => {
-    if (CN_BUILD || !effectsActive || platform.kind !== 'electron' || !platform.capabilities.sessionHost) return
+    if (!effectsActive || platform.kind !== 'electron' || !platform.capabilities.sessionHost) return
     const lifespan = new AbortController()
     void import('./components/settings/data-import/import-sync').then(({ startImportSync }) => startImportSync(user.id, lifespan.signal))
     return () => lifespan.abort()
@@ -100,7 +97,6 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
             <AgentStatusFeedBridge />
             <ShareIntakeHost active={effectsActive} />
             <AndroidChatBackgroundWatch active={effectsActive} />
-            {CN_BUILD && <BlockListFollow />}
             <ReleaseNotesOpener />
             <AppModalHost />
             {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
@@ -210,7 +206,6 @@ export default function App() {
               <edition.shell.Overlays />
               <IOSHostRoot />
               <ReferralLinkPrompt />
-              {CN_BUILD && <ReportSheetHost />}
               {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
               {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
               {session.status === 'authenticated' && !AccountFrame && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}

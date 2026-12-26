@@ -22,6 +22,7 @@ vi.mock('../session-timeline/session-rows', () => ({
 vi.mock('../acp/agent-status-bridge', () => ({ acpAgentStatusBridge: { current: () => new Map([['s', { providerId: 'codex', transcriptPath: mocks.nativePath }]]) } }));
 import { nativePendingInputLookup } from './session-pending-history';
 import { lifeStore } from './session-pending';
+import { rowDelivery } from '@shared/core/sessions/session-life';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let blocker: Database.Database;
@@ -34,7 +35,7 @@ beforeEach(async () => {
 afterEach(() => { blocker.close(); fixture.close(); mocks.db = undefined; });
 
 function lock() { blocker.exec("BEGIN IMMEDIATE; UPDATE projects SET name='locked' WHERE id='p'"); }
-function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork = false) {
+function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup) {
   let exit: Parameters<LegAdapter['onExit']>[1] | undefined;
   let agent: ((busy: boolean) => void) | undefined;
   const run = vi.fn<(at: StageName) => void>();
@@ -43,14 +44,14 @@ function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork 
   const failed = vi.fn();
   const store = { ...lifeStore, commit: vi.fn(lifeStore.commit) };
   const letGo = vi.fn(async (_row: PendingRow) => {});
-  const owner = new SessionLife({ logger: noopLogger, sessions: () => fork ? [] : ['s'], store: () => store,
+  const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => store,
     adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         run(at);
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown,
       onExit: (_have, cb) => { exit = cb; return () => {}; }, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
-    forks: () => [], allForks: () => fork ? ['s'] : [], parentOf: () => fork ? 'parent' : null, ownedBy,
+    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
     markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, refuseOutsideHome: () => {}, now: Date.now });
   return { owner, store, failed, run, dispatch, teardown, letGo, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
@@ -416,6 +417,44 @@ it('holds a failed stage that awaits a person and reports the original failure',
   await r.owner.signOut();
 });
 
+it('cancels one of several messages held by a failed start and sends the others in order', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  r.run.mockImplementation(() => { throw Object.assign(new Error('cannot start'), { awaitsPerson: true }); });
+  for (const id of ['first', 'second', 'third']) r.send(id);
+  r.owner.enqueue({ sessionId: 's', messageId: 'commented', text: 'commented', kind: 'ordinary',
+    delivery: { queue: true, annotations: [{ id: 'note' }] as never } });
+  await r.owner.quiescent('s');
+  const held = r.owner.read('s');
+  // Only what is all words is offered back.
+  expect(held.pending.items.map(row => [row.messageId, row.returnable === true]))
+    .toEqual([['first', true], ['second', true], ['third', true], ['commented', false]]);
+  expect(rowDelivery(held.pending.items[1]!, held.hold)).toEqual({ state: 'awaiting-choice', returnable: true });
+
+  await r.owner.discardRow('s', 'second');
+  expect(r.owner.read('s').pending.items.map(row => row.messageId)).toEqual(['first', 'third', 'commented']);
+  // Asked again (its answer was lost), the host says it holds no such message.
+  await expect(r.owner.discardRow('s', 'second')).rejects.toThrow('holds no pending row');
+  expect(r.dispatch).not.toHaveBeenCalled();
+
+  r.run.mockReset(); r.owner.start('s', 'retry'); await r.owner.quiescent('s'); r.idle(); await r.owner.quiescent('s');
+  expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['first', 'third', 'commented']);
+  await r.owner.signOut();
+});
+
+it('refuses to cancel a message already on its way to the agent', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  let taken!: () => void;
+  r.dispatch.mockImplementationOnce(() => new Promise(resolve => { taken = () => resolve({ result: 'accepted', nativeReceiptId: 'native' }); }));
+  r.send('going');
+  await vi.waitFor(() => expect(r.dispatch).toHaveBeenCalledTimes(1));
+  expect(r.owner.read('s').pending.items[0]).toMatchObject({ state: 'dispatching' });
+  expect(r.owner.read('s').pending.items[0]).not.toHaveProperty('returnable');
+  await expect(r.owner.discardRow('s', 'going')).rejects.toThrow();
+  taken(); await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(1);
+  await r.owner.signOut();
+});
+
 it('retries one channel loss and records a rejection on the next loss of the same row', async () => {
   const r = rig();
   await r.owner.signIn('A');
@@ -427,6 +466,40 @@ it('retries one channel loss and records a rejection on the next loss of the sam
   expect(r.dispatch.mock.calls.map(call => call[1].seq)).toEqual([seq, seq]);
   expect(r.teardown).toHaveBeenCalledTimes(1);
   expect(lifeStore.row('s', seq)).toMatchObject({ state: 'failed', failure: cause });
+  await r.owner.signOut();
+});
+
+it('a connection changed again while the session restarts restarts it once more, and the row still goes', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  const changed = { result: 'channel-lost' as const, cause: { name: 'ConnectionChanged', message: 'The model connection changed' } };
+  r.dispatch.mockResolvedValueOnce(changed).mockResolvedValueOnce(changed);
+  const { seq } = r.send('after-two-changes');
+  await r.owner.quiescent('s');
+
+  expect(r.dispatch.mock.calls.map(call => call[1].seq)).toEqual([seq, seq, seq]);
+  expect(r.teardown).toHaveBeenCalledTimes(2);
+  expect(lifeStore.row('s', seq)).toMatchObject({ state: 'accepted' });
+  await r.owner.signOut();
+});
+
+it('a restart for a changed connection neither uses nor forgets the one redelivery of a lost channel', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  const changed = { result: 'channel-lost' as const, cause: { name: 'ConnectionChanged', message: 'The model connection changed' } };
+  const cause = { name: 'FixtureLoss', message: 'fixture channel lost' };
+  const lost = { result: 'channel-lost' as const, cause };
+  r.dispatch.mockResolvedValueOnce(changed).mockResolvedValueOnce(lost);
+  const redelivered = r.send('changed-then-lost');
+  await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(3);
+  expect(lifeStore.row('s', redelivered.seq)).toMatchObject({ state: 'accepted' });
+
+  r.dispatch.mockClear().mockResolvedValueOnce(lost).mockResolvedValueOnce(changed).mockResolvedValueOnce(lost);
+  const failed = r.send('lost-changed-lost');
+  await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(3);
+  expect(lifeStore.row('s', failed.seq)).toMatchObject({ state: 'failed', failure: cause });
   await r.owner.signOut();
 });
 
@@ -600,22 +673,4 @@ it.each([2, 3])('native binding change at ownership check %i cannot settle stale
     expect(lifeStore.row('s', seqs[1]!)).toMatchObject({ state: 'unknown', failure: { code: 'native_session_changed' } });
     expect(r.dispatch).not.toHaveBeenCalled();
   } finally { await r.owner.signOut(); await rm(directory, { recursive: true, force: true }); }
-});
-
-it('identity migration preserves an open side chat and its accepted input, then continues with the new credentials', async () => {
-  const r = rig(undefined, undefined, true); await r.owner.signIn('A');
-  const first = r.send('before'); await r.owner.quiescent('s');
-  expect(r.dispatch).toHaveBeenCalledTimes(1);
-  await r.owner.pauseForIdentityMigration('A');
-  expect(r.owner.read('s')).toMatchObject({ kind: 'dormant', hold: 'sign-out' });
-  expect(lifeStore.row('s', first.seq).state).toBe('accepted');
-  expect(fixture.sqlite.prepare("SELECT id FROM sessions WHERE id='s'").get()).toBeTruthy();
-  // Publishing the fresh same-human Auth mirror does not resume old credentials.
-  await r.owner.signIn('A');
-  expect(r.dispatch).toHaveBeenCalledTimes(1);
-  await r.owner.resumeAfterIdentityMigration('A');
-  r.send('after'); await r.owner.quiescent('s');
-  expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['before','after']);
-  expect(lifeStore.row('s', first.seq).state).toBe('accepted');
-  await r.owner.signOut();
 });

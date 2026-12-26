@@ -51,8 +51,6 @@ import { aliasKey } from './listAnswers'
 import { rosterKey } from './listEvents'
 import { createListRead, type Announced, type ListNotice } from './listRead'
 import { createListView } from './listView'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { blockList } from '../safety'
 import { createLocalWrites } from './localWrites'
 import { createRosters, restoredRoster } from './rosters'
 import { optionalText, text } from '@gugu/core/shared/chat-list/wire'
@@ -451,11 +449,6 @@ export function createAccountList(at: {
     desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, hint) ?? (() => undefined),
     notices.stop,
   ]
-  // @@@safety: the lines of blocked senders are drawn again when who is blocked changes.
-  if (CN_BUILD) {
-    stops.push(blockList.subscribe([], () => view.mark(table.all().map(conversation => conversation.id))))
-    void blockList.fetch().catch(failed('the block list could not be read'))
-  }
   window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
   window.addEventListener('gugu:ios-push-reconcile', onPush)
   view.mark(table.all().map(c => c.id))

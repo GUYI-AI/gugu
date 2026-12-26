@@ -1,11 +1,6 @@
-import officialFeeds from './updateFeeds.json'
-import regions from './regions.json'
-import { CN_BUILD } from '@gugu/core/shared/region'
+import feeds from './updateFeeds.json'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 import type { UpdateChannel } from '../shared/update-policy'
-
-// The China edition has its own download site and ships the stable channel only.
-const feeds: { stable: string; beta: string } = CN_BUILD ? { stable: regions.cn.feeds.stable, beta: '' } : officialFeeds
 
 // @@@5737 更新通道:**每个 tier 只跟自己那条**。正式版追正式版,Beta 追 Beta,验收包谁也不追。
 //
@@ -30,8 +25,8 @@ export function resolveUpdateChannel(tier: string): UpdateChannel {
 
 /** 通道的 feed 地址。none 没有地址 —— 调用方必须先关掉更新器,不是拿个空串去查。 */
 export function updateFeedUrl(channel: UpdateChannel): string | null {
-  if (channel === 'stable') return feeds.stable || null
-  if (channel === 'beta') return feeds.beta || null
+  if (channel === 'stable') return feeds.stable
+  if (channel === 'beta') return feeds.beta
   return null
 }
 

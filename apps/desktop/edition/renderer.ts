@@ -19,10 +19,9 @@ export const edition: RendererEdition = {
     isManaged: () => false,
     useManaged: () => false,
     Membership: nothing,
-    SignInMethods: nothing,
-    Migration: nothing,
+    SignInSection: ({ children }) => children,
   },
-  settings: { organizationLabelKey: '', OrganizationPage: nothing, useOrganizationName: () => undefined },
+  settings: { organizationLabelKey: '' },
   me: {
     useMenu: nothing,
     useShownSpace: () => ownSpace,

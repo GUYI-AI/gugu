@@ -4,6 +4,7 @@ import type { ChatAttachment, ChatState, DeliveryMessagePresentation } from '@gu
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
+import { attachmentWords } from '@gugu/core/shared/ui/voiceAttachmentModels';
 import { createEffect, createRoot, untrack } from 'solid-js';
 import { rendererLogger } from '@/lib/log';
 import { withBoundedOperation } from '@gugu/core/cloud/boundedOperation';
@@ -22,12 +23,17 @@ import { keptDataUrl } from './kept-data-urls';
 export function originalMessagePresentation(message: MessageItem): DeliveryMessagePresentation | null {
   if (message.retracted_at) return null;
   if (message.annotations?.length) {
-    const words = message.content_type === 'attachment' ? parseAttachmentContent(message.content, message)?.caption : message.content;
+    const words = message.content_type === 'attachment'
+      ? attachmentWords(message.content, parseAttachmentContent(message.content, message)?.caption) : message.content;
     return { message, text: annotatedMessageText(words ?? '', message.annotations) };
   }
   if (message.content_type !== 'attachment') return null;
   const attachment = parseAttachmentContent(message.content, message);
-  if (!attachment) return null;
+  if (!attachment) {
+    // A voice message has no file line to draw from: its words are all it says.
+    const said = attachmentWords(message.content, null);
+    return said === null ? null : { text: said };
+  }
   // A picture opens in the viewer over the conversation it is drawn in (`openTranscriptImage`), by its folder file when it
   // has one; a file that is not a picture opens where its link says. The id names the message: its thumbnail is read again
   // when the message's file changes.

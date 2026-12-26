@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { join } from 'node:path'
 import { app, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from 'electron'
 import {
   externalImportChannels as channels,
@@ -10,8 +9,9 @@ import {
 } from '../../src/session/shared/core/session-import/external-conversation-import'
 import type { CursorSelection } from './cursor'
 import { runCursorProcess } from './cursor-process'
-import { assertImportOffered, desktopWorkerPath } from '../sessionpage/host-api/external-import'
+import { desktopWorkerPath } from '../sessionpage/host-api/external-import'
 import { ExternalHistoryStore } from './store'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 type ImportRun = {
   id: string
@@ -44,7 +44,7 @@ export function registerExternalImportIpc(input: {
   let store: ExternalHistoryStore | undefined
   let activeScope: Scope | undefined
 
-  const historyDirectory = () => join(app.getPath('userData'), 'external-conversation-history')
+  const historyDirectory = () => dataPath(app.getPath('userData'), 'external-conversation-history')
   const history = () => store ??= new ExternalHistoryStore(historyDirectory())
   const ownerChanged = () => {
     if (!activeScope || activeScope.owner === input.getOwner()) return
@@ -68,7 +68,6 @@ export function registerExternalImportIpc(input: {
   }
 
   input.ipc.handle(channels.scan, async (event): Promise<ExternalImportScan | null> => {
-    assertImportOffered()
     const state = scope(event)
     if (!state) return null
     const scan = state.cursorScan ??= runCursorProcess(desktopWorkerPath('cursor-import'), { action: 'scan' }, state.controller.signal)
@@ -82,7 +81,6 @@ export function registerExternalImportIpc(input: {
   })
 
   input.ipc.handle(channels.start, event => {
-    assertImportOffered()
     const state = requireScope(event)
     const selection = state.selection
     if (!selection) throw new Error('No conversation source is selected')
@@ -92,7 +90,6 @@ export function registerExternalImportIpc(input: {
   })
 
   input.ipc.handle(channels.next, async (event, id: string): Promise<ExternalImportBatch> => {
-    assertImportOffered()
     const state = requireScope(event)
     const run = state.runs.get(id)
     if (!run) throw new Error('Import is unavailable')

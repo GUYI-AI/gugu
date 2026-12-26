@@ -126,7 +126,7 @@ export type VerifyResult =
       displayName?: string; // user or workspace name
       displayDetail?: string; // e.g. organization or host
       /**
-       * Normalized record for the host to persist when it differs from the
+       * Normalized record for the host to persist on connecting when it differs from the
        * verified input (e.g. derived ids resolved during validation). When
        * omitted, the host persists the input credentials as-is.
        */

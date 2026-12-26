@@ -313,8 +313,6 @@ export type HostDependencyManagerOptions = {
    * 读不出来(不是咕咕的启动器、用户自己装的)就是 null —— ❌ 不猜一个。
    */
   readManagedVersion?: (path: string) => Promise<string | null>;
-  /** Only the agent CLIs Gugu installed itself count; a copy the person installed is not looked at. */
-  ownedAgentsOnly?: boolean;
 };
 
 function ledgerAccessors(options: HostDependencyManagerOptions): {
@@ -417,7 +415,6 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
   private readonly _dependencies: DependencyDescriptor[];
   private readonly _getDependencyDescriptor: (id: string) => DependencyDescriptor | undefined;
   private readonly detector: InstallMethodDetector;
-  private readonly ownedAgentsOnly: boolean;
   private readonly resolveProbeEnv: (
     descriptor: DependencyDescriptor,
   ) => Promise<Record<string, string> | undefined>;
@@ -449,7 +446,6 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       options.getDependencyDescriptor ?? ((id) => this._dependencies.find((d) => d.id === id));
     this.detector =
       options.installMethodDetector ?? createInstallMethodDetector(this.ctx, this.platform);
-    this.ownedAgentsOnly = options.ownedAgentsOnly ?? false;
     const resolveBaseProbeEnv = options.resolveProbeEnv ?? (() => Promise.resolve(undefined));
     // descriptor 自带的开关叠在最上面:本机主进程与 worker 的每一次探测同一处施加(见 `withProbeSwitches`)。
     this.resolveProbeEnv = async (descriptor) =>
@@ -533,7 +529,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     this.updateState(pathState);
 
     if (pathState.status === 'missing') {
-      await this.buildHostDependencyAfterProbe(id, descriptor, null, null, options.waitForInstallations);
+      await this.buildHostDependencyAfterProbe(id, descriptor, null, null, options.waitForInstallations, []);
       return pathState;
     }
     if (descriptor.skipVersionProbe) {
@@ -571,15 +567,17 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     fullState: DependencyState | null,
     probeResult: ProbeResult | null,
     waitForInstallations = false,
+    /** Where it is, when that was just looked up: a tool that is not installed is looked for once. */
+    paths?: string[],
   ): Promise<void> {
     if (waitForInstallations || descriptor.category === 'core' || this.pendingInstall.has(id)) {
-      await this.buildAndStoreHostDependency(id, descriptor, fullState, probeResult);
+      await this.buildAndStoreHostDependency(id, descriptor, fullState, probeResult, paths);
       return;
     }
 
     // Preserve the existing fast return path for agent probes; installation enumeration
     // can run slower package-manager provenance checks in the background.
-    void this.buildAndStoreHostDependency(id, descriptor, fullState, probeResult);
+    void this.buildAndStoreHostDependency(id, descriptor, fullState, probeResult, paths);
   }
 
   /**
@@ -602,13 +600,14 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     id: DependencyId,
     descriptor: DependencyDescriptor,
     fullState: DependencyState | null,
+    paths?: string[],
   ): Promise<Installation[]> {
     const installations: Installation[] = [];
     const seenRealpaths = new Set<string>();
 
     // Try each command in order; stop once we get PATH hits to avoid mixing
     // different binary names (e.g., claude-code vs claude).
-    const allPaths = await this.discoverPaths(descriptor);
+    const allPaths = paths ?? await this.discoverPaths(descriptor);
 
     const pending = this.pendingInstall.get(id);
     const targetPaths = pending?.target && this.detector.locateTarget
@@ -688,6 +687,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     descriptor: DependencyDescriptor,
     fullState: DependencyState | null,
     _probeResult: ProbeResult | null,
+    paths?: string[],
   ): Promise<void> {
     const hostId = this.connectionId ?? 'local';
     // 后发的那一趟说了算。选择读在开头,列副本要跑每一份的 --version(秒级),连着切两次来源时
@@ -699,7 +699,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     const used: SelectedSource = resolveSelectedSource(selection);
 
     // Enumerate all discovered installations
-    const installations = await this.enumerateInstallations(id, descriptor, fullState);
+    const installations = await this.enumerateInstallations(id, descriptor, fullState, paths);
 
     // Pinned override: include the authoritative binary even when it is not on PATH.
     if (
@@ -1563,9 +1563,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     const keep = await Promise.all(paths.map(async (candidate) =>
       !await isMissingMacDeveloperTool(candidate, this.ctx, this.platform, env) &&
       !await isDesktopAppExecutable(candidate, this.ctx, this.platform, env) &&
-      (descriptor.programKind !== 'node-script' || await isNodeScript(candidate, this.ctx, this.platform)) &&
-      (!this.ownedAgentsOnly || descriptor.category !== 'agent' ||
-        (await this.detector.detect(await resolveRealpath(candidate, this.ctx, this.platform))).ours === true)));
+      (descriptor.programKind !== 'node-script' || await isNodeScript(candidate, this.ctx, this.platform))));
     return paths.filter((_, index) => keep[index]);
   }
 

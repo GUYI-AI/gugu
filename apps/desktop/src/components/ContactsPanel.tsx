@@ -1,7 +1,7 @@
 import { useContactsPanelReads } from './contacts/useContactsPanelReads'
 import { myAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
+import { UI_EVENTS } from '../lib/uiEvents'
 import { displayName, sortContactsPinnedFirst, sortGroupChatsPinnedFirst } from '../lib/contactsListSort'
 // @@@ui-ruler 通讯录只消费原语:列/列头 → Pane/PaneHeader、行 → ListRow、图标钮 → IconButton、
 // 分区标签 → SectionLabel、小标签/计数 → Chip。几何一律来自 tokens.css 的那把尺子。
@@ -46,9 +46,7 @@ import { chatService } from '../lib/chat'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import type { QrScanRoute } from '../lib/qrScanRoute'
 import { AgentContactProfileCard, PersonContactProfileCard } from './contacts/ContactProfileCard'
-import { requestStateForAgent } from './contacts/agentContactRequest'
 import type { ContactRowMenuActions } from './contacts/ContactRowActions'
-import { ShareAgentModal } from './contacts/ShareAgentModal'
 import { GroupInviteJoinModal } from './contacts/GroupInvite'
 import { ContactsIndex } from './contacts/ContactsIndex'
 import { useTranslation } from 'react-i18next'
@@ -176,14 +174,13 @@ function ContactsThreeSectionSidebar({
  * （截图里 y≈77 那条只有线、上面什么都没有的横杠）。现在统一成 Pane detail + PaneHeader：
  * 列头写这是什么资料（名字只在卡片上写一次），与会话头同高同线，切 tab 时标题基线不跳。
  */
-function CpaneShell({ title, overlay, children }: { title?: string; overlay?: ReactNode; children: ReactNode }) {
+function CpaneShell({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <Pane paneRole="detail">
       <PaneHeader divider title={title} />
       <div className={profileBodyClass}>
         <div className="w-full max-w-[480px]">{children}</div>
       </div>
-      {overlay}
     </Pane>
   )
 }
@@ -508,14 +505,11 @@ export const ContactsPanel = memo(function ContactsPanel({
     contactsStatus,
     groupChatsStatus,
     pendingRequestCount,
-    sentRequests,
     loadingContacts,
     loadingGroups,
-    sendRequest,
     createGroup,
     renameGroup,
     deleteGroup,
-    setAgentPublic,
     setAgentDesiredStatus,
     removeOwnedAgent,
     removeContact,
@@ -531,7 +525,6 @@ export const ContactsPanel = memo(function ContactsPanel({
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null)
   const [contactSelectionMode, setContactSelectionMode] = useState(false)
   const [selectedContactIds, setSelectedContactIds] = useState<Set<string>>(new Set())
-  const [requestingAgentId, setRequestingAgentId] = useState<string | null>(null)
   const [showGroupModal, setShowGroupModal] = useState(false) // #2118 — 空群组分区「创建群聊」CTA 开建群弹窗
   // @@@scan-seed (#537-A) - a contact scan routes the 咕咕号 into NewFriendsPanel's search; the token
   // forces a re-search even when the same code is scanned twice. Group scans use `query` directly.
@@ -545,19 +538,6 @@ export const ContactsPanel = memo(function ContactsPanel({
   const agentContacts = useMemo(() => myAgents(contacts, user?.id), [contacts, user?.id])
   // 桌面左栏点中的分组(设备 / 个人 / 群组);null = 第一组。
   const [selectedSectionKey, setSelectedSectionKey] = useState<string | null>(null)
-  const sentRequestIds = useMemo(
-    () => new Set(sentRequests.map((request) => request.receiver_id)),
-    [sentRequests]
-  )
-  const requestAgent = useCallback(async (agent: ContactUser) => {
-    if (requestingAgentId) return
-    setRequestingAgentId(agent.id)
-    try {
-      await sendRequest(agent.id)
-    } finally {
-      setRequestingAgentId(null)
-    }
-  }, [requestingAgentId, sendRequest])
   const getContactRemoveLabel = (contact: ContactUser) =>
     isOwnedAgent(contact, user?.id)
       ? ct('contextMenu.deleteAgent')
@@ -760,8 +740,6 @@ export const ContactsPanel = memo(function ContactsPanel({
   )
 
   // @@@cpane-modals — modal state for the desktop cpane action buttons
-  const [cpaneSettingsContact, setCpaneSettingsContact] = useState<ContactUser | null>(null)
-  const [cpaneShareContact, setCpaneShareContact] = useState<ContactUser | null>(null)
   const [addFriendMode, setAddFriendMode] = useState<'contact' | 'group'>('contact')
 
   // 手机壳里这张页常驻在横滑分页器里,切走 tab 时也挂着 ⇒ 切走即回到根(#6730)。
@@ -882,47 +860,18 @@ export const ContactsPanel = memo(function ContactsPanel({
         const owned = isOwnedAgent(selectedSidebarContact, user?.id)
         if (selectedSidebarContact.type === 'agent') {
           const commonGroup = memberships.first(selectedSidebarContact.id)
-          const requestState = requestStateForAgent({
-            agent: selectedSidebarContact,
-            currentUserId: user?.id,
-            commonGroup,
-            sentRequestIds,
-            requestingAgentId,
-          })
           return (
             <CpaneShell
               title={ct('profile.agentProfile')}
-              overlay={
-                <>
-                  {cpaneSettingsContact?.id === selectedSidebarContact.id ? (
-                    <AgentSettingsModal
-                      agent={cpaneSettingsContact}
-                      onClose={() => setCpaneSettingsContact(null)}
-                    />
-                  ) : null}
-                  {/* 分享 modal — opens ShareAgentModal (invites friends via shareAgentWithFriends) */}
-                  {cpaneShareContact?.id === selectedSidebarContact.id ? (
-                    <ShareAgentModal
-                      agent={cpaneShareContact}
-                      contacts={humanContacts}
-                      onClose={() => setCpaneShareContact(null)}
-                      onOpenGroupChat={onOpenGroupChat}
-                    />
-                  ) : null}
-                </>
-              }
             >
               {/* 设计稿 cpane = 仅头像/名称/状态 + 动作卡片；旧 AgentDetail 的可见性/运行/共同群等
                   不在设计稿 cpane 中（移到 Agent 设置 modal）→ 不再 stack。 */}
               <AgentContactProfileCard
                 contact={selectedSidebarContact}
                 onSwitchToChat={owned && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
-                onShare={owned ? () => setCpaneShareContact(selectedSidebarContact) : undefined}
-                onSettings={owned ? () => setCpaneSettingsContact(selectedSidebarContact) : undefined}
+                onDetails={owned ? () => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: selectedSidebarContact.id } })) : undefined}
                 onDelete={owned ? () => handleRemoveContact(selectedSidebarContact) : undefined}
-                requestState={requestState}
-                onRequest={() => requestAgent(selectedSidebarContact)}
-                onOpenGroup={commonGroup && onOpenGroupChat ? () => onOpenGroupChat(commonGroup) : undefined}
+                onOpenGroup={!owned && commonGroup && onOpenGroupChat ? () => onOpenGroupChat(commonGroup) : undefined}
               />
             </CpaneShell>
           )
@@ -1078,32 +1027,22 @@ export const ContactsPanel = memo(function ContactsPanel({
             selectedContact ? (
               <ContactDetail
                 contact={selectedContact}
-                humanContacts={humanContacts}
-                sentRequestIds={sentRequestIds}
-                requestingAgentId={requestingAgentId}
                 groupChats={groupChats}
                 mobile={mobile}
                 onBack={() => navigateMobile(() => setMobilePane('index'), 'pop')}
                 onSwitchToChat={onSwitchToChat}
                 onOpenGroupChat={onOpenGroupChat}
-                onRequestAgent={requestAgent}
-                onSetAgentPublic={setAgentPublic}
                 onSetAgentDesiredStatus={setAgentDesiredStatus}
               />
             ) : null
           ) : showDetail ? (
             <ContactDetail
               contact={selectedContact}
-              humanContacts={humanContacts}
-              sentRequestIds={sentRequestIds}
-              requestingAgentId={requestingAgentId}
               groupChats={groupChats}
               mobile={mobile}
               onBack={() => navigateMobile(() => setMobilePane(query.trim() ? 'nav' : 'index'), 'pop')}
               onSwitchToChat={onSwitchToChat}
               onOpenGroupChat={onOpenGroupChat}
-              onRequestAgent={requestAgent}
-              onSetAgentPublic={setAgentPublic}
               onSetAgentDesiredStatus={setAgentDesiredStatus}
             />
           ) : null}

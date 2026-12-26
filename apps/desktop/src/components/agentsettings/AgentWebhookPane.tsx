@@ -11,11 +11,11 @@ const webhookDm = replica({
   read: (owner: string, agentId: string) => chatService.getOrCreateDM(owner, agentId),
 })
 
-export function AgentWebhookPane({ agent }: AgentSettingsPaneProps) {
+export function AgentWebhookPane({ agent, onBack }: AgentSettingsPaneProps & { onBack?: () => void }) {
   const reading = useReplica(webhookDm, [agent.id])
   return <>
     <RefreshFailed reading={reading} />
     {reading.state === 'unknown' && <Unknown />}
-    {reading.state === 'value' && <AgentDmWebhookPages key={reading.value} chatId={reading.value} agentName={agent.display_name} />}
+    {reading.state === 'value' && <AgentDmWebhookPages key={reading.value} chatId={reading.value} agentName={agent.display_name} onBack={onBack} />}
   </>
 }

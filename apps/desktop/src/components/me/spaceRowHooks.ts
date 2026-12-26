@@ -15,8 +15,8 @@ export function useOtherSpaces(shownId: string | null): { space: Space; title: s
   return all.filter(space => space.accountId !== shownId).map(space => ({
     space,
     title: space.kind === 'personal' ? t('shell.spacePersonal') : space.name ?? space.email ?? '',
-    // Several personal accounts here: each says which one by its email, or by its number when it has none.
-    subtitle: space.signedOut ? t('shell.spaceSignInAgain') : space.kind === 'organization' ? t(edition.settings.organizationLabelKey) : personalCount > 1 ? space.email ?? space.phone : null,
+    // Several personal accounts here: each says which one by its email.
+    subtitle: space.signedOut ? t('shell.spaceSignInAgain') : space.kind === 'organization' ? t(edition.settings.organizationLabelKey) : personalCount > 1 ? space.email : null,
   }))
 }
 

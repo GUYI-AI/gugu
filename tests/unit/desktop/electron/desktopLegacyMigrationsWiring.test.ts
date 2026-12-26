@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { posix } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
@@ -14,7 +15,9 @@ function start(ownsLock: boolean, SERVER_MODE = false) {
   const browserLog = { info: vi.fn(), warn: vi.fn() }
   const panelLog = { info: vi.fn(), warn: vi.fn() }
   const createLogger = vi.fn((scope: string) => scope === 'browser/saved-login-migration' ? browserLog : panelLog)
-  const globals = { app, createLogger, removeLegacyBrowserLogins, removeLegacyAssistantPanelState, resolveGuguHome, process, SERVER_MODE }
+  // Claude never ran here: no account to keep for it (claudeLastAccount.test.ts).
+  const claude = { existsSync: () => false, join: posix.join, homePath: posix.join, agentHomesHome: () => '/gugu/home', AGENT_HOMES_DIRNAME: 'agent-homes', humanAuthSessionFile: () => '/gugu/home/auth.json', accountProcessModeOn: () => false }
+  const globals = { ...claude, app, createLogger, removeLegacyBrowserLogins, removeLegacyAssistantPanelState, resolveGuguHome, process, SERVER_MODE }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const from = source.indexOf('const hasSingleInstanceLock =')
   const to = source.indexOf('let startSessionpageAgentRehydration!', from)

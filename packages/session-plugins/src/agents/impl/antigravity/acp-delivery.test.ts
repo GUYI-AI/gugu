@@ -49,6 +49,10 @@ describe('antigravity chat leg MCP delivery', () => {
       patch: { mcpServers: { 'gugu-mcp': entry('gugu-mcp'), 'browser-use-gugu': entry('browser-use-gugu') } },
       conflict: 'gugu-owns',
       mode: 0o600,
+      retire: {
+        table: 'mcpServers', program: 'gugu-mcp-stdio-relay.mjs',
+        names: ['browser-use', 'browser-use-gugu', 'computer-use', 'computer-use-gugu'],
+      },
     }]);
     expect(result.env).toMatchObject({
       GUGU_SESSION_MCP_URL_GUGU_MCP: 'http://127.0.0.1:1/mcp',

@@ -22,6 +22,8 @@ export interface NativeTextSelectionAppearance {
   color: string
   /** The message's whole bubble: a tap inside it keeps the selection page open. */
   bubble: { x: number; y: number; width: number; height: number }
+  /** The part of the page the chat shows its messages in: nothing of the selection is drawn outside it. */
+  clip: { x: number; y: number; width: number; height: number }
 }
 
 export interface NativeTextSelection {

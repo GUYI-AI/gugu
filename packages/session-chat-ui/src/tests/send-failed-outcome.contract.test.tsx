@@ -30,3 +30,16 @@ describe('an input still in host custody cannot be restored and sent twice', () 
     expect(reading.dom).toBe(reading.computed)
   })
 })
+
+it('says in plain words that a reply was cut off, and keeps the harness\'s line behind it', async () => {
+  let text = ''
+  const reading = await renderAndMeasureUnit(turnOutcomeUnitDef, { kind: 'turn-outcome', id: 'cut:outcome', turnId: 'cut',
+    outcome: { kind: 'error', reason: 'prompt_failed', detail: 'Stream ended without finish_reason', said: 'Stream ended without finish_reason', replyCut: true },
+    prompt: 'already sent' }, makeContractCtx({ width: 340 }), host => {
+    text = host.querySelector('[data-slot="turn-outcome-badge"]')?.textContent ?? ''
+    return {}
+  }, { onRestorePrompt: () => {} })
+  expect(text).toContain('The reply was cut off. Send your message again.')
+  expect(text).not.toContain('finish_reason')
+  expect(reading.dom).toBe(reading.computed)
+})

@@ -52,7 +52,7 @@ final class GuguIOSProvisioner {
                                 let group = try result.get(); try self.check()
                                 let saved = try self.store.admit("requests", id: key, fingerprint: fingerprint) {
                                     ["kind": "spawn", "operationId": UUID().uuidString.lowercased(), "provisionId": UUID().uuidString.lowercased(),
-                                     "displayName": validated["title"]!, "modelId": model, "prompt": validated["prompt"]!,
+                                     "displayName": validated["title"]!, "modelId": model, "prompt": validated["prompt"]!, "locale": GuguPhoneText.current,
                                      "birthGroupChatId": group as Any? ?? NSNull(), "status": "pending"]
                                 }
                                 self.start(key, saved, done)
@@ -68,7 +68,8 @@ final class GuguIOSProvisioner {
         do {
             guard let operation = saved["operationId"] as? String, let provision = saved["provisionId"] as? String,
                   let name = saved["displayName"] as? String, let model = saved["modelId"] as? String, saved["prompt"] is String else { throw Self.failure("invalid_journal", "Provision intent is incomplete") }
-            perform(.startProvision(operationId: operation, provisionId: provision, displayName: name, modelId: model)) { result in
+            // The greeting's language. The backend refuses a retry that differs, so a request saved before there was one goes without.
+            perform(.startProvision(operationId: operation, provisionId: provision, displayName: name, modelId: model, locale: saved["locale"] as? String)) { result in
                 switch result {
                 case .failure(let error): done(.failure(error))
                 case .success:
@@ -228,11 +229,11 @@ final class GuguIOSProvisioner {
             if let value = input[key], !(value is NSNull), !(value is String) { throw Self.failure("invalid_args", "Task model and chat identifiers must be strings") }
         }
         let name = (input["title"] as? String ?? input["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ["prompt": prompt.trimmingCharacters(in: .whitespacesAndNewlines), "title": (name?.isEmpty == false ? name! : "手机任务智能体"),
+        return ["prompt": prompt.trimmingCharacters(in: .whitespacesAndNewlines), "title": (name?.isEmpty == false ? name! : GuguPhoneText.say("newAgentName")),
             "model": input["model"] ?? NSNull(), "chatId": input["chat_id"] ?? input["chatId"] ?? NSNull()]
     }
     static func summary(_ agent: [String: Any], projectId: String) -> [String: Any] {
-        ["conversationId": agent["sessionId"] ?? NSNull(), "projectId": projectId, "title": agent["displayName"] ?? "手机任务智能体", "harness": "pi", "runtime": "acp",
+        ["conversationId": agent["sessionId"] ?? NSNull(), "projectId": projectId, "title": agent["displayName"] ?? GuguPhoneText.say("newAgentName"), "harness": "pi", "runtime": "acp",
          "agentStatus": agent["status"] ?? "idle", "status": ["status": agent["status"] ?? "idle", "detail": "plain"], "lastInteractedAt": agent["lastActiveAt"] ?? NSNull(),
          "supported": true, "agent": ["userId": agent["agentUserId"] ?? NSNull()], "chatId": agent["chatId"] ?? NSNull(), "isPinned": false,
          "parentConversationId": NSNull(), "spawnedByConversationId": NSNull(), "unseen": agent["agentStatusSeen"] as? Int != 1]

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { chmod, link, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type {
   DirectorySymlinkOverlay,
@@ -15,6 +15,7 @@ import { AGENT_HOMES_DIRNAME, agentHomesHome } from '@gugu/session-core/agents/p
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { createLogger } from './lib/logger'
 import { directoryLinkType, parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
+import { homePath } from '@gugu/core/local/state/localData'
 
 interface ApplicableSessionMaterialization {
   artifacts?: readonly GeneratedArtifact[]
@@ -31,7 +32,7 @@ interface ApplicableSessionMaterialization {
  * account's process takes from the machine's home (config-root.ts @@@agent-homes-shared).
  */
 function guguRootOf(guguHome: string, candidate: string): string {
-  const agentHomes = join(resolve(agentHomesHome(process.env) || guguHome), AGENT_HOMES_DIRNAME)
+  const agentHomes = homePath(resolve(agentHomesHome(process.env) || guguHome), AGENT_HOMES_DIRNAME)
   return resolve(candidate).startsWith(`${agentHomes}${sep}`) ? agentHomes : guguHome
 }
 
@@ -170,7 +171,23 @@ async function applyJsonOverlay(guguHome: string, overlay: JsonOverlay): Promise
   const merged = overlay.conflict === 'gugu-owns'
     ? mergeOverwriting(existing, overlay.patch)
     : mergeWithoutConflicts(existing, overlay.patch, [], new Set(overlay.concatArraysUnder ?? []))
-  await atomicWrite(file, `${JSON.stringify(merged, null, 2)}\n`, overlay.mode)
+  const kept = overlay.retire ? withoutRetired(merged, overlay.patch, overlay.retire) : merged
+  await atomicWrite(file, `${JSON.stringify(kept, null, 2)}\n`, overlay.mode)
+}
+
+function withoutRetired(
+  config: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  { table, program, names }: NonNullable<JsonOverlay['retire']>,
+): Record<string, unknown> {
+  const entries = config[table]
+  if (!isRecord(entries)) return config
+  const writing = isRecord(patch[table]) ? patch[table] : {}
+  // The install path moves with the app's version and channel, so the program is known by its file name.
+  const runsIt = (entry: unknown) => isRecord(entry) && Array.isArray(entry.args)
+    && typeof entry.args[0] === 'string' && entry.args[0].split(/[\\/]/).pop() === program
+  return { ...config, [table]: Object.fromEntries(Object.entries(entries).filter(
+    ([name, entry]) => Object.hasOwn(writing, name) || !names.includes(name) || !runsIt(entry))) }
 }
 
 const overlayWrites = new Map<string, Promise<void>>()
@@ -381,7 +398,7 @@ export async function applySessionMaterialization(input: {
       ? 'Session workspace artifact'
       : 'Session artifact')
     const terminal = artifact.terminalOwned ? input.terminal : undefined
-    if (terminal) within(resolve(guguHome, 'runtime-sessions'), file, 'Terminal artifact')
+    if (terminal) within(resolve(homePath(guguHome, 'runtime-sessions')), file, 'Terminal artifact')
     if (terminal?.start !== 'reattach') await atomicWrite(file, artifact.content, artifact.mode)
     if (terminal) await terminal.record(file)
   }

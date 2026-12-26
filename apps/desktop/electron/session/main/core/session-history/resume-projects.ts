@@ -6,7 +6,7 @@ import { canonicalPath, placeUnder } from '@gugu/session-core/files';
 import { appShutdownSignal } from '@main/app/app-shutdown';
 import { isAppKeptDirectory } from '@main/core/projects/app-kept-directory';
 import { readCodexTasks } from '@main/core/session-import/codex-task-process';
-import { getLocalSessionSource, offersLocalSessions } from '@main/core/session-import/host-source';
+import { getLocalSessionSource, hasLocalSessionSource } from '@main/core/session-import/host-source';
 import { log } from '@main/lib/logger';
 import {
   SESSION_HOME_SECTION_KEY,
@@ -101,7 +101,7 @@ function lastWords({ head, tail }: Pick<LocalSessionPreview, 'head' | 'tail'>, b
 
 export async function listResumeProjects(params: { limit: number; mode?: 'cached' | 'fresh' }): Promise<ResumeProjectsPage> {
   // A host with no transcripts of its own (the web build) has nothing to offer.
-  if (!offersLocalSessions()) return { projects: [], pending: 0 };
+  if (!hasLocalSessionSource()) return { projects: [], pending: 0 };
   // Both spellings: macOS names its temporary folder by a link (/var → /private/var).
   const temporary = [...new Set([tmpdir(), await realpath(tmpdir()), ...(process.platform === 'win32' ? [] : ['/tmp', '/private/tmp'])])].map((path) => canonicalPath(path));
   return resumeProjects(params, {

@@ -1,4 +1,4 @@
-import { customModelEfforts, customModelRefFromOption, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelSentEffort, customModelServedEntry, runtimeModelId, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { platformEffortFacts, resolveCreateEfforts, type CreateEffortsInput } from '@shared/core/agents/create-efforts';
 import { platformOptionId } from '@shared/platform-model-id';
 import { metadataSeparator } from '@/i18n/format'
@@ -21,16 +21,19 @@ export function resolveComposerTargetEfforts(
     platformModel: string | null;
     platformModels: Parameters<typeof platformEffortFacts>[1];
     customModels?: readonly CustomModelConnection[];
+    /** The engine the levels are for: how it reaches a custom connection decides what that connection's model has. */
+    agent: Parameters<typeof customModelServedEntry>[2];
   }
 ) {
-  const { model, platformModel, platformModels, customModels, ...harness } = input;
+  const { model, platformModel, platformModels, customModels, agent, ...harness } = input;
   const custom = customModelRefFromOption(model);
-  const entry = custom ? customModels?.find(connection => connection.id === custom.connectionId)
-    ?.models.find(choice => choice.id === custom.modelId) : undefined;
+  const connection = custom ? customModels?.find(({ id }) => id === custom.connectionId) : undefined;
+  const entry = customModelServedEntry(connection?.models.find(({ id }) => id === custom?.modelId), connection, agent);
   const customEfforts = customModelEfforts(entry, harness.effortCapability);
   if (custom && !customEfforts) return null;
   return resolveCreateEfforts({
     ...harness,
+    effortCapability: customModelEffortCapability(harness.effortCapability, customEfforts),
     model: harness.effortCapability?.kind === 'model-catalog' && (platformModel || custom)
       ? (platformModel ? platformOptionId(platformModel) : model) : runtimeModelId(model) ?? null,
     platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(platformModel, platformModels),
@@ -79,4 +82,37 @@ export function localizeEffortOptions(options: Options | null, translate: Transl
     };
   }
   return localized;
+}
+
+/**
+ * A custom model's recorded level as a chat that is not running shows it: the one its start will send
+ * (`customModelSentEffort`, the rule the launch uses), which is another one when the model cannot be given this.
+ */
+export function shownCustomEffort(input: {
+  customModels: readonly CustomModelConnection[] | undefined;
+  ref: CustomModelRef;
+  agent: Parameters<typeof customModelServedEntry>[2];
+  effortCapability: Parameters<typeof customModelSentEffort>[1];
+  recorded: string;
+}): string | undefined {
+  const connection = input.customModels?.find(({ id }) => id === input.ref.connectionId);
+  const entry = customModelServedEntry(connection?.models.find(({ id }) => id === input.ref.modelId), connection, input.agent);
+  return customModelSentEffort(entry, input.effortCapability, input.recorded) ?? undefined;
+}
+
+/** The terminal chat's level: a custom model's as its launch sends it, else the recorded one where the model lists it. */
+export function shownTerminalEffort(input: {
+  optionId: string | null | undefined;
+  recorded: string | null;
+  options: Record<string, unknown> | null | undefined;
+  customModels: readonly CustomModelConnection[] | undefined;
+  providerId: string;
+  capabilities: (NonNullable<Parameters<typeof customModelServedEntry>[2]>['capabilities'] & { effort: Parameters<typeof customModelSentEffort>[1] }) | null | undefined;
+}): string | undefined {
+  const { recorded, capabilities, providerId } = input;
+  if (!recorded) return undefined;
+  const ref = customModelRefFromOption(input.optionId);
+  if (!ref) return input.options?.[recorded] ? recorded : undefined;
+  return shownCustomEffort({ customModels: input.customModels, ref, recorded, effortCapability: capabilities?.effort,
+    agent: capabilities ? { id: providerId, capabilities } : undefined });
 }

@@ -4,6 +4,11 @@ import { SubscriptionConnections } from '@renderer/features/settings/subscriptio
 import { observer } from 'mobx-react-lite';
 import { composerDrafts } from '../composer-drafts';
 import { useCreateSessionCallback } from '../create-session-modal/use-create-session-callback';
+import { draftPermissionMode } from './initial-session-derive';
+import { NewSessionComposer } from '../new-session-composer';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import type { GuguPermissionMode } from '@gugu/session-core/acp';
+import type { AgentCapabilities } from '@shared/core/agents/agent-payload';
 import type { CreateSessionState } from '../create-session-modal/use-create-session-state';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
@@ -18,6 +23,9 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionPageStore: () => ({ workspaceId: 'workspace' }),
   sessionViewKind: () => 'ready',
   asProvisioned: (value: unknown) => value,
+}));
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async original => ({
+  ...(await original<object>()), lookupPageSessions: () => ({ archiveSession: mocks.archiveSession }),
 }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'fixture-owner' } }) }));
 vi.mock('@renderer/lib/shell-port', async original => {
@@ -59,6 +67,7 @@ import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
 // 弹窗走真 store（不 mock）—— 这样「点了去登录之后到底开了哪个窗」是**真**走了一遍
 // `wrapArgs`（先关当前窗、再回调）的读数，而不是我自己摆的一个假通道。
+import { appState } from '@renderer/lib/stores/app-state';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { buildInitialSession } from '../create-session-modal/build-create-session-params';
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
@@ -87,6 +96,8 @@ const mocks = vi.hoisted(() => ({
   customModels: [] as unknown[],
   createSession: vi.fn(),
   sendMessage: vi.fn(),
+  sessionSnapshot: vi.fn(),
+  archiveSession: vi.fn(async () => ({ archived: [], unreached: [] })),
   created: vi.fn(),
   setProviderOverride: vi.fn(),
   invoke: vi.fn(),
@@ -127,6 +138,8 @@ vi.mock('@gugu/session-ui/react/components', () => ({
   // 底排渐进披露:这些用例验的是完整形态,所以这里恒回「还有地方」。
   // 收起形态另有真机取证;❌ 别在这里让它随档位变 —— 那会把两种形态混进同一批断言。
   useToolbarOutOfRoom: () => false,
+  composerModelTriggerLabel: (label: string) => label,
+  composerTriggerEffort: () => undefined,
   ChatComposer: (props: unknown) => {
     mocks.lastChatComposerProps = props;
     const { editorApiRef } = props as { editorApiRef?: React.Ref<PromptEditorRef> };
@@ -188,6 +201,7 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
 });
 
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
+  getGitRepositoryStore: vi.fn(),
   getProjectManagerStore: vi.fn(() => ({ projects: new Map() })),
   asMounted: vi.fn(() => undefined),
   getProjectStore: vi.fn(() => undefined),
@@ -546,7 +560,7 @@ vi.mock('@renderer/lib/ipc', () => {
     // The Gugu group's gate is the machine's answer, read with its harness catalog.
     agents: { modelCatalog: async () => ({ state: harnessCatalogRef.current, refreshing: false, gugu: guguOfferRef.current }) },
     sessions: { sendMessage: mocks.sendMessage },
-    sessionTimeline: { sessionStart: async () => ({ ok: true }) },
+    sessionTimeline: { sessionStart: async () => ({ ok: true }), sessionSnapshot: mocks.sessionSnapshot },
     issues: {
       searchIssues: vi.fn(),
       getIssueContext: vi.fn(),
@@ -564,7 +578,11 @@ vi.mock('@renderer/lib/ipc', () => {
 });
 
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: mocks.placeFolderFile }));
-vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.sendMessage, holdTurnFile: mocks.holdTurnFile }));
+/** What this computer still has to send, by session, and whether that can be told. */
+const outbox = vi.hoisted(() => ({ available: true, waiting: [] as string[] }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.sendMessage, holdTurnFile: mocks.holdTurnFile,
+  sessionInputOutboxAvailable: () => outbox.available,
+  queuedSessionInputs: (sessionId: string) => outbox.available ? outbox.waiting.filter((id) => id === sessionId).map((id) => ({ id: 'waiting', sessionId: id })) : [] }));
 
 vi.mock('@renderer/utils/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn() },
@@ -636,15 +654,20 @@ vi.mock('@renderer/features/sessions/use-effective-provider', () => ({
     initialOverride?: string,
     _sessionpageSurface?: string,
     rememberedProviderId?: string | null
-  ) => ({
-    providerId: effectiveProviderRef.noProviderSelected
-      ? null
-      : (initialOverride ?? rememberedProviderId ?? 'claude'),
-    setProviderOverride: mocks.setProviderOverride,
-    createDisabled: effectiveProviderRef.noProviderSelected,
-    chosenByUser: true,
-    known: true,
-  }),
+  ) => {
+    const [picked, setPicked] = React.useState<string | null>(null);
+    const providerOverride = picked ?? initialOverride ?? null;
+    return {
+      providerId: effectiveProviderRef.noProviderSelected
+        ? null
+        : (providerOverride ?? rememberedProviderId ?? 'claude'),
+      providerOverride,
+      setProviderOverride: (id: string | null) => { mocks.setProviderOverride(id); setPicked(id); },
+      createDisabled: effectiveProviderRef.noProviderSelected,
+      chosenByUser: true,
+      known: true,
+    };
+  },
 }));
 
 type InitialSessionOptions = Parameters<typeof useInitialSessionState>[3];
@@ -1084,7 +1107,7 @@ describe('useInitialSessionState', () => {
     revoke.mockRestore();
   });
 
-  it('post-create send failure returns only text and a remounted retry sends once without recreating', async () => {
+  it('a first message that did not go returns to the box with its file; a remounted send makes another agent once', async () => {
     const key = 'remount-local-retry';
     composerDrafts.set(key, 'original caption');
     const pending = deferCreation();
@@ -1100,14 +1123,13 @@ describe('useInitialSessionState', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('fixture-send-failed');
     await remountCreation(key, true);
     await act(async () => latestCreation?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
-    expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(Array(2).fill('original caption\n\n[original.txt](gugu-file://item-original.txt)'));
-    expect(latestState?.prompt).toBe('new caption');
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(['original caption', 'original caption\nnew caption'].map((words) => `${words}\n\n[original.txt](gugu-file://item-original.txt)`));
+    expect(latestState?.prompt).toBe('');
     expect(mocks.created).toHaveBeenCalledOnce();
   });
 
-  it('a pure attachment send failure keeps its retry until added text resends to the same task', async () => {
+  it('a lone attachment that did not go is sent with the text added since, to another agent', async () => {
     const key = 'attachment-only-retry';
     composerDrafts.set(key, '');
     const pending = deferCreation();
@@ -1121,11 +1143,11 @@ describe('useInitialSessionState', () => {
     await remountCreation(key, true);
     await act(async () => latestState?.setPrompt('retry this image'));
     await act(async () => latestCreation?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
     expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
-    expect(mocks.sendMessage.mock.calls[1]?.[0].sessionId).toBe(mocks.sendMessage.mock.calls[0]?.[0].sessionId);
-    expect(mocks.sendMessage.mock.calls[1]?.[0].text).toBe('[image.png](gugu-file://item-image.png)');
-    expect(latestState?.prompt).toBe('retry this image');
+    expect(mocks.sendMessage.mock.calls[1]?.[0].sessionId).not.toBe(mocks.sendMessage.mock.calls[0]?.[0].sessionId);
+    expect(mocks.sendMessage.mock.calls[1]?.[0].text).toBe('retry this image\n\n[image.png](gugu-file://item-image.png)');
+    expect(latestState?.prompt).toBe('');
   });
 
   /** placeFolderFile as the fixture has it, except that the named file fails the first time it is placed. */
@@ -1208,7 +1230,7 @@ describe('useInitialSessionState', () => {
     }
   });
 
-  it('discarding a failed task retry lets a reopened composer create a different task', async () => {
+  it('discarding a draft whose first message did not go lets a reopened composer create a different task', async () => {
     const key = 'discard-retry';
     composerDrafts.set(key, 'old task caption');
     const pending = deferCreation();
@@ -1226,26 +1248,6 @@ describe('useInitialSessionState', () => {
     expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(['old task caption', 'a different task']);
     expect(mocks.sendMessage.mock.calls[1]?.[0].sessionId).not.toBe(mocks.sendMessage.mock.calls[0]?.[0].sessionId);
     expect(latestState?.prompt).toBe('');
-  });
-
-  it('clearing an idle failed retry abandons it only after its last chip is removed', async () => {
-    const key = 'clear-idle-retry';
-    composerDrafts.set(key, 'old task caption');
-    const pending = deferCreation();
-    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
-    await renderCreation(key, true);
-    await act(async () => latestCreation?.handleCreateSession());
-    await act(async () => pending.resolve());
-    await act(async () => latestState?.enqueueAttachments([new File(['new'], 'new.txt')]));
-    await act(async () => latestState?.setPrompt(''));
-    expect(composerDrafts.forKey(key).pendingMessage).not.toBeNull();
-    await act(async () => latestState?.setAttachments([]));
-    expect(composerDrafts.forKey(key).pendingMessage).toBeNull();
-    await act(async () => latestState?.setPrompt('a different task'));
-    mocks.createSession.mockResolvedValueOnce(undefined);
-    await act(async () => latestCreation?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledTimes(2);
-    expect(mocks.sendMessage.mock.calls.map(([message]) => message.text)).toEqual(['old task caption', 'a different task']);
   });
 
   it('an external draft writer only changes the unsubmitted input during creation', async () => {
@@ -1418,6 +1420,24 @@ describe('useInitialSessionState', () => {
     expect(latestState?.provider).toBe('codex');
   });
 
+  it('two boxes open side by side key what they show by their own agent', async () => {
+    settingsStore.set('defaultAgent', 'claude');
+    remember({ provider: 'claude' });
+    const boxes: Record<string, InitialSessionState> = {};
+    function Box({ name }: { name: string }) {
+      boxes[name] = useInitialSessionState('project-1');
+      return null;
+    }
+    const open = (...names: string[]) => act(async () => root.render(names.map((name) => React.createElement(Box, { key: name, name }))));
+    await open('left', 'right');
+    await act(async () => { boxes.left!.setProvider('codex'); });
+    await act(async () => { boxes.right!.setProvider('claude'); });
+    expect(boxes.left!.controlsFrom).not.toBe(boxes.right!.controlsFrom);
+    // A box opened afterwards starts from the last pick, and finds what that box kept.
+    await open('left', 'right', 'later');
+    expect(boxes.later!.controlsFrom).toBe(boxes.right!.controlsFrom);
+  });
+
   // 阴控:正在编辑一条已存记录(自动化)时,改的是那条记录的属性,❌ 不写进全局的「我上次选的」。
   it('does not record a pick made while editing a stored record', async () => {
     await act(async () => {
@@ -1451,10 +1471,9 @@ describe('useInitialSessionState', () => {
   });
 
   // 终端开关默认关:新会话走通用视角。
-  it('clears project-specific issue and permission choices while preserving the draft prompt', async () => {
+  it('clears project-specific issue choices and keeps the prompt and the picked permission when the project changes', async () => {
     const options = { resetPromptOnProjectChange: false };
     await renderProbe('project-1', options);
-    const defaultPermission = latestState?.permissionMode;
 
     await act(async () => {
       latestState?.setPrompt('Preserve this draft');
@@ -1473,7 +1492,7 @@ describe('useInitialSessionState', () => {
     expect(latestState?.issueContext).toBeNull();
     expect(latestState?.issueContextEditorOpen).toBe(false);
     expect(latestState?.issueMentionContexts).toEqual({});
-    expect(latestState?.permissionMode).toBe(defaultPermission);
+    expect(latestState?.permissionMode).toBe('full-access');
   });
 
   it('removes one issue mention context without removing other issues', async () => {
@@ -3239,5 +3258,293 @@ describe('first-use model defaults (#7582)', () => {
 
   it('uses the free default when Claude’s preferred model is unavailable', () => {
     expect(resolvePlatformModel({ ...catalog, models: [luna] }, 'claude', undefined, null, false)).toBe(luna.id);
+  });
+});
+
+describe('the permission picked in the box is the one the agent starts with', () => {
+  let root: Root;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+    followRendererSession('SIGNED_IN', 'fixture-owner');
+    mocks.invoke.mockRejectedValue(new Error('No handler registered'));
+    mocks.createSession.mockReset().mockResolvedValue(undefined);
+    harnessCatalog(READY_CATALOG);
+    settingsStore.reset();
+    settingsStore.set('sessions', { autoGenerateName: false, autoApproveByDefault: true, includeIssueContextByDefault: false });
+    // The engines' own declarations, not the fixtures above: what a tier becomes for each is read from them.
+    agentFixtureRef.current = (['codex', 'claude', 'pi', 'hermes', 'mimocode'] as const).map((id) => ({
+      id, name: id, installOptions: [], status: 'available', reading: 'installed', capabilities: pluginRegistry.get(id)!.capabilities,
+    }));
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost' });
+    vi.stubGlobal('window', dom.window);
+    vi.stubGlobal('document', dom.window.document);
+    vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
+    vi.stubGlobal('Event', dom.window.Event);
+    vi.stubGlobal('localStorage', dom.window.localStorage);
+    root = createRoot(dom.window.document.getElementById('root')!);
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    agentFixtureRef.current = undefined;
+    composerDrafts.discard('box');
+    vi.unstubAllGlobals();
+  });
+
+  type Engine = 'codex' | 'claude';
+  const ASK = { codex: ':read-only', claude: 'default' };
+  const render = (props: Partial<React.ComponentProps<typeof NewSessionComposer>> & { computer?: string; engine?: Engine }) => {
+    const { computer = 'local', engine = 'codex', ...rest } = props;
+    return act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient },
+      React.createElement(NewSessionComposer, { key: computer, draftKey: 'box', projectId: undefined, workspaceId: rest.projectId ? `${rest.projectId}-root` : null, preferredProvider: engine, ...rest }))));
+  };
+  const pickAsk = async () => {
+    expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+    await act(async () => chatComposerProps().onPermissionModeChange?.('read-only'));
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+  };
+  const send = () => act(async () => chatComposerProps().onSubmit('touch a file'));
+  /** The engine's own name of the tier the session was created with. */
+  const startedAs = (engine: Engine | 'pi' | 'hermes' | 'mimocode') => {
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    const { permissionMode } = (mocks.createSession.mock.calls[0]![0] as { sessionConfig: { initialSession: { permissionMode: GuguPermissionMode } } }).sessionConfig.initialSession;
+    const { autoApprove } = pluginRegistry.get(engine)!.capabilities;
+    return autoApprove.kind === 'supported' ? autoApprove.modes?.[permissionMode]?.id : undefined;
+  };
+
+  it.each([
+    ['codex', {}], ['claude', {}],
+    ['codex', { birthChatId: 'chat-1', agentCardChatId: 'chat-1' }], ['claude', { birthChatId: 'chat-1', agentCardChatId: 'chat-1' }],
+  ] as const)('%s, sent before a folder is chosen %j', async (engine, group) => {
+    let choose!: (chosen: boolean) => void;
+    const askFolder = () => new Promise<boolean>((resolve) => { choose = resolve; });
+    composerDrafts.set('box', 'touch a file');
+    await render({ engine, ...group, askFolder });
+    await pickAsk();
+    await send();
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    await render({ engine, ...group, projectId: 'project-1' });
+    await act(async () => choose(true));
+    expect(startedAs(engine)).toBe(ASK[engine]);
+  });
+
+  it.each(['codex', 'claude'] as const)('%s, another folder', async (engine) => {
+    composerDrafts.set('box', 'touch a file');
+    await render({ engine, projectId: 'project-1' });
+    await pickAsk();
+    await render({ engine, projectId: 'project-2' });
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    await send();
+    expect(startedAs(engine)).toBe(ASK[engine]);
+  });
+
+  it('leaving the page and coming back', async () => {
+    composerDrafts.set('box', 'touch a file');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await act(async () => root.render(null));
+    await render({ projectId: 'project-1' });
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    await send();
+    expect(startedAs('codex')).toBe(ASK.codex);
+  });
+
+  it('a folder on another computer, which opens the box anew', async () => {
+    composerDrafts.set('box', 'touch a file');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await render({ projectId: 'project-2', computer: 'other-computer' });
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    await send();
+    expect(startedAs('codex')).toBe(ASK.codex);
+  });
+
+  it.each(['codex', 'claude'] as const)('%s, picked for the next one while the last is still being created', async (engine) => {
+    let created!: () => void;
+    mocks.createSession.mockImplementationOnce(() => new Promise<void>((resolve) => { created = resolve; }));
+    composerDrafts.set('box', 'the first');
+    await render({ engine, projectId: 'project-1' });
+    await send();
+    await act(async () => composerDrafts.forKey('box').setPrompt('the second'));
+    await pickAsk();
+    await act(async () => created());
+    expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+    mocks.createSession.mockClear();
+    await send();
+    expect(startedAs(engine)).toBe(ASK[engine]);
+  });
+
+  it('picked for the first and left alone: the next one opens with it, and shows nothing else on the way', async () => {
+    let created!: () => void;
+    mocks.createSession.mockImplementationOnce(() => new Promise<void>((resolve) => { created = resolve; }));
+    remember({ provider: 'codex', permissionMode: 'full-access' });
+    composerDrafts.set('box', 'the first');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await send();
+    await act(async () => composerDrafts.forKey('box').setPrompt('the second'));
+    const shown = new Set<unknown>();
+    let props = mocks.lastChatComposerProps;
+    Object.defineProperty(mocks, 'lastChatComposerProps', { configurable: true, get: () => props, set: (next: ChatComposerProps) => { props = next; shown.add(next.selectedPermissionMode); } });
+    try { await act(async () => created()); }
+    finally { Object.defineProperty(mocks, 'lastChatComposerProps', { configurable: true, writable: true, value: props }); }
+    expect(composerDrafts.forKey('box').permissionMode).toBeNull();
+    expect([...shown]).toEqual(['read-only']);
+  });
+
+  describe('a first message that did not go: the next send makes another agent, with what is picked now', () => {
+    const file = { chip: { id: 'f', name: 'a.txt', kind: 'file', mimeType: 'text/plain' }, file: new File(['x'], 'a.txt') };
+    const empty = { ok: true, value: { turns: [], hasOlder: false } };
+    const nav = appState.navigation as unknown as { viewParamsStore: Record<string, unknown>; currentViewId?: string; navigate?: unknown; forgetViewParams?: unknown };
+    const madeAs = () => mocks.createSession.mock.calls.map(([made]) => (made as { sessionConfig: { initialSession: { id: string; permissionMode: string } } }).sessionConfig.initialSession);
+    /** The box after its first message did not go; the person is on the new agent's page unless `elsewhere`. */
+    const failOnce = async ({ elsewhere = false, meanwhile = '' } = {}) => {
+      mocks.sessionSnapshot.mockReset().mockResolvedValue(empty);
+      mocks.createSession.mockImplementation(async (made: { sessionConfig: { initialSession: { id: string } } }, options?: { onOptimistic?: () => void }) => {
+        options?.onOptimistic?.();
+        nav.viewParamsStore.session = { sessionId: made.sessionConfig.initialSession.id };
+        nav.currentViewId = elsewhere ? 'screen' : 'session';
+        if (meanwhile) composerDrafts.forKey('box').setPrompt(meanwhile);
+      });
+      nav.navigate = mocks.navigate;
+      nav.forgetViewParams = () => { delete nav.viewParamsStore.session; };
+      mocks.sendMessage.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+      const draft = composerDrafts.forKey('box');
+      composerDrafts.set('box', 'the first');
+      await render({ projectId: 'project-1' });
+      await act(async () => draft.setPending([file as never]));
+      await send();
+      await vi.waitFor(() => expect(draft.creating).toBe(false));
+      return draft;
+    };
+    const again = async (draft: ReturnType<typeof composerDrafts.forKey>) => { await send(); await vi.waitFor(() => expect(draft.creating).toBe(false)); };
+
+    it('sent again until it goes, one agent is left', async () => {
+      const draft = await failOnce();
+      mocks.sendMessage.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+      await again(draft);
+      expect(mocks.archiveSession).not.toHaveBeenCalled();
+      await again(draft);
+      const [first, second, third] = madeAs().map(({ id }) => id);
+      expect(mocks.sendMessage.mock.calls.map(([message]) => message.sessionId)).toEqual([second, third]);
+      expect(mocks.archiveSession.mock.calls).toEqual([[first], [second]]);
+      expect([draft.prompt, draft.pending]).toEqual(['', []]);
+    });
+
+    it('starts with the permission picked since', async () => {
+      const draft = await failOnce();
+      await pickAsk();
+      await again(draft);
+      expect(madeAs().map(({ permissionMode }) => permissionMode)).toEqual(['full-access', 'read-only']);
+    });
+
+    it.each([
+      ['something was said to it since', { ok: true, value: { turns: [{ id: 't', items: [] }], hasOlder: false } }],
+      ['its record cannot be read', { ok: false, error: { code: 'unreachable', message: 'offline' } }],
+    ])('keeps the first agent when %s', async (_why, record) => {
+      const draft = await failOnce();
+      mocks.sessionSnapshot.mockResolvedValue(record);
+      await again(draft);
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+      expect(mocks.archiveSession).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a message to it still waits on this computer', () => { outbox.waiting = [madeAs()[0]!.id]; }],
+      ['what waits on this computer cannot be told', () => { outbox.available = false; }],
+      ['a message to it waits on its machine', () => {
+        mocks.sessionSnapshot.mockResolvedValue({ ok: true, value: { turns: [], hasOlder: false, queuedPrompts: [{ id: 'q', text: 'said to the first' }] } });
+      }],
+    ])('keeps the first agent when %s', async (_why, arrange) => {
+      const draft = await failOnce();
+      arrange();
+      try { await again(draft); } finally { outbox.waiting = []; outbox.available = true; }
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+      expect(mocks.archiveSession).not.toHaveBeenCalled();
+    });
+
+    it('sends what was in the box when it was sent again: what is written or attached after that stays', async () => {
+      const draft = await failOnce();
+      let answer!: (record: unknown) => void;
+      mocks.sessionSnapshot.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      mocks.sendMessage.mockClear();
+      const late = { chip: { id: 'late', name: 'late.txt', kind: 'file', mimeType: 'text/plain' }, file: new File(['y'], 'late.txt') };
+      await send();
+      await act(async () => { draft.setPrompt('the second'); draft.setPending([late as never]); });
+      await act(async () => answer(empty));
+      await vi.waitFor(() => expect(draft.creating).toBe(false));
+      expect(mocks.sendMessage).toHaveBeenCalledOnce();
+      expect(mocks.sendMessage.mock.calls[0]![0].text).toContain('the first');
+      expect([draft.prompt, draft.pending]).toEqual(['the second', [late]]);
+    });
+
+    it('goes back to the box, which says why and keeps what was written since', async () => {
+      const draft = await failOnce({ meanwhile: 'the second' });
+      expect(mocks.navigate).toHaveBeenLastCalledWith('new-session');
+      expect(draft.prompt).toBe('the first\nthe second');
+      expect(draft.pending).toEqual([file]);
+      expect(draft.deliveryError).not.toBeNull();
+    });
+
+    it('leaves the person where they are when they have gone elsewhere', async () => {
+      const draft = await failOnce({ elsewhere: true });
+      expect(mocks.navigate).not.toHaveBeenCalledWith('new-session');
+      expect(draft.prompt).toBe('the first');
+    });
+  });
+
+  it('is gone with the sent draft: a box nobody picked in starts from the last used one', async () => {
+    composerDrafts.set('box', 'touch a file');
+    await render({ projectId: 'project-1' });
+    await pickAsk();
+    await send();
+    expect(startedAs('codex')).toBe(ASK.codex);
+    expect(composerDrafts.forKey('box').permissionMode).toBeNull();
+    await act(async () => remember({ provider: 'codex', permissionMode: 'full-access' }));
+    expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+    await render({ projectId: 'project-2' });
+    expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
+  });
+
+  describe('after changing the agent', () => {
+    const change = (id: string) => act(async () => chatComposerProps().onAgentChange?.(id));
+    const codexAsk = async () => {
+      composerDrafts.set('box', 'touch a file');
+      remember({ provider: 'codex' });
+      await render({ projectId: 'project-1', preferredProvider: undefined });
+      await pickAsk();
+    };
+
+    it.each([
+      ['pi', 'read-only', 'approval-required'],
+      // These two have no tier that asks before everything: the box says which one it is instead.
+      ['hermes', 'edit', 'default'],
+      ['mimocode', 'edit', 'build'],
+    ] as const)('%s shows the tier it starts with: %s', async (id, tier, native) => {
+      await codexAsk();
+      await change(id);
+      expect(chatComposerProps().selectedPermissionMode).toBe(tier);
+      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toContain(tier);
+      await send();
+      expect(startedAs(id)).toBe(native);
+    });
+
+    it('the pick comes back with an agent that has it', async () => {
+      await codexAsk();
+      await change('hermes');
+      await change('codex');
+      expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
+      await send();
+      expect(startedAs('codex')).toBe(ASK.codex);
+    });
+  });
+
+  it('a tier only the chat panel can hold is not used in the terminal', () => {
+    const draft = (id: 'pi' | 'antigravity', sessionpageSurface: 'acp' | 'tui') => draftPermissionMode({
+      capabilities: pluginRegistry.get(id)!.capabilities as unknown as AgentCapabilities, providerId: id, unattended: false,
+      autoApproveByDefault: true, lastStartedConfiguration: null, permissionModeOverride: 'read-only', sessionpageSurface,
+    }).permissionMode;
+    expect([draft('pi', 'acp'), draft('antigravity', 'acp')]).toEqual(['read-only', 'read-only']);
+    expect([draft('pi', 'tui'), draft('antigravity', 'tui')]).toEqual(['full-access', 'edit']);
   });
 });
