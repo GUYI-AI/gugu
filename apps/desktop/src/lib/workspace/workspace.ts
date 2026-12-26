@@ -81,10 +81,12 @@ export const useInterface = <T>(name: string, initial: T): [T, (value: T) => voi
 
 /**
  * Keep a MobX value in a field: written whenever it changes structurally, never at once (register after restoring, so
- * the restored value is not written back). Returns the disposer; the field stays, it is what comes back next time.
+ * the restored value is not written back). Returns the disposer; the field stays, it is what comes back next time. It is
+ * the account's it was registered under: once another is shown, nothing more is written.
  */
 export function keepInWorkspace(node: WorkspaceNode, field: string, get: () => unknown): () => void {
-  return reaction(get, (value) => writeWorkspace(node, field, value), { equals: comparer.structural, fireImmediately: false })
+  const account = accountNow()
+  return reaction(get, (value) => { if (account === null || account === accountNow()) writeWorkspace(node, field, value) }, { equals: comparer.structural, fireImmediately: false })
 }
 
 // Nodes whose chat, session or project is gone, by account (their keys): they take no writes (a view unmounting after the

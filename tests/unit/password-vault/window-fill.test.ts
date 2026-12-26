@@ -17,7 +17,7 @@ const h = vi.hoisted(() => {
   return { root: '', keys: undefined as unknown as VaultKeyProtector, person: undefined as unknown as (...args: unknown[]) => Promise<PasswordUiReply>,
     tabs: [] as { browserId: string; sessionId: string; tab: unknown }[], filled: [] as { tab: unknown; values: string[] }[],
     inFront: [] as string[], typing: undefined as Promise<void> | undefined, asks: [] as { view: PasswordRequestView; reject: () => unknown }[],
-    callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown> }
+    callWindow: undefined as unknown as (method: string, payload: unknown) => Promise<unknown>, stopping: undefined as Promise<void> | undefined }
 })
 vi.mock('electron', () => ({ app: { getPath: () => h.root, once() {} }, ipcMain: { handle: (_channel: string, answer: typeof h.person) => { h.person = answer } } }))
 vi.mock('../../../apps/desktop/electron/server/window-calls', () => ({ callWindow: (method: string, payload: unknown) => h.callWindow(method, payload) }))
@@ -40,10 +40,10 @@ vi.mock('../../../apps/desktop/electron/password-vault/credential/vault-agent-pa
   fill = async (_review: unknown, _fills: string[], values: Buffer[]) => { h.filled.push({ tab: this.tab, values: values.map(value => value.toString('utf8')) }); await h.typing; return true }
   passwordPresent = async () => undefined
 } } })
-vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: async (view: PasswordRequestView, reject: () => unknown) => { h.asks.push({ view, reject }) } }))
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => h.stopping, openPasswordRequest: async (view: PasswordRequestView, reject: () => unknown) => { h.asks.push({ view, reject }) } }))
 import * as window from '../../../apps/desktop/electron/password-vault/beta-host'
 import { createServerPasswordAgent } from '../../../apps/desktop/electron/password-vault/server-agent'
-import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL } from '../../../apps/desktop/electron/password-vault/server-delivery'
+import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from '../../../apps/desktop/electron/password-vault/server-delivery'
 import { passwordWindowRelayHandlers } from '../../../apps/desktop/electron/password-vault/window-relay'
 
 const a = randomUUID(), b = randomUUID(), device = randomUUID(), agentId = randomUUID(), sessionId = randomUUID()
@@ -61,6 +61,8 @@ function openTab(session = sessionId, at = url) {
 const callWindow = async (method: string, payload: unknown) => {
   expect(method).toBe(PASSWORD_WINDOW_CALL)
   if (!linked) throw Object.assign(new Error('No window of this computer is connected'), { code: 'window_absent' })
+  // The link's own refusal (server/ssh-link-ipc.ts): the window shows another account.
+  if (shown && shown !== a) throw new PasswordAccountNotShownError()
   return JSON.parse(JSON.stringify(await window.answerPasswordWindowCall(JSON.parse(JSON.stringify(payload)), a))) as { result?: unknown }
 }
 /** The Agent in its account's process, whose only way to the window is that link. */
@@ -70,7 +72,7 @@ const agent = () => createServerPasswordAgent({
   describe: () => ({ agentName: '研究助理', sessionTitle: '登录' }),
   deliver: async (session, requestId, status) => { expect(session).toBe(sessionId); told.push(`${requestId}:${status}`) },
   deliverSave: async (_session, requestId, status) => { told.push(`${requestId}:${status}`) },
-  home: () => h.root, privateLogin: null,
+  home: () => h.root, privateLogin: null, runs: null,
 })
 const ask = (process: ReturnType<typeof agent>, input: { browserId?: string } = {}) =>
   process.request(context, new AbortController().signal, { url, fill, ...input }) as Promise<{ requestId: string; status: string }>
@@ -88,7 +90,7 @@ const poll = () => vi.advanceTimersByTimeAsync(3_100)
 async function show(account: string | null) { shown = account; await window.passwordVaultOwnerChanged(account) }
 
 beforeEach(async () => {
-  shown = a; linked = true; told = []; toldByWindow = []; h.callWindow = callWindow
+  shown = a; linked = true; told = []; toldByWindow = []; h.callWindow = callWindow; h.stopping = undefined
   h.tabs.length = h.filled.length = h.asks.length = h.inFront.length = 0
   h.root = await mkdtemp(join(await realpath(tmpdir()), 'password-window-fill-'))
   vi.stubEnv('GUGU_HOME', h.root)
@@ -153,6 +155,16 @@ describe('password_fill of an Agent whose account has its own process: the windo
     expect(h.filled).toEqual([])
   })
 
+  it('says that another request is waiting, not whose or for which website, and takes the next one after it', async () => {
+    openTab()
+    const process = agent(), first = await ask(process), second = await ask(process) as unknown
+    expect(second).toEqual({ status: 'busy', retry: true, error: expect.stringContaining('try again when it is done') })
+    expect(JSON.stringify(second)).not.toMatch(new RegExp(`研究助理|登录|${new URL(site).hostname}|${first.requestId}`))
+    expect(h.asks).toHaveLength(1)
+    await person({ type: 'decide', requestId: first.requestId, decision: 'reject' })
+    expect(await ask(process)).toMatchObject({ status: 'pending' })
+  })
+
   it('fills in at once, without asking, for an Agent always allowed', async () => {
     openTab()
     const process = agent(), first = await ask(process)
@@ -199,7 +211,7 @@ describe('a Gugu server and a phone of the account ask a computer whose account 
     ownerId: async () => a, thisDevice: async () => elsewhere, desktops: async () => [device],
     call: (_device, payload) => asked(PASSWORD_AGENT_RPC, payload), describe: () => ({ agentName: '服务器上的助理', sessionTitle: '登录' }),
     deliver: async (_session, requestId, status) => { told.push(`${requestId}:${status}`) }, deliverSave: async (_session, requestId, status) => { told.push(`${requestId}:${status}`) },
-    home: () => h.root, privateLogin: async (_session, { account, password }) => { typed.push({ account, password }); return { status: 'submitted_unconfirmed' } },
+    home: () => h.root, runs: null, privateLogin: async (_session, { account, password }) => { typed.push({ account, password }); return { status: 'submitted_unconfirmed' } },
   })
   const signIn = async (agentThere: ReturnType<typeof server>) => {
     const { items } = await agentThere.list(context) as { items: { credentialId: string }[] }
@@ -250,7 +262,13 @@ describe('a request nobody can answer any more ends at once, and the Agent is to
     openTab()
     const process = agent(), { requestId } = await ask(process)
     const saving = await process.save(context, { origin: site, account: 'new' }) as { requestId: string }
+    const stays = Promise.withResolvers<void>()
+    h.stopping = stays.promise
     await show(b)
+    await poll()
+    // The account's process is most likely stopping: then its next start tells.
+    expect(told).toEqual([])
+    stays.resolve()
     await poll()
     expect(told.sort()).toEqual([`${requestId}:invalidated`, `${saving.requestId}:invalidated`].sort())
     await show(a)

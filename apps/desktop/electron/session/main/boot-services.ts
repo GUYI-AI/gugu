@@ -3,7 +3,7 @@ import { installActivityCollector } from '@main/core/activity/collector'
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
 import { noteDatabaseActivity } from '@main/db/maintenance-activity'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
-import { setAgentNotificationOpener } from './core/agent-hooks/notification'
+import { setAgentNotificationPorts } from './core/agent-hooks/notification'
 import { installRunIntervalRecorder } from '@main/core/usage/run-interval-recorder'
 import { installIdleReclaim } from '@main/core/sessions/install-idle-reclaim'
 import { installDeferredMessageDelivery } from '@main/core/sessions/session-deferred-messages'
@@ -77,7 +77,7 @@ type SessionHostServicePorts = {
   installSessionsGoneFeed(): void
   onSessionsGone(listener: (scope: SessionScope) => void): () => void
   installPlatformCheckpointFeed(): void
-  openLink: NonNullable<Parameters<typeof setAgentNotificationOpener>[0]>
+  openLink: NonNullable<Parameters<typeof setAgentNotificationPorts>[0]>['open']
   installAppAgentChangeFeed(): void
   onAgentStatus: NonNullable<Parameters<typeof setSessionStatusFeed>[0]>
   ensureEmdashSession: NonNullable<Parameters<typeof setSessionWake>[0]>
@@ -90,7 +90,10 @@ export function connectSessionHostServices({
   ensureEmdashSession, cancelSessionTurn,
 }: SessionHostServicePorts): void {
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
-  setAgentNotificationOpener(openLink)
+  setAgentNotificationPorts({
+    bannerClicked: async (banner) => (await import('./core/apps/app-notification-window')).agentBannerClicked(banner),
+    open: openLink,
+  })
   agentStatusWriter.initialize(agentHookService)
   installSessionsGoneFeed()
   onSessionsGone((scope) => {

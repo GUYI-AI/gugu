@@ -6,13 +6,15 @@ import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path
 import { isAccountSessionDir } from '../../shared/session-layout'
 
 /**
- * The control channel without the window's `{ op: 'appearance', appearance }` lines, each taken as it is read
- * (foundation/window-appearance.ts). The window may send one at any time, also while this process waits for its grant.
+ * The control channel without the lines the window may send at any time, also while this process waits for its grant, each
+ * taken as it is read: `{ op: 'appearance', appearance }` (foundation/window-appearance.ts) and its answers about its keys
+ * (foundation/secrets/window-keys.ts).
  */
-export async function* takingAppearance(lines: AsyncIterator<string>, take: (appearance: unknown) => void): AsyncGenerator<string, void> {
+export async function* takingNotices(lines: AsyncIterator<string>, take: { appearance(appearance: unknown): void; keys(answer: object): void }): AsyncGenerator<string, void> {
   for (let next = await lines.next(); !next.done; next = await lines.next()) {
-    const { op, appearance } = JSON.parse(next.value) as { op?: unknown; appearance?: unknown }
-    if (op === 'appearance') take(appearance)
+    const line = JSON.parse(next.value) as { op?: unknown; appearance?: unknown }
+    if (line.op === 'appearance') take.appearance(line.appearance)
+    else if (line.op === 'keys') take.keys(line)
     else yield next.value
   }
 }
@@ -22,7 +24,7 @@ export type DesktopControlAnswers = {
   /** A fresh sign-in for the window's page of this account (design §2). */
   'page-sign-in': () => Promise<{ accessToken: string; refreshToken: string }>
   /** A voice call of one of its sessions (account-ready.ts VoiceCallAnnouncement), and whether the session took it. */
-  'voice-call': (command: object) => Promise<{ delivered: boolean }>
+  'voice-call': (command: object) => Promise<{ delivered: boolean | 'replaced' }>
   /** The computer was asleep (the command's `since`, `until`, `source`). */
   'device-slept': (command: object) => Promise<object>
   /** The computer woke up. */

@@ -12,6 +12,7 @@ import { callWindow } from '../server/window-calls'
 import { deviceKind } from '../../shared/device-kind'
 import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL, PasswordAccountNotShownError } from './server-delivery'
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
+import { passwordVaultOfWindow } from './window-relay'
 
 type EmdashBridge = typeof import('../sessionpage/emdash-main-bridge')
 type NativeHost = Parameters<EmdashBridge['installPasswordBetaHost']>[0]
@@ -44,6 +45,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     // asked over its own link and for this account only (server-delivery.ts PASSWORD_WINDOW_CALL), never another desktop;
     // it also fills in the Agent's tabs, which are that window's.
     const thisWindow = deviceKind() === 'desktop'
+    if (thisWindow) emdash.bindHostPasswordVault(passwordVaultOfWindow)
     bindPasswordBetaAgent(emdash.createServerPasswordAgent({
       ownerId,
       thisDevice,
@@ -67,6 +69,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
       describe: (ownerId, agentId, sessionId) => emdash.passwordRequestPresentation(ownerId, agentId, sessionId),
       deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
       deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
+      runs: thisWindow ? { refusal: sessionId => emdash.passwordRunRefusal(sessionId), deliver: (result, output) => emdash.deliverPasswordRunResult(result, output) } : null,
       home: () => app.getPath('userData'),
       privateLogin: thisWindow ? null : (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
     }))

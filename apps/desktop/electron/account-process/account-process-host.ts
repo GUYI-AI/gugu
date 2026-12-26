@@ -1,4 +1,3 @@
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { app, dialog, safeStorage, type BaseWindow } from 'electron'
 import type { HostCatalog } from '../../shared/host-localization'
@@ -6,12 +5,14 @@ import { resolveGuguHome, type RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
 import type { MintGrant } from '../server/ssh-install/runner'
-import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory, checkedAccountId, createAccountProcesses, type AccountProcesses } from './account-processes'
+import { ACCOUNT_READY_TIMEOUT_MS, AccountProcessStoppedError, accountDirectory, createAccountProcesses, type AccountProcesses } from './account-processes'
 import { accountProcessModeOn, type AccountProcessHome } from '../../shared/account-process-mode'
 import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage/host-api/session-data'
 import { carryMachineHome } from './account-home-carry'
+import { carryWindowData, endWindowTerminals, usedBefore } from './window-data-carry'
 import type { WindowAppearance } from '../foundation/window-appearance'
-import { dataPath } from '@gugu/core/local/state/localData'
+import { answerWindowKeys } from './window-keys-host'
+import { VOICE_CALL_LEASE_MS } from '../agent-voice-call/one-call'
 
 /**
  * How long after its end, or a start that failed, an account's process is started again: the n-th time in a row, the last
@@ -20,8 +21,8 @@ import { dataPath } from '@gugu/core/local/state/localData'
 const START_AGAIN_MS = [1_000, 5_000, 30_000]
 /** A process stopped is killed after a few seconds: one that is still there after this long is told to the person who waits for it. */
 const ENDING_TOLD_MS = 15_000
-/** A voice call is said again every few seconds, and is over when it has not been for this long (agent-voice-call). */
-const VOICE_CALL_LEASE_MS = 15_000
+/** A person who waits this long for the account's data is told that it is being moved. */
+const MOVING_TOLD_MS = 3_000
 /** A process that served this long and then ended starts the row afresh. */
 const STEADY_MS = 60_000
 
@@ -91,11 +92,12 @@ export function createAccountProcessHost(
     running.delete(account)
   }
   let published: AccountProcessHome | null = null
+  let moving: string | null = null
   const publish = () => {
     const deviceId = serving && serving.accountId === current ? processes.device(serving.accountId) : null
     if (deviceId) stopComingUp()
-    const next = current === null ? null : { accountId: current, deviceId, down: !deviceId && comingUp !== current }
-    if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId && next?.down === published?.down) return
+    const next = current === null ? null : { accountId: current, deviceId, down: !deviceId && comingUp !== current, ...(moving === current ? { moving: true as const } : {}) }
+    if (next?.accountId === published?.accountId && next?.deviceId === published?.deviceId && next?.down === published?.down && next?.moving === published?.moving) return
     published = next
     homeChanged(next)
   }
@@ -213,6 +215,15 @@ export function createAccountProcessHost(
       if (current === null || (owner !== undefined && owner !== current)) return Promise.resolve(null)
       return Promise.resolve(processes.device(current))
     },
+    /** Brings the account's data into its folder (`work`): usually over at once, and a person who waits longer is told what for. */
+    async movingData(account: string, work: () => Promise<void>): Promise<void> {
+      const say = (now: string | null) => { moving = now; publish() }
+      const told = setTimeout(() => say(account), MOVING_TOLD_MS)
+      try { await work() } finally {
+        clearTimeout(told)
+        if (moving === account) say(null)
+      }
+    },
     /** Its process reported its device row (`deviceReported`): the home is known once it also serves. */
     deviceReported: publish,
     /** The signed-in account's process as a machine: no device while it comes up, `down` once it will not; null when signed out. */
@@ -225,11 +236,15 @@ export function createAccountProcessHost(
       return published?.deviceId === deviceId && serving ? serving.socket : null
     },
     /** A voice call of a session of the account on screen, told to its process; false while signed out. */
-    announceVoiceCall(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean> {
-      if (current === null) return Promise.resolve(false)
+    async announceVoiceCall(sessionId: string, active: boolean, callId: string, prompt?: string): Promise<boolean | 'replaced'> {
+      if (current === null) return false
       if (active) calls.set(callId, { sessionId, until: Date.now() + VOICE_CALL_LEASE_MS })
       else calls.delete(callId)
-      return processes.announceVoiceCall(current, { sessionId, active, callId, ...(prompt ? { prompt } : {}) })
+      const taken = await processes.announceVoiceCall(current, { sessionId, active, callId, ...(prompt ? { prompt } : {}) })
+      // One call at a time: a call that is taken ended the others, which report no end of their own.
+      if (taken === 'replaced') calls.delete(callId)
+      else if (active && taken) for (const id of calls.keys()) if (id !== callId) calls.delete(id)
+      return taken
     },
     /** The sessions leaving the account on screen (or quitting) would interrupt: the working ones, and one on a call. */
     async busySessions(): Promise<string[]> {
@@ -295,24 +310,6 @@ export function signInOf(account: string, getAuth: () => Promise<RuntimeAuth | n
   }
 }
 
-// @@@sealed-key-carry - Earlier builds kept each account's key sealed by the system keychain in `account-keys/<id>.enc`
-// and handed it to the process; the process now keeps its own key file beside its credentials (electron-shim.ts
-// @@@host-secret-key). An account started by such a build has its key carried there once, so its stored sign-in still
-// opens; the sealed copy and the sealed page sign-in (page-sign-ins.ts now keeps a plain one) go. The key file is whole or
-// absent (renamed into place), so a carry cut short runs again. A sealed key that no longer opens (the keychain was reset)
-// fails this account's start loudly, as it did before: the credentials it encrypted are gone with it.
-export function carrySealedKey(userData: string, accountId: string): void {
-  const sealed = dataPath(userData, 'account-keys', `${checkedAccountId(accountId)}.enc`)
-  if (!existsSync(sealed)) return
-  const keyFile = dataPath(accountDirectory(userData, accountId), 'task-host-secret.key')
-  if (!existsSync(keyFile)) {
-    writeFileSync(`${keyFile}.next`, Buffer.from(safeStorage.decryptString(readFileSync(sealed)), 'base64'), { mode: 0o600 })
-    renameSync(`${keyFile}.next`, keyFile)
-  }
-  rmSync(dataPath(userData, 'page-sign-ins', `${accountId}.enc`), { force: true })
-  rmSync(sealed)
-}
-
 /** The window's account process host: null unless GUGU_ACCOUNT_PROCESS_MODE=1. */
 export function createDesktopAccountProcessHost(options: {
   accountId: () => string | null
@@ -335,21 +332,29 @@ export function createDesktopAccountProcessHost(options: {
     execPath: process.execPath,
     app: { path: app.getAppPath(), version: app.getVersion(), packaged: app.isPackaged },
     log: { info: (message, detail) => log.info(detail ?? {}, message), error: (message, detail) => log.error(detail ?? {}, message) },
-    makeDirectory: async (accountId) => {
+    makeDirectory: (accountId, left) => host.movingData(accountId, async () => {
       // The window's device preferences adopt what the shared session database kept before the split moves it
       // (machine-record.ts @@@machine-record-account-process).
       readDevicePreferencesDelta()
       makeAccountDirectory(app.getPath('userData'), accountId)
-      carrySealedKey(app.getPath('userData'), accountId)
-      const carried = await carryMachineHome(resolveGuguHome(), path.join(accountDirectory(app.getPath('userData'), accountId), 'home'), accountId)
+      const windowData = app.getPath('userData'), accountData = accountDirectory(windowData, accountId), machineHome = resolveGuguHome()
+      const ended = left && await endWindowTerminals(accountData).catch((error: unknown) => log.warn({ accountId, error: String(error) }, 'could not end the terminals the window had started'))
+      if (ended) log.info({ accountId, ended }, 'ended the terminals the window had started')
+      const carried = await carryMachineHome(machineHome, path.join(accountData, 'home'), accountId, () => usedBefore(windowData, machineHome, accountId), left)
       if (carried) log.info({ accountId, ...carried }, 'carried the machine home into the account home')
-    },
+      if (!left) return
+      // The account starts without what this could not bring.
+      const brought = await carryWindowData({ windowData, accountData, machineHome, accountId, stopped: left, warn: (message, detail) => log.warn({ accountId, ...detail }, message) })
+        .catch((error: unknown) => log.error({ accountId, error: String(error) }, 'could not bring what the window kept'))
+      if (brought) log.info({ accountId, ...brought }, 'brought what the window kept into the account')
+    }),
     deviceReported: () => {
       host.deviceReported()
       options.deviceReported()
     },
     unreadReported: options.unreadReported,
     appearance: options.appearance,
+    keys: answerWindowKeys(safeStorage),
     exited: (account) => {
       log.info({ accountId: account }, 'account process ended by itself; starting it again')
       host.exited(account)

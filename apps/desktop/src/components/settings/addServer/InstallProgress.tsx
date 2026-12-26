@@ -1,3 +1,4 @@
+import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import { metadataSeparator } from '@/i18n/format'
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { rendererLogger } from '@/lib/log';
@@ -10,6 +11,7 @@ import type { ServerSshInstallFailureReason, ServerSshInstallState, ServerSshIns
 import { cn } from '../../../lib/cn'
 import { platform } from '../../../platform'
 import { useAuth } from '../../../store/auth'
+import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 import { Button } from '../../ui/Button'
 import { Collapse } from '../../ui/Collapse'
 import { CommandBlock } from './CommandBlock'
@@ -59,7 +61,7 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
   'connectTimeout',
 ])
 
-/** A retry hits the same refusal: another account holds the machine, or the download site serves another backend. */
+/** A retry hits the same refusal: another account holds the machine, or the download site serves the wrong thing. */
 const RETRY_UNCHANGED: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch', 'otherBackend', 'noDownloadSite'])
 
 export function InstallProgress({
@@ -261,7 +263,7 @@ export function InstallProgress({
               ? t('devices.addServer.warnings.lingerMissing')
               : warning.kind === 'runsAsRoot'
                 ? t('devices.addServer.warnings.runsAsRoot')
-                : t('devices.addServer.warnings.noReboot')}
+                : t('devices.addServer.warnings.noReboot', { command: serverCommand() })}
           </div>
           {warning.kind === 'lingerMissing' && <CommandBlock command={lingerCommand(warning.user)} />}
         </div>
@@ -301,6 +303,7 @@ export function InstallProgress({
 function LogDisclosure({ lines, open, onToggle, children }: { lines: string[]; open: boolean; onToggle: () => void; children: ReactNode }) {
   const { t } = useTranslation('settings')
   const pre = useRef<HTMLPreElement>(null)
+  const { copied, confirm } = useCopyConfirmation(open)
   useEffect(() => {
     if (open && pre.current) pre.current.scrollTop = pre.current.scrollHeight
   }, [open, lines])
@@ -313,8 +316,8 @@ function LogDisclosure({ lines, open, onToggle, children }: { lines: string[]; o
           {open ? t('devices.addServer.hideDetails') : t('devices.addServer.details')}
         </Button>
         {open && lines.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => void platform.writeClipboardText(lines.join('\n')).catch((error) => { rendererLogger('actions/InstallProgress').error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' }); })}>
-            {t('devices.addServer.copyLog')}
+          <Button size="sm" variant="ghost" onClick={() => void platform.writeClipboardText(lines.join('\n')).then(confirm, (error) => { rendererLogger('actions/InstallProgress').error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' }); })}>
+            {copied ? t('devices.addServer.copied') : t('devices.addServer.copyLog')}
           </Button>
         )}
         <div className="ml-auto flex gap-2">{children}</div>

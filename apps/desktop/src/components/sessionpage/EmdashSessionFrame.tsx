@@ -20,6 +20,7 @@ import { sessionSkinClassName } from './sessionSkin'
 import { markModalFrame } from './markModalFrame'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
+import { useFollowPageWait } from '@/lib/loading/pageWaitHold'
 import { hasStartupMotion, retainStartupMotion, subscribeStartupMotion } from '@/lib/startup-motion'
 import {
   createSessionHostWsClient,
@@ -320,6 +321,8 @@ export function EmdashSessionFrame() {
   const holdsStartup = startupShown && loadState === 'loading' && !disconnected && !startedBehind
   // Held in the commit that mounts it: the wordmark leaves right after the first commit unless something holds it.
   useLayoutEffect(() => holdsStartup ? retainStartupMotion() : undefined, [holdsStartup])
+  // Mounted out of a whole-window wait (sign-in, an account switch), it keeps that one up the same way.
+  const holdsPageWait = useFollowPageWait(loadState === 'loading' && !disconnected && !startedBehind)
   // MainLayout places the frame over its slot in its own layout effect, after this one; a hidden slot leaves it 0 × 0.
   useEffect(() => {
     const box = rootRef.current?.getBoundingClientRect()
@@ -392,7 +395,7 @@ export function EmdashSessionFrame() {
   return (
     <div ref={rootRef} className="gg-session-frame">
       <div ref={hostRef} className="gg-session-frame-host" />
-      {loadState === 'loading' && !holdsStartup && (
+      {loadState === 'loading' && !holdsStartup && !holdsPageWait && (
         <div
           className="gg-session-frame-placeholder gg-session-frame-loading"
         >

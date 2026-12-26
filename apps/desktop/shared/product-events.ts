@@ -2,6 +2,11 @@
  * Product events: the few hand-written steps that tell where a new user stops. This file is the whole outgoing contract.
  * Every event is rebuilt from the tables below before it is sent: a name, field or value that is not listed never leaves
  * the device. No message text, file name, path, email or name has a field here.
+ *
+ * ❌ NEVER READ THE USER'S OWN DATA to fill, enrich or decide an event: not their files or folders, messages or agent
+ * conversations, clipboard, screen, browser, environment variables, credentials or command output. An event says only
+ * that a step inside Gugu itself happened, how it ended and how long it took. A change that needs more than that does
+ * not belong here.
  */
 const RESULTS = ['ok', 'failed', 'cancelled'] as const
 const TURN_RESULTS = ['completed', 'failed', 'stopped'] as const
@@ -12,6 +17,7 @@ export type ProductEvent =
   | { event: 'onboarding_step'; step: string }
   | { event: 'engine_install'; engine: string; result: (typeof RESULTS)[number]; reason?: string; duration_ms?: number }
   | { event: 'agent_create'; engine?: string; result: Exclude<(typeof RESULTS)[number], 'cancelled'>; reason?: string; duration_ms?: number }
+  | { event: 'agent_start_failed'; reason: string }
   | { event: 'agent_first_turn'; result: (typeof TURN_RESULTS)[number]; reason?: string; first_reply_ms?: number; duration_ms?: number }
 
 type ProductEventProperties = Record<string, string | number>
@@ -33,6 +39,7 @@ const EVENTS: Record<ProductEvent['event'], Record<string, Field>> = {
   onboarding_step: { step: name },
   engine_install: { engine: name, result: result(RESULTS), reason: optionalName, duration_ms: duration },
   agent_create: { engine: optionalName, result: result(['ok', 'failed']), reason: optionalName, duration_ms: duration },
+  agent_start_failed: { reason: name },
   agent_first_turn: { result: result(TURN_RESULTS), reason: optionalName, first_reply_ms: duration, duration_ms: duration },
 }
 

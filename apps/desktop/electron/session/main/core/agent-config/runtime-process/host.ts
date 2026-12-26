@@ -32,7 +32,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentConfigAuthError } from '@gugu/session-core/workspace-server';
-import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
+import { beginCodexAccountLogin, cancelCodexAccountLogin, canonicalCodexConnectionId, claudeConnectionSignedOut, codexPlanAsReported, completeCodexAccountLogin, recordCodexReportedPlan, createHarnessConnection, isCodexAccountDraft, renameHarnessConnection, harnessHasConnections, harnessLoginConnectionId, listHarnessConnections, removeHarnessConnection, selectHarnessConnection, sessionHarnessConnectionId } from '@main/core/agents/harness-connections';
 import { detectCustomModelProtocols, listCustomModels, lookupCustomModelEfforts, saveCustomModel, removeCustomModel, testCustomModel } from '@main/core/agents/custom-models';
 import { scanAgentHomes, importHarnessHome, diffHarnessHome, reimportHarnessHome } from '@main/core/agents/agent-homes';
 import { connectionFailure } from '@main/core/sessions/subscription-sessions-busy';
@@ -197,8 +197,13 @@ export async function readAgentAuthStatus(providerId: string, connectionId?: str
 export async function markAgentAuthExpired(providerId: string, sessionId?: string): Promise<void> {
   const connectionId = await sessionHarnessConnectionId(sessionId);
   if (sessionId && !connectionId) return;
-  const reading = await (await getAgentConfigRuntimeClient()).refreshAuthStatus({ providerId, connectionId });
-  if (reading.success && reading.data.kind === 'unauthenticated' && reading.data.reason !== 'expired') return;
+  const client = await getAgentConfigRuntimeClient();
+  const reading = await client.refreshAuthStatus({ providerId, connectionId });
+  if (reading.success && reading.data.kind === 'unauthenticated' && reading.data.reason !== 'expired') {
+    // The conversation reads the agent's sign-in, not one connection's: it says "not signed in" from this same reading.
+    if (connectionId) await client.refreshAuthStatus({ providerId });
+    return;
+  }
   // #1163 凭据是**用户自己递进来的**(API key / 中转令牌)时更没有「登录」可续:被拒的是他手上那把钥匙
   // (或它指的那台服务),不是这家的账号登录。❌ 标上 —— 标了的后果不只是措辞:界面把唯一动作换成
   // 「重新登录」(一条他根本没有的路),他自家的模型清单也一起被顶掉(见 renderer 的 `withAuthExpiry`)。
@@ -364,6 +369,14 @@ export function withHostResolvedCli(
       if (status.success && status.data.kind === 'authenticated' && isCodexAccountDraft(providerId, connectionId)) {
         const settled = await connectionOperation(() => completeCodexAccountLogin(connectionId));
         if (!settled.success) return settled;
+      }
+      if (status.success && status.data.kind === 'unknown' && providerId === 'claude' && connectionId) {
+        // A keychain that cannot be read leaves it unknown.
+        const signedOut = await claudeConnectionSignedOut(connectionId).catch((error: unknown) => {
+          log.warn('Could not read whether a Claude connection has a saved sign-in', { error: String(error) });
+          return false;
+        });
+        if (signedOut) return ok({ kind: 'unauthenticated' as const });
       }
       return status;
     },

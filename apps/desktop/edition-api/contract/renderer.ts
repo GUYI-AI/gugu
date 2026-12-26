@@ -51,6 +51,28 @@ export interface DirectoryMembers {
   notice: ReactNode
 }
 
+/** A request the edition has waiting for this account: a line of 「新的请求」 and of the bell, with one button. */
+export interface EditionRequest {
+  /** Stable while the request waits. */
+  id: string
+  createdAt: string
+  /** Who or what asks. `id` seeds the face. */
+  from: { id: string; name: string }
+  /** The one sentence that says what is asked. */
+  line: string
+  /** The button: its word, and the flow it opens. */
+  action: { label: string; run: () => void }
+}
+
+export interface EditionRequests {
+  /** Waiting ones only; an answered or withdrawn one is gone. Same array until it changes. */
+  rows: readonly EditionRequest[]
+  /** `loading` until first read, `error` while the last read failed: the bell keeps its read marks over both. */
+  status: 'loading' | 'ready' | 'error'
+  error: Error | null
+  refresh: () => Promise<void>
+}
+
 /**
  * What the product shell asks of an edition in the renderer, grouped by surface. The shell asks by capability and never
  * which edition it is. The `use…` members are hooks: the shell calls them unconditionally.
@@ -87,12 +109,18 @@ export interface RendererEdition {
     useManaged: () => boolean
     /** Top of the account page. */
     Membership: ComponentType
-    /** Replaces the personal sign-in methods of a managed account. */
-    SignInMethods: ComponentType
+    /** How the shown account signs in, on the account page. `children` are the personal methods; an account that signs
+     * in another way gets its own in their place. */
+    SignInSection: ComponentType<{ children: ReactNode }>
   }
   settings: {
     /** Translation key of what an organization is called, on its row in the account switcher. */
     organizationLabelKey: string
+    /**
+     * Draws the settings row choosing the model that says what an Agent is busy with, for an account whose Agents say it.
+     * Absent: no Agent does.
+     */
+    StatusLineSetting?: ComponentType<{ children: ReactNode }>
   }
   me: {
     /** Null for an account that is not managed. */
@@ -106,6 +134,10 @@ export interface RendererEdition {
   }
   directory: {
     useMembers: () => DirectoryMembers
+  }
+  requests: {
+    /** The same object until something in it changes. */
+    useRequests: () => EditionRequests
   }
   usage: {
     /** The credits block of the usage page for a managed account. */

@@ -3,7 +3,7 @@ import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { PasswordItem, PasswordRunRequest, PasswordRunResult } from '@gugu/core/shared/passwordBetaProtocol'
 import type { CredentialReference } from './contracts'
-import { openPasswordRequest } from './beta-messages'
+import { openPasswordRequest, passwordRunStarting } from './beta-messages'
 
 const PENDING_MS = 5 * 60_000
 /** Names the shell or an interpreter takes code from: a saved value under one of them would run without the card showing it. */
@@ -16,7 +16,12 @@ export type RunEnded = PasswordRunResult & { request: PasswordRunRequest }
 type Source = { env: string; reference: CredentialReference; key: string }
 /** Who asks, as the owner's password permission rules name them. */
 export type RunCaller = { agentId: string; sessionId: string; toolScope: string }
-type Run = { view: PasswordRunRequest; caller: RunCaller; folder: string; sources: Source[]; status: 'pending' | 'running' | 'ended'; started?: true; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
+/** How a run ended, as the process that has the Agent's session is told. */
+export type RunAnswer = Omit<PasswordRunResult, 'request'> & { output?: RunOutput | { error: string } }
+/** An Agent whose session is in its account's own process (account-runs.ts): that process named the request, says whether
+ * the session may run it, and tells the Agent how it ended. */
+export interface RemoteRun { requestId: string; agentName: string; sessionTitle: string; refusal(start: boolean): Promise<string | null> }
+type Run = { remote?: RemoteRun & { ended: PromiseWithResolvers<RunAnswer> }; view: PasswordRunRequest; caller: RunCaller; folder: string; sources: Source[]; status: 'pending' | 'running' | 'ended'; started?: true; note?: string; abort: AbortController; timer?: ReturnType<typeof setTimeout> }
 
 export interface BetaRunHost {
   deviceId: string
@@ -52,6 +57,28 @@ function maskValues(text: string, values: readonly string[]): string {
   return [...values].sort((a, b) => b.length - a.length).reduce((masked, value) => value ? masked.split(value).join('••••') : masked, text)
 }
 
+/** Characters of each stream the Agent gets: its start and end, saying how much was left out between. */
+const STREAM_CHARS = 10_000
+const clipped = (text: string) => text.length <= STREAM_CHARS ? text
+  : `${text.slice(0, STREAM_CHARS / 2)}\n…（中间省略 ${text.length - STREAM_CHARS} 个字符）…\n${text.slice(-STREAM_CHARS / 2)}`
+
+/** The saved value each variable takes, for the run and as the card names it. */
+function namedValues(items: readonly PasswordItem[], asked: RunInput['secrets']): { sources: Source[]; secrets: PasswordRunRequest['secrets']; origin: string } | { error: string } {
+  const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
+  let origin = ''
+  for (const entry of asked) {
+    const item = items.find(candidate => candidate.reference.id === entry.credentialId)
+    if (!item) return { error: `No saved credential ${entry.credentialId}; find it with password_credentials.` }
+    const key = valueKey(item, entry.field)
+    if (!key) return { error: `Name which value ${entry.env} takes with field: ${[...(item.hasPassword ? ['password'] : []), ...item.fields.map(value => value.name)].join(', ')}.` }
+    origin ||= item.origin
+    sources.push({ env: entry.env, reference: item.reference, key })
+    const field = key === 'password' || key === 'account' ? key : item.fields.find(value => value.id === key)!.name
+    secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname, credentialId: item.reference.id, field })
+  }
+  return { sources, secrets, origin }
+}
+
 const DENIED = "The owner's password permission rules do not let this Agent use saved values."
 /** What is wrong with a request as given, before any saved entry is looked at. Characters are not: the card shows
  * each as it is or as a code (`passwordRunVisible`). A NUL cannot reach a command at all. */
@@ -82,48 +109,42 @@ export class BetaPasswordRuns {
     return [...this.runs.values()].filter(run => run.status === 'running').map(run => ({ requestId: run.view.requestId, result: 'running' }))
   }
 
-  async request(caller: RunCaller, items: readonly PasswordItem[], input: RunInput) {
+  async request(caller: RunCaller, items: readonly PasswordItem[], input: RunInput, remote?: RemoteRun) {
+    if (remote && this.runs.has(remote.requestId)) throw new Error('password_run_unavailable')
     // One open request per session: a looping Agent cannot stack requests in front of the person. The session's place is
     // taken before the first wait, so requests made at once cannot all pass this check.
     const open = [...this.runs.values()].find(run => run.status !== 'ended' && run.view.sessionId === caller.sessionId)
     if (open || this.asking.has(caller.sessionId)) return { status: 'busy' as const, retry: false, error: 'This session already has a run waiting; its result arrives as a delivery.' }
     this.asking.add(caller.sessionId)
-    try { return await this.ask(caller, items, input) }
+    try { return await this.ask(caller, items, input, remote) }
     finally { this.asking.delete(caller.sessionId) }
   }
 
-  private async ask(caller: RunCaller, items: readonly PasswordItem[], input: RunInput) {
+  private async ask(caller: RunCaller, items: readonly PasswordItem[], input: RunInput, remote?: RemoteRun) {
     if (process.platform === 'win32') return { status: 'not_available' as const, retry: false, error: 'password_run is not available on Windows yet.' }
-    const refused = await this.host.refusal(caller.sessionId)
+    const refused = await (remote ? remote.refusal(false) : this.host.refusal(caller.sessionId))
     if (refused) return { status: 'not_allowed' as const, retry: false, error: refused }
     if (await this.host.denied(caller)) return { status: 'not_allowed' as const, retry: false, error: DENIED }
     // The card shows the folder the path resolves to, and that is where the command runs.
     const wrong = inputProblem(input)
     if (wrong) return invalid(wrong)
     const cwd = realpathSync(input.cwd)
-    const sources: Source[] = [], secrets: PasswordRunRequest['secrets'] = []
-    let origin = ''
-    for (const entry of input.secrets) {
-      const item = items.find(candidate => candidate.reference.id === entry.credentialId)
-      if (!item) return invalid(`No saved credential ${entry.credentialId}; find it with password_credentials.`)
-      const key = valueKey(item, entry.field)
-      if (!key) return invalid(`Name which value ${entry.env} takes with field: ${[...(item.hasPassword ? ['password'] : []), ...item.fields.map(value => value.name)].join(', ')}.`)
-      origin ||= item.origin
-      sources.push({ env: entry.env, reference: item.reference, key })
-      const field = key === 'password' || key === 'account' ? key : item.fields.find(value => value.id === key)!.name
-      secrets.push({ env: entry.env, credential: item.name || new URL(item.origin).hostname, credentialId: item.reference.id, field })
-    }
-    const requestId = randomUUID()
-    const view: PasswordRunRequest = { kind: 'run', requestId, origin, agent: caller.agentId, ...this.host.describe(caller.agentId, caller.sessionId),
+    const named = namedValues(items, input.secrets)
+    if ('error' in named) return invalid(named.error)
+    const { sources, secrets, origin } = named
+    const requestId = remote?.requestId ?? randomUUID()
+    const { agentName, sessionTitle } = remote ?? this.host.describe(caller.agentId, caller.sessionId)
+    const view: PasswordRunRequest = { kind: 'run', requestId, origin, agent: caller.agentId, agentName, sessionTitle,
       sessionId: caller.sessionId, deviceId: this.host.deviceId, expiresAt: Date.now() + PENDING_MS, name: input.name, description: input.description, command: input.command, cwd, secrets }
-    const run: Run = { view, caller, folder: folder(cwd)!, sources, status: 'pending', abort: new AbortController() }
+    const run: Run = { view, caller, folder: folder(cwd)!, sources, status: 'pending', abort: new AbortController(),
+      ...(remote ? { remote: { ...remote, ended: Promise.withResolvers<RunAnswer>() } } : {}) }
     run.timer = setTimeout(() => this.end(run, 'expired'), PENDING_MS)
     run.timer.unref?.()
     this.runs.set(requestId, run)
-    try { await openPasswordRequest(view, () => this.decide(requestId, 'reject'), () => run.status === 'pending') }
+    if (!remote) try { await openPasswordRequest(view, () => this.decide(requestId, 'reject'), () => run.status === 'pending', () => this.stop(run)) }
     catch (error) { clearTimeout(run.timer); this.runs.delete(requestId); throw error }
     this.host.changed()
-    return { status: 'pending' as const }
+    return { status: 'pending' as const, ...(remote ? { view } : {}) }
   }
 
   /** The person's answer on the card. `note`: what they wrote with either answer, for the Agent and the card. */
@@ -138,12 +159,30 @@ export class BetaPasswordRuns {
     void this.execute(run)
   }
 
+  private remoteRun(requestId: string, sessionId: string) {
+    const run = this.runs.get(requestId)
+    if (!run?.remote || run.view.sessionId !== sessionId) throw new Error('password_run_unavailable')
+    return { run, ended: run.remote.ended.promise }
+  }
+  /** Answered once the request ends, however it does. */
+  ended(requestId: string, sessionId: string): Promise<RunAnswer> { return this.remoteRun(requestId, sessionId).ended }
+  /** Turned down where the session is: one already allowed goes on, as its command does. Or the session is gone. */
+  endRemote(requestId: string, sessionId: string, decision: 'rejected' | 'invalidated'): void {
+    const { run } = this.remoteRun(requestId, sessionId)
+    if (decision === 'invalidated') this.stop(run)
+    else if (run.status === 'pending') this.end(run, decision)
+  }
+  /** Nobody may use this run any more (its session or a credential is gone, the vault closed): what waits ends, what runs is
+   * stopped with its process group, and a yes just given starts nothing. */
+  private stop(run: Run): void {
+    if (run.status === 'pending') this.end(run, 'invalidated')
+    else if (run.status === 'running') run.abort.abort()
+  }
+
   /** `credentialId`: that credential was edited or deleted, so only the runs using it end; absent: the vault closed. */
   invalidate(credentialId?: string): void {
     for (const run of this.runs.values()) {
-      if (credentialId && !run.sources.some(source => source.reference.id === credentialId)) continue
-      if (run.status === 'pending') this.end(run, 'invalidated')
-      else if (run.status === 'running') run.abort.abort()
+      if (!credentialId || run.sources.some(source => source.reference.id === credentialId)) this.stop(run)
     }
   }
 
@@ -152,15 +191,16 @@ export class BetaPasswordRuns {
     let output: RunOutput | { error: string }
     try {
       // The person may have changed the session's tier, turned the sandbox on or denied the Agent while the card waited.
-      const refused = await this.host.refusal(view.sessionId)
+      const refused = await (run.remote ? run.remote.refusal(true) : this.host.refusal(view.sessionId))
       if (refused) throw new Error(refused)
       if (await this.host.denied(run.caller)) throw new Error(DENIED)
       const env = await this.release(run, values)
+      if (!run.remote) await passwordRunStarting(view.sessionId, view.requestId)
       // The folder on the card, still the same one: not renamed away, replaced or turned into a link elsewhere. Read after
       // the values are out, right before the command starts: no wait between this check and the start.
       if (folder(view.cwd) !== run.folder) throw new Error('The folder on the card is no longer the same folder; nothing ran.')
       const raw = await this.host.execute(view.command, view.cwd, env, run.abort.signal, () => { run.started = true })
-      output = { ...raw, stdout: maskValues(raw.stdout, values), stderr: maskValues(raw.stderr, values) }
+      output = { ...raw, stdout: clipped(maskValues(raw.stdout, values)), stderr: clipped(maskValues(raw.stderr, values)) }
     } catch (error) {
       output = { error: maskValues(error instanceof Error ? error.message : String(error), values) }
     }
@@ -184,8 +224,10 @@ export class BetaPasswordRuns {
     if (run.status === 'ended') return
     clearTimeout(run.timer)
     run.status = 'ended'
-    const result: RunEnded = { request: run.view, decision, ...(run.note ? { note: run.note } : {}), ...(output && 'error' in output && !run.started ? { notRun: true as const } : {}) }
-    void this.host.deliver(result, output).catch((error: unknown) => this.host.undelivered(result, error))
+    const ended = { decision, ...(run.note ? { note: run.note } : {}), ...(output && 'error' in output && !run.started ? { notRun: true as const } : {}) }
+    const result: RunEnded = { request: run.view, ...ended }
+    if (run.remote) run.remote.ended.resolve({ ...ended, ...(output ? { output } : {}) })
+    else void this.host.deliver(result, output).catch((error: unknown) => this.host.undelivered(result, error))
     this.host.changed()
   }
 }

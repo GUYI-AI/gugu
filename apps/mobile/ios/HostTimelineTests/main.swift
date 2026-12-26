@@ -91,9 +91,11 @@ final class TimelineToolFixture: GuguNativeToolExecutor {
         cases.append("missing_completed_record_fails_without_summary_fallback")
 
         try host.revokeCalendarAccess()
-        do { _ = try projectHost(host, context: first); throw failure("Revoked native timeline returned data") }
+        do { _ = try host.readTask(jobId: first.jobId); throw failure("A revoked task was read for the agent") }
         catch let error as GuguHostFailure { if error.code != "not_granted" { throw error } }
-        cases.append("native_revoked_context_cannot_read_saved_tool_or_text")
+        let kept = try GuguJavaScriptRuntime.json(projectHost(host, context: first))
+        try require(kept.contains("Fixture text after an explicit failed tool") && kept.contains("calendarAccessChanged"), "The owner lost their own record, or was not told the agent lost it")
+        cases.append("native_revoked_context_is_the_owners_to_see_and_never_the_agents_to_read")
         currentOwner = UUID().uuidString
         do { _ = try projectHost(host, context: first); throw failure("Next owner received old native timeline") }
         catch let error as GuguHostFailure { if error.code != "stale_context" { throw error } }

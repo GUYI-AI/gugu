@@ -6,7 +6,7 @@ it('opens only the calling task’s own declared App pages through the ordinary 
   const caller = from(), open = vi.fn(async () => ['own-app.preview']), projectOf = vi.fn(async () => 'bound-project');
   await expect(showSessionAppPages(caller, { authorize: vi.fn(), projectOf, open })).resolves.toEqual(['own-app.preview']);
   expect(projectOf).toHaveBeenCalledWith('bound-task');
-  expect(open).toHaveBeenCalledWith({ projectId: 'bound-project', sessionId: 'bound-task' }, 'own-app', caller.signal);
+  expect(open).toHaveBeenCalledWith({ projectId: 'bound-project', sessionId: 'bound-task' }, 'own-app');
 });
 it('requires a live program task, and cancellation or withdrawal during lookup never opens a page', async () => {
   const stop = new AbortController(), open = vi.fn(async () => []), lookup = Promise.withResolvers<string>();

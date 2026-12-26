@@ -122,6 +122,7 @@ export const appController = createRPCController({
   },
   openSelectDirectoryDialog: (args: { title: string; message: string; defaultPath?: string }) =>
     appService.openSelectDirectoryDialog(args),
+  askSavePath: (args: { title?: string; defaultPath: string }) => appService.askSavePath(args),
   saveTextFile: async (args: { title: string; defaultPath: string; content: string }) => {
     try {
       return { success: true as const, path: await appService.saveTextFile(args) };

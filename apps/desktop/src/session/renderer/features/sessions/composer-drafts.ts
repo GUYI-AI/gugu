@@ -13,10 +13,13 @@ import type { ComposerFolder } from './composer-device-folder-pickers';
 
 /**
  * An agent whose first message never went: its words are back in the box and the next send makes another.
- * The outbox can refuse a message it already stored only when the account changes, and that drops every draft
- * (`discardAll`) with this list: ❌ a draft kept across accounts, its words would go twice.
+ * The outbox can refuse a message it already stored only when the account changes, and that drops the draft with this
+ * list (`leaveAccount`): ❌ such a draft kept for the account's return, its words would go twice.
  */
 export type UnsentAgent = { projectId: string; sessionId: string };
+
+/** One try of a creation whose computer never answered: its agent may exist, made with these `words` and `files`. `queued`: they went with it. */
+export type UnansweredCreation = UnsentAgent & { cardId?: string; words: string | undefined; queued: boolean; files: readonly File[]; createMembers: () => void };
 
 /** What was picked in the box for the task being written. */
 type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'folderSelection'>;
@@ -52,9 +55,9 @@ export class ComposerDraft {
   prompt = '';
   pending: ComposerAttachmentDraft['pending'] = [];
   creating = false;
-  failedCreationInput: string | null = null;
-  attachmentRevision = 0;
   readonly unsent: UnsentAgent[] = [];
+  /** Each try of one agent (one id) nobody answered. */
+  readonly unanswered: UnansweredCreation[] = [];
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
@@ -73,6 +76,7 @@ export class ComposerDraft {
       cardFiles: false,
       pending: observable.ref,
       unsent: false,
+      unanswered: false,
       deliveryError: observable.ref,
       handoff: observable.ref,
       contextSelection: observable.ref,
@@ -94,21 +98,14 @@ export class ComposerDraft {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
     this.prompt = next;
-    this.failedCreationInput = null;
     this.deliveryError = null;
     if (this.handoff?.sendWhenReady) this.handoff = { ...this.handoff, sendWhenReady: false };
   }
   setPending(pending: ComposerAttachmentDraft['pending']): void {
-    if (pending.length !== this.pending.length || pending.some(({ chip, file }, i) =>
-      chip.id !== this.pending[i]?.chip.id || file !== this.pending[i]?.file)) {
-      this.attachmentRevision++;
-      this.failedCreationInput = null;
-    }
     this.pending = pending;
     if (pending.length) this.holdCardSend();
     this.deliveryError = null;
   }
-  setFailedCreationInput(input: string | null): void { this.failedCreationInput = input; }
   setCreating(creating: boolean): void { this.creating = creating; }
   setDeliveryError(error: SessionFailure | null): void { this.deliveryError = error; }
   setHandoff(handoff: ComposerHandoff | null): void { this.handoff = handoff; }
@@ -164,12 +161,13 @@ export class ComposerDraft {
       if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
       return false;
     }));
-    this.failedCreationInput = null;
     this.completeHandoff(submitted.picks);
   }
 }
 
 const drafts = observable.map<string, ComposerDraft>({}, { deep: false });
+/** The drafts of the accounts not shown now. */
+const away = new Map<string, ReadonlyMap<string, ComposerDraft>>();
 
 /** 新建会话页(home / new-task 两个视图、手机全屏新建)共用一格:换机器、换项目都带着走。 */
 export const NEW_SESSION_DRAFT_KEY = 'new-session';
@@ -193,10 +191,29 @@ export const composerDrafts = {
     draft.setDeliveryError(null);
     drafts.delete(key);
   }),
-  /** The account's page went away: nothing typed or attached under it is shown to the next one. */
-  discardAll(): void {
+  /**
+   * The account's page went away: nothing typed or attached under it is shown to the next one. While it is signed in it has
+   * its own again when it is shown again, but for what was being sent. `account` null: it signed out.
+   */
+  leaveAccount: action((account: string | null): void => {
+    const staying = new Map([...drafts].filter(([, draft]) => account !== null && !draft.creating && !draft.unsent.length && !draft.unanswered.length));
+    for (const [key, draft] of staying) {
+      if (draft.handoff) draft.setHandoff({ ...draft.handoff, sendWhenReady: false });
+      drafts.delete(key);
+    }
     for (const key of [...drafts.keys()]) composerDrafts.discard(key);
-  },
+    if (account !== null) away.set(account, staying);
+  }),
+  returnTo: action((account: string | null): void => {
+    for (const [key, draft] of away.get(account ?? '') ?? []) drafts.set(key, draft);
+    away.delete(account ?? '');
+  }),
+  /** It signed out while its page was away. */
+  forgetAccount: action((account: string): void => {
+    const kept = [...away.get(account)?.keys() ?? []];
+    composerDrafts.returnTo(account);
+    for (const key of kept) composerDrafts.discard(key);
+  }),
   get: (key: string): string => drafts.get(key)?.prompt ?? '',
   /** Unsent words or files are in this box. */
   hasInput: (key: string): boolean => Boolean(drafts.get(key)?.prompt || drafts.get(key)?.pending.length),
@@ -208,7 +225,7 @@ export const composerDrafts = {
     if (from === to) return;
     const source = drafts.get(from);
     const destination = drafts.get(to);
-    if (!source || destination && (destination.prompt || destination.pending.length || destination.creating || destination.unsent.length)) return;
+    if (!source || destination && (destination.prompt || destination.pending.length || destination.creating || destination.unsent.length || destination.unanswered.length)) return;
     drafts.set(to, source);
     drafts.delete(from);
   }),

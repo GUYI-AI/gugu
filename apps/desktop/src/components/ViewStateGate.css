@@ -1,2 +1,5 @@
-.gg-view-state-failed { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
-.gg-view-state-failed > div { display: flex; gap: 8px; }
+.gg-view-state-missing { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+.gg-view-state-actions { display: flex; gap: 8px; }
+.gg-view-state-missing > .gg-view-state-hint { margin-top: -8px; color: var(--text-secondary); }
+/* Over the startup wordmark, whose layer (index.html `data-gugu-boot`, 100) covers the page while it plays. */
+.gg-view-state-moving { position: fixed; inset-inline: 24px; bottom: 96px; z-index: calc(var(--z-modal) + 1); margin: 0; text-align: center; font-size: var(--font-body); color: var(--muted-fg); }

@@ -13,6 +13,7 @@ function ChatViewWrapper({ children }: { children: ReactNode; chatId: string }) 
 export const chatView = {
   WrapView: ChatViewWrapper,
   MainPanel: () => null,
+  placeParams: ['chatId'] as const,
   canActivate: (params: unknown): GuardResult => {
     const chatId = typeof params === 'object' && params !== null ? (params as { chatId?: unknown }).chatId : undefined;
     return typeof chatId === 'string' && chatId.length > 0 ? { ok: true } : { ok: false, redirect: 'home' };

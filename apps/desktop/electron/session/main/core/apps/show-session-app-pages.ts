@@ -3,7 +3,7 @@ import type { BridgeCaller } from './app-bridge';
 type Dependencies = {
   authorize(appId: string): void;
   projectOf(sessionId: string): Promise<string>;
-  open(target: { projectId: string; sessionId: string }, appId: string, signal: AbortSignal): Promise<string[]>;
+  open(target: { projectId: string; sessionId: string }, appId: string): Promise<string[]>;
 };
 
 /** Bring up this App's declared per-task pages; the App decides when, the host decides where. */
@@ -13,5 +13,5 @@ export async function showSessionAppPages(caller: BridgeCaller, deps: Dependenci
   const sessionId = caller.callingSession;
   const projectId = await deps.projectOf(sessionId);
   caller.signal.throwIfAborted(); deps.authorize(caller.extensionId);
-  return deps.open({ projectId, sessionId }, caller.extensionId, caller.signal);
+  return deps.open({ projectId, sessionId }, caller.extensionId);
 }

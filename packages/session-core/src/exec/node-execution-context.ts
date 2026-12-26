@@ -5,7 +5,7 @@ import type { ExecContextOptions, IExecutionContext } from './execution-context'
 import type { ExecResult } from './types';
 import { spawnOwnedChild } from './owned-child';
 import { execInProcessGroup } from './process-group';
-import { findWindowsCommandPaths, planDirectSpawn } from './windows-launcher';
+import { findWindowsCommandPaths, isWindowsScript } from './windows-launcher';
 import { anySignal } from '@gugu/core/shared/anySignal';
 
 const execFileAsync = promisify(execFile);
@@ -16,12 +16,15 @@ export class NodeExecutionContext implements IExecutionContext {
 
   private readonly lifetime = new AbortController();
 
-  constructor(options: { root?: string; env?: NodeJS.ProcessEnv } = {}) {
+  /** `runInGroup`: how a process-group command is run; the app's main process hands in its own (`runProgram`). */
+  constructor(options: { root?: string; env?: NodeJS.ProcessEnv; runInGroup?: typeof execInProcessGroup } = {}) {
     this.root = options.root ?? '';
     this.env = options.env;
+    this.runInGroup = options.runInGroup ?? execInProcessGroup;
   }
 
   private readonly env: NodeJS.ProcessEnv | undefined;
+  private readonly runInGroup: typeof execInProcessGroup;
 
   async findWindowsCommandPaths(command: string, env?: Record<string, string>): Promise<string[] | null> {
     if (process.platform !== 'win32') return null;
@@ -36,11 +39,9 @@ export class NodeExecutionContext implements IExecutionContext {
   exec(command: string, args: string[] = [], opts: ExecContextOptions = {}): Promise<ExecResult> {
     // 调用方给的那份是**完整**的,照单全用(#5702)。
     const env = opts.env ?? this.env;
-    // `.cmd` / `.bat` 壳在 Windows 上不能裸执行 —— 见 windows-launcher.ts(#5719)。
-    const launch = planDirectSpawn(command, args, { env });
-    // execFile 的超时/中止只杀得到壳:包了壳的执行交给整树停的那条路。
-    if (opts.processGroup || launch.wrapsShell) {
-      return execInProcessGroup(command, args, {
+    // Windows 的 `.cmd` / `.bat` / `.ps1` 壳不能裸执行(#5719):读壳、包壳、整树停都在那条路里。
+    if (opts.processGroup || isWindowsScript(command)) {
+      return this.runInGroup(command, args, {
         cwd: this.root || undefined,
         env,
         timeout: opts.timeout,
@@ -48,13 +49,12 @@ export class NodeExecutionContext implements IExecutionContext {
         signal: this.signal(opts.signal),
       });
     }
-    return execFileAsync(launch.command, launch.args, {
+    return execFileAsync(command, args, {
       cwd: this.root || undefined,
-      env: launch.env ?? env,
+      env,
       timeout: opts.timeout,
       maxBuffer: opts.maxBuffer,
       signal: this.signal(opts.signal),
-      ...launch.spawnOverrides,
     }) as Promise<ExecResult>;
   }
 

@@ -43,8 +43,11 @@ export function nativeChatDelivery(input) {
   // A server notice whispered to this agent (a reaction) has no sender; its one recipient is the agent.
   if (row.is_whisper === true && (recipients?.length !== 1 || recipients[0] === '*' || (!sender && recipients[0] !== agent))) throw fail('cloud_protocol_error', 'Private inbox message has no exact whisper pair')
   const replyId = optionalUUID(row.reply_to_message_id, 'Reply message'), replySender = optionalUUID(row.reply_to_sender_user_id, 'Reply sender')
-  // This host has no tool that opens a file: the agent reads what was sent, and that it cannot see inside it.
-  const content = row.content_type === 'attachment' ? `${row.content}\n[This iPhone cannot open files. Reply from the name, type and caption above, and say so if the contents are needed.]` : row.content
+  // A text file is read by its link; of any other file the agent has what was sent. The line starts as the shared reader's
+  // does, so the conversation page draws the file and not the line.
+  const file = optionalUUID(row.file_item_id, 'File')
+  const reads = file ? `Folder file gugu-file://${file} : phone_file_read opens it if it is text of up to 1 MB; no other file opens on this iPhone.` : 'This iPhone cannot open this file.'
+  const content = row.content_type === 'attachment' ? `${row.content}\n[${reads} If it cannot be opened, reply from the name, type and caption above, and say so if the contents are needed.]` : row.content
   const messageContext = buildAgentMentionContext(content, recipients, identities, agent)
   const envelope = buildAgentDeliveryEnvelope({ guguUserId: agent, chatId: chat, messageId: id, seq: row.seq, senderUserId: sender,
     contentType: row.content_type, widgetId: typeof row.widget_id === 'string' ? row.widget_id : null, content,

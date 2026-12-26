@@ -59,7 +59,10 @@ function QuotaState({ loading, failed, reading }: { loading: boolean; failed: bo
   const reason = reading?.kind === 'unavailable' ? reading.reason : null
   if (!failed && reason === 'not-reported') return null
   const refused = failed ? null : refusalOf(reading)
-  if (refused) return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate('subscriptions.unavailable.error', { message: refused })}</span>
+  const helpLink = reading?.kind === 'unavailable' ? reading.helpLink : undefined
+  if (refused) return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate('subscriptions.unavailable.error', { message: refused })}
+    {helpLink && <> <a className="underline underline-offset-2 text-foreground" data-testid="model-quota-help" href={helpLink.url} target="_blank" rel="noreferrer">{helpLink.label}</a></>}
+  </span>
   if (failed || !reason || reason === 'error') return <span className="text-xs text-foreground-muted" data-testid="model-quota-failed">{translate('subscriptions.payer.unknown')}</span>
   return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate(UNAVAILABLE_COPY[reason])}</span>
 }
