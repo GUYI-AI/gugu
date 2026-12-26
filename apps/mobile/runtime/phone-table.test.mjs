@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -112,6 +112,12 @@ test('a row that adds others up is not counted again; one whose number is not th
 ${july},东,A,5\n${july},东,B,7\n${july},东,小计,12\n${july},西,A,1\n${july},合计,,13\n${august},东,A,0.1\n${august},东,B,0.2\n${august},合计,,0.3\n总计,,,13.3\n`), 13.3)
 })
 
+test('a quoted comma in a header does not decide the separator', () => {
+  const total = (text) => tableAnswer(text, {}).answer.results[0].total.sum
+  assert.equal(total('"Product, name"\tSales\nA\t100\nB\t200\n'), 300)
+  assert.equal(total('"Umsatz, netto, EUR";Monat\n100;2026-07\n200;2026-08\n'), 300)
+})
+
 test('a file whose cells cannot be told apart is refused, not added up', () => {
   // The quote before 手冲壶 swallows every row after it.
   assert.throws(() => tableAnswer('月份,产品,销售额\n2026-07,咖啡豆,200\n2026-07,"手冲壶,100\n2026-08,咖啡豆,150\n', {}), /never closed/)
@@ -122,9 +128,9 @@ test('a file whose cells cannot be told apart is refused, not added up', () => {
   assert.equal(tableAnswer('Item,Sales,,\nA,5,,\nB,7,,\n', {}).answer.results[0].total.sum, 12)
 })
 
-test('two tables with the same columns keep their own numbers', async () => {
-  const files = { 'gugu-file://a-00last': 'Item,Sales\nA,1\nB,2\n', 'gugu-file://a-00this': 'Item,Sales\nA,100\nB,200\n' }
-  const tool = phoneTableTool({ execute: async (_id, args) => textPageAnswer({ file_path: args.file_path }, { ...textPage(args), text: files[args.file_path], total: 20 }) })
+test('two tables of one name keep their own numbers', async () => {
+  const files = { '/p/aaa/sales.csv': 'Item,Sales\nA,1\nB,2\n', '/p/bbb/sales.csv': 'Item,Sales\nA,100\nB,200\n' }
+  const tool = phoneTableTool({ execute: async (_id, args) => textPageAnswer({ file_path: args.file_path, sha256: createHash('sha256').update(files[args.file_path]).digest('hex') }, { ...textPage(args), text: files[args.file_path], total: 20 }) })
   const history = await Promise.all(Object.keys(files).map(async (file_path) => ({ role: 'toolResult', ...await tool.execute('c', { file_path }) })))
   const [last, now] = history.map(({ content }) => JSON.parse(content[0].text).put_in_page.find((mark) => mark.startsWith('<!--sum')))
   const message = { role: 'assistant', content: [{ type: 'text', text: `${last} ${now}` }] }
@@ -325,7 +331,7 @@ test('iPhone: the same, through its own runtime and its own reading', async () =
       const payload = JSON.parse(json), settle = (data) => queueMicrotask(() => globalThis.GuguIOSRuntime.settle(id, JSON.stringify({ ok: true, data })))
       if (method === 'model.complete') return settle({ choices: [steps++ ? { finish_reason: 'stop', message: { content: written } }
         : { finish_reason: 'tool_calls', message: { content: null, tool_calls: [{ id: 'c', type: 'function', function: { name: 'phone_table', arguments: JSON.stringify({ file_path: link }) } }] } }] })
-      if (method === 'communication.invoke') { reads.push([payload.name, payload.args]); return settle({ ok: true, data: { text: sales, sha256: 's' } }) }
+      if (method === 'communication.invoke') { reads.push([payload.name, payload.args]); return settle({ ok: true, data: { text: sales, sha256: null } }) }
       if (method === 'journal.event' && payload.messages) kept.push(payload.messages)
       if (method === 'turn.finished') finished.push(payload)
       settle({})

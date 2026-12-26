@@ -12,7 +12,8 @@ const TOTAL = /(?:合计|总计|小计|总和|汇总|共计|(?:\b(?:sub|grand)[-
 
 /** Rows of a comma, tab or semicolon separated text, quotes as RFC 4180. */
 export function tableRows(text) {
-  const src = text.replace(/^\ufeff/, ''), header = src.split(/\r?\n/, 1)[0]
+  // The separator is counted outside quoted cells: a header cell may hold a comma of its own.
+  const src = text.replace(/^\ufeff/, ''), header = src.replace(/(^|[,;\t\n]) *"(?:[^"]|"")*"/g, '$1').split(/\r?\n/, 1)[0]
   const separator = [',', '\t', ';'].sort((a, b) => header.split(b).length - header.split(a).length)[0]
   const rows = [[]]
   let cell = '', quoted = false
@@ -184,7 +185,8 @@ export const phoneTableTool = (read) => ({ name: 'phone_table', label: 'Work out
       if (typeof page.text !== 'string') throw fail('unsupported', 'This file is not a CSV or TSV table')
       text += page.text
     }
-    const { answer, pieces } = tableAnswer(text, args, file_path.replace(/[^\da-z]/gi, '').slice(-6))
+    // Marks are told apart by what the file holds: files of one name are many. Without a hash it is a chat's text document, named by its own link.
+    const { answer, pieces } = tableAnswer(text, args, page.sha256?.slice(0, 12) ?? file_path.replace(/[^\da-z]/gi, '').slice(-6))
     return { content: [{ type: 'text', text: JSON.stringify(answer) }], details: { tablePieces: pieces } }
   },
 })
