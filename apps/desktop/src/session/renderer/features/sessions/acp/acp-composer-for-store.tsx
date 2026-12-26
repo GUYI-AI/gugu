@@ -83,6 +83,7 @@ import {
   platformEffortFacts,
   resolveComposerTargetEfforts,
   resolveEffortCatalog,
+  shownCustomEffort,
 } from '@renderer/features/sessions/session-config/effort-options';
 import {
   composerModelSelection,
@@ -1082,6 +1083,12 @@ export const ComposerForStore = observer(function ComposerForStore({
   const probedDefaultEffort = detached && !runningPlatformModel && harnessCatalog.state.kind === 'ready'
     ? (harnessCatalog.state.selectedEffort ?? undefined)
     : undefined;
+  // A recorded level the model cannot be given reads as the one the start sends, not as an empty box or itself.
+  const shownEffort = detached && runningCustomModel && store.effort
+    ? shownCustomEffort({ customModels: customReading.state === 'value' ? customReading.value : undefined, ref: runningCustomModel,
+        agent: providerId && providerCapabilities ? { id: providerId, capabilities: providerCapabilities } : undefined,
+        effortCapability: providerCapabilities?.effort, recorded: store.effort })
+    : store.effort ?? undefined;
   // #3973 Not live (stopped, reopened, restarting after a switch) and no level on the record: the level this session last
   // ran at, which its thread comes back with (`last-live-effort.ts`); else the harness's probed default.
   const detachedDefaultEffort = detached
@@ -1213,7 +1220,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
         {...modelFooter}
         effortOptions={localizeEffortOptions(sessionEffortOptions, translate, providerId)}
-        selectedEffort={store.effort ?? undefined}
+        selectedEffort={shownEffort}
         defaultEffort={detachedDefaultEffort}
         pickedEffort={pickedEffort(store.sessionId)}
         onEffortChange={effortId => {

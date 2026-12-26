@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/shared'
 import type { VoiceConnection, VoiceSocket } from './realtime-transcription'
 import { getRendererSession } from '@/lib/sessionPublication'
 
@@ -167,7 +168,9 @@ export async function gatewayVoiceInvoke(body: Record<string, unknown>, userId =
   } catch { throw new VoiceAccessError('gateway_unreachable', true) }
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {
-    const reason = typeof payload.reason === 'string' ? payload.reason : 'internal'
+    // `reason` alone would offer a personal top-up where the edition says someone else's limit was reached.
+    const stop = typeof payload.reason_code === 'string' ? edition.creditStop?.(payload.reason_code) : null
+    const reason = stop ?? (typeof payload.reason === 'string' ? payload.reason : 'internal')
     throw new VoiceAccessError(reason, ['gateway_busy', 'gateway_unreachable', 'internal', 'session_ended'].includes(reason))
   }
   return payload
