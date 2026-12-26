@@ -524,6 +524,46 @@ it('names a record\'s path once the harness says it, and another path as another
   expect((await turnLines()).slice(-2).map((line) => line.src)).toEqual([0, 1]);
 });
 
+// @@@one-file-one-path: an earlier version wrote a Codex path as reported, on Windows in the verbatim form after a resume.
+// The same file is the same record: a journal with either form, or with both, is gone on with and names nothing again.
+describe('a record named in the Windows verbatim form', () => {
+  const file = String.raw`.codex\sessions\2026\12\26\rollout-2026-12-26T12-52-15-T.jsonl`;
+  const PLAIN = String.raw`C:\Users\g` + `\\${file}`;
+  const VERBATIM = String.raw`\\?\C:\Users\g` + `\\${file}`;
+  const commit = (index: number, transcriptPath: string) => journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T',
+    transcriptPath, source: 'live', turn: { ...committed(undefined), id: `S:turn:${index}`, startedAt: index * 1000 } as TranscriptTurn });
+  const paths = async () => (await sourceLines()).map((line) => line.k === 'source' ? [line.seq, line.path] : null);
+  const srcs = async () => (await turnLines()).map((line) => [line.key.split('@')[0], line.src]);
+
+  it.each([
+    ['a drive', VERBATIM, PLAIN],
+    ['a network share', String.raw`\\?\UNC\server\share` + `\\${file}`, String.raw`\\server\share` + `\\${file}`],
+  ])('is the record named plainly before it: %s', async (_, verbatim, plain) => {
+    await commit(1, plain);
+    await commit(2, verbatim);
+    expect(await paths()).toEqual([[0, plain]]);
+    expect(await srcs()).toEqual([['S:turn:1', 0], ['S:turn:2', 0]]);
+  });
+
+  it.each([
+    ['in the verbatim form', [VERBATIM]],
+    ['in both forms, as two records', [PLAIN, VERBATIM]],
+  ])('goes on in a journal an earlier version wrote %s', async (_, named) => {
+    await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+    const before = [
+      { k: 'head', v: 5, journalId: 'J', sessionId: 'S', createdAt: 1 },
+      ...named.map((path, seq) => ({ k: 'source', seq, at: seq + 1, harness: 'codex', providerSessionId: 'T', path })),
+    ].map((line) => `${JSON.stringify(line)}\n`).join('');
+    await writeFile(journalFile(), before);
+    await commit(3, PLAIN);
+    await commit(4, VERBATIM);
+    // What it held is left as it was, so a checkpoint of it is read on from; the new turns are the last record's.
+    expect((await readFile(journalFile(), 'utf8')).startsWith(before)).toBe(true);
+    expect(await paths()).toEqual(named.map((path, seq) => [seq, path]));
+    expect(await srcs()).toEqual([['S:turn:3', named.length - 1], ['S:turn:4', named.length - 1]]);
+  });
+});
+
 // Not knowing which agent session the turn ran in, there is no record to refer to: the turn is kept whole.
 it('keeps a turn whole when which agent session it ran in is not known', async () => {
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });

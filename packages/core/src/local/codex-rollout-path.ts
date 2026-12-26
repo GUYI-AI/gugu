@@ -10,6 +10,15 @@ export function codexRolloutPath(threadId: string, value: unknown): string {
   return value;
 }
 
+/**
+ * @@@one-file-one-path - a record path as Codex reports it, under one spelling. On Windows it names the rollout it
+ * resumes in the verbatim form (`\\?\C:\…`, `\\?\UNC\server\…`) and a new one plainly; read as two files, one record was
+ * folded twice. Called where Codex reports a path, not where a stored one is read: that would read its record again.
+ */
+export function plainRecordPath(path: string): string {
+  return path.replace(/^\\\\\?\\(?:(UNC\\)|(?=[a-z]:\\))/i, (_, unc?: string) => unc ? '\\\\' : '');
+}
+
 /** Native continuations name both the thread and its segment; retain the record reader's existing forms. */
 function rolloutNamesThread(name: string, threadId: string): boolean {
   if (!name.endsWith('.jsonl')) return false;

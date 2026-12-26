@@ -10,6 +10,7 @@ import { codexFastConfigOptions, codexFastTier, codexTierForTurn } from './codex
 // The ACP host and the native `codex app-server` each connect to this bridge over stdio.
 import { execFile } from '../../../../packages/core/src/local/childProcess.ts'
 import { randomUUID } from 'node:crypto'
+import { plainRecordPath } from '../../../../packages/core/src/local/codex-rollout-path.ts'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '../../../../packages/core/src/local/codex-spawn-diagnostic.mjs'
 import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -2629,7 +2630,7 @@ function markThreadEstablished(opened) {
 /** @param {ThreadOpened} opened */
 function nativeRecordMeta(opened) {
   const path = opened?.thread?.path
-  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path } } : {}
+  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path: plainRecordPath(path) } } : {}
 }
 
 /** @param {ThreadOpened} opened */

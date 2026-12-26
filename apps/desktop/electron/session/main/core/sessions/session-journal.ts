@@ -3,6 +3,7 @@ import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
+import { plainRecordPath } from '@gugu/core/local/codex-rollout-path';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, journalV4Lines, journalV5Converter, parseJournalLine, turnLine, undoneFills, wholeNames, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
@@ -283,10 +284,14 @@ async function sourceSeq(sessionId: string, source: JournalSource, at: number): 
   return seq;
 }
 
-/** The record line naming `source`: by its path, else the agent session's latest. */
+/**
+ * The record line naming `source`: by its path, else the agent session's latest. An earlier version wrote a Codex path as
+ * reported (@@@one-file-one-path): it is compared plainly, and where such a journal names one file twice, the later line is it.
+ */
 function namedOf(known: { records: Map<string, Named[]> }, source: JournalSource): Named | undefined {
   const list = known.records.get(sourceName(source)) ?? [];
-  return source.path === undefined ? list.at(-1) : list.find((one) => one.path === source.path);
+  const { path } = source;
+  return path === undefined ? list.at(-1) : list.findLast((one) => one.path !== undefined && plainRecordPath(one.path) === plainRecordPath(path));
 }
 
 /** The `source` lines of the session's journal, read once a run (then kept as they are written). */

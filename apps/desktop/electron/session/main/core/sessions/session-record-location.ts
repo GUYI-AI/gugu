@@ -1,6 +1,6 @@
 import { isAbsolute, basename } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { codexRolloutPath } from '@gugu/core/local/codex-rollout-path';
+import { codexRolloutPath, plainRecordPath } from '@gugu/core/local/codex-rollout-path';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
@@ -13,7 +13,7 @@ import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
  * `UserPromptSubmit`): `<config root>/projects/<folder>/<session id>.jsonl`.
  */
 function reportedRecordPath(providerId: string, providerSessionId: string, path: string): string | null {
-  if (providerId === 'codex') return codexRolloutPath(providerSessionId, path);
+  if (providerId === 'codex') return codexRolloutPath(providerSessionId, plainRecordPath(path));
   if (providerId === 'claude') {
     if (!isAbsolute(path) || basename(path) !== `${providerSessionId}.jsonl`) throw new Error(`Claude record path does not match session ${providerSessionId}: ${path}`);
     return path;
