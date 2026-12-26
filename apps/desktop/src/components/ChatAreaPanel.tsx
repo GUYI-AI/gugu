@@ -1,6 +1,6 @@
 import { useConversationPeer } from '@/lib/messages/conversationPeer'
 import { useChatAreaRosters } from './chat/useChatAreaRosters'
-import { rawError } from '@/lib/failureWords'
+import { messageForUser } from '@/lib/userFacingError'
 import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
@@ -27,6 +27,7 @@ import { resolveGroupRunningIndicator } from '../lib/agentRunningStatusModels'
 import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModels'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
+import { useGroupBotMap } from './chat/useGroupBots'
 import { ProductTourGroup } from './productTour/ProductTourGroup'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses, useAgentRecentActivity } from '../hooks/useAgentDisplayStatus'
@@ -236,7 +237,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const pendingAgentCards = usePendingAgentCards(activeChatId)
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id, activeChat)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
-  const onHistoryError = useCallback((error: unknown) => toast(t('chatArea.loadFailedTitle'), 'error', rawError(error)), [toast, t])
+  const onHistoryError = useCallback((error: unknown) => toast(t('chatArea.loadFailedTitle'), 'error', messageForUser(error)), [toast, t])
   const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
     line: { messages, messageWindow, unreadEntry, unreadOpening, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
@@ -291,7 +292,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const messageMemberProfiles = useMessageMemberProfiles({ chat: activeChat, userId: user?.id, roster: groupCollabSnapshot, agentStatuses: shownAgentStatuses, identitiesById, messages })
 
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
-  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs)
+  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs, useGroupBotMap(activeChatId))
   const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts, deliveryWaits })
   const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot, user?.id), authorityRevision)
   const messageListenEditControlsFor = useListenModeEditControls({ chatId: isRoomChatSurface ? activeChatId : null, currentUserId: user?.id ?? null, settings: groupSettings.settings, onAuthorityReload: groupSettings.reload, onReload: loadGroupCollab })

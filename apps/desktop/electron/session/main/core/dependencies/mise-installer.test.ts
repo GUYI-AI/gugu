@@ -4,7 +4,7 @@ import lockfile from 'proper-lockfile';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as egress from '@gugu/core/shared/egress';
-import { bundledMisePath, launcherRelease, printedVersion, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation, warmBundledMise } from './mise-installer';
+import { bundledMisePath, launcherRelease, printedVersion, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation } from './mise-installer';
 import { managedMiseBinDir } from './managed-agent-home';
 import * as progressMeter from './install-progress-meter';
 import * as selectionModule from './install-source-race';
@@ -17,10 +17,7 @@ vi.mock('@main/core/pty/pty-env', () => ({ buildAgentEnv: () => ({
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY|SSL_CERT_FILE|SSL_CERT_DIR)$/i.test(key))),
   ...mocks.env,
 }) }));
-vi.mock('@gugu/session-core/exec', async (original) => {
-  const real = await original<typeof import('@gugu/session-core/exec')>();
-  return { ...real, execInProcessGroup: mocks.exec };
-});
+vi.mock('../../../../foundation/run-program', () => ({ runProgram: mocks.exec }));
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => mocks.appRoot } }));
 vi.mock('../../../../foundation/mise-process', async (original) => ({ ...(await original<typeof import('../../../../foundation/mise-process')>()), runMiseProcess: mocks.run }));
 vi.mock('./mise-distribution', async (original) => ({ ...(await original<typeof import('./mise-distribution')>()), resolveMiseDistribution: mocks.resolve }));
@@ -474,7 +471,7 @@ describe('application-owned mise lifecycle', () => {
       if (process.platform !== 'win32') expect(published).toContain(path.join(nodeInstall(), 'bin'));
     });
 
-    it('装完验版本交给 execInProcessGroup:包壳由它经 planDirectSpawn 做,超时时整树停(Windows 的 .cmd 入口)', async () => {
+    it('装完验版本交给 runProgram:包壳由它经 planDirectSpawn 做,超时时整树停(Windows 的 .cmd 入口)', async () => {
       // w1 真机 2026-09-22:从前这里手拼 `'"' + exe + '" --version'` 交给 execFile,Node 把引号再转义一遍,
       // cmd 报「系统找不到指定的路径」,装好的包被回滚 —— Windows 上 npm 那条托管安装全挂。
       // execFile 自带的超时只杀得到 cmd 壳 ⇒ 版本探测交给执行层的进程组那条路,原路径原样交出去。
@@ -703,18 +700,12 @@ describe('application-owned mise lifecycle', () => {
   });
 });
 
-describe('warmBundledMise', () => {
-  it('launches the bundled mise once with the pinned environment and never throws', async () => {
-    mocks.run.mockClear();
-    mocks.run.mockResolvedValueOnce('2026.9.12');
-    await warmBundledMise();
-    const [command, args, options] = mocks.run.mock.calls[0]!;
-    expect([command, args]).toEqual([bundledMisePath(), ['--version']]);
-    expect(options.env.MISE_DISABLE_UPDATE_WARNING).toBe('1');
-    expect(options.signal).toBeInstanceOf(AbortSignal);
-    mocks.run.mockRejectedValueOnce(new Error('spawn failed'));
-    await expect(warmBundledMise()).resolves.toBeUndefined();
-  });
+it('shows the first step before the first mise command, which Windows may hold for long', async () => {
+  const order: string[] = [];
+  const original = mocks.run.getMockImplementation()!;
+  mocks.run.mockImplementation(async (command, args, options) => { order.push(args[0]); return original(command, args, options); });
+  await runMiseOperation({ mise: { target, operation: 'install', source: automatic }, onProgress: (report) => { order.push(report.phase); } });
+  expect(order.slice(0, 2)).toEqual(['resolving', 'ls']);
 });
 
 // After an install Gugu runs the executable's `--version` and requires the release it chose. Real outputs.

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
@@ -62,10 +62,8 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   // A person who is my friend (a non-friend has no alias to set); offered once my name for them is read, ❌ an empty box
   // over a name not read yet.
   const friend = useContact(chat.kind === 'dm' && peer?.type === 'human' ? peer.id : null)
+  // 「设置备注」's sheet takes the menu's place; its own close ends both.
   const [aliasOpen, setAliasOpen] = useState(false)
-  // Choosing a row also asks the menu to close, which unmounts this component: 「设置备注」 swallows that one request and
-  // the sheet's own close ends it.
-  const aliasOpening = useRef(false)
   const scope = chatsInReadScope(chats, chat.id)
   const onAction = (action: PersonalConversationAction) => {
     if (action === 'mark-read') markRead(chat.id)
@@ -77,7 +75,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
     else if (action === 'notifications') onSetNotificationLevel(chat.notification_level === 'none' ? 'all' : 'none')
     else if (action === 'hide-chat') onHide()
     else if (action === 'select') onSelect!()
-    else if (action === 'set-alias') { aliasOpening.current = true; setAliasOpen(true) }
+    else if (action === 'set-alias') setAliasOpen(true)
     else if (action === 'rename-agent' && ownedAgent) showModal('renameSessionModal', {
       sessionId: '',
       currentTitle: ownedAgent.display_name,
@@ -108,13 +106,13 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   const row = (item: typeof items[number]) => {
     const Icon = menuTableIcon(item.icon)
     return <MenuItem key={item.id} icon={mobile && item.id === 'hide-chat' ? <EyeOffPhone size={20} /> : <Icon size={15} />} danger={item.danger} disabled={item.disabled}
-      className={mobile ? 'gg-phone-chat-row-menu-item' : undefined}
+      className={mobile ? 'gg-phone-chat-row-menu-item' : undefined} closeOnClick={!item.keepsMenu}
       data-testid={`conversation-row-${item.id}`}
-      onClick={() => { if (item.id !== 'set-alias') menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
+      onClick={() => { if (!item.keepsMenu) menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
   }
   if (aliasOpen && friend) return <AliasSheet name={friend.display_name} alias={friend.alias} avatarUrl={friend.avatar} seed={friend.id}
     onSave={(alias) => updateContactAlias(friend.id, alias)} onClose={menu.onClose} />
-  return <Menu {...menu} onClose={() => { if (!aliasOpening.current || (aliasOpen && !friend)) menu.onClose() }}>
+  return <Menu {...menu}>
     {items.filter(item => !item.fold && !item.danger).map(row)}
     {items.some(item => item.fold) ? <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="conversation-row-more">{items.filter(item => item.fold).map(row)}</MenuFold> : null}
     {items.some(item => item.danger) && <MenuSeparator />}

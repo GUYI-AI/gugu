@@ -24,7 +24,7 @@ extension GuguIOSNativeBackend {
                 let project = try project(call.binding), rows = try activeRecords()
                 let summaries = rows.map { row -> [String: Any] in
                     var summary = GuguIOSProvisioner.summary(row, projectId: project["id"] as! String)
-                    do { try schedulerOrThrow().authorize(agent: row) }
+                    do { try schedulerOrThrow().available(agent: row) }
                     catch { summary["supported"] = false; summary["unsupportedReason"] = Self.safe(error).message }
                     return summary
                 }

@@ -117,6 +117,13 @@ private func awaitCreate(_ provisioner: GuguIOSProvisioner, _ id: String, _ inpu
         guard case .failure(let error as GuguHostFailure) = try awaitCreate(wrong.provisioner(), id, input), error.code == "stale_context" else { throw GuguHostFailure(code: "provision_test_failed", message: "Wrong device provision was accepted") }
         try require(wrong.acceptedIDs.isEmpty && (try wrong.store.snapshot()["agents"] as? [String: Any])?.isEmpty == true, "Wrong device created native identity")
         cases.append("foreign_device_provision_rejected_before_native_session_admission")
+        let files = try Fixture(root.appendingPathComponent("files")); files.loseFirstStart = false
+        let withFiles: [String: Any] = ["prompt": "read the attached table", "clientRequestId": UUID().uuidString, "model": "platform:selected-model", "fileNames": ["sales.csv"]]
+        let made = try awaitCreate(files.provisioner(), UUID().uuidString, withFiles).get()
+        try require(made["conversationId"] as? String == files.sessionId && files.acceptedIDs.isEmpty, "A first turn with files ran before its files arrived")
+        _ = try awaitCreate(files.provisioner(), UUID().uuidString, withFiles).get()
+        try require(files.acceptedIDs.isEmpty, "A replayed creation ran the first turn without its files")
+        cases.append("first_turn_with_files_waits_for_the_caller_to_send_it")
         let retry = try Fixture(root.appendingPathComponent("failed-command")); retry.loseFirstStart = false; retry.priorError = true
         let originalCommand = retry.commandId, originalRequest = UUID().uuidString.lowercased()
         let settledError = try awaitCreate(retry.provisioner(), originalRequest, input)

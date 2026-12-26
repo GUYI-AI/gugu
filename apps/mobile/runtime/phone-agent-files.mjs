@@ -199,10 +199,11 @@ export function phoneFileTools({ agent, job, cloud, store, authorize }) {
   const files = createNodeFileResolver(join(store.directory, 'file-cache'), () => cloud.attachmentEndpoint())
   /** A folder file as this agent reads it: its row, or null when the agent may not read it. */
   const folderItem = async (itemId) => (await cloud.rpc('chat', 'workspace_get_as', { p_item_id: itemId, p_as_user_id: agent.agentUserId }) ?? [])[0] ?? null
+  const download = phoneDownloadFileTool({ agent, store, files, folderItem })
   return [
     phoneArtifactListTool({ agent, job, store, authorize }),
-    phoneTextFileTool({ agent, job, store, authorize }),
+    phoneTextFileTool({ agent, job, store, authorize, download }),
     phoneTextWriteTool({ agent, job, store, authorize, registerArtifact }),
-    phoneDownloadFileTool({ agent, store, files, folderItem }),
+    download,
   ]
 }

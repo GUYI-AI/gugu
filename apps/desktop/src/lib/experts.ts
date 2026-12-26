@@ -112,7 +112,7 @@ export function localizedCatalog(catalog: ExpertCatalog, locale: SupportedLocale
 }
 
 /** `market:<id>`: a market expert the account has no copy of. The same address keeps finding it once it has. */
-export const marketExpertId = (marketId: string) => `market:${marketId}`
+const marketExpertId = (marketId: string) => `market:${marketId}`
 
 /**
  * The account's experts and the market's as one catalog: the account's own first, then the market's in its order, then

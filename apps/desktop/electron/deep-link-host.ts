@@ -7,13 +7,15 @@ import { OpenedLinkMailbox } from './opened-link-mailbox'
 interface DeepLinkHostDeps {
   state: Readonly<{ mainWindow: BrowserWindow | null }>
   focusMainWindow: () => void
+  /** A link the last run handed over (own-server-host.ts). */
+  handedOver?: string
 }
 
 /**
  * #6387 Install OS link handlers before `ready`. The main window's page opens every link (AppMenuEvents): it asks the
  * account's session host, which is another process when accounts run in their own, and waits for it.
  */
-export function installDeepLinkHost({ state, focusMainWindow }: DeepLinkHostDeps) {
+export function installDeepLinkHost({ state, focusMainWindow, handedOver }: DeepLinkHostDeps) {
   // Use the same version-specific scheme as the packaged protocol and App links.
   const GUGU_LINK_SCHEME = guguLinkScheme({ tier: process.env.GUGU_TIER, devLaunch: Boolean(process.defaultApp) })
   const isGuguLink = (value: string) => value.startsWith(`${GUGU_LINK_SCHEME}://`)
@@ -24,6 +26,7 @@ export function installDeepLinkHost({ state, focusMainWindow }: DeepLinkHostDeps
 
   // Windows and Linux pass OS links in argv: of this start, or of a second one.
   for (const link of process.argv.filter(isGuguLink)) openedLinks.push(link)
+  if (handedOver && isGuguLink(handedOver)) openedLinks.push(handedOver)
   app.on('second-instance', (_event, argv) => {
     // Relaunching an existing instance also brings its hidden-to-tray window back.
     focusMainWindow()

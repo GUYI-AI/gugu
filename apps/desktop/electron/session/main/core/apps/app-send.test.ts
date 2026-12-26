@@ -81,7 +81,7 @@ let remoteFailure: Error | null = null;
 vi.mock('@main/core/sessions/session-family', () => ({
   otherMachines: () => ({
     sessionHome: async (id: string) => (id === 'conv-remote'
-      ? { found: { deviceId: 'd1', label: 'ThinkPad', session: { conversationId: 'conv-remote', agent: { userId: REMOTE } }, listsAgents: true }, unreached: [] }
+      ? { found: { deviceId: 'd1', label: 'ThinkPad', session: { conversationId: 'conv-remote', agent: { userId: REMOTE } } }, unreached: [] }
       : { found: null, unreached: elsewhereUnreached }),
     appMessage: async (app: unknown, deviceId: string, sessionId: string, text: string, how: Record<string, unknown>) => {
       if (remoteFailure) throw remoteFailure;

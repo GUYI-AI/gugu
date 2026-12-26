@@ -4,6 +4,7 @@ import { parseVersionRequestOutcome } from '../shared/serverVersionOutcome'
 import { isImplicitSessionHomeProjectId } from '../shared/sessionProject'
 import { normalizeDeviceActionsSummary } from '../shared/deviceActions'
 import { parseMachineLimitRefusal, type MachineLimitRefusal } from './machineLimit'
+import { opensAsStoredText, WORKSPACE_TEXT_MAX_BYTES } from '../shared/workspaceUpload.mjs'
 import { isDeviceOnline } from '../shared/enums/deviceModels'
 import { parseAgentStatusView } from '../shared/agentStatus'
 import type {
@@ -141,9 +142,14 @@ export function isPhoneDevice(device: Pick<Device, 'capabilities'>): boolean {
   return device.capabilities.host_kind === 'phone'
 }
 
-/** No tool of an iPhone's agent opens a file (Android's reads and writes them). */
-export function agentOpensFiles(device: Pick<Device, 'capabilities' | 'platform'>): boolean {
-  return !(isPhoneDevice(device) && device.platform === 'ios')
+/** Which attachments a device's agent opens: every kind, or on an iPhone text only, or none from an App before it could. */
+export type OpenedFiles = 'all' | 'text' | 'none'
+export function agentOpensFiles(device: Pick<Device, 'capabilities' | 'platform'>): OpenedFiles {
+  if (!isPhoneDevice(device) || device.platform !== 'ios') return 'all'
+  return device.capabilities.text_attachments === 1 ? 'text' : 'none'
+}
+export function opensFile(opened: OpenedFiles, file: { name: string; type?: string; size?: number }): boolean {
+  return opened === 'all' || (opened === 'text' && (file.size ?? 0) <= WORKSPACE_TEXT_MAX_BYTES && opensAsStoredText(file.name, file.type, file.size ?? 0))
 }
 
 export function isAgentHostDevice(device: Pick<Device, 'capabilities'>): boolean {
@@ -245,8 +251,8 @@ function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities {
   return {
     ...normalizeReportedRuntime(row),
     ...normalizeReportedHostEnvironment(row),
-    ...(row.assistant_home_setup === 1 ? { assistant_home_setup: 1 as const } : {}),
     ...(row.task_annotations === 1 ? { task_annotations: 1 as const } : {}),
+    ...(row.text_attachments === 1 ? { text_attachments: 1 as const } : {}),
     ...(row.attention_events === 1 ? { attention_events: 1 as const } : {}),
     ...(row.folder_watch === 1 ? { folder_watch: 1 as const } : {}),
     ...(row.server_confirmed_restart === true ? { server_confirmed_restart: true as const } : {}),

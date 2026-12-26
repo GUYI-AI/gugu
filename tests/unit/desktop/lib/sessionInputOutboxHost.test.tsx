@@ -35,7 +35,6 @@ vi.mock('../../../../apps/desktop/src/mobile/local-agent/phoneHostRpc', () => ({
 // This computer's own session list sync is another subject; these cases read only what the outbox sends.
 vi.mock('../../../../apps/desktop/src/hooks/useLocalSessionDirectory', () => ({ useLocalSessionDirectory: () => undefined }))
 // The host also registers the App-notice kind; its cloud client is another subject.
-vi.mock('../../../../apps/desktop/src/lib/outbox/legacy', () => ({ importLegacyWrites: async () => {} }))
 vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: (key: string) => key === 'composer.attachmentHostUpdateRequired' ? 'Update the task host to send attachments' : key === 'composer.annotationHostUpdateRequired' ? 'Update the task host to send comments' : 'Waiting for host; sends automatically' }))
 let harness: ReturnType<typeof createReactHarness>
 let core: ReturnType<typeof installOutboxCore> | undefined

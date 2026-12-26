@@ -1,7 +1,7 @@
 import type { AgentInstallationStatus, AgentPayload } from '@shared/core/agents/agent-payload'
 import { canUninstallManagedSource, managedInstallOption, resolveManagedSourceUpdate } from '@renderer/features/settings/agents-page/agent-source-actions'
 import { resolveHarnessState } from '@renderer/features/settings/agents-page/harness-state'
-import { describedInstallation, liveRefFor } from '@renderer/features/settings/agents-page/installation-sources'
+import { describedInstallation, liveRefFor, namedProgram } from '@renderer/features/settings/agents-page/installation-sources'
 
 export function installedAgentControl(agent: AgentPayload, reading: AgentInstallationStatus, installing: boolean) {
   const registry = reading.used?.registry
@@ -16,10 +16,11 @@ export function installedAgentControl(agent: AgentPayload, reading: AgentInstall
   const managedUpdate = resolveManagedSourceUpdate({ agent, managedCopy, managedInstall, registry })
   // Gugu's own copy is the one in use and has a newer version: the update is Gugu's to offer (the update notice).
   const managedInUse = active?.provenance.ours === true && !!managedUpdate
+  // Otherwise the update is Gugu's copy taking over from the one in use: asked about first.
   const update = managedInUse
     ? managedUpdate
     : activeUpdate && managedInstall
-      ? { kind: 'install' as const, method: managedInstall.method, registry }
+      ? { kind: 'switch' as const, method: managedInstall.method, registry }
       : null
   const state = resolveHarnessState({
     reading: reading.reading,
@@ -29,6 +30,7 @@ export function installedAgentControl(agent: AgentPayload, reading: AgentInstall
   })
   return {
     update,
+    named: namedProgram(liveRefFor(reading.used, reading.installations), active),
     canRemove: canUninstallManagedSource(agent, managedCopy, state),
     version: active?.version ?? reading.version,
     latestVersion: activeUpdate && (active?.latestVersion ?? reading.latestVersion),

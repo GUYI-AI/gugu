@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-type Answer = (error: Error | null, stdout: string, stderr: string) => void;
 const runs = vi.hoisted(() => [] as Array<{ file: string; answer: (error: Error | null, stdout: string, stderr: string) => void }>);
 vi.mock('electron', () => ({ app: { getAppPath: () => '/app' } }));
-vi.mock('@gugu/core/local/childProcess', async (original) => ({ ...await original<object>(),
-  execFile: (file: string, _args: string[], _options: object, answer: Answer) => { runs.push({ file, answer }); } }));
+vi.mock('../../../../../foundation/run-program', () => ({ runProgram: (file: string) => new Promise((resolve, reject) => {
+  runs.push({ file, answer: (error, stdout, stderr) => error ? reject(error) : resolve({ stdout, stderr }) });
+}) }));
 vi.mock('@gugu/session-core/deps/runtime', async (original) => ({ ...await original<object>(), versionProbeArgs: async (_cli: string, args: string[]) => args }));
 vi.mock('@main/core/execution-context/local-execution-context', () => ({ LocalExecutionContext: class {} }));
 vi.mock('../plugin-registry', () => ({ getPlugin: () => ({ capabilities: { hostDependency: {} } }) }));

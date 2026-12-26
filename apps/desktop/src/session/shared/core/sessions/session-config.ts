@@ -118,13 +118,12 @@ export const sessionStartupFields = {
 const sessionLaunchFields = {
   ...sessionModelFields,
   /**
-   * The task's name until it is bound to an agent identity (its pending-bind record, session-name.ts):
-   * written at creation, consumed by provisioning, and the permanent name of a session that never
-   * gets an identity. Optional only for rows written before 0043; the migration filled every one.
+   * The task's name (session-name.ts): written at creation, and kept in step with its identity's name once bound.
+   * Optional only for rows bound before the row kept it, whose identity is not in this Gugu home.
    */
   agentDisplayName: z.string().optional(),
-  /** The last name a person gave the task, or gugu made from its first message; a task named anything else now has its name from elsewhere. */
-  givenName: z.object({ by: z.enum(['person', 'opening']), name: z.string() }).optional(),
+  /** The agent identity the task is bound to (`gugu_user_id`): none before binding, and none once it is removed. */
+  agentUserId: z.string().optional(),
   providerSessionState: providerSessionStateSchema.optional(),
   pendingRestart: pendingRestartSchema.optional(),
   /**

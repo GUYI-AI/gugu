@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseComposerCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
 import { readFileLinkLines, withFileLinkLines } from '../../../../packages/core/src/shared/ui/fileLinkLines'
+import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '../../../../packages/core/src/shared/sessionProject'
 import { renderFirstTurn } from '../../../../packages/core/src/local/agent/firstTurnRender'
 
 const roster = [{ name: 'Claude 7', gugu_user_id: 'agent-7', agent_type: 'claude-code', path: '', prompt: '', created_at: 0 }]
@@ -72,14 +73,16 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => ({
   }),
 }))
 
-const { landAgentCardFirstTurn, AGENT_CARD_DISPATCH, AGENT_CARD_NOT_MEMBER_HINT } = await import('../../../../apps/desktop/electron/sessionpage/agent-card-first-turn')
+const { landAgentCardFirstTurn, agentCardDispatch, AGENT_CARD_NOT_MEMBER_HINT } = await import('../../../../apps/desktop/electron/sessionpage/agent-card-first-turn')
+const FOLDER = { projectId: 'project-1', cwd: '/home/junjie/code/proj' }
+const CARD_DISPATCH = agentCardDispatch(FOLDER)
 const CARD = 'msg:00000000-0000-4000-8000-000000000004'
 
-function land(chatId: string, text = '  登录页闪一下，看看为什么  ') {
+function land(chatId: string, text = '  登录页闪一下，看看为什么  ', folder = FOLDER) {
   return landAgentCardFirstTurn({
     auth: { accessToken: 'token', userId: 'owner-1' },
     sessionId: 'session-1',
-    projectId: 'project-1',
+    ...folder,
     agentUserId: 'agent-7',
     chatId,
     messageId: '00000000-0000-4000-8000-000000000004',
@@ -123,7 +126,7 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     expect(rendered.text).toContain(CARD)
     expect(rendered.text).toContain('登录页闪一下，看看为什么')
     // The card names nobody, so the envelope itself says it is the agent's task and where the answer goes.
-    expect(rendered.text).toContain(`<message_context><![CDATA[${AGENT_CARD_DISPATCH}\n在本群回复并引用这张卡（reply_to_message_id = ${CARD}）。]]></message_context>`)
+    expect(rendered.text).toContain(`<message_context><![CDATA[${CARD_DISPATCH}\n在本群回复并引用这张卡（reply_to_message_id = ${CARD}）。]]></message_context>`)
     expect(rendered.text).not.toContain(AGENT_CARD_NOT_MEMBER_HINT)
     // The rules are not carried by this turn: no rules read, none carried.
     expect(rendered.text).not.toContain('<group_rules')
@@ -133,10 +136,32 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     expect(rpcs).toEqual([])
   })
 
+  it.each([
+    ['/home/junjie/code/proj', 'proj'],
+    ['C:\\Users\\junjie\\我的 项目\\', '我的 项目'],
+    ['/', '/'],
+  ])('tells the agent the folder picked beside the words, by name only: %s', async (cwd, name) => {
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    chats.set(chatId, { kind: 'group', public_id: 258264, name: '文件组', members: ['owner-1', 'agent-7'] })
+    const words = '读这个文件夹里的 s3.csv，在末尾加一行「合计」和总销售额并保存。然后把合计数用一句话发到这个群里，并把改好的文件也发到群里。'
+    const { text } = renderFirstTurn(words, (await land(chatId, words, { projectId: 'project-1', cwd })).render)
+    expect(text).toContain(`<message_context><![CDATA[这是一张Agent 卡：发卡的人在这个群里新建了你，本机文件夹选的是 ${name}，就是你现在的工作目录（不是群文件夹），卡上的话就是交给你的第一件活。它等同于 @ 你，必须回应；做不了也要回一句说明。
+在本群回复并引用这张卡（reply_to_message_id = ${CARD}）。]]></message_context>`)
+    expect(text).not.toContain('junjie')
+  })
+
+  it('says nothing of a folder when none was picked (the app-owned task workspace)', async () => {
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    chats.set(chatId, { kind: 'group', public_id: 258264, name: '文件组', members: ['owner-1', 'agent-7'] })
+    const { text } = renderFirstTurn('看看', (await land(chatId, '看看', { projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, cwd: '/home/junjie/gugu/tasks' })).render)
+    expect(text).toContain('在这个群里新建了你，卡上的话就是交给你的第一件活。')
+    expect(text).not.toContain('文件夹')
+  })
+
   it('a group with rules: the first turn carries none of them; the inbox notice does', async () => {
     chats.set('00000000-0000-4000-8000-000000000006', { kind: 'group', public_id: 9, name: '有规矩的群', members: ['owner-1', 'agent-7'], rules: '只在被 @ 时发言。' })
     const rendered = renderFirstTurn('登录页闪一下，看看为什么', (await land('00000000-0000-4000-8000-000000000006')).render)
-    expect(rendered.text).toContain(AGENT_CARD_DISPATCH)
+    expect(rendered.text).toContain(CARD_DISPATCH)
     expect(rendered.text).not.toContain('只在被 @ 时发言')
     expect(factReads).toEqual([])
   })
@@ -148,7 +173,7 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     expect(writes).toHaveLength(1)
     const rendered = renderFirstTurn('登录页闪一下，看看为什么', turn.render)
     expect(rendered.origin).toBe('communication')
-    expect(rendered.text).toContain(`<message_context><![CDATA[${AGENT_CARD_DISPATCH}\n${AGENT_CARD_NOT_MEMBER_HINT}你的入群申请正在等待群管理员同意。]]></message_context>`)
+    expect(rendered.text).toContain(`<message_context><![CDATA[${CARD_DISPATCH}\n${AGENT_CARD_NOT_MEMBER_HINT}你的入群申请正在等待群管理员同意。]]></message_context>`)
     // It cannot post there and cannot see the room yet: no reply instruction.
     expect(rendered.text).not.toContain('reply_to_message_id =')
     expect(factReads).toEqual([])

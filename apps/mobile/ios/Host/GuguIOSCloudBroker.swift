@@ -36,6 +36,8 @@ enum GuguIOSCloudOperation {
     case chatMembers(chatId: String, agentId: String)
     case chatList(agentId: String)
     case chatHistory(chatId: String, agentId: String, before: Int?, limit: Int)
+    /// A folder file as the agent reads it now; a text file's answer carries its text.
+    case readFile(itemId: String, agentId: String)
     /// The messages of a chat the agent can read named by `ref`: 8+ leading characters of an id, or `#<seq>` (any timeline).
     case messagesById(chatId: String, agentId: String, ref: String)
 }
@@ -82,6 +84,15 @@ final class GuguIOSCloudBroker {
             request(binding: binding, path: spec.path, method: spec.method, schema: spec.schema,
                     query: spec.query, body: spec.body, prefer: spec.prefer, completion: completion)
         } catch { completion(.failure(error)) }
+    }
+
+    /// The bytes behind the signed link of a stored file. The link is the permission: the owner's credentials are not sent along.
+    func storedBytes(_ link: String, completion: @escaping (Result<Data, Error>) -> Void) {
+        guard let url = URL(string: link), url.scheme == "https" || url.scheme == root.scheme else { completion(.failure(Self.failure("cloud_protocol_error", "The file has no usable link"))); return }
+        send(URLRequest(url: url, timeoutInterval: 30)) { bytes, response, _ in
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let bytes else { completion(.failure(Self.failure("cloud_transport_uncertain", "The file could not be downloaded"))); return }
+            completion(.success(bytes))
+        }
     }
 
     /// Internal model-access transport; its credential-bearing result must never
@@ -279,6 +290,8 @@ final class GuguIOSCloudBroker {
         case .chatHistory(let chat, let agent, let before, let limit):
             guard (1...100).contains(limit) else { throw Self.failure("invalid_args", "History limit must be between 1 and 100") }
             return rpc("message_history_as", ["p_chat_id": try id(chat), "p_as_user_id": try id(agent), "p_before_seq": before as Any? ?? NSNull(), "p_limit": limit, "p_thread_root_id": NSNull()], schema: "chat")
+        case .readFile(let item, let agent):
+            return Spec(path: "functions/v1/attachments/file-download", schema: nil, body: ["ref": ["item_id": try id(item)], "as": try id(agent), "request_id": UUID().uuidString.lowercased()])
         case .messagesById(let chat, let agent, let ref):
             let seq = ref.hasPrefix("#") && (2...16).contains(ref.count) && ref.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
             let prefix = (8...36).contains(ref.count) && ref.allSatisfy { $0.isHexDigit || $0 == "-" }

@@ -328,7 +328,8 @@ final class GuguHostJournal {
 
     /// A timeline may not infer admission order from dictionary iteration, UUIDs
     /// or summaries. Pre-ordering prototype journals fail explicitly if ambiguous.
-    func jobs(in context: GuguHostContext) throws -> [[String: Any]] {
+    /// `everyEpoch`: the whole session for its owner to read, contexts that ended included. A model only ever gets one epoch.
+    func jobs(in context: GuguHostContext, everyEpoch: Bool = false) throws -> [[String: Any]] {
         try validate(context)
         try lock.lock(); defer { lock.unlock() }
         state = try readLatest()
@@ -337,7 +338,7 @@ final class GuguHostJournal {
             guard let raw = job["context"] as? [String: Any] else { throw Self.failure("invalid_journal", "Task binding is missing") }
             let saved = try Self.context(raw)
             return saved.ownerId == context.ownerId && saved.installationId == context.installationId &&
-                saved.agentUserId == context.agentUserId && saved.sessionId == context.sessionId && saved.contextEpoch == context.contextEpoch
+                saved.agentUserId == context.agentUserId && saved.sessionId == context.sessionId && (everyEpoch || saved.contextEpoch == context.contextEpoch)
         }
         if matching.count <= 1 { return Array(matching) }
         let sequence = matching.compactMap { $0["admissionSequence"] as? Int }

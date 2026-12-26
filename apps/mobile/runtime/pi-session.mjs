@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { createAgentSession, SessionManager, SettingsManager, DefaultResourceLoader, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createPhonePiObserver } from './phone-agent-live.mjs'
 import { createRefusedCallGuard } from './phone-tool-loop.mjs'
-import { withStoppedReplies } from './phone-stopped-reply.mjs'
+import { modelHistory } from './phone-model-history.mjs'
 import { phoneText } from './phone-text.mjs'
 
 const turns = new Map()
@@ -41,7 +41,7 @@ export async function runTurn(command, { emit, extraTools: tools = [], systemPro
     const modelRuntime = await ModelRuntime.create({ modelsPath: null, authPath: join(cwd, 'auth.json'), refreshOnCreate: false })
     modelRuntime.registerProvider('gugu', {
       baseUrl: modelConfig.baseUrl, apiKey: modelConfig.apiKey, api: 'openai-completions',
-      models: [{ id: modelConfig.model, name: modelConfig.model, reasoning: modelConfig.reasoning === true, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: modelConfig.contextWindow || 128000, maxTokens: modelConfig.maxTokens || 4096 }],
+      models: [{ id: modelConfig.model, name: modelConfig.model, reasoning: modelConfig.reasoning === true, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: modelConfig.contextWindow || 128000, maxTokens: 32000 }],
     })
     turn.controller.signal.throwIfAborted()
     const sessionManager = SessionManager.continueRecent(cwd, join(cwd, 'sessions'))
@@ -49,7 +49,7 @@ export async function runTurn(command, { emit, extraTools: tools = [], systemPro
       tools: tools.map((tool) => tool.name), customTools: tools, sessionManager })
     turn.session = created.session
     // A turn the guard below ends has failed; only one a person stopped is a stopped reply.
-    turn.session.agent.transformContext = (messages, signal) => withStoppedReplies(messages, turn.loop ? undefined : signal)
+    turn.session.agent.transformContext = (messages, signal) => modelHistory(messages, turn.loop ? undefined : signal)
     await onRecord({ path: sessionManager.getSessionFile(), providerSessionId: sessionManager.getSessionId() })
     const observe = createPhonePiObserver({ jobId: command.jobId ?? command.sessionId, sessionManager, emit: output })
     // Ends the turn as failed, not cancelled: nobody stopped it, and its chat is told why.

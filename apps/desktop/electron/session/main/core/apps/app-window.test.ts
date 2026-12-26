@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { sessionDataDirFor } from '../../../../../shared/session-layout';
 import { afterEach, expect, it, vi } from 'vitest';
-import { answerAppWindow } from './app-window';
+import { answerAppWindow } from './app-link-answers';
 import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import { notifyAppWatchers } from './app-window-link';
 

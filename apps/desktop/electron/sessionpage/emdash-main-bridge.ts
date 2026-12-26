@@ -19,7 +19,7 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPass
 export { runPasswordCommand } from './password-run-exec'
 export { passwordRunRefusal } from './password-run-gate'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
-export { resumePageLinks } from '@main/core/apps/app-page-link'
+export { resumePageLinks } from '@main/core/apps/app-link-answers'
 export { syncAppBackgrounds } from '@main/core/apps/app-background'
 export { flushPendingAppStorage } from '@main/core/apps/app-window-link'
 import { passwordVaultForHost } from '../password-vault/beta-host'
@@ -237,8 +237,6 @@ export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
 export const accountAppWorkspace = async (input: AppAccountRequest): Promise<unknown> =>
   input?.kind === 'passwordRun' ? mayRunPasswordCommand(input) : answerAccountWorkspace(input)
 export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
-// @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
-export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
 // @@@window-capabilities 窗口替自己的账号进程答它问的那些事,一张表(server/window-capabilities.ts)。
 export { windowAnswers } from './window-answers'
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。

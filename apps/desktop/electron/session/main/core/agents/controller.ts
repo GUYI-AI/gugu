@@ -134,16 +134,7 @@ export const agentsController = createRPCController({
   cancelInstall: cancelAgentInstall,
   update: updateAgent,
 
-  uninstall: async (id: AgentProviderId, method?: InstallMethod) => {
-    const mgr = await getDependencyManager();
-    const result = await mgr.uninstall(id, method);
-    if (!result.success) return result;
-    const previous = await hostDependencyStore.getSelection('local', id);
-    await hostDependencyStore.setSelection('local', id,
-      previous?.registry ? { kind: 'auto', registry: previous.registry } : null);
-    await mgr.probe(id);
-    return result;
-  },
+  uninstall: async (id: AgentProviderId, method?: InstallMethod) => (await getDependencyManager()).uninstall(id, method),
 
   // ── Settings ─────────────────────────────────────────────────────────────────
 

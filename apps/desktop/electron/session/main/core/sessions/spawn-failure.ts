@@ -4,7 +4,7 @@ import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/sess
 import { AssistantFileError } from '@gugu/core/shared/assistantFileError';
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
 import { log } from '@main/lib/logger';
-import type { LifecycleSession } from '@shared/core/sessions/sessions';
+import type { Session } from '@shared/core/sessions/sessions';
 import type { RuntimeUpgradeRequirement } from '@shared/core/sessions/runtime-upgrade';
 import { codexStartupKind, isCodexProviderStartupKind, codexProviderFailureCode, tagCodexStartupFailure } from '@gugu/core/local/codex-startup-failure.mjs';
 
@@ -90,7 +90,7 @@ function toRuntimeUpgradeRequirement(error: SessionRuntimeCompatibilityError): R
  * through the same status pipeline as hook-reported errors: status machine →
  * sidebar "needs you" group + notification.
  */
-export function emitSessionSpawnFailure(session: LifecycleSession, error: unknown): void {
+export function emitSessionSpawnFailure(session: Session, error: unknown): void {
   const versionBlock = findRuntimeVersionUnsupported(error);
   const requirement = versionBlock ? toRuntimeUpgradeRequirement(versionBlock) : null;
   if (requirement) runtimeUpgradeRequirements.set(session.id, requirement);

@@ -14,7 +14,7 @@ vi.mock('electron', () => ({ webContents: { fromId: (id: number) => ({
 }) } }));
 vi.mock('./apps-root', () => ({ windowAppSelection: () => h.selection }));
 vi.mock('./app-background-registry', () => ({ appBackgroundWebContentsId: () => 9, postAppBackground: (_id: number, event: unknown) => { h.background('', event); return true; } }));
-vi.mock('./app-bridge', () => ({ deliverToSessionFilePage: h.session }));
+vi.mock('./app-surface-events', async (load) => ({ ...await load<typeof import('./app-surface-events')>(), deliverToSessionFilePage: h.session }));
 
 const link = { kind: 'app' as const, appId: 'notes', tab: 'main', path: 'p', query: { mark: 'one' }, opened: { chat: 'room' } };
 const chat = { kind: 'chatFile' as const, appId: 'notes', tabKind: 'notes.main', chatId: 'room', itemId: 'file', at: { line: '7' } };

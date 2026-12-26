@@ -127,15 +127,19 @@ const words = { ...wraps, 'text-wrap': 'wrap', overflow: 'hidden', 'flex-shrink'
 const scaled = (px: number) => `calc(${px}px * var(--text-scale, 1))`
 const textButton = { padding: 0, border: 'none', background: 'transparent', font: 'inherit', cursor: 'pointer' } as const
 
+/** The height a running card has above the composer; a phone's settlements there get the same. */
+export const PASSWORD_RUN_ROOM = '60dvh'
+
 /**
  * password_run: what an Agent wants to run with saved values, allowed or refused here. With `result` (the delivery that
  * ended it, in the transcript) it shows how it ended; without, it follows the request in this computer's vault.
- * `toggle`: the transcript holds whether the command is shown (its row height follows); elsewhere the card does.
+ * `onRefuse`: drawn where the vault is not (a phone, another computer), it can only be turned down from here.
+ * The command is shown until folded. `toggle`: the transcript holds that (its row height follows); elsewhere the card does.
  * Words written on the card go with either answer.
  */
-export function PasswordRunCard(props: { request: PasswordRunShown & { requestId?: string; deviceId?: string }; result?: PasswordRunResult; toggle?: { id: string; open: boolean } }) {
+export function PasswordRunCard(props: { request: PasswordRunShown & { requestId?: string; deviceId?: string; running?: true }; result?: PasswordRunResult; toggle?: { id: string; open: boolean }; onRefuse?: () => Promise<unknown> }) {
   const t = useChatTranslator()
-  const [shownHere, setShownHere] = createSignal(false)
+  const [shownHere, setShownHere] = createSignal(true)
   const open = () => props.toggle ? props.toggle.open : shownHere()
   // One name per saved entry, however many variables it fills; a link only where there is a vault to open.
   const openEntry = (credentialId: string) => {
@@ -172,7 +176,7 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     } catch { setFailed(true) }
   }
   onMount(() => {
-    if (props.result) return
+    if (props.result || props.onRefuse) return
     void refresh()
     const close = ui()?.subscribe(() => { void refresh() })
     onCleanup(() => close?.())
@@ -187,24 +191,32 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
     } catch { setFailed(true) }
     setBusy(false)
   }
+  const refuse = async () => {
+    setBusy(true)
+    await props.onRefuse!()
+    setBusy(false)
+  }
   const agent = () => props.request.agentName || t('transcript.password.thisAgent')
   const status = () => {
     const ended = props.result
     if (ended) {
       if (ended.decision === 'allowed') {
         const allowed = ended.note ? t('transcript.password.runAllowedWith', { note: ended.note }) : t('transcript.approval.allowed')
-        // First on the line: a long note is cut short at its end.
-        return ended.notRun ? `${t('transcript.password.runNotRun')} · ${allowed}` : allowed
+        // How it went is first on the line: a long note is cut short at its end.
+        const went = ended.notRun ? t('transcript.password.runNotRun') : ended.ran && t(ended.ran === 'failed' ? 'transcript.failedPhase' : 'transcript.completed')
+        return went ? `${went} · ${allowed}` : allowed
       }
       if (ended.decision === 'rejected') return ended.note ? t('transcript.approval.refusedWith', { note: ended.note }) : t('transcript.approval.refused')
       return t(ended.decision === 'expired' ? 'transcript.password.expired' : 'transcript.password.invalidated')
     }
-    if (running()) return t('transcript.approval.allowed')
-    if (elsewhere()) return t('transcript.password.runElsewhere')
+    if (running() || props.request.running) return t('transcript.running')
+    if (elsewhere() || props.onRefuse) return t('transcript.password.runElsewhere')
     return read() ? t('transcript.password.ended') : ''
   }
-  return <div ref={card} class="gg-ask" role="group" aria-label={layout().name} data-password-request={props.request.requestId} data-password-run
-    style={{ 'min-height': `${layout().height}px`, 'font-family': vars.fontSans }}>
+  return <div ref={card} class="gg-ask" role="group" aria-label={layout().name} data-password-request={props.request.requestId} data-password-run data-phone={props.onRefuse ? true : undefined}
+    // @@@running-card-fits - a running card sits above the composer: it is no taller than the room there, so it is seen
+    // whole. Its command gives way first, down to one line; then the box around the command scrolls.
+    style={{ 'font-family': vars.fontSans, ...(props.request.running ? { 'max-height': PASSWORD_RUN_ROOM, 'overflow-y': 'auto' } : { 'min-height': `${layout().height}px` }) }}>
     <div class="gg-ask-head" style={{ 'flex-shrink': 0 }}>
       <span class="gg-ask-tile"><IconKey /></span>
       <h3 class="gg-ask-title" style={{ ...words, 'flex-shrink': 1 }}>{layout().title}</h3>
@@ -224,14 +236,14 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
             onClick={() => openEntry(entry.credentialId)}>{entry.credential}</button></Show>
       </div>}</For>
     </div>
-    <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', 'flex-shrink': 0 }}>
+    <Show when={layout().more}>{more => <div style={{ padding: `${BOX}px`, 'border-radius': '12px', background: 'color-mix(in oklab, var(--fg) 4%, transparent)', display: 'flex', 'flex-direction': 'column', 'overflow-y': 'auto' }}>
       <div style={{ color: 'var(--muted-fg)', 'font-size': '12px', 'font-family': SANS, 'line-height': `${FACT_LINE}px` }}>
         <For each={layout().secrets}>{secret => <div style={wraps}>{secret}</div>}</For>
         <div data-run-folder style={{ ...wraps, ...readingOrder }}><For each={more().where}>{line => <div style={{ position: 'relative' }}><BrokenLine line={line} /></div>}</For></div>
         <Show when={more().long}><div style={{ ...line, height: `${FACT_LINE}px`, color: 'var(--fg)' }}>{t('transcript.password.runLines', { count: more().code.lines })}</div></Show>
       </div>
       {/* Not a <pre>: the app draws those in a font of its own, not the one measured here. */}
-      <div data-run-command style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
+      <div data-run-command style={{ ...wraps, ...readingOrder, margin: `${BOX_GAP}px 0 0`, 'min-height': `${props.request.running ? LINE : more().codeHeight}px`, ...(more().long ? { 'max-height': `${more().codeHeight}px` } : {}),
         'overflow-y': 'auto', 'font-size': '12px', 'font-family': MONO, 'font-variant-ligatures': 'none', 'line-height': `${LINE}px` }}>
         <For each={more().code.rows}>{(row, at) => <div data-code-line={at() + 1} style={{ display: 'flex' }}>
           <span aria-hidden="true" style={{ ...aside, flex: 'none', width: `${GUTTER}px` }}>{at() + 1}</span>
@@ -241,7 +253,12 @@ export function PasswordRunCard(props: { request: PasswordRunShown & { requestId
       </div>
     </div>}</Show>
     <div class="gg-ask-foot" style={{ height: `calc(${FOOT_PAD}px + ${LINE}px * var(--text-scale, 1))`, 'flex-shrink': 0 }}>
-      <Show when={!props.result && waiting()} fallback={<span class="gg-ask-state" role="status" title={status()} style={line}>{status()}</span>}>
+      <Show when={!props.result && waiting()} fallback={<>
+        <span class="gg-ask-state" role="status" title={status()} data-bad={props.result?.ran === 'failed' || undefined} style={line}>{status()}</span>
+        <Show when={props.onRefuse && !props.request.running}><div class="gg-ask-answers">
+          <button type="button" class="gg-ask-btn" disabled={busy()} onClick={() => void refuse()}>{t('composer.rejectOnce')}</button>
+        </div></Show>
+      </>}>
         <textarea rows={1} class="gg-ask-word" disabled={busy()} value={note()}
           placeholder={failed() ? t('transcript.password.actionFailed') : t('composer.approvalNotePlaceholder', { agent: agent() })} aria-label={t('composer.approvalNotePlaceholder', { agent: agent() })}
           // One line: the card's height is laid out before it is drawn.

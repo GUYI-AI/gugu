@@ -1,11 +1,9 @@
 /** What this window answers its own account's process, but for the two the host makes itself (ssh-machines-host.ts). */
 import { answerAppIconCall } from '@main/core/apps/app-icon'
 import { rendererAnswers } from '@main/core/apps/app-bridge-relay'
+import { answerAppSurfaceRequest, answerAppWindow, answerPageLink } from '@main/core/apps/app-link-answers'
 import { answerAppLink } from '@main/core/apps/app-link-events'
 import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
-import { answerPageLink } from '@main/core/apps/app-page-link'
-import { answerAppSurfaceRequest } from '@main/core/apps/app-surface-window'
-import { answerAppWindow } from '@main/core/apps/app-window'
 import { answerTaskPageRequest } from '@main/core/apps/task-page-window'
 import { answerComputerPageRequest } from '@main/core/browser/computer-tabs'
 import { takeBack } from '@main/core/lent-to-account'

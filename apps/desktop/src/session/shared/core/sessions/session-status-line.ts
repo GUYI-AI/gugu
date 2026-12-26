@@ -58,7 +58,7 @@ const LEADING_CONTEXT = /^<(?!gugu_deliver)(gugu_[a-z_]+|agent_identity|user_rul
 const TRAILING_REMINDER = /<system-reminder>(?:(?!<system-reminder>)[\s\S])*<\/system-reminder>$/;
 
 /** A message that came: who sent it (a typed id, or `OWNER`) and its words; null words are never told. */
-export type Heard = { from: string; words: string } | { from: null; words: null };
+type Heard = { from: string; words: string } | { from: null; words: null };
 /** `rounds`: the calls of each round, as told. */
 export type StatusActivity = { heard: Heard[]; rounds: string[][] };
 
@@ -138,25 +138,8 @@ function heardIn(text: string): Heard[] {
   return [{ from: OWNER, words: typed }];
 }
 
-/**
- * The first message that came to the session, among turns given oldest first; null = none among them. It names the
- * session, so the name is shown only if this was the owner's or the owner's own.
- */
-export function firstHeard(turns: readonly TranscriptTurn[]): Heard | null {
-  for (const turn of turns) {
-    for (const item of turn.items) {
-      if (item.kind !== 'message' || item.role !== 'user') continue;
-      // Whose words began what was summed up cannot be told.
-      if (unwrapped(item.text).startsWith(CONTINUED)) return passedOver;
-      const [first] = heardIn(item.text);
-      if (first) return first;
-    }
-  }
-  return null;
-}
-
 /** `own`: those of `statusSenders` that are the owner or the owner's own. */
-export function isFromOwner(one: Heard, own: ReadonlySet<string>): boolean {
+function isFromOwner(one: Heard, own: ReadonlySet<string>): boolean {
   return !!one.from && (one.from === OWNER || own.has(one.from));
 }
 
@@ -320,10 +303,4 @@ export function parseSessionStatusReply(content: string): { state: string; line:
   if (typeof state !== 'string' || typeof said !== 'string') return null;
   const line = redactForStatus(collapse(said)).replace(/^["'“”‘’「」『』`]+|["'“”‘’「」『』`。.!！?？,，;；:：]+$/gu, '').trim();
   return { state: head(state.trim(), STATE_CHARS), line: line && displayWidth(line) <= MAX_LINE_WIDTH ? line : null };
-}
-
-/** Who gave the name a task has now: null unless it is the recorded one, or that one numbered apart from a namesake. */
-export function nameGivenBy(name: string, given: { by: 'person' | 'opening'; name: string } | undefined): 'person' | 'opening' | null {
-  if (!given || !name.startsWith(given.name)) return null;
-  return /^( \d+)?$/.test(name.slice(given.name.length)) ? given.by : null;
 }

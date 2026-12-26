@@ -7,7 +7,7 @@ import { hasProfile, type ContactUser, type ContactWithProfile } from '@gugu/cor
 import { ToastContext, type ToastContextValue } from '../../apps/desktop/src/components/toastContext'
 import { AuthContext, type AuthUser } from '../../apps/desktop/src/store/auth'
 import { followRendererSession, queryClient } from '../../apps/desktop/src/lib/replica'
-import { ChatStoreProvider, useDraftStore } from '../../apps/desktop/src/store/chatContext'
+import { ChatStoreProvider, useDraftAttachmentsStore, useDraftStore } from '../../apps/desktop/src/store/chatContext'
 import { createShellTabStore, ShellTabContext } from '../../apps/desktop/src/lib/shellTab'
 import type { SidebarTab } from '../../packages/core/src/shared/enums/sidebarTabModels'
 import type { ChatContextValue } from '../../apps/desktop/src/store/chatContext'
@@ -67,8 +67,11 @@ function authUser(overrides: Partial<AuthUser> = {}): AuthUser {
 }
 
 function TestChatStore({ value, children }: { value: ChatContextValue; children?: ReactNode }) {
-  const { draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } = useDraftStore()
-  return createElement(ChatStoreProvider, { value: { ...value, draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } }, children)
+  // What a composer keeps only in the store is the real thing: a stub would drop what it writes.
+  const { draftMentions, setDraftMentions, draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } = useDraftStore()
+  const { draftAttachments, setDraftAttachments } = useDraftAttachmentsStore()
+  return createElement(ChatStoreProvider, { value: { ...value, draftMentions, setDraftMentions, draftAttachments, setDraftAttachments,
+    draftQuotes, setDraftQuote, draftWhispers, setDraftWhisper, takeDraftAudience, returnDraftAudience } }, children)
 }
 
 /**

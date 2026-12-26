@@ -3,7 +3,7 @@ import { isValidExtensionId } from '@shared/extensions/manifest';
 import { placeLink } from '@shared/extensions/file-openers';
 import { windowAsker } from '../../../../foundation/server/window-calls';
 import { windowAppSelection } from './apps-root';
-import { deliverToApp, deliverToAppPages, deliverToChatFilePage } from './app-surface-events';
+import { deliverToApp, deliverToAppPages, deliverToChatFilePage, deliverToSessionFilePage } from './app-surface-events';
 
 const id = z.string().min(1);
 const appId = id.refine(isValidExtensionId);
@@ -41,8 +41,6 @@ async function deliver(input: Link, selection: Selection): Promise<void> {
     deliverToChatFilePage(input.appId, placeLink(candidate, input.at, input.itemId), input.chatId, input.itemId);
     return;
   }
-  const { deliverToSessionFilePage } = await import('./app-bridge');
-  check(selection);
   await deliverToSessionFilePage(candidate, input.at, input.sessionId, input.filePath);
   check(selection);
 }

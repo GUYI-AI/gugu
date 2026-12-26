@@ -158,9 +158,9 @@ export type RecordBoundary = { messageId?: string } & (
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
    * `retries` = this harness may try again by itself, and its record does not say so: what the agent does next, with nobody
-   * asking again, is still this turn. `replyCut` = the model's reply stopped before its end, in the harness's words and not the provider's.
+   * asking again, is still this turn.
    */
-  | { kind: 'turn_failed'; detail?: string; status?: number; retries?: true; replyCut?: true });
+  | { kind: 'turn_failed'; detail?: string; status?: number; retries?: true });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -1236,16 +1236,6 @@ export function guguCatalogReasonCode(reason: Exclude<GuguCatalogReason, 'unknow
   return `${GUGU_CATALOG_REASON_PREFIX}${reason}`;
 }
 
-/** 老版本宿主报的中文定性原话 → 码(它们在界面上本来就说得通,只是不能翻译)。 */
-const LEGACY_GUGU_CATALOG_REASONS: ReadonlyArray<[string, GuguCatalogReason]> = [
-  [GUGU_CATALOG_EMPTY_REASON, 'none-for-agent'],
-  ['咕咕模型尚未对这个 Agent 开通', 'not-routable'],
-  ['咕咕模型在 Chat UI 会话里还用不了', 'no-identity-chat'],
-  ['咕咕模型在终端会话里还用不了', 'no-identity-terminal'],
-  ['Agent 运行时尚未连接', 'runtime-not-connected'],
-  ['咕咕模型目录还没接上(宿主未就绪)', 'host-not-ready'],
-];
-
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
@@ -1261,7 +1251,7 @@ export function guguCatalogReasonKind(raw: string | null | undefined): GuguCatal
     const kind = text.slice(GUGU_CATALOG_REASON_PREFIX.length) as GuguCatalogReason;
     return GUGU_CATALOG_REASONS.has(kind) ? kind : 'unknown';
   }
-  return LEGACY_GUGU_CATALOG_REASONS.find(([sentence]) => sentence === text)?.[1] ?? 'unknown';
+  return text === GUGU_CATALOG_EMPTY_REASON ? 'none-for-agent' : 'unknown';
 }
 
 /** 一个不带前缀的原因(转录里「回合失败」那一格的 `guguReason`,#7103)→ 认得的原因;认不出 ⇒ `unknown`。 */
@@ -1346,8 +1336,8 @@ export type SessionpageSessionCreateResult = {
    * 第一句话在转录里,失败原因是其后的一行、可以再试一次 —— ❌ 留一条点不开的死行。老宿主不带这一格。
    */
   startFailure?: string;
-  /** 这条会话此刻的摘要(与 `sessionsList` 同一个投影,读数由这台机器写):发起方拿它直接画页头。老宿主不带这一格。 */
-  session?: SessionpageSessionSummary;
+  /** 这条会话此刻的摘要(与 `sessionsList` 同一个投影,读数由这台机器写):发起方拿它直接画页头。 */
+  session: SessionpageSessionSummary;
   /** A phone host's answer: its agent's chat with the owner (DM), where the person's files for the session go. */
   chatId?: string;
 };

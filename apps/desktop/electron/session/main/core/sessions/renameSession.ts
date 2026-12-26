@@ -7,7 +7,7 @@ import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { sessionEvents } from './session-events';
-import { boundSessionName, onSessionNamesChanged, sessionName, sessionNamer } from './session-name';
+import { boundSessionName, knownSessionName, onSessionNamesChanged, sessionName, sessionNamer } from './session-name';
 
 /**
  * Renaming a task renames its one name (session-name.ts): a bound session's identity, otherwise its
@@ -16,16 +16,16 @@ import { boundSessionName, onSessionNamesChanged, sessionName, sessionNamer } fr
  * first automatic name wins once and a chosen name is never overwritten.
  */
 export async function renameSession(sessionId: string, name: string): Promise<void> {
-  await writeSessionName(sessionId, capped(name), 'person');
+  await writeSessionName(sessionId, capped(name), 'manual');
 }
 
 export async function applyHarnessTitle(sessionId: string, title: string): Promise<boolean> {
   if (isFirstPromptEcho(title, firstUtteranceOf(sessionId))) return false;
-  return writeSessionName(sessionId, capped(title), 'other');
+  return writeSessionName(sessionId, capped(title), 'auto');
 }
 
 export async function applyGeneratedTitle(sessionId: string, title: string): Promise<boolean> {
-  return writeSessionName(sessionId, capped(title), 'opening');
+  return writeSessionName(sessionId, capped(title), 'auto');
 }
 
 /** A name given from now on is capped; a title it already had keeps the length names had then. */
@@ -54,7 +54,7 @@ export async function adoptLegacySessionNames(): Promise<number> {
     // title that is itself an engine default is no task name either (and the cloud may have
     // renumbered the identity's default on purpose).
     if (title === row.provider || title === row.id || isAgentDefaultName(title, row.provider)) continue;
-    if (await writeSessionName(row.id, capped(title, LEGACY_TITLE_LENGTH), 'other')) renamed += 1;
+    if (await writeSessionName(row.id, capped(title, LEGACY_TITLE_LENGTH), 'auto')) renamed += 1;
   }
   return renamed;
 }
@@ -66,9 +66,7 @@ export function sessionTitleIsFallback(sessionId: string): { fallback: boolean; 
   return { fallback: isAgentDefaultName(sessionName(row), row.provider), firstUtterance: row.config?.firstUtterance };
 }
 
-/** `person` = a person's rename; `opening` = gugu's name from the first message; `other` = any other automatic name. */
-async function writeSessionName(sessionId: string, rawName: string, by: 'person' | 'opening' | 'other'): Promise<boolean> {
-  const source = by === 'person' ? 'manual' : 'auto';
+async function writeSessionName(sessionId: string, rawName: string, source: 'manual' | 'auto'): Promise<boolean> {
   const name = collapse(rawName);
   if (!name) {
     if (source === 'auto') return false; // an empty automatic title is no name
@@ -76,20 +74,19 @@ async function writeSessionName(sessionId: string, rawName: string, by: 'person'
   }
   const row = readRow(sessionId);
   if (!row) throw new Error(`Session ${sessionId} not found`);
-  const current = sessionName(row);
+  const current = knownSessionName(row);
+  // A row without a name is bound to an identity this home does not have: naming it here would let a start mint a second one.
+  if (!current) throw new Error(`session_outside_home: session ${sessionId}'s agent identity is not in this Gugu home, so it is not renamed here`);
   if (current === name) return false;
   if (source === 'auto' && !isAgentDefaultName(current, row.provider)) return false;
-  // Written first: whoever hears of the new name reads this with it.
-  const config = by !== 'other' && row.config ? { ...row.config, givenName: { by, name } } : row.config;
   const bound = boundSessionName(sessionId);
   if (bound) {
-    if (config !== row.config) db.update(sessions).set({ config }).where(eq(sessions.id, sessionId)).run();
     // The roster write announces the new name (onTaskNamesChanged); publication follows.
     await sessionNamer().renameBound(sessionId, bound.agentUserId, name, source);
     return true;
   }
   db.update(sessions)
-    .set({ config: { ...config!, agentDisplayName: name } })
+    .set({ config: { ...row.config!, agentDisplayName: name } })
     .where(eq(sessions.id, sessionId))
     .run();
   announceSessionName(sessionId, row.projectId, name);
@@ -130,20 +127,19 @@ function isFirstPromptEcho(title: string, firstUtterance: string | undefined): b
     || (prompt.length >= 20 && head.startsWith(prompt));
 }
 
-// A bound name changed on the roster (rename here, publish, another device, provisioning). The task has
-// one name at a time: binding clears the pending-bind record; unbinding (removal) writes the identity's
-// last name back into it, which is also the name a new identity of the task takes. Archiving keeps the binding.
+// A binding or its name changed on the roster (rename here, publish, another device, provisioning, removal; at boot,
+// every binding). The row follows: the current name, and the identity's id until it is unbound, when the row keeps the
+// identity's last name, which a new identity of the task takes. Archiving keeps the binding.
 onSessionNamesChanged((changes) => {
   for (const { sessionId, previous, next } of changes) {
     const row = readRow(sessionId);
     if (!row) continue;
-    if (next && row.config?.agentDisplayName !== undefined) {
-      const { agentDisplayName: _bound, ...config } = row.config;
+    const name = (next ?? previous!).name;
+    // `config` reads as null when the stored JSON cannot be read here (a newer version wrote it): never write over it.
+    if (row.config && (row.config.agentDisplayName !== name || row.config.agentUserId !== next?.agentUserId)) {
+      const config = { ...row.config, agentDisplayName: name, agentUserId: next?.agentUserId };
       db.update(sessions).set({ config }).where(eq(sessions.id, sessionId)).run();
     }
-    if (!next && previous && row.config?.agentDisplayName !== previous.name) {
-      db.update(sessions).set({ config: { ...row.config!, agentDisplayName: previous.name } }).where(eq(sessions.id, sessionId)).run();
-    }
-    announceSessionName(sessionId, row.projectId, next?.name ?? previous!.name);
+    announceSessionName(sessionId, row.projectId, name);
   }
 });

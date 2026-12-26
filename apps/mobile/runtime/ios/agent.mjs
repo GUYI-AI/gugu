@@ -1,4 +1,4 @@
-/* global __guguMonotonic, __guguUUID, __guguNativeCancel, __guguNativeRequest, __guguNativeEvent, __guguNativeProjection */
+/* global __guguMonotonic, __guguUUID, __guguDecode, __guguNativeCancel, __guguNativeRequest, __guguNativeEvent, __guguNativeProjection */
 import 'core-js/actual/url/index.js'
 import { agentsForOwner } from '../../../../packages/core/src/local/state/agentOwner.ts'
 import { createAgentRuntimeStateWriter } from '../../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
@@ -14,7 +14,9 @@ import { nativeChatDelivery } from './delivery.mjs'
 import { mergeDeliveryEnvelopes } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
 import { createRefusedCallGuard } from '../phone-tool-loop.mjs'
-import { withStoppedReplies } from '../phone-stopped-reply.mjs'
+import { PHONE_GUIDE_RULE, phoneGuideTool } from '../phone-guides.mjs'
+import { phoneLinkedTextTool } from '../phone-file-text.mjs'
+import { modelHistory } from '../phone-model-history.mjs'
 import { disclosureRow } from '../../../../packages/core/src/local/agent/deliveryDisclosure.ts'
 import { agentFailureReason } from '../../../../packages/core/src/shared/agentQuotaReason.ts'
 
@@ -138,13 +140,15 @@ async function run(command) {
   const { context } = command
   setPhoneLocale(command.locale)
   if (active.has(context.sessionId)) throw new Error('Session is already running')
+  const communicate = (name, args, toolCallId, signal) => native('communication.invoke', { context, name, args, toolCallId }, signal)
   const tools = [
     ...calendarTools(command.tools, (toolCallId, actionName, args, signal, confirmation) => native('tool.execute', { context, toolCallId, actionName, args, confirmation }, signal)),
-    ...(command.communicationTools === true ? communicationTools((name, args, toolCallId, signal) => native('communication.invoke', { context, name, args, toolCallId }, signal)) : []),
+    ...(command.communicationTools === true ? [...communicationTools(communicate), phoneLinkedTextTool(communicate, __guguDecode)] : []),
+    phoneGuideTool(),
   ]
   const model = { id: command.modelId, api: 'openai-completions', provider: 'gugu' }
-  const agent = new Agent({ initialState: { model, systemPrompt: command.systemPrompt, tools, messages: command.messages ?? [], thinkingLevel: 'off' },
-    streamFn: streamFor(context), transformContext: withStoppedReplies, toolExecution: 'sequential', sessionId: context.sessionId })
+  const agent = new Agent({ initialState: { model, systemPrompt: `${command.systemPrompt}\n${PHONE_GUIDE_RULE}`, tools, messages: command.messages ?? [], thinkingLevel: 'off' },
+    streamFn: streamFor(context), transformContext: modelHistory, toolExecution: 'sequential', sessionId: context.sessionId })
   active.set(context.sessionId, { context, agent })
   let loop = null
   const guard = createRefusedCallGuard((reason) => { loop = reason; agent.abort() })

@@ -773,19 +773,25 @@ export const appsController = createRPCController({
     }
   },
 
-  /** #6646 The package's bytes, for the chat to send like any other attachment; `save` also writes them where the person picks. */
-  packInstalled: async (args: { extensionId: string; save?: boolean }) => {
+  /** #6646 The package's bytes, for the chat to send like any other attachment. */
+  packInstalled: async (args: { extensionId: string }) => {
     try {
       const { bytes, sha256, fileName } = await packInstalledApp(appsService(), args.extensionId);
-      // TEST-ONLY, env-gated (GUGU_SESSION_TEST_HOOKS=1): the native save dialog cannot be driven, so a test names the file.
-      const named = process.env.GUGU_SESSION_TEST_HOOKS === '1' ? process.env.GUGU_EXTENSION_EXPORT_PATH : undefined;
-      if (args.save && named) fs.writeFileSync(named, bytes);
-      // Saved as every other file the window holds: the same dialog (opening in Downloads) and write.
-      const saved = !args.save ? null
-        : named ?? await (await import('@main/core/apps/app-files')).saveBytesAs(getMainWindow()?.webContents ?? null, fileName, new Uint8Array(bytes));
-      return { success: true, data: { bytes: new Uint8Array(bytes), sha256, fileName, mimeType: EXTENSION_ARCHIVE_MIME, saved } };
+      return { success: true, data: { bytes: new Uint8Array(bytes), sha256, fileName, mimeType: EXTENSION_ARCHIVE_MIME } };
     } catch (error) {
       log.error('Failed to pack an installed extension:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+
+  /** The same package, written to the place the person picked in the window (`app.askSavePath`). */
+  exportInstalled: async (args: { extensionId: string; path: string }) => {
+    try {
+      const { bytes } = await packInstalledApp(appsService(), args.extensionId);
+      await fs.promises.writeFile(args.path, bytes);
+      return { success: true };
+    } catch (error) {
+      log.error('Failed to export an installed extension:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },

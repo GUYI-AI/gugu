@@ -2,6 +2,11 @@
  * Product events: the few hand-written steps that tell where a new user stops. This file is the whole outgoing contract.
  * Every event is rebuilt from the tables below before it is sent: a name, field or value that is not listed never leaves
  * the device. No message text, file name, path, email or name has a field here.
+ *
+ * ❌ NEVER READ THE USER'S OWN DATA to fill, enrich or decide an event: not their files or folders, messages or agent
+ * conversations, clipboard, screen, browser, environment variables, credentials or command output. An event says only
+ * that a step inside Gugu itself happened, how it ended and how long it took. A change that needs more than that does
+ * not belong here.
  */
 const RESULTS = ['ok', 'failed', 'cancelled'] as const
 const TURN_RESULTS = ['completed', 'failed', 'stopped'] as const

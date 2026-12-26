@@ -1,10 +1,10 @@
-import { type LifecycleSession, type SessionMessage } from '@shared/core/sessions/sessions';
+import { type Session, type SessionMessage } from '@shared/core/sessions/sessions';
 
 export type SessionKey = { projectId: string; sessionId: string };
 
 export interface SessionProvider {
   startSession(
-    session: LifecycleSession,
+    session: Session,
     initialSize?: { cols: number; rows: number },
     isResuming?: boolean,
     initialPrompt?: string,
@@ -14,7 +14,7 @@ export interface SessionProvider {
   ): Promise<void>;
   /** Accept an exact ordinary-message command; not-ready proves that no bytes were accepted. */
   sendMessage?(
-    session: LifecycleSession,
+    session: Session,
     message: SessionMessage,
   ): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }>;
   detachSession(sessionId: string): Promise<void>;

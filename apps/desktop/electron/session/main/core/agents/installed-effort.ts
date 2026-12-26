@@ -7,37 +7,56 @@ import { readCodexModelMetadata } from './platform-fast-mode';
 type Effort = AgentPayload['capabilities']['effort'] | undefined;
 type Binary = { path: string | null | undefined; version: string | null | undefined };
 
-/**
- * By installed binary (path and version): the levels its model table names. A codex that could not be asked names none
- * for the rest of the run; a new version is a new key.
- */
-const tables = new Map<string, { levels?: ReadonlySet<string>; read: Promise<ReadonlySet<string>> }>();
+/** How long callers wait for the first read of a binary, all of them against the same deadline. */
+const ANSWER_MS = 10_000;
+/** The read itself goes on long after that (a first launch on Windows waits for a virus scan); this only ends a hung one. */
+const HUNG_MS = 5 * 60_000;
+
+type Table = {
+  /** Set when codex answers, however late. */
+  levels?: ReadonlySet<string>;
+  /** It could not be asked: the next launch that needs the table asks again. */
+  failed?: true;
+  /** What a launch or a list may wait for: the answer, or nothing once the deadline has passed. */
+  inTime: Promise<ReadonlySet<string> | undefined>;
+};
+
+/** By installed binary (path and version): the levels its model table names. */
+const tables = new Map<string, Table>();
+const askCodex = () => readCodexModelMetadata(HUNG_MS);
 
 async function namedLevels(read: () => Promise<string>): Promise<ReadonlySet<string>> {
   const { models } = JSON.parse(await read()) as { models: { supported_reasoning_levels?: { effort: string }[] }[] };
   return new Set(models.flatMap((model) => (model.supported_reasoning_levels ?? []).map(({ effort }) => effort)));
 }
 
-function tableOf(providerId: string, binary: Binary, read: () => Promise<string>) {
+/** The table of this binary, asking for it when nobody has; `retry` asks again after a failure, without anyone waiting. */
+function tableOf(providerId: string, binary: Binary, read: () => Promise<string>, retry = false): Table | null {
   if (providerId !== 'codex' || !binary.path) return null;
   const key = `${binary.path}\0${binary.version}`;
   const held = tables.get(key);
-  if (held) return held;
-  const table: { levels?: ReadonlySet<string>; read: Promise<ReadonlySet<string>> } = {
-    read: namedLevels(read).then(
-      (levels) => {
-        table.levels = levels;
-        // An agent list may have answered without them; pages read it again.
-        events.emit(agentCapabilitiesChangedChannel, { providerId });
-        return levels;
-      },
-      (error: unknown) => {
-        log.warn('[installed-effort] codex model table unavailable; its declared-only levels are not offered', { error: String(error) });
-        return (table.levels = new Set<string>());
-      },
-    ),
-  };
+  if (held && !(retry && held.failed)) return held;
+  const table: Table = { inTime: Promise.resolve(undefined) };
   tables.set(key, table);
+  const answer = namedLevels(read).then(
+    (levels) => {
+      table.levels = levels;
+      // A list or a launch may have gone on without them; pages read the agents again.
+      events.emit(agentCapabilitiesChangedChannel, { providerId });
+      return levels;
+    },
+    (error: unknown) => {
+      table.failed = true;
+      log.warn('[installed-effort] codex model table unavailable; its declared-only levels are not offered', { error: String(error) });
+      return undefined;
+    },
+  );
+  if (!held) {
+    table.inTime = new Promise((resolve) => {
+      const deadline = setTimeout(() => resolve(undefined), ANSWER_MS);
+      void answer.then((levels) => { clearTimeout(deadline); resolve(levels); });
+    });
+  }
   return table;
 }
 
@@ -55,10 +74,11 @@ export async function installedEffortCapability<T extends Effort>(
   providerId: string,
   effort: T,
   binary: Binary,
-  read: () => Promise<string> = readCodexModelMetadata,
+  read: () => Promise<string> = askCodex,
 ): Promise<T> {
   if (effort?.kind !== 'selectable' || !effort.declaredOnlyOptions) return effort;
-  return keepNamed(effort, await tableOf(providerId, binary, read)?.read);
+  const table = tableOf(providerId, binary, read, true);
+  return keepNamed(effort, table?.levels ?? await table?.inTime);
 }
 
 /**
@@ -69,11 +89,11 @@ export async function listedEffortCapability<T extends Effort>(
   providerId: string,
   effort: T,
   binary: Binary,
-  read: () => Promise<string> = readCodexModelMetadata,
+  read: () => Promise<string> = askCodex,
   declared: () => Promise<boolean> = async () => (await import('./custom-models')).hasPersistentCustomModel(),
 ): Promise<T> {
   if (effort?.kind !== 'selectable' || !effort.declaredOnlyOptions) return effort;
   const table = tableOf(providerId, binary, read);
   if (!table || table.levels) return keepNamed(effort, table?.levels);
-  return keepNamed(effort, await declared() ? await table.read : undefined);
+  return keepNamed(effort, await declared() ? await table.inTime : undefined);
 }

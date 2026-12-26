@@ -24,12 +24,13 @@ const enter = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('mous
 const leave = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })) })
 const press = (el: Element, type: 'pointerdown' | 'pointerup' | 'pointercancel') => act(() => { el.dispatchEvent(new Event(type, { bubbles: true })) })
 
+// sonner captures the pointer on a toast it may swipe; jsdom has no pointer capture. Taken off again after each case:
+// test files share one window, and the next file could not assign its own over a read-only one.
+const pointerCapture = ['setPointerCapture', 'releasePointerCapture'].filter(name => !(name in HTMLElement.prototype))
+
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
-  // sonner captures the pointer on a toast it may swipe; jsdom has no pointer capture.
-  for (const name of ['setPointerCapture', 'releasePointerCapture'] as const) {
-    if (!(name in HTMLElement.prototype)) Object.defineProperty(HTMLElement.prototype, name, { configurable: true, value: () => {} })
-  }
+  for (const name of pointerCapture) Object.defineProperty(HTMLElement.prototype, name, { configurable: true, value: () => {} })
   vi.stubGlobal('matchMedia', vi.fn((query: string): MediaQueryList => ({
     matches: false, media: query, onchange: null,
     addEventListener: vi.fn(), removeEventListener: vi.fn(),
@@ -40,6 +41,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   harness.cleanup()
+  for (const name of pointerCapture) Reflect.deleteProperty(HTMLElement.prototype, name)
   delete document.documentElement.dataset.noticeHost
   vi.unstubAllGlobals()
 })

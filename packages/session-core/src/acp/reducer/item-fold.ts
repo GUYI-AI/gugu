@@ -899,6 +899,7 @@ function foldContextReset(
     id,
     seq: nextSeq(base),
     reason: event.reason,
+    ...(event.title !== undefined ? { title: event.title } : {}),
     at: stampAt ?? at,
   };
   return normalizeToolStructure([...base, row], turnId);

@@ -17,7 +17,6 @@ import { TRANSCRIBE_AUDIO_TOOL, type SessionAudioTranscription } from './mcp/gug
 
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
-import { makeIdentityClient } from './supabase'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
@@ -39,7 +38,6 @@ import { registerGuguComputerTools } from './mcp/gugu-computer-tool'
 import { agentHomesHome, type ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import { GUGU_LISTED_TOOLS, registerGuguCatalogTools, type CatalogTool } from './mcp/gugu-catalog-tools'
 import { registerGuguAppSearchTool, type AppSearchHit } from './mcp/gugu-app-search-tool'
-import { buildAgentIdentityBlock } from '@gugu/core/local/agent/deviceCommandRuntime'
 import type { McpServerOwner } from '@gugu/session-core/mcp'
 import type { FileActor, FileContext, FileRef, ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { GuguMcpRequestTracker } from './gugu-mcp-host'
@@ -78,48 +76,6 @@ export interface AcpEngineRuntimeContext {
   env: NodeJS.ProcessEnv
   signal?: AbortSignal
 }
-
-async function getAuthenticatedIdentityClient(context: AcpEngineRuntimeContext) {
-  const { accessToken } = await requireRuntimeAuth(context.authProvider, 'ACP identity client')
-  return makeIdentityClient(accessToken)
-}
-
-// 身份 bootstrap — 新 ACP 会话(session/new,非 resume)的 session system block:agent 是谁 + 它的
-// persona(special_focus)。消息 delivery 只携带 message-local facts/body，不再前置身份。
-// 与 greeting 的身份块同形(participant_id/special_focus),但不带 DM 专属的行为文案
-// (回复契约已由每封投递信封自带,@@@self-describing-deliver)。显示名不进这个块(#6490):它会变,agent 要知道就调 profile_whoami。
-export async function buildAgentIdentityBootstrap(
-  context: AcpEngineRuntimeContext,
-  agentUserId: string,
-  /**
-   * #5323 调用方已经知道 persona 时直接给 —— 铸身份的那一步知道 persona 为空,
-   * 再去 `identity.users` 读一趟纯属重复劳动(真机实测 416 ms,挡在用户面前)。
-   * 不给就照旧查库(复用既有身份时 persona 可能被别处改过)。
-   */
-  known?: { specialFocus: string | null },
-): Promise<string> {
-  if (known) {
-    return buildAgentIdentityBlock({
-      guguUserId: agentUserId,
-      specialFocus: known.specialFocus,
-    }) + '\n'
-  }
-  const client = await getAuthenticatedIdentityClient(context)
-  const { data, error } = await client
-    .from('users')
-    .select('special_focus')
-    .eq('id', agentUserId)
-    .maybeSingle()
-  if (error) throw new Error(error.message)
-  if (!data) return ''
-  const row = data as { special_focus: string | null }
-  // 模板本体在 core(@@@identity-block-ssot,与 greeting 同源);本层只负责取库里的身份字段。
-  return buildAgentIdentityBlock({
-    guguUserId: agentUserId,
-    specialFocus: row.special_focus,
-  }) + '\n'
-}
-
 
 // provider 凭据 allowlist（聚焦 claude + codex；对齐 core 的 safeEnvForAgentSpawn，后续收敛到一处）。
 const ENGINE_ENV_ALLOWLIST = [

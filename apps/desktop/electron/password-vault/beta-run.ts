@@ -29,8 +29,7 @@ export interface BetaRunHost {
   describe(agentId: string, sessionId: string): { agentName: string; sessionTitle: string }
   /** One saved value, for this approved run only. */
   release(reference: CredentialReference, key: string, audit: { agentId: string; sessionId: string; requestId: string }): Promise<string>
-  /** Why the session may not run commands with saved secrets now (not a chat session, not in Full access, the engine's
-   * sandbox on or not readable), or null. */
+  /** Why the session may not run commands with saved secrets now (not a chat session, not in Full access), or null. */
   refusal(sessionId: string): Promise<string | null>
   /** Whether the owner's password permission rules deny this Agent the use of saved values (a deny or locked deny). */
   denied(caller: RunCaller): Promise<boolean>
@@ -190,12 +189,12 @@ export class BetaPasswordRuns {
     const { view } = run, values: string[] = []
     let output: RunOutput | { error: string }
     try {
-      // The person may have changed the session's tier, turned the sandbox on or denied the Agent while the card waited.
+      // The person may have changed the session's tier or denied the Agent while the card waited.
       const refused = await (run.remote ? run.remote.refusal(true) : this.host.refusal(view.sessionId))
       if (refused) throw new Error(refused)
       if (await this.host.denied(run.caller)) throw new Error(DENIED)
       const env = await this.release(run, values)
-      if (!run.remote) await passwordRunStarting(view.requestId)
+      if (!run.remote) await passwordRunStarting(view.sessionId, view.requestId)
       // The folder on the card, still the same one: not renamed away, replaced or turned into a link elsewhere. Read after
       // the values are out, right before the command starts: no wait between this check and the start.
       if (folder(view.cwd) !== run.folder) throw new Error('The folder on the card is no longer the same folder; nothing ran.')

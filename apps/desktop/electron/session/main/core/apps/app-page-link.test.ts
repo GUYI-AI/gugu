@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import type { SurfaceBinding } from '../app-pages/bindings';
-import { answerPageLink, handBackgroundCall, handPageCall, releasePageDocument, resumePageLinks, servePageCall, type PageCall } from './app-page-link';
+import { answerPageLink, resumePageLinks, servePageCall } from './app-link-answers';
+import { handBackgroundCall, handPageCall, releasePageDocument, type PageCall } from './app-page-link';
 
 const h = vi.hoisted(() => ({
   bindings: new Map<number, SurfaceBinding>(), owner: { accountId: 'A' }, request: vi.fn(), answer: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock('./app-bridge', () => ({ answerBoundPage: h.answer, answerBackgroundCall
 vi.mock('./app-projection-bridge', () => ({ appProjections: { closePage: h.closePictures } }));
 vi.mock('./app-workspace-account', () => ({ windowWorkspaceRequest: () => ({ page: h.request }) }));
 vi.mock('../app-pages/partitions', () => ({ configuredAppSessions: h.partitions }));
-vi.mock('./app-window', () => ({ answerAppWindow: h.refresh }));
+vi.mock('./app-window', () => ({ applyPageRequest: h.refresh, applyRevision: vi.fn() }));
 vi.mock('./apps-root', () => ({
   windowAppSelection: () => h.owner,
   appsService: () => ({ isInstalled: h.installed, isEnabled: h.enabled, grantedHosts: h.hosts }),
@@ -75,9 +76,9 @@ it('reconciles live grants after a disconnect and leaves unchanged partitions al
   h.hosts.mockImplementation((id: string) => id === 'same' ? ['a.example'] : []);
   await answerPageLink({ kind: 'reconnected' }, 'A');
   expect(h.refresh.mock.calls).toEqual([
-    [{ kind: 'disable', appId: 'gone' }, 'A'],
-    [{ kind: 'disable', appId: 'off' }, 'A'],
-    [{ kind: 'permissions', appId: 'changed' }, 'A'],
+    [{ kind: 'disable', appId: 'gone' }],
+    [{ kind: 'disable', appId: 'off' }],
+    [{ kind: 'permissions', appId: 'changed' }],
   ]);
 });
 

@@ -92,6 +92,7 @@ const unitModuleCache = process.env.GUGU_CI_SLOT_ID || process.env.GUGU_VITEST_M
 // (6 workers, three back-to-back pairs: test:unit wall 192–406 s → 147 s, CPU −27–45 %). tests/support/file-start-reset.ts
 // runs first in each file and puts back, by name, what a file can change on the worker; a file removes what it adds
 // itself (see there). The browser projects are not in this: they reload their page per file.
+const runProgramFromSource = resolve(__dirname, 'tests/support/run-program-from-source.ts')
 const sharedWorker = (...setupFiles: string[]) => ({
   isolate: false,
   setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), resolve(__dirname, 'tests/support/no-real-backend.ts'), ...setupFiles, resolve(__dirname, 'tests/support/official-installation.ts'), resolve(__dirname, 'tests/support/file-start-globals.ts')],
@@ -309,7 +310,7 @@ export default defineConfig({
         test: {
           name: 'gugu',
           ...unitModuleCache,
-          ...sharedWorker('tests/support/setup.ts'),
+          ...sharedWorker('tests/support/setup.ts', runProgramFromSource),
           environment: 'node',
           // 收 .tsx:只收 .ts 会把每个 React 用例逼成 createElement 写法,而
           // `createElement(C, props, children)` 的三参重载绕过 props 类型 ——
@@ -382,8 +383,6 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'session-packages',
-          // A test here may start its own Node under tsx, which no alias of this file reaches.
-          env: { TSX_TSCONFIG_PATH: resolve(__dirname, 'scripts/region/tsconfig.unbundled.json') },
           ...unitModuleCache,
           ...sharedWorker('packages/session-core/vitest.setup.ts'),
           environment: 'node',
@@ -407,6 +406,7 @@ export default defineConfig({
           // @@@file-flush — see vitest-file-flush.ts: these suites asked for ~2.9k physical flushes per run.
           ...sharedWorker(
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-node-setup.ts'),
+            runProgramFromSource,
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'),
           ),
           include: [
@@ -439,7 +439,7 @@ export default defineConfig({
           name: 'session-main-db',
           environment: 'node',
           // @@@file-flush — see vitest-file-flush.ts: ~8.5k physical flushes per run, the mac CI's main stall.
-          ...sharedWorker(resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')),
+          ...sharedWorker(runProgramFromSource, resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')),
           include: [
             'apps/desktop/electron/session/main/core/**/*.db.test.ts',
             'apps/desktop/electron/session/main/db/*.db.test.ts',

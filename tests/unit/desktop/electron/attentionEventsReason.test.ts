@@ -10,7 +10,6 @@ vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where:
 vi.mock('@main/core/activity/collector', () => ({ activityJournal: () => ({ attention: () => ({ events: host.events, cursor: host.events.length, more: host.more }) }) }))
 vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { currentError: (id: string) => host.errors.get(id) ?? null } }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessionpage/sessionpage-session-agent', () => ({ agentIdsBySession: async () => host.roster }))
-vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/session-row-readers', () => ({ listedSessionRows: () => [] }))
 
 const event = (seq: number, session_id: string, status: 'error' | 'needs_user' = 'error') => ({ seq, session_id, status })
 const reasons = async () => (await attentionEvents(0)).events.map(item => item.reason)

@@ -51,8 +51,7 @@ afterEach(() => { windowOverLink(null); vi.unstubAllEnvs(); vi.resetAllMocks(); 
 
 async function setup(remote = true) {
   windowOverLink(null);
-  const { showAppNotification } = await import('./app-notifications');
-  const { answerNotificationWindow } = await import('./app-notification-window');
+  const { answerNotificationWindow, showAppNotification } = await import('./app-notification-window');
   const calls = await import('../../../../foundation/server/window-calls');
   const setWindow = (appNotification: (input: unknown) => unknown) => windowOverLink({ appNotification }, calls);
   const call = vi.fn((input: unknown) => answerNotificationWindow(JSON.parse(JSON.stringify(input)), 'a'));

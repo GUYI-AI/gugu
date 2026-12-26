@@ -10,7 +10,7 @@ const item = (id: string, name: string): PasswordItem => ({
   reference: { id, version: 1, epoch: 'e' }, name, origin: `https://${id}.example`, maskedAccount: '', accountSecret: false,
   hasPassword: true, fields: [], grants: [], sites: [],
 })
-const snapshotOf = (...items: PasswordItem[]): PasswordSnapshot => ({ items, approvals: [], saves: [] })
+const snapshotOf = (...items: PasswordItem[]): PasswordSnapshot => ({ items, approvals: [], saves: [], canReveal: true })
 
 /** This device's vault as the renderer sees it: answers commands, pushes "changed" to its listeners. */
 function fakeVault(answer: (command: PasswordUiCommand) => Promise<PasswordUiReply>) {
@@ -350,6 +350,29 @@ describe('credential editing and detail', () => {
     await clickElement(findElement('[data-testid="password-form"] button[type="submit"]'))
     const saved = vault.invoke.mock.calls.map(([command]) => command).findLast(command => command.type === 'save')
     expect(saved).toMatchObject({ password: 'canary-edit', reference: undefined })
+  })
+
+  it('has no button to show a value on a computer that cannot check who is at it, and says once where there is one', async () => {
+    const secret = (id: string) => ({ id, name: id, secret: true })
+    const kept = { ...item('example', 'Example credential'), accountSecret: true, maskedAccount: 'm***', fields: [secret('PIN'), secret('Key')] }
+    const open = async (credential: PasswordItem, canReveal: boolean) => {
+      const vault = fakeVault(async () => ({ ok: true, snapshot: { ...snapshotOf(credential), canReveal } }))
+      await render()
+      await waitForCondition(() => text().includes('Example credential'), 'list not drawn')
+      await clickElement(findElement('[data-testid="password-settings"] [role="button"]'))
+      await waitForCondition(() => harness.container.querySelector('[data-testid="password-detail"]') !== null, 'detail not opened')
+      return vault
+    }
+    const rows = () => [...harness.container.querySelectorAll('[data-testid="password-detail"] *')].filter(node => node.childElementCount === 0 && node.textContent === '只有 Mac 上的咕咕能显示原文')
+    const buttons = () => harness.container.querySelectorAll('button[aria-label^="显示"]').length
+    const vault = await open(kept, false)
+    expect(rows()).toHaveLength(1); expect(rows()[0]!.parentElement!.textContent).toContain('密码'); expect(buttons()).toBe(0)
+    vault.invoke.mockImplementation(async () => ({ ok: true, snapshot: snapshotOf(kept) }))
+    await vault.push()
+    await waitForCondition(() => buttons() === 4, 'buttons not drawn'); expect(rows()).toHaveLength(0)
+    vault.invoke.mockImplementation(async () => ({ ok: true, snapshot: { ...snapshotOf({ ...kept, hasPassword: false, accountSecret: false, account: 'me' }), canReveal: false } }))
+    await vault.push()
+    await waitForCondition(() => rows().length === 1, 'not said without a password'); expect(rows()[0]!.parentElement!.textContent).toContain('PIN')
   })
 
   it('drops a revealed value when the record version changes and returns to the list on removal', async () => {

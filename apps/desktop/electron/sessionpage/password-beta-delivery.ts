@@ -39,9 +39,10 @@ async function tell(sessionId: string, requestId: string, outcome: string, words
 }
 
 /** From 咕咕系统, not the person: the person sees a readable system notice, and an approval reads as something to do now.
- * The ids are for the agent, so they ride in the envelope's context, ❌ in the words the person reads. */
+ * The ids are for the agent, so they ride in the envelope's context, ❌ in the words the person reads. `ref="ask"`: how a
+ * request this session put to its person ended, so what the agent says next is said to them (personal-conversation.ts). */
 function envelope(messageId: string, content: string, context: string | undefined, task: boolean): string {
-  const input = { messageId, content, context, at: formatDeliveryTimestamp(new Date().toISOString()) }
+  const input = { messageId, content, context, ref: 'ask' as const, at: formatDeliveryTimestamp(new Date().toISOString()) }
   return task ? buildSystemTaskEnvelope(input) : buildSystemNoticeEnvelope(input)
 }
 
@@ -69,7 +70,10 @@ function runWords({ decision, note, notRun }: PasswordRunResult, output?: RunOut
 export async function deliverPasswordRunResult(result: RunEnded, output?: RunOutput | { error: string }): Promise<void> {
   const { sessionId, requestId } = result.request
   const { kind, agentName, name, description, command, cwd, secrets } = result.request
-  const shown: PasswordRunResult = { ...result, request: { kind, agentName, name, description, command, cwd, secrets } }
+  // A run whose result was lost may have done all of its work: the card does not say it failed.
+  const ran = !output || result.notRun || ('error' in output && output.error === RUN_RESULT_LOST) ? undefined
+    : 'error' in output || output.exitCode !== 0 ? 'failed' as const : 'completed' as const
+  const shown: PasswordRunResult = { ...result, ...(ran ? { ran } : {}), request: { kind, agentName, name, description, command, cwd, secrets } }
   await tell(sessionId, requestId, `run:${result.decision}`, messageId => envelope(messageId, `${PASSWORD_RUN_RESULT_PREFIX}${JSON.stringify(shown)}\n${runWords(shown, output)}`, undefined, false))
 }
 

@@ -3,13 +3,6 @@ import { rendererLogger } from '../log'
 
 const log = rendererLogger('account/log')
 
-/** One row of the account log: what changed for this account, in order (accountLog.ts). */
-export type AccountRevisionOperation = {
-  revision: string
-  event: string
-  payload: unknown
-}
-
 /** The events somebody here reads. The log carries others; they are passed over. */
 export const ACCOUNT_REVISION_EVENTS = [
   'agent_changed', 'chat_meta_changed', 'device_changed', 'friend_requests_changed', 'friendship_changed',
@@ -47,17 +40,6 @@ export function readContactGroupChange(payload: unknown): { groupId: string; gro
     throw new Error('a contact group change carries a malformed group')
   }
   return { groupId: raw.group_id, group: { id: raw.group_id, name: group.name, sort_order: group.sort_order, contactIds: group.member_ids as string[] } }
-}
-
-/**
- * An identity's removal reaches the account log as agent_changed carrying removed_at: the event writes the value, it is
- * not a hint to read the identity. Null: not a removal.
- */
-export function readIdentityRemoval(payload: unknown): string | null {
-  const raw = payload as { removed_at?: unknown } | null
-  if (raw?.removed_at === undefined || raw.removed_at === null) return null
-  if (typeof raw.removed_at !== 'string' || !Number.isFinite(Date.parse(raw.removed_at))) throw new Error('an identity removal requires its removed_at')
-  return raw.removed_at
 }
 
 export function readRevisionResourceKey(

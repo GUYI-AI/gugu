@@ -9,9 +9,10 @@ import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { nativePersonalPublicationChannel } from '../../session/shared/core/sessions/sessionEvents'
-import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
+import { headOf, PAGE, readIdentityRemoval, type AccountRevisionOperation } from '@gugu/core/shared/accountLog'
+import { readAliasChange, readRevisionResourceKey } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
-import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
+import { createAccountLog, type AccountListeners } from '../account/accountLog'
 import { askPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import { isBeingRead, readPeopleInto } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
@@ -453,7 +454,9 @@ export function createAccountList(at: {
   window.addEventListener('gugu:ios-push-reconcile', onPush)
   view.mark(table.all().map(c => c.id))
   view.flush()
-  if (view.rows().length) say({ read: true })
+  // None kept here: they are waited for from now on, also while there is no connection to ask on. ❌ said only once the read
+  // goes: the App's first page is drawn when the kept list was looked at (chatListRestored), and would wait for the network.
+  say(view.rows().length ? { read: true } : { state: 'loading' })
   // Their newest messages kept here, into memory: what is opened paints in its first frame, with no connection too.
   void prefetchMessages(viewerId, view.rows().map(row => row.id)).catch(failed('kept messages could not be read'))
   list.start()

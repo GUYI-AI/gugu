@@ -28,6 +28,7 @@ const renameBound = vi.fn(async (_sessionId: string, _agentUserId: string, _name
 
 import { adoptLegacySessionNames, applyGeneratedTitle, applyHarnessTitle, renameSession, sessionTitleIsFallback } from './renameSession';
 import { loadSessionNames, setSessionNameOwner, setSessionNamer, sessionName } from './session-name';
+import { sessionAgentDisplayName } from './agent-display-name';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,10 +39,7 @@ import { createAgent, listAgents, removeAgents, updateAgent, writeAgentName } fr
 describe('task name renames', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
 
-  const configOf = (id: string) => {
-    const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(id) as { config: string };
-    return JSON.parse(row.config) as { agentDisplayName?: string; givenName?: { by: string; name: string } };
-  };
+  const configOf = (id: string) => JSON.parse((fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(id) as { config: string }).config);
   const nameOf = (id: string) => configOf(id).agentDisplayName as string;
 
   beforeEach(async () => {
@@ -77,7 +75,6 @@ describe('task name renames', () => {
       sessionId: 'default', projectId: 'project-1', changes: { title: 'Explain gugu briefly' },
     });
     // The first automatic name wins: neither the harness nor gugu renames it again.
-    expect(configOf('default').givenName).toBeUndefined();
     expect(sessionTitleIsFallback('default').fallback).toBe(false);
     expect(await applyHarnessTitle('default', 'Something else')).toBe(false);
     expect(await applyGeneratedTitle('default', 'Generated')).toBe(false);
@@ -92,13 +89,6 @@ describe('task name renames', () => {
     await renameSession('default', 'Pinned');
     expect(await applyGeneratedTitle('default', 'Generated')).toBe(false);
     expect(nameOf('default')).toBe('Pinned');
-    expect(configOf('default').givenName).toEqual({ by: 'person', name: 'Pinned' });
-  });
-
-  it('records the name made from the first message, so a later name from elsewhere does not pass for it', async () => {
-    expect(await applyGeneratedTitle('default', 'Explain gugu')).toBe(true);
-    expect(configOf('default').givenName).toEqual({ by: 'opening', name: 'Explain gugu' });
-    expect(renameBound).not.toHaveBeenCalled();
   });
 
   it('a name given now is capped at 40 characters, a typed one and a harness title alike', async () => {
@@ -122,7 +112,7 @@ describe('task name renames', () => {
     await expect(renameSession('missing', 'X')).rejects.toThrow(/not found/);
   });
 
-  it('renaming a bound session renames its identity on the host; binding emptied the pending-bind record', async () => {
+  it('renaming a bound session renames its identity on the host; the row follows the roster', async () => {
     const env = { GUGU_HOME: await mkdtemp(join(tmpdir(), 'rename-bound-')) };
     await loadSessionNames(env);
     try {
@@ -131,15 +121,14 @@ describe('task name renames', () => {
       await setSessionNameOwner('owner', env);
       await renameSession('named', 'Parser');
       expect(renameBound).toHaveBeenCalledWith('named', 'agent-7', 'Parser', 'manual');
-      expect(nameOf('named')).toBeUndefined();
-      expect(configOf('named').givenName).toEqual({ by: 'person', name: 'Parser' });
+      expect(configOf('named')).toMatchObject({ agentDisplayName: 'Codex 7', agentUserId: 'agent-7' });
     } finally {
       await rm(env.GUGU_HOME, { recursive: true, force: true });
       await setSessionNameOwner(null, env); // an empty roster: no binding leaks into the next test
     }
   });
 
-  it('one name at a time: binding empties the pending-bind record, signed out the identity still names the task, unbinding writes its last name back', async () => {
+  it('one name at a time: the row follows its identity, signed out the identity still names the task, unbinding keeps its last name', async () => {
     const env = { GUGU_HOME: await mkdtemp(join(tmpdir(), 'bind-unbind-')) };
     await loadSessionNames(env);
     const rowName = () => sessionName(fixture.sqlite.prepare('SELECT id, config FROM sessions WHERE id = ?').all('named').map((row) => {
@@ -151,8 +140,9 @@ describe('task name renames', () => {
       expect(nameOf('named')).toBe('Reviewer');
       await createAgent({ name: 'Reviewer', agent_type: 'codex', path: '/w', prompt: '', gugu_user_id: 'agent-7' }, env);
       await updateAgent({ guguUserId: 'agent-7' }, { cache: { emdash_session_id: 'named', sessionpage_owner_user_id: 'owner' } }, env);
-      expect(nameOf('named')).toBeUndefined();
+      expect(configOf('named')).toMatchObject({ agentDisplayName: 'Reviewer', agentUserId: 'agent-7' });
       await writeAgentName('agent-7', 'Release captain', 'cloud', env);
+      expect(nameOf('named')).toBe('Release captain');
 
       // Signed out, or another account signed in: the task keeps its identity's name.
       await setSessionNameOwner(null, env);
@@ -162,17 +152,65 @@ describe('task name renames', () => {
 
       // An archived task keeps its identity, so the identity still names it.
       await updateAgent({ guguUserId: 'agent-7' }, { status: 'archived' }, env);
-      expect(nameOf('named')).toBeUndefined();
+      expect(configOf('named').agentUserId).toBe('agent-7');
       expect(rowName()).toBe('Release captain');
 
-      // Removing the identity unbinds it: its last name becomes the record a new identity is named by.
+      // Removing the identity unbinds it: the row keeps its last name, which a new identity is named by.
       await removeAgents((agent) => agent.gugu_user_id === 'agent-7', env);
       expect(nameOf('named')).toBe('Release captain');
+      expect(configOf('named')).not.toHaveProperty('agentUserId');
       expect(rowName()).toBe('Release captain');
     } finally {
       await rm(env.GUGU_HOME, { recursive: true, force: true });
       await setSessionNameOwner(null, env); // an empty roster: no binding leaks into the next test
     }
+  });
+
+  it('a binding never writes over a config this version cannot read', async () => {
+    const env = { GUGU_HOME: await mkdtemp(join(tmpdir(), 'unreadable-')) };
+    const stored = '{"version":"99","type":"acp","model":"later"}';
+    fixture.sqlite.prepare("UPDATE sessions SET config = ? WHERE id = 'named'").run(stored);
+    await loadSessionNames(env);
+    try {
+      await createAgent({ name: 'Codex 7', agent_type: 'codex', path: '/w', prompt: '', gugu_user_id: 'agent-7' }, env);
+      await updateAgent({ guguUserId: 'agent-7' }, { cache: { emdash_session_id: 'named', sessionpage_owner_user_id: 'owner' } }, env);
+      expect(fixture.sqlite.prepare("SELECT config FROM sessions WHERE id = 'named'").get()).toEqual({ config: stored });
+      expect(mocks.renamed).toHaveBeenCalledWith('session:renamed', 'named', 'project-1', 'Codex 7');
+    } finally {
+      await rm(env.GUGU_HOME, { recursive: true, force: true });
+      await setSessionNameOwner(null, env);
+    }
+  });
+
+  it('boot writes onto the row what was bound before the row kept it', async () => {
+    const env = { GUGU_HOME: await mkdtemp(join(tmpdir(), 'boot-bound-')) };
+    try {
+      await createAgent({ name: 'Codex 7', agent_type: 'codex', path: '/w', prompt: '', gugu_user_id: 'agent-7' }, env);
+      await updateAgent({ guguUserId: 'agent-7' }, { cache: { emdash_session_id: 'named', sessionpage_owner_user_id: 'owner' } }, env);
+      await loadSessionNames(env);
+      expect(configOf('named')).toMatchObject({ agentDisplayName: 'Codex 7', agentUserId: 'agent-7' });
+      expect(await sessionAgentDisplayName('named')).toBe('Codex 7');
+    } finally {
+      await rm(env.GUGU_HOME, { recursive: true, force: true });
+      await setSessionNameOwner(null, env);
+    }
+  });
+
+  // 12-20 (gugu#6051's run): the same profile restarted with another GUGU_HOME, so a bound session's roster record was not
+  // there. Its row still names it; a start gets no name to mint under, so no second identity is made.
+  it('a session whose identity is in another Gugu home keeps its name, and a start gets none to mint under', async () => {
+    fixture.sqlite.exec(`INSERT INTO sessions (id, project_id, provider, runtime, config)
+      VALUES ('elsewhere', 'project-1', 'codex', 'acp', '{"version":"1","type":"acp","agentDisplayName":"Codex 1","agentUserId":"agent-1"}')`);
+    expect(sessionName({ id: 'elsewhere', config: configOf('elsewhere') })).toBe('Codex 1');
+    expect(await sessionAgentDisplayName('elsewhere')).toBeUndefined();
+  });
+
+  it('a row bound before it kept its name goes by its id and is not renamed here; a start gets no name', async () => {
+    fixture.sqlite.exec(`INSERT INTO sessions (id, project_id, provider, runtime, config)
+      VALUES ('bound-before', 'project-1', 'codex', 'acp', '{"version":"1","type":"acp"}')`);
+    expect(sessionName({ id: 'bound-before', config: {} })).toBe('Session bound-be');
+    expect(await sessionAgentDisplayName('bound-before')).toBeUndefined();
+    await expect(renameSession('bound-before', 'X')).rejects.toThrow(/^session_outside_home/);
   });
 
   it('after the upgrade, a default-named identity takes its task\'s old title once; a chosen name, an unbound task and a non-title stay', async () => {

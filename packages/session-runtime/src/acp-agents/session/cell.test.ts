@@ -3126,6 +3126,39 @@ describe('SessionCell idle turns and queue commands', () => {
     await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(2));
   });
 
+  it('keeps waiting messages in their places when a setting changed during a reply is refused', async () => {
+    const { cell, agent } = reportingCell();
+    const configOptions = [{ id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const,
+      currentValue: 'model-a', options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }] }];
+    cell.applySessionMeta({ configOptions });
+    agent.prompt = vi.fn(async (_params: unknown, dispatch: { requestId: string }) =>
+      ({ status: 'accepted', requestId: dispatch.requestId, messageId: dispatch.requestId })) as never;
+    agent.setSessionConfigOption = vi.fn().mockRejectedValueOnce(new Error('refused'))
+      .mockResolvedValue({ configOptions });
+    const endTurn = async () => {
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'end_turn' });
+      await flushDrains();
+    };
+
+    await cell.promptDetached({ text: 'first', origin: 'typed' }).admission;
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    await cell.queueBehindTurn({ text: 'one', origin: 'manual' });
+    await cell.queueBehindTurn({ text: 'two', origin: 'manual' });
+    expect(await cell.setConfigOption('model', 'model-b')).toMatchObject({ success: false });
+    expect(cell.liveSettingBlock).not.toBeNull();
+    await endTurn();
+    expect(cell.sessionState.queuedPrompts.map((prompt) => prompt.text)).toEqual(['one', 'two']);
+
+    await cell.setConfigOption('model', 'model-a');
+    await flushDrains();
+    await endTurn();
+    await endTurn();
+    const sent = vi.mocked(agent.prompt).mock.calls.map(([request]) => (request.prompt[0] as { text: string }).text);
+    expect(sent).toEqual(['first', 'one', 'two']);
+    expect(cell.sessionState.queuedPrompts).toEqual([]);
+  });
+
   it('local commands also require an explicit idle boundary, without a fabricated running event', async () => {
     const { cell, agent } = reportingCell();
     // A v2 provider echoes the input before its receipt.
