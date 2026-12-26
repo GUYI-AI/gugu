@@ -52,17 +52,34 @@ describe('a program run from a thread of its own', () => {
 
   it('ends also while another process still holds the output: with the result, or when the time is up', async () => {
     const file = path.join(dir, 'holders');
-    const leaves = (then: string) => node(`
+    const started = performance.now();
+    const leaves = (then: string, timeout = 20_000) => node(`
       const other = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true });
       require('node:fs').appendFileSync(${JSON.stringify(file)}, other.pid + ' ');
-      other.unref(); console.log('2.1.358'); ${then}`, { timeout: 4_000 });
+      other.unref(); console.log('2.1.358'); ${then}`, { timeout });
     try {
       await Promise.all([
         expect(leaves('')).resolves.toMatchObject({ stdout: '2.1.358\n' }),
         expect(leaves('process.exitCode = 3')).rejects.toMatchObject({ code: 3, stdout: '2.1.358\n' }),
-        expect(leaves('setInterval(() => {}, 1000)')).rejects.toMatchObject({ timedOut: true, stdout: '2.1.358\n' }),
+        expect(leaves('setInterval(() => {}, 1000)', 2_000)).rejects.toMatchObject({ timedOut: true, stdout: '2.1.358\n' }),
       ]);
+      expect(performance.now() - started).toBeLessThan(15_000);
     } finally { for (const pid of readFileSync(file, 'utf8').trim().split(' ')) process.kill(Number(pid), 'SIGKILL'); }
+  });
+
+  it('takes a program that simply ends as ended at once, without the quiet second', async () => {
+    const started = performance.now();
+    for (let i = 0; i < 5; i++) await node('');
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it.skipIf(process.platform === 'win32').each([0, 3])('stops what a program that ended with %i left running in its group', async (code) => {
+    const file = path.join(dir, `left-${code}`);
+    await node(`
+      const left = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
+      require('node:fs').writeFileSync(${JSON.stringify(file)}, String(left.pid)); left.unref(); process.exitCode = ${code};`, { timeout: 10_000 }).catch(() => {});
+    const pid = Number(readFileSync(file, 'utf8'));
+    await vi.waitFor(() => expect(gone(pid)).toBe(true), 2_000);
   });
 
   it('waits for output that is still coming after the program has ended', async () => {

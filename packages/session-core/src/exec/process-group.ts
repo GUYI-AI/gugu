@@ -91,7 +91,7 @@ export function execInProcessGroup(
       if (!exit || stopping) return
       const { code, signal } = exit
       const processGroupResidualCount = residualCount()
-      if (code === 0 && processGroupResidualCount) void owned.stop({ graceMs: PROCESS_GROUP_KILL_GRACE_MS }).catch(() => {})
+      if (processGroupResidualCount) void owned.stop({ graceMs: PROCESS_GROUP_KILL_GRACE_MS }).catch(() => {})
       settle(() => code === 0
         ? resolve({ ...output(), processGroupResidualCount })
         : reject(Object.assign(new Error(output().stderr || `Process exited with ${code ?? signal ?? 'unknown'}`), { ...output(), code, signal })))
