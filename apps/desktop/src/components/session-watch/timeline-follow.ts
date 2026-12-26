@@ -2,7 +2,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { RecordCursor, Settlement, TimelineAfterResult, TimelineOlderResult, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import { applyLocalSettlement, applySnapshot, applyTimelineResult, prependOlder, type AgentWatchTimeline } from './agent-watch-store'
 import { withWholeTurns } from './folded-pages'
-import { LOAD_RETRY_DELAYS_MS, readRetryDelay } from './read-retry'
+import { comesBack, ENDED_FOR_GOOD, LOAD_RETRY_DELAYS_MS, LOST_RETRY_MS, readRetryDelay } from './read-retry'
 import type { SessionStreamState } from './timeline-cache'
 
 /**
@@ -75,7 +75,8 @@ export type Effect =
   | { kind: 'subscribe'; run: number; subscriptionId: string; cursor: RecordCursor }
   | { kind: 'unsubscribe'; run: number; subscriptionId: string }
   | { kind: 'after'; run: number; cursor: RecordCursor }
-  | { kind: 'timer'; run: number; ms: number }
+  /** `retry` after `ms`, in place of one still to come; `seen`: only while the page is looked at, coming back to it asks at once (`catchUp`). */
+  | { kind: 'timer'; run: number; ms: number; seen?: true }
   /** The run ended holding this: what the next visit can start from. */
   | { kind: 'keep'; timeline: AgentWatchTimeline }
   | { kind: 'note'; level: 'debug' | 'info'; message: string; fields: Record<string, unknown> }
@@ -87,12 +88,6 @@ export type Step = { state: Follow; effects: Effect[] }
  * ❌ 不能把「打开会话」拖死 —— 超时就当没有存过,照旧整份拉。
  */
 const HYDRATE_BUDGET_MS = 400
-
-/**
- * The host ended the subscription for good: the record never came or watching for it failed, the session is gone from that
- * machine, or it may no longer be read. The page's error, ❌ subscribed again.
- */
-const ENDED_FOR_GOOD: ReadonlySet<string | null> = new Set(['record_not_found', 'record_watch_failed', 'session_not_found', 'SESSION_NOT_FOUND', 'not_granted', 'revoked'])
 
 export function initialFollow(id: string, stream: SessionStreamState, options: { reconcileOnSubscribe?: boolean } = {}): Follow {
   return {
@@ -188,10 +183,12 @@ function take(state: Follow, result: TimelineAfterResult): Step & { applied: boo
   }
 }
 
-/** A result landed: the copy is reconciled, and a catch-up failure shown before it is taken back. */
+/** A result landed: the copy is reconciled. With the subscription standing, a failure shown before is taken back. */
 function reconciled(state: Follow): Follow {
-  const synced = { ...state, attempt: state.dropped ? state.attempt : 0, synced: true, catchUpFailed: false }
-  return state.catchUpFailed ? show(synced, { link: 'ok', error: null, errorCode: null }) : synced
+  const synced = { ...state, synced: true, catchUpFailed: false }
+  if (state.dropped) return synced
+  const failed = state.catchUpFailed || state.attempt > 0
+  return failed ? show({ ...synced, attempt: 0 }, { link: 'ok', error: null, errorCode: null }) : synced
 }
 
 function loadFailed(state: Follow, failure: Failure): Step {
@@ -203,7 +200,15 @@ function loadFailed(state: Follow, failure: Failure): Step {
     // That machine did not answer: still tried again, but the page can say so meanwhile (link), ❌ a silent spinner.
     return { state: failure.code === 'timeout' ? show(counted, { link: 'lost' }) : counted, effects: [{ kind: 'timer', run: state.run, ms: delay }] }
   }
-  return { state: show(counted, { error: failure.message, errorCode: failure.code, link: 'lost', phase: ready(state) ? 'ready' : 'error' }), effects: [] }
+  return {
+    state: show(counted, { error: failure.message, errorCode: failure.code, link: 'lost', phase: ready(state) ? 'ready' : 'error' }),
+    effects: askedLater(state, failure),
+  }
+}
+
+/** The quick tries ran out: asked again as long as the page is looked at. */
+function askedLater(state: Follow, failure: Failure): Effect[] {
+  return ready(state) && comesBack(failure.code) ? [{ kind: 'timer', run: state.run, ms: LOST_RETRY_MS, seen: true }] : []
 }
 
 const still = (state: Follow): Step => ({ state, effects: [] })
@@ -224,12 +229,13 @@ const on: { [Kind in FollowEvent['kind']]: (state: Follow, event: Extract<Follow
   }),
   subscribed: (state, event) => {
     const subscribed = { ...state, dropped: false, synced: state.synced || (ready(state) && event.current) }
-    const shown = state.catchUpFailed ? subscribed : show(subscribed, { error: null, errorCode: null, link: 'ok' })
     // Taken again after a failure: a phone answers before it reads, so only a read that lands says it stands (`attempt`).
-    return shown.attempt > 0 ? readOn(shown) : still(shown)
+    if (state.attempt > 0) return readOn(subscribed)
+    return still(state.catchUpFailed ? subscribed : show(subscribed, { error: null, errorCode: null, link: 'ok' }))
   },
   loadFailed: (state, event) => loadFailed(state, event.failure),
-  retry: (state) => load(state),
+  // What is owed: the subscription, else the read that failed under it.
+  retry: (state) => (state.dropped || !ready(state) ? load(state) : state.catchUpFailed ? readOn(state) : still(state)),
   pushed: (state, event) => {
     // Nothing is taken before a snapshot landed: there is no copy it could continue.
     if (!ready(state)) return still(state)
@@ -240,12 +246,13 @@ const on: { [Kind in FollowEvent['kind']]: (state: Follow, event: Extract<Follow
     const idle = { ...state, reading: false }
     if (!ready(state) || state.stream.timeline.cursor?.epoch !== event.asked.epoch) return still(idle)
     const taken = take(idle, event.result)
-    // The tries ran out while this was read, and the machine answers again: the subscription is taken again.
-    if (taken.applied && state.attempt > LOAD_RETRY_DELAYS_MS.length) return start(taken.state, true, false)
     return taken.applied ? { state: show(reconciled(taken.state), { link: state.dropped ? 'lost' : 'ok' }), effects: taken.effects } : taken
   },
   // What is on screen is still true, only not current: it stays, and the failure is said beside it.
-  afterFailed: (state, event) => still(show({ ...state, reading: false, catchUpFailed: true }, { link: 'lost', error: event.failure.message, errorCode: event.failure.code })),
+  afterFailed: (state, event) => ({
+    state: show({ ...state, reading: false, catchUpFailed: true }, { link: 'lost', error: event.failure.message, errorCode: event.failure.code }),
+    effects: state.dropped ? [] : askedLater(state, event.failure),
+  }),
   hostEnded: (state, event) => (ENDED_FOR_GOOD.has(event.failure.code)
     ? still(show({ ...state, attempt: 0 }, { error: event.failure.message, errorCode: event.failure.code, phase: 'error' }))
     // The host dropped the subscription (a phone's, when one read of it failed): subscribed again, which reads on from the cursor.
