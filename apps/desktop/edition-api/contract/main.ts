@@ -18,18 +18,13 @@ export interface MainEdition {
 export interface EditionStatusLines {
   /** A cheap hint from the session's token: false means this account's Agents get no line, so nothing is followed or spent. */
   wanted(accessToken: string): boolean
-  /**
-   * Stores what one of this account's own Agents is doing: the title of its session, and the line.
-   * `title` null: the session's title is not to be shown, and a stored one goes. `line` null keeps the stored one,
-   * '' removes it. Nothing is stored for an Agent that has none when there is neither a title nor a line.
-   */
+  /** Stores the line saying what one of this account's own Agents is doing; '' removes the stored one. */
   publish(input: {
     supabaseUrl: string
     anonKey: string
     auth: RuntimeAuth
     agentUserId: string
-    title: string | null
-    line: string | null
+    line: string
     signal: AbortSignal
   }): Promise<void>
 }
