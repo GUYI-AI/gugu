@@ -22,7 +22,7 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 // The bundled converter is a separate binary; what a launch is told about it is what these tests read.
 vi.mock('./conversion-routers', () => ({ convertedBaseUrl: vi.fn(async () => 'http://127.0.0.1:1/v1') }));
-const { saveCustomModel, customModelNeedsRestart, listCustomModels, storedCustomModel, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, detectCustomModelProtocols, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
+const { saveCustomModel, listCustomModels, storedCustomModel, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, detectCustomModelProtocols, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
 const { recordLiveSessionSetting } = await import('@main/core/sessions/record-live-session-setting');
 const { recordSessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
 const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
@@ -455,24 +455,6 @@ it('remembers nonempty catalogs without enabling them, and clears them when the 
   expect((await read())?.catalogModels).toEqual(['new-list']);
   const edited = await saveCustomModel({ ...initial, id, apiUrl: 'https://another.test/v1' });
   expect(edited.catalogModels).toBeUndefined();
-});
-
-it('restarts for a model that a route puts on another path than the session was launched on', async () => {
-  const chat = { protocol: 'openai-chat-completions' as const, baseUrl: 'https://relay.test/v1' };
-  const anthropic = { protocol: 'anthropic-messages' as const, baseUrl: 'https://relay.test' };
-  const relay = { name: 'Relay', preset: null, endpoints: [chat, anthropic], models: [{ id: 'a' }, { id: 'b' }], apiUrl: chat.baseUrl };
-  const route = { id: randomUUID(), incoming: 'anthropic-messages' as const, outgoing: 'anthropic-messages' as const };
-  const { id } = await saveCustomModel({ ...relay, apiKey: 'fixture-secret', routes: [route] });
-  session('live', 'claude', customModelOptionId({ connectionId: id, modelId: 'a' }));
-  expect(await customModelNeedsRestart('live', 'b')).toBe(false);
-  await resolveCustomModelLaunch('claude', 'live');
-  for (const model of ['a', 'b', 'relay/a', 'not-saved']) expect(await customModelNeedsRestart('live', model)).toBe(false);
-
-  // Edited in Settings while the engine runs.
-  await saveCustomModel({ ...relay, id, routes: [{ id: randomUUID(), incoming: 'anthropic-messages', outgoing: 'openai-chat-completions', modelId: 'b' }, route] });
-  expect(await customModelNeedsRestart('live', 'b')).toBe(true);
-  expect(await customModelNeedsRestart('live', 'relay/b')).toBe(true);
-  expect(await customModelNeedsRestart('live', 'a')).toBe(false);
 });
 
 it('performs a model request only from an explicit test that names a model', async () => {

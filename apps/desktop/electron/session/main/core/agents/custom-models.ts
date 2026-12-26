@@ -691,23 +691,6 @@ function routeSupportsToolSearch(meta: CustomModelMeta, upstream: CustomModelMet
     && endpoint.protocol === upstream.protocol && normalizeModelBaseUrl(endpoint.baseUrl) === upstream.baseUrl) ?? false;
 }
 
-/**
- * Whether `value` (a model as the running engine names it) is served on another route than this session's engine was
- * started on (@@@connection-drift): a route can put two models of one connection on different paths.
- */
-export async function customModelNeedsRestart(sessionId: string, value: string): Promise<boolean> {
-  const launch = connectionLaunches.get(sessionId);
-  if (!launch) return false;
-  const config = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get()?.config;
-  if (customModelRefFromOption(config?.model)?.connectionId !== launch.ref.connectionId) return false;
-  const models = (await registry.getAccount(namespace, launch.ref.connectionId))?.meta?.customModel?.models ?? [];
-  // Some engines name it `<provider>/<model>`.
-  const modelId = models.find(({ id }) => id === value)?.id ?? models.find(({ id }) => value.endsWith(`/${id}`))?.id;
-  if (!modelId) return false;
-  // A model this agent cannot use is left to the engine's own switch, which says why.
-  return readSelectedCustomModel(launch.providerId, { ...launch.ref, modelId }, 'bound').then((now) => launchRoute(now) !== launch.route, () => false);
-}
-
 export async function resolveCustomModel(providerId: string, sessionId: string, sourceSessionId?: string): Promise<ResolvedCustomModel | null> {
   migrateCustomModelConnections();
   const config = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sourceSessionId ?? sessionId)).get()?.config;

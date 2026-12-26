@@ -751,15 +751,6 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
   const detachedClient = client as AcpRuntimeProcessClient;
   return {
     ...client,
-    setModelOption: async (input, meta) => {
-      if (input.dimension === 'model') {
-        const { customModelNeedsRestart } = await import('../../agents/custom-models');
-        if (await customModelNeedsRestart(input.sessionId, input.value)) {
-          return { success: true, data: { status: 'restart_required', requestedValue: input.value, channel: 'reload-session' } };
-        }
-      }
-      return client.setModelOption(input, meta);
-    },
     cancelTurn: async (input, meta) => {
       if (input.turnId !== undefined) {
         // A cancel bound to a turn: the calls and waits there are now, stopped only once the runtime says it stopped
