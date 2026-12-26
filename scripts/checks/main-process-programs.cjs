@@ -37,7 +37,6 @@ const reasons = {
     'server/ssh-machines.ts',
     'server/ssh-sign-in-state.ts',
     'server/ssh-uninstall-ipc.ts',
-    'session/main/core/acp/sandboxed-git.ts',
     'session/main/core/agents/claude-credential-store.ts',
     'session/main/core/app/service.ts',
     'session/main/core/app/utils.ts',
