@@ -205,7 +205,7 @@ vi.mock('./app-agents', () => ({
   readAgentHistoryForApp: hooks.agents.readHistory,
   stopAgentForApp: hooks.agents.stop,
 }));
-vi.mock('./app-notifications', () => ({ showAppNotification: hooks.notify }));
+vi.mock('./app-notification-window', () => ({ showAppNotification: hooks.notify }));
 vi.mock('./app-context-menu', () => ({ showAppContextMenu: hooks.contextMenu }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
   agentIdsBySession: async () => new Map([[SESSION, `user:${AGENT}`]]),
