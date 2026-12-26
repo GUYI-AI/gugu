@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from '@gugu/core/local/childProcess';
+import { holdStandIns } from '@gugu/core/local/files/standIns';
 import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { diskWindowsShimReader, resolvePosixNodeScriptEntry } from '@gugu/session-core/exec';
 import type { AgentHostAcpSpawn } from '@gugu/session-core/agents/plugins';
@@ -117,29 +118,16 @@ async function programFolders(files: readonly (string | undefined)[], home: stri
 }
 
 /**
- * @@@missing-kept-path - Linux needs something in the project to mount over a kept path that is not there. srt takes an
- * empty file, or an empty folder when asked for a path below it. A folder it must be: git does not see an empty one, while
- * the file is in the person's `git status` and stops every `git add` inside, where it is a device.
- */
-// A redirect file kept inside a real `.git` (`.git/config`, `.git/commondir`, …) must block creation as /dev/null, so
-// a missing one cannot be written; it must never become a folder git would read as part of its own `.git`. The whole
-// `.git` of a sub-folder project (no repo of its own) is instead an empty folder: outside `git status` then walks up to
-// the repo above it, rather than failing on an empty-file gitlink, while the agent still cannot write anything in it.
-const insideGit = (path: string) => /[\\/]\.git[\\/].+/.test(path);
-const mountable = (path: string) => (process.platform === 'linux' && !existsSync(path) && !insideGit(path) ? join(path, '-') : path);
-
-/**
  * git's own settings inside. The person's are hidden with their home folder, so the name for a commit comes along; and
  * git may not try to delete the empty folders above, which `stash -u` and `clean -d` would, and fail.
  */
-async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
+async function gitSettings(plan: AgentSandboxPlan, kept: readonly string[]): Promise<string> {
   const [project] = plan.write as [string];
   const own = (key: string) => promisify(execFile)('git', ['-C', project, 'config', key]).then(({ stdout }) => stdout.trim(), () => '');
   const [name, email] = await Promise.all([own('user.name'), own('user.email')]);
   const [file, ignored] = [join(plan.handed, 'gitconfig'), join(plan.handed, 'gitignore')];
-  // Missing now, or an empty folder: another session's, or left by a Gugu that was killed.
-  const empty = async (path: string) => !(await readdir(path).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? [] : [path]))).length;
-  const folders = await Promise.all(plan.keep.filter((path) => isWithin(path, project)).map(async (path) => (await empty(path) ? `**/${relative(project, path)}/\n` : '')));
+  const empty = async (path: string) => !(await readdir(path).catch(() => [path])).length;
+  const folders = await Promise.all(kept.filter((path) => isWithin(path, project)).map(async (path) => (await empty(path) ? `**/${relative(project, path)}/\n` : '')));
   await writeFile(ignored, folders.join(''));
   await writeFile(file, `[core]\nexcludesFile = ${JSON.stringify(ignored)}\n[user]\n${name && `name = ${JSON.stringify(name)}\n`}${email && `email = ${JSON.stringify(email)}\n`}`);
   return file;
@@ -154,10 +142,6 @@ export async function sandboxAcpSpawn(
   load: SrtLoader = loadSrt
 ): Promise<AgentHostAcpSpawn> {
   if (!plan) return spawn;
-  // Only the per-launch temp folders go with the session. The seeded `.git/commondir` is not taken back while anything
-  // runs: a second sandbox on the same project read-only-binds the same host file, and removing it would revoke that
-  // bind in its namespace (Linux) and let its agent repoint git. It is swept only at the next Gugu start, when none run
-  // (`clearSandboxLeftovers`); until then a `.git/commondir` of just `.` lingers, which git reads as its own default.
   scope.add(async () => { await Promise.all([plan.tmp, plan.handed].map((folder) => rm(folder, { recursive: true, force: true }))); });
   const srt = await startSrt(load);
   const home = await realpath(homedir());
@@ -172,35 +156,43 @@ export async function sandboxAcpSpawn(
     .filter((path): path is string => !!path);
   const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home);
 
-  // Set inside the sandbox, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY
-  // sends local addresses past the proxy, the only way to Gugu's ports.
-  const inside = [...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=',
-    `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
-  const { argv } = await srt.wrapWithSandboxArgv(
-    ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '),
-    undefined,
-    {
-      filesystem: {
-        denyRead: [...await privateFolders(home), ...existing(plan.hide)],
-        allowRead: [...plan.write, ...plan.read, ...programs, ...srtOwn, ...existing(SYSTEM_IN_RUN)],
-        allowWrite: [...plan.write],
-        denyWrite: plan.keep.map((path) => (isWithin(path, plan.write[0]!) ? mountable(path) : path)),
+  // macOS refuses by path, there or not; Linux mounts, so what is missing gets a stand-in (`@@@stand-ins`) until the engine has exited.
+  const { kept, release } = process.platform === 'linux' ? await holdStandIns(plan.standIns, plan.keep) : { kept: plan.keep, release: async () => {} };
+  const letGo = () => { void release().catch((error: unknown) => console.warn('sandbox: a stand-in was left in the project', error)); };
+  try {
+    // Set inside the sandbox, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY
+    // sends local addresses past the proxy, the only way to Gugu's ports.
+    const inside = [...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=',
+      `GIT_CONFIG_GLOBAL=${await gitSettings(plan, kept)}`];
+    const { argv } = await srt.wrapWithSandboxArgv(
+      ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '),
+      undefined,
+      {
+        filesystem: {
+          denyRead: [...await privateFolders(home), ...existing(plan.hide)],
+          allowRead: [...plan.write, ...plan.read, ...programs, ...srtOwn, ...existing(SYSTEM_IN_RUN)],
+          allowWrite: [...plan.write],
+          denyWrite: [...kept],
+        },
       },
-    },
-    undefined,
-    spawn.cwd,
-    { commandId }
-  );
-  const [command, ...args] = argv;
-  if (!command) throw new Error('srt returned no command');
-  return {
-    ...spawn,
-    command,
-    args,
-    // The empty folders of `@@@missing-kept-path` go once the engine has exited.
-    release: () => {
-      spawn.release?.();
-      srt.cleanupAfterCommand();
-    },
-  };
+      undefined,
+      spawn.cwd,
+      { commandId }
+    );
+    const [command, ...args] = argv;
+    if (!command) throw new Error('srt returned no command');
+    return {
+      ...spawn,
+      command,
+      args,
+      release: () => {
+        spawn.release?.();
+        srt.cleanupAfterCommand();
+        letGo();
+      },
+    };
+  } catch (error) {
+    letGo();
+    throw error;
+  }
 }

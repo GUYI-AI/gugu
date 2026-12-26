@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +32,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
     read: [handed, join(root, 'packages')],
     keep: [join(root, 'project/.git/hooks')],
     hide: [join(root, 'shared')],
+    standIns: join(root, 'stand-ins.json'),
     loopback: ['127.0.0.1:34201'],
     tmp,
     handed,
@@ -117,45 +118,33 @@ describe('sandboxAcpSpawn', () => {
     await expect(stat(plan.handed)).rejects.toThrow('ENOENT');
   });
 
-  it.runIf(process.platform === 'linux')('masks a missing .git redirect file, and leaves the seeded commondir for the next start to sweep', async () => {
+  it.runIf(process.platform === 'linux')('mounts what a project lacks as a stand-in, until the engine has exited', async () => {
     const plan = await sandboxPlan();
     const project = join(root, 'project');
     await mkdir(join(project, '.git'), { recursive: true });
-    const commondir = join(project, '.git/commondir');
-    await writeFile(commondir, '.');                       // as sandbox-plan seeds it
-    const worktreeConfig = join(project, '.git/config.worktree'); // missing
-    plan.keep = ['.git/hooks', '.git/config', '.git/commondir', '.git/config.worktree'].map((name) => join(project, name));
+    plan.keep = ['.git/commondir', '.git/config.worktree', '.mcp.json', '.agents'].map((name) => join(project, name));
     const { srt, load } = fakeSrt();
     vi.resetModules();
     const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
-    const scope = createScope();
-    const result = await sandboxAcpSpawn(launch(), plan, scope, load);
+    const result = await sandboxAcpSpawn(launch(), plan, createScope(), load);
     const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { denyWrite: string[] } };
-    // The seeded commondir is bound read-only as itself; the missing .git file is masked (not an empty folder git would read).
-    expect(filesystem.denyWrite).toContain(commondir);
-    expect(filesystem.denyWrite).toContain(worktreeConfig);
-    expect(filesystem.denyWrite).not.toContain(join(worktreeConfig, '-'));
-    // Nothing is taken back while the session runs: another sandbox on the same project binds the same host file, so
-    // the seeded '.' stays (harmless to git) until the next Gugu start sweeps it, when nothing is bound to it.
+    expect(filesystem.denyWrite).toEqual(plan.keep);
+    expect((await readdir(project)).sort()).toEqual(['.agents', '.git', '.mcp.json']);
     result.release?.();
-    await scope.dispose();
-    expect(await readFile(commondir, 'utf8')).toBe('.');
+    await vi.waitFor(async () => expect([await readdir(project), await readdir(join(project, '.git'))]).toEqual([['.git'], []]));
   });
 
-  it.runIf(process.platform === 'linux')('gives a sub-folder project with no repo of its own an empty-folder .git, not an empty file', async () => {
+  it.runIf(process.platform === 'linux')('takes them back when the launch fails', async () => {
     const plan = await sandboxPlan();
-    const project = join(root, 'project');
-    const gitDir = join(project, '.git'); // the project sits inside a bigger repo and has no .git of its own
-    plan.keep = [gitDir];
+    await mkdir(join(root, 'project'));
+    plan.keep = [join(root, 'project/.mcp.json')];
     const { srt, load } = fakeSrt();
     vi.resetModules();
     const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
-    await sandboxAcpSpawn(launch(), plan, createScope(), load);
-    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { denyWrite: string[] } };
-    // The whole .git is kept as a folder (srt makes the parent a dir for a path below it): outside git walks up to the
-    // repo above instead of failing on an empty-file gitlink, while the read-only folder lets the agent write nothing in it.
-    expect(filesystem.denyWrite).toContain(join(gitDir, '-'));
-    expect(filesystem.denyWrite).not.toContain(gitDir);
+    await sandboxAcpSpawn(launch(), { ...plan, keep: [] }, createScope(), load);
+    srt.wrapWithSandboxArgv.mockRejectedValueOnce(new Error('no'));
+    await expect(sandboxAcpSpawn(launch(), plan, createScope(), load)).rejects.toThrow('no');
+    await vi.waitFor(async () => expect(await readdir(join(root, 'project'))).toEqual([]));
   });
 
   it('git inside knows the person\'s name, and nothing of the folders that stand for missing files', async () => {
@@ -174,12 +163,12 @@ describe('sandboxAcpSpawn', () => {
     await sandboxAcpSpawn(launch(), plan, createScope(), load);
     execFileSync('git', ['-C', project, 'config', '--unset', 'user.name']);
     expect(git('config', 'user.name').trim()).toBe('Zoë "Z" O\\Neil');
-    // A folder with something in it is the person's own; `.idea` is empty, so another session's.
-    await mkdir(join(project, '.mcp.json'));
+    // A folder with something in it is the person's own; an empty one, a stand-in among them, git inside does not see.
+    await mkdir(join(project, '.mcp.json'), { recursive: true });
     expect(git('status', '--short', '--untracked-files=all').trim()).toBe('?? .claude/CLAUDE.md');
     expect(git('clean', '-nd').trim()).toBe('Would remove .claude/');
     const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { denyWrite: string[] } };
-    expect(filesystem.denyWrite).toEqual([plan.keep[0], process.platform === 'linux' ? join(project, '.mcp.json/-') : plan.keep[1], plan.keep[2], plan.keep[3]]);
+    expect(filesystem.denyWrite).toEqual([plan.keep[0], plan.keep[1], plan.keep[2], plan.keep[3]]);
   });
 
   it('an engine Gugu installed can be read behind its launcher: that version, not the ones beside it', async () => {

@@ -142,37 +142,6 @@ it('an agent created with its own identity (agent.create) follows the switch', a
   expect(await marked()).toBe(true);
 });
 
-it('what a killed Gugu left in the place of a file goes at the next start, and nothing that is the person\'s', async () => {
-  const { clearSandboxLeftovers } = await import('../acp/sandbox-plan');
-  const root = await mkdtemp(join(tmpdir(), 'sandbox-left-'));
-  const place = async (id: string, session: string, make: (file: string) => Promise<unknown>) => {
-    const file = join(root, id, '.mcp.json');
-    await mkdir(join(root, id, '.x'), { recursive: true });
-    await make(file);
-    fixture.sqlite.prepare("INSERT INTO workspaces (id, type, path) VALUES (?, 'local', ?)").run(id, join(root, id));
-    fixture.sqlite.prepare("INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, config) SELECT ?, project_id, ?, provider, runtime, config FROM sessions WHERE id = ?").run(`s-${id}`, id, session);
-    return async () => (await readdir(join(root, id))).sort();
-  };
-  try {
-    // 'left' also has one for each folder that was missing, `.git` of a sub-folder project among them: they go too.
-    const left = await place('left', 'boxed', async (file) => { await mkdir(file); for (const name of ['.git', '.agents', '.claude', '.codex']) await mkdir(join(root, 'left', name)); });
-    const filled = await place('filled', 'boxed', async (file) => { await mkdir(file); await writeFile(join(file, 'a'), ''); await mkdir(join(root, 'filled', '.agents/skills'), { recursive: true }); });
-    // 'real' has a .git with content (a real repo): rmdir cannot take it, so it stays; its seeded commondir of just '.'
-    // is the one thing swept now (nothing is bound to it at startup), leaving the rest of .git alone.
-    const real = await place('real', 'boxed', async (file) => { await writeFile(file, ''); await mkdir(join(root, 'real', '.git')); await writeFile(join(root, 'real', '.git', 'HEAD'), ''); await writeFile(join(root, 'real', '.git', 'commondir'), '.'); });
-    const never = await place('never', 'open', (file) => mkdir(file));
-    await clearSandboxLeftovers();
-    expect(await left()).toEqual(['.x']);
-    expect(await real()).toEqual(['.git', '.mcp.json', '.x']);
-    expect(existsSync(join(root, 'real', '.git', 'commondir'))).toBe(false);
-    expect(await readFile(join(root, 'real', '.git', 'HEAD'), 'utf8')).toBe('');
-    expect(await filled()).toEqual(['.agents', '.mcp.json', '.x']);
-    expect(await never()).toEqual(['.mcp.json', '.x']);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
 it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', async () => {
   const { planSandbox } = await import('../acp/sandbox-plan');
   const root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-git-')));
@@ -181,14 +150,10 @@ it('guards .git so a sandboxed agent cannot make Gugu read a config it wrote', a
   try {
     const repo = join(root, 'repo'); await mkdir(repo); execFileSync('git', ['init', '-q', repo]);
     const { keep } = await plan(repo);
-    // A real repo: the redirect files are kept read-only, and commondir is seeded with git's own default.
+    // A real repo: the redirect files are kept read-only. Planning a start changes nothing in the project.
     for (const name of ['.git/hooks', '.git/config', '.git/commondir', '.git/config.worktree']) expect(keep).toContain(join(repo, name));
     expect(keep).not.toContain(join(repo, '.git'));
-    expect(await readFile(join(repo, '.git', 'commondir'), 'utf8')).toBe('.');
-    // An existing commondir is left untouched.
-    await writeFile(join(repo, '.git', 'commondir'), '../somewhere');
-    await plan(repo);
-    expect(await readFile(join(repo, '.git', 'commondir'), 'utf8')).toBe('../somewhere');
+    expect(existsSync(join(repo, '.git', 'commondir'))).toBe(false);
     // A linked-worktree .git (a file) or no repo: the whole .git is kept.
     const wtfile = join(root, 'wt'); await mkdir(wtfile); await writeFile(join(wtfile, '.git'), 'gitdir: /elsewhere');
     expect((await plan(wtfile)).keep).toContain(join(wtfile, '.git'));

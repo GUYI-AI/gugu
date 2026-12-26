@@ -1,18 +1,19 @@
 import { existsSync } from 'node:fs';
-import { lstat, mkdtemp, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
+import { clearStandIns } from '@gugu/core/local/files/standIns';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
 import { createGitExec } from '@gugu/session-core/git/git-env';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { prepareSandboxHome, sandboxConfigRoot } from '@main/core/sessions/sandbox-home';
+import { prepareSandboxHome, sandboxConfigRoot, standInRecord } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
-import { sessions, workspaces } from '@main/db/schema';
+import { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { SANDBOX_CHAT_ONLY, SANDBOX_STAYS_ON, sandboxServices } from '../../../../foundation/session-sandbox';
 
@@ -66,8 +67,8 @@ const projectOrders = (): string[] => pluginRegistry.getAll().flatMap(({ capabil
 
 /**
  * @@@git-redirect-guard - what git runs a command from in a project, and the files that say where it reads those from.
- * A real repo: keep `.git/hooks`, `.git/config` read-only, and the redirect files too — `.git/commondir` (seeded with the
- * default `.`, git's own meaning of "the common dir is this one"), `.git/config.worktree`. Read-only, the agent cannot
+ * A real repo: keep `.git/hooks`, `.git/config` read-only, and the redirect files too — `.git/commondir`,
+ * `.git/config.worktree`. Read-only, the agent cannot
  * repoint git at a config it wrote. No repo, or a linked-worktree `.git` file (git already fails in the sandbox there):
  * keep the whole `.git`, so the agent cannot forge one Gugu's own `git status`/`diff` would then read.
  */
@@ -75,8 +76,6 @@ async function plannedGitGuard(project: string): Promise<string[]> {
   const gitDir = join(project, '.git');
   const stat = await lstat(gitDir).catch(() => null);
   if (!stat?.isDirectory()) return [gitDir];
-  const commondir = join(gitDir, 'commondir');
-  await writeFile(commondir, '.', { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
   return ['.git/hooks', '.git/config', '.git/commondir', '.git/config.worktree'].map((name) => join(project, name));
 }
 
@@ -97,28 +96,8 @@ async function gitCommandFiles(project: string): Promise<string[]> {
   return [...new Set([...files, ...real])].filter((file) => file.startsWith(project + sep));
 }
 
-/** The `.git/commondir` we seeded with `.` (only ever that content): removed once no sandboxed session needs it. */
-async function clearSeededCommondir(project: string): Promise<void> {
-  const commondir = join(project, '.git', 'commondir');
-  if (await readFile(commondir, 'utf8').then((text) => text.trim() === '.', () => false)) await rm(commondir, { force: true }).catch(() => {});
-}
-
-/**
- * A Gugu that was killed leaves the empty folders srt put where a kept path was missing (`sandbox-acp-spawn.ts`). One in
- * the place of a file keeps anyone from making that file. Only empty ones go: a folder with something in it is the person's.
- */
-export async function clearSandboxLeftovers(): Promise<void> {
-  const boxed = await db.selectDistinct({ path: workspaces.path }).from(sessions)
-    .innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId)).where(sql`json_extract(${sessions.config}, '$.sandbox') = 1`);
-  // `.git` is one of these: a sub-folder project with no repo of its own gets an empty-folder `.git` placeholder, and
-  // rmdir takes it only while empty — a real repo's `.git` has content, a linked-worktree `.git` is a file, both stay.
-  const files = [...projectOrders(), '.git'];
-  for (const { path } of boxed) {
-    if (!path) continue;
-    for (const file of files) await rmdir(join(path, file)).catch(() => {});
-    await clearSeededCommondir(path);
-  }
-}
+/** What a Gugu that was killed left in projects while its sandboxes ran. */
+export const clearSandboxLeftovers = (): Promise<void> => clearStandIns(standInRecord());
 
 const HOST_FILE = /\/[^"'\s]*\/gugu-platform-[\w.-]+/g;
 
@@ -170,6 +149,7 @@ export async function planSandbox(
     // git runs hooks and config from the project whenever anything outside runs git there.
     keep: [...await plannedGitGuard(project), ...await gitCommandFiles(project), ...projectOrders().map((name) => join(project, name))],
     hide: shared,
+    standIns: standInRecord(),
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,

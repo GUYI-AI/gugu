@@ -20,6 +20,9 @@ function sandboxFolder(sessionId: string): string {
   return homePath(resolveGuguHome(process.env), 'sandbox-homes', sessionId);
 }
 
+/** What Gugu made in projects for its sandboxes (`@@@stand-ins`). */
+export const standInRecord = (): string => homePath(resolveGuguHome(process.env), 'sandbox-homes', 'stand-ins.json');
+
 /** The config folder of this sandboxed session's engine. */
 export const sandboxConfigRoot = (sessionId: string): string => join(sandboxFolder(sessionId), 'config');
 
