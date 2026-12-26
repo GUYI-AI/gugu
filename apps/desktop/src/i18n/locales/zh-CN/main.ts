@@ -617,6 +617,7 @@ export default {
     "title": "发生错误"
   },
   "phoneMarket": {
+    "computer": "云电脑",
     "updateOn": "{{devices}} 可更新",
     "installedOn": "已装在 {{devices}} 上",
     "latestVersion": "最新版本",

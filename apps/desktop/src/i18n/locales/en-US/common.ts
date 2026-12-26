@@ -43,7 +43,12 @@ export default {
       "wake_incomplete": "Preparation did not finish. Try again later.",
       "sleep_incomplete": "The operation did not finish. Try again later.",
       "close_incomplete": "Closing did not finish. Try again.",
-      "computer_lost": "The cloud provider reclaimed your Gugu, and its data cannot be recovered."
+      "computer_lost": "The cloud provider reclaimed your Gugu, and its data cannot be recovered.",
+      "expired": "The cloud computer has expired. Renew to continue.",
+      "refund_due": "The cloud computer was not delivered. Your payment is being refunded.",
+      "refund_pending": "This period is being refunded, so it cannot be reopened.",
+      "account_banned": "This account is disabled, so the cloud computer cannot be used.",
+      "account_unsupported": "This account cannot use a cloud computer."
     }
   },
   "machineNotice": {

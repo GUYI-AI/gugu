@@ -10,7 +10,10 @@ import { skillPlace } from '@renderer/features/apps/skill-market/skill-market';
 import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
-import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import { BookOpen, CircleAlert, Cloud, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import { useCapability } from '@/lib/installationCapabilities';
+import { CloudComputerPane } from '@/components/cloudComputer/CloudComputerPane';
+import { openSidebarSession } from '@renderer/features/sidebar/sidebar-session-item';
 import type { Expert } from '@/lib/experts';
 import type { Forging } from '@renderer/features/apps/panel/expert-forge';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
@@ -152,6 +155,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   );
   const showConfirm = useShowModal('confirmActionModal');
   const { navigate } = useNavigate();
+  // 云电脑:这套安装卖得了(有管家、有账单)才有这一栏。
+  const cloudCapability = useCapability('cloud_computer');
+  const billingCapability = useCapability('billing');
+  const sellsComputers = cloudCapability && billingCapability;
   // Where on the Apps page (apps-location): the tab, the open App page; changes go through apps-location.
   const location = currentAppsLocation();
   const tab = location.tab;
@@ -959,7 +966,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       aria-label={translate('apps.tabMarket')}
       value={[tab]}
       onValueChange={([value]) => {
-        if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills' || value === 'experts') setTab(value);
+        if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills' || value === 'experts' || value === 'computer') setTab(value);
       }}
     >
       <ToggleGroupItem value="agents" data-testid="apps-section-agents">
@@ -982,6 +989,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         <UserRound className="size-4" aria-hidden />
         {translate('apps.tabExperts')}
       </ToggleGroupItem>
+      {sellsComputers && (
+        <ToggleGroupItem value="computer" data-testid="apps-section-computer">
+          <Cloud className="size-4" aria-hidden />
+          {translate('apps.tabComputer')}
+        </ToggleGroupItem>
+      )}
     </ToggleGroup>
   );
   // An App's own page (its settings, its market page on its own) keeps the tabs row only: the page has its way back.
@@ -1002,6 +1015,23 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const header = (aside?: ReactNode) => (
     <PageHeader sticky title={translate('apps.tabMarket')} aside={aside} />
   );
+
+  // 云电脑是账号的,和上面看的是哪台机器的清单无关。
+  if (tab === 'computer' && sellsComputers) {
+    return (
+      <div className="mk flex flex-col" data-testid="apps-computer" ref={rootRef}>
+        {tabsRow}
+        <CloudComputerPane
+          onNewAgent={(deviceId, prompt) => {
+            if (prompt) composerDrafts.set(NEW_SESSION_DRAFT_KEY, prompt);
+            remoteHostsStore.requestNewSession(deviceId);
+            navigate('new-session');
+          }}
+          onOpenAgent={(agent) => openSidebarSession(agent.projectId, agent.conversationId)}
+        />
+      </div>
+    );
+  }
 
   // 别的机器此刻给不出清单、手上也没有上次的:只说那一句。页头照画 —— 换机器的选择器在页头上,❌ 让人困在这一句里。
   if (notice && installed.state !== 'value') {
