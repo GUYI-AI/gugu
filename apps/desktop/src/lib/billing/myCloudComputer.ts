@@ -5,7 +5,8 @@ import { billingSchema } from '@gugu/core/cloud/billingSchema'
 import { CloudComputerError, type CloudComputerClient, type CloudComputerUsage } from '@gugu/core/cloud/cloudComputer'
 import { rendererCloudComputerClient } from '../cloudComputerClient'
 import { cloudComputer } from '../devices/cloudComputer'
-import { replica, useReplica, type Reading } from '../replica'
+import { useCapability } from '../installationCapabilities'
+import { replica, useReplica, valueOf, type Reading } from '../replica'
 import { createSelectStore, useSelect } from '../selectStore'
 import { dataClient } from '../supabase'
 
@@ -103,6 +104,8 @@ export const myCloudComputer = replica({
   scope: 'account',
   read: async (_owner: string): Promise<MyCloudComputer> => {
     const { data, error } = await (await billingSchema(dataClient)).rpc('my_cloud_computer')
+    // A server that does not sell them by the machine has no such function: an answer, not a failure.
+    if (error?.code === 'PGRST202') return { onSale: [], mine: null }
     if (error) throw new Error(error.message)
     const value = parseMyCloudComputer(data)
     const state = value.mine?.state
@@ -111,12 +114,31 @@ export const myCloudComputer = replica({
     if (state === 'being_delivered') void cloudComputer.refresh()
     return value
   },
-  refreshEvery: (value) => (value?.mine?.state === 'being_delivered' || paying.get() ? AWAITING_MS : SHOWN_MS),
+  refreshEvery: (value) => {
+    if (value?.mine?.state === 'being_delivered' || paying.get()) return AWAITING_MS
+    return value && !shown(value) ? false : SHOWN_MS
+  },
   persist: { maxBytes: 4096, maxEntries: 1 },
 })
 
 export function useMyCloudComputer(): Reading<MyCloudComputer> {
   return useReplica(myCloudComputer, [])
+}
+
+/** 有得卖,或这个账号买过(到期了、删掉了也算:文件、续费、重开都在那儿)。 */
+function shown(value: MyCloudComputer): boolean {
+  return value.onSale.length > 0 || value.mine !== null
+}
+
+/**
+ * 市场里要不要「云电脑」这一栏。能力 `cloud_computer` 只说这台服务器有管家,不说按台卖:
+ * 没开卖、账单归团队、也没买过的账号,整栏不出现。
+ */
+export function useCloudComputersTab(): boolean {
+  const cloud = useCapability('cloud_computer')
+  const billing = useCapability('billing')
+  const value = valueOf(useReplica(myCloudComputer, cloud && billing ? [] : null))
+  return !!value && shown(value)
 }
 
 function client(): CloudComputerClient {

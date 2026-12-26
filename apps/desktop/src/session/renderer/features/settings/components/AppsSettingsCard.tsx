@@ -11,7 +11,7 @@ import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocatio
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Cloud, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
-import { useCapability } from '@/lib/installationCapabilities';
+import { useCloudComputersTab } from '@/lib/billing/myCloudComputer';
 import { openSidebarSession } from '@renderer/features/sidebar/sidebar-session-item';
 import type { Expert } from '@/lib/experts';
 import type { Forging } from '@renderer/features/apps/panel/expert-forge';
@@ -158,9 +158,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const showConfirm = useShowModal('confirmActionModal');
   const { navigate } = useNavigate();
   // 云电脑:这套安装卖得了(有管家、有账单)才有这一栏。
-  const cloudCapability = useCapability('cloud_computer');
-  const billingCapability = useCapability('billing');
-  const sellsComputers = cloudCapability && billingCapability;
+  const computersTab = useCloudComputersTab();
   // Where on the Apps page (apps-location): the tab, the open App page; changes go through apps-location.
   const location = currentAppsLocation();
   const tab = location.tab;
@@ -991,7 +989,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         <UserRound className="size-4" aria-hidden />
         {translate('apps.tabExperts')}
       </ToggleGroupItem>
-      {sellsComputers && (
+      {computersTab && (
         <ToggleGroupItem value="computer" data-testid="apps-section-computer">
           <Cloud className="size-4" aria-hidden />
           {translate('apps.tabComputer')}
@@ -1019,7 +1017,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   );
 
   // 云电脑是账号的,和上面看的是哪台机器的清单无关。
-  if (tab === 'computer' && sellsComputers) {
+  if (tab === 'computer' && computersTab) {
     return (
       <div className="mk flex flex-col" data-testid="apps-computer" ref={rootRef}>
         {/* The line the other tabs have under this row (`.mk-shell > .mk-market-header`): this one has no shell. */}

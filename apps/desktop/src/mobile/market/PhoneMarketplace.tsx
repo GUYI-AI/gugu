@@ -13,7 +13,7 @@ import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Sheet } from '@/components/ui/Sheet'
 import { withoutCloudComputer } from '@/lib/cloudComputerDevice'
-import { useCapability } from '@/lib/installationCapabilities'
+import { useCloudComputersTab } from '@/lib/billing/myCloudComputer'
 import { queryClient } from '@/lib/replica'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import { useDevicesStore } from '@/store/devicesContext'
@@ -52,9 +52,8 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
       .map(machine => machine.device)
     return { desktopDevices, thisPhone: endpoints.find(device => device.is_current_device && isPhoneDevice(device)) ?? null }
   }, [devices, phones, homeId])
-  const cloudCapability = useCapability('cloud_computer')
-  const billingCapability = useCapability('billing')
-  const areas: readonly Area[] = cloudCapability && billingCapability ? [...AREAS, 'computer'] : AREAS
+  const computersTab = useCloudComputersTab()
+  const areas: readonly Area[] = computersTab ? [...AREAS, 'computer'] : AREAS
   const catalogHost = desktopDevices.find(device => device.is_online) ?? desktopDevices[0] ?? null
   return <QueryClientProvider client={queryClient}>
     <div className="phone-market" data-testid="phone-market">
