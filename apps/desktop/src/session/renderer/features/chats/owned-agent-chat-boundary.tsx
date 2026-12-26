@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { isPhoneDevice } from '@gugu/core/cloud/devices';
 import { ChatAreaEmpty } from '@/components/chat/ChatAreaEmpty';
 import { readableTopic } from '@/lib/readableTopic';
 import { useReplica, valueOf } from '@/lib/replica';
@@ -6,7 +7,7 @@ import { notify } from '@/lib/notices';
 import { messageForUser } from '@/lib/userFacingError';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
-import { agentConversationOf, openOwnedAgentBlock, OpeningSuperseded, useOwnedAgentEntries } from '@/lib/ownedAgentConversation';
+import { agentConversationOf, isMissingConversation, openOwnedAgentBlock, OpeningSuperseded, useOwnedAgentEntries } from '@/lib/ownedAgentConversation';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { useDeviceSessions, useDirectoryDevices, directoryRows } from '@renderer/lib/remote-sessions/session-directory';
@@ -27,7 +28,9 @@ export function OwnedAgentChatBoundary({ chatId, children }: { chatId: string; c
   const agentId = agentConversationOf(chat?.kind, chat?.peerUserId);
   const devices = useDirectoryDevices();
   const listed = useDeviceSessions((live) => agentId !== null && directoryRows(devices, live).some((row) => row.session.agent?.userId === agentId));
-  const reading = useDeviceSessions((live) => devices.some((device) => device.is_online && (live[device.device_id]?.loading ?? true)));
+  const reading = useDeviceSessions((live) => devices.some((device) => device.is_online
+    // A phone's list is read only while something asks for it (usePhoneSessionDirectory).
+    && (live[device.device_id]?.loading ?? !isPhoneDevice(device))));
   const { translate } = useSessionMessages();
   const [missing, setMissing] = useState<{ chatId: string; onPhone: boolean } | null>(null);
   useEffect(() => {
@@ -35,9 +38,10 @@ export function OwnedAgentChatBoundary({ chatId, children }: { chatId: string; c
     const forget = () => screenLayout.forgetContent({ kind: 'chat', chatId });
     openOwnedAgentBlock(chatId, {
       resolve: forget,
-      missing: (error) => setMissing({ chatId, onPhone: (error as { code?: string }).code === 'phone_agent_conversation_missing' }),
       reject: (error) => {
         if (error instanceof OpeningSuperseded) return;
+        // Also when another block asked meanwhile: this answer is about this block's own conversation.
+        if (isMissingConversation(error)) return setMissing({ chatId, onPhone: (error as { code?: string }).code === 'phone_agent_conversation_missing' });
         forget();
         notify({ tier: 'error', title: messageForUser(error) });
       },

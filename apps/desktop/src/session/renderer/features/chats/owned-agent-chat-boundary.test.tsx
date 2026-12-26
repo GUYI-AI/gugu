@@ -7,9 +7,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Receipt = { resolve(): void; missing(error: unknown): void; reject(error: unknown): void };
+type Receipt = { resolve(): void; reject(error: unknown): void };
 const state = vi.hoisted(() => ({ owned: new Set<string>(), known: new Set<string>(), listeners: new Set<() => void>(), open: vi.fn((_chatId: string, _receipt: Receipt) => true), forget: vi.fn(), notify: vi.fn(),
-  machines: [] as { device_id: string; is_online: boolean }[], loading: false, listing: false, told: new Set<() => void>() }));
+  machines: [] as { device_id: string; is_online: boolean; capabilities: object }[], loading: false, listing: false, told: new Set<() => void>() }));
 vi.mock('@renderer/app/screen-layout', () => ({ screenLayout: { forgetContent: state.forget } }));
 vi.mock('@/lib/chatSummariesBridge', () => ({ useChatSummaries: () => new Map([['dm-1', { kind: 'dm', peerUserId: 'agent-1' }]]) }));
 vi.mock('@/lib/readableTopic', () => ({ readableTopic: {} }));
@@ -27,6 +27,7 @@ vi.mock('@/lib/ownedAgentConversation', () => ({
     kind === 'dm' && peer && state.known.has(peer) && state.owned.has(peer) ? peer : null,
   openOwnedAgentBlock: state.open,
   OpeningSuperseded: class extends Error {},
+  isMissingConversation: (error: { code?: string }) => !!error.code?.endsWith('agent_conversation_missing'),
 }));
 vi.mock('@/lib/notices', () => ({ notify: state.notify }));
 vi.mock('@/lib/userFacingError', () => ({ messageForUser: (error: Error) => error.message }));
@@ -79,9 +80,9 @@ async function drawOwned() {
 }
 
 it('says there is no record once every reachable machine has answered, and opens the conversation when one lists it', async () => {
-  Object.assign(state, { machines: [{ device_id: 'mac', is_online: true }], loading: true });
+  Object.assign(state, { machines: [{ device_id: 'mac', is_online: true, capabilities: {} }], loading: true });
   const receipt = await drawOwned();
-  await act(async () => receipt.missing({ code: 'agent_conversation_missing' }));
+  await act(async () => receipt.reject({ code: 'agent_conversation_missing' }));
   expect(host.textContent).toBe('');
   state.loading = false;
   await tell();
@@ -98,7 +99,7 @@ it('says there is no record once every reachable machine has answered, and opens
 
 it('says when the conversation was only on a phone', async () => {
   const receipt = await drawOwned();
-  await act(async () => receipt.missing({ code: 'phone_agent_conversation_missing' }));
+  await act(async () => receipt.reject({ code: 'phone_agent_conversation_missing' }));
   expect(host.textContent).toBe('agentConversation.missingOnPhone');
 });
 
@@ -111,4 +112,12 @@ it('any other failure is told and the block goes; an opening another one replace
   await act(async () => receipt.reject(new Error('unreadable')));
   expect(state.notify).toHaveBeenCalledExactlyOnceWith({ tier: 'error', title: 'unreadable' });
   expect(state.forget).toHaveBeenCalledOnce();
+});
+
+it('does not wait for the list of an online phone, which nothing has asked for', async () => {
+  state.machines = [{ device_id: 'phone', is_online: true, capabilities: { host_kind: 'phone' } }];
+  const receipt = await drawOwned();
+  await act(async () => receipt.reject({ code: 'agent_conversation_missing' }));
+  expect(host.textContent).toBe('agentConversation.missingHere');
+  expect(state.forget).not.toHaveBeenCalled();
 });
