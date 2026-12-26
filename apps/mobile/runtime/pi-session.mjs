@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { createAgentSession, SessionManager, SettingsManager, DefaultResourceLoader, ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { createPhonePiObserver } from './phone-agent-live.mjs'
 import { createRefusedCallGuard } from './phone-tool-loop.mjs'
+import { withStoppedReplies } from './phone-stopped-reply.mjs'
 import { phoneText } from './phone-text.mjs'
 
 const turns = new Map()
@@ -47,6 +48,7 @@ export async function runTurn(command, { emit, extraTools: tools = [], systemPro
     const created = await createAgentSession({ cwd, agentDir: cwd, modelRuntime, model: modelRuntime.getModel('gugu', modelConfig.model), thinkingLevel: 'off', settingsManager, resourceLoader,
       tools: tools.map((tool) => tool.name), customTools: tools, sessionManager })
     turn.session = created.session
+    turn.session.agent.transformContext = withStoppedReplies
     await onRecord({ path: sessionManager.getSessionFile(), providerSessionId: sessionManager.getSessionId() })
     const observe = createPhonePiObserver({ jobId: command.jobId ?? command.sessionId, sessionManager, emit: output })
     // Ends the turn as failed, not cancelled: nobody stopped it, and its chat is told why.
