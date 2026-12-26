@@ -1424,7 +1424,7 @@ export class SessionCell {
       // "Model 'x' not found" alone reads as a wrong name; where it was asked tells a wrong path from a missing model.
       const { modelCheckedAt } = this.deps;
       this.settingsBlockedReasons.set(dimension, dimension === 'model' && modelCheckedAt
-        ? reason.replace(/ not found\b/, ` not found at ${modelCheckedAt}`) : reason);
+        ? reason.replace(/Model '[^']*' not found/, (refusal) => `${refusal} at ${modelCheckedAt}`) : reason);
       return result;
     }
     this.recordLiveSettingConfirmation(dimension, startupOnly, result.data);
