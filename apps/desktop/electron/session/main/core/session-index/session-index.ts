@@ -163,21 +163,20 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
     void flushed(turns, gone, whole, force).catch(report);
   };
   const flushed = async (turns: Map<string, TranscriptTurn>, gone: Set<string>, whole: boolean, force: boolean) => {
-    let complete = false;
-    if (whole && !lifetime.signal.aborted) {
-      // Before the first journal commit a folded read sees the native name of the active turn. The live
-      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
-      const { turns: [first], hasOlder, runtime } = await timeline.getSnapshot({ limit: 1 });
-      if (lifetime.signal.aborted) return;
-      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
-        turns.clear();
-        turns.set(first.id, first);
-        complete = true;
-      } else {
-        void indexFoldedRecord(sessionId, sources, { force, backfill: true }, lifetime.signal).catch(report);
-      }
+    // Submit this batch before yielding. Closing while getSnapshot waits cancels only the snapshot.
+    if (turns.size || gone.size) {
+      await run({ kind: 'update', sessionId, turns: [...turns.values()], removed: [...gone], complete: false });
     }
-    if (turns.size || gone.size) await run({ kind: 'update', sessionId, turns: [...turns.values()], removed: [...gone], complete });
+    if (!whole || lifetime.signal.aborted) return;
+    const { turns: [first], hasOlder, runtime } = await timeline.getSnapshot({ limit: 1 });
+    if (lifetime.signal.aborted) return;
+    // Before the first journal commit a folded read sees the native name of the active turn. The live
+    // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
+    if (first && !hasOlder && first.id === runtime?.activeTurnId) {
+      await run({ kind: 'update', sessionId, turns: [first], removed: [], complete: true });
+    } else {
+      await indexFoldedRecord(sessionId, sources, { force, backfill: true }, lifetime.signal);
+    }
   };
   timer = setTimeout(flush, FLUSH_MS);
   // The store replaces all of a turn's text rows. Even an outcome-only patch needs its unchanged messages.

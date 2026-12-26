@@ -160,3 +160,27 @@ it('keeps a middle reply through an outcome-only change and a late journal line 
   await stopSessionIndex();
   for (const n of [1, 2, 3]) expect(hits(n)).toHaveLength(1);
 });
+
+it('keeps the live batch when the follower closes during its first snapshot', async () => {
+  const r = await recording();
+  const { fold } = await r.open();
+  const timeline = createFeedTimeline(fold, { sessionId: 's' });
+  onTestFinished(() => timeline.dispose());
+  const snapshot = await timeline.getSnapshot();
+  const release = Promise.withResolvers<typeof snapshot>();
+  const reading = vi.spyOn(timeline, 'getSnapshot').mockReturnValueOnce(release.promise);
+  const folded = vi.fn(async () => ({ ...r.plain(), folded: r.paths }));
+  const close = followSessionIndex('s', timeline, { plain: r.plain, folded });
+  timeline.syncActiveTurn(active(2));
+  try {
+    await vi.waitFor(() => expect(reading).toHaveBeenCalled(), { timeout: 5000 });
+    close();
+    await stopSessionIndex();
+  } finally {
+    release.resolve(snapshot);
+  }
+  await release.promise;
+  expect(hits(2)).toHaveLength(1);
+  expect(folded).not.toHaveBeenCalled();
+  expect(workers).toBe(1);
+});
