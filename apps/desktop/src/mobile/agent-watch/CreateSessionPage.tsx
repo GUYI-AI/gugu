@@ -75,7 +75,6 @@ import {
   reconcileModel,
   selectedModelName,
   submittedCreationSelection,
-  toSessionSummary,
   type CreateSelection,
   type LastUsedItem,
 } from '../../components/session-watch/create-session-form'
@@ -455,7 +454,7 @@ function CreateOnMachine({
         }
         submittedDraft?.accepted(originalText, files)
         if (picks) creationDraft?.completeHandoff(picks)
-        if (page.active) onCreated(device, result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), firstPrompt, result)
+        if (page.active) onCreated(device, result.session, firstPrompt, result)
       } catch (err) {
         const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null
         // Host errors may include private paths. Log only a locally declared code;
