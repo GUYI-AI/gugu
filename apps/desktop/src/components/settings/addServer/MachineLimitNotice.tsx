@@ -9,6 +9,8 @@ import { Button } from '../../ui/Button'
 import { useDeviceRemoval } from '../useDeviceRemoval'
 import { InlineAction } from './InlineAction'
 import { machineLimitCheck } from './machineLimitReplicas'
+import { accountCannotPurchase, useAccountCanPurchase } from '@/lib/billing/purchaseFact'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
 
 function machineLimitText(t: (key: string, values?: Record<string, unknown>) => string, refusal: MachineLimitRefusal | null): string {
   if (!refusal) return t('devices.addServer.machineLimit.unknown')
@@ -27,6 +29,8 @@ export function MachineLimitNotice({
   onAvailable?: () => void
 }) {
   const { t } = useTranslation('settings')
+  const { translate } = useSessionMessages()
+  useAccountCanPurchase()
   const { devices, phones } = useDevicesStore()
   const machines = useMemo(() => deviceMachines([...devices, ...(phones ?? [])]), [devices, phones])
   // The attempted machine, when named: the refusal is checked again after each removal made here.
@@ -59,6 +63,7 @@ export function MachineLimitNotice({
             {t('devices.addServer.machineLimit.end')}
           </>
         )}
+        {!available && accountCannotPurchase() && <>{' '}{translate('cannotBuy.contactAdmin')}</>}
         {available && onAvailable && <>{' '}<InlineAction onClick={onAvailable}>{t('devices.addServer.machineLimit.continue')}</InlineAction></>}
       </div>
       {error ? (

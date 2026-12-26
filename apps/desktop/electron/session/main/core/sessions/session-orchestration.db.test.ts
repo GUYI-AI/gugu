@@ -2397,7 +2397,7 @@ describe('session orchestration', () => {
       action: 'spawn',
       prompt: 'Members-only model.',
       model: 'platform:glm-5.3',
-    })).rejects.toThrow(/needs a Gugu membership/);
+    })).rejects.toThrow(/'platform:glm-5\.3' is not available to this account/);
     expect(childRows()).toEqual([]);
   });
 
