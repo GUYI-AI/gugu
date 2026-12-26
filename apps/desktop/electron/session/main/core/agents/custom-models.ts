@@ -451,6 +451,7 @@ async function resolveCustomRoute(connectionId: string, protocol: ModelProtocol,
   const apiKey = await readConnectionSecret(connectionId);
   if (!apiKey) return null;
   return { endpoint, apiKey, ...(sessionId && meta && FAST_PROTOCOLS.includes(protocol) && sessionAsksFast(sessionId, connectionId, meta) ? { priority: true } : {}),
+    serves: (model: string) => !!meta?.models.some(({ id }) => id === model),
     ...(compaction ? { currentModel: sessionModelOn(connectionId, sessionId, compaction.threadId) } : {}) };
 }
 

@@ -7,10 +7,10 @@ import { previousModelCompaction, rewriteForSwitchedModel } from './model-switch
 import { reviewDivert } from './review-routes';
 
 /**
- * `priority`: the session asked for Fast on a model and protocol that carry it. `currentModel`: set only for a
- * compaction with the previous model (model-switch-request.ts).
+ * `priority`: the session asked for Fast on a model and protocol that carry it. `serves` and `currentModel`: what
+ * model-switch-request.ts needs, the latter only for a compaction with the previous model.
  */
-type Target = { endpoint: string; apiKey: string; priority?: boolean; currentModel?: string };
+type Target = { endpoint: string; apiKey: string; priority?: boolean; serves?: (model: string) => boolean; currentModel?: string };
 type TargetResolver = (connectionId: string, protocol: ModelProtocol, routeId?: string, sessionId?: string, compaction?: { threadId?: string }) => Promise<Target | null>;
 const reviewTarget = async (connectionId: string) => {
   const target = await pendingResolver?.(connectionId, 'anthropic-messages');
@@ -133,12 +133,12 @@ async function forward(request: IncomingMessage, response: ServerResponse, token
 
 /** Rewrites only what needs it: a GET has no body, and any other request passes through unread. */
 function requestBody(request: IncomingMessage, path: string, protocol: ModelProtocol, target: Target): { body?: (raw: Buffer<ArrayBuffer>) => Buffer<ArrayBuffer> } {
-  const { priority, currentModel } = target;
+  const { priority, currentModel, serves } = target;
   const responses = protocol === 'openai-responses';
   const switched = request.method === 'POST' && /\/(responses(\/compact)?|chat\/completions)$/.test(path) && (responses || currentModel);
   if (!switched && !priority) return {};
   return { body: (raw) => {
-    const sent = switched ? rewriteForSwitchedModel(raw, { responses, currentModel,
+    const sent = switched ? rewriteForSwitchedModel(raw, { responses, currentModel, serves,
       // warn: this logger drops anything quieter.
       onModelReplaced: (from, to) => log.warn('[custom-models] compaction sent to the current model', { from, to }) }) : raw;
     return priority ? withPriorityTier(sent) : sent;

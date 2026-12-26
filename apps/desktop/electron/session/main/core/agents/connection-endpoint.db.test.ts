@@ -264,7 +264,7 @@ it('sends Codex’s compaction with the previous model to the model the session 
   try {
     const baseUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/v1`;
     const save = (protocol: 'openai-responses' | 'openai-chat-completions', model: string) =>
-      saveCustomModel({ name: model, apiKey: 'fixture-secret', preset: null, endpoints: [{ protocol, baseUrl }], models: [{ id: model }] });
+      saveCustomModel({ name: model, apiKey: 'fixture-secret', preset: null, endpoints: [{ protocol, baseUrl }], models: [{ id: model }, { id: `${model}-large` }] });
     const [direct, converted] = [await save('openai-responses', 'gpt-5.5'), await save('openai-chat-completions', 'relay-chat')];
     session('a', 'codex', customModelOptionId({ connectionId: direct.id, modelId: 'gpt-5.5' }));
     state.fixture!.db.update(sessions).set({ providerSessionId: 'thread-a' }).where(eq(sessions.id, 'a')).run();
@@ -276,6 +276,8 @@ it('sends Codex’s compaction with the previous model to the model the session 
 
     const launch = (await resolveCustomModelLaunch('codex', 'a'))!;
     await send(`${launch.endpoint}/responses`, launch.apiKey, 'glm-5.3-flash', 'comp_hash_changed');
+    // The previous model is on this connection too: it compacts its own history.
+    await send(`${launch.endpoint}/responses`, launch.apiKey, 'gpt-5.5-large', 'model_downshift');
     // Codex's own side models and every ordinary turn keep the name they came with.
     await send(`${launch.endpoint}/responses`, launch.apiKey, 'codex-auto-review');
     // Now on the converted connection: the converter calls the forwarder with the shared key, so the thread names the session.
@@ -287,6 +289,7 @@ it('sends Codex’s compaction with the previous model to the model the session 
     await send(`${route}/chat/completions`, shared, 'gpt-5.5', 'model_downshift');
     expect(received).toEqual([
       { model: 'gpt-5.5', ids: [undefined] },
+      { model: 'gpt-5.5-large', ids: [undefined] },
       { model: 'codex-auto-review', ids: [undefined] },
       { model: 'relay-chat', ids: ['item_1'] },
     ]);

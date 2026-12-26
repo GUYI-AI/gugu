@@ -478,6 +478,7 @@ async function proxyPlatformRequest(
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
     ...(responses ? { body: (raw: Buffer<ArrayBuffer>) => rewriteForSwitchedModel(raw, { responses: true, currentModel,
+      serves: (model) => held.launch.switchableModels.some(({ id }) => id === model) && !held.membershipLocked?.includes(model),
       onModelReplaced: (from, to) => log.info({ sessionId, from, to }, '压缩请求改用会话现在的型号') }) } : {}),
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
     ...reviewDivert(sessionId, suffix, search, async (connectionId) =>

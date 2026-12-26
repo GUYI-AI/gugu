@@ -76,3 +76,9 @@ it('sends that compaction to the current model, then cleans its history for it',
   expect(rewriteForSwitchedModel(raw, { currentModel: 'gpt-6-luna', responses: true, onModelReplaced: replaced })).toBe(raw);
   expect(replaced).toHaveBeenCalledTimes(1);
 });
+
+it('leaves that compaction with the previous model while the connection still serves it', () => {
+  const raw = bytes('deepseek-v4', deepSeek), options = { currentModel: 'gpt-6-luna', responses: true };
+  expect(rewriteForSwitchedModel(raw, { ...options, serves: (model) => model === 'deepseek-v4' })).toBe(raw);
+  expect(JSON.parse(rewriteForSwitchedModel(raw, { ...options, serves: () => false }).toString('utf8')).model).toBe('gpt-6-luna');
+});

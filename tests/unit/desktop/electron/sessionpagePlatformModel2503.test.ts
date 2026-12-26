@@ -442,7 +442,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     agentOnThisSession()
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
     // The ticket was issued for the first model; a switch without a restart is in the session's record only.
-    platformLaunch('gpt-5.6-luna', 900_000, 1_000_000, [], 'sess-1', relayUrl, 'sk-ticket')
+    platformLaunch('gpt-5.6-luna', 900_000, 1_000_000, [{ alias: 'deepseek-v4', displayName: 'DeepSeek', contextWindow: 1_000_000 }], 'sess-1', relayUrl, 'sk-ticket')
     sessionPlatformModel.mockResolvedValue({ modelId: 'gpt-6-luna' })
     try {
       const platform = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
@@ -451,9 +451,12 @@ describe('#2503 session-page sessions carry the designated model', () => {
         headers: { authorization: `Bearer ${local.apiKey}`, 'x-codex-turn-metadata': JSON.stringify(label) },
         body: JSON.stringify({ model, store: false, input: [{ type: 'message', role: 'assistant', id: 'item_1' }] }) })
       await send('relay-chat', { thread_source: 'user', compaction: { reason: 'comp_hash_changed' } })
+      // The ticket still covers the previous model, whose window holds the whole history: it compacts, as Codex asked.
+      await send('deepseek-v4', { thread_source: 'user', compaction: { reason: 'model_downshift' } })
       await send('glm-5.3-flash', { request_kind: 'turn' })
       expect(seen.map(({ model, input }) => ({ model, input }))).toEqual([
         { model: 'gpt-6-luna', input: [{ type: 'message', role: 'assistant' }] },
+        { model: 'deepseek-v4', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
         { model: 'glm-5.3-flash', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
       ])
     } finally {

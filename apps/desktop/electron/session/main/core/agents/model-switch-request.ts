@@ -58,18 +58,20 @@ function openAiInput(input: Item[], stored: boolean): Item[] | null {
 export type ModelSwitchRewrite = {
   /** The session's model now, when this request is Codex's compaction with the previous one. */
   currentModel?: string;
+  /** Whether this connection still serves a model: the previous one, with the larger window, then compacts as Codex asked. */
+  serves?: (model: string) => boolean;
   /** A Responses request, whose history is cleaned when it goes to an OpenAI model. */
   responses: boolean;
   onModelReplaced?: (from: string, to: string) => void;
 };
 
 /** The body to send; the very bytes that came in when nothing needs changing. */
-export function rewriteForSwitchedModel(raw: Buffer<ArrayBuffer>, { currentModel, responses, onModelReplaced }: ModelSwitchRewrite): Buffer<ArrayBuffer> {
+export function rewriteForSwitchedModel(raw: Buffer<ArrayBuffer>, { currentModel, serves, responses, onModelReplaced }: ModelSwitchRewrite): Buffer<ArrayBuffer> {
   let body: { model?: unknown; input?: unknown; store?: unknown };
   try { body = JSON.parse(raw.toString('utf8')) as typeof body; } catch { return raw; }
   if (!body || typeof body.model !== 'string') return raw;
   const sent = body.model;
-  const model = currentModel ?? sent;
+  const model = currentModel && !serves?.(sent) ? currentModel : sent;
   const input = responses && isOpenAiModel(model) && Array.isArray(body.input) ? openAiInput(body.input as Item[], body.store !== false) : null;
   if (model === sent && !input) return raw;
   if (model !== sent) onModelReplaced?.(sent, model);
