@@ -23,7 +23,7 @@ export type ShownControls = {
  * sent from it, the send waits for the reads. `from` is everything that picks the pair and is known without them (the
  * defaults, the start memory, this box's own picks): after any of it changes, nothing kept matches.
  */
-export const lastShownControls = replica({
+const lastShownControls = replica({
   name: 'lastShownControls',
   scope: 'account',
   networkMode: 'always',

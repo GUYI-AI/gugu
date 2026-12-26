@@ -8,7 +8,7 @@ import type { ContactGroup, ContactGroupChat, ContactUser, FriendRequest } from 
 export type ContactsLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 /** A list of requests whose last read failed: why, and reading it again. */
-export interface RequestFailure {
+interface RequestFailure {
   source: string
   error: Error
   retry: () => Promise<void>
