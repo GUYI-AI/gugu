@@ -106,6 +106,10 @@ private final class LoopFixture {
                     for (key, value) in body { command[key] = value }; self.command = command
                 }
                 result = [command]
+            case "capabilities": result = ["release": "fixture", "capabilities": ["platform_models"]] as [String: Any]
+            case "messages_by_id_as":
+                let ref = body["p_id"] as! String
+                result = [self.row].filter { ref.hasPrefix("#") ? ref == "#\($0["seq"] as! Int)" : ($0["id"] as! String).hasPrefix(ref) }
             case "set_agent_runtime_state": break
             case "recheck_device_command_execution": result = self.commandLeaseValid
             case "active_users":
