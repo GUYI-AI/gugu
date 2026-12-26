@@ -78,7 +78,6 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/opencode-serve-attach-tra
   return {
     OpencodeServeSession,
     reserveLoopbackPort: async () => 43210,
-    OPENCODE_TURN_COMPLETION_TIMEOUT_MS: 1000,
   }
 })
 
