@@ -114,6 +114,10 @@ const serverAppExtras = {
 }
 
 export const app = new Proxy(headlessApp, {
+  // Membership must include declared extras even when their value is undefined (no Dock on the server).
+  has(target, key) {
+    return key in serverAppExtras || Reflect.has(target, key)
+  },
   get(target, key, receiver) {
     if (key in serverAppExtras) return serverAppExtras[key as keyof typeof serverAppExtras]
     const value = Reflect.get(target, key, receiver)
