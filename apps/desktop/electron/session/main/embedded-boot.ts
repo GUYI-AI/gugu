@@ -448,7 +448,8 @@ export { disposeEmdashModule }
  * `getAcpRuntimeClient().sendPrompt(...)` call sessionCreate.ts uses; throws (fail-loud) when the target is
  * not a live session so the delivery never silently degrades to a pty write or a durable requeue.
  */
-const { runEmdashExtensionAction } = createHostAppManagement(HEADLESS_SERVER)
+// An account's process of this computer is built as a server and has a window all the same: App tabs open there.
+const { runEmdashExtensionAction } = createHostAppManagement(HEADLESS_SERVER && deviceKind() === 'server')
 export { runEmdashExtensionAction }
 export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture }
 
