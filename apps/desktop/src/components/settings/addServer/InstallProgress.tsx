@@ -6,13 +6,14 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronDown, ChevronRight, Circle, X } from '@/lib/icons'
+import { ChevronDown, ChevronRight } from '@/lib/icons'
 import type { ServerSshInstallFailureReason, ServerSshInstallState, ServerSshInstallStep } from '../../../../shared/server-ssh-install'
 import { cn } from '../../../lib/cn'
 import { platform } from '../../../platform'
 import { useAuth } from '../../../store/auth'
 import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 import { Button } from '../../ui/Button'
+import { StepList } from '../../ui/StepList'
 import { Collapse } from '../../ui/Collapse'
 import { CommandBlock } from './CommandBlock'
 import { SelfHostingGuide } from './SelfHostingGuide'
@@ -31,17 +32,6 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 const text = 'text-[length:var(--font-body)] leading-[1.5]'
 const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
 const muted = 'text-[var(--muted-fg)]'
-const faint = 'text-[var(--faint-fg)]'
-
-// 色只说状态(design.md):正在跑的那一步是 live 蓝,做完的是墨色勾,失败是 destructive 红;
-// ❌ 做完再上一层绿 —— chrome is ink,一列绿勾是装饰色。
-function StepIcon({ status, cancelled }: { status: ServerSshInstallStep['status']; cancelled: boolean }) {
-  if (status === 'running') return <LoadingIndicator size="inline" className="text-live" />
-  if (status === 'done') return <Check aria-hidden className="size-4 text-[var(--fg)]" />
-  if (status === 'skipped') return <Check aria-hidden className={cn('size-4', faint)} />
-  if (status === 'failed') return <X aria-hidden className={cn('size-4', cancelled ? muted : 'text-[var(--danger-fg)]')} />
-  return <Circle aria-hidden className={cn('size-4', faint)} />
-}
 
 /**
  * 装好之后那台机器有没有出现在设备列表里(#6264):登录成功到第一下心跳之间有几秒,这几秒如实说在等。
@@ -220,18 +210,17 @@ export function InstallProgress({
 
   return (
     <div className="flex flex-col gap-3" data-testid="add-server-progress">
-      <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-live="polite">
-        {state.steps.map((step) => {
+      <StepList
+        cancelled={cancelled}
+        steps={state.steps.map((step) => {
           const detail = stepDetail(step)
           const download = step.id === 'download' && step.status === 'running' ? step : null
-          return (
-            <li key={step.id} className="flex items-start gap-2" data-step={step.id} data-status={step.status}>
-              {/* One cell for every mark, as wide as the running one: a label stays where it is as its step starts and ends. */}
-              <span className="flex h-[21px] w-5 shrink-0 items-center justify-center"><StepIcon status={step.status} cancelled={cancelled} /></span>
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className={cn(text, step.status === 'pending' ? muted : 'text-[var(--fg)]', step.status === 'failed' && !cancelled && 'font-semibold')}>
-                  {stepLabel(step)}
-                </div>
+          return {
+            id: step.id,
+            status: step.status,
+            label: stepLabel(step),
+            children: (
+              <>
                 {download?.via === 'desktop' && (
                   <div className={cn(caption, muted)}>{t('devices.addServer.stepDetail.viaDesktop')}</div>
                 )}
@@ -248,11 +237,11 @@ export function InstallProgress({
                     {...(download.progress.total ? { value: download.progress.done, max: download.progress.total } : {})}
                   />
                 )}
-              </div>
-            </li>
-          )
+              </>
+            ),
+          }
         })}
-      </ol>
+      />
 
       {prompt && <SshPromptCard key={prompt.id} prompt={prompt} onAnswer={onAnswer} />}
 

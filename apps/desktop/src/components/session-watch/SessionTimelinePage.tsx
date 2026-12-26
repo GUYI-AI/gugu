@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
+import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
@@ -253,7 +254,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const headerActions = (
     <>
       <VoiceCallSlot sessionId={session.conversationId} />
-      <CloudWakeAction credit={wakeCredit} lost={wakeIssue?.kind === 'computer_lost'} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+      <CloudWakeAction credit={wakeCredit} final={!!wakeIssue && !cloudComputerRetryHelps(wakeIssue.kind)} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
       {canManage || appItems || detailsAgentId ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />

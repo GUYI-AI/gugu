@@ -641,6 +641,7 @@ export default {
     "title": "An error occurred"
   },
   "phoneMarket": {
+    "computer": "Cloud",
     "updateOn": "Updates on {{devices}}",
     "installedOn": "Installed on {{devices}}",
     "latestVersion": "Latest version",
