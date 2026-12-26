@@ -15,7 +15,9 @@ import { listAgents } from '@gugu/core'
 import type { GuguIdentity } from '@gugu/core/local/agent/deliveryEnvelope'
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { encodeTypedId } from '@gugu/core/shared/typedId.mjs'
+import { isImplicitSessionHomeProjectId } from '@gugu/core/shared/sessionProject'
 import { serializeComposerCard } from '@gugu/core/shared/ui/agentCardModels'
+import { basenameFromAnyPath } from '@shared/path-name'
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import { awaitSessionpageCloudIdentity } from './emdash-agent-provisioning'
 
@@ -23,6 +25,7 @@ interface AgentCardFirstTurnInput {
   auth: { accessToken: string; userId: string }
   sessionId: string
   projectId: string
+  cwd: string
   agentUserId: string
   chatId: string
   messageId: string
@@ -44,8 +47,13 @@ interface AgentCardFirstTurn {
 
 // The card names nobody (to_user_ids stays []), so the envelope alone reads as an unaddressed group message, and the
 // platform's silence rule lets an agent stay quiet on one (hello 8, 11-26: a new agent sat silent on its own card).
-export const AGENT_CARD_DISPATCH =
-  '这是一张Agent 卡：发卡的人在这个群里新建了你，卡上的话就是交给你的第一件活。它等同于 @ 你，必须回应；做不了也要回一句说明。'
+// The folder is picked beside the words, not in them: untold, the agent takes 「这个文件夹」 in a group message for the
+// group's own folder. By name only: what it is told it may quote in the group, and a path names the user.
+export const agentCardDispatch = ({ projectId, cwd }: { projectId: string; cwd: string }) => {
+  const folder = isImplicitSessionHomeProjectId(projectId) ? ''
+    : `，本机文件夹选的是 ${basenameFromAnyPath(cwd) || cwd}，就是你现在的工作目录（不是群文件夹）`
+  return `这是一张Agent 卡：发卡的人在这个群里新建了你${folder}，卡上的话就是交给你的第一件活。它等同于 @ 你，必须回应；做不了也要回一句说明。`
+}
 
 // 先看再发:没进群时 message_send 必然被拒,而有的 harness 把一次失败的咕咕工具调用记成整轮失败(Codex 实测)。
 export const AGENT_CARD_NOT_MEMBER_HINT =
@@ -92,7 +100,7 @@ async function renderGroupAgentCard(input: AgentCardFirstTurnInput, chat: AgentC
     .select('user_id').eq('chat_id', input.chatId).eq('user_id', input.agentUserId).maybeSingle()
   if (seatError) throw new Error(`Agent card for ${input.sessionId}: read the agent's seat: ${seatError.message}`)
   const cardId = encodeTypedId('msg', input.messageId)
-  let messageContext = `${AGENT_CARD_DISPATCH}\n`
+  let messageContext = `${agentCardDispatch(input)}\n`
   if (seat) {
     messageContext += `在本群回复并引用这张卡（reply_to_message_id = ${cardId}）。`
   } else {

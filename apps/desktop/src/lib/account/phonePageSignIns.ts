@@ -10,7 +10,7 @@ import { releasePhoneHost } from './phoneHostAuth'
  * @@@phone-sign-ins - the phone keeps every signed-in account's sign-in, as the desktop window does
  * (electron/account-process/page-sign-ins.ts), so a switch (sessionCoordinator.switchAccount) signs no one out. Tokens
  * are in the native auth storage, one key per account; what the switcher lists (email, personal or which organization)
- * is kept apart, so listing reads no token. No account process runs here: one whose kept sign-in no longer renews is
+ * is kept apart, so listing reads no token. One whose kept sign-in no longer renews is
  * signed in again by the person, and only the account shown gets pushes and runs the phone's agent (`leave`).
  */
 const INDEX = 'gugu.phoneSignIns.v1'
@@ -48,9 +48,6 @@ export const phonePageSignIns = {
   async open(accountId: string): Promise<{ access_token: string; refresh_token: string } | null> {
     const kept = await phoneSignInSecrets.get(accountId)
     return kept === null ? null : JSON.parse(kept) as { access_token: string; refresh_token: string }
-  },
-  async renew(): Promise<never> {
-    throw new Error('A phone runs no account process that could grant a fresh sign-in')
   },
   /**
    * The account shown is being left for another, its sign-in staying: its push registration goes (the next account

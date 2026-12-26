@@ -146,7 +146,8 @@ describe('a reply Pi tried again for', () => {
 
   it('is said to be cut off when the connection dropped, and only then', async () => {
     const failed = async (errorMessage: string) => (await turnsOf(asked, said('f1', 'u1', 5, { role: 'assistant', content: [{ type: 'text', text: 'Half' }], stopReason: 'error', errorMessage })))[0]!.outcome;
-    expect(await failed('terminated')).toMatchObject({ detail: 'terminated', replyCut: true });
+    for (const words of ['terminated', 'terminated: other side closed (UND_ERR_SOCKET)', 'terminated: read ECONNRESET']) expect(await failed(words)).toMatchObject({ detail: words, replyCut: true });
+    for (const words of ['terminated: this account broke the rules', 'terminated: ERROR', 'terminated: account EXPIRED']) expect(await failed(words)).not.toHaveProperty('replyCut');
     expect(await failed('Your account was terminated')).not.toHaveProperty('replyCut');
     expect(await failed('fetch failed')).not.toHaveProperty('replyCut');
   });

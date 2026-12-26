@@ -50,7 +50,6 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   let badge: number | null = null
   ipcMain.on('set-badge', (_event, count: number) => {
     const next = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
-    // Said on each change: the shown account's process counts the same badge (account-unread.ts), and the two must agree.
     if (next !== badge) createLogger('tray').info({ count: next }, 'unread badge from the page')
     badge = next
     setUnreadChatMessages(next)

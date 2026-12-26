@@ -5,8 +5,7 @@
 import { app, type ipcMain } from 'electron'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createLogger } from './lib/logger'
-import { markAccountServing, reportAccountUnread } from './account-ready'
-import { startAccountUnread } from './server/account-unread-host'
+import { markAccountServing } from './account-ready'
 import { deviceKind } from '../shared/device-kind'
 import { expertSkillsForAgent, type ExpertSkillRow } from './expert-skills'
 import { makeIdentityClient } from './supabase'
@@ -59,7 +58,6 @@ interface SessionpageBootContinuationDeps {
   resumeAccountMessaging: ReturnType<typeof createAccountResumeHandler>
   recordDeviceSleep: (sleep: { since: number; until: number; source: 'native-power' | 'fc-confirmed' }) => void
   ensureServerTunnelEndpoint: () => void
-  desktopAuthProvider: () => RuntimeAuthProvider
   /** main.ts `const { GUGU_LINK_SCHEME }` from installDeepLinkHost. */
   GUGU_LINK_SCHEME: string
   appCallerSessionContext: NonNullable<Parameters<typeof createAppCatalog>[0]['sessionContext']>
@@ -82,7 +80,7 @@ interface SessionpageBootContinuationDeps {
 export function createSessionpageBootContinuation(deps: SessionpageBootContinuationDeps): () => Promise<void> {
   const {
     sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
-    resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, desktopAuthProvider,
+    resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint,
     GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
     getAppGatewayHost,
     sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
@@ -132,13 +130,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
           // The account process is its device row's only writer; the window learns the id once it is known (design §12):
           // resolving it here announces it (device-heartbeat-host.ts).
           void deps.localDeviceId()
-          // A desktop's account process: its unread badge, for the window to show beside the account (design §3).
-          const account = process.env.GUGU_SERVER_ACCOUNT
-          if (deviceKind() === 'desktop' && account) {
-            void startAccountUnread({ accountId: account, getAuth: () => desktopAuthProvider().getAuth(), hidesOf: emdash.listHidesOf,
-              onStaged: emdash.onViewStateStaged, report: reportAccountUnread })
-              .catch((err: unknown) => createLogger('account-unread').error({ err: String(err) }, 'unread badge not followed'))
-          }
         },
         (err: unknown) => {
           createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')

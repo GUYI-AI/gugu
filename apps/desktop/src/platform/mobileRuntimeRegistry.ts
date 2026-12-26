@@ -29,11 +29,10 @@ export const phoneClosureQuiesceEntry = entry<OwnerTask>('quiescePhoneForAccount
 export const closedPhoneOwnerQuiesceEntry = entry<OwnerTask>('quiesceClosedPhoneOwner')
 
 /** Both phone platforms keep their accounts' sign-ins the same way (lib/account/phonePageSignIns.ts). */
-export const phonePageSignInPlatform: Pick<AppPlatform, 'listPageSignIns' | 'describePageSignIn' | 'openPageSignIn' | 'renewPageSignIn' | 'keepPageSignIn' | 'forgetPageSignIn' | 'leavePageSignIn'> = {
+export const phonePageSignInPlatform: Pick<AppPlatform, 'listPageSignIns' | 'describePageSignIn' | 'openPageSignIn' | 'keepPageSignIn' | 'forgetPageSignIn' | 'leavePageSignIn'> = {
   listPageSignIns: () => phoneSignInsEntry.get().list(),
   describePageSignIn: (accountId, space) => phoneSignInsEntry.get().describe(accountId, space),
   openPageSignIn: accountId => phoneSignInsEntry.get().open(accountId),
-  renewPageSignIn: () => phoneSignInsEntry.get().renew(),
   keepPageSignIn: session => phoneSignInsEntry.get().keep(session),
   forgetPageSignIn: accountId => phoneSignInsEntry.get().forget(accountId),
   leavePageSignIn: session => phoneSignInsEntry.get().leave(session),
