@@ -25,14 +25,13 @@ import { chatLineCalls, chatLineIsUnread, chatLinesWithExplicitCalls, latestLine
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
-import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
+import { openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
 import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
 import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-filters'
 import { phoneRunningRows, useGroupAgentSeats } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
-import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
@@ -289,18 +288,6 @@ export function ChatListPanel({
   // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
   const listAway = hidden || (mobile && !chatsShown)
   useEffect(() => { if (listAway) exitSelection() }, [listAway, exitSelection])
-
-  useEffect(() => {
-    if (!mobile || inSidebar) return
-    const visible = new Set(visibleChatIds), source = new Map(imChats.map(chat => [chat.id, chat]))
-    mobileListDiagnostics.rows(chats.map(chat => ({ id: chat.id, facts: {
-      kind: chat.kind, listed: isListed(chat), rendered: visible.has(chat.id), searchMatch: matchesSearch(chat),
-      owned: agentConversationOf(chat.kind, chat.peer_user_id) !== null, imActivity: !!source.get(chat.id)?.last_message_at,
-      projectedActivity: !!chat.last_message_at, selected: chat.id === selectedChatId, draft: !!drafts[chat.id]?.trim(),
-    } })), loadingChats)
-    // Read the exact render predicates; the diagnostic never changes their decisions.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobile, inSidebar, imChats, chats, visibleChatIds, loadingChats, selectedChatId, drafts, listQuery, shownAsLead])
 
   useEffect(() => {
     if (focusedChatId && visibleChatIds.includes(focusedChatId)) return

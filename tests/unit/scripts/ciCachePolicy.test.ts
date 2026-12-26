@@ -40,7 +40,6 @@ describe('CI cache sharing from dev (#1840)', () => {
   it('keeps PR ESLint and unit caches read-only and preserves the test commands', () => {
     const ci = read('.github/workflows/ci.yml')
     expect(ci['cache-mode']).toBe('read')
-    expect(read('.github/workflows/ci-dev-linux.yml')['cache-mode']).toBe('read')
     for (const job of ['policy', 'unit']) {
       const steps: Step[] = ci.jobs[job].steps
       const caches = steps.filter(step => step.uses?.startsWith('actions/cache'))
@@ -49,6 +48,8 @@ describe('CI cache sharing from dev (#1840)', () => {
     }
     expect(ci.jobs.unit.steps.some((step: Step) => step.run?.includes('--shard=${{ matrix.shard }}/3'))).toBe(true)
     expect(ci.jobs.policy.steps.some((step: Step) => step.run === 'pnpm lint:source')).toBe(true)
+    expect(ci.jobs.policy.steps.some((step: Step) => step.run === 'pnpm typecheck')).toBe(true)
+    expect(ci.on).not.toHaveProperty('push')
   })
 
   it('warms the exact consumer keys from dev without dispatch/PR access or cancellation starvation', () => {
@@ -65,6 +66,10 @@ describe('CI cache sharing from dev (#1840)', () => {
       expect(runs(cache, 'push', 'refs/heads/dev')).toBe(true)
       expect(runs(cache, 'pull_request', 'refs/pull/123/merge')).toBe(false)
     }
+    // The seeder runs the same unit command as pull requests; another command would seed a cache no shard can use.
+    const unitRun = (steps: Step[]) => steps.find(step => step.run?.startsWith('pnpm exec vitest run --project gugu'))?.run
+    expect(unitRun(ci.jobs.unit.steps)).toContain('--shard=${{ matrix.shard }}/3')
+    expect(unitRun(warm.jobs.unit.steps)).toBe(unitRun(ci.jobs.unit.steps))
     // PR Mac jobs run self-hosted on checkout-local caches and restore nothing from GitHub's: no macOS seed fills the quota.
     expect(Object.values(warm.jobs).map(job => (job as { 'runs-on': string })['runs-on'])).not.toContain('macos-15')
   })
@@ -165,7 +170,7 @@ describe('CI cache sharing from dev (#1840)', () => {
     }
     expect(setupOf(warm.jobs.unit).with?.['save-cache']).toBe("${{ matrix.shard == 1 && 'true' || 'false' }}")
     const full = ['unit', 'renderer-build', 'desktop-build-linux', 'android-build', 'session-browser', 'web-smoke', 'supabase-contract']
-    for (const job of [...full.map(id => ci.jobs[id]), warm.jobs.unit, read('.github/workflows/ci-dev-linux.yml').jobs['linux-checks']]) {
+    for (const job of [...full.map(id => ci.jobs[id]), warm.jobs.unit]) {
       expect(setupOf(job).with?.electron).toBeUndefined()
       expect(setupOf(job).with?.['native-pnpm']).toBeUndefined()
     }
