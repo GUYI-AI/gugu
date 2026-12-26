@@ -23,8 +23,8 @@ const LIVE = jwt(Math.floor(NOW / 1000) + 3_600, 'live')
 let seen: Array<{ path: string; at: number; old: boolean; status: number }> = []
 /** The sign-ins the server refuses, and from when on. */
 let refused = new Map<string, number>()
-/** Whether the refresh token is still taken. */
-let renewal: 'ok' | 'revoked' = 'ok'
+/** Whether the refresh token is still taken; 'unavailable': the sign-in service answers 503. */
+let renewal: 'ok' | 'revoked' | 'unavailable' = 'ok'
 /** How many renewals get no answer before one does (the network not yet back). */
 let renewalDrops = 0
 /** How long reading who I am takes (a REST read of my identity row, up to its 15 s budget on a slow link). */
@@ -58,6 +58,7 @@ beforeEach(() => {
     }
     if (url.pathname === '/auth/v1/token') {
       return later(300, () => {
+        if (renewal === 'unavailable') return new Response('unavailable', { status: note(503) })
         if (renewal === 'revoked') return Response.json({ code: 'refresh_token_not_found', error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' }, { status: note(400) })
         note(200)
         const exp = Math.floor(Date.now() / 1000) + 3600
@@ -105,9 +106,18 @@ async function start(stored: string) {
     clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
     subscribeResume: () => () => {},
   })
-  setAccessTokenOwner({ usable: sent => coordinator.usableAccessToken(sent), rejected: rejected => coordinator.recoverRejectedAccessToken(rejected) })
+  setAccessTokenOwner({ usable: (sent, gaveUp) => coordinator.usableAccessToken(sent, gaveUp), rejected: (rejected, gaveUp) => coordinator.recoverRejectedAccessToken(rejected, false, gaveUp) })
   stopCoordinator = coordinator.start()
   return { chatDb, coordinator }
+}
+
+/** The deadlines' own clock on the fake one, like every other timer here. */
+function fakeDeadlines() {
+  return vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), ms)
+    return controller.signal
+  })
 }
 
 /** Reads what a screen asks for at these moments (ms from start), then lets every one settle. */
@@ -162,12 +172,7 @@ it('woken before the network is back: the renewal fails and waits its turn; a re
 it('no renewal within a read\'s deadline: it ends as a timeout that reads as a lost connection, nothing sent with the old one', async () => {
   refused = new Map([[EXPIRED, 0]])
   renewalDrops = Infinity
-  // The deadline's own clock on the fake one, like every other timer here.
-  const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
-    const controller = new AbortController()
-    setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), ms)
-    return controller.signal
-  })
+  const deadline = fakeDeadlines()
   const { chatDb } = await start(EXPIRED)
   const read = Promise.resolve(chatDb.rpc('list_rosters', { p_chat_ids: ['g1'] })) as Promise<{ error: { message: string } }>
   await vi.advanceTimersByTimeAsync(31_000)
@@ -176,6 +181,63 @@ it('no renewal within a read\'s deadline: it ends as a timeout that reads as a l
   const { error } = await read
   deadline.mockRestore()
   expect({ sent: rest().length, said: messageForUser(new Error(error.message)) }).toEqual({ sent: 0, said: i18n.t('errors.offline', { ns: 'common' }) })
+})
+
+it('the identity check refused once while renewals fail: who I am is read again on its own clock, not after a renewal', async () => {
+  refused = new Map()
+  userRefusals = 1
+  renewal = 'unavailable'
+  const { coordinator } = await start(LIVE)
+  await vi.advanceTimersByTimeAsync(5_000)
+  const user = coordinator.getSnapshot().user
+  expect({ nickname: user?.nickname, pending: user?.identityPending ?? false }).toEqual({ nickname: 'A', pending: false })
+})
+
+it('reads that gave up during an outage leave nothing listening', async () => {
+  refused = new Map([[EXPIRED, 0]])
+  renewalDrops = Infinity
+  const deadline = fakeDeadlines()
+  const { chatDb, coordinator } = await start(EXPIRED)
+  const listening = () => (coordinator as unknown as { listeners: Set<unknown> }).listeners.size
+  await vi.advanceTimersByTimeAsync(5_000)
+  const before = listening()
+  const reads = Array.from({ length: 100 }, () => Promise.resolve(chatDb.rpc('list_rosters', { p_chat_ids: ['g1'] })) as Promise<{ error: unknown }>)
+  await vi.advanceTimersByTimeAsync(31_000)
+  const failed = (await Promise.all(reads)).filter(read => read.error).length
+  deadline.mockRestore()
+  expect({ failed, left: listening() - before }).toEqual({ failed: 100, left: 0 })
+})
+
+it.each(['storage/v1/object/files/a', 'functions/v1/work'])('%s waits 30 s for a renewal at the most, and is not sent with the old pass', async path => {
+  refused = new Map([[EXPIRED, 0]])
+  renewalDrops = Infinity
+  const deadline = fakeDeadlines()
+  await start(EXPIRED)
+  const { authBoundedFetch } = await import('../../../../apps/desktop/src/lib/account/authBoundedFetch')
+  const { getSupabaseUrl } = await import('@gugu/core/cloud/config')
+  let ended: string | null = null
+  void authBoundedFetch(`${getSupabaseUrl()}/${path}`, { method: 'POST', headers: { Authorization: `Bearer ${EXPIRED}` } })
+    .then(() => { ended = 'sent' }, (error: Error) => { ended = error.name })
+  await vi.advanceTimersByTimeAsync(29_000)
+  const early = ended
+  await vi.advanceTimersByTimeAsync(2_000)
+  deadline.mockRestore()
+  expect({ early, ended, sent: seen.filter(request => request.path === `/${path}`).length }).toEqual({ early: null, ended: 'TimeoutError', sent: 0 })
+})
+
+it('the 30 s are for the wait alone: a file transfer that takes longer is not cut off by them', async () => {
+  refused = new Map()
+  const deadline = fakeDeadlines()
+  await start(LIVE)
+  const { authBoundedFetch } = await import('../../../../apps/desktop/src/lib/account/authBoundedFetch')
+  const { getSupabaseUrl } = await import('@gugu/core/cloud/config')
+  let dispatched: AbortSignal | undefined
+  // A transport of its own: the product's has a time limit on the answer, which is not what is asked about here.
+  void authBoundedFetch(`${getSupabaseUrl()}/storage/v1/object/files/a`, { method: 'POST', headers: { Authorization: `Bearer ${LIVE}` } },
+    (_input, init) => { dispatched = init!.signal!; return new Promise<Response>(() => {}) })
+  await vi.advanceTimersByTimeAsync(91_000)
+  deadline.mockRestore()
+  expect(dispatched?.aborted).toBe(false)
 })
 
 it('refused by the server before this machine\'s clock says so (revoked early): renewed once, every read answered with the new one', async () => {

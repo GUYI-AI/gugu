@@ -66,13 +66,13 @@ async function fetchWithSignals(
 // a guest key (anon) is no business of it. It is registered, not imported: it is built after supabase.ts.
 //   - @@@credential-first: before it goes. A pass being renewed, or known expired, waits for that renewal (a failed
 //     turn's retry too) and the request goes with the new one: nothing is sent to be refused (SPEC 2.2「凭证有效(过期先换)
-//     → 读」). The wait is the request's own: its caller, its session or its deadline ends it.
+//     → 读」). The wait is the request's own: its caller and its session end it, and it is 30 s at the most.
 //   - @@@rejected-token-recovery (#6338): after a refusal all the same (the server no longer takes it: a new signing key,
 //     revoked early), it is renewed on the same single flight and the request sent again with the new pass, once.
 type AccessTokenOwner = {
   /** The pass to send with, once there is one; null: its sign-in is over. `gaveUp`: nobody waits any longer. */
   usable: (sent: string, gaveUp: AbortSignal) => Promise<string | null>
-  /** A new pass for the refused one, once there is one; null: none for it. */
+  /** A new pass for the refused one; null: none for it. Without `gaveUp` nobody waits: what one turn gives. */
   rejected: (rejected: string, gaveUp?: AbortSignal) => Promise<string | null>
 }
 let accessTokenOwner: AccessTokenOwner | null = null
@@ -161,12 +161,17 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
       })
   const carried = bearerOf(init?.headers)
   const owner = ownerOf(input, carried)
-  // The renewal is waited for within this request's own signals and deadline; the session ended meanwhile ends it too.
-  const gaveUp = anySignal([callerSignal, boundary, deadline].filter(signal => signal !== null))
-  const waitFor = (renewal: Promise<string | null>) => waitForRecovery(renewal, gaveUp)
-    .then((token) => { if (boundary.aborted) throw sessionEnded(); return token },
-      (error: unknown) => { throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error })
-  const sent = owner ? await waitFor(owner.usable(carried!, gaveUp)) : carried
+  // The renewal is waited for within this request's own signals; the session ended meanwhile ends it too. Every kind of
+  // request waits 30 s at the most: a REST one within its own deadline; a file or function one for the wait alone (its
+  // transfer is not bounded here).
+  const waitFor = (renewal: (gaveUp: AbortSignal) => Promise<string | null>) => {
+    const limit = deadline ?? AbortSignal.timeout(REST_NETWORK_TIMEOUT_MS)
+    const gaveUp = anySignal([callerSignal, boundary, limit])
+    return waitForRecovery(renewal(gaveUp), gaveUp)
+      .then((token) => { if (boundary.aborted) throw sessionEnded(); return token },
+        (error: unknown) => { throw limit.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error })
+  }
+  const sent = owner ? await waitFor(gaveUp => owner.usable(carried!, gaveUp)) : carried
   if (owner && !sent) throw sessionEnded()
   if (sent !== carried) init = withBearer(init, sent!)
   // PostgREST wakes an aborted backoff and calls fetch once more; a caller may also give up while the pass is renewed.
@@ -178,7 +183,7 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   // A command acknowledgement can be lost after commit. This opt-in path may
   // renew credentials for later reads, but it never dispatches that body again.
   if (dispatch === 'once') return renewingLater(owner, sent, boundary, response)
-  const next = await waitFor(owner.rejected(sent, gaveUp))
+  const next = await waitFor(gaveUp => owner.rejected(sent, gaveUp))
   // 重发绑此刻的边界(同一个人换证不重建边界,#7408,这里就是原来那个;换了人的证上面已经拒了)。
   return !next || next === sent ? response : send(withBearer(init, next), currentAuthSessionSignal())
 }

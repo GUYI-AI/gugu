@@ -468,7 +468,7 @@ export class SessionCoordinator {
    * and goes with the new pass, in the order it came; null: the sign-in ended, or `gaveUp` (❌ goes to be refused).
    * A pass that is not the current sign-in's is no business of this one and goes as it is.
    */
-  async usableAccessToken(sent: string, gaveUp?: AbortSignal): Promise<string | null> {
+  async usableAccessToken(sent: string, gaveUp: AbortSignal): Promise<string | null> {
     const current = this.snapshot.session
     if (!current || current.user.id !== subjectOf(sent)) return sent
     if (current.access_token !== sent) return current.access_token
@@ -480,13 +480,14 @@ export class SessionCoordinator {
   /**
    * This sign-in's pass once `sent` is renewed (the renewal out is joined, one is started if none is); null once the
    * sign-in is over or another's, or `gaveUp`. `refused`: the server refused `sent`, so it is spent even if this
-   * machine's clock says it is live.
+   * machine's clock says it is live. Only a waiting request (`gaveUp`) sits out a retry; without one (the identity check,
+   * which reads again on its own clock; the host process's ask) null also means: not renewed by this turn.
    */
   private async renewedFrom(sent: string, refused: boolean, gaveUp?: AbortSignal): Promise<string | null> {
     const owner = subjectOf(sent)
     let turns = 0
     while (!gaveUp?.aborted) {
-      // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):那就是正在做的续期,等它的结果。❌ 另起一次 —— 刷新吃 429 时
+      // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):那就是正在做的续期,请求等它的结果。❌ 另起一次 —— 刷新吃 429 时
       // 那会变成每个数据请求刷一次,绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。❌ 当场判失败 —— 网络刚回来、下一次重试
       // 几秒后就成,读的人却先收到一个报错(睡眠唤醒后点「回到最新」)。
       // Two turns of our own at most: the flight joined may end with this very pass (the start's restore handing back the
@@ -496,7 +497,8 @@ export class SessionCoordinator {
       if (turns < 2 && !requests.waiting('auth refresh') && !requests.waiting('auth restore')) {
         turns += 1
         await this.refresh()
-      } else await this.nextSnapshot()
+      } else if (gaveUp) await this.nextSnapshot(gaveUp)
+      else return null
       // The new session may be handed out by another acceptance than this refresh's own (auth-js says TOKEN_REFRESHED
       // of the same call, and the later acceptance supersedes the earlier): the renewal is over when the last one is.
       while (this.accepting) await this.accepting
@@ -508,9 +510,16 @@ export class SessionCoordinator {
     }
     return null
   }
-  /** Every outcome of a renewal is published: a new session, a failure (degraded, its retry scheduled), the sign-in's end. */
-  private nextSnapshot(): Promise<void> {
-    return new Promise((resolve) => { const stop = this.subscribe(() => { stop(); resolve() }) })
+  /**
+   * Every outcome of a renewal is published: a new session, a failure (degraded, its retry scheduled), the sign-in's end.
+   * Over at `gaveUp` too, and the listener goes with it: an outage leaves none behind.
+   */
+  private nextSnapshot(gaveUp: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => { unsubscribe(); gaveUp.removeEventListener('abort', done); resolve() }
+      const unsubscribe = this.subscribe(done)
+      gaveUp.addEventListener('abort', done)
+    })
   }
 
   refresh(): Promise<void> {
