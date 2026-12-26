@@ -364,6 +364,7 @@ export function ChatListPanel({
   // their full lists.
   const sidebarLines: SidebarLine[] = inSidebar && !loadingChats ? [...pinnedRows, ...normalAndFresh] : []
   const hasSidebarLines = sidebarLines.length > 0
+  const showWindow = hasSidebarLines || (inSidebar && head.length > 0)
   const [sidebarScroller, setSidebarScroller] = useState<HTMLElement | null>(null)
   const windowRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -371,7 +372,7 @@ export function ChatListPanel({
     if (inSidebar && listboxRef.current) setSidebarScroller(scrollingAncestor(listboxRef.current) ?? document.documentElement)
   }, [inSidebar])
   // Where the lines start inside the shared scroller moves with everything above them (sections, the lead row).
-  const windowMargin = useOffsetInScroller(windowRef, sidebarScroller, [hasSidebarLines])
+  const windowMargin = useOffsetInScroller(windowRef, sidebarScroller, [showWindow, head.length])
   const lineWindow = useGrowingList({
     count: sidebarLines.length,
     getKey: (index) => sidebarLineKey(sidebarLines[index]!),
@@ -383,6 +384,11 @@ export function ChatListPanel({
   // Reduced-motion CSS supplies a duration even to elements with no declared transition. Keep the spacer height
   // and row offsets in the same paint so a newly inserted row cannot overlap an old row or the sidebar tail.
   const windowStyle: React.CSSProperties = { height: lineWindow.getTotalSize(), position: 'relative', transitionProperty: 'none' }
+  // @@@pinned-tray - the virtualizer measures from the scroller, including pinned agents above its window.
+  // Keep the tray there even when its last line is off-screen or the only pins are agents without chats.
+  const lastPin = pinnedRows.length - 1
+  const trayEnd = lastPin >= 0 ? lineWindow.measurementsCache[lastPin]?.end : head.length ? windowMargin : 0
+  const trayStyle: React.CSSProperties = { top: -windowMargin, height: trayEnd }
   const showChatRow = (chatId: string) => {
     setFocusedChatId(chatId)
     // An off-screen line has no node in the sidebar window: bring its line in by index first (a topic rides its source line).
@@ -609,12 +615,13 @@ export function ChatListPanel({
         </div>
       )}
 
-      {hasSidebarLines && (
+      {showWindow && (
         <div ref={windowRef} style={windowStyle}>
+          {!!trayEnd && <div data-pinned-tray="" style={trayStyle} />}
           {lineWindow.getVirtualItems().map((item) => {
             const line = sidebarLines[item.index]!
             return (
-              <div key={item.key} data-index={item.index} ref={lineWindow.measureElement} style={lineStyle(item.start - windowMargin)}>
+              <div key={item.key} data-index={item.index} data-tray-line={item.index === lastPin ? 'last' : undefined} ref={lineWindow.measureElement} style={lineStyle(item.start - windowMargin)}>
                 {line.fresh ? <FreshAgentRow agent={line.fresh} /> : renderChatRow(line.row, line.join)}
               </div>
             )

@@ -442,6 +442,7 @@ const state = {
   sessionpageArchival: undefined as ReturnType<typeof startSessionpageAgentArchivalSync> | undefined,
   sessionpageLocalSessionSource: null as HostLocalSessionSource | null,
   hostThemeColors: undefined as Record<string, string> | undefined,
+  hostGround: undefined as string | undefined,
   sshLinks: null as ReturnType<typeof registerSshLinkIpc> | null,
   tunnelMachines: null as TunnelMachines | null,
   closeTunnelMachines: null as (() => void) | null,

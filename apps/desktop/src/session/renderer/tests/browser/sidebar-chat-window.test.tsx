@@ -11,6 +11,7 @@ import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerMainCatalog';
 import '@/styles/tokens.css';
+import '@renderer/features/sidebar/sidebar-list-fold.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
@@ -80,4 +81,23 @@ it('places existing rows and the list spacer immediately when a new row arrives 
   } finally {
     await cdp().send('Emulation.setEmulatedMedia', { features: [] });
   }
+});
+
+it('one tray spans the pinned rows even when its last row is outside the mounted window', async () => {
+  harness = createReactHarness();
+  const host = harness.container;
+  host.dataset.region = 'sidebar-scroll';
+  host.style.cssText = 'width: 320px; height: 360px; overflow-y: auto; padding-top: 5px;';
+  const tray = () => host.querySelector<HTMLElement>('[data-pinned-tray]');
+  const pin = (count: number) => render(groups.map((group, index) => ({ ...group, is_pinned: index < count })));
+  await pin(100);
+  await until('the tray extends beyond the viewport', () => (tray()?.offsetHeight ?? 0) > host.clientHeight);
+  expect(mounted().length).toBeLessThan(100);
+  await pin(1);
+  const line = () => host.querySelector<HTMLElement>('[data-tray-line="last"]');
+  await until('the tray follows the one remaining pin', () => !!line() && tray()?.getBoundingClientRect().bottom === line()?.getBoundingClientRect().bottom);
+  expect(tray()!.getBoundingClientRect().top).toBeCloseTo(host.getBoundingClientRect().top);
+  expect(getComputedStyle(tray()!).pointerEvents).toBe('none');
+  await pin(0);
+  expect(tray()).toBeNull();
 });
