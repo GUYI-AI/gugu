@@ -1,11 +1,11 @@
-// @@@5856 「群里 agent 超过 5 个 → 全员转 passive」那条系统消息的渲染 —— product spec「成员与响应档位」。
+// @@@5856 「群里 agent 超过数量线 → 全员转 passive」那条系统消息的渲染 —— product spec「成员与响应档位」。
 //
 // spec 原话:产品**直接**把这个群里的 agent 全员转为 passive,并在消息流里落一条**居中的系统消息**
 // 说明发生了什么、改了哪几个,**就在那条消息上一键全撤**。
 //   ❌ 不做成设置里的一行说明,❌ 也不做成一条「建议」——建议没人会点。做了再告知,比先问要不要做有用。
 //
-// 分工:改档、写系统消息(正文里已经点名改了哪几个)、写台账,全在数据库那一侧
-// (gugu-backend 的 supabase/migrations/20260918211700_agent_flood_auto_passive_5856.sql)。这里只做两件事:
+// 分工:改档、写系统消息、写台账,全在数据库那一侧
+// (gugu-backend 的 chat.apply_agent_flood_rule;默认数量线在 chat.agent_flood_threshold_for)。这里只做两件事:
 //   ① 用系统消息本身的版式把 content 照原样摆出来(壳与 MessageBubble 的 content_type==='system' 一致);
 //   ② 按 message_id 查台账,决定这条消息上挂「全部撤回」还是「已撤回」。
 //
