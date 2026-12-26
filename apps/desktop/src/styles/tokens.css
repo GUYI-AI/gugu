@@ -1408,8 +1408,13 @@ body.barcode-scanner-active #root {
   font-size: var(--font-body);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
-.gugu-scan-cancel {
+/* Photos and Cancel side by side, one capsule style for both. */
+.gugu-scan-actions {
+  display: flex;
+  gap: 12px;
   margin-top: 8px;
+}
+.gugu-scan-button {
   padding: 10px 28px;
   border: none;
   border-radius: var(--radius-capsule);
