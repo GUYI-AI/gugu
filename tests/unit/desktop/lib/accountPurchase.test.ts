@@ -14,7 +14,6 @@ import { publishRendererSession } from '@/lib/sessionPublication'
 import { billingLinksAvailable } from '@/lib/session/appLinks'
 import '@/lib/billing/purchase'
 import { accountCannotPurchase, accountCanPurchase, useAccountCanPurchase } from '@/lib/billing/purchaseFact'
-import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 
 const signIn = (id: string) => publishRendererSession('SIGNED_IN', { user: { id }, access_token: 'purchase-fixture' } as Session)
@@ -37,13 +36,11 @@ describe('whether the signed-in account is offered a purchase', () => {
     expect(accountCanPurchase()).toBe(false)
     const refused = upsell()
     expect(billingLinksAvailable()).toBe(false)
-    expect(billingLinksAvailable()).toBe(false)
 
     answers(true)
     signIn('personal-account')
     await vi.waitFor(() => expect(accountCanPurchase()).toBe(true))
     expect(accountCannotPurchase()).toBe(false)
-    expect(billingLinksAvailable()).toBe(true)
     expect(billingLinksAvailable()).toBe(true)
     expect(upsell()).not.toBe(refused)
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(['can_purchase', 'can_purchase'])
