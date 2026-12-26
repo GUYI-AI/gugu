@@ -7,8 +7,8 @@ import { TmuxBackend } from '../../../../apps/desktop/electron/sessionpage/tmux-
 const sessionId = 'ses_fixture'
 
 async function withServe(status: number, run: (serve: OpencodeServeSession, posted: Promise<void>,
-  emit: (type: string, fields?: object) => void, edge: ReturnType<typeof vi.fn>) => Promise<void>, turnStartTimeoutMs?: number) {
-  const connected = Promise.withResolvers<ServerResponse>()
+  emit: (type: string, fields?: object) => void, edge: ReturnType<typeof vi.fn>, endStream: () => Promise<void>) => Promise<void>, turnStartTimeoutMs?: number) {
+  let stream: ServerResponse
   const posted = Promise.withResolvers<void>()
   const server = createServer((req, res) => {
     switch (req.url) {
@@ -16,7 +16,8 @@ async function withServe(status: number, run: (serve: OpencodeServeSession, post
       case `/session/${sessionId}`: res.end(JSON.stringify({ id: sessionId, agent: 'build' })); break
       case '/event':
         res.writeHead(200, { 'Content-Type': 'text/event-stream' }).flushHeaders()
-        connected.resolve(res)
+        stream = res
+        server.emit('subscribed')
         break
       case `/session/${sessionId}/prompt_async`:
         req.resume()
@@ -31,11 +32,16 @@ async function withServe(status: number, run: (serve: OpencodeServeSession, post
   const edge = vi.fn()
   const serve = new OpencodeServeSession(port, { providerId: 'mimocode', command: 'unused', cwd: '.', env: {}, turnStartTimeoutMs, onTurnLifecycle: edge })
   try {
-    await serve.adopt(new TmuxBackend('fixture', 'opencode-serve', serve.url, 0, ''), sessionId)
-    const stream = await connected.promise
+    const subscribed = once(server, 'subscribed')
+    await serve.adopt(new TmuxBackend('fixture', 'opencode-serve', serve.url, process.pid, ''), sessionId)
+    await subscribed
     await run(serve, posted.promise, (type, fields) => {
       stream.write(`data: ${JSON.stringify({ type, properties: { sessionID: sessionId, ...fields } })}\n\n`)
-    }, edge)
+    }, edge, async () => {
+      const again = once(server, 'subscribed')
+      stream.end()
+      await again
+    })
   } finally {
     serve.detach()
     server.closeAllConnections()
@@ -68,4 +74,14 @@ it('rejects unsuccessful HTTP admission without claiming a turn', () =>
   withServe(500, async (serve, _posted, _emit, edge) => {
     await expect(serve.injectPrompt('synthetic rejected prompt')).rejects.toThrow(/prompt_async returned 500/)
     expect(edge).not.toHaveBeenCalled()
+  }))
+
+it('subscribes again when a live server ends the event stream', () =>
+  withServe(204, async (serve, posted, emit, _edge, endStream) => {
+    await endStream()
+    const start = serve.injectPrompt('synthetic prompt after the stream ended')
+    void start.catch(() => {})
+    await posted
+    emit('session.status', { status: { type: 'busy' } })
+    await expect(start).resolves.toBeDefined()
   }))
