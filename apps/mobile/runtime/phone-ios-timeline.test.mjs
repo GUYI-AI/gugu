@@ -91,6 +91,8 @@ test('after the calendar is lost the owner keeps the session, with one line wher
   const before = ['hello', 'Re: hello', 'dinner at eight', 'Re: dinner at eight', 'ACCESS CHANGED']
   assert.deepEqual(lines(lost.turns), before)
   assert.equal(lost.turns.at(-1).outcome.kind, 'done')
+  // A notice would be folded into "Worked for 0s"; this row always stands in the chat.
+  assert.equal(lost.turns.at(-1).items[0].kind, 'context-reset')
   args.jobs.push(said('two', 'next'))
   const next = await readNativeTimeline({ ...args, method: 'after', cursor: lost.cursor })
   assert.equal(next.ok, true)

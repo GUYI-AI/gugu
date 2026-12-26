@@ -25,6 +25,8 @@ export const transcriptContextResetSchema = z.object({
    * 「provider 认不出这条会话」与「换了一家引擎、找不到那份 rollout」。
    */
   reason: z.string(),
+  /** What the row says, when the source knows more than "a new session started"; without it the row says that. */
+  title: z.string().optional(),
   /** Epoch ms when the reset happened. */
   at: z.number(),
 });

@@ -126,6 +126,16 @@ describe('the transcript\'s small text in the master\'s tiers (#7333 母版补�
     expect(reading.inspected.cut).toBe(0)
   })
 
+  it('a context reset with its own sentence says that one, whole', async () => {
+    const title = 'Your calendar connection changed, so the agent can no longer see the messages above. You can keep chatting.'
+    const reading = await renderAndMeasureUnit(contextResetUnitDef, { ...boundaryRows[2].data, title } as never, makeContractCtx({ width: 320 }), (host) => {
+      const label = host.querySelector<HTMLElement>('[data-slot="context-reset-label"]')
+      return { said: label?.textContent?.replace(/\s+/g, ' ').trim() === title ? 1 : 0, cut: label && label.scrollWidth > label.clientWidth + 0.5 ? 1 : 0 }
+    })
+    expect(reading.inspected).toEqual({ said: 1, cut: 0 })
+    expect(reading.dom).toBe(reading.computed)
+  })
+
   it('the session condition\'s action stays part of the sentence: on the label\'s line, same tier, no row of its own', async () => {
     const reading = await renderAndMeasureUnit(sessionConditionUnitDef, boundaryRows[3].data as never, makeContractCtx({ width: 420 }), (host): Record<string, number> => {
       const label = host.querySelector<HTMLElement>('[data-slot="session-condition-label"]')

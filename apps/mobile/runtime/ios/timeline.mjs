@@ -68,7 +68,7 @@ function entriesOf(jobs, accessChanged) {
     if (!ended && job.status === 'done') throw fail('record_unreadable', 'Completed native task has no Pi completion record')
     const epoch = job.context.contextEpoch
     if (lost.has(epoch) && last.get(epoch) === job) {
-      entries.push({ key: `native-access:${epoch}`, event: { kind: 'session_notice', code: 'provider-notice', title: accessChanged, detail: accessChanged } })
+      entries.push({ key: `native-access:${epoch}`, event: { kind: 'context_reset', reason: 'Calendar access changed', title: accessChanged } })
       entries.push(boundaryEntry(`native-access:${epoch}`, undefined, { kind: 'turn_end', stopReason: 'end_turn' }))
     }
   }
