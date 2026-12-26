@@ -561,11 +561,12 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
         if (response.destroyed) return
         log.error({ sessionId, err: error }, '平台 credential relay 转发失败')
         const unavailable = credentialUnavailableMessage(error)
-        // 签不出票 = 4xx(harness 不重试,当场把原因显示出来);❌ 5xx:codex / opencode 会对 5xx 自己退避重试一整轮。
+        // 签不出票 = 402,claude 拿到就停、当场显示原因。❌ 401 / 403:密钥出自 apiKeyHelper 时它当成密钥过期,
+        // 重试十次、约四分钟(`x-should-retry: false` 也拦不住);❌ 409 与 5xx 会被各家 SDK 自己重试。
         // 错误体同时满足 Anthropic(`type:error` + `error.type`)与 OpenAI(`error.message`)两种形状。
         if (unavailable && !response.headersSent) {
           await tellCredentialRefusal(sessionId, error)
-          response.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+          response.writeHead(402, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
           const reason = edition.funding.stop(error)?.reasonCode
           response.end(JSON.stringify({ type: 'error', error: { type: 'permission_error', code: reason ? 'credits_exhausted' : 'gugu_credential_unavailable',
             ...(reason ? { reason_code: reason } : {}), message: unavailable } }))
