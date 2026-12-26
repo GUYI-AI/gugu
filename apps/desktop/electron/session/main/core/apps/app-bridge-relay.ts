@@ -212,6 +212,11 @@ export function answerWindowCall(method: string, params: unknown): Promise<unkno
     const window = requireHostWindow();
     if (method === 'appMemberFaces') return window.drawMemberFaces(params as Parameters<typeof window.drawMemberFaces>[0]);
     if (method === 'appListChanged') return window.notifyInstalledExtensionsChanged();
+    if (method === 'appInstallConsent') {
+      const { request, options } = params as { request: AppInstallConsentRequest; options?: { raise?: boolean } };
+      return window.requestExtensionInstallConsent(request, options);
+    }
+    if (method === 'appInstallConsentClose') return window.closeExtensionInstallConsent((params as { requestId: string }).requestId);
     if (method === 'appRenderer') {
       const request = params as { embedderId: number; method: string; params: unknown };
       if (![APP_PICK_DISPATCH_TARGET_METHOD, APP_CHOOSE_CREDENTIAL_METHOD, APP_HOST_ACTION_METHOD].includes(request.method)) {
