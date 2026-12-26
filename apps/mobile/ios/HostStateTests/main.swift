@@ -40,6 +40,7 @@ final class FixtureCalendar: GuguNativeToolExecutor {
 }
 final class FixtureModel: GuguModelCompleting {
     var calls = 0
+    var asked: [[String: Any]] = []
     var cancellations = 0
     var held: (([String: Any]) -> Void)?
     let mode: String
@@ -47,6 +48,7 @@ final class FixtureModel: GuguModelCompleting {
     init(_ mode: String) { self.mode = mode }
     func complete(id: String, context: GuguHostContext, body: [String: Any], completion: @escaping ([String: Any]) -> Void) {
         calls += 1
+        asked = body["messages"] as? [[String: Any]] ?? []
         if mode == "held" { held = completion; started.signal(); return }
         let name = mode == "write" ? "phone_calendar_create" : "phone_calendar_list"
         let args = mode == "write" ? "{\"title\":\"Fixture only\",\"start\":\"2026-11-08T12:00:00+08:00\"}" : "{\"date\":\"2026-11-08\"}"
@@ -143,6 +145,26 @@ final class FixtureModel: GuguModelCompleting {
             precondition(fixtureModel.calls == (mode == "held" ? 1 : mode == "missing-ticket" ? 0 : 2))
             receipts.append(["mode": mode, "status": expected, "fixtureModelCalls": fixtureModel.calls, "fixtureCalendarReads": calendar.reads, "fixtureCalendarWrites": calendar.writes])
             _ = try host.readTask(jobId: context.jobId)
+            if mode == "held" {
+                // Stopped twice, then asked something else: each stopped question is followed by the word that it was stopped.
+                // A cancelled turn reports twice: when it is cancelled and when the runtime has let go of it.
+                try wait(done)
+                var previous = context
+                for prompt in ["second", "third"] {
+                    let next = GuguHostContext(ownerId: owner, installationId: install, agentUserId: context.agentUserId, sessionId: context.sessionId,
+                        jobId: UUID().uuidString, contextEpoch: context.contextEpoch, runtimeInstanceId: host.runtimeInstanceId)
+                    _ = try host.continueTask(previousJobId: previous.jobId, context: next, prompt: prompt, modelId: "fixture", systemPrompt: "Fixture only", tools: [])
+                    try wait(fixtureModel.started)
+                    try host.cancel(context: next)
+                    try wait(done); try wait(done)
+                    previous = next
+                }
+                let said = fixtureModel.asked.filter { $0["role"] as? String != "system" }
+                precondition(said.allSatisfy { $0["role"] as? String == "user" }, "\(said)")
+                let words = said.compactMap { $0["content"] as? String }
+                precondition(words.count == 5 && [words[0], words[2], words[4]] == ["fixture", "second", "third"], "\(said)")
+                precondition(words[1].contains("was stopped before it was finished") && words[1] == words[3], "\(said)")
+            }
             try host.stop()
             if mode == "read" {
                 let restored = try GuguHostJournal(root: taskRoot, ownerId: owner, installationId: install)
