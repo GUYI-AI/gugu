@@ -52,7 +52,7 @@ final class GuguIOSProvisioner {
                                 let group = try result.get(); try self.check()
                                 let saved = try self.store.admit("requests", id: key, fingerprint: fingerprint) {
                                     ["kind": "spawn", "operationId": UUID().uuidString.lowercased(), "provisionId": UUID().uuidString.lowercased(),
-                                     "displayName": validated["title"]!, "modelId": model, "prompt": validated["prompt"]!,
+                                     "displayName": validated["title"]!, "modelId": model, "prompt": validated["prompt"]!, "locale": GuguPhoneText.current,
                                      "birthGroupChatId": group as Any? ?? NSNull(), "status": "pending"]
                                 }
                                 self.start(key, saved, done)
@@ -68,7 +68,8 @@ final class GuguIOSProvisioner {
         do {
             guard let operation = saved["operationId"] as? String, let provision = saved["provisionId"] as? String,
                   let name = saved["displayName"] as? String, let model = saved["modelId"] as? String, saved["prompt"] is String else { throw Self.failure("invalid_journal", "Provision intent is incomplete") }
-            perform(.startProvision(operationId: operation, provisionId: provision, displayName: name, modelId: model)) { result in
+            // The greeting's language. The backend refuses a retry that differs, so a request saved before there was one goes without.
+            perform(.startProvision(operationId: operation, provisionId: provision, displayName: name, modelId: model, locale: saved["locale"] as? String)) { result in
                 switch result {
                 case .failure(let error): done(.failure(error))
                 case .success:
