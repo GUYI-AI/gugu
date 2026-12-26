@@ -61,7 +61,7 @@ import {
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract'
 import { createLogger } from '../lib/logger'
 import { getSessions } from '../session/main/core/sessions/getSessions'
-import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, type EndpointLog } from '../foundation/stable-endpoint'
+import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, storedSecret, type EndpointLog } from '../foundation/stable-endpoint'
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
@@ -75,6 +75,7 @@ import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/rev
 import { previousModelCompaction, rewriteForSwitchedModel } from '../session/main/core/agents/model-switch-request'
 import { sessionPlatformModel } from '../session/main/core/sessions/platform-model-selection'
 import { releaseCustomModelForwarders } from '../session/main/core/agents/custom-model-forwarder'
+export { keepCustomModelForwarder } from '../session/main/core/agents/custom-model-forwarder'
 import { releaseConversionRouters } from '../session/main/core/agents/conversion-routers'
 import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
@@ -521,19 +522,9 @@ async function proxyPlatformRequest(
   })
 }
 
-function endpointSecret(): string {
-  const persistence = relayPersistence
-  const stored = persistence?.secret.read()?.secret
-  if (typeof stored === 'string' && /^[0-9a-f-]{72}$/i.test(stored)) return stored
-  const secret = randomUUID() + randomUUID()
-  // 写不进(磁盘满)也照常工作:只是这一代的会话活不过下一次重启。
-  persistence?.secret.write({ secret })
-  return secret
-}
-
 async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: string }> {
   if (credentialEndpoint) return credentialEndpoint.started
-  const secret = endpointSecret()
+  const secret = storedSecret(relayPersistence?.secret)
   const server = agentEndpointServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     const route = url.pathname.match(/^\/gugu-platform-credentials\/([a-f0-9-]+)$/)?.[1]
@@ -561,11 +552,12 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
         if (response.destroyed) return
         log.error({ sessionId, err: error }, '平台 credential relay 转发失败')
         const unavailable = credentialUnavailableMessage(error)
-        // 签不出票 = 4xx(harness 不重试,当场把原因显示出来);❌ 5xx:codex / opencode 会对 5xx 自己退避重试一整轮。
+        // 签不出票 = 402,claude 拿到就停、当场显示原因。❌ 401 / 403:密钥出自 apiKeyHelper 时它当成密钥过期,
+        // 重试十次、约四分钟(`x-should-retry: false` 也拦不住);❌ 409 与 5xx 会被各家 SDK 自己重试。
         // 错误体同时满足 Anthropic(`type:error` + `error.type`)与 OpenAI(`error.message`)两种形状。
         if (unavailable && !response.headersSent) {
           await tellCredentialRefusal(sessionId, error)
-          response.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+          response.writeHead(402, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
           const reason = edition.funding.stop(error)?.reasonCode
           response.end(JSON.stringify({ type: 'error', error: { type: 'permission_error', code: reason ? 'credits_exhausted' : 'gugu_credential_unavailable',
             ...(reason ? { reason_code: reason } : {}), message: unavailable } }))
