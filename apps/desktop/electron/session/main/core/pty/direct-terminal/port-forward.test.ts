@@ -165,6 +165,18 @@ describe('端口转发(会话右侧工作区的浏览器打开那台机器的 lo
     expect(await opening).toBe(50000);
   });
 
+  it('还在问怎么连那台机器时全部收掉:问到了也不再起 ssh', async () => {
+    const t = setup();
+    const asked = Promise.withResolvers<ForwardSpec>();
+    t.resolve.mockReturnValueOnce(asked.promise);
+    const opening = t.forwards.open({ deviceId: 'd1', sessionId: 'c1', remotePort: 3000, holder: 'a' });
+    await vi.waitFor(() => expect(t.resolve).toHaveBeenCalled());
+    t.forwards.closeAll();
+    asked.resolve({ command: 'ssh', args: [], label: 'me@box', classifyExit: () => ({ reason: 'network' }) });
+    await expect(opening).rejects.toMatchObject({ reason: 'not-direct' });
+    expect(t.children).toHaveLength(0);
+  });
+
   it('最后一个持有者放手才撤:杀掉 ssh、报 closed', async () => {
     const t = setup();
     const opening = t.forwards.open({ deviceId: 'd1', sessionId: 'c1', remotePort: 8080, holder: 'a' });

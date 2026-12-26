@@ -9,7 +9,7 @@ import {
   type IssuedModelAccess,
 } from '../model-access'
 import type { PlatformDraftAnswer, PlatformDraftRequest } from '../session/main/core/pull-requests/draft/platform-draft-hook'
-import { contentText, GATEWAY_REFUSAL_CODES, QUIET_TICKET_REASONS } from '../session-title-namer'
+import { contentText, GATEWAY_REFUSAL_CODES, QUIET_TICKET_REASONS } from '../platform-utility-model'
 import { appSettingsService } from './host-api/session-state'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 
