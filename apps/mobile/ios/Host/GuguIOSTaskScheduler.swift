@@ -528,22 +528,20 @@ final class GuguIOSTaskScheduler {
         guard !stopped, holds == 0, running == nil, cleanupError == nil else { return }
         do {
             try check()
-            func queued() throws -> [[String: Any]] {
-                (try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]).values.filter { $0["status"] as? String == "queued" && $0["held"] as? Bool != true }.sorted { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }
-            }
-            guard let next = try queued().first, let nextAgent = try (next["agentId"] as? String).flatMap({ try store.record("agents", id: $0) }) else { return }
-            try renewContext(nextAgent)
-            let waiting = try queued()
+            var rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
+            let waiting = rows.values.filter({ $0["status"] as? String == "queued" && $0["held"] as? Bool != true }).sorted(by: { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) })
             guard let first = waiting.first else { return }
             let input = try gather(first, waiting)
-            let rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
+            rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
             guard let id = input["id"] as? String, let agentId = input["agentId"] as? String, let prompt = input["prompt"] as? String,
                   let agent = try store.record("agents", id: agentId), input["contextEpoch"] as? String == agent["contextEpoch"] as? String else { return }
-            let host = try self.host(agent), context = GuguHostContext(ownerId: binding.ownerId, installationId: binding.installationId, agentUserId: agentId,
+            let host = try self.host(agent)
+            var context = GuguHostContext(ownerId: binding.ownerId, installationId: binding.installationId, agentUserId: agentId,
                 sessionId: agent["sessionId"] as! String, jobId: id, contextEpoch: agent["contextEpoch"] as! String, runtimeInstanceId: host.runtimeInstanceId)
             try store.update("inputs", id: id) { $0["status"] = "starting" }
             running = context
             do {
+                context = try renewContext(context, host: host); running = context
                 let jobs = try lifecycle.journal(binding: binding).jobs(in: context)
                 let tools = [["name": "calendar_list", "actionName": "calendar.events.list"], ["name": "calendar_create", "actionName": "calendar.events.create"], ["name": "calendar_update", "actionName": "calendar.events.update"], ["name": "calendar_delete", "actionName": "calendar.events.delete"]]
                 let uncertainHistory = rows.values.contains { $0["agentId"] as? String == agentId && $0["id"] as? String != id && (["interrupted", "execution_unknown"].contains($0["status"] as? String ?? "") || $0["replyStatus"] as? String == "uncertain") }
@@ -565,21 +563,22 @@ final class GuguIOSTaskScheduler {
     }
     /// Once the calendar is no longer readable, nothing read under it may reach a model again. The session goes on: its next
     /// turn starts a new context with no earlier messages, and what already waits moves there with it.
-    private func renewContext(_ agent: [String: Any]) throws {
-        let host = try self.host(agent), ended = try selector(agent, host: host)
+    private func renewContext(_ ended: GuguHostContext, host: GuguInProcessHost) throws -> GuguHostContext {
         let revoked = try lifecycle.journal(binding: binding).jobs(in: ended).contains { job in
             do { _ = try host.readTask(jobId: (job["context"] as? [String: Any])?["jobId"] as? String ?? ""); return false }
             catch let error as GuguHostFailure where ["not_granted", "os_permission"].contains(error.code) { return true }
         }
-        guard revoked else { return }
+        guard revoked else { return ended }
         let epoch = UUID().uuidString.lowercased()
         try store.transaction { state in
             var agents = state["agents"] as? [String: [String: Any]] ?? [:], rows = state["inputs"] as? [String: [String: Any]] ?? [:]
             agents[ended.agentUserId]?["endedEpochs"] = (agents[ended.agentUserId]?["endedEpochs"] as? [String] ?? []) + [ended.contextEpoch]
             agents[ended.agentUserId]?["contextEpoch"] = epoch
-            for (id, row) in rows where row["agentId"] as? String == ended.agentUserId && row["status"] as? String == "queued" { rows[id]?["contextEpoch"] = epoch }
+            for (id, row) in rows where row["agentId"] as? String == ended.agentUserId && (id == ended.jobId || row["status"] as? String == "queued") { rows[id]?["contextEpoch"] = epoch }
             state["agents"] = agents; state["inputs"] = rows
         }
+        return GuguHostContext(ownerId: ended.ownerId, installationId: ended.installationId, agentUserId: ended.agentUserId, sessionId: ended.sessionId,
+            jobId: ended.jobId, contextEpoch: epoch, runtimeInstanceId: ended.runtimeInstanceId)
     }
     private func consume(_ event: [String: Any]) {
         guard !stopped else { return }

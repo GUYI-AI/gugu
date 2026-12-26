@@ -403,6 +403,28 @@ private final class Fixture {
             let closed: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try closed.get()
         }
         cases.append("losing_the_calendar_starts_one_new_context_with_nothing_earlier_while_the_owner_keeps_the_whole_session")
+        // One agent's unreadable record fails its own message; the phone's other agents go on.
+        let broken = try Fixture(root.appendingPathComponent("broken-record"), asset: asset), brokenScheduler = try broken.scheduler()
+        let otherAgent = UUID().uuidString.lowercased()
+        _ = try broken.store.admit("agents", id: otherAgent, fingerprint: "second-synthetic-cloud-command") {
+            var row = try broken.agent
+            row["agentUserId"] = otherAgent; row["sessionId"] = UUID().uuidString.lowercased(); row["contextEpoch"] = UUID().uuidString.lowercased()
+            return row
+        }
+        func tell(_ agentId: String, _ text: String) throws -> String {
+            let id = UUID().uuidString.lowercased(), agent = try broken.store.record("agents", id: agentId)!
+            let accepted: Result<Void, Error> = try awaitResult { brokenScheduler.admit(agent: agent, text: text, id: id, completion: $0) }
+            try accepted.get(); return id
+        }
+        for text in ["one", "two"] { let id = try tell(broken.agentId, text); try broken.waitStatus(id, "done") }
+        let file = root.appendingPathComponent("broken-record/host/\(broken.binding.ownerId)/host.json")
+        var record = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+        record["jobs"] = (record["jobs"] as! [String: [String: Any]]).mapValues { job in var job = job; job.removeValue(forKey: "admissionSequence"); return job }
+        try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]).write(to: file, options: .atomic)
+        let unreadable = try tell(broken.agentId, "three"); try broken.waitStatus(unreadable, "failed")
+        let unaffected = try tell(otherAgent, "still here"); try broken.waitStatus(unaffected, "done")
+        let brokenStop: Result<Void, Error> = try awaitResult { brokenScheduler.stop(completion: $0) }; try brokenStop.get()
+        cases.append("one_agents_unreadable_record_fails_only_its_own_message")
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["kind": "actual_macOS_Pi_JSC_scheduler_APFS_synthetic_cloud_model_calendar", "result": "pass", "cases": cases, "realModelCalls": 0, "realCloudHTTPCalls": 0, "realEventKitCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }
 }
