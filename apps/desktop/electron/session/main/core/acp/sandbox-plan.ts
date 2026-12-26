@@ -12,6 +12,8 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 import { prepareSandboxHome, sandboxConfigRoot, standInRecord } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
 import { projects, sessions, workspaces } from '@main/db/schema';
+import { events } from '@main/lib/events';
+import { scriptsHeldChannel } from '@shared/core/sessions/provisionEvents';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { projectGuard } from './project-guard';
 import { rememberSandboxedProject } from './sandboxed-projects';
@@ -126,7 +128,7 @@ export async function planSandbox(
   const config = await sessionConfigRoot(input, bring);
   const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
   const inside = await openInside(project);
-  await rememberSandboxedProject(project);
+  if (await rememberSandboxedProject(project)) events.emit(scriptsHeldChannel, {});
   const sandbox: AgentSandboxPlan = {
     write: [project, config, tmp!],
     // Gugu's tools, prompts and skills for this start, the person's skills and instructions, and this start's own settings files.

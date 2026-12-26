@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { replica, useReplica, valueOf } from '@/lib/replica';
+import { events } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import type { LifecycleScriptType } from '@shared/core/sessions/provisionEvents';
+import { scriptsHeldChannel, type LifecycleScriptType } from '@shared/core/sessions/provisionEvents';
 import { useSessionViewContext } from '../session-view-context';
 import { workspaceRpc } from '../workspace-backend/workspace-backend';
 
@@ -11,6 +12,8 @@ const heldScripts = replica({
   name: 'heldScripts',
   scope: 'device',
   read: (_owner, projectId: string, workspaceId: string) => workspaceRpc(projectId).scripts.held(projectId, workspaceId),
+  // A page that is open keeps what it read; a sandbox may run there for the first time only later.
+  watch: { start: () => events.on(scriptsHeldChannel, () => { void heldScripts.refresh(); }) },
 });
 
 /** The project's scripts that no longer run by themselves (`@@@scripts-by-hand`): why, and a button for each. */

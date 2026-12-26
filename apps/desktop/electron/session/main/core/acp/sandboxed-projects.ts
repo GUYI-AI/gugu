@@ -33,9 +33,9 @@ async function sandboxedProjects(): Promise<SandboxedProject[]> {
   }));
 }
 
-/** Before a sandbox starts in `project`. */
-export async function rememberSandboxedProject(project: string): Promise<void> {
-  if ((await sandboxedProjects()).some((one) => one.project === project)) return;
+/** Before a sandbox starts in `project`; whether it is the first there. */
+export async function rememberSandboxedProject(project: string): Promise<boolean> {
+  if ((await sandboxedProjects()).some((one) => one.project === project)) return false;
   await mkdir(folder(), { recursive: true, mode: 0o700 });
   const record: SandboxedProject = { project, links: await linksIn(join(project, '.git')) };
   const file = join(folder(), createHash('sha256').update(project).digest('hex')), written = `${file}.${randomUUID()}`;
@@ -43,6 +43,7 @@ export async function rememberSandboxedProject(project: string): Promise<void> {
   // Whole at once, and never over another process's.
   await link(written, `${file}.json`).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
   await unlink(written);
+  return true;
 }
 
 /** The sandboxed project this folder is, is in, or has in it. */

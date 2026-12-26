@@ -10,6 +10,8 @@ import type { AppDb } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { setSessionHostCopy } from '@main/core/host-copy';
 import { hostCatalog } from '../../../../../shared/host-localization';
+import { events } from '@main/lib/events';
+import { scriptsHeldChannel } from '@shared/core/sessions/provisionEvents';
 import { setSessionNamer } from './session-name';
 
 setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
@@ -204,6 +206,15 @@ describe('what a sandboxed start may write', () => {
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
     // Codex may write nothing a Claude outside would obey either; and with no repo here, no `.git`.
     expect(sandbox.keep).toEqual(expect.arrayContaining(['.codex', '.agents', '.mcp.json', '.claude', '.git', '.gugu.json', '.emdash.json'].map((name) => join(cwd, name))));
+  });
+
+  it('says so when it is the first in its project, for the pages that are open there', async () => {
+    const said = () => vi.mocked(events.emit).mock.calls.filter(([channel]) => channel === scriptsHeldChannel).length;
+    const before = said();
+    await start({});
+    expect(said()).toBe(before + 1);
+    await start({ sessionId: 'next' });
+    expect(said()).toBe(before + 1);
   });
 
   it('is nothing any harness runs from in the project: one that is not on this computer needs no stand-in, but what is there is kept', async () => {

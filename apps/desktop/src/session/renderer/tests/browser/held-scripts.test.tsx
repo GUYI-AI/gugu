@@ -12,6 +12,8 @@ import '@/styles/tokens.css';
 const scripts = vi.hoisted(() => ({ held: vi.fn(), run: vi.fn() }));
 const page = vi.hoisted(() => ({ projectId: 'project', sessionId: 'session', workspaceId: 'workspace' }));
 vi.mock('@renderer/features/sessions/session-view-context', () => ({ useSessionViewContext: () => page }));
+const told = vi.hoisted(() => new Set<() => void>());
+vi.mock('@renderer/lib/ipc', () => ({ rpc: {}, events: { on: (_channel: unknown, heard: () => void) => { told.add(heard); return () => { told.delete(heard); }; } } }));
 vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', () => ({ workspaceRpc: () => ({ scripts }) }));
 
 let harness: ReturnType<typeof createReactHarness> | null = null;
@@ -39,6 +41,16 @@ it('says why the scripts did not run, with a button for each, and lets one run a
   expect(buttons(at).every((button) => button.disabled)).toBe(true);
   await act(async () => { ended(true); });
   expect(buttons(at).some((button) => button.disabled)).toBe(false);
+});
+
+it('comes up on a page that is open already when a sandbox runs in the project for the first time', async () => {
+  page.workspaceId = 'open-before';
+  scripts.held.mockResolvedValue([]);
+  const at = await draw();
+  expect(buttons(at)).toHaveLength(0);
+  scripts.held.mockResolvedValue(['setup']);
+  await act(async () => { for (const hear of told) hear(); await vi.waitFor(() => expect(scripts.held).toHaveBeenCalledTimes(2)); });
+  await vi.waitFor(() => expect(buttons(at)).toHaveLength(1));
 });
 
 it('is not there when no script was held back', async () => {
