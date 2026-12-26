@@ -5,7 +5,6 @@ import type { SpaceDialogRequest } from '@gugu/edition-api/contract/renderer'
 import { IconButton } from '@/components/ui/IconButton'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { Dialog } from '@/components/ui/Dialog'
-import { useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { X } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
 import type { Space } from '@/features/accounts/spaces'
@@ -38,13 +37,13 @@ function PersonalSignIn({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('main')
   // Android Back closes this page, not the one under it.
   useBackLayer(onClose)
-  const zIndex = useUiPopupZIndex('var(--z-modal)')
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}>
     <Dialog.Portal>
-      <Dialog.Popup className="gg-me-sign-in-again" style={{ zIndex }} data-testid="me-personal-sign-in">
+      <Dialog.Popup className="gg-me-sign-in-again gg-window-layer" data-testid="me-personal-sign-in">
         <Dialog.Title className="sr-only">{t('shell.spaceSignInAnother')}</Dialog.Title>
-        <IconButton className="gg-me-sign-in-again-close" aria-label={t('shell.spaceSignInClose')} onClick={onClose}><X size={18} /></IconButton>
         <LoginPage overWindow />
+        {/* After the page in the document, or the page's drag strip takes the press on desktop. */}
+        <IconButton className="gg-me-sign-in-again-close" aria-label={t('shell.spaceSignInClose')} onClick={onClose}><X size={18} /></IconButton>
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>
