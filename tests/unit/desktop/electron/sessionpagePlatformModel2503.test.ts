@@ -114,6 +114,8 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSessions', () => ({
   getSessions: (...args: unknown[]) => getSessions(...args),
 }))
+const sessionPlatformModel = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/platform-model-selection', () => ({ sessionPlatformModel }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
   SESSION_CACHE_KEY: 'emdash_session_id',
 }))
@@ -424,6 +426,38 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(seen[0].authorization).toBeUndefined()
       expect(JSON.stringify(seen)).not.toContain(local.apiKey)
     } finally {
+      await releasePlatformModelForSession(SESSION).catch(() => undefined)
+      await new Promise<void>((resolve) => upstream.close(() => resolve()))
+    }
+  })
+
+  it('cleans a history replayed to a GPT model at the relay, and sends the previous-model compaction to the chosen model', async () => {
+    const seen: Array<{ model: string; input: unknown[] }> = []
+    const upstream = createServer((request, response) => {
+      let body = ''
+      request.on('data', (chunk) => { body += chunk }).on('end', () => { seen.push(JSON.parse(body)); response.end('ok') })
+    })
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    // The ticket was issued for the first model; a switch without a restart is in the session's record only.
+    platformLaunch('gpt-5.6-luna', 900_000, 1_000_000, [], 'sess-1', relayUrl, 'sk-ticket')
+    sessionPlatformModel.mockResolvedValue({ modelId: 'gpt-6-luna' })
+    try {
+      const platform = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const local = platform.platformProvider!
+      const send = (model: string, label: object) => fetch(`${local.baseUrl}/responses`, { method: 'POST',
+        headers: { authorization: `Bearer ${local.apiKey}`, 'x-codex-turn-metadata': JSON.stringify(label) },
+        body: JSON.stringify({ model, store: false, input: [{ type: 'message', role: 'assistant', id: 'item_1' }] }) })
+      await send('relay-chat', { thread_source: 'user', compaction: { reason: 'comp_hash_changed' } })
+      await send('glm-5.3-flash', { request_kind: 'turn' })
+      expect(seen.map(({ model, input }) => ({ model, input }))).toEqual([
+        { model: 'gpt-6-luna', input: [{ type: 'message', role: 'assistant' }] },
+        { model: 'glm-5.3-flash', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
+      ])
+    } finally {
+      sessionPlatformModel.mockReset()
       await releasePlatformModelForSession(SESSION).catch(() => undefined)
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
     }

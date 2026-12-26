@@ -73,6 +73,8 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 
 import { presentedRelayCredentials, proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
+import { isOpenAiModel, previousModelCompaction, rewriteForSwitchedModel } from '../session/main/core/agents/model-switch-request'
+import { sessionPlatformModel } from '../session/main/core/sessions/platform-model-selection'
 import { releaseCustomModelForwarders } from '../session/main/core/agents/custom-model-forwarder'
 import { releaseConversionRouters } from '../session/main/core/agents/conversion-routers'
 import {
@@ -469,8 +471,14 @@ async function proxyPlatformRequest(
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
+  const responses = request.method === 'POST' && /\/responses(\/compact)?$/.test(suffix)
+  // The session's recorded choice: a switch without a restart leaves the ticket's model behind.
+  const currentModel = responses && previousModelCompaction(request.headers)
+    ? (await sessionPlatformModel(sessionId))?.modelId ?? held.modelId : undefined
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
+    ...(responses ? { body: (raw: Buffer<ArrayBuffer>) => rewriteForSwitchedModel(raw, { openAi: (model) => isOpenAiModel(model), currentModel,
+      onModelReplaced: (from, to) => log.info({ sessionId, from, to }, '压缩请求改用会话现在的型号') }) } : {}),
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
     ...reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
