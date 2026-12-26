@@ -17,7 +17,7 @@ export function Page({ back, title, side, foot, narrow = true, children }: {
   const { t } = useTranslation('cloudComputers')
   const column = narrow ? 'mx-auto w-full max-w-[540px]' : 'w-full'
   return (
-    <div className="flex min-h-full flex-1 flex-col text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--fg)]" data-testid="cloud-computer-page">
+    <div className="flex flex-1 flex-col text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--fg)]" data-testid="cloud-computer-page">
       {(back || title || side) && (
         <div className="flex min-h-[52px] flex-none items-center gap-3 px-4">
           {back && <Button variant="ghost" size="sm" onClick={back}><ChevronLeft className="size-3" aria-hidden />{t('back')}</Button>}
@@ -27,7 +27,9 @@ export function Page({ back, title, side, foot, narrow = true, children }: {
       )}
       <div className="min-h-0 flex-1 px-4 pb-4"><div className={column}>{children}</div></div>
       {foot && (
-        <div className="sticky bottom-0 flex-none border-t border-[var(--border)] bg-[var(--card)] px-4 py-3">
+        // @@@cc-foot-shadow - a phone pads its scroller's bottom, and a stuck bar stops above that padding: the shadow
+        // covers the strip so nothing scrolls past underneath. A shadow, not an element: it adds no scroll height.
+        <div className="sticky bottom-0 flex-none border-t border-[var(--border)] bg-[var(--bg)] px-4 py-3 shadow-[0_48px_0_var(--bg)] in-data-page-modal:bg-[var(--sidebar)] in-data-page-modal:shadow-none">
           <div className={`${column} flex justify-end gap-2 [&>button]:min-w-[148px] max-[719px]:[&>button]:flex-1`}>{foot}</div>
         </div>
       )}

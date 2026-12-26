@@ -45,12 +45,10 @@ function Hours({ data }: { data: CloudComputerData }) {
   const rate = offerOf(billing, view.planId)?.overageCreditsPerHour
   const links = billingLinksAvailable()
   const over = usage.overageHours > 0
+  const credit = view.trouble === 'out' ? t(links ? 'manage.noCredits' : 'manage.noCreditsNoBuy')
+    : balance !== null && rate ? t('manage.balance', { credits: formatCredits(balance), hours: Math.floor(Number(balance) / rate) }) : null
   const line = over
-    ? [
-        t('manage.over', { hours: tenth(usage.overageHours), credits: tenth(usage.overageCredits) }),
-        view.trouble === 'out' ? t(links ? 'manage.noCredits' : 'manage.noCreditsNoBuy')
-          : balance !== null && rate ? t('manage.balance', { credits: formatCredits(balance), hours: Math.floor(Number(balance) / rate) }) : null,
-      ].filter(Boolean).join(' ')
+    ? <>{t('manage.over', { hours: tenth(usage.overageHours), credits: tenth(usage.overageCredits) })}{credit && <><br />{credit}</>}</>
     : usage.remainingHours <= 5 && rate ? t('manage.left', { left: tenth(usage.remainingHours), rate: Number(rate.toFixed(2)) })
     : t('manage.used', { used: tenth(usage.usedHours), included: usage.includedHours })
   return (
