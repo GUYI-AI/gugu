@@ -109,7 +109,7 @@ describe('AgentUpdateService 的「有新版本」判据', () => {
       ]);
     } finally { fetch.mockRestore(); }
   });
-  it('自己装的那份落后了、咕咕装得了这一家 → 照实报新版本(点「更新」= 咕咕装一份最新的切过去)', () => {
+  it('自己装的那份落后了、咕咕装得了这一家 → 照实报新版本(点「更新」= 咕咕装一份最新的)', () => {
     const inst = enrich(descriptor(['mise']), '0.84.2', '0.87.0');
     expect(inst.updateAvailable).toBe(true);
     expect(inst.latestVersion).toBe('0.87.0');

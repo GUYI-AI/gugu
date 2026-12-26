@@ -149,18 +149,14 @@ export function measuredBackgroundListHeight(commands: readonly BackgroundComman
   return rows.length ? LIST_TOP + LIST_PAD * 2 + rows.reduce((a, b) => a + b, 0) + (rows.length - 1) * ROW_GAP : 0;
 }
 
-/** 「后台 · 2 条命令 · 1 个子智能体」。 */
+/** 「2 条后台命令」 or 「1 个后台子智能体」 when there is one kind, 「后台 3 项」 when there are both; the list under it names each. */
 export function backgroundTasksLabel(
   translate: ChatTranslator,
   commandCount: number,
   agentCount: number
 ): string {
-  const parts: string[] = [];
-  if (commandCount > 0)
-    parts.push(translate(commandCount === 1 ? 'transcript.backgroundTasks.commandsOne' : 'transcript.backgroundTasks.commands', { count: commandCount }));
-  if (agentCount > 0)
-    parts.push(translate(agentCount === 1 ? 'transcript.backgroundTasks.subagentsOne' : 'transcript.backgroundTasks.subagents', { count: agentCount }));
-  return translate('transcript.backgroundTasks.label', { parts: parts.join(translate('metadata.separator')) });
+  const kind = !agentCount ? 'commands' : !commandCount ? 'subagents' : 'both';
+  return translate(`transcript.backgroundTasks.${kind}`, { count: commandCount + agentCount });
 }
 
 /** 悬停开 / 离开关的延时(原来摘要卡同一对):扫过去不闪,从行挪到浮层上的那一下不关。 */

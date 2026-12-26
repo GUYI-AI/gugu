@@ -11,8 +11,11 @@ const blocks = content => typeof content === 'string' ? [{ type: 'text', text: c
 
 // The source is the native journal's actual Pi message_end events. These are not
 // synthetic JSONL records, model summaries or copied cloud chat messages.
-function entriesOf(jobs) {
+function entriesOf(jobs, accessChanged) {
   const entries = [], clients = new Map(), inputJobs = new Map(), untimed = new Set()
+  // Where the agent stopped seeing what came before: after the last task of each context that lost the calendar.
+  const lost = new Set(jobs.filter(job => job.contextInvalidated).map(job => job.context.contextEpoch))
+  const last = new Map(jobs.map(job => [job.context?.contextEpoch, job]))
   for (const job of jobs) {
     const jobId = job.context?.jobId
     if (typeof jobId !== 'string' || !Array.isArray(job.events)) throw fail('invalid_journal', 'Native task has no event record')
@@ -64,6 +67,11 @@ function entriesOf(jobs) {
       entries.push(boundaryEntry(`native-status:${jobId}`, job.cancelledAtMs, { kind: job.status === 'cancelled' ? 'turn_aborted' : 'turn_failed' }))
     }
     if (!ended && job.status === 'done') throw fail('record_unreadable', 'Completed native task has no Pi completion record')
+    const epoch = job.context.contextEpoch
+    if (lost.has(epoch) && last.get(epoch) === job) {
+      entries.push({ key: `native-access:${epoch}`, event: { kind: 'context_reset', reason: 'Calendar access changed', title: accessChanged } })
+      entries.push(boundaryEntry(`native-access:${epoch}`, undefined, { kind: 'turn_end', stopReason: 'end_turn' }))
+    }
   }
   return { entries, clients, inputJobs, untimed }
 }
@@ -93,7 +101,7 @@ async function read(input) {
   if (order.size) jobs.sort((a, b) => (order.get(a.context.jobId) ?? Infinity) - (order.get(b.context.jobId) ?? Infinity))
   if (!['snapshot', 'after', 'older'].includes(method)) throw fail('unknown_method', 'Unsupported native timeline read')
   if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) throw fail('invalid_args', 'Timeline limit must be positive')
-  const record = entriesOf(jobs), { entries } = record
+  const record = entriesOf(jobs, input.accessChanged), { entries } = record
   const revision = phoneInterruptionRevision(jobs, input.retriedJobIds)
   let cached = sources.get(key)
   const prefix = cached && cached.revision === revision && cached.entries.length <= entries.length

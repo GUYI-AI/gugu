@@ -55,6 +55,7 @@ import {
 } from '../../../../apps/desktop/src/lib/sessionpageNewSessionBridge'
 import { DevicesContext, type DevicesContextValue } from '../../../../apps/desktop/src/store/devicesContext'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
+import { platform } from '../../../../apps/desktop/src/platform'
 import { createReactHarness } from '../../../support/testHarness'
 import zhSettings from '../../../../apps/desktop/src/i18n/locales/zh-CN/settings'
 import enSettings from '../../../../apps/desktop/src/i18n/locales/en-US/settings'
@@ -344,6 +345,14 @@ describe('AddServerPanel · 连接后原地变成进度', () => {
     expect(document.querySelector('progress')?.getAttribute('value')).toBe('52428800')
     await click(buttonContaining('查看详情'))
     expect(document.querySelector('[data-testid="add-server-log"]')?.textContent).toContain('Authenticated to box')
+    // The log button says so itself once the clipboard took it, and only then.
+    const copy = vi.spyOn(platform, 'writeClipboardText').mockRejectedValueOnce(new Error('denied')).mockResolvedValue()
+    await click(buttonContaining('复制日志'))
+    expect(body()).toContain('复制日志')
+    await click(buttonContaining('复制日志'))
+    expect(body()).toContain('已复制')
+    expect(copy).toHaveBeenCalledTimes(2)
+    copy.mockRestore()
     harness.cleanup()
   })
 

@@ -167,7 +167,7 @@ function checkProvisioned(app, label, deep) {
 for (const app of apps) {
   console.log(`\n🔍 ${app}`)
 
-  // 1) 签名结构完整(--deep 连 Helper/Framework/tmux-bundle 里的 dylib 一起走一遍)
+  // 1) 签名结构完整(--deep 连 Helper/Framework/tmux 一起走一遍)
   const verify = run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
   check('codesign --verify --deep --strict', verify.ok, verify.out)
 
