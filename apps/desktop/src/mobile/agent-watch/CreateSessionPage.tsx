@@ -519,9 +519,9 @@ function CreateOnMachine({
   const composer = runtime.thread.composer
   const { consumePickedForSend } = folder
   // The send that asked goes with the words and files it was pressed on: changed while a phone starts, they wait for another press.
-  const asked = useRef('')
+  const asked = useRef<readonly unknown[]>([])
   useEffect(() => {
-    if (!canSubmit || creating || !consumePickedForSend() || asked.current !== written(composer.getState())) return
+    if (!canSubmit || creating || !consumePickedForSend() || !unchanged(asked.current, written(composer.getState()))) return
     composer.send()
   }, [canSubmit, composer, consumePickedForSend, creating])
   const beforeSubmit = () => {
@@ -709,8 +709,9 @@ function PhoneStartNotice({ error, words }: { error: string | null; words: strin
     : <p className="gg-aw-create-blocker" role="status" data-testid="phone-agent-starting">{words}</p>
 }
 
-/** What a box holds, to tell whether it changed. */
-const written = (box: { text: string; attachments: readonly { id: string }[] }) => JSON.stringify([box.text, box.attachments.map((entry) => entry.id)])
+/** What a box holds, to tell whether it changed: the words, and each file itself (an edited picture keeps its id). */
+const written = (box: { text: string; attachments: readonly { id: string; file?: File }[] }) => [box.text, ...box.attachments.map((entry) => entry.file ?? entry.id)]
+const unchanged = (was: readonly unknown[], now: readonly unknown[]) => was.length === now.length && was.every((part, i) => part === now[i])
 
 /** A place in words: 「computer · folder」 (the folder with its telling parent when names collide); none chosen = null. */
 function placeLabel(where: { device: string; folder: string | null } | null): string | null {

@@ -10,6 +10,7 @@ import { freshReplicaAccount } from '../../support/replicaAccount'
 
 const OWNER = 'phone-send-owner', PHONE = `phone-install-${OWNER}`, SETTINGS = `gugu.phoneDevice.v1:${OWNER}`
 const io = vi.hoisted(() => ({ create: vi.fn(), enable: vi.fn(), restart: vi.fn(), modal: vi.fn(), host: true,
+  edit: null as null | ((file: File, caption: string) => unknown),
   phone: { link: { state: 'off' }, host: null } as Record<string, unknown>, store: { devices: [] as import('@gugu/core/shared/types/chat').Device[] } }))
 vi.mock('@gugu/core/cloud/userSettings', async original => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('../../../apps/desktop/src/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: { id: 'phone-send-owner' } }) }))
@@ -21,6 +22,9 @@ vi.mock('../../../apps/desktop/src/platform', async () => {
 vi.mock('../../../apps/desktop/src/mobile/local-agent/usePhoneHostIdentity', () => ({ usePhoneHostIdentity: () => ({ ios: false, binding: null, deviceId: io.host ? 'phone-install-phone-send-owner' : null, publication: { status: 'waiting' } }) }))
 vi.mock('../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime', () => ({ enablePhoneAgentHost: io.enable, restartPhoneAgentHost: io.restart, usePhoneDevice: () => io.phone }))
 vi.mock('../../../apps/desktop/src/mobile/ios-host/iosHostRuntime', () => ({ iosHostRuntime: {}, useIOSHostRuntimeSnapshot: () => ({ phase: 'inactive', host: null }) }))
+vi.mock('../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => true, readMobileShell: () => true }))
+vi.mock('../../../apps/desktop/src/lib/imageViewer', async original => ({ ...await original<object>(),
+  openComposerImage: (_attachment: unknown, _cell: unknown, edit: typeof io.edit) => { io.edit = edit; return true } }))
 vi.mock('@renderer/lib/modal/modal-provider', async original => ({ ...await original<object>(), showModal: io.modal }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({ useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }) }))
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => {
@@ -124,6 +128,20 @@ it('words changed while the phone starts are not sent by themselves', async () =
   expect(io.create).not.toHaveBeenCalled()
   await clickElement(send())
   await until('sent', () => made.mock.calls.length === 1)
+})
+
+it('a picture edited while the phone starts is not sent by itself', async () => {
+  card()
+  composerDrafts.forKey(KEY).setPending([{ chip: { id: 'shot', name: 'shot.png', kind: 'image' }, file: new File(['before'], 'shot.png', { type: 'image/png' }) }])
+  await draw()
+  await until('the send', () => !!send() && !send().disabled && !!h.container.querySelector('[data-slot="composer-attachment"]'))
+  await clickElement(send())
+  await until('starting', () => !!part('phone-agent-starting'))
+  await clickElement(h.container.querySelector<HTMLElement>('[data-slot="composer-attachment"]')!)
+  await act(async () => { await io.edit!(new File(['after'], 'shot.png', { type: 'image/png' }), '') })
+  await phoneReady()
+  await until('ready', () => !send().disabled)
+  expect(io.create).not.toHaveBeenCalled()
 })
 
 it.each([
