@@ -409,6 +409,15 @@ async function launchCodexPty(
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
       ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onThreadName: info.onHarnessTitle,
+      // The same question card as on the chat leg; the TUI keeps its own panel, and whichever is answered closes the other.
+      onAsked: (ask) => {
+        void import('@main/core/sessions/agent-question').then(({ postHarnessQuestion }) => postHarnessQuestion(info.sessionId, ask))
+          .catch((error: unknown) => createLogger('sessionpage/pty-start').error({ sessionId: info.sessionId, err: String(error) }, 'A question the agent asked could not be shown'))
+      },
+      onTerminalInput: () => {
+        void import('@main/core/asks').then(({ withdrawHarnessQuestions }) => withdrawHarnessQuestions(info.sessionId, Date.now()))
+          .catch((error: unknown) => createLogger('sessionpage/pty-start').error({ sessionId: info.sessionId, err: String(error) }, 'A question answered in the terminal could not be withdrawn'))
+      },
       onThreadModel: ({ model, modelProvider }) => {
         info.onProviderModel?.(model, modelProvider === CODEX_PLATFORM_PROVIDER_ID ? 'gugu' : 'harness')
       },

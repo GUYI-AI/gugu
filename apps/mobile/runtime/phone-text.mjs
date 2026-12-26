@@ -1,4 +1,4 @@
-import { hostCatalog } from '../../desktop/shared/host-localization.ts'
+import { hostCatalog, hostText } from '../../desktop/shared/host-localization.ts'
 import { isSupportedLocale, resolveSystemLocale } from '../../desktop/shared/locale.ts'
 
 // One process runs one owner's host, so its language is one value. The App sends it with the host's configuration, on
@@ -14,3 +14,6 @@ export const phoneCatalog = () => hostCatalog(locale)
 
 /** What the phone host says to the person. */
 export const phoneText = () => phoneCatalog().phoneHost
+
+/** What the person answered on a confirmation card, in their chat. What the model is told of it is appended to the turn. */
+export const confirmationWords = (optionId, question) => hostText(optionId === 'approve' ? phoneText().questions.confirmationApproved : phoneText().questions.confirmationDeclined, { question })

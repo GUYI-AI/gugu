@@ -94,8 +94,8 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 开发咕咕的团队每天在咕咕里和数字员工一起写代码、审改动、发版本。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204c.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204c.gif" width="100%" alt="动画：统帅把任务交给一队执行者，执行者把任务搬到一座正在一块块搭起来的咕咕雕像前">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-statue-dark-20261227.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-statue-light-20261227.webp" width="100%" alt="动画：统帅把任务交给一队执行者，执行者把任务搬到正在一点点拼起来的咕咕鸽子前">
 </picture>
 
 <table>

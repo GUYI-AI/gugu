@@ -102,12 +102,11 @@ describe('desktop startup environment', () => {
     })
   })
 
-  // shuxue msg:11249262: Beta shows the account switcher by default; production waits, and an explicit value wins.
-  it('runs accounts in their own processes by default outside production, unless told otherwise', () => {
-    expect(setup({ tier: 'beta' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
-    expect(setup({ tier: 'dev' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
-    expect(setup({ tier: 'production' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBeUndefined()
-    expect(setup({ tier: 'beta', env: { GUGU_ACCOUNT_PROCESS_MODE: '0' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('0')
-    expect(setup({ tier: 'production', env: { GUGU_ACCOUNT_PROCESS_MODE: '1' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
+  // shuxue msg:11249262: every build shows the account switcher, and an explicit value wins.
+  it('runs accounts in their own processes by default, unless told otherwise', () => {
+    for (const tier of ['production', 'beta', 'dev']) {
+      expect(setup({ tier }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
+      expect(setup({ tier, env: { GUGU_ACCOUNT_PROCESS_MODE: '0' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('0')
+    }
   })
 })

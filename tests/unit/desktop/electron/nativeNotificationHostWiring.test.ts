@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(testMode = false) {
+function setup(testMode = false, platform: NodeJS.Platform = 'win32') {
   const notifications: Notice[] = []
   class Notice {
     readonly show = vi.fn()
@@ -19,7 +19,7 @@ function setup(testMode = false) {
     readAppState: () => state,
     writeAppState: vi.fn((value: Record<string, unknown>) => { state = value }),
     hostCopy: () => ({
-      notifications: { closeToTray: { title: 'Tray', body: 'Hidden' }, authExpired: { title: 'Sign in', body: 'Expired' } },
+      notifications: { closeToTray: { title: 'Tray', body: 'Hidden', macBody: 'Hidden on a Mac' }, authExpired: { title: 'Sign in', body: 'Expired' } },
     }),
     notificationLogger: { warn: vi.fn() },
     console: { warn: vi.fn() },
@@ -32,7 +32,7 @@ function setup(testMode = false) {
   const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
   const { outputText: helperJs } = ts.transpileModule(helper, { compilerOptions })
   const createNativeAppNotifications = runInNewContext(`${helperJs}\nexports.createNativeAppNotifications`, {
-    exports: {}, require: () => globals,
+    exports: {}, require: () => globals, process: { platform },
   })
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
     maybeShowCloseToTrayHint, showAuthExpiredNotification, notify: notifyPasswordVault,
@@ -53,6 +53,12 @@ describe('native notification host wiring', () => {
     expect(f.notifications.map(item => item.content)).toEqual([{ title: 'Tray', body: 'Hidden' }])
     expect(f.notifications[0].show).toHaveBeenCalledExactlyOnceWith()
     expect(f.writeAppState).toHaveBeenCalledExactlyOnceWith({ existing: 'kept', closeToTrayHintShown: true })
+  })
+
+  it('says how to quit on macOS, where the menu bar icon has no menu', async () => {
+    const f = setup(false, 'darwin')
+    await f.notices.maybeShowCloseToTrayHint()
+    expect(f.notifications.map(item => item.content)).toEqual([{ title: 'Tray', body: 'Hidden on a Mac' }])
   })
 
   it('keeps the expired-auth report when test mode or the system suppresses a banner', async () => {

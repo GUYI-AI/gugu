@@ -1,6 +1,7 @@
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
 import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readHumanToolResult } from '@gugu/core/shared/humanToolResult';
+import { readQuestionAnswerDelivery } from './question-answer';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
 import { hasNativeMessageText } from './native-read';
@@ -62,7 +63,12 @@ export function personalConversationPreview(turn: TranscriptTurn, activitySource
     // What the host tells the agent of a person's answer is not a line of the conversation.
     if (item.role === 'user' && (readHumanToolResult(item.text) || isAskOutcome(item))) continue;
     if (!hasNativeMessageText(item) || at === undefined || !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) continue;
-    const text = /@\[[^\]]+\]\(/.test(item.text) ? '' : nativePreviewText(item);
+    // An answer on a question card reaches the agent wrapped for it; the line is what the person answered, none when
+    // they withdrew the question.
+    const answered = item.role === 'user' ? readQuestionAnswerDelivery(item.text) : undefined;
+    if (answered?.answer === null) continue;
+    const said = answered ? { ...item, text: answered.answer } : item;
+    const text = /@\[[^\]]+\]\(/.test(said.text) ? '' : nativePreviewText(said);
     if (text) latest = { text, at, ...(sources ? { activityVersion: 1 as const, activity: sources.get(messageReferenceId(turn, item.id) ?? item.id) ?? null } : {}) };
   }
   return latest;

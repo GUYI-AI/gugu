@@ -160,10 +160,14 @@ async function sendTerminalSessionText(
   };
   // 冷着的终端腿(app 重启后没起、被停过)由 session-direct 的路由自己唤醒再投(#6546),
   // 这里 ❌ 再拉一遍 —— owner 2026-09-06 真机撞的那格(codex 终端腿)现在走的是同一条恢复。
+  const saidAt = Date.now();
   const result = await sendMessage(params);
   if (result.status === 'outcome-unknown') {
     throw new SessionWriteError('session_not_live', '这条会话没有接住这条消息(投递结果未知)');
   }
+  // Sent at once, these words carry no mark of being the person's (one would make a resend look like another message), so
+  // the question cards they answer are closed here; an after-turn send is marked and closes them when it is accepted.
+  if (!afterTurn) (await import('@main/core/asks')).withdrawHarnessQuestions(target.id, saidAt);
   return { accepted: result.status === 'queued' ? 'queued' : 'started' };
 }
 
