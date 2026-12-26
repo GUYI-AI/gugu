@@ -6,7 +6,7 @@ import type {
   LiveSettingCapability,
   LiveSettingsCapability,
 } from '@gugu/session-core/agents/plugins';
-import type { AcpSendPromptError } from '@gugu/session-core/acp';
+import type { AcpSendPromptError, HarnessAsk } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 
@@ -24,6 +24,8 @@ export type ResolvePromptAttachment = (
 export interface SessionCellCallbacks {
   /** A real mid-turn input was admitted; the host may release only registered human-tool waits. */
   onPromptSteered?: () => void;
+  /** The harness asked the person something and went on without waiting; the host raises the card. */
+  onAsked?: (ask: HarnessAsk) => void;
   onSessionStateChanged?: () => void;
   onTranscriptChanged?: () => void;
   onDraftChanged?: () => void;

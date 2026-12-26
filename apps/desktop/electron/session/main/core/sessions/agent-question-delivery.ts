@@ -1,4 +1,5 @@
 import { questionAnswerError, type PendingRequest, type Settlement } from '@gugu/session-core/session-record';
+import { questionReplyText, type QuestionReply } from '@gugu/session-core/session-record/question-answer';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { log } from '@main/lib/logger';
 import type { AskAnswer, AskResult } from '../asks/ask';
@@ -7,9 +8,18 @@ import { publicQuestionCard, type PublicQuestionCard } from './agent-question-mo
 type Question = PendingRequest & { origin: NonNullable<PendingRequest['origin']> };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Set on the card of a question the harness asked with its own tool (`postHarnessQuestion`). */
+export type HarnessQuestion = { reply?: QuestionReply };
+
 /** The archive owns the question and stable outbox id, rather than a process-local callback. */
-export function questionDeliveryPayload(sourceLink: string | undefined, answerMessageId: string, publicCard?: PublicQuestionCard) {
-  return { sourceLink: sourceLink ?? null, answerMessageId, deliveryVersion: 1, ...(publicCard ? { publicCard } : {}) };
+export function questionDeliveryPayload(sourceLink: string | undefined, answerMessageId: string, publicCard?: PublicQuestionCard,
+  harness?: HarnessQuestion) {
+  return { sourceLink: sourceLink ?? null, answerMessageId, deliveryVersion: 1, ...(publicCard ? { publicCard } : {}),
+    ...(harness ? { harness } : {}) };
+}
+
+export function harnessQuestion(settlement: Pick<Settlement, 'origin'>): HarnessQuestion | undefined {
+  return (settlement.origin?.payload as { harness?: HarnessQuestion } | undefined)?.harness;
 }
 
 function validStoredQuestionLink(sourceLink: unknown): boolean {
@@ -46,7 +56,8 @@ export function restoredAgentQuestion(settlement: Settlement): { request: Questi
     skippable: true, canDiscuss: true,
     questions: settlement.questions, options: settlement.options ?? settlement.questions[0].options,
     ...(settlement.askedAt !== undefined ? { askedAt: settlement.askedAt } : {}),
-    origin: { source: 'agent-question', payload: questionDeliveryPayload(typeof data.sourceLink === 'string' ? data.sourceLink : undefined, answerMessageId,publicQuestionCard(payload)) } };
+    origin: { source: 'agent-question', payload: questionDeliveryPayload(typeof data.sourceLink === 'string' ? data.sourceLink : undefined, answerMessageId,
+      publicQuestionCard(payload), harnessQuestion(settlement)) } };
   if (settlement.state === 'pending') return { request, answerMessageId };
   const answer = restoredQuestionAnswer(settlement, settlement.questions);
   return answer ? { request, answerMessageId, answer } : null;
@@ -58,6 +69,7 @@ export function deliverAgentQuestionAnswer(sessionId: string, projectId: string,
     if (typeof answer === 'string') return;
     const submitted = Boolean(answer.answers);
     const discussing = answer.optionId === 'discuss';
+    const reply = harnessQuestion(request)?.reply;
     const sourceLink = (request.origin.payload as { sourceLink?: string }).sourceLink;
     const source = sourceLink ? parseConversationLink(sourceLink) : null;
     const resultText = JSON.stringify({ question_id: request.itemId, state: discussing ? 'discuss' : submitted ? 'answered' : 'withdrawn',
@@ -66,8 +78,11 @@ export function deliverAgentQuestionAnswer(sessionId: string, projectId: string,
       ...(source?.messageId ? { reply_destination: { chat_id: source.chatId, reply_to_message_id: source.messageId } } : {}),
     }).replaceAll('<', '\\u003c');
     const { sendMessage } = await import('./sendMessage');
-    const sent = await sendMessage({ projectId, sessionId, clientMessageId: answerMessageId,
-      text: `<gugu_question_answer>\n${resultText}\n</gugu_question_answer>\nThe owner explicitly ${discussing ? 'chose to discuss first; this question is no longer waiting for answers' : submitted ? 'submitted these answers' : 'withdrew this question'} in Gugu. Skipping a question or choosing to discuss first is not consent. Resume only the corresponding work; forward the answer to its executor. Any reply about this work belongs to reply_destination, never an unrelated later greeting.`, kind: 'session-direct' });
+    // A harness that has its own answer format gets exactly that: it reads the whole input, so nothing is added around it.
+    const text = reply
+      ? questionReplyText(reply, request.questions!.map(q => q.question), discussing ? 'discuss' : answer.answers ?? 'dismissed')
+      : `<gugu_question_answer>\n${resultText}\n</gugu_question_answer>\nThe owner explicitly ${discussing ? 'chose to discuss first; this question is no longer waiting for answers' : submitted ? 'submitted these answers' : 'withdrew this question'} in Gugu. Skipping a question or choosing to discuss first is not consent. Resume only the corresponding work; forward the answer to its executor. Any reply about this work belongs to reply_destination, never an unrelated later greeting.`;
+    const sent = await sendMessage({ projectId, sessionId, clientMessageId: answerMessageId, text, kind: 'session-direct' });
     if (sent.status === 'outcome-unknown') log.warn('agent question answer delivery outcome is unknown', { sessionId, itemId: request.itemId });
   }).catch((error: unknown) => log.error('agent question answer delivery failed', { sessionId, itemId: request.itemId, error: String(error) }));
 }

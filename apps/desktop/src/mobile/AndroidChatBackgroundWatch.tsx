@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 import { useDevicePreferences } from '@/lib/devicePreferences'
 import { useReplica, valueOf } from '@/lib/replica'
 import { systemPermission } from '@/lib/systemPermissions'
@@ -9,9 +8,7 @@ import { claimBackgroundWatch } from './backgroundWatchClaims'
 
 export function AndroidChatBackgroundWatch({ active }: { active: boolean }) {
   const remotePush = useAndroidPushConfirmed()
-  const { t } = useTranslation('main')
   const { chatMessages } = useDevicePreferences()
-  const label = t('settings.general.notificationsAndroidReceiving')
   const on = active && chatMessages && !remotePush && platform.capabilities.backgroundWatch && !!platform.subscribeAppActive
   // The notification permission is the device's replica (read again back in the foreground, and after a request below).
   const permission = valueOf(useReplica(systemPermission, on ? ['notifications'] : null))
@@ -30,18 +27,18 @@ export function AndroidChatBackgroundWatch({ active }: { active: boolean }) {
       unsubscribe()
       window.removeEventListener('gugu:android-notification-permission', requested)
     }
-  }, [on, label])
+  }, [on])
 
   useEffect(() => {
     // Claimed or released only in the foreground: the system does not let a foreground service start from the background.
     if (!on || !foreground || permission === undefined) return
     if (permission === 'granted') {
-      release.current ??= claimBackgroundWatch('chatNotifications', label, '')
+      release.current ??= claimBackgroundWatch('chatNotifications', { messages: true })
     } else {
       release.current?.()
       release.current = undefined
     }
-  }, [on, foreground, permission, label])
+  }, [on, foreground, permission])
 
   return null
 }
