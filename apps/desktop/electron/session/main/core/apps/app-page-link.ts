@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ExtensionBridgeResponse, ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { bindings, type SurfaceBinding } from '../app-pages/bindings';
 import { log } from '@main/lib/logger';
+import { windowAsker } from '../../../../server/window-calls';
 import { windowAppSelection } from './apps-root';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { hearOn } from './app-surface-events';
@@ -18,7 +19,7 @@ type BoundPageCall = {
   args: Record<string, unknown>;
   document: string;
 };
-type PageRequest =
+export type PageRequest =
   | { kind: 'closed'; pageId: number; document: string }
   | { kind: 'event'; pageId: number; document: string; event: ExtensionHostEvent }
   | { kind: 'broadcast'; appId: string; event: ExtensionHostEvent }
@@ -115,15 +116,14 @@ async function refreshWindowGrants(account: string): Promise<void> {
 }
 
 type Send = (request: PageRequest) => Promise<unknown>;
-let send: Send | null = null;
-export function setPageLink(call: Send | null): void { send = call; }
-export function pageLink(): Send | null { return send; }
+export const pageLink = (): Send | null => windowAsker('appBridge');
 
 export function postToWindow(request: PageRequest): void {
-  void send?.(request).catch((error: unknown) => log.warn('App page event was not delivered', { error }));
+  void pageLink()?.(request).catch((error: unknown) => log.warn('App page event was not delivered', { error }));
 }
 
 export async function windowPages(): Promise<[number, { extensionId: string; document: string }][]> {
+  const send = pageLink();
   if (!send) return [];
   try {
     const pages = await send({ kind: 'views' }) as { pageId: number; extensionId: string; document: string }[];
@@ -167,7 +167,7 @@ function followPage(window: Send, pageId: number, document: string, stopWatches:
 }
 
 export async function servePageCall(call: PageCall): Promise<ExtensionBridgeResponse> {
-  const window = send;
+  const window = pageLink();
   if (!window) throw new Error('Only a desktop account can serve App pages');
   if ('background' in call) return (await import('./app-bridge')).answerBackgroundCall(call.background, call.method, call.args);
   const [{ answerBoundPage, stopPageWatches }, { appProjections }] = await Promise.all([import('./app-bridge'), import('./app-projection-bridge')]);

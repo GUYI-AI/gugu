@@ -24,7 +24,7 @@ vi.mock('../../../apps/desktop/electron/permissions/password-beta-access', () =>
 }) }))
 vi.mock('../../../apps/desktop/electron/sessionpage/host-api/password-vault', () => ({ passwordGrantSubjects: () => [], passwordRequestPresentation: () => ({}) }))
 import { answerPasswordWindowCall, installPasswordBetaHost, passwordVaultOwnerChanged } from '../../../apps/desktop/electron/password-vault/beta-host'
-import { PASSWORD_AGENT_RPC, PASSWORD_WINDOW_CALL } from '../../../apps/desktop/electron/password-vault/server-delivery'
+import { PASSWORD_AGENT_RPC } from '../../../apps/desktop/electron/password-vault/server-delivery'
 import { passwordVaultOfWindow as vault, passwordWindowRelayHandlers } from '../../../apps/desktop/electron/password-vault/window-relay'
 
 const a = randomUUID(), b = randomUUID(), token = 'canary-github-token'
@@ -40,7 +40,7 @@ beforeEach(async () => {
   linked = true; failures = []
   // The link of account A's process: JSON, and the window knows whose process it is.
   h.callWindow = async (method, payload) => {
-    expect(method).toBe(PASSWORD_WINDOW_CALL)
+    expect(method).toBe('password')
     if (!linked) throw Object.assign(new Error('No window of this computer is connected'), { code: 'window_absent' })
     return JSON.parse(JSON.stringify(await answerPasswordWindowCall(JSON.parse(JSON.stringify(payload)), a).catch((error: { code: string; message: string }) => { throw Object.assign(new Error(error.message), { code: error.code }) }))) as unknown
   }

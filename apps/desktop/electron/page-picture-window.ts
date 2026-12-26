@@ -10,11 +10,9 @@ import { randomUUID } from 'node:crypto'
 import type { AppPicture } from '../src/session/shared/extensions/app-picture'
 import type { CardPreviewRequest, HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
 
-export const PAGE_PICTURE_WINDOW_CALL = 'pagePicture'
-
 type Scope = { chatId: string; itemId: string }
 export type CheckScope = (chatId: string, itemId: string) => Promise<Scope>
-type Ask =
+export type PagePictureAsk =
   | { op: 'look' }
   | { op: 'draw'; id: string; request: HtmlPreviewRequest | CardPreviewRequest; agentId?: string }
   | { op: 'scope'; id: string; scope?: Scope; error?: string }
@@ -28,7 +26,7 @@ export interface PagePictures {
 }
 
 /** The account process's end. */
-export function pagePicturesInWindow(call: (ask: Ask) => Promise<unknown>): PagePictures {
+export function pagePicturesInWindow(call: (ask: PagePictureAsk) => Promise<unknown>): PagePictures {
   const draw = async (request: HtmlPreviewRequest | CardPreviewRequest, signal: AbortSignal, card?: { agentId: string; checkScope: CheckScope }) => {
     signal.throwIfAborted()
     const id = randomUUID()
@@ -93,8 +91,7 @@ export function createPagePictureAnswer(pictures: PagePictures) {
   const accountGone = (account: string): void => {
     for (const [id, drawing] of drawings) if (drawing.account === account) end(id, drawing)
   }
-  const answer = async (params: unknown, account: string): Promise<unknown> => {
-    const ask = params as Ask
+  const answer = async (ask: PagePictureAsk, account: string): Promise<unknown> => {
     if (ask.op === 'look') return pictures.look()
     if (ask.op === 'draw') {
       const controller = new AbortController()

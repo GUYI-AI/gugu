@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SurfaceBinding } from '../app-pages/bindings';
-import { answerAppLink, sendAppLink, setAppLinkWindow } from './app-link-events';
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
+import { answerAppLink, sendAppLink } from './app-link-events';
 import { deliverToApp, flushQueuedSurfaceEvents } from './app-surface-events';
 
 const h = vi.hoisted(() => ({
@@ -12,7 +13,7 @@ vi.mock('electron', () => ({ webContents: { fromId: (id: number) => ({
   isDestroyed: () => false, send: id === 9 ? h.background : h.page,
 }) } }));
 vi.mock('./apps-root', () => ({ windowAppSelection: () => h.selection }));
-vi.mock('./app-background-registry', () => ({ appBackgroundWebContentsId: () => 9, postAppBackground: h.background }));
+vi.mock('./app-background-registry', () => ({ appBackgroundWebContentsId: () => 9, postAppBackground: (_id: number, event: unknown) => { h.background('', event); return true; } }));
 vi.mock('./app-bridge', () => ({ deliverToSessionFilePage: h.session }));
 
 const link = { kind: 'app' as const, appId: 'notes', tab: 'main', path: 'p', query: { mark: 'one' }, opened: { chat: 'room' } };
@@ -24,9 +25,10 @@ const binding = (itemId: string | null = null) => ({
 beforeEach(() => {
   h.selection = { accountId: 'A' };
   h.send.mockImplementation((request: unknown) => answerAppLink(request, 'A'));
-  setAppLinkWindow(h.send);
+  windowOverLink({ appLink: h.send });
 });
 afterEach(() => {
+  windowOverLink(null);
   h.bindings.clear();
   vi.clearAllMocks();
 });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import type { SurfaceBinding } from '../app-pages/bindings';
-import { answerPageLink, handBackgroundCall, handPageCall, releasePageDocument, resumePageLinks, servePageCall, setPageLink, type PageCall } from './app-page-link';
+import { answerPageLink, handBackgroundCall, handPageCall, releasePageDocument, resumePageLinks, servePageCall, type PageCall } from './app-page-link';
 
 const h = vi.hoisted(() => ({
   bindings: new Map<number, SurfaceBinding>(), owner: { accountId: 'A' }, request: vi.fn(), answer: vi.fn(),
@@ -27,7 +28,7 @@ const page = { extensionId: 'demo', pageId: 12, workspace: null, resourceChat: '
 beforeEach(() => {
   h.bindings.set(page.pageId, page);
   h.request.mockImplementation(servePageCall);
-  setPageLink(request => answerPageLink(JSON.parse(JSON.stringify(request)), 'A'));
+  windowOverLink({ appBridge: request => answerPageLink(request, 'A') });
 });
 afterEach(async () => {
   releasePageDocument(page.pageId);
@@ -35,7 +36,7 @@ afterEach(async () => {
   h.partitions.clear();
   await Promise.resolve();
   await Promise.resolve();
-  setPageLink(null);
+  windowOverLink(null);
   vi.resetAllMocks();
 });
 
@@ -82,11 +83,11 @@ it('reconciles live grants after a disconnect and leaves unchanged partitions al
 
 it('keeps the watch across a local link replacement, then tears it down on navigation', async () => {
   let attempts = 0;
-  setPageLink(async request => {
+  windowOverLink({ appBridge: async request => {
     if (request.kind === 'reconnected') return null;
     if (request.kind === 'closed' && ++attempts === 1) throw Object.assign(new Error('link ended'), { code: 'window_absent' });
     return answerPageLink(request, 'A');
-  });
+  } });
   h.answer.mockResolvedValue({ ok: true });
   await handPageCall(page, true, 'cloudSubscribe', {});
   expect(h.stop).not.toHaveBeenCalled();
