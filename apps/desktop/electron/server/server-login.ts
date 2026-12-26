@@ -33,8 +33,6 @@ import { adoptDeviceName, renameDevice, type DeviceLabelClient, type DeviceRpcCl
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession, type ServerSessionTokens } from './server-auth'
-import { cloudMintGrant } from './ssh-install/system'
-import type { RuntimeAuth } from '@gugu/core'
 import { storedPathPresent } from './stored-path'
 import { changeSignInUnderLock, ServerSignInBusyError, withServerSignInLock } from './desktop-account-control'
 import { AccountInstanceLock } from './server-account-instance-lock'
@@ -154,23 +152,6 @@ export async function redeemDesktopGrant(deviceCode: string, accountId: string, 
   if (userId !== accountId) throw new Error('The sign-in grant is for another account')
   writeStoredServerSession(tokens)
   clearSignedOutMark(dataDir)
-}
-
-/**
- * A fresh sign-in for the window's page of this account (accounts in their own processes, design §2), when the one the
- * window kept no longer renews: approved by this process's own sign-in (server-login/grant, as the window grants a
- * process) and redeemed for a session chain of the page's own — never this process's, which renews on its own.
- */
-export async function mintPageSignIn(getAuth: () => Promise<RuntimeAuth | null>, accountId: string): Promise<ServerSessionTokens> {
-  const minted = await cloudMintGrant(getAuth)({ hostname: os.hostname(), platform: process.platform, arch: process.arch, user: os.userInfo().username })
-  if ('error' in minted) throw new Error(`No sign-in grant for the page: ${minted.error}${minted.detail ? ` (${minted.detail})` : ''}`)
-  const polled = await postJson(functionsUrl('/poll'), { device_code: minted.deviceCode })
-  if (polled.status !== 200 || typeof polled.data.token_hash !== 'string') {
-    throw new Error(`The page's sign-in grant was refused: ${String(polled.data.error ?? `http_${polled.status}`)}`)
-  }
-  const tokens = await exchangeTokenHash(polled.data.token_hash, String(polled.data.type ?? 'magiclink'))
-  if (userIdFromSupabaseAccessToken(tokens.accessToken) !== accountId) throw new Error('The page\'s sign-in grant is for another account')
-  return tokens
 }
 
 /**

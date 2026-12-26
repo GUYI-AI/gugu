@@ -1,5 +1,5 @@
 /**
- * The desktop window runs each signed-in account's sessions in that account's own process (electron/account-process)
+ * The desktop window runs the signed-in account's sessions in that account's own process (electron/account-process)
  * when GUGU_ACCOUNT_PROCESS_MODE=1: by default in Beta and dev builds, not yet in production
  * (desktop-startup-environment.ts). A server runs its accounts its own way.
  */
@@ -12,8 +12,6 @@ export function accountProcessModeOn(env: NodeJS.ProcessEnv = process.env): bool
  * each change. `AccountProcessHome | null`; the renderer reaches that device over the local link.
  */
 export const ACCOUNT_PROCESS_HOME_CHANNEL = 'account-process:home'
-/** Each signed-in account's unread badge as its process counts it: asked (invoke) and pushed on each change (send). */
-export const ACCOUNT_UNREAD_CHANNEL = 'account-process:unread'
 
 /**
  * The window's account's process as a machine: its device is the machine reached over the local link. `deviceId` is null

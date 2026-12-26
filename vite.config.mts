@@ -34,7 +34,6 @@ import {
   extensionPreloadEntry,
 } from './scripts/build/product-build-entries.mts'
 import { editionAliases, editionGuard } from './scripts/edition/edition.mjs'
-import { regionAliases, regionGuard } from './scripts/region/region.mjs'
 import {
   EMDASH_EXTERNAL,
   SESSIONPAGE_NODE18_BANNER,
@@ -132,7 +131,6 @@ const changelogUrls = {
 
 const workspaceAliases = {
   ...editionAliases(),
-  ...regionAliases(),
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/desktop/src', import.meta.url)),
 }
@@ -208,7 +206,6 @@ const sessionMainVite: ElectronOptions['vite'] = {
     },
   },
   plugins: [
-    regionGuard(),
     {
       name: 'gugu-server-boot-preload',
       generateBundle() {
@@ -406,7 +403,7 @@ export const electronBuildEntries: ElectronOptions[] = [
       // The preload decides which trusted bridges exist (e.g. Settings → 密码 in Beta). Without the tier it reads
       // `typeof __GUGU_TIER__` at runtime, gets undefined, and silently withholds every Beta-only bridge.
       define: { __GUGU_TIER__: JSON.stringify(guguTier) },
-      plugins: [regionGuard(), deterministicModuleSideEffects()],
+      plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
       if (!viteOwnsElectronProcess) return
@@ -425,7 +422,7 @@ export const electronBuildEntries: ElectronOptions[] = [
         alias: workspaceAliases,
       },
       define: { __GUGU_TIER__: JSON.stringify(guguTier) },
-      plugins: [regionGuard(), deterministicModuleSideEffects()],
+      plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
       if (!viteOwnsElectronProcess) return
@@ -731,7 +728,6 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     editionGuard(),
-    regionGuard(),
     startupFirstFrame(isElectronTarget),
     pdfjsResources(),
     colorMixFallback(),

@@ -1,18 +1,14 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { listAgents, onAgentsSaved, type LocalAgentRecord } from '@gugu/core/local/state/agents';
 import { agentMayBelongTo, agentOwnerUserId } from '@gugu/core/local/state/agentOwner';
-import { resolveGuguHome } from '@gugu/core/local/state/paths';
-import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
-import { log } from '@main/lib/logger';
 import { sessions } from '@main/db/schema';
 import { SESSIONPAGE_SESSION_CACHE_KEY } from '../sessionpage/sessionpage-session-agent';
 
 /**
- * A task has one name: its agent identity's name. Until the session is bound to an identity that name
- * lives in the session's pending-bind record (`config.agentDisplayName`), written at creation, so every
- * session has a name from its first row and provisioning only ever binds the name the session carries.
- * Binding clears the record (renameSession.ts); unbinding writes the identity's last name back.
+ * A task has one name: its agent identity's name once bound, held on the roster (agents.json in GUGU_HOME). The session
+ * row keeps a copy with the identity's id (`config.agentDisplayName`, `config.agentUserId`), written at creation and by
+ * every change (renameSession.ts), so a row whose identity is in another Gugu home still has its name.
  */
 interface SessionNamer {
   /**
@@ -91,7 +87,7 @@ function replace(next: Map<string, BoundSessionName>): void {
   const changes: SessionNameChange[] = [];
   for (const [sessionId, entry] of next) {
     const previous = bound.get(sessionId);
-    if (previous?.name !== entry.name) changes.push({ sessionId, previous, next: entry });
+    if (previous?.name !== entry.name || previous.agentUserId !== entry.agentUserId) changes.push({ sessionId, previous, next: entry });
   }
   for (const [sessionId, previous] of bound) if (!next.has(sessionId)) changes.push({ sessionId, previous });
   bound = next;
@@ -116,15 +112,6 @@ export async function loadSessionNames(env: NodeJS.ProcessEnv = process.env): Pr
   await reproject(env);
 }
 
-/** Boot says once, loudly, which sessions this home cannot name and so leaves out of every list (@@@session-outside-home,
- * session-row-readers.ts `listedSessionRows`). */
-export async function reportSessionsOutsideHome(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
-  const rows = await db.select({ id: sessions.id, config: sessions.config }).from(sessions);
-  const outside = rows.filter((row) => knownSessionName(row) === undefined).map((row) => row.id);
-  if (outside.length) log.error(`${outside.length} session(s) have no name in this Gugu home and are left out of every list`, { guguHome: resolveGuguHome(env), sessionIds: outside });
-  return outside;
-}
-
 /** The host says who is signed in (sign-in, sign-out, account switch): it picks between two accounts' bindings of one task. */
 export async function setSessionNameOwner(ownerUserId: string | null, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   owner = ownerUserId;
@@ -144,36 +131,12 @@ export function hasPendingSessionNames(): boolean {
 
 type NamedRow = { id: string; config?: { agentDisplayName?: string } | null };
 
-/** The one name of a session, decided by its state: bound to an identity → that identity's name; otherwise its pending-bind record. */
+/** The one name of a session: its identity's while the roster here has it, otherwise the row's. */
 export function knownSessionName(row: NamedRow): string | undefined {
   return boundSessionName(row.id)?.name ?? (row.config?.agentDisplayName?.trim() || undefined);
 }
 
-/** {@link knownTaskName}, where a session without one is a defect at its creating entry. */
+/** {@link knownSessionName} to show: a row without one (see `agentDisplayName`, session-config.ts) goes by its id. */
 export function sessionName(row: NamedRow): string {
-  const name = knownSessionName(row);
-  if (!name) throw new SessionOutsideHomeError(row.id);
-  return name;
-}
-
-/**
- * @@@session-outside-home - A session this Gugu home cannot name. A session that was never bound carries the name it
- * was created with, so one with no name here is bound to an agent identity whose roster record is not in this home
- * (another GUGU_HOME, or a record removed by another process). It is in no list, a read of it by id is refused with
- * this, and nothing starts or delivers to it here: starting it would provision a second identity for an agent that
- * exists. Stop still stops it (its result carries no name).
- * Its message leads with the code: an agent's tool error carries only the message (register-gugu-tool.mjs).
- */
-export class SessionOutsideHomeError extends Error {
-  readonly code = 'session_outside_home';
-  constructor(readonly sessionId: string) {
-    super(`session_outside_home: Session ${sessionId} has no name in this Gugu home (${resolveGuguHome()}): its agent identity is in another Gugu home, so it is not read, started or delivered to here`);
-    this.name = 'SessionOutsideHomeError';
-  }
-}
-
-/** The one check before a session is started or delivered to: refused, with nothing queued or provisioned, when this home cannot name it. */
-export function assertSessionInHome(sessionId: string): void {
-  const row = db.select({ id: sessions.id, config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
-  if (row) sessionName(row);
+  return knownSessionName(row) ?? `Session ${row.id.slice(0, 8)}`;
 }

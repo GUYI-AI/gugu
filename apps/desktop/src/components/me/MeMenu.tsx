@@ -227,8 +227,8 @@ export function SpaceMark({ space }: { space: Space }) {
  * msg:7735419f, the plain switcher): the ones a click switches to, as the menu's last group, next to my avatar
  * (msg:1dd21c22); one row each, personal first. ❌ A row for the account shown (msg:a8284c0e): 「个人」 is there only
  * while an organization is shown, to go back. ❌ 「团队」 beside an organization's name: its drawn face says it, a personal
- * account has the house. One whose own process counts unread messages has the dot; one this computer can no longer sign
- * in is faded and says so — a click signs it in again. Create or join a team is the group's 「+」.
+ * account has the house. One this computer can no longer sign in is faded and says so — a click signs it in again. Create
+ * or join a team is the group's 「+」.
  */
 export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
   const joinOptions = edition.me.useJoinOptions()
@@ -244,7 +244,6 @@ export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: {
     {rows.map(({ space, title, subtitle }) => <MeRow key={space.accountId} data-testid="me-space"
       data-account={space.accountId} data-signed-out={space.signedOut || undefined}
       icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || space.kind === 'personal' ? subtitle : null}
-      badge={space.unread && !space.signedOut ? 1 : 0}
       onClick={() => { if (space.signedOut) onSignInAgain(space); else onSwitch(space) }} />)}
   </div>
 }
@@ -308,12 +307,11 @@ function MeUsage({ signedIn, balance, low, managed, onClick }: {
 }
 
 /**
- * My spaces, and what my menu shows of them. shuxue msg:1dd21c22: with no other account the menu is today's, plus
+ * Whether other accounts are signed in here. shuxue msg:1dd21c22: with no other account the menu is today's, plus
  * the create-or-join row; with one, the others are a group at the menu's foot, next to my avatar.
  */
-function useSpaceRows(shownId: string | null) {
-  const others = useSpaces(shownId).filter(space => space.accountId !== shownId)
-  return { unread: others.some(space => space.unread && !space.signedOut), others: others.length > 0 }
+function useHasOtherSpaces(shownId: string | null): boolean {
+  return useSpaces(shownId).some(space => space.accountId !== shownId)
 }
 
 /** My avatar at the foot of the sidebar (my name beside it unless on the rail), with a dot when something waits. */
@@ -405,7 +403,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   const [level, setLevel] = useState<'menu' | 'create-or-join'>('menu')
   const [dialog, setDialog] = useState<SpaceDialog | null>(null)
   const shownId = switcher ? user?.id ?? null : null
-  const { unread, others } = useSpaceRows(shownId)
+  const others = useHasOtherSpaces(shownId)
   const createOrJoin = () => setLevel('create-or-join')
   useDescribeShownSpace(shownId)
   const setMenuOpen = (next: boolean) => { setOpen(next); if (!next) setLevel('menu') }
@@ -414,7 +412,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   return (<>
     {switcher && primary && <MeSpaceCommandsBinding open={() => setOpen(true)} switchTo={switchTo} />}
     <Popover.Root open={open} onOpenChange={setMenuOpen}>
-      <MeTrigger rail={rail} open={open} face={face(40)} name={name} dot={pendingContactsCount > 0 || unread} />
+      <MeTrigger rail={rail} open={open} face={face(40)} name={name} dot={pendingContactsCount > 0} />
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>
         {/* @@@me-menu-flat - my menu is a menu (shuxue 12-18, plan A): the menu's surface, rows and long-list cap. ❌ cards on
             a grey frame. */}

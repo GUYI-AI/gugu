@@ -7,7 +7,7 @@ import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { sessionEvents } from './session-events';
-import { boundSessionName, onSessionNamesChanged, sessionName, sessionNamer } from './session-name';
+import { boundSessionName, knownSessionName, onSessionNamesChanged, sessionName, sessionNamer } from './session-name';
 
 /**
  * Renaming a task renames its one name (session-name.ts): a bound session's identity, otherwise its
@@ -74,7 +74,9 @@ async function writeSessionName(sessionId: string, rawName: string, source: 'man
   }
   const row = readRow(sessionId);
   if (!row) throw new Error(`Session ${sessionId} not found`);
-  const current = sessionName(row);
+  const current = knownSessionName(row);
+  // A row without a name is bound to an identity this home does not have: naming it here would let a start mint a second one.
+  if (!current) throw new Error(`session_outside_home: session ${sessionId}'s agent identity is not in this Gugu home, so it is not renamed here`);
   if (current === name) return false;
   if (source === 'auto' && !isAgentDefaultName(current, row.provider)) return false;
   const bound = boundSessionName(sessionId);
@@ -125,20 +127,19 @@ function isFirstPromptEcho(title: string, firstUtterance: string | undefined): b
     || (prompt.length >= 20 && head.startsWith(prompt));
 }
 
-// A bound name changed on the roster (rename here, publish, another device, provisioning). The task has
-// one name at a time: binding clears the pending-bind record; unbinding (removal) writes the identity's
-// last name back into it, which is also the name a new identity of the task takes. Archiving keeps the binding.
+// A binding or its name changed on the roster (rename here, publish, another device, provisioning, removal; at boot,
+// every binding). The row follows: the current name, and the identity's id until it is unbound, when the row keeps the
+// identity's last name, which a new identity of the task takes. Archiving keeps the binding.
 onSessionNamesChanged((changes) => {
   for (const { sessionId, previous, next } of changes) {
     const row = readRow(sessionId);
     if (!row) continue;
-    if (next && row.config?.agentDisplayName !== undefined) {
-      const { agentDisplayName: _bound, ...config } = row.config;
+    const name = (next ?? previous!).name;
+    // `config` reads as null when the stored JSON cannot be read here (a newer version wrote it): never write over it.
+    if (row.config && (row.config.agentDisplayName !== name || row.config.agentUserId !== next?.agentUserId)) {
+      const config = { ...row.config, agentDisplayName: name, agentUserId: next?.agentUserId };
       db.update(sessions).set({ config }).where(eq(sessions.id, sessionId)).run();
     }
-    if (!next && previous && row.config?.agentDisplayName !== previous.name) {
-      db.update(sessions).set({ config: { ...row.config!, agentDisplayName: previous.name } }).where(eq(sessions.id, sessionId)).run();
-    }
-    announceSessionName(sessionId, row.projectId, next?.name ?? previous!.name);
+    announceSessionName(sessionId, row.projectId, name);
   }
 });

@@ -24,7 +24,7 @@ export function readPageSpace(value: unknown): PageSpace {
  * renews it once it shows that account again (design §2).
  * The switcher's rows come from plain files beside it (`<id>.json`: the email; `<id>.space.json`: what its page said it
  * is), so listing never reads a token, and a sign-in file that does not read fails that one switch alone: it is
- * forgotten and the account's process grants the page a fresh sign-in (or the person signs in again).
+ * forgotten and the person signs in again.
  */
 export function createPageSignIns(userData: string) {
   const log = createLogger('account-process/page-sign-ins')

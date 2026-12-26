@@ -8,7 +8,6 @@ import { nativePendingInputLookup } from '@main/core/sessions/session-pending-hi
 import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
 import { createPtyLegAdapter } from '@main/core/sessions/session-life-pty'
 import { forkStore, runtimeFork, runtimeForks, runtimeForksOf, sessionLeg } from '@main/core/sessions/session-life-forks'
-import { assertSessionInHome } from '@main/core/sessions/session-name'
 import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent'
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
 import type { LifeView } from '@shared/core/sessions/session-life'
@@ -41,7 +40,6 @@ export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeV
     },
     removed: sessionId => log.info('session-life: session removed', { sessionId }),
     failed: (sessionId, error) => log.error('session-life: failure', { sessionId, error: String(error) }),
-    refuseOutsideHome: assertSessionInHome,
     logger: log,
     now: Date.now,
   })

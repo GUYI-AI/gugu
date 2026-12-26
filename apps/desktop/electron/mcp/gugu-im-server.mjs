@@ -66,8 +66,8 @@ import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
 import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE, transcriptionArgs, transcriptionFilename } from './gugu-audio-transcription'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
-import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold } from '../../../../packages/core/src/local/agent/agentInstructions'
+import { effectiveGroupRules, recordSessionContextRules, recordSessionRulesUnread } from '../../../../packages/core/src/local/agent/groupRules'
+import { agentInstructionsBlock, instructionsTold, readAgentInstructions, recordInstructionsTold, recordInstructionsUntold } from '../../../../packages/core/src/local/agent/agentInstructions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { marketExpertCopy } from '../../src/session/shared/extensions/market-experts'
 
@@ -1005,6 +1005,10 @@ export async function sessionContextOf(context, injected = {}) {
   if (context.kind !== 'social' || context.forkOf !== undefined) return ''
   const deps = createDeps(context, injected)
   const agentId = context.agentId
+  // Until this read succeeds nothing counts as told: if it fails, the next delivery tells the rules and instructions.
+  const instructionsBefore = instructionsTold(agentId)
+  recordSessionRulesUnread(agentId)
+  recordInstructionsUntold(agentId)
   const [rows, chats, expert, instructions] = await Promise.all([
     deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
     myChats(deps),
@@ -1023,7 +1027,7 @@ export async function sessionContextOf(context, injected = {}) {
   // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
   recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
   // Its instructions too: a later delivery tells them again only when they change. The settings page shows them in effect.
-  const instructionsBlock = agentInstructionsBlock(instructions, instructionsTold(agentId))
+  const instructionsBlock = agentInstructionsBlock(instructions, instructionsBefore)
   recordInstructionsTold(agentId, instructions.hash)
   const lines = [
     `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
