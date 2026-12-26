@@ -34,6 +34,11 @@ describe('tool row projection', () => {
   it("names a phone agent's file read by the file it opened", () => {
     const call = { ...fixture, kind: 'mcp-tool-call', server: 'gugu', tool: 'phone_file_read', rawInput: '{"file_path":"sales.csv"}' } as ToolNode;
     expect(project(call)).toMatchObject({ name: translate('transcript.read'), inputSummary: 'sales.csv' });
+    // A chat file's link is not shown: the row asks the host for the file's name.
+    const link = 'gugu-file://0b6f0c1e-7a52-4c1b-9d0e-2f3a4b5c6d7e';
+    const linked = project({ ...call, rawInput: JSON.stringify({ file_path: link, offset: 8192 }) } as ToolNode);
+    expect(linked.file).toBe(link);
+    expect(linked.inputSummary).toBeUndefined();
   });
 
   it('keeps provider summary and output ahead of raw fallbacks while retaining the raw request', () => {

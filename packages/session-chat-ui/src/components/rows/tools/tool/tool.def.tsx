@@ -5,14 +5,16 @@ import type { SegmentCtx } from '@session-chat/core/units';
 import { defineUnit } from '@session-chat/core/units';
 import { pxTokens } from '@session-chat/styles/px-tokens';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
-import { createMemo } from 'solid-js';
+import { createEffect, createMemo, onCleanup } from 'solid-js';
 import { toolCallLabel } from '@gugu/session-core/acp/client';
 import type { ChatToolCall, ToolNode } from '@session-chat/model';
 import { deriveToolInputSummary } from '@gugu/session-core/session-record/tool-input-summary';
 import { Tool } from './Tool';
 import { toolRoot, toolVars, type ToolStyleVars } from './tool.css';
 import { toolActivationNames } from '@session-chat/lib/tool-activation';
-import { isPhoneFileRead } from '@session-chat/state/tool-run';
+import { isPhoneFileRead, phoneReadFile } from '@session-chat/state/tool-run';
+import { useCaches } from '@session-chat/components/contexts/CachesContext';
+import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import {
   hasToolPayload,
   layoutToolPayload,
@@ -73,6 +75,7 @@ export function toolFromItem(item: ToolNode, ctx: SegmentCtx): ChatToolCall {
   //
   // ⚠️ 兜底,不是替代:供应商自己说的话优先,这里只在它没说时补位。
   const resolvedSummary = inputSummary ?? deriveToolInputSummary(base?.rawInput);
+  const file = item.kind === 'mcp-tool-call' ? phoneReadFile(item) : undefined;
   // `outputText` before `rawOutput`: content blocks are the channel the provider
   // meant to be read, rawOutput is whatever the vendor happened to return.
   //
@@ -92,7 +95,7 @@ export function toolFromItem(item: ToolNode, ctx: SegmentCtx): ChatToolCall {
     ...(toolNames.length ? { toolNames } : {}),
     status: 'status' in item ? item.status : 'done',
     awaitingPermission: base ? ctx.pendingToolCallIds().has(base.toolCallId) : false,
-    inputSummary: resolvedSummary,
+    ...(file ? { file } : { inputSummary: resolvedSummary }),
     ...(base?.rawInput !== undefined ? { request: base.rawInput } : {}),
     ...(result !== undefined ? { result } : {}),
   };
@@ -159,6 +162,14 @@ function ToolUnitRender(props: { data: ChatToolCall; ctx: RenderCtx; vars: ToolV
   const totalH = () => props.vars.rowH + (payload() ? payload()!.panelH + panelChromeH(props.vars) : 0);
   const codeLineH = () => mCtx()?.theme.fonts.code.lineHeight ?? 0;
 
+  const caches = useCaches();
+  const commands = useCommands();
+  // The host reads the file while this row shows it, as it does for a file a message links.
+  createEffect(() => {
+    const shown = props.data.file && commands().onFileLinksShown?.([props.data.file]);
+    if (shown) onCleanup(shown);
+  });
+
   const styleVars = (): ToolStyleVars => ({ rowH: props.vars.rowH, height: totalH() });
 
   return (
@@ -169,6 +180,7 @@ function ToolUnitRender(props: { data: ChatToolCall; ctx: RenderCtx; vars: ToolV
     >
       <Tool
         item={props.data}
+        summary={props.data.file ? caches.fileName(props.data.file) : props.data.inputSummary}
         collapsible={hasToolPayload(props.data)}
         expanded={isExpanded()}
         payload={payload()}
