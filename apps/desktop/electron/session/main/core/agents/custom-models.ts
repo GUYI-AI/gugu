@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, customModelSentEffort, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelRefFromOption, customModelSentEffort, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
@@ -690,7 +690,7 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
     apiKey, endpoint,
     models, protocol: selected.harnessProtocol ?? protocol, capabilities: selectedEntry, entries, routeId,
     upstreamEndpoint: upstream.baseUrl, supportsToolSearch, servesClaude: knowsClaudeModel(meta, ref.modelId), removed: meta.removed, ...(selected.harnessProtocol ? { converted: true } : {}),
-    ...(config?.effort && customModelEfforts(selectedEntry, pluginRegistry.get(providerId)?.capabilities.effort)?.includes(config.effort) ? { effort: config.effort } : {}),
+    effort: config?.effort ? customModelSentEffort(selectedEntry ?? {}, pluginRegistry.get(providerId)?.capabilities.effort, config.effort) ?? undefined : undefined,
   };
 }
 

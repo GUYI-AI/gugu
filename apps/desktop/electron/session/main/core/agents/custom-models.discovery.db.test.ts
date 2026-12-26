@@ -531,3 +531,13 @@ it('starts Pi with the readable models while another saved key cannot be read', 
   refuseKeyOf(locked.credentialRef);
   expect(await offered()).toEqual(['n']);
 });
+
+it('hands an engine that reads its level from the launch file the level the chat shows', async () => {
+  const saved = await saveCustomModel({ name: 'Relay', preset: null, apiUrl: ACME, apiKey: KEY,
+    endpoints: [{ protocol: 'openai-chat-completions', baseUrl: ACME }], models: [{ id: 'relay', efforts: ['low', 'medium'] }] });
+  const ref = { kind: 'custom' as const, connectionId: saved.id, modelId: 'relay' };
+  state.fixture!.db.insert(sessions).values({ id: 'recorded-high', projectId: 'project', provider: 'opencode', runtime: 'pty',
+    config: { version: '1', type: 'pty', model: customModelOptionId(ref), effort: 'high' } }).run();
+  expect((await resolveCustomModel('opencode', 'recorded-high'))?.effort).toBe('medium');
+  expect(await customModelArmedEffort('opencode', ref, 'high')).toBe('medium');
+});

@@ -262,6 +262,16 @@ describe('the level sent for a recorded one the model cannot be given', () => {
     expect(customModelSentEffort({ efforts: ['low', 'medium'], defaultEffort: 'high' }, harness, 'xhigh')).toBe('medium');
   });
 
+  it('is the lowest level for someone who switched thinking off, when off is no longer listed', () => {
+    for (const off of ['none', 'off']) {
+      expect(customModelSentEffort({ ...listed('none', 'low', 'high'), efforts: ['low', 'medium', 'high'], defaultEffort: 'high' }, harness, off)).toBe('low');
+    }
+  });
+
+  it('leaves a reset to the engine default alone', () => {
+    expect(customModelSentEffort(listed('none', 'low', 'high'), harness, 'default')).toBe('default');
+  });
+
   it('is the recorded one whenever the model can be given it', () => {
     expect(customModelSentEffort(listed('none', 'high'), harness, 'none')).toBe('none');
     expect(customModelSentEffort({ efforts: ['high'], persistent: true }, harness, 'persistent')).toBe('persistent');

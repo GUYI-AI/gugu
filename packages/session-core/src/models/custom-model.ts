@@ -207,13 +207,16 @@ export function customModelDefaultEffort(
   return entry?.defaultEffort && levels?.includes(entry.defaultEffort) ? entry.defaultEffort : undefined;
 }
 
-/** The levels that think, lowest first; off (`none`, `off`) is deliberately not one. */
+/** Thinking switched off, as the engines name it. */
+const OFF = ['none', 'off'];
+/** The levels that think, lowest first; off is deliberately not one. */
 const THINKING_LADDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 
 /**
  * The level a session on this model runs at when `recorded` is asked for: what a start sends and what a stopped chat
  * shows. A recorded level the model cannot be given (unchecked since, or Persistent on a CLI that does not name it)
- * becomes the chosen default, else High, else the highest below High, else the lowest above it. Thinking is never
+ * becomes the chosen default, else High, else the highest below High, else the lowest above it; a recorded off becomes
+ * the lowest level. Thinking is never
  * switched off, and Persistent never chosen, for the person. Null: the model offers no levels.
  */
 export function customModelSentEffort(
@@ -223,9 +226,11 @@ export function customModelSentEffort(
 ): string | null {
   const levels = customModelEfforts(entry, harnessEffort);
   if (!levels) return null;
-  if (levels.includes(recorded)) return recorded;
+  // `default` is the engine's own level, not one of the model's (what OpenCode's and Kilo's reset records).
+  if (recorded === 'default' || levels.includes(recorded)) return recorded;
   const high = THINKING_LADDER.indexOf('high') + 1;
-  return customModelDefaultEffort(entry, levels)
+  return (OFF.includes(recorded) ? THINKING_LADDER.find((level) => levels.includes(level)) : undefined)
+    ?? customModelDefaultEffort(entry, levels)
     ?? THINKING_LADDER.slice(0, high).reverse().find((level) => levels.includes(level))
     ?? THINKING_LADDER.slice(high).find((level) => levels.includes(level))
     ?? levels.find((level) => level !== PERSISTENT)
