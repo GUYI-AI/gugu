@@ -59,6 +59,12 @@ export type MessagePreviewPayload = {
   ended: TranscriptTurnOutcome | null;
   entries: MessagePreviewEntry[];
   at: number;
+  /**
+   * The card's top line: tool calls in the last five minutes, and when the agent last did anything (host clock).
+   * Both are absent from an older host.
+   */
+  toolCalls?: number;
+  activeAt?: number | null;
   /** 宿主读不到这条会话(如 `record_not_found`):带上时间线服务的原错误码,其余字段是空投影。 */
   error?: { code: string; message: string };
 };
@@ -148,6 +154,29 @@ function pushItemEntries(
   } else if (isToolNode(item)) {
     push({ kind: 'tool', id: item.id, state: stateOfTool(item), count: 1 });
   }
+}
+
+/** When an item shows the agent doing something. A prompt is someone else's doing. */
+function agentTimes(item: TranscriptItem): (number | undefined)[] {
+  if (item.kind === 'tool-group') return item.children.flatMap(agentTimes);
+  if (item.kind === 'message') return item.role === 'assistant' ? [item.at] : [];
+  if (item.kind === 'thinking') return [item.startedAt];
+  return isToolNode(item) ? [item.at, item.completedAt, ...(item.children ?? []).flatMap(agentTimes)] : [];
+}
+
+/**
+ * The card's top line, read from the same snapshot as its entries. Presence has its own copy of the recent actions, but
+ * that reaches a viewer only when the agent's state changes, so through one long turn it stands still.
+ */
+export function previewActivityLine(snapshot: {
+  turns: readonly TranscriptTurn[];
+  recentActions?: readonly string[];
+  lastActionAt?: number | null;
+}): Required<Pick<MessagePreviewPayload, 'toolCalls' | 'activeAt'>> {
+  const times = snapshot.turns.flatMap((turn) => [turn.endedAt, ...turn.items.flatMap(agentTimes)]);
+  // `lastActionAt` has the subagents' calls too, which are not among the turns' items.
+  const known = [snapshot.lastActionAt, ...times].filter((time): time is number => typeof time === 'number');
+  return { toolCalls: snapshot.recentActions?.length ?? 0, activeAt: known.length ? Math.max(...known) : null };
 }
 
 function previewNow(running: boolean, lastItem: TranscriptItem | undefined): MessagePreviewStateKey | null {

@@ -268,7 +268,7 @@ export const InstallSection = observer(function InstallSection({
     {switchConfirmation}
   </>;
   return (
-    <AgentAdvancedSection agentId={agentId} registries={registries} registry={selectedSource.registry}
+    <AgentAdvancedSection agentId={agentId} canSandbox={agentPayload?.capabilities.sandbox === true} registries={registries} registry={selectedSource.registry}
       onRegistryChange={onRegistryChange} render={(advanced, reset) => renderPage ? renderPage({
         installed, program, advanced, hasUpdate: hasUpdate || !!upgrade, busy, reset,
         uninstall,

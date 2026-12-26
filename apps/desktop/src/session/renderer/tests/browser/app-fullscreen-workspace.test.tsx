@@ -18,6 +18,9 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { EXTENSION_API_VERSION, parseExtensionManifest } from '@shared/extensions/manifest';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+import { followRendererSession } from '@/lib/replica';
+
+followRendererSession('SIGNED_IN', 'me');
 
 // Real resident placement and pane DOM; only the Electron bridge is replaced.
 // Chromium has no Electron webview process: the native document/PDF cells cover

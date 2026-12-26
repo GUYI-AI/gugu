@@ -284,8 +284,9 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
 
   const call = async (deviceId: string, caller: RemoteCaller, action: Action, signal?: AbortSignal): Promise<unknown> => {
     const sessionCaller = 'kind' in caller ? null : caller
-    // A separate method makes old hosts reject thinking before they can silently discard it.
-    const channel = action.action === 'spawn' && action.thinking !== undefined ? 'agentSession.spawnWithThinking' : `agentSession.${action.action}`
+    // A separate method makes old hosts reject what they would silently discard: the sandbox (thinking goes with it), or thinking.
+    const spawned = action.action === 'spawn' ? action : undefined
+    const channel = `agentSession.${spawned?.sandbox !== undefined ? 'spawnSandboxed' : spawned?.thinking !== undefined ? 'spawnWithThinking' : action.action}`
     const appFacts = action.action === 'app_call' ? factsForAppCall() : null
     // A page's call that only reads goes out beside the cloud computer's state; one that changes something waits for it
     // (refused after, it may have been done already).

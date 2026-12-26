@@ -196,6 +196,16 @@ describe('captureExternalForks — chained external forks in one sweep', () => {
     expect(child?.config).toMatchObject({ permissionMode: 'read-only' });
   });
 
+  it('a fork the engine made of a sandboxed session is sandboxed, and so is a fork of that fork', async () => {
+    await fixture.db.update(sessions)
+      .set({ config: { version: '1', type: 'pty', agentDisplayName: '母会话', permissionMode: 'edit', sandbox: true } })
+      .where(eq(sessions.id, PARENT));
+    await captureExternalForks(projectId, PARENT);
+
+    const rows = await fixture.db.select().from(sessions);
+    expect([CHILD, GRANDCHILD].map((id) => rows.find((row) => row.id === id)?.config?.sandbox)).toEqual([true, true]);
+  });
+
   it('does not recapture a permanently deleted task while its transcript survives', async () => {
     const removedId = randomUUID();
     const dir = claudeTranscriptDirFor(await realpath(workspace));

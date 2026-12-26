@@ -401,6 +401,7 @@ export const provider = registerPluginBehavior(plugin, {
         env: {
           ELECTRON_RUN_AS_NODE: '1',
           GUGU_CODEX_BIN: codexBin,
+          ...(ctx.sandboxed ? { GUGU_CODEX_OUTER_SANDBOX: '1' } : {}),
           ...(process.env.GUGU_APP_VERSION ? { GUGU_APP_VERSION: process.env.GUGU_APP_VERSION } : {}),
           // @@@5380 agent 事件 hook 的 `notify` 回调 —— 桥把它并进 thread-open 的 `config`
           // map(与 MCP 同一扇门),❌ 不拼 argv `-c`:#5363 已经把这条腿的 MCP 从 argv 迁走,
