@@ -11,7 +11,6 @@
 // ORDER IS LOAD-BEARING: entries are matched top-to-bottom with @rollup/plugin-alias semantics
 // (`import === key || import.startsWith(key + '/')`); `@` stays last.
 import { fileURLToPath } from 'node:url'
-import { regionAliases } from '../../../../scripts/region/region.mjs'
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 // sessionpage/ -> electron/ -> desktop/ -> apps/ -> <repo root>
@@ -27,7 +26,6 @@ void HERE
 /** @type {Array<[string, string]>} ordered [aliasKey, absoluteTarget] */
 export const emdashAliasEntries = [
   // --- @gugu/core: the session packages import the Gugu core too (same target as tsconfig paths) ---
-  ...Object.entries(regionAliases()),
   ['@gugu/core', `${PKGS}/core/src`],
   // --- app-internal directory aliases (prefix targets) ---
   ['@main', `${SESSION_MAIN_ROOT}/main`],
