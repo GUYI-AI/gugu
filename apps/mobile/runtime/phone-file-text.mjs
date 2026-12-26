@@ -44,7 +44,7 @@ export const phoneLinkedTextTool = (invoke, decode) => ({
     const answer = await invoke('phone_file_read', { file_path: args.file_path }, callId, signal)
     if (answer.ok !== true) throw fail(answer.code, answer.message)
     const { text, bytes, firstBytes, sha256 } = answer.data
-    const read = text === undefined || text === null ? await readText(firstBytes, (encoding) => { const text = decode(bytes, encoding); return typeof text === 'string' && !text.includes('\0') ? { text } : null }) : { text }
+    const read = typeof text === 'string' ? { text } : await readText(firstBytes, (encoding) => { const text = decode(bytes, encoding); return typeof text === 'string' && !text.includes('\0') ? { text } : null })
     const characters = Array.from(read.text.replace(/^\ufeff/, ''))
     return textPageAnswer({ file_path: args.file_path, sha256, ...(read.encoding && { encoding: read.encoding }) }, { ...page, text: characters.slice(page.offset, page.offset + page.limit).join(''), total: characters.length })
   },

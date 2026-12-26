@@ -12,10 +12,10 @@ const link = 'gugu-file://4f6dac4f-a3f2-48da-9876-d3a4567d8b64'
 /** One table with a full-width yen sign, full-width brackets and rare characters, as the ways Excel and editors save text write it. */
 const table = '产品,门店,金额\r\n手冲壶,朝阳（一店）,￥165186\r\n龘喆茶,㛃𬭎里,￥54300\r\n'
 const saved = {
-  'CSV on a Chinese computer': ['svrGtyzDxbXqLL3wtu4NCsrWs+W6+Cyzr9H0o6jSu7Xqo6kso6QxNjUxODYNCv2ThrSy6CyCMLcxmTOpMsDvLKOkNTQzMDANCg==', table],
-  'CSV UTF-8': ['77u/5Lqn5ZOBLOmXqOW6lyzph5Hpop0NCuaJi+WGsuWjtizmnJ3pmLPvvIjkuIDlupfvvIks77+lMTY1MTg2DQrpvpjllobojLYs45uD8KytjumHjCzvv6U1NDMwMA0K', table],
-  'Unicode Text': ['//6nTsFUCQDolZdeCQDRkZ2YDQAKAEtislH2WAkAHWczlgj/AE6XXgn/CQDl/zEANgA1ADEAOAA2AA0ACgCYn4ZVNoMJAMM2cthO38yRCQDl/zUANAAzADAAMAANAAoA', table.replaceAll(',', '\t')],
-  'Unicode Text, big-endian': ['/v9Op1TBAAmV6F6XAAmR0ZidAA0ACmJLUbJY9gAJZx2WM/8ITgBel/8JAAn/5QAxADYANQAxADgANgANAAqfmFWGgzYACTbD2HLfTpHMAAn/5QA1ADQAMwAwADAADQAK', table.replaceAll(',', '\t')],
+  'CSV on a Chinese computer': ['svrGtyzDxbXqLL3wtu4NCsrWs+W6+Cyzr9H0o6jSu7Xqo6kso6QxNjUxODYNCv2ThrSy6CyCMLcxmTOpMsDvLKOkNTQzMDANCg==', table, 'gb18030'],
+  'CSV UTF-8': ['77u/5Lqn5ZOBLOmXqOW6lyzph5Hpop0NCuaJi+WGsuWjtizmnJ3pmLPvvIjkuIDlupfvvIks77+lMTY1MTg2DQrpvpjllobojLYs45uD8KytjumHjCzvv6U1NDMwMA0K', table, 'utf-8'],
+  'Unicode Text': ['//6nTsFUCQDolZdeCQDRkZ2YDQAKAEtislH2WAkAHWczlgj/AE6XXgn/CQDl/zEANgA1ADEAOAA2AA0ACgCYn4ZVNoMJAMM2cthO38yRCQDl/zUANAAzADAAMAANAAoA', table.replaceAll(',', '\t'), 'utf-16le'],
+  'Unicode Text, big-endian': ['/v9Op1TBAAmV6F6XAAmR0ZidAA0ACmJLUbJY9gAJZx2WM/8ITgBel/8JAAn/5QAxADYANQAxADgANgANAAqfmFWGgzYACTbD2HLfTpHMAAn/5QA1ADQAMwAwADAADQAK', table.replaceAll(',', '\t'), 'utf-16be'],
 }
 
 async function onAndroid(bytes, name, page = {}) {
@@ -51,11 +51,10 @@ test('a file the phone does not read is refused in the native words', async () =
 const decode = (base64, encoding) => { try { return new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(Buffer.from(base64, 'base64')) } catch { return null } }
 const stored = (bytes) => phoneLinkedTextTool(async () => ({ ok: true, data: { bytes: bytes.toString('base64'), firstBytes: [...bytes.subarray(0, 2)], sha256: 'sum' } }), decode)
 
-for (const [kind, [base64, text]] of Object.entries(saved)) {
-  test(`both phones read a table saved as ${kind}`, async () => {
+for (const [kind, [base64, text, encoding]] of Object.entries(saved)) {
+  test(`both phones read a table saved as ${kind}, and say in which encoding`, async () => {
     const bytes = Buffer.from(base64, 'base64')
-    assert.equal((await stored(bytes).execute('iPhone', { file_path: link })).details.text, text)
-    assert.equal((await onAndroid(bytes, 'table.csv')).text, text)
+    for (const read of [(await stored(bytes).execute('iPhone', { file_path: link })).details, await onAndroid(bytes, 'table.csv')]) assert.deepEqual([read.text, read.encoding], [text, encoding])
   })
 }
 
