@@ -279,7 +279,7 @@ export function createEmdashPtyChatStartupEnvelope({ sessionpageProvisionDeps, l
       projectId: request.projectId,
     })
     // The terminal leg is not in session-life yet (⑤): its first turn is rendered here, once.
-    return renderFirstTurn(request.text.trim(), delivered.render).text
+    return (text) => renderFirstTurn(text.trim(), delivered.render).text
   }
 }
 

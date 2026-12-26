@@ -361,27 +361,6 @@ export const contactsService = {
     return readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')))
   },
 
-  async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {
-    const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_public', {
-      p_agent_user_id: agentUserId,
-      p_agent_public: agentPublic,
-    })
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return data as ContactUser
-  },
-
-  /** Whether the agent answers the people it cannot reply to (its host reads the same column). */
-  async readAgentFailureAutoReply(agentUserId: string, signal: AbortSignal): Promise<boolean> {
-    const { data, error } = await identity().from('users').select('failure_auto_reply').eq('id', agentUserId).eq('type', 'agent').abortSignal(signal).single()
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return (data as { failure_auto_reply: boolean }).failure_auto_reply
-  },
-
-  async setAgentFailureAutoReply(agentUserId: string, on: boolean): Promise<void> {
-    const { error } = await identity().from('users').update({ failure_auto_reply: on }).eq('id', agentUserId).eq('type', 'agent').select('id').single()
-    if (error) throw new Error(messageForUser(error), { cause: error })
-  },
-
   async setAgentDesiredStatus(agentUserId: string, desiredStatus: 'online' | 'offline'): Promise<ContactUser> {
     const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_desired_status', {
       p_agent_user_id: agentUserId,

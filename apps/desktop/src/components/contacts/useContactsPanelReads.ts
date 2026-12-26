@@ -1,7 +1,7 @@
 import { useReadContacts } from '@/hooks/useReadContacts'
 import { contactGroups } from '@/lib/contactsReplicas'
 import { useReplica } from '@/lib/replica'
-import { useGroupMemberships } from './agentContactRequest'
+import { useGroupMemberships } from './groupMemberships'
 import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 

@@ -18,6 +18,7 @@ import { sendAppLink } from './app-link-events';
 import {
   appDataRoot,
   appsService,
+  pageStorageAccount,
 } from '@main/core/apps/apps-root';
 import type { AppDisclosure } from '@main/core/apps/apps-service';
 import type { AppVariants } from '@shared/extensions/variants';
@@ -232,7 +233,7 @@ export const appsController = createRPCController({
       return {
         success: true,
         data: {
-          partition: appPartition(installed.manifest.id),
+          partition: appPartition(installed.manifest.id, pageStorageAccount()),
           entryUrl: appResourceUrl(
             installed.manifest.id,
             entryForTab(installed.manifest, args.tabKind)
@@ -682,6 +683,26 @@ export const appsController = createRPCController({
       return { success: true as const, data: await cloudAppMarket().listing(args.extensionId, args.version) };
     } catch (error) {
       log.warn(`Market listing not read: ${error instanceof Error ? error.message : String(error)}`);
+      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+
+  /** The market's experts (market-experts.ts), and one of them whole. */
+  marketExperts: async () => {
+    try {
+      const { experts, invalid } = await cloudAppMarket().experts();
+      for (const reason of invalid) log.warn(`expert market: ${reason}`);
+      return { success: true as const, data: experts };
+    } catch (error) {
+      log.warn(`Expert market unreachable: ${error instanceof Error ? error.message : String(error)}`);
+      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+  marketExpert: async (args: { id: string }) => {
+    try {
+      return { success: true as const, data: await cloudAppMarket().expert(args.id) };
+    } catch (error) {
+      log.warn(`Market expert not read: ${error instanceof Error ? error.message : String(error)}`);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
     }
   },

@@ -8,6 +8,7 @@
 // SessionHostTooOldError,界面据此把这台机器标成「版本太旧」,❌ 退回别的界面。
 import { observeHostClock } from './hostClocks'
 import { unwrapPayload } from '@gugu/core/cloud/payload'
+import { noteHostProtocol } from '@/session/renderer/lib/protocol-20-host'
 import { helloProtocol, MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
 import { callDeviceRpc, subscribeDeviceRpcEvents } from '../deviceRpc'
@@ -267,6 +268,7 @@ export function openRemoteSessionHostPipe(
       requireUpgrade()
     }
 
+    noteHostProtocol(deviceId, said)
     if (deps.isSshMachine(deviceId)) confirmSshServerVersion(deviceId)
     live = true
     log.info({ deviceId, client }, 'session host window opened')

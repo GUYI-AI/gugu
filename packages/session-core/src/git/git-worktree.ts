@@ -16,8 +16,19 @@ import {
   type PushError,
 } from './errors';
 import type { GitOnError, GitRepository } from './git-repository';
+import {
+  currentBranch,
+  listWorktrees,
+  readBranchState,
+  runBranchAction,
+  succeeds,
+  type BranchAction,
+  type BranchActionError,
+  type BranchActionOutcome,
+  type LocalBranchState,
+} from './local-branches';
 import type { ImageReadResult } from './models/diff';
-import { toRangeString, toRefString, type DiffTarget } from './models/diff-target';
+import { toRangeString, toRefString, type DiffTarget, type GitObjectRef } from './models/diff-target';
 import type { GitHeadModel } from './models/head';
 import type { CommitFile, GitLogResult } from './models/log';
 import type {
@@ -30,6 +41,7 @@ import { mapGitChangeStatus } from './parsers/diff-parser';
 import { parseNumstat } from './parsers/numstat-parser';
 import { readGitStatus, type GitStatusReader } from './status-reader';
 import type {
+  GitBranchChanges,
   GitLogOptions,
   GitSequences,
   GitWorktreeSnapshot,
@@ -40,6 +52,10 @@ import type {
 import { classifyGitWatchEvents } from './watch/classifier';
 
 const DEFAULT_LOG_MAX_COUNT = 50;
+/** Characters of each part of `getBranchChanges`; what goes beyond is cut and reported. */
+const BRANCH_CHANGES_LIMITS = { commits: 10_000, files: 10_000, diff: 60_000, template: 8_000 };
+/** Generated files: named in the file list, their hunks left out of the diff. */
+const GENERATED_PATHS = [':(exclude,glob)**/*.lock', ':(exclude,glob)**/package-lock.json', ':(exclude,glob)**/pnpm-lock.yaml'];
 const REMOTE_REACHABLE_MAX_COUNT = 10_000;
 const MAX_LFS_POINTER_BYTES = 1024;
 const MAX_IMAGE_BLOB_BYTES = 10 * 1024 * 1024;
@@ -367,6 +383,45 @@ export class GitWorktree implements IGitWorktree {
     return { commits, aheadCount };
   }
 
+  async getBranchChanges(base: GitObjectRef): Promise<GitBranchChanges> {
+    const from = toRefString(base);
+    const [commits, files, diff, template] = await Promise.all([
+      this.readCapped(['log', '--format=### %s%n%b', '--end-of-options', `${from}..HEAD`], BRANCH_CHANGES_LIMITS.commits),
+      this.readCapped(['diff', '--stat=160', '--end-of-options', `${from}...HEAD`], BRANCH_CHANGES_LIMITS.files),
+      this.readCapped(
+        ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--end-of-options', `${from}...HEAD`, '--', '.', ...GENERATED_PATHS],
+        BRANCH_CHANGES_LIMITS.diff
+      ),
+      this.readPullRequestTemplate(),
+    ]);
+    return {
+      commits: commits.text,
+      files: files.text,
+      diff: diff.text,
+      template,
+      cut: (['commits', 'files', 'diff'] as const).filter((part) => ({ commits, files, diff })[part].cut),
+    };
+  }
+
+  /** The repository's own pull request template as committed on this branch, if it has one. */
+  private async readPullRequestTemplate(): Promise<string | null> {
+    const { stdout } = await this.exec.exec(['ls-tree', '-r', '--name-only', 'HEAD', '--', '.github', 'docs',
+      'PULL_REQUEST_TEMPLATE.md', 'pull_request_template.md']);
+    const path = stdout.split('\n').find((file) => /(^|\/)pull_request_template\.md$/i.test(file));
+    if (!path) return null;
+    return (await this.readCapped(['show', `HEAD:${path}`], BRANCH_CHANGES_LIMITS.template)).text;
+  }
+
+  /** git's output up to `limit` characters; git is stopped there, so a huge diff costs no more than a small one. */
+  private async readCapped(args: string[], limit: number): Promise<{ text: string; cut: boolean }> {
+    let text = '';
+    await this.exec.execStreaming(args, (chunk) => {
+      text += chunk;
+      return text.length <= limit;
+    });
+    return { text: text.slice(0, limit), cut: text.length > limit };
+  }
+
   async getCommitFiles(hash: string): Promise<CommitFile[]> {
     const [numstatRes, nameStatusRes] = await Promise.all([
       this.exec.exec(['diff-tree', '--root', '--no-commit-id', '--numstat', '-z', '-r', hash]),
@@ -521,7 +576,11 @@ export class GitWorktree implements IGitWorktree {
     remote?: string
   ): Promise<Result<{ output: string; sequences: GitSequences }, PushError>> {
     try {
-      const { stdout, stderr } = await this.exec.exec(['push', ...(remote ? [remote] : [])]);
+      // A branch the remote does not have yet is published: a bare `git push` refuses one that tracks nothing.
+      const branch = remote && (await currentBranch(this.exec));
+      const publish = branch && !(await succeeds(this.exec, ['rev-parse', '-q', '--verify', `refs/remotes/${remote}/${branch}`]));
+      const target = publish ? ['--set-upstream', remote!, 'HEAD'] : remote ? [remote] : [];
+      const { stdout, stderr } = await this.exec.exec(['push', ...target]);
       return ok({ output: stdout || stderr, sequences: await this.refreshAfterHistoryChange() });
     } catch (error) {
       return err(classifyPushError(error));
@@ -535,6 +594,22 @@ export class GitWorktree implements IGitWorktree {
     } catch (error) {
       return err(classifyPullError(error));
     }
+  }
+
+  readBranchState(base: string): Promise<LocalBranchState> {
+    return readBranchState(this.exec, base);
+  }
+
+  async listWorktreeRoots(): Promise<string[]> {
+    return (await listWorktrees(this.exec)).map((worktree) => worktree.path);
+  }
+
+  async changeBranch(
+    action: BranchAction
+  ): Promise<Result<BranchActionOutcome & { sequences: GitSequences }, BranchActionError>> {
+    const result = await runBranchAction(this.exec, action);
+    if (!result.ok) return err(result.error);
+    return ok({ ...result.value, sequences: await this.refreshAfterHistoryChange() });
   }
 
   async dispose(): Promise<void> {

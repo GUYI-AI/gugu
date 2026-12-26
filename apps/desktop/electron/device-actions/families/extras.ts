@@ -7,6 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
 import { fail, ok, str, type ActionFamily } from '../catalog'
+import { ask } from '../questions'
+import { hostText } from '../../../shared/host-localization'
+import { hostCopy } from '../../foundation/host-locale-store'
 
 const SHORTCUTS = '/usr/bin/shortcuts'
 
@@ -18,7 +21,8 @@ export function createExtrasFamily(): ActionFamily {
         platforms: ['darwin', 'win32', 'linux'],
         settingsUrl: 'x-apple.systempreferences:com.apple.preference.notifications',
         async probe(ctx) {
-          const { shown } = await ctx.deps.notify('咕咕', '这台电脑可以收到助理发来的通知了', { probe: true })
+          const { title, body } = hostCopy().deviceActions.testNotification
+          const { shown } = await ctx.deps.notify(title, body, { probe: true })
           return shown ? ok(null) : fail('execution_failed', 'Notifications are turned off in gugu settings or are not supported on this computer.')
         },
       },
@@ -29,7 +33,7 @@ export function createExtrasFamily(): ActionFamily {
         iconApp: '/System/Applications/Shortcuts.app',
         async probe(ctx) {
           const r = await ctx.deps.exec(SHORTCUTS, ['list'], { signal: ctx.signal, timeoutMs: 60_000 })
-          return r.code === 0 ? ok(null) : fail('execution_failed', `读不到快捷指令：${(r.stderr || r.stdout).trim().slice(0, 300)}`)
+          return r.code === 0 ? ok(null) : fail('execution_failed', hostText(hostCopy().deviceActions.shortcutsUnreadable, { detail: (r.stderr || r.stdout).trim().slice(0, 300) }))
         },
       },
     ],
@@ -93,7 +97,7 @@ export function createExtrasFamily(): ActionFamily {
           additionalProperties: false,
         },
         validate: (args) => (str(args, 'name') ? null : 'name is required'),
-        question: (args) => `要在这台电脑上运行快捷指令「${str(args, 'name')}」吗？`,
+        question: (args) => ask('shortcutRun', { name: str(args, 'name') }),
         async run(args, ctx) {
           const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'gugu-shortcut-'))
           try {

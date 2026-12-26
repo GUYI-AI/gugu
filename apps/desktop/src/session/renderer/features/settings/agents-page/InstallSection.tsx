@@ -1,4 +1,3 @@
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -270,7 +269,7 @@ export const InstallSection = observer(function InstallSection({
         {confirmation}
       </>}>
       {registries.length > 0 && <RefreshFailed reading={sourceVersions} />}
-      {!CN_BUILD && <SettingsRow title={translate('agentsPage.sourceCustom')} description={customCopy?.pathEntry}
+      <SettingsRow title={translate('agentsPage.sourceCustom')} description={customCopy?.pathEntry}
         control={<div className="flex gap-2">
           {customCopy?.status === 'available' && inUse !== 'custom' && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void onSelect('custom')}>{translate('agentsPage.programSwitch')}</Button>}
           <Button variant="outline" size="sm" data-testid="manual-override-open" disabled={busy} onClick={() => setManualOpen(true)}>
@@ -278,7 +277,7 @@ export const InstallSection = observer(function InstallSection({
           </Button>
         </div>}>
         {manualSlot}
-      </SettingsRow>}
+      </SettingsRow>
       {manageOldVersions && managedCopy?.provenance.kind === 'mise' && <ManagedVersionsRow agentId={agentId} />}
     </AgentAdvancedSection>
   );

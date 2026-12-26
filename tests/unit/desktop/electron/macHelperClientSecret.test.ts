@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
 
 // A keychain secret travels back over the helper's stdout. Nothing the client logs may carry it: not the reply, not a stray
 // non-JSON line, not stderr noise around it.
@@ -29,7 +32,7 @@ describe('mac helper client and secrets', () => {
     chmodSync(binary, 0o755)
     const logged: unknown[] = []
     const log = { info: (fields: Record<string, unknown>, msg: string) => logged.push(fields, msg), warn: (fields: Record<string, unknown>, msg: string) => logged.push(fields, msg) }
-    const client = createMacHelperClient({ binary, missingMessage: 'missing', log })
+    const client = createMacHelperClient({ binary, missingMessage: () => 'missing', log })
     try {
       const result = await client.call<{ password: string }>('keychain.genericPassword', { service: 'Chrome Safe Storage', account: 'Chrome' })
       expect(result.password).toBe(SECRET)

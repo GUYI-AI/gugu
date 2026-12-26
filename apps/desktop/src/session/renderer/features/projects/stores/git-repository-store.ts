@@ -265,15 +265,6 @@ export class GitRepositoryStore {
     return rpc.gitRepository.fetch(this.projectId);
   }
 
-  publishBranch(branchName: string, workspaceId?: string) {
-    return rpc.gitRepository.publishBranch(
-      this.projectId,
-      branchName,
-      this.pushRemote.name,
-      workspaceId
-    );
-  }
-
   private get configuredRemotes(): ConfiguredRemotes {
     return resolveConfiguredRemotes(this.settingsStore.settings ?? undefined, this.remotes);
   }

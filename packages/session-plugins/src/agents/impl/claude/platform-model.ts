@@ -6,7 +6,7 @@ import {
   type PlatformModelLoad,
   type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
-import { CN_BUILD } from '@gugu/core/shared/region';
+import { ownAccounts } from '@gugu/core/region';
 import { claudePlatformModelOption } from '@gugu/session-core/acp/platform-model-address';
 import { harnessPlatform } from './platform';
 import { CLAUDE_REVIEWER_MODEL, claudeReviewSettings } from './auto-review';
@@ -72,14 +72,6 @@ import { CLAUDE_REVIEWER_MODEL, claudeReviewSettings } from './auto-review';
  * (渲染层 @@@own-model-tier + `planModelSwitch` 的 `reload`)。会话内菜单一度就是照这份被裁过的
  * 活清单画的,症状是平台 claude 会话里「你的 Claude 模型」整档消失(#5808)。
  */
-/**
- * China build: the harness stays on the platform. Any of these switches, set by a project's settings file, would move
- * it to a cloud provider's own endpoint and models; pinned empty in the higher-precedence document, they stay off.
- */
-const PINNED_PROVIDER_SWITCHES: Record<string, string> = CN_BUILD ? Object.fromEntries(
-  ['BEDROCK', 'VERTEX', 'FOUNDRY', 'MANTLE', 'ANTHROPIC_AWS', 'ANTHROPIC_GOOGLE_CLOUD', 'GATEWAY']
-    .map((provider) => [`CLAUDE_CODE_USE_${provider}`, ''])) : {}
-
 function claudeSettingsOverride(
   platformSettingsEnv: Record<string, string> | undefined,
   selectedModel: string,
@@ -139,7 +131,7 @@ function claudeSettingsOverride(
       skipWebFetchPreflight: true,
       ...(Object.keys(deny).length > 0 || reviewer === null ? { permissions: { ...deny, ...autoMode } } : {}),
       env: {
-        ...PINNED_PROVIDER_SWITCHES,
+        ...ownAccounts.settingsEnv,
         ...(reviewer === null ? platformSettingsEnv : claudeReviewSettings({ env: platformSettingsEnv }, reviewer).env as Record<string, string>),
       },
     },

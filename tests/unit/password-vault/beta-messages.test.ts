@@ -12,16 +12,25 @@ vi.mock('../../../apps/desktop/electron/session/main/core/asks', () => ({
   },
 }))
 vi.mock('../../../apps/desktop/electron/session/main/core/session-timeline/service', () => ({ readSessionRow: () => sessionExists ? { id: 'x' } : null }))
+const kept: string[] = []
+vi.mock('../../../apps/desktop/electron/sessionpage/open-password-requests', () => ({ rememberPasswordRequest: (request: PasswordSaveRequest) => { kept.push(`${request.requestId}:${asked.length}`) } }))
 const { openPasswordRequest, endPasswordRequest } = await import('../../../apps/desktop/electron/password-vault/beta-messages')
 
 const view: PasswordSaveRequest = { kind: 'save', requestId: '55555555-5555-4555-8555-555555555555', origin: 'https://github.com', agent: 'agent-1', agentName: '研究助理',
   sessionTitle: '注册账号', sessionId: 'session-1', deviceId: 'device-1', expiresAt: Date.now() + 60_000, hint: 'A GitHub fine-grained token' }
 
 describe('a password request waits as an Ask of its session', () => {
+  it('says a run in words a surface without the card can show: nothing in them unseen', async () => {
+    const { hint: _, ...rest } = view
+    await openPasswordRequest({ ...rest, kind: 'run', requestId: '88888888-8888-4888-8888-888888888888', name: 'Check\u202e key', description: 'Reads it\u00ad.', command: 'true', cwd: '/', secrets: [] }, () => {})
+    expect(asked.pop()!.request).toMatchObject({ title: '研究助理: Check‹U+202E› key', detail: 'Reads it‹U+00AD›.' })
+  })
   it('opens in the Agent session with the card as payload, refuses answers from surfaces without the card, and ends with the outcome', async () => {
     const reject = vi.fn()
     await openPasswordRequest(view, reject)
     expect(asked).toHaveLength(1)
+    // Remembered before the person is asked.
+    expect(kept).toContain(`${view.requestId}:0`)
     const [{ conversationId, request, options }] = asked
     expect(conversationId).toBe('session-1')
     expect(request).toMatchObject({ itemId: view.requestId, kind: 'permission', detail: 'A GitHub fine-grained token', origin: { source: 'password', payload: view } })
@@ -41,6 +50,16 @@ describe('a password request waits as an Ask of its session', () => {
     expect(options.refuse?.({ optionId: 'open', by: 'phone' })).toMatch(/computer/)
     answer({ optionId: 'reject', by: 'phone' })
     await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
+  })
+  it('turns the request down when its session is archived or deleted while it waits, or does what was asked for that', async () => {
+    const reject = vi.fn(), gone = vi.fn()
+    await openPasswordRequest({ ...view, requestId: '99999999-9999-4999-8999-999999999999' }, reject)
+    asked.at(-1)!.answer('withdrawn')
+    await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
+    await openPasswordRequest({ ...view, requestId: '99999999-9999-4999-8999-999999999998' }, reject, undefined, gone)
+    asked.at(-1)!.answer('withdrawn')
+    await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    expect(reject).toHaveBeenCalledTimes(1)
   })
   it('a session that is gone fails loudly, so the request is dropped', async () => {
     sessionExists = false

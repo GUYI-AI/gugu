@@ -26,7 +26,7 @@ import { directToolsUnavailableText } from '@renderer/features/remote-hosts/work
 
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import { STATE_LAYERS } from '@renderer/lib/ui/state-layers';
-import { hasMarket, openAppsLocation } from '@renderer/features/apps/apps-location';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 
 /**
  * @@@sessionpage layout — workspace-pane empty state. The actions and
@@ -272,7 +272,7 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
           <span>{translate('apps.appsSection')}</span>
           {/* One door, not two: with nothing enabled the sentence below is the way
               in, so the「+」only appears once there is a list to add to (owner). */}
-          {hasMarket('market') && apps.some((entry) => !entry.unknown) && (
+          {apps.some((entry) => !entry.unknown) && (
             <Button
               size="icon-sm"
               variant="ghost"
@@ -286,7 +286,7 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
         </div>
 
         {apps.length === 0 ? (
-          hasMarket('market') && <button
+          <button
             type="button"
             data-testid="workspace-panel-apps-empty"
             onClick={openAppsSettings}

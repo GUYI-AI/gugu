@@ -10,7 +10,7 @@ import { queryClient as replicaClient, readToldAgain } from '@/lib/replica'
 import React, { act } from 'react'
 import { runInAction } from 'mobx'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote'
 import { publishChatSummaries, publishContactAliases, publishContactSummaries } from '@/lib/chatSummariesBridge'
@@ -51,9 +51,6 @@ vi.mock('@renderer/lib/ipc', async (original) => ({
   rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus, commandPalette: async () => [] } },
 }))
 vi.mock('@/lib/archiveOwnedAgent', () => ({}));
-// Whom the reader blocked (China edition); nobody unless a case says so.
-const blocked = vi.hoisted(() => ({ ids: new Set<string>() }))
-vi.mock('@/lib/safety', () => ({ useHiddenSenders: () => blocked.ids }))
 vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (...args: unknown[]) => args[0] === 'message_star_set'
   ? (remote.starSets.push(args[1]), Promise.resolve({ error: null }))
   : ({ abortSignal: (signal: AbortSignal) => { remote.signals.push(signal); return remote.messages(...args) } }), from: (table: string) => {
@@ -164,6 +161,14 @@ const recentWords = () => [...host.querySelectorAll<HTMLElement>('[data-testid=g
 const headers = () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')].map((button) => button.textContent)
 
 
+it('shows the words of a voice message hit, not how its row is stored', async () => {
+  remote.messages.mockResolvedValue({ data: [{ ...rows[0], content_type: 'attachment', file_item_id: 'f2',
+    content: '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=2100\n[转写] 回滚脚本下午三点跑' }], error: null })
+  await render('回滚', false)
+  expect(options()[0]!.textContent).toContain('回滚脚本下午三点跑')
+  expect(host.textContent).not.toContain('durationMs')
+})
+
 it('removes a hidden hit from cached and fresh search results on this device', async () => {
   const hidden = { ...rows[0], id: 'locally-hidden-result', content: 'a hidden hit' }
   remote.messages.mockResolvedValue({ data: [hidden, rows[1]], error: null })
@@ -179,15 +184,6 @@ it('removes a hidden hit from cached and fresh search results on this device', a
   await settle()
   expect(host.textContent).toContain(rows[1].content)
   expect(host.textContent).not.toContain(hidden.content)
-})
-
-it('leaves out what someone the reader blocked wrote, starred hits included', async () => {
-  blocked.ids = new Set(['u1'])
-  onTestFinished(() => { blocked.ids = new Set() })
-  remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, starred: true }, rows[1]], error: null })
-  await render('回滚', false)
-  expect(host.textContent).toContain(rows[1]!.content)
-  expect(host.textContent).not.toContain(rows[0]!.content)
 })
 
 it('does not reuse another account message search', async () => {

@@ -1,4 +1,3 @@
-import { hiddenSenders } from '../hiddenSenders'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 import type { ChannelMessage } from '../channelMessageRow'
@@ -16,8 +15,6 @@ export type LiveCall = { chatId: string; seq: number; album?: string }
 export function callsMe(message: MessageItem, viewer: string): boolean {
   return !message.is_mine && !message.unreadable && !message.thread_root_id && !message.retracted_at
     && !message.client_message_id?.startsWith('session-import-root:') && !isPendingDelivery(message)
-    // @@@safety: someone this person blocked does not call them.
-    && !(message.sender_user_id && hiddenSenders().has(message.sender_user_id))
     && (!!message.to_user_ids?.includes(viewer) || !!message.to_user_ids?.includes('*') || message.reply_to_sender_user_id === viewer)
 }
 

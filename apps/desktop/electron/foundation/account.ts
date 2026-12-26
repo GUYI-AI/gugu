@@ -1,14 +1,20 @@
 import type { RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import type { PushedRuntimeAuth } from '../runtime-auth-provider'
 
+declare const ownData: unique symbol
+/** A sign-in that answers only for the account whose data this process opened. Made by `createAccountAuth` alone. */
+export type OwnDataAuthProvider = RuntimeAuthProvider & { readonly [ownData]: true }
+
 /** Read main's provider slot and fill it with a renderer-backed provider on first desktop use. */
 interface AccountAuthDeps {
-  provider: () => RuntimeAuthProvider | null
-  adopt: (provider: RuntimeAuthProvider) => void
+  provider: () => OwnDataAuthProvider | null
+  adopt: (provider: OwnDataAuthProvider) => void
   createProvider: () => RuntimeAuthProvider
   pushedAuth: () => PushedRuntimeAuth
   /** Only servers supply this reader. It still knows the owner during a refresh failure. */
   serverAccountId?: () => string | null
+  /** Whether the data this process opened is another account's than this one (session-data-dir.ts). */
+  anotherAccount: (accountId: string) => boolean
 }
 
 /**
@@ -20,20 +26,44 @@ export function signedInAuth<Auth extends RuntimeAuth>(auth: Auth | null | undef
   return auth?.accessToken && auth.userId ? auth : null
 }
 
-/** @@@account-auth — read the account synchronously or await a usable token once. */
+/**
+ * @@@account-auth — read the account synchronously or await a usable token once.
+ *
+ * Changing accounts starts this process again on the new one's data, and until then every reader is told nobody is
+ * signed in: lists and heartbeats belong to the account signed in alone. `signedIn` is the sign-in itself, for the few
+ * that act on the change: signing out, closing an account, the choice about error summaries, and the restart.
+ */
 export function createAccountAuth(deps: AccountAuthDeps) {
-  const adopted = (created: RuntimeAuthProvider): RuntimeAuthProvider => {
-    deps.adopt(created)
-    return created
+  let source: RuntimeAuthProvider | null = null
+  const adoptSource = (created: RuntimeAuthProvider): OwnDataAuthProvider => {
+    source = created
+    const own = {
+      async getAuth(options) {
+        const auth = await (options === undefined ? created.getAuth() : created.getAuth(options))
+        return auth && deps.anotherAccount(auth.userId) ? null : auth
+      },
+    } as OwnDataAuthProvider
+    deps.adopt(own)
+    return own
   }
   /** main's provider; the desktop one is made on first use and kept. */
-  const provider = (): RuntimeAuthProvider => deps.provider() ?? adopted(deps.createProvider())
+  const provider = (): OwnDataAuthProvider => deps.provider() ?? adoptSource(deps.createProvider())
+  const signedInId = (): string | null => {
+    if (deps.serverAccountId) return deps.serverAccountId()
+    const pushed = deps.pushedAuth()
+    return typeof pushed === 'object' ? pushed?.userId ?? null : null
+  }
   return {
     provider,
+    /** Sets what the sign-in is read from (a server holds its own). */
+    adoptSource,
+    signedIn: {
+      provider: (): RuntimeAuthProvider => { provider(); return source! },
+      accountId: signedInId,
+    },
     accountId(): string | null {
-      if (deps.serverAccountId) return deps.serverAccountId()
-      const pushed = deps.pushedAuth()
-      return typeof pushed === 'object' ? pushed?.userId ?? null : null
+      const id = signedInId()
+      return id !== null && deps.anotherAccount(id) ? null : id
     },
     async auth(options?: Parameters<RuntimeAuthProvider['getAuth']>[0]): Promise<RuntimeAuth | null> {
       const source = provider()

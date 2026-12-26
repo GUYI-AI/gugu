@@ -1,32 +1,41 @@
 import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
 import { rawSessionFailure } from '../stores/raw-session-failure';
 import { isCodexStartupFailure } from '../session-input-failure-copy';
-import { sessionpageLegOfView } from '@shared/core/sessions/sessions';
+import { sessionpageLegOfView, type Session } from '@shared/core/sessions/sessions';
+import { i18n } from '@/i18n/runtime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
+import { productEventReporter } from '@/lib/diagnostics/productEvents';
+import { awaitFirstTurn } from '../first-turn-event';
 import { useCallback, useRef, useState } from 'react';
+import { findAcpChatStore } from '@renderer/features/sessions/acp/acp-chat-resource-manager';
 import { getSessionPageStore, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
 import {
   SessionCreationFailedError,
   type SessionFailure,
 } from '@renderer/features/sessions/stores/session-failure';
 import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
+import { lookupPageSessions } from '@renderer/features/sessions/stores/page-sessions-lookup';
 import { rpcOn } from '@renderer/lib/ipc';
-import { enqueueSessionInput, holdTurnFile } from '@/lib/outbox/kinds/sessionInput';
+import { enqueueSessionInput, holdTurnFile, queuedSessionInputs, sessionInputOutboxAvailable } from '@/lib/outbox/kinds/sessionInput';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionPlatformSelection } from '@renderer/features/sessions/session-config/platform-model-catalog';
 import type { NavigateFnTyped } from '@renderer/lib/layout/navigation-provider';
 import { log } from '@renderer/utils/logger';
+import { SessionInputFailureError, withSessionInputDeadline } from '@/lib/session/sessionInput';
 import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { buildInitialSession } from './build-create-session-params';
 import type { CreateSessionParams } from '@shared/core/sessions/create-session';
+import { firstUtteranceOf } from '@shared/core/sessions/initial-agent-status';
 import { firstTurnTransportOf } from './first-turn-transport';
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { creationMessageId } from '@shared/core/sessions/session-life';
+import { leaveSessionView } from '../leave-session-view';
 import type { CreateSessionState } from './use-create-session-state';
-import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraft } from '../composer-drafts';
+import { composerDrafts, type SubmittedComposerDraft, type UnansweredCreation, type UnsentAgent } from '../composer-drafts';
+import { PERMISSION_TIER_LABEL_KEYS } from '../acp/permission-mode-options';
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from '../expert-team-members';
@@ -40,13 +49,19 @@ function pendingCardOf(chatId: string | null | undefined, id: string | undefined
   return chatId && id ? { id, chatId, sessionId, text, ...(agentType ? { agentType } : {}) } : null;
 }
 
+/** Which kind of failure it was, for product events: never its words. */
+function creationFailureReason(error: unknown): string {
+  if (!(error instanceof SessionCreationFailedError)) return 'unknown';
+  const { failure } = error;
+  return failure.kind === 'harness-unavailable' ? `harness-${failure.reason}` : error.errorType;
+}
+
 export interface CreatedSession {
   projectId: string;
   sessionId: string;
   cardId?: string;
 }
 
-type PendingMessage = PendingCreationMessage;
 type SessionDraft = InitialSessionState['draft'];
 type Submission = {
   draft: SubmittedComposerDraft;
@@ -109,7 +124,7 @@ async function folderFileTarget(chatId: () => Promise<string>) {
  * session — else its private chat). Once it is queued its chips leave the composer (`taken`); the outbox shows and sends
  * again whatever its host does not take.
  */
-async function sendFirstMessage(message: PendingMessage, input: InitialSessionState, birthChatId: string | undefined, taken: () => void): Promise<void> {
+async function sendFirstMessage(message: { projectId: string; sessionId: string; text: string }, input: InitialSessionState, birthChatId: string | undefined, taken: () => void): Promise<void> {
   const pending = input.pendingAttachmentFiles();
   const folderChatId = pending.length
     ? birthChatId ?? (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId
@@ -118,6 +133,42 @@ async function sendFirstMessage(message: PendingMessage, input: InitialSessionSt
     id: creationMessageId({ id: message.sessionId, initialMessageId: undefined }, 0), ...(folderChatId ? { folderChatId } : {}) });
   for (const { id } of pending) input.dropAttachment(id);
   taken();
+}
+
+/** Another agent took the words: this one goes, unless something was said to it since (waiting anywhere counts), or that is not known. */
+async function archiveUnsent({ projectId, sessionId }: UnsentAgent): Promise<void> {
+  if (!sessionInputOutboxAvailable() || queuedSessionInputs(sessionId).length) return;
+  const read = await rpcOn(machineRegistry.machineOf(projectId) ?? null).sessionTimeline.sessionSnapshot({ conversationId: sessionId });
+  if (!read.ok || read.value.turns.length || read.value.hasOlder || read.value.queuedPrompts?.length) return;
+  await lookupPageSessions(sessionId)?.archiveSession(sessionId);
+}
+
+/** An agent dispatched from a chat is opened by nobody: it is started here. */
+function startUnopened({ projectId, sessionId }: UnsentAgent): void {
+  void rpcOn(machineRegistry.machineOf(projectId) ?? null).sessionTimeline.sessionStart({ conversationId: sessionId }).then((started) => {
+    if (!started.ok) log.warn('start a session nobody opens failed', { sessionId, error: started.error });
+  });
+}
+
+/** The computer answered, and not about its engine: the id asked for may be the reason. */
+const answeredForId = (error: unknown) => remoteErrorCode(error) !== 'unreachable' && !creationFailureReason(error).startsWith('harness-');
+
+/** An agent an earlier press made gets the permission picked now, before it is opened (which starts it). null: it does not take it, which is said. */
+async function withPickedPermission(made: Session, { permissionMode, permissionModeMap }: InitialSessionState): Promise<Session | null> {
+  if (!permissionMode || permissionMode === made.permissionMode) return made;
+  const { sessions, sessionTimeline } = rpcOn(machineRegistry.machineOf(made.projectId) ?? null);
+  const value = permissionModeMap?.[permissionMode]?.id ?? '';
+  const set = await sessionTimeline.sessionSetOption({ conversationId: made.id, dimension: 'mode', value }).catch(() => null);
+  if (set?.ok && set.value.mode?.selected === value) return { ...made, permissionMode };
+  if (made.runtime === 'acp' && set?.ok === false && set.error.code === 'session_not_live') {
+    // It never started: its record is what it starts with.
+    const [recorded] = await sessions.recordLiveSessionSetting(made.id, { dimension: 'permission', modeId: value })
+      .then(() => sessions.getUnarchivedSession(made.projectId, made.id)).catch(() => []);
+    if (recorded?.permissionMode === permissionMode) return recorded;
+  }
+  const [mode, kept] = [permissionMode, made.permissionMode ?? 'own'].map(tier => translateSessionMessage(PERMISSION_TIER_LABEL_KEYS[tier]));
+  toast({ title: translateSessionMessage('session.permissionNotApplied', { mode, kept }), tier: 'warning' });
+  return null;
 }
 
 function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSessionState): Submission | undefined {
@@ -218,8 +269,8 @@ export function useCreateSessionCallback({
   deliveryError: SessionFailure | null;
 } {
   const creatingRef = useRef(false);
-  const failedCreationRef = useRef<string | null>(null);
-  const pendingMessageRef = useRef<PendingMessage | null>(null);
+  const localUnsent = useRef<UnsentAgent[]>([]).current;
+  const localUnanswered = useRef<UnansweredCreation[]>([]).current;
   const draft = initialSession.draft;
   const [localIsCreating, setLocalIsCreating] = useState(false);
   const isCreating = draft ? draft.creating : localIsCreating;
@@ -228,17 +279,14 @@ export function useCreateSessionCallback({
     if (draft) draft.setCreating(value);
     else { creatingRef.current = value; setLocalIsCreating(value); }
   }, [draft]);
-  const pendingMessage = useCallback(() => draft ? draft.pendingMessage : pendingMessageRef.current, [draft]);
+  const unsent = draft ? draft.unsent : localUnsent;
+  const unanswered = draft ? draft.unanswered : localUnanswered;
   const localCardFiles = useRef(new Map<string, Map<File, LinkedFolderFile>>());
   const cardFilesIn = useCallback((chatId: string) => {
     if (draft) return draft.cardFilesIn(chatId);
     let files = localCardFiles.current.get(chatId);
     if (!files) { files = new Map(); localCardFiles.current.set(chatId, files); }
     return files;
-  }, [draft]);
-  const setPendingMessage = useCallback((message: PendingMessage | null) => {
-    if (draft) draft.setPendingMessage(message);
-    else pendingMessageRef.current = message;
   }, [draft]);
   // 投递失败必须说出来:未送出的正文与附件都还在 composer 里,用户看不到原因就只能猜(#4325 ③)。
   const [localDeliveryError, setLocalDeliveryError] = useState<SessionFailure | null>(null);
@@ -265,7 +313,6 @@ export function useCreateSessionCallback({
   // 「这一轮带了内容」= 有文字**或**有待发附件。纯附件也是首轮 —— 判据不看「打了字没有」。
   const pendingAttachmentCount = initialSession.attachments.length;
   const hasTurnContent = submittedText.length > 0 || pendingAttachmentCount > 0;
-  const canRetry = Boolean(pendingMessage() && hasTurnContent);
   // 用户改了内容之后那条失败原因就不再描述屏幕上这一轮了,留着它是在断言一件已经不成立的事。
   // ⚠️ 附件那一维读 attachmentEditSeq(只记用户的增删),❌ 不读 attachments.length —— 后者
   //    发送端自己也在改,会让最后一件的失败原因被前几件的成功抹掉(见该字段的定义处)。
@@ -280,29 +327,14 @@ export function useCreateSessionCallback({
   // 是**建不出来**:❌ 不给用户造出一具他以后打不开的空壳。主进程的闸是第二道。
   //
   // 判据是「这一轮带了内容」,❌ 不是「打了字」:**纯图片也是首轮**,所以这里读的是 hasTurnContent。
-  // Keep the refused input with the draft across page remounts. Only actual choices belong here:
-  // a fresh runtime id or suggested name on a render would rearm the very same request.
-  const creationInput = JSON.stringify([
-    selectedProjectId, birthChatId, birthFolder?.deviceId, birthFolder?.path, agentCardChatId,
-    state.workspaceConfig.resolvedConfig, state.sessionName.sessionName, state.linkedType, state.linkedIssue, state.linkedPR,
-    submittedText, draft?.attachmentRevision ?? initialSession.attachmentEditSeq,
-    initialSession.provider, initialSession.model, initialSession.platformModel, initialSession.effort,
-    initialSession.permissionMode, initialSession.sessionView, initialSession.fastMode, initialSession.contextChoice,
-    initialSession.mentionContext, expert?.expert.id,
-  ]);
-  const refused = useCallback(() => (draft ? draft.failedCreationInput : failedCreationRef.current) === creationInput, [draft, creationInput]);
-  const canCreate = !isCreating && (
-    canRetry || (
-      !!selectedProjectId
-      && !refused()
-      && hasTurnContent
-      && state.isValid
-      // 「还没选智能体」不是错误。未选 agent 时也必须挡住建任务。
-      && !!initialSession.provider
-      && !initialSession.providerError
-      && !!getSessionManagerStore(selectedProjectId)
-    )
-  );
+  const canCreate = !isCreating
+    && !!selectedProjectId
+    && hasTurnContent
+    && state.isValid
+    // 「还没选智能体」不是错误。未选 agent 时也必须挡住建任务。
+    && !!initialSession.provider
+    && !initialSession.providerError
+    && !!getSessionManagerStore(selectedProjectId);
 
   const finishSubmission = useCallback((submission: Submission | undefined, failed = false) => {
     if (!submission || !draft) return;
@@ -315,40 +347,17 @@ export function useCreateSessionCallback({
     submission.uploads.clear();
   }, [draft]);
 
-  const createSessionNow = useCallback(async (cardFiles: readonly LinkedFolderFile[], submission?: Submission) => {
+  const createSessionNow = useCallback(async (cardFiles: readonly LinkedFolderFile[], submission?: Submission, sameId?: string, taken?: (error: unknown) => Promise<unknown>): Promise<void> => {
     const input = submission?.input ?? initialSession;
     const submittedPrompt = input.prompt;
-
-    const retry = pendingMessage();
-    if (retry) {
-      if (submission) { submission.created = true; submission.filesUnsent = input.pendingAttachmentFiles().length > 0; }
-      void sendFirstMessage(retry, input, birthChatId, () => { if (submission) submission.filesUnsent = false; }).then(
-        () => {
-          finishSubmission(submission);
-          setPendingMessage(null);
-          input.setPrompt((current) => retainNewerInput(retry.prompt, current));
-          draft?.completeHandoff();
-          onCreated?.({ projectId: retry.projectId, sessionId: retry.sessionId });
-          navigate('session', { projectId: retry.projectId, sessionId: retry.sessionId });
-          onClose();
-        },
-        (error) => {
-          finishSubmission(submission, true);
-          setDeliveryError(rawSessionFailure(error));
-          log.error('send message to created session failed', error);
-        },
-      ).finally(() => {
-        setIsCreating(false);
-      });
-      return;
-    }
+    const picks = submission?.draft.picks ?? draft?.picks;
 
     if (!selectedProjectId) { finishSubmission(submission, true); setIsCreating(false); return; }
     const sessionManager = getSessionManagerStore(selectedProjectId);
     if (!sessionManager) { finishSubmission(submission, true); setIsCreating(false); return; }
     // 权限档不在这里分面:聊天页那一面的**默认**已经由 useInitialSessionState 解析进
     // `input.permissionMode`,所以 composer 上显示的就是落库的(@@@5597-draft-decides)。
-    const sessionId = crypto.randomUUID();
+    const sessionId = sameId || crypto.randomUUID();
     /**
      * The first turn as the new session carries it. Its files (`cardFiles`) are already in the folder of the chat it lands
      * in as a card; any other first turn with files is not queued at creation (`filesAfterCreation`): its files are held
@@ -408,9 +417,8 @@ export function useCreateSessionCallback({
       const message = (text || filesAfterCreation) && (firstTurnTransport === 'local-session' || filesAfterCreation)
         ? {
             ...destination,
-            prompt: submittedPrompt,
             text: filesAfterCreation ? firstWords : text,
-          } satisfies PendingMessage
+          }
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
       const { initialSession: carryingSession, ...birthExpert } = expertBirth(expert, birthChatId, session);
@@ -439,14 +447,22 @@ export function useCreateSessionCallback({
       // (「正在被替换,稍后重试」vs「没装,去装」)会被整个抹平成同一句看不懂的话。
       //
       setDeliveryError(error instanceof SessionCreationFailedError ? error.failure : rawSessionFailure(error));
-      log.error(pendingMessage() ? 'send message to created session failed' : 'create session failed', error);
+      log.error(created ? 'send message to created session failed' : 'create session failed', error);
     };
     let openedOptimistically = false;
     let requested = false;
-    void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
+    const startedAt = performance.now();
+    const tell = productEventReporter();
+    const creationEnded = (result: 'ok' | 'failed', reason?: string) => tell({ event: 'agent_create', result,
+      ...(input.provider ? { engine: input.provider } : {}), ...(reason ? { reason } : {}), duration_ms: performance.now() - startedAt });
+    // The session exists, but its folder could not be prepared: written in its state, ❌ thrown by createSession.
+    const provisionFailed = () => sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error';
+    let created = false;
+    return (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
         giveExpertFaceAtBirth(sessionId, carriedExpert(expert));
         requested = true;
+        awaitFirstTurn(sessionId, tell);
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             // @@@pending-agent-card - a card for a chat: the chat draws it now, as the host's row of this id will be.
@@ -457,14 +473,18 @@ export function useCreateSessionCallback({
             onClose();
           },
         });
+        created = true;
+        if (provisionFailed()) creationEnded('failed', 'workspace-not-ready');
+        else creationEnded('ok');
       } catch (error) {
         if (card) removePendingAgentCard(card.id);
-        const retryable = error instanceof SessionCreationFailedError && error.failure.kind === 'harness-unavailable' && error.failure.reason === 'install-failed';
-        if (draft) draft.setFailedCreationInput(retryable ? null : creationInput);
-        else failedCreationRef.current = retryable ? null : creationInput;
+        // No answer is not "not created": the next press asks for it by its id first.
+        if (!(error instanceof SessionCreationFailedError)) unanswered.push({ ...destination, cardId: card?.id, words: firstUtteranceOf(baseSession), queued,
+          files: input.pendingAttachmentFiles().map(({ file }) => file), createMembers: () => createTeamMembers(createInput, expert, selectedProjectId) });
         throw error;
       }
     }).then(async () => {
+      unanswered.length = 0;
       if (submission) { submission.created = true; submission.filesUnsent = filesAfterCreation; }
       if (selectionKey) void sessionPlatformSelection.refresh(...selectionKey);
       input.clearSubmittedContextChoice?.();
@@ -477,41 +497,44 @@ export function useCreateSessionCallback({
         toast({ title: translateSessionMessage('session.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
       });
       if (message) {
-        // Held as pending first: a send the outbox did not take is retried as this message, ❌ by creating another task.
-        setPendingMessage(message);
-        await sendFirstMessage(message, input, birthChatId, () => { if (submission) submission.filesUnsent = false; });
-        setPendingMessage(null);
+        // Not taken by the outbox, it never went: the words go back to the box, its page stops drawing them as being sent,
+        // and the next send makes another agent.
+        await sendFirstMessage(message, input, birthChatId, () => { if (submission) submission.filesUnsent = false; })
+          .catch((error: unknown) => { unsent.push(destination); findAcpChatStore(sessionId)?.chatState.session.setPendingPrompt(null); throw error; });
       } else for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
     }).then(() => {
       if (!submission) input.setPrompt((current) => retainNewerInput(submittedPrompt, current));
       finishSubmission(submission);
       setDeliveryError(null);
-      draft?.completeHandoff();
+      for (const agent of unsent.splice(0)) void archiveUnsent(agent).catch((error: unknown) => log.error('archive the agent whose first message never went failed', error));
+      if (picks) draft?.completeHandoff(picks);
       createTeamMembers(createInput, expert, selectedProjectId);
-      const provisionFailed = agentCardChatId && sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error';
-      onCreated?.(card && !provisionFailed ? { ...destination, cardId: card.id } : destination);
+      const cardLost = agentCardChatId && provisionFailed();
+      onCreated?.(card && !cardLost ? { ...destination, cardId: card.id } : destination);
       // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
       // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
       // no reason, so it opens like any other new task: the session's own failure screen says why and retries.
       if (agentCardChatId) {
-        if (provisionFailed) {
+        if (cardLost) {
           if (card) removePendingAgentCard(card.id);
           navigate('session', destination);
         }
-        else void rpcOn(machineRegistry.machineOf(selectedProjectId) ?? null).sessionTimeline.sessionStart({ conversationId: sessionId }).then((started) => {
-          if (!started.ok) log.warn('start a session nobody opens failed', { sessionId, error: started.error });
-        });
+        else startUnopened(destination);
       }
       if (!openedOptimistically) onClose();
-    }, (error: unknown) => {
+    }, async (failure: unknown) => {
+      if (openedOptimistically) leaveSessionView(sessionId, 'new-session');
+      const error = created || !taken ? failure : await taken(failure);
+      if (!error) return;
       finishSubmission(submission, true);
-      if (openedOptimistically && !submission?.created) navigate('new-session');
+      if (!created) creationEnded('failed', requested ? creationFailureReason(error) : 'engine-not-installed');
       const disconnected = onHostLost && remoteErrorCode(error) === 'unreachable';
       const unsentInstall = disconnected && !requested;
       if (disconnected && card && !submission?.created) {
         if (!requested) onHostLost(false);
         else onHostLost({ ...destination, cardId: card.id }, () => {
           // Only the original host registration confirms this card. Do not send it again.
+          unanswered.length = 0;
           if (draft && submission) draft.confirmRestored(submission.draft);
           else input.setPrompt(current => retainNewerInput(submittedPrompt, current));
           input.clearSubmittedContextChoice?.();
@@ -519,10 +542,10 @@ export function useCreateSessionCallback({
         });
       }
       reportFailure(error);
-      if (onConfirmedCreationFailure && !submission?.created && (!requested || unsentInstall || error instanceof SessionCreationFailedError)) {
+      if (onConfirmedCreationFailure && !submission?.created && !unanswered.length && (!requested || unsentInstall || error instanceof SessionCreationFailedError)) {
         let used = false;
         onConfirmedCreationFailure(() => {
-          if (used || creating() || pendingMessage()) return;
+          if (used || creating() || unsent.length) return;
           used = true;
           setDeliveryError(null);
           setIsCreating(true);
@@ -544,8 +567,8 @@ export function useCreateSessionCallback({
     selectedProjectId,
     creating,
     onConfirmedCreationFailure, onHostLost,
-    pendingMessage,
-    setPendingMessage,
+    unsent,
+    unanswered,
     setIsCreating,
     setDeliveryError,
     finishSubmission,
@@ -558,39 +581,68 @@ export function useCreateSessionCallback({
     draft,
     firstTurnTransport,
     pendingAttachmentCount,
-    creationInput,
     onCreated,
     navigate,
     onClose,
     expert,
   ]);
 
+  /** The creation nobody answered, asked for by its id: true = nothing more to create (it was made and is open now, or does not take the permission picked), else the id to create with (false: a new one). */
+  const settleUnanswered = useCallback(async (asked: UnansweredCreation, submission?: Submission): Promise<string | boolean> => {
+    const elsewhere = machineRegistry.machineOf(asked.projectId) !== machineRegistry.machineOf(selectedProjectId!);
+    const [made] = await withSessionInputDeadline(Promise.all(unanswered.map(({ projectId, sessionId }) => rpcOn(machineRegistry.machineOf(projectId) ?? null).sessions.getUnarchivedSession(projectId, sessionId))).then((found) => found.flat()), 5_000)
+      // Another computer was picked since: one that does not answer holds nothing up.
+      .catch((error: unknown) => { if (elsewhere) return []; throw error instanceof SessionInputFailureError ? new Error(i18n.t('errors.offline', { ns: 'common' })) : error; });
+    // A computer makes one agent of an id: with the same one, the late request and this one are never both made. Another
+    // folder is another id: this window keeps a session's page, row and conversation by id, each with its folder.
+    if (!made) return !elsewhere && (unanswered.find(({ projectId }) => projectId === selectedProjectId)?.sessionId ?? crypto.randomUUID());
+    const { projectId, sessionId, cardId, words = '', queued, files, createMembers } = unanswered.find(({ projectId, words }) => projectId === made.projectId && words === made.firstUtterance) ?? asked;
+    // Its first message was to follow the creation and never went: another agent takes it.
+    if (!queued) { unsent.push({ projectId, sessionId }); return false; }
+    const permitted = await withPickedPermission(made, initialSession);
+    finishSubmission(submission, true);
+    unanswered.length = 0;
+    // ❌ Opened with a permission that was not picked: the words stay, and the next press makes another agent.
+    if (!permitted) return true;
+    // What it was made with leaves the box; what was changed or added since stays.
+    initialSession.setPrompt((current) => retainNewerInput(words, current.trim()));
+    for (const { id, file } of initialSession.pendingAttachmentFiles()) if (files.includes(file)) initialSession.dropAttachment(id);
+    draft?.completeHandoff(draft.picks);
+    createMembers();
+    getSessionManagerStore(projectId)?.acceptCreatedSession(permitted);
+    onCreated?.({ projectId, sessionId, cardId });
+    if (agentCardChatId) startUnopened({ projectId, sessionId });
+    else { navigate('session', { projectId, sessionId }); onClose(); }
+    return true;
+  }, [selectedProjectId, unanswered, unsent, finishSubmission, draft, onCreated, agentCardChatId, navigate, onClose, initialSession]);
+
   const handleCreateSession = useCallback(() => {
-    if (creating() || !canCreate || (!pendingMessage() && refused())) return;
+    if (creating() || !canCreate) return;
     // @@@pending-agent-card - the chat's page leaves from what it shows now, before its draft is taken below.
     if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
     setIsCreating(true);
-    // A retry is not recovery: retain this failure episode until the send succeeds. Its files were held when it was
-    // submitted and its words link them, so it never takes the draft again: the live draft stays for retainNewerInput.
-    const retry = pendingMessage();
-    if (retry) { void createSessionNow([]); return; }
-    if (draft) draft.setFailedCreationInput(null);
-    else failedCreationRef.current = null;
     setDeliveryError(null);
     const submission = takeDraftSubmission(draft, initialSession);
     const input = submission?.input ?? initialSession;
     // A first turn that lands as a card in a chat carries its files into that chat's folder first; a file already there
     // from an earlier try that did not create the task is not placed again (`cardFilesIn`).
     const card = firstTurnTransport === 'startup' && agentCardChatId && input.prompt.trim() && input.attachments.length > 0 ? agentCardChatId : null;
-    void Promise.resolve().then(() => card ? input.placeAttachments(() => folderFileTarget(async () => card), cardFilesIn(card)) : []).then((cardFiles) => {
+    const send = async (retry: boolean): Promise<void> => {
+      const sameId = unanswered[0] ? await settleUnanswered(unanswered[0], submission) : false;
+      if (sameId === true) return setIsCreating(false);
+      if (!sameId || !retry) unanswered.length = 0;
+      const cardFiles = card ? await input.placeAttachments(() => folderFileTarget(async () => card), cardFilesIn(card)) : [];
       if (!cardFiles) throw new Error('Not every attachment went into the chat\'s folder');
-      return createSessionNow(cardFiles, submission);
-    }).catch((error: unknown) => {
+      // Its id is taken: the late request made it just now, or it was made and archived since.
+      const taken = async (error: unknown) => answeredForId(error) ? send(false).then(() => null, (asked: unknown) => asked) : error;
+      return retry && sameId ? createSessionNow(cardFiles, submission, sameId, taken) : createSessionNow(cardFiles, submission);
+    };
+    void send(true).catch((error: unknown) => {
       finishSubmission(submission, true);
       setIsCreating(false);
       setDeliveryError(rawSessionFailure(error));
     });
-  }, [canCreate, creating, refused, createSessionNow, draft, initialSession, firstTurnTransport, agentCardChatId, pendingMessage, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
+  }, [canCreate, creating, createSessionNow, settleUnanswered, unanswered, draft, initialSession, firstTurnTransport, agentCardChatId, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
 
   return { handleCreateSession, canCreate, deliveryError };
 }

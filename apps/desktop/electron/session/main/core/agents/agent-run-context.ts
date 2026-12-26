@@ -1,5 +1,5 @@
+import { ownAccounts } from '@gugu/core/region';
 import { nativeClaudeReviewEnv } from '@gugu/session-core/models/auto-review-source';
-import { CN_BUILD } from '@gugu/core/shared/region';
 import { CLAUDE_CONNECTION_UNSET_ENV, CODEX_CONNECTION_UNSET_ENV } from './harness-connection-launch';
 import type { AgentRunContext, AgentRunRole } from '@gugu/session-core/agents/agent-run-context';
 import { pinnedEnv, readProviderSettings } from './agent-spawn-env';
@@ -10,14 +10,10 @@ import { localLaunchProbeContext } from '@main/core/acp/transport/local-launch-p
 import { AgentInstallFailedError } from './ensure-agent-installed';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
-// @@@region — in the China build Claude Code and Codex are shells around platform models: none of the person's own
-// engines, credentials, endpoints, arguments or connections reach a launch.
-const CN_ENGINES: readonly string[] = ['claude', 'codex'];
-const CN_UNSET_ENV = [...new Set([...CLAUDE_CONNECTION_UNSET_ENV, ...CODEX_CONNECTION_UNSET_ENV, 'ANTHROPIC_MODEL',
-  'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'ANTHROPIC_CUSTOM_HEADERS'])];
-
 type ResolveLocalAgentRunOptions = {
   startRuntime?: { signal?: AbortSignal; preflightOnly?: boolean };
+  /** A one-off process run as the session does, not its engine: it leaves no launch record (@@@connection-drift). */
+  besideSession?: boolean;
   /** 给哪条腿用 —— **必填**:只有聊天腿配 ACP 桥接(见 `AgentRunRole`)。 */
   role: AgentRunRole;
   shellProfile?: ResolvedShellProfile;
@@ -56,23 +52,21 @@ export async function resolveLocalAgentRunContext(
   providerId: string,
   options: ResolveLocalAgentRunOptions
 ): Promise<AgentRunContext> {
-  if (CN_BUILD && !CN_ENGINES.includes(providerId)) throw new Error(`${providerId} is not available in this edition`);
   const [chosenCli, settings, configRootEnv] = await Promise.all([
     resolveCli(providerId, providerId === 'codex' && !!options.startRuntime),
-    CN_BUILD ? undefined : readProviderSettings(providerId),
+    ownAccounts.read(() => readProviderSettings(providerId), undefined),
     resolveAgentHomeEnv(providerId),
   ]);
 
   const env = buildAgentEnv({
-    agentApiVars: !CN_BUILD,
+    agentApiVars: ownAccounts.apiVars,
     includeShellVar: true,
     shellProfile: options.shellProfile,
     // 用户在 Agents 设置里填的环境变量。从前只有终端腿读得到这一格 —— 聊天腿、登录、
     // 模型探针全都读不到,于是「我明明在设置里配了 base URL」在一半的界面上不成立。
     providerVars: settings?.env ?? {},
   });
-  // The login shell's own variables come through whole, so the account ones are taken out by name.
-  if (CN_BUILD) for (const key of CN_UNSET_ENV) delete env[key];
+  const unsetEnv = ownAccounts.strip(env, [...CLAUDE_CONNECTION_UNSET_ENV, ...CODEX_CONNECTION_UNSET_ENV]);
   const pinned = pinnedEnv(providerId);
   let cli = chosenCli;
   if (providerId === 'codex' && options.startRuntime) {
@@ -92,7 +86,7 @@ export async function resolveLocalAgentRunContext(
   const { resolveHostAcpCliVersion } = await import('@main/core/agents/acp-bridge');
   const cliVersion = await resolveHostAcpCliVersion(providerId, cli, { ...env, ...configRootEnv, ...pinned });
 
-  const connection = await resolveRunConnection(providerId, options, env, configRootEnv);
+  const connection = await resolveRunConnection(providerId, options, env, configRootEnv, unsetEnv);
 
   return {
     cli,
@@ -159,21 +153,27 @@ async function resolveRunConnection(
   options: ResolveLocalAgentRunOptions,
   env: Record<string, string>,
   configRootEnv: Record<string, string>,
+  unsetEnv: string[],
 ): Promise<Partial<AgentRunContext>> {
   // Account credentials and the session's chosen model have separate owners.
-  const connection: Partial<AgentRunContext> = CN_BUILD ? { unsetEnv: CN_UNSET_ENV } : await import('./harness-connections').then(({ resolveHarnessConnection }) =>
-    resolveHarnessConnection(providerId, {
+  const connection = await ownAccounts.read<Partial<AgentRunContext>>(async () => {
+    const { resolveHarnessConnection } = await import('./harness-connections');
+    return resolveHarnessConnection(providerId, {
       connectionId: options.connectionId,
       sessionId: options.sessionId,
       sourceSessionId: options.sourceSessionId,
       forLogin: options.forLogin,
       // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
       nativeEnv: env,
-    }));
-  if (options.sessionId && !CN_BUILD) {
-    const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
-    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
-      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
+    });
+  }, { unsetEnv });
+  const { sessionId } = options;
+  if (sessionId) {
+    const custom = await ownAccounts.read<Partial<AgentRunContext>>(async () => {
+      const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
+      return resolveCustomModelRunContext(providerId, sessionId, options.sourceSessionId, options.role === 'acp',
+        { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}), besideSession: options.besideSession });
+    }, {});
     Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
   }
   if (providerId === 'claude') await applyClaudeReviewContext(options, env, configRootEnv, connection);

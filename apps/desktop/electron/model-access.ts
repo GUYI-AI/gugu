@@ -1,6 +1,5 @@
 import { isUserFacingModelId } from '@gugu/session-core/acp/client'
-import { CN_BUILD } from '@gugu/core/shared/region'
-import { REGION_MODELS } from '@gugu/core/shared/regionModels'
+import { modelRoute } from '@gugu/core/region'
 import { customModelEffortResultSchema, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model'
 import { egress } from '@gugu/core/shared/egress'
 import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
@@ -37,6 +36,7 @@ import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { withServerClock } from '@gugu/core/shared/serverClock'
 import { modelContextLengths } from '@gugu/session-core/models/context-threshold'
 import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '../src/session/shared/core/agents/platform-model'
+import { homePath } from '@gugu/core/local/state/localData'
 
 // Protocol membership is decided by the shared protocol table, so adding a
 // protocol never means editing a literal union in this file.
@@ -214,6 +214,15 @@ export function invokeAccountToolsTicket(
   return invokeModelAccessAs(auth, { purpose: 'account_tools', ...body }, signal)
 }
 
+/** The Agent voice call's ticket actions (gugu-dev#2826; `agent-voice-call/gateway.ts` holds the ticket). */
+export function invokeVoiceCallTicket(
+  auth: RuntimeAuth,
+  body: { action: 'capabilities' } | { action: 'issue' | 'renew' | 'revoke'; session_id: string },
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, { purpose: 'voice_call', ...body }, signal)
+}
+
 /** The catalog's models that make `outputModality` (images or videos), with one call's price; text stays the composer's. */
 export function invokeToolModelCatalog(auth: RuntimeAuth, modalities: readonly string[], signal: AbortSignal): Promise<Record<string, unknown>> {
   return invokeModelAccessAs(auth, { action: 'catalog', output_modalities: modalities.join(',') }, signal)
@@ -239,12 +248,14 @@ async function invokeModelAccessAs(
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {
     const refusal = payload.error && typeof payload.error === 'object' ? payload.error as Record<string, unknown> : null
+    // Two shapes: a model session's `{ error: { code, reason_code } }`, a login ticket's `{ reason, error: '…', reason_code }`.
+    const named = refusal ?? (typeof payload.reason_code === 'string' ? { code: payload.reason, reason_code: payload.reason_code } : null)
     throw new ModelAccessHttpError(
       refusal ? 'Model access was refused' : typeof payload.error === 'string' ? payload.error : `model access HTTP ${response.status}`,
       response.status,
       typeof payload.reason === 'string' && payload.reason ? payload.reason : null,
-      typeof refusal?.code === 'string' ? refusal.code : undefined,
-      typeof refusal?.reason_code === 'string' ? refusal.reason_code : undefined,
+      typeof named?.code === 'string' ? named.code : undefined,
+      typeof named?.reason_code === 'string' ? named.reason_code : undefined,
     )
   }
   return payload
@@ -556,7 +567,7 @@ type AccessLedgerEntry = {
 const ACCESS_LEDGER_DIR = 'platform-access'
 
 function accessLedgerDir(): string {
-  return join(resolveGuguHome(process.env), ACCESS_LEDGER_DIR)
+  return homePath(resolveGuguHome(process.env), ACCESS_LEDGER_DIR)
 }
 
 function accessLedgerPath(accessSessionId: string): string {
@@ -803,16 +814,10 @@ export async function resolveAgentModelLaunch(input: {
 }> {
   // 同上:存下来的协议可能是旧的,签令牌前按引擎重新算 —— 白名单与计费那一栏都看它。
   const protocol = platformProtocolForEngine(input.engineId)
-  let selection = agentModelSelectionForProtocol(
+  const selection = modelRoute.launchSelection(agentModelSelectionForProtocol(
     input.selection ?? await agentLevelModelSelection(input.agentUserId, input.env),
     protocol,
-  )
-  // China build: an agent left on the harness's own model, or on its own key, runs the default platform model.
-  if (CN_BUILD && selection.source !== 'platform') {
-    if (!protocol) throw new Error(`${input.engineId} is not available in this edition`)
-    const modelId = REGION_MODELS.defaultModel[input.engineId] ?? REGION_MODELS.freeModel
-    selection = { source: 'platform', modelId, protocol }
-  }
+  ), input.engineId, protocol)
   if (selection.source === 'default') return { selection, model: null, env: {}, access: null }
   if (selection.source === 'byok') return { selection, model: selection.modelId, env: {}, access: null }
 

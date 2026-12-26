@@ -1,5 +1,5 @@
 import { egress } from '@gugu/core/shared/egress'
-import { CN_BUILD } from '@gugu/core/shared/region'
+import { modelRoute } from '@gugu/core/region'
 import { PlatformClosureReleaseProofs, performPlatformRelease } from './platform-release-proof'
 import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import { writeSessionSettingsFile, SESSION_SETTINGS_FILE_PREFIX as SETTINGS_FILE_PREFIX } from './session-settings-file'
@@ -73,6 +73,8 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 
 import { presentedRelayCredentials, proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
+import { previousModelCompaction, rewriteForSwitchedModel } from '../session/main/core/agents/model-switch-request'
+import { sessionPlatformModel } from '../session/main/core/sessions/platform-model-selection'
 import { releaseCustomModelForwarders } from '../session/main/core/agents/custom-model-forwarder'
 import { releaseConversionRouters } from '../session/main/core/agents/conversion-routers'
 import {
@@ -82,6 +84,7 @@ import {
 import { edition } from '@gugu/edition/main'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
 
@@ -186,8 +189,8 @@ export function configurePlatformRelayPersistence(input: { dataDir: string; log:
   relayPersistence = {
     dataDir: input.dataDir,
     ports: new EndpointPorts(input.dataDir),
-    secret: new PrivateJsonFile(join(input.dataDir, 'platform-relay-secret.json')),
-    sessions: new PersistedRecords<PersistedRelaySession>(join(input.dataDir, RELAY_SESSIONS_FILE)),
+    secret: new PrivateJsonFile(dataPath(input.dataDir, 'platform-relay-secret.json')),
+    sessions: new PersistedRecords<PersistedRelaySession>(dataPath(input.dataDir, RELAY_SESSIONS_FILE)),
     log: input.log,
   }
   relayRestore = new Promise<RelayRestoreInput>((resolve) => { beginRelayRestore = resolve }).then(restoreRelaySessions)
@@ -261,13 +264,13 @@ async function sweepOwnership(dataDir: string | undefined): Promise<{ keep: Set<
 /** 本安装任何一份台账记着的文件:那些 agent 还在 tmux 里用,开机收尸不能收。读不出账号目录就抛(整轮不收)。 */
 async function persistedRelayFiles(dataDir: string): Promise<Set<string>> {
   const root = installationRoot(dataDir)
-  const accounts = await readdir(join(root, 'accounts')).catch((error: NodeJS.ErrnoException) => {
+  const accounts = await readdir(dataPath(root, 'accounts')).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []
     throw error
   })
   const files = new Set<string>()
-  for (const dir of [root, ...accounts.map((id) => join(root, 'accounts', id))]) {
-    for (const record of new PersistedRecords<PersistedRelaySession>(join(dir, RELAY_SESSIONS_FILE)).list()) {
+  for (const dir of [root, ...accounts.map((id) => dataPath(root, 'accounts', id))]) {
+    for (const record of new PersistedRecords<PersistedRelaySession>(dataPath(dir, RELAY_SESSIONS_FILE)).list()) {
       for (const file of [record.settingsPath, record.credentialConfigPath, record.helperPath]) if (file) files.add(file)
     }
   }
@@ -468,8 +471,15 @@ async function proxyPlatformRequest(
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
+  const responses = request.method === 'POST' && /\/responses(\/compact)?$/.test(suffix)
+  // The session's recorded choice: a switch without a restart leaves the ticket's model behind.
+  const currentModel = responses && previousModelCompaction(request.headers)
+    ? (await sessionPlatformModel(sessionId))?.modelId ?? held.modelId : undefined
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
+    ...(responses ? { body: (raw: Buffer<ArrayBuffer>) => rewriteForSwitchedModel(raw, { responses: true, currentModel,
+      serves: (model) => held.launch.switchableModels.some(({ id }) => id === model) && !held.membershipLocked?.includes(model),
+      onModelReplaced: (from, to) => log.info({ sessionId, from, to }, '压缩请求改用会话现在的型号') }) } : {}),
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
     ...reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
@@ -1647,7 +1657,7 @@ async function platformLaunchReviewer(
 }
 
 async function platformAgentIdentity(
-  input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider }, selection?: AgentModelSelection,
+  input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider }, platformOnly: boolean,
 ) {
   // 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
   // (provisioning 在那里拒绝别的账号的会话),❌ 拿别家的 agent 去签额度(RLS 必拒)。
@@ -1657,11 +1667,11 @@ async function platformAgentIdentity(
     input.env ?? process.env,
     currentOwnerUserId,
   )
-    ?? (selection || CN_BUILD ? await input.ensureAgentUserId?.() ?? null : null)
+    ?? (platformOnly ? await input.ensureAgentUserId?.() ?? null : null)
   if (!agentUserId) {
     // 同上:身份签不出来(这个 provider 不注册咕咕身份、或 provisioning 失败)时,选了平台模型的会话
     // 必须停下。悄悄跑 BYOK 是「界面说 A、实际跑 B」,而且用户的 Key 在他不知情时被花掉了。
-    if (selection || CN_BUILD) {
+    if (platformOnly) {
       throw platformRefusal(
         input.surface === 'cui' ? 'no-identity-chat' : 'no-identity-terminal',
         `session has no gugu identity (${input.providerId} registers none); cannot issue platform quota`,
@@ -1680,13 +1690,12 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   const env = input.env ?? process.env
   // 选了 harness 自家模型 = 这次会话不上平台。在问 agent 之前就返回:agent 级配置在这条路上已经
   // 没有发言权,读了它反而给了「即使选了 harness 也可能被盖成平台」的可乘之机。
-  // @@@region — the China build has no account of the person's own to run on: "the harness's own model" is not a route
-  // there, and whatever would fall back to it takes the default platform model or fails.
-  if (input.platformModel === null && !CN_BUILD) return NOT_ON_PLATFORM
+  const route = modelRoute.of(input.platformModel)
+  if (route === 'own') return NOT_ON_PLATFORM
   // 选了平台模型却没有运行时连接 = 拿不到平台额度。这时候**不能**返回「不上平台」——那等于把这一轮
   // 交给环境里恰好存在的用户 Key 去跑,而 composer 上写着咕咕的模型。product spec 要的是响亮失败。
   if (!input.authProvider) {
-    if (input.platformModel || CN_BUILD) {
+    if (route === 'platform') {
       throw platformRefusal('runtime-not-connected', 'agent runtime auth provider is not connected; cannot issue platform quota for this session')
     }
     return NOT_ON_PLATFORM
@@ -1699,7 +1708,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   }
 
   const connected = { ...input, authProvider: input.authProvider }
-  const agentUserId = await platformAgentIdentity(connected, selection)
+  const agentUserId = await platformAgentIdentity(connected, route === 'platform')
   if (!agentUserId) return NOT_ON_PLATFORM
 
   // The creation composer persists its selected effort in the conversation config. Read that

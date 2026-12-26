@@ -588,9 +588,9 @@ const EFFORT_LADDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max
  */
 function nearestSupportedEffort(wanted, supported) {
   if (supported.includes(wanted)) return wanted
-  const wantedRank = EFFORT_LADDER.indexOf(wanted)
-  // 阶梯之外的词谈不上远近(codex 哪天加个新词就会走到这里),退回它自己列的第一档。
-  if (wantedRank < 0) return supported[0] ?? null
+  // A word outside the ladder (`persistent` is a way of working, not a depth; codex may add others) counts as High:
+  // its first listed level can be `none`, which would switch thinking off for the person.
+  const wantedRank = EFFORT_LADDER.indexOf(EFFORT_LADDER.includes(wanted) ? wanted : 'high')
   let best = null
   let bestDistance = Infinity
   for (const effort of supported) {
@@ -1022,7 +1022,7 @@ async function startAppAttempt(servers) {
       executable: codexBin, nativeVersion: codexVersionFromUserAgent(initialized?.userAgent),
       appVersion: process.env.GUGU_APP_VERSION, mode: 'acp-stdio', phase: 'initialized', versionSource: 'initialize',
     })) + '\n')
-    autoReviewSupported = process.env.GUGU_CODEX_AUTO_REVIEW !== '0' && supportsCodexAutoReview(initialized?.userAgent)
+    autoReviewSupported = supportsCodexAutoReview(initialized?.userAgent)
   } catch (error) {
     if (app && (app.exitCode !== null || app.signalCode !== null) && !(app.stdout.readableEnded && app.stderr.readableEnded)) await new Promise(resolve => app.once('close', resolve))
     error.stderrTail = startupStderr()

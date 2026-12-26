@@ -41,7 +41,7 @@ function accepts(platform: Platform, nodePlatform: string, arch: string) {
 }
 
 describe('desktop native payloads follow the package target', () => {
-  test.each(nativeTargets)('%s keeps its loader closure and excludes other prebuild targets', (target) => {
+  test.each(nativeTargets)('%s keeps its loader closure and ships one copy of each native payload', (target) => {
     const [os, arch] = target.split('-')
     const platform: Platform = os === 'darwin' ? 'mac' : os === 'win32' ? 'win' : 'linux'
     const includes = accepts(platform, os, arch)
@@ -49,7 +49,7 @@ describe('desktop native payloads follow the package target', () => {
       for (const candidate of nativeTargets) {
         const pty = `${depth}node_modules/node-pty/prebuilds/${candidate}`
         for (const file of ['pty.node', 'spawn-helper', 'conpty/conpty.dll', 'conpty/OpenConsole.exe']) {
-          expect(includes(`${pty}/${file}`), `${target}: ${pty}/${file}`).toBe(candidate === target)
+          expect(includes(`${pty}/${file}`), `${target}: ${pty}/${file}`).toBe(false)
         }
         const suffixes = candidate.startsWith('linux-') ? ['-glibc', '-musl'] : ['']
         for (const suffix of suffixes) {
@@ -57,6 +57,9 @@ describe('desktop native payloads follow the package target', () => {
           expect(includes(`${watcher}/package.json`), `${target}: ${watcher}`).toBe(candidate === target)
           expect(includes(`${watcher}/watcher.node`), `${target}: ${watcher}`).toBe(candidate === target)
         }
+      }
+      for (const file of ['cursor-history/docs/readme-banner.png', 'npm/docs/output/commands/npm.html', 'npm/man/man1/npm.1']) {
+        expect(includes(`${depth}node_modules/${file}`), `${target}: ${file}`).toBe(false)
       }
       for (const file of [
         'node-pty/lib/index.js',
@@ -74,10 +77,20 @@ describe('desktop native payloads follow the package target', () => {
         'playwright/lib/mcp/browser/README.md',
         'npm/node_modules/node-gyp/src/win_delay_load_hook.cc',
         'npm/LICENSE',
+        'npm/bin/npm-cli.js',
+        'cursor-history/LICENSE',
+        'cursor-history/dist/lib/index.js',
       ]) {
         expect(includes(`${depth}node_modules/${file}`), `${target}: ${file}`).toBe(true)
       }
-      expect(includes(`${depth}node_modules/better-sqlite3/build/Release/test_extension.node`)).toBe(false)
+      for (const file of [
+        'better-sqlite3/build/Release/test_extension.node',
+        'better-sqlite3/bin/darwin-arm64-150/better-sqlite3.node',
+        'node-pty/bin/darwin-arm64-150/node-pty.node',
+        'node-pty/third_party/conpty/1.25.260303002/win10-arm64/OpenConsole.exe',
+      ]) {
+        expect(includes(`${depth}node_modules/${file}`), `${target}: ${file}`).toBe(false)
+      }
       for (const candidate of nativeTargets) {
         expect(includes(`${depth}node_modules/better-sqlite3/prebuilds/${candidate}.node`)).toBe(false)
       }

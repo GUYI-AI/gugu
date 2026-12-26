@@ -11,7 +11,6 @@ import { i18n } from '@/i18n'
 import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbox, type OutboxFailure, type OutboxItem } from '../lib/outbox'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
-import { moderationRefusal } from '../lib/moderationRefusal'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { transferRefusalCode } from '@gugu/core/cloud/transferBudget'
 
@@ -161,9 +160,6 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
     complete: deps.ack && ((item, delivered) => deps.ack!(recordOf(item), delivered)),
     failure: (error): OutboxFailure => {
       if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }), unserved: true }
-      // @@@safety: refused for good by the content rules; said in words, no resend.
-      const moderated = moderationRefusal(error)
-      if (moderated) return { reason: 'rejected', message: i18n.t(`safety.refused.${moderated}`, { ns: 'messaging' }), code: FOLDER_RULE }
       // A file refused by a folder rule when it is committed says what the rule's author wrote, as a refused upload does.
       const refused = folderRuleSendRefusal(error)
       if (refused) return { ...failureOf(error), message: refused, code: FOLDER_RULE }

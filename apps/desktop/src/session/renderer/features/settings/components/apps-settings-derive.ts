@@ -5,7 +5,6 @@
 import type { Reading } from '@/lib/replica';
 import { readCachedDevices } from '@/store/devicesCache';
 import type { AppsLocation, AppsTab } from '@renderer/features/apps/apps-location';
-import { installedShown } from '@renderer/features/apps/apps-location';
 import type { InstalledApps } from '@renderer/features/apps/installed-apps';
 import type { MarketShelfFull } from '@renderer/features/apps/market-replicas';
 import { appLifecycle } from '@renderer/features/apps/panel/app-lifecycle';
@@ -59,7 +58,7 @@ export const appDetailId = (detail: AppDetail) => (detail.page === 'market' ? de
 
 /** The Installed page the location shows: its own, or the device's list behind an App's settings page. */
 export function installedPlaceOf(location: AppsLocation) {
-  return installedShown(location) ?? (location.detail?.page === 'manage' ? { deviceId: location.deviceId } : undefined);
+  return location.installed ?? (location.detail?.page === 'manage' ? { deviceId: location.deviceId } : undefined);
 }
 
 /** The market search to read: none offline, in the inventory-only view, or with no query. */
@@ -197,11 +196,11 @@ export function marketRowsOf(shelf: ShelfState): MarketListItem[] {
 }
 
 /** The search box's placeholder for the tab (the experts tab: for the kind it shows). */
-export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate, expertKind: 'expert' | 'team' = 'expert'): string {
+export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): string {
   if (tab === 'skills') return translate('apps.searchSkills');
   return translate(tab === 'agents' ? 'apps.searchAgents'
     : tab === 'connectors' ? 'apps.searchConnectors'
-    : tab === 'experts' ? (expertKind === 'team' ? 'expert.searchTeams' : 'expert.searchExperts') : 'apps.searchApps');
+    : tab === 'experts' ? 'expert.searchExperts' : 'apps.searchApps');
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */

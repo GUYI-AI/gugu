@@ -102,9 +102,11 @@ export type NotificationTap = { chatId: string | null; messageId?: string }
 /** A conversation a cold start found new on Android's message card: no count, only that it is new (@@@cold-start-card). */
 export type CardListed = { id: string; kind: 'dm' | 'group'; name: string; body: string; sentAt: number; author: string }
 
-export type ChatNotificationPresentation = {
+export type ChatNotificationPresentation = (
+  | { messageId: string; noticeId?: never }
+  | { noticeId: string; messageId?: never }
+) & {
   accountId: string
-  messageId: string
   /** The message's own time, epoch ms. */
   sentAt: number
   conversation: { id: string; kind: 'dm' | 'group'; name: string; avatar: string | null }
@@ -202,9 +204,12 @@ export interface AppPlatform {
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
   // otherwise paste, or null if cancelled. Only the capacitor adapter implements it (capability gate).
   scanQrCode: () => Promise<string | null>
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation }) => Promise<unknown>
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; messageId?: string; silent?: boolean; kind?: 'chat_message' | 'task_attention'; presentation?: ChatNotificationPresentation; replaces?: string }) => Promise<unknown>
+  /** iPhone only: how a notification shows while the phone is in use; 'none' = no banner. */
+  readBannerStyle?: () => Promise<'banner' | 'alert' | 'none'>
   androidNotificationSettings?: {
-    read(silent: boolean): Promise<{ enabled: boolean; importance?: number }>
+    /** `vibrates` / `sounds`: what the channel a chat message goes to does now; absent where it cannot be read. */
+    read(silent: boolean): Promise<{ enabled: boolean; importance?: number; vibrates?: boolean; sounds?: boolean }>
     open(silent: boolean, appWide: boolean): Promise<void>
     /** Names the app's notification categories in its current language and removes the ones nothing posts to. */
     tidy(): Promise<void>
@@ -263,13 +268,11 @@ export interface AppPlatform {
   keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
   /** The phone: that account signed out or its sign-in was lost; no switch brings it back. */
   forgetPageSignIn?: (accountId: string) => Promise<void>
-  /** The phone: the account shown is about to be left for another and stays signed in. */
-  leavePageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
+  /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
+  leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-  /** 渲染层建 / 改 / 删了定时任务:本机设备 runtime 当场重排(表上没有事件)。只有 Electron 有。 */
-  notifyScheduledTasksChanged?: () => void
   /**
    * 重启整个应用(设置 → 设备动作里的「重启」)。
    * 由 appRelaunch capability 把门;没有这个能力的平台抛错,❌ 不静默 no-op。
