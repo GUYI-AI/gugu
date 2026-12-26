@@ -154,6 +154,8 @@ async function run(command) {
   try {
     await agent.prompt(command.prompt)
     const last = agent.state.messages.at(-1)
+    // The guard ended it, no person did: the next turn is not told of a stop.
+    if (loop && last?.stopReason === 'aborted') last.stopReason = 'error'
     const status = loop ? 'failed' : last?.stopReason === 'aborted' ? 'cancelled' : last?.stopReason === 'error' ? 'failed' : 'done'
     const error = loop ?? last?.errorMessage
     const result = { context, status, messages: agent.state.messages, ...(error ? { error } : {}),

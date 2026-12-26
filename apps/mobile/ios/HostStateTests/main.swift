@@ -147,6 +147,8 @@ final class FixtureModel: GuguModelCompleting {
             _ = try host.readTask(jobId: context.jobId)
             if mode == "held" {
                 // Stopped twice, then asked something else: each stopped question is followed by the word that it was stopped.
+                // A cancelled turn reports twice: when it is cancelled and when the runtime has let go of it.
+                try wait(done)
                 var previous = context
                 for prompt in ["second", "third"] {
                     let next = GuguHostContext(ownerId: owner, installationId: install, agentUserId: context.agentUserId, sessionId: context.sessionId,
@@ -154,7 +156,7 @@ final class FixtureModel: GuguModelCompleting {
                     _ = try host.continueTask(previousJobId: previous.jobId, context: next, prompt: prompt, modelId: "fixture", systemPrompt: "Fixture only", tools: [])
                     try wait(fixtureModel.started)
                     try host.cancel(context: next)
-                    try wait(done)
+                    try wait(done); try wait(done)
                     previous = next
                 }
                 let said = fixtureModel.asked.filter { $0["role"] as? String != "system" }

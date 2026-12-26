@@ -48,7 +48,8 @@ export async function runTurn(command, { emit, extraTools: tools = [], systemPro
     const created = await createAgentSession({ cwd, agentDir: cwd, modelRuntime, model: modelRuntime.getModel('gugu', modelConfig.model), thinkingLevel: 'off', settingsManager, resourceLoader,
       tools: tools.map((tool) => tool.name), customTools: tools, sessionManager })
     turn.session = created.session
-    turn.session.agent.transformContext = withStoppedReplies
+    // A turn the guard below ends has failed; only one a person stopped is a stopped reply.
+    turn.session.agent.transformContext = (messages, signal) => withStoppedReplies(messages, turn.loop ? undefined : signal)
     await onRecord({ path: sessionManager.getSessionFile(), providerSessionId: sessionManager.getSessionId() })
     const observe = createPhonePiObserver({ jobId: command.jobId ?? command.sessionId, sessionManager, emit: output })
     // Ends the turn as failed, not cancelled: nobody stopped it, and its chat is told why.

@@ -69,6 +69,21 @@ test('Android: stopped after a tool ran, before a word and inside a tool, the ne
   assert.equal(looked, 2)
 })
 
+test('Android: a turn ended for repeating a refused call has failed, and the next question is told nothing of a stop', async (t) => {
+  process.env.GUGU_AGENT_HOME = await mkdtemp(join(tmpdir(), 'phone-stopped-'))
+  t.after(() => rm(process.env.GUGU_AGENT_HOME, { recursive: true, force: true }))
+  const { runTurn } = await import('./pi-session.mjs')
+  const p = await provider(t), sessionId = randomUUID(), contextEpoch = randomUUID()
+  const look = { name: 'look', label: 'Look', description: 'Look', parameters: { type: 'object', properties: {} }, execute: async () => { throw new Error('refused') } }
+  const turn = (prompt) => runTurn({ sessionId, contextEpoch, prompt, model: 'one', baseUrl: p.baseUrl, apiKey: 'k' }, { emit() {}, extraTools: [look] })
+  p.script.push({ call: 'c1' }, { call: 'c2' }, { call: 'c3' })
+  const ended = await turn('essay')
+  assert.equal(ended.status, 'failed'); assert.match(ended.error, /refused 3 times/)
+  p.script.splice(0, p.script.length, { text: '4' })
+  assert.equal((await turn('2+2?')).text, '4')
+  assert.ok(!said(p.asked.at(-1)).some(([, words]) => words === STOPPED_NOTE))
+})
+
 test('iPhone: the same, through its own runtime', async () => {
   const asked = [], finished = []
   let answer = () => {}
@@ -77,13 +92,13 @@ test('iPhone: the same, through its own runtime', async () => {
       const payload = JSON.parse(json)
       if (method === 'model.complete') { asked.push(payload.body); answer(id); return }
       if (method === 'turn.finished') finished.push(payload)
-      queueMicrotask(() => globalThis.GuguIOSRuntime.settle(id, '{"ok":true}'))
+      queueMicrotask(() => globalThis.GuguIOSRuntime.settle(id, method === 'tool.execute' ? '{"ok":false,"code":"not_granted","message":"refused"}' : '{"ok":true}'))
     } })
   await import('./ios/agent.mjs')
   const context = { sessionId: 's', jobId: 'j' }, until = async (ready) => { while (!ready()) await new Promise((resolve) => setTimeout(resolve, 5)) }
   const turn = async (prompt, messages, reply, modelId = 'one') => {
     const asks = asked.length, ends = finished.length
-    answer = reply; globalThis.GuguIOSRuntime.start(JSON.stringify({ context, prompt, messages, modelId, systemPrompt: 'p', tools: [] }))
+    answer = reply; globalThis.GuguIOSRuntime.start(JSON.stringify({ context, prompt, messages, modelId, systemPrompt: 'p', tools: [{ name: 'phone_calendar_list', actionName: 'calendar.events.list' }] }))
     await until(() => asked.length > asks)
     if (!reply.answers) assert.equal(globalThis.GuguIOSRuntime.cancel(JSON.stringify(context)), true)
     await until(() => finished.length > ends)
@@ -92,8 +107,14 @@ test('iPhone: the same, through its own runtime', async () => {
   const stopped = await turn('essay', [], () => {})
   assert.equal(stopped.status, 'cancelled')
   const again = await turn('poem', stopped.messages, () => {})
-  const four = Object.assign((id) => queueMicrotask(() => globalThis.GuguIOSRuntime.settle(id, JSON.stringify({ ok: true, data: { choices: [{ finish_reason: 'stop', message: { content: '4' } }] } }))), { answers: true })
+  const answering = (finish_reason, message) => Object.assign((id) => queueMicrotask(() => globalThis.GuguIOSRuntime.settle(id, JSON.stringify({ ok: true, data: { choices: [{ finish_reason, message }] } }))), { answers: true })
+  const four = answering('stop', { content: '4' })
   assert.equal((await turn('2+2?', again.messages, four, 'two')).text, '4')
   assert.equal(asked.at(-1).model, 'two')
   assert.deepEqual(asked.at(-1).messages.filter(({ role }) => role !== 'system'), ['essay', STOPPED_NOTE, 'poem', STOPPED_NOTE, '2+2?'].map((content) => ({ role: 'user', content })))
+  // Ended for repeating a refused call, nobody stopped it.
+  const looped = await turn('song', [], answering('tool_calls', { content: null, tool_calls: [{ id: 'c', type: 'function', function: { name: 'phone_calendar_list', arguments: '{"date":"2026-11-08"}' } }] }))
+  assert.equal(looped.status, 'failed'); assert.match(looped.error, /refused 3 times/)
+  await turn('2+2?', looped.messages, four)
+  assert.ok(!JSON.stringify(asked.at(-1).messages).includes(STOPPED_NOTE))
 })
