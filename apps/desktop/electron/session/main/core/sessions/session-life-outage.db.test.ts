@@ -35,7 +35,7 @@ function rig(timing: 'next-tool-call' | 'idle-only' = 'next-tool-call', ownedBy 
       }, dispatch, teardown,
       onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
   return { owner, dispatch, teardown, idle: () => agent(false), platform: (next: () => Promise<void>) => { platform = next; },
     workspace: (next: () => Promise<void>) => { workspace = next; },
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };
@@ -323,7 +323,7 @@ it('restarts the sessions the outage failed a bounded few at a time, the next on
       }, dispatch, teardown: async () => {},
       onExit: () => () => {}, onAgent: () => () => {} }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
   await owner.signIn('A');
   for (const id of ids) owner.enqueue({ sessionId: id, messageId: `m-${id}`, text: 'hi', kind: 'ordinary' });
   for (const id of ids) await owner.quiescent(id);

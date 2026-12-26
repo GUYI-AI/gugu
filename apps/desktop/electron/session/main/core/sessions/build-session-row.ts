@@ -69,8 +69,10 @@ type BuildSessionRowInput = {
   birthGroup?: BirthGroup;
   /** The expert its agent is born carrying, put on at its identity's first mint. */
   birthExpert?: BirthExpert;
-  /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
+  /** Required: the task's one name (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
+  /** The identity bound before this row was written (a creation in a chat). */
+  agentUserId?: string;
   parentSessionId?: string | null;
   /** 父会话在别的机器上(config `parentRemote`);与 parentConversationId 一起由 `storedParent` 给出。 */
   parentRemote?: { deviceId: string; sessionId: string };
@@ -188,6 +190,7 @@ function configAtBirth(
     ...birthGroupConfig(input.birthGroup),
     ...birthExpertConfig(input.birthExpert),
     agentDisplayName,
+    ...(input.agentUserId && { agentUserId: input.agentUserId }),
     ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
     ...(input.parentRemote && { parentRemote: input.parentRemote }),
     ...(input.activitySourceLinks && { activitySourceLinks: input.activitySourceLinks }),
