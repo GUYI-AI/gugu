@@ -290,5 +290,6 @@ it('指定的命令不在了:说出是哪一个,能换到本机那份,也能「�
   expect(host.textContent).toContain('Selected program not found')
   expect(host.textContent).not.toContain('Not installed')
   await userEvent.click(page.getByRole('radio', { name: /Installed on this computer/ }).element().closest('label')!)
-  await expect.poll(() => setUsedCalls).toEqual([{ kind: 'auto' }])
+  // 本机那份就是自动嗅探:什么都不点名。
+  await expect.poll(() => setUsedCalls).toEqual([null])
 })
