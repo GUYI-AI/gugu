@@ -39,12 +39,12 @@
   background-image: linear-gradient(var(--press), var(--press));
 }
 
-/* The pinned conversations share one tray, 4px out from their rows (ChatListPanel draws it behind the lines it spans). */
-[data-pinned-tray] { position: absolute; z-index: -1; top: 0; left: 0; right: 0; pointer-events: none; }
+/* The first pin starts 5px in and the last ends with a 12px gap. Leave 4px of tray around both. */
+[data-pinned-tray] { position: absolute; z-index: -1; left: 0; right: 0; pointer-events: none; transition-property: none; }
 [data-pinned-tray]::before {
   content: '';
   position: absolute;
-  inset: -4px -4px 8px;
+  inset: 1px -4px 8px;
   border-radius: 16px;
   background: var(--tray-bg);
   box-shadow: var(--tray-shadow);
@@ -52,7 +52,7 @@
 [data-region='sidebar-scroll'] [data-tray-line='last'] .gg-list-row { margin-bottom: 12px; }
 
 /* 创建智能体: ink with a lit top edge. */
-.gg-create-agent.gg-create-agent { background: var(--create-bg); box-shadow: var(--create-shadow); }
+[data-region='left-sidebar'] .gg-create-agent { background: var(--create-bg); box-shadow: var(--create-shadow); }
 @media (hover: hover) { .gg-create-agent:hover { filter: brightness(1.12); } }
 
 /* The row's running mark again in its hover layer (RowMarkTip) turns only while that layer shows (sidebarRowHoverActionsClass:

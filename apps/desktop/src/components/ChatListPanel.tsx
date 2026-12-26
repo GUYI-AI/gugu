@@ -110,7 +110,7 @@ const LIST_SCROLL_STYLE: React.CSSProperties = { flex: 1, overflowY: 'auto', pad
 const MOBILE_LIST_SCROLL_STYLE: React.CSSProperties = { flex: 1, minHeight: 0, overflowY: 'auto' }
 // 侧栏那一份不自己滚:滚的是会话页侧栏那一个滚动容器(置顶 / 项目 / 对话共用)。左右与侧栏的行同一道留白。
 /** The one list's gutter is its scroll box's (left-sidebar): 14 open, 8 on the rail (界面减法 #48 #53). */
-const SIDEBAR_LIST_STYLE: React.CSSProperties = { padding: '5px 0 8px' }
+const SIDEBAR_LIST_STYLE: React.CSSProperties = { padding: '0 0 8px' }
 /** First guess for a sidebar conversation line before it is measured (one row without topics). */
 const SIDEBAR_ENTRY_ESTIMATE = 58
 
@@ -364,6 +364,7 @@ export function ChatListPanel({
   // their full lists.
   const sidebarLines: SidebarLine[] = inSidebar && !loadingChats ? [...pinnedRows, ...normalAndFresh] : []
   const hasSidebarLines = sidebarLines.length > 0
+  const showWindow = hasSidebarLines || (inSidebar && head.length > 0)
   const [sidebarScroller, setSidebarScroller] = useState<HTMLElement | null>(null)
   const windowRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -371,7 +372,7 @@ export function ChatListPanel({
     if (inSidebar && listboxRef.current) setSidebarScroller(scrollingAncestor(listboxRef.current) ?? document.documentElement)
   }, [inSidebar])
   // Where the lines start inside the shared scroller moves with everything above them (sections, the lead row).
-  const windowMargin = useOffsetInScroller(windowRef, sidebarScroller, [hasSidebarLines])
+  const windowMargin = useOffsetInScroller(windowRef, sidebarScroller, [showWindow, head.length])
   const lineWindow = useGrowingList({
     count: sidebarLines.length,
     getKey: (index) => sidebarLineKey(sidebarLines[index]!),
@@ -383,9 +384,10 @@ export function ChatListPanel({
   // Reduced-motion CSS supplies a duration even to elements with no declared transition. Keep the spacer height
   // and row offsets in the same paint so a newly inserted row cannot overlap an old row or the sidebar tail.
   const windowStyle: React.CSSProperties = { height: lineWindow.getTotalSize(), position: 'relative', transitionProperty: 'none' }
-  // The last pin can be off-screen. The list measures from the scroller, the tray from the first line.
+  // @@@pinned-tray - the virtualizer measures from the scroller, including pinned agents above its window.
+  // Keep the tray there even when its last line is off-screen or the only pins are agents without chats.
   const lastPin = pinnedRows.length - 1
-  const trayEnd = hasSidebarLines && lastPin >= 0 ? lineWindow.measurementsCache[lastPin]?.end : undefined
+  const trayEnd = lastPin >= 0 ? lineWindow.measurementsCache[lastPin]?.end : head.length ? windowMargin : 0
   const showChatRow = (chatId: string) => {
     setFocusedChatId(chatId)
     // An off-screen line has no node in the sidebar window: bring its line in by index first (a topic rides its source line).
@@ -612,9 +614,9 @@ export function ChatListPanel({
         </div>
       )}
 
-      {hasSidebarLines && (
+      {showWindow && (
         <div ref={windowRef} style={windowStyle}>
-          {trayEnd !== undefined && <div data-pinned-tray="" style={{ height: trayEnd - windowMargin }} />}
+          {!!trayEnd && <div data-pinned-tray="" style={{ top: -windowMargin, height: trayEnd }} />}
           {lineWindow.getVirtualItems().map((item) => {
             const line = sidebarLines[item.index]!
             return (

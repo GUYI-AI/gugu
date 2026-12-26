@@ -236,7 +236,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
             // ❌ padding classes: the content layer spans the same gutters (@@@sidebar-blank-drags-window).
             className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) [--sidebar-gutter:8px] [--sidebar-gutter-end:4px] [scrollbar-gutter:stable] mask-b-from-[calc(100%-1.5rem)] [-webkit-app-region:drag]"
           >
-            <div className="-ml-(--sidebar-gutter) -mr-(--sidebar-gutter-end) pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) [-webkit-app-region:no-drag]">
+            <div className="-ml-(--sidebar-gutter) -mr-(--sidebar-gutter-end) pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) pt-[5px] [-webkit-app-region:no-drag]">
               <svg aria-hidden="true" width={0} height={0} className="pointer-events-none absolute">
                 <defs>
                   <clipPath id={paint.clipId}>
