@@ -2397,7 +2397,7 @@ body.barcode-scanner-active #root {
   min-height: 17px;
   padding: 0 4.5px;
   line-height: 17px;
-  color: white;
+  color: var(--color-white);
   background: var(--desktop-call);
 }
 
