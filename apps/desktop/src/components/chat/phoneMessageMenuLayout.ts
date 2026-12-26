@@ -10,6 +10,8 @@ export type PhoneMenuLayout = {
   preview: Rect
   /** 气泡里从哪一行开始露出来(裁剪时 > 0)。 */
   clipTop: number
+  /** The far side has no room for the lifted bubble's growth: it grows to both sides instead. */
+  centred: boolean
   reactions: { top: number; left: number }
   /** maxHeight: the list is taller than the screen leaves it (a landscape phone, 更多 opened); it scrolls inside. */
   list: { top: number; left: number; maxHeight?: number }
@@ -31,7 +33,7 @@ export function phoneMenuGrid<T>(top: readonly T[], more: readonly T[]): { cells
 
 const GAP = 8
 const PAD = 8
-/** 再长的消息也至少露出这么高,认得出是哪条。 */
+/** 再长的消息也至少露出这么高,认得出是哪条。比它还矮的消息按本身的高度:撑高了,气泡下面会多出一条带阴影的空框。 */
 const MIN_PREVIEW = 48
 /** 浮起时放大的倍数(CSS 经 --lift-scale 读这一份)。放大多出来的那圈也要算进缝里,❌ 压到回应条 / 列表上。 */
 export const LIFT_SCALE = 1.035
@@ -51,7 +53,7 @@ export function phoneMenuLayout({ bubble, touchY, viewport, reactions, list, min
   const listRoom = viewport.height - 2 * PAD - reactions.height - 2 * (GAP + MIN_PREVIEW * grow) - MIN_PREVIEW
   const listHeight = Math.min(list.height, listRoom)
   const room = (viewport.height - 2 * PAD - reactions.height - listHeight - 2 * GAP) / (1 + 2 * grow)
-  const height = Math.max(MIN_PREVIEW, Math.min(bubble.height, room))
+  const height = Math.min(bubble.height, Math.max(MIN_PREVIEW, room))
   const gap = GAP + height * grow
   const clipTop = height < bubble.height ? clamp(touchY - bubble.top - height / 2, 0, bubble.height - height) : 0
   const top = clamp(bubble.top + clipTop, viewport.top + PAD + reactions.height + gap, viewport.top + viewport.height - PAD - listHeight - gap - height)
@@ -60,6 +62,7 @@ export function phoneMenuLayout({ bubble, touchY, viewport, reactions, list, min
   return {
     preview: { top, left: bubble.left, width: bubble.width, height },
     clipTop,
+    centred: bubble.width * (LIFT_SCALE - 1) > (mine ? bubble.left - viewport.left : viewport.left + viewport.width - bubble.left - bubble.width),
     reactions: { top: top - gap - reactions.height, left: along(reactions.width) },
     list: { top: top + height + gap, left: along(list.width), ...(listHeight < list.height ? { maxHeight: listHeight } : {}) },
   }

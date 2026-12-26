@@ -305,13 +305,12 @@ export function createChatFind(deps: {
     return go(matches.length === 0 ? -1 : Math.max(0, matches.findIndex((m) => m.entry.order >= topOrder)));
   };
 
-  const openItem = (itemId: string, opts?: { preserveActivity?: boolean }): boolean => {
+  const openItem = (itemId: string): boolean => {
     const unit = allUnits().units.find(unit => unit.itemId === itemId);
     if (!unit) return false;
     const state = deps.state();
     batch(() => {
       for (const gate of unit.folds ?? []) {
-        if (opts?.preserveActivity && gate.id === unit.activityFold) continue;
         state.viewState.setCollapsed(gate.id, gate.stored);
       }
       if (unit.kind === 'message' && (unit.data as ChatMessage).conversationNarration) {

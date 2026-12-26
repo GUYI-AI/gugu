@@ -120,7 +120,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 | 仓库 | 内容 |
 | --- | --- |
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android、无界面服务器与共享智能体运行代码 |
-| [GUYI-AI/gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | 账号、消息、同步、设备通信与权限 |
+| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | 账号、消息、同步、设备通信与权限 |
 
 配置与启动见[社区部署指南](docs/guides/self-hosting.zh-CN.md)，安装与检查见[贡献指南](CONTRIBUTING.zh-CN.md)。
 
@@ -130,7 +130,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 聊天机器人回答问题；数字员工在一台真实的设备上干活，能改文件、用浏览器、操作电脑软件，做完把结果交给你。
 
 **可以自己部署吗？**
-可以，目前要从源码构建客户端。账号、消息和附件存在你自己的 Supabase 项目或 Linux 服务器上，见[部署指南](docs/guides/self-hosting.zh-CN.md)。社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE) 授权，不含官方云托管、官方模型、计费、团队组织和手机推送；模型请求会发给你自己配置的模型服务商。
+可以，目前要从源码构建客户端。账号、消息和附件存在你自己的 Supabase 项目或 Linux 服务器上，见[部署指南](docs/guides/self-hosting.zh-CN.md)。社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) 授权，不含官方云托管、官方模型、计费、团队组织和手机推送；模型请求会发给你自己配置的模型服务商。
 
 **智能体在哪里运行，需要公网 IP 吗？**
 运行在你选的电脑或服务器上。机器登录同一账号后出现在设备列表里，不需要公网 IP。
@@ -172,4 +172,4 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 [修改版 Apache License 2.0](LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.md)
 
-社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE) 授权。
+社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) 授权。

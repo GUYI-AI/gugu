@@ -14,7 +14,7 @@ import { useReplica, useReplicas, valueOf } from '@/lib/replica';
 import { Button } from '@renderer/lib/ui/button';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { useAgents } from '@renderer/lib/stores/use-agents';
+import { useAgents, useOfferedAgents } from '@renderer/lib/stores/use-agents';
 import { connectionDetails, refreshModelSubscriptions, subscriptionPlan, useSubscriptionPlan, errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { customModelApiUrl, numberSharedLabels, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
@@ -30,6 +30,7 @@ import { RowMoreMenu } from './RowMoreMenu';
 import { planLabel } from '@renderer/features/settings/subscriptions/subscription-view';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const MODEL_GROUPS = [
   { id: 'coding-plan', testId: 'settings-coding-plans', addId: 'coding-plan-add', title: 'customModels.coding', add: 'customModels.signInAccount' },
@@ -71,8 +72,7 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
   const reading = useReplica(customModels, [machine]);
   const connections = valueOf(reading) ?? [];
   const connectionNames = numberSharedLabels(connections, connectionName);
-  const agents = valueOf(useAgents());
-  const accountAgents = agents?.filter(agent => agent.id === 'claude' || agent.id === 'codex' || agent.id === 'antigravity') ?? [];
+  const { reading: agentsReading, agents, accountAgents } = useAccountAgents();
   const planAgents = agents?.filter(agent => agent.id !== 'claude' && agent.id !== 'codex' && agent.id !== 'antigravity' &&
     agent.capabilities.subscription && agent.reading === 'installed') ?? [];
   // Sign-in probes run one at a time (the agent-config runtime). The plan rows below draw nothing until an agent turns out to
@@ -154,9 +154,10 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       {group === 'coding-plan' && accountAgents.sort((a, b) => Number(a.id === 'claude') - Number(b.id === 'claude')).map(agent => (
         <SubscriptionConnections key={agent.id} agent={agent} machine={machine} modelRows />
       ))}
+      {group === 'coding-plan' && <PlansStillReading agents={agentsReading} accountsRead={accountsRead} />}
       {group === 'coding-plan' && planAgents.map(agent => <DetectedCodingPlan key={agent.id} agent={agent} machine={machine} enabled={accountsRead} />)}
       {group === 'custom' && providedModels}
-      {reading.state === 'error' ? (group === 'custom' ? <SettingsRow description={errorText(reading.error)} control={<Button onClick={refresh}>{translate('common.retry')}</Button>} /> : null)
+      {reading.state === 'error' ? (group === 'custom' ? <SettingsRow description={<ReadFailed kind="block" message={errorText(reading.error)} onRetry={refresh} />} /> : null)
         : reading.state === 'unknown' ? <SettingsRow control={<Unknown className="w-32" />} /> : <>
           {group === 'custom' && <RefreshFailed reading={reading} />}
           {group === 'custom' && providerPresets.filter(preset => preset.group === 'coding-plan').map(preset => {
@@ -193,6 +194,23 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
     />}
   </>;
 });
+
+/** The agents people sign in to. Saved accounts are read at once: whose they are does not wait for the CLIs to be looked for. */
+function useAccountAgents() {
+  const reading = useAgents();
+  const offered = useOfferedAgents();
+  const agents = valueOf(reading);
+  const accountAgents = (agents ?? valueOf(offered))?.filter(agent => agent.id === 'claude' || agent.id === 'codex' || agent.id === 'antigravity') ?? [];
+  return { reading, agents, accountAgents };
+}
+
+/** One line for the whole group while more plans may still turn up: it ends when the CLIs have been looked for and the accounts read, or says why the look failed. */
+function PlansStillReading({ agents, accountsRead }: { agents: ReturnType<typeof useAgents>; accountsRead: boolean }) {
+  const { translate } = useSessionMessages();
+  if (agents.state === 'error') return <SettingsRow description={<ReadFailed kind="block" message={errorText(agents.error)} onRetry={agents.retry} />} />;
+  if (accountsRead && agents.state !== 'unknown') return null;
+  return <SettingsRow data-testid="coding-plan-reading" description={<span className="gg-loading-line" aria-busy="true">{translate('customModels.plansReading')}</span>} />;
+}
 
 const DetectedCodingPlan = observer(function DetectedCodingPlan({ agent, machine, enabled }: { agent: AgentPayload; machine: string | null; enabled: boolean }) {
   const { translate } = useSessionMessages();

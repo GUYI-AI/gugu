@@ -1,4 +1,5 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
+import { OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
@@ -123,8 +124,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
-  prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
-  finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
   // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
   // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
   // Accounts in their own processes: the session page's host is the account's process (account-process-host-bridge.ts).
@@ -142,6 +141,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
     : undefined,
+  leavePageSignIn: accountProcessModeOn()
+    ? (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next)
+    : undefined,
   renewPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string }> => ipcRenderer.invoke('page-sign-ins:renew', accountId)
     : undefined,
@@ -153,8 +155,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => { ipcRenderer.removeListener('human-auth-session:renew', handler) }
   },
   // #5906 —— 渲染层把一条设备命令放回 pending 之后说一声(见 main.ts 的同名通道)。
-  // 渲染层建 / 改 / 删了定时任务之后说一声(见 main.ts 的同名通道)。
-  notifyScheduledTasksChanged: (): void => ipcRenderer.send('device-runtime:scheduled-tasks-changed'),
   // @@@2374 — 按域名通用,❌ 不再一域一对方法。原来只有 `auth` 那一对,`extensions` 域
   // 因此在渲染层根本发不出「我准备好了」,主进程于是永远等到超时 —— 扩展的每个宿主动作
   // (改标题/角标、开浏览器 tab、报错、投进对话)都死在这里,而 platform 侧那句
@@ -225,6 +225,14 @@ function readHostSystemLanguages(): readonly string[] {
   }
   return Object.freeze([...answer] as string[])
 }
+
+// @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
+contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
+contextBridge.exposeInMainWorld('guguOwnServerHost', {
+  probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
+  connect: (url) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url),
+  leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
+} satisfies OwnServerHost)
 
 contextBridge.exposeInMainWorld('guguHostLocale', {
   // 首帧种子:preload 加载时已同步取好,renderer 启动时零 IPC 等待。

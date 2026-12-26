@@ -9,6 +9,7 @@
 // 只由壳装(装在 window 上);会话页 bundle 只读写 window 上那一个对象,❌ 自己装(会装上一个永远空的副本)。
 
 import { createContext, useContext } from 'react'
+import type { InstructionsNav } from '../../components/agentsettings/instructionsNav'
 
 const SHELL_SLOTS_KEY = '__GUGU_SHELL_SLOTS__' as const
 
@@ -63,7 +64,7 @@ export function readShellSlots(w: Window = window): ShellSlots | null {
  * 一个 App 的「谁可以使用」(D-30):它画的是聊天列表、花名册和身份,都在壳里(placesOfChats),所以由壳那边
  * components/appBundle/AppGivenSlotHost.tsx 画进来。键里是它要的全部;会话页的 App 设置页只留这一格。
  */
-export const APP_GIVEN_SLOT_PREFIX = 'app-given:'
+const APP_GIVEN_SLOT_PREFIX = 'app-given:'
 export interface AppGivenSlotProps { hostKey: string; extensionId: string; machineName?: string; blocked?: 'off' | 'revoked' }
 export const appGivenSlotKey = (props: AppGivenSlotProps) =>
   `${APP_GIVEN_SLOT_PREFIX}${JSON.stringify([props.hostKey, props.extensionId, props.machineName ?? null, props.blocked ?? null])}`
@@ -71,6 +72,20 @@ export function appGivenSlotOf(key: string): AppGivenSlotProps | null {
   if (!key.startsWith(APP_GIVEN_SLOT_PREFIX)) return null
   const [hostKey, extensionId, machineName, blocked] = JSON.parse(key.slice(APP_GIVEN_SLOT_PREFIX.length)) as [string, string, string | null, 'off' | 'revoked' | null]
   return { hostKey, extensionId, ...(machineName !== null ? { machineName } : {}), ...(blocked ? { blocked } : {}) }
+}
+
+/**
+ * 我的智能体「详情」里由壳画的两页(指令、所在的群):会话页的详情只留格子,components/AgentDetailsHost 画进来。
+ * 键是字符串,回调和这一页的状态挂在格子节点上。
+ */
+const AGENT_PAGE_SLOT_PREFIX = 'agent-page:'
+export type AgentPage = 'instructions' | 'groups'
+export type AgentPageSlotElement = HTMLElement & { agentPage?: { nav: InstructionsNav; onBack: () => void } }
+export const agentPageSlotKey = (page: AgentPage, agentId: string) => `${AGENT_PAGE_SLOT_PREFIX}${page}:${agentId}`
+export function agentPageSlotOf(key: string): { page: AgentPage; agentId: string } | null {
+  if (!key.startsWith(AGENT_PAGE_SLOT_PREFIX)) return null
+  const [, page, agentId] = key.split(':') as [string, AgentPage, string]
+  return { page, agentId }
 }
 
 /** 画一个对话的那种格子(对话块):壳那边 components/ChatSlotHost.tsx 认这个前缀。 */

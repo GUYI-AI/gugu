@@ -58,6 +58,15 @@ describe('message bubble sender ownership', () => {
     expect(observation.unobserve).toHaveBeenCalledWith(name)
   })
 
+  it('keeps a name shown as my alias out of a selection, and leaves their own name selectable', () => {
+    const member = { ...agent, ownerUserId: 'other', ownerDisplayName: 'Alice' }
+    act(() => root.render(<BubbleSender chatId="group-1" member={member} senderId={agent.id} />))
+    expect(host.querySelector('[data-private-name]')).toBeNull()
+    act(() => root.render(<BubbleSender chatId="group-1" member={{ ...member, alias: 'My bot', ownerAlias: 'My boss' }} senderId={agent.id} />))
+    expect(host.querySelector('.msg-sender-name[data-private-name]')?.textContent).toBe('My bot')
+    expect(host.querySelector('[data-message-agent-owner][data-private-name]')).not.toBeNull()
+  })
+
   it('collapses only the empty star slot of a bubbleless message on desktop, sent or received', () => {
     const css = readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8')
     const style = document.head.appendChild(document.createElement('style'))

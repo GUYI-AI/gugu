@@ -26,3 +26,13 @@ describe('pixel mosaic', () => {
     expect(() => mosaicPixels(pixels(), 4, 2, { x: 0, y: 0, width: 2, height: 2 }, 0)).toThrow()
   })
 })
+
+describe("default mosaic cells", () => {
+  it("covers a box taller than a fine grid with two rows of cells, not many", () => {
+    // Every row of a 60px-tall box has its own shade: what stays distinct afterwards is what could still be read.
+    const data = new Uint8ClampedArray(4 * 60 * 4)
+    for (let y = 0; y < 60; y++) for (let x = 0; x < 4; x++) data.set([y * 4, 0, 0, 255], (y * 4 + x) * 4)
+    mosaicPixels(data, 4, 60, { x: 0, y: 0, width: 4, height: 60 })
+    expect(new Set(Array.from({ length: 60 }, (_, y) => data[y * 4 * 4])).size).toBe(2)
+  })
+})

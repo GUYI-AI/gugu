@@ -22,7 +22,7 @@ vi.mock('./app-window-link', () => ({ windowRunsBackgrounds: () => h.account, te
 vi.mock('./app-bridge', () => ({ stopPageWatches: vi.fn() }));
 vi.mock('./apps-root', () => {
   const app = { manifest: { id: 'demo', apiVersion: 1, background: { entry: 'bg.html' } }, rootDir: '/demo' };
-  return { appsService: () => ({
+  return { pageStorageAccount: () => null, appsService: () => ({
     list: () => ({ extensions: [app] }), get: () => app,
     isInstalled: (id: string) => id === 'demo', isEnabled: () => true, grantedHosts: () => [],
   }) };
@@ -54,4 +54,12 @@ it('in the window, runs what the shown account named, and starts them again when
   expect(h.opened).toHaveLength(2);
   showWindowBackgrounds('A', []);
   expect(h.opened[1]!.destroyed).toBe(true);
+});
+
+it('in the window, loads the pages anew when the account’s process is another one', () => {
+  showWindowBackgrounds('C', ['demo'], 'first');
+  showWindowBackgrounds('C', ['demo'], 'first');
+  expect(h.opened).toHaveLength(1);
+  showWindowBackgrounds('C', ['demo'], 'second');
+  expect([h.opened.length, h.opened[0]!.destroyed, h.opened[1]!.destroyed]).toEqual([2, true, false]);
 });

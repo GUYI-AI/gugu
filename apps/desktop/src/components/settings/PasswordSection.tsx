@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { PASSWORD_FILL_EVENT, takePasswordFill, type PasswordBetaUi, type PasswordField, type PasswordGrantCandidate, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import { passwordGrantCandidates, passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
+import { PASSWORD_FILL_EVENT, takePasswordFill, takePasswordItem, type PasswordBetaUi, type PasswordField, type PasswordGrantCandidate, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordGrantCandidates, passwordSaveDraft, passwordVault, PasswordVaultFailure } from '@/lib/passwordBetaNotifications'
 import { refreshFailure, useReplica, type Reading, retryOf } from '@/lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { ReadingSlot } from '../ui/ReadingSlot'
@@ -12,13 +12,15 @@ import { ChevronRight, Eye, EyeOff, Lock, LockOpen, Plus, Trash, X } from '@/lib
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { Button } from '../ui/Button'
-import { Sheet } from '../ui/Sheet'
 import { Field } from '../ui/Field'
 import { IconButton } from '../ui/IconButton'
 import { SearchField } from '../ui/SearchField'
+import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
-import { usePasswordCommand } from '../password/passwordModel'
-import { PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { isMissing, usePasswordCommand } from '../password/passwordModel'
+import { PasswordsMissing, PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { messageForUser } from '@/lib/userFacingError'
 
 declare global { interface Window { passwordVaultBeta?: PasswordBetaUi } }
 
@@ -76,14 +78,16 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     const open = () => {
       const requestId = takePasswordFill()
       if (requestId) { clear(); setView({ kind: 'request', requestId }) }
+      const id = takePasswordItem()
+      if (id) { clear(); setView({ kind: 'detail', id }) }
     }
     open()
     window.addEventListener(PASSWORD_FILL_EVENT, open)
     return () => window.removeEventListener(PASSWORD_FILL_EVENT, open)
   }, [clear])
   const item = 'id' in view && view.id ? snapshot?.items.find(value => value.reference.id === view.id) : undefined
-  // A credential deleted elsewhere returns to the list instead of showing a stale page.
-  useEffect(() => { if ('id' in view && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
+  // A credential deleted elsewhere returns to the list instead of showing a stale page. A form being filled in stays, and adds a new one.
+  useEffect(() => { if ('id' in view && view.kind !== 'form' && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
   const go = (next: View) => { clear(); setView(next) }
   const props = { snapshot, busy, run, go, error }
   const offer = <RecoveryOffer snapshot={snapshot} />
@@ -94,11 +98,13 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} />
   })()
   if (screen) return <>{screen}{offer}</>
+  const failure = refreshFailure(vault)
+  const missing = failure instanceof PasswordVaultFailure ? failure.code : ''
+  if (isMissing(missing)) return <PasswordsMissing code={missing} busy={busy} error={error} run={run} clearError={clear} />
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
   const slot = actionsHost?.()
   const hasItems = !!snapshot?.items.length
   const listed = snapshot?.items.filter(value => !query.trim() || matches(value, query))
-  const failure = refreshFailure(vault)
   return <SettingsPage data-testid="password-settings">
     <div className="flex items-center justify-between gap-3">
       <SettingsNote>{t('passwords.intro')}</SettingsNote>
@@ -114,10 +120,7 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
       {hasItems && !listed?.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noMatches')}</span>} />}
       {snapshot && !snapshot.items.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.empty')}</span>} />}
     </SettingsGroup>
-    {failure && <div className="flex items-center gap-2" data-testid="password-vault-failed">
-      <SettingsNote tone="danger" role="alert">{failure.message}</SettingsNote>
-      <Button variant="secondary" size="sm" onClick={retryOf(vault)}>{t('passwords.retry')}</Button>
-    </div>}
+    {failure && <ReadFailed kind="page" data-testid="password-vault-failed" message={messageForUser(failure)} onRetry={retryOf(vault)} />}
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
     {offer}
   </SettingsPage>
@@ -182,7 +185,7 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   const submit = async () => {
     const result = await run({ type: 'save', origin: origin.trim(), name: name.trim(), account, accountSecret, password,
       fields: fields.filter(field => field.name.trim()).map(field => ({ ...field, name: field.name.trim(), secret: field.secret ?? true })), sites, reference: item?.reference, requestId: request?.id })
-    setPassword('')
+    // Not saved: what was typed stays, to be saved again. Leaving the form clears it (above).
     if (!result) return
     const saved = editing ? item : result.snapshot.items.find(value => value.origin === new URL(origin.trim()).origin)
     go(saved ? { kind: 'detail', id: saved.reference.id } : { kind: 'list' })
@@ -278,17 +281,9 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
       <SettingsRow title={<span className="text-[var(--danger)]">{t('passwords.delete')}</span>} onClick={() => setConfirming(true)} />
     </SettingsGroup>
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-    {confirming && <Sheet onClose={() => setConfirming(false)} desktopWidth="400px" mobileFitContent ariaLabel={t('passwords.deleteLabel', { name: title(item) })}
-      testId="password-delete-dialog" zIndex="var(--z-settings-modal)">
-      <div className="flex flex-col gap-3 p-[18px]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('passwords.deleteTitle', { name: title(item) })}</div>
-        <div className="text-[length:var(--font-body)] leading-[1.5] text-[var(--muted-fg)]">{t('passwords.deleteBody')}</div>
-        <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={() => setConfirming(false)}>{t('passwords.cancel')}</Button>
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => { void run({ type: 'delete', reference: item.reference }).then(ok => { setConfirming(false); if (ok) go({ kind: 'list' }) }) }}>{t('passwords.delete')}</Button>
-        </div>
-      </div>
-    </Sheet>}
+    {confirming && <Confirm title={t('passwords.deleteTitle', { name: title(item) })} label={t('passwords.deleteLabel', { name: title(item) })} body={t('passwords.deleteBody')} action={t('passwords.delete')} busy={busy}
+      testId="password-delete-dialog" onClose={() => setConfirming(false)}
+      onConfirm={() => { void run({ type: 'delete', reference: item.reference }).then(ok => { setConfirming(false); if (ok) go({ kind: 'list' }) }) }} />}
   </SettingsPage>
 }
 

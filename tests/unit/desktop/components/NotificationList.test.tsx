@@ -25,6 +25,8 @@ vi.mock('@/lib/sidebarChatsBridge', async original => {
   return { ...real, useSidebarChatView: () => { listRenders.count++; return real.useSidebarChatView() } }
 })
 const followLink = vi.hoisted(() => vi.fn())
+const openWeb = vi.hoisted(() => vi.fn())
+vi.mock('@renderer/lib/open-web-link', async original => ({ ...await original<object>(), openExternalLinkInBrowser: openWeb }))
 // The session's timeline as the bell's opened line follows it (useTimelineSession).
 const asked = vi.hoisted(() => ({ settlements: {} as Record<string, unknown>, respond: vi.fn() }))
 vi.mock('@/components/session-watch/use-timeline-session', async original => ({ ...await original<object>(),
@@ -392,7 +394,8 @@ it('opening and closing the phone bell does not re-render the conversation list'
 
 // The bell is ordered by time alone, read and unread mixed: marking everything read moves no row (owner 12-17).
 it.each([false, true])('mark all read keeps every row where it was, 60 rows of read and unread mixed (phone=%s)', async mobile => {
-  const base = Date.UTC(2026, 11, 17, 3)
+  // Relative to now: the bell keeps seven days, so a fixed date ages out of it.
+  const base = Date.now() - 60 * 60_000
   // A failure already seen on its host is born read (the journal's unseen bit): every third one here.
   // Five minutes apart, so no two fall in one same-moment error group (bellGroups).
   state.sessions = Array.from({ length: 60 }, (_, i) => ({ ...sessionRow(`agent-${i}`, 'error', i % 3 !== 0), lastInteractedAt: new Date(base - i * 5 * 60_000).toISOString() }))
@@ -408,9 +411,10 @@ it.each([false, true])('mark all read keeps every row where it was, 60 rows of r
 
 // shuxue 12-18 (plan A): agents failing at about the same time are one line; opening it lists them and reads them all.
 it.each([false, true])('errors at the same moment are one line that opens in place and reads the group (phone=%s)', async mobile => {
+  const failedAt = Date.now() - 60 * 60_000
   state.sessions = [
-    ...['lead', 'writer', 'tester', 'builder'].map((id, i) => ({ ...sessionRow(id, 'error'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 4, 27) - i * 10_000).toISOString() })),
-    { ...sessionRow('approval'), lastInteractedAt: new Date(Date.UTC(2026, 11, 18, 3)).toISOString() },
+    ...['lead', 'writer', 'tester', 'builder'].map((id, i) => ({ ...sessionRow(id, 'error'), lastInteractedAt: new Date(failedAt - i * 10_000).toISOString() })),
+    { ...sessionRow('approval'), lastInteractedAt: hoursAgo(3) },
   ]
   await mount(mobile); await open()
   const group = () => document.querySelector<HTMLElement>('[data-notification-group]')
@@ -462,6 +466,38 @@ it('opening a card row: a card with an action runs it; a card whose body is the 
     expect(persistentNotices.read().filter(notice => !notice.deferred).at(-1)?.key, 'the card the deck shows').toBe('prompt-card')
   } finally {
     dismissNotice('prompt-card'); dismissNotice('action-card')
+  }
+})
+
+it('opening the row of a card whose action must be read first (`onCard`, a restart) puts the card back; it never runs the action', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  const restarted = vi.fn()
+  notify({ key: 'restart-card', title: 'Update ready', ongoing: true, action: { label: 'Restart now', onClick: restarted, onCard: true } })
+  persistentNotices.defer('restart-card')
+  try {
+    await mount(); await open()
+    await act(async () => list()!.querySelector<HTMLElement>('[data-notification^="card:restart-card@"]')!.click())
+    expect(restarted).not.toHaveBeenCalled()
+    expect(persistentNotices.read().find(notice => notice.key === 'restart-card')).toMatchObject({ deferred: false })
+  } finally {
+    dismissNotice('restart-card')
+  }
+})
+
+it('the row of a remote machine card says which machine and what is wrong with it', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'ssh-link:box', title: 'studio-linux', ongoing: true, bell: { name: 'studio-linux', what: 'Gugu is not running there' } })
+  persistentNotices.defer('ssh-link:box')
+  try {
+    await mount(); await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification^="card:ssh-link:box@"]')!
+    expect(line.textContent).toContain('studio-linux')
+    expect(line.textContent).toContain('Gugu is not running there')
+    expect(line.querySelector('[data-gugu]'), 'it is the machine\'s line, not Gugu\'s').toBeNull()
+  } finally {
+    dismissNotice('ssh-link:box')
   }
 })
 
@@ -551,6 +587,42 @@ it('a request is answered on its line, which stays open; once decided it says so
   expect(line('friend-request:r1').querySelector('[data-bell-done]')?.textContent).toBe('Added')
 })
 
+it('a request of the organization has no answer on its line: the line opens its organization page', async () => {
+  const { setOrganizationRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
+  state.sessions = []
+  const asked: unknown[] = []
+  const listen = (event: Event) => asked.push((event as CustomEvent).detail)
+  window.addEventListener(UI_EVENTS.openOrganization, listen)
+  const contacts = vi.fn()
+  try {
+    await renderWithAppProviders(shell, <NeedsYouHost onOpenContactRequests={contacts} />)
+    state.mobile = false
+    await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+    await act(async () => setOrganizationRequestNotifications('user-1', [{ key: 'organization-request:a1', at: Date.now(), title: 'Ann',
+      detail: 'Asks for credits', from: { id: 'ann', isAgent: false }, outcome: null, section: 'approvals' }]))
+    await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification="organization-request:a1"]')!
+    expect(line.querySelector('[data-testid="notification-accept"]')).toBeNull()
+    await act(async () => line.click())
+    expect(asked).toEqual([{ section: 'approvals' }])
+    expect(contacts).not.toHaveBeenCalled()
+    expect(list(), 'the list closes over the page it opened').toBeNull()
+  } finally { window.removeEventListener(UI_EVENTS.openOrganization, listen) }
+})
+
+it('a request line names who asks as I call them', async () => {
+  const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  state.sessions = []
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { contacts: [{ id: 'ann', display_name: 'Ann', avatar: null, alias: 'Annie from school' }] } as never })
+  state.mobile = false
+  await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+  await act(async () => setRequestNotifications('user-1', [{ key: 'group-invitation:i1', at: Date.now(), title: 'Ann', detail: 'Invites you', from: { id: 'ann', isAgent: false }, outcome: null }]))
+  await open()
+  const line = list()!.querySelector('[data-notification="group-invitation:i1"]')!
+  expect(line.querySelector('.gg-list-row-title')?.textContent).toBe('Annie from school')
+})
+
 it('a program update is started from its line, which says where it got to', async () => {
   const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
   const { agentOperationNoticeKey } = await import('@renderer/lib/stores/use-agent-installation-statuses')
@@ -573,4 +645,15 @@ it('a program update is started from its line, which says where it got to', asyn
   } finally {
     dismissNotice(key)
   }
+})
+
+it('a card that is gone (as after a restart) still opens its web page from its row', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'link-card', title: 'If you like Gugu', ongoing: true, link: 'https://example.test/repo', action: { label: 'Star on GitHub', onClick() {} } })
+  persistentNotices.defer('link-card')
+  dismissNotice('link-card')
+  await mount(); await open()
+  await act(async () => list()!.querySelector<HTMLElement>('[data-notification^="card:link-card@"]')!.click())
+  expect(openWeb).toHaveBeenCalledWith('https://example.test/repo')
 })

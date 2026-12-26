@@ -41,8 +41,7 @@ import { coreLogger } from '../../log'
 import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
 import { agentInstructionsText, instructionsTold, instructionsToTell, readAgentInstructions, recordInstructionsTold, resetInstructionsToldForTests, type AgentInstructions } from './agentInstructions'
 import { agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { turnFailureError } from '../../shared/replyFailure'
-import { turnFailureMarker } from '../../shared/ui/systemNotice'
+import { disclosureRow, type AddressedSender, type DisclosureRow } from './deliveryDisclosure'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
@@ -177,8 +176,6 @@ export interface AgentInboxReaderDeps {
   recordAppFailure?: (input: { source: string; agentUserId: string; key: string; state: AppInboxFailure; error: string }) => Promise<void>
   /** injectable:批失败披露(默认稳定 id 直插 system 行;无 lease)。 */
   postDisclosure?: (input: DisclosureRow) => Promise<void>
-  /** The owner's automatic failure reply switch (default: identity.users.failure_auto_reply with this reader's token). */
-  failureAutoReply?: (agentUserId: string) => Promise<boolean>
   /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
   readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
   /** The agent's instructions now; default: its file on this machine (`agentInstructions.ts`). */
@@ -346,21 +343,10 @@ function deliveryContextOf(raw: Record<string, unknown>): { clientMessageId: str
 }
 
 
-type DisclosureRow = {
-  agentUserId: string; chatId: string; key: string; reason: AgentFailureReason
-  /** The raw error the failure came with, when there is one: said as is for an unclassified reason, read for a quota's reset time. */
-  error?: string
-  /** The people who asked the agent in this batch (`addressedSenders`): the row answers each of them once. */
-  addressed?: readonly AddressedSender[]
-}
-
-/** A person who addressed the agent, and the messages of theirs it could not answer. */
-type AddressedSender = { userId: string; messageIds: readonly string[] }
-
 /**
  * Who a failed batch answers: each person who addressed the agent — the other side of a direct chat, or in a group or
  * topic whoever @-ed it (or everyone) or replied to it. Agents are left out: failure rows are never shown to an agent nor
- * wake one (gugu-supabase agent_failure_visibility), so naming one would reach no one.
+ * wake one (gugu-backend agent_failure_visibility), so naming one would reach no one.
  */
 function addressedSenders(agentUserId: string, rows: readonly AgentInboxUnreadRow[]): AddressedSender[] {
   const bySender = new Map<string, string[]>()
@@ -374,26 +360,12 @@ function addressedSenders(agentUserId: string, rows: readonly AgentInboxUnreadRo
 }
 
 /**
- * The failures the agent answers its senders with, as an automatic reply (owner switch `failure_auto_reply`). notAdmitted
+ * The failures the agent answers its senders with, as an automatic reply. notAdmitted
  * and undelivered are not answers: the messages are still waiting, and the sender's own bubble says so (systemNotice).
  */
 export function failureAnswersSender(reason: AgentFailureReason): boolean {
   return reason !== 'notAdmitted' && reason !== 'undelivered' && reason !== 'appUnavailable'
 }
-
-/**
- * The failure row's content: the error as the failing side wrote it (owner 12-17: the error is what it is), through the one
- * error gate. Gugu's own words only where Gugu is the one saying it: a batch it holds or could not hand over, or a failure
- * that came with no text at all. Retained admission gaps use a Chinese pending notice rather than a terminal failure.
- */
-const GUGU_CONTENT: Partial<Record<AgentFailureReason, string>> = {
-  notAdmitted: '消息已保留，助理就绪后回复。',
-  deliveryRejected: 'This message did not reach the assistant and will not be resent automatically.',
-  outcomeUnknown: 'Failed to send this message.',
-  undelivered: 'Not delivered yet: no running Gugu instance on this device holds this agent. The message stays unread until that instance is open.',
-  appUnavailable: 'Not delivered: this came from an App that cannot run where this agent lives.',
-}
-const NO_TEXT = 'This reply could not be completed. Please try again later.'
 
 /**
  * The notice row's message id. Message ids are UUIDs everywhere a message is addressed (typed `msg:` ids, conversation
@@ -406,30 +378,9 @@ function disclosureMessageId(key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
-function disclosureText(reason: AgentFailureReason, error: string | undefined): string {
-  return turnFailureError(error) ?? GUGU_CONTENT[reason] ?? NO_TEXT
-}
-
-/**
- * The failure notice's row, the one shape a failure takes in a chat (desktop and phone alike): a system row with a stable
- * id, text and marker, on the source chat's timeline, addressed to the people of this batch who asked (`addressed`).
- * Answering one message, it quotes it; the backend keeps that reference out of Agent routing. Nothing is read back:
- * each failed batch answers its own askers, so a person who asks three times gets three answers.
- * It says the raw error, through the one error gate (`turnFailureError`); the reason in its marker only picks an action.
- */
+/** The failure notice's row (`disclosureRow`), under the id its dedupe key derives. */
 export function deliveryDisclosureMessage(input: DisclosureRow) {
-  const id = disclosureMessageId(input.key)
-  const answered = input.addressed ?? []
-  return {
-    id,
-    chat_id: input.chatId,
-    sender_user_id: input.agentUserId,
-    content: disclosureText(input.reason, input.error),
-    content_type: 'system' as const,
-    client_message_id: turnFailureMarker(id, input.reason),
-    ...(answered.length ? { to_user_ids: answered.map(sender => sender.userId) } : {}),
-    ...(answered.length === 1 && answered[0]!.messageIds.length === 1 ? { reply_to_message_id: answered[0]!.messageIds[0] } : {}),
-  }
+  return disclosureRow(disclosureMessageId(input.key), input)
 }
 
 /**
@@ -1209,8 +1160,6 @@ async function discloseBatchFailure(
   }
   // Said only when every chat (and every App's) got its row: an App that failed leaves it unsaid.
   let said = byChat.size + byApp.size > 0
-  // The owner's switch: off, the agent answers no one in the chat.
-  const autoReply = await failureAutoReplyOn(agentUserId, reason, byChat.size, deps)
   // App 来源:失败交给那个 App 记(它自己的界面上给主人看),❌ 写成一条回复。没受理(游标没动、会重投)与受理了但那一轮失败分开记。
   for (const { source, key } of byApp.values()) {
     const state: AppInboxFailure = completionError === undefined || beforeAdmission ? 'undelivered' : 'turn_failed'
@@ -1231,12 +1180,10 @@ async function discloseBatchFailure(
     // fact, never the turn's outcome (owner 11-30: 「失败不就是失败, 和有没有回复有毛线关系」; turn-identity contract C6).
     // The row is public: saying it about whispers alone would tell the chat who was whispered to (the rule
     // `discloseUndeliverable` follows). Left unsaid, the chat shows nothing of it: what is only the
-    // owner's is never drawn in a group's conversation (owner 12-17). The owner's switch off: the same.
-    const unsaid = chatMembers.every((member) => member.row.isWhisper) ? 'turn failure on whispers kept out of the public chat'
-      : autoReply ? null : 'automatic failure reply is off for this agent'
-    if (unsaid) {
+    // owner's is never drawn in a group's conversation (owner 12-17).
+    if (chatMembers.every((member) => member.row.isWhisper)) {
       said = false
-      log.warn({ agentUserId, chatId, messageIds: ids, reason }, unsaid)
+      log.warn({ agentUserId, chatId, messageIds: ids, reason }, 'turn failure on whispers kept out of the public chat')
       continue
     }
     const key = `${beforeAdmission ? 'delivery-rejected' : 'turn-failure'}:batch:${createHash('sha256').update([agentUserId, ...ids].join(',')).digest('hex').slice(0, 32)}`
@@ -1255,29 +1202,6 @@ async function discloseBatchFailure(
     }
   }
   return { said, reason }
-}
-
-/**
- * Whether the agent answers the people it cannot reply to (identity.users.failure_auto_reply, set on its detail page).
- * A read that fails is logged and taken as the product default, on: a lost setting must not silence the agent.
- */
-async function failureAutoReplyOn(agentUserId: string, reason: AgentFailureReason, chats: number, deps: AgentInboxReaderDeps): Promise<boolean> {
-  if (chats === 0 || !failureAnswersSender(reason)) return true
-  try {
-    if (deps.failureAutoReply) return await deps.failureAutoReply(agentUserId)
-    const query = new URLSearchParams({ select: 'failure_auto_reply', id: `eq.${agentUserId}` })
-    const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/users?${query}`, {
-      headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${deps.accessToken}`, 'Accept-Profile': 'identity' },
-    })
-    if (!response.ok) throw new Error(`HTTP ${response.status} ${await response.text().catch(() => '')}`)
-    const rows = await response.json() as Array<{ failure_auto_reply?: unknown }>
-    const value = Array.isArray(rows) ? rows[0]?.failure_auto_reply : undefined
-    if (typeof value !== 'boolean') throw new Error('no failure_auto_reply on the agent row')
-    return value
-  } catch (error) {
-    log.error({ agentUserId, err: errorText(error) }, 'failure auto-reply setting unreadable; answering as the default (on)')
-    return true
-  }
 }
 
 /** An error's message, also for a serialized one (session-life reports `{ name, message }`, not an Error). */

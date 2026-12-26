@@ -22,7 +22,7 @@ extension GuguIOSNativeBackend {
                 let available = self.startupComplete && self.remoteConnected && self.missingDelivery == nil
                     && self.healthError == nil && self.commandError == nil && self.scheduler?.healthFailure() == nil
                 var capabilities: [String: Any] = ["terminals": [], "runtimes": available ? ["pi"] : [],
-                    "host_kind": "phone", "os_name": self.metadata["osName"]!, "remote_protocol": self.remoteProtocol, "min_client_protocol": self.minimumClientProtocol, "attention_events": 1,
+                    "host_kind": "phone", "os_name": self.metadata["osName"]!, "remote_protocol": self.runtime.remoteProtocol, "min_client_protocol": self.runtime.minimumClientProtocol, "attention_events": 1,
                     "actions": ["v": 1, "actions": []]]
                 // Version proof is independent of temporary connection/inbox readiness.
                 if self.proof != nil { capabilities["host_runtime_capability"] = 1 }
@@ -96,15 +96,18 @@ extension GuguIOSNativeBackend {
                         guard let id = rows[index]["id"] as? String else {
                             finish(Self.failure("cloud_protocol_error", "Native command has no original ID")); return
                         }
+                        // One command's failure is its own: it holds neither the commands behind it nor the host.
                         let completed: (Result<Void, Error>) -> Void = { result in self.queue.async {
-                            do { _ = try result.get(); self.inboxTick(); next(index + 1) } catch { finish(error) }
+                            if case .failure(let error) = result { NSLog("Gugu iOS device command failed (%@)", Self.safe(error).code) }
+                            else if self.generation == epoch { self.inboxTick() }
+                            next(index + 1)
                         } }
                         if rows[index]["type"] as? String == "agent.create", let create = self.createCommand {
                             create.execute(id: id, completion: completed)
                         } else if rows[index]["type"] as? String == "agent.deliver", let delivery = self.deliveryCommand {
                             delivery.execute(id: id, completion: completed)
                         } else {
-                            finish(Self.failure("unsupported", "Native device command requires its delivery adapter")); return
+                            self.settleControl(rows[index], id: id, binding: expected, completion: completed)
                         }
                     }
                     next(0)
@@ -121,6 +124,41 @@ extension GuguIOSNativeBackend {
                 } catch { finish(error) }
             } }
         }
+    }
+    /// Every other command: stop the agent's work, or say that this phone cannot do it. Either way the row is
+    /// settled, since a pending command is fetched again on every heartbeat.
+    private func settleControl(_ row: [String: Any], id: String, binding expected: GuguIOSHostBinding,
+                               completion: @escaping (Result<Void, Error>) -> Void) {
+        let token = UUID().uuidString.lowercased(), epoch = generation
+        func now() -> String { ISO8601DateFormatter().string(from: Date()) }
+        func settle(_ operation: GuguIOSCloudOperation) {
+            broker.perform(operation, binding: expected) { result in self.queue.async {
+                completion(result.flatMap { raw in Result {
+                    guard (raw as? [[String: Any]])?.count == 1 else { throw Self.failure("admission_uncertain", "Native command did not confirm its settlement") }
+                } })
+            } }
+        }
+        func refuse(_ message: String) { settle(.failCommand(id: id, claimToken: token, message: message, at: now())) }
+        broker.perform(.claimCommand(id: id, claimToken: token, instanceId: instanceId, at: now()), binding: expected) { result in self.queue.async {
+            do {
+                guard (try result.get() as? [[String: Any]])?.count == 1 else { throw Self.failure("admission_uncertain", "Native command claim was not confirmed") }
+                try self.check(expected); guard self.generation == epoch, !self.stopped else { throw Self.failure("stale_context", "Native backend was retired") }
+                let type = row["type"] as? String ?? "unknown"
+                guard type == "agent.stop" else { refuse("This iPhone app cannot run \(type)"); return }
+                guard let agentId = (row["payload"] as? [String: Any])?["agent_user_id"] as? String,
+                      let agent = try self.activeRecords().first(where: { $0["agentUserId"] as? String == agentId }),
+                      let session = agent["sessionId"] as? String, let scheduler = self.scheduler else { refuse("The agent has no session on this phone"); return }
+                // Postgres timestamps carry microseconds, or none; whole seconds are enough here.
+                guard let asked = (row["created_at"] as? String).map({ $0.replacingOccurrences(of: "\\.[0-9]+", with: "", options: .regularExpression) })
+                    .flatMap({ ISO8601DateFormatter().date(from: $0) }) else { refuse("The stop request has no readable time"); return }
+                scheduler.cancel(sessionId: session, requestId: id, admittedBefore: asked.timeIntervalSince1970 + 1) { cancelled in self.queue.async {
+                    switch cancelled {
+                    case .success(let stopped): settle(.completeCommand(id: id, claimToken: token, result: ["stopped": stopped], at: now()))
+                    case .failure(let error): refuse(Self.safe(error).message)
+                    }
+                } }
+            } catch { completion(.failure(error)) }
+        } }
     }
     func inboxTick() {
         guard !stopped, !inboxRunning, let expected = binding, let inbox else { return }
@@ -140,7 +178,14 @@ extension GuguIOSNativeBackend {
                 }
                 inbox.pull(agentId: agents[index]) { result in self.queue.async {
                     guard self.generation == epoch, !self.stopped else { return }
-                    do { _ = try result.get(); try self.check(expected) } catch { if first == nil { first = error } }
+                    do { _ = try result.get(); try self.check(expected) }
+                    catch {
+                        // A refusal about one agent's own inbox leaves the other agents, and this phone, working;
+                        // only a cloud or credential outage says delivery itself is down.
+                        let failure = Self.safe(error)
+                        NSLog("Gugu iOS inbox reconciliation failed (%@)", failure.code)
+                        if first == nil, ["cloud_transport_uncertain", "auth_unavailable"].contains(failure.code) || failure.code == "cloud_http_error" && !failure.noEffect { first = error }
+                    }
                     next(index + 1)
                 } }
             }

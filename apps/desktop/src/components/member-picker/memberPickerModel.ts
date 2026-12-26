@@ -109,9 +109,9 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       if (withPeople) people.push({ contact, lastAt: chatAt, session: null, project: null })
       continue
     }
-    // @@@1761 云 agent 不进群;别人的 agent 只有公开的能邀请(通讯录本来只给自己的)。资料还没读到 = 两样都不知道,先不列。
+    // @@@1761 云 agent 不进群;只能拉自己的智能体(通讯录本来只给自己的)。资料还没读到 = 不知道是不是云 agent,先不列。
     if (bots.mine.has(contact.id) && !bots.returning.has(contact.id)) continue
-    if (!hasProfile(contact) || isCloudAgentMarked(contact) || contact.id === retiredAssistantId || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
+    if (!hasProfile(contact) || isCloudAgentMarked(contact) || contact.id === retiredAssistantId || contact.owner_user_id !== currentUserId) continue
     const session = sessions.get(contact.id)
     agents.push({
       contact,
@@ -158,10 +158,10 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
   }
 }
 
-/** The address book and then the team's other members, each person once. */
-export function withColleagues(contacts: ContactUser[], colleagues: readonly ContactUser[]): ContactUser[] {
+/** The address book and then the organization's other members, each person once. */
+export function withMembers(contacts: ContactUser[], members: readonly ContactUser[]): ContactUser[] {
   const known = new Set(contacts.map((contact) => contact.id))
-  return [...contacts, ...colleagues.filter((colleague) => !known.has(colleague.id))]
+  return [...contacts, ...members.filter((member) => !known.has(member.id))]
 }
 
 /** 一台设备里有不止一个项目时,项目作为这台设备里的一排筛选;一个项目就不出。 */

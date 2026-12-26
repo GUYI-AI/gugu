@@ -285,8 +285,8 @@ jobs:
           node scripts/checks/frozen-file-statements.mts "${args[@]}"
       - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/src
       - run: pnpm typecheck
-      # The product must build without the edition that is moving out, and an edition may import only edition-api.
-      - run: node scripts/edition/check.mjs apps/desktop/edition
+      # The public client names no edition's code outside the seam.
+      - run: node scripts/edition/shell-references.mjs
       # The phone agents bundle shared packages: iOS for JavaScriptCore (platform browser, no Node built-ins), Android for
       # the phone's Node. Their Xcode and Gradle builds do not run on every change, so a shared-package import that breaks
       # a phone bundle was caught by nothing (40e10ff broke the iOS bundle for a week). esbuild only, seconds.
@@ -391,6 +391,8 @@ jobs:
           profile: desktop
       - run: pnpm build:app:ci
       - run: pnpm rebuild:native
+      - name: Build the China edition
+        run: GUGU_REGION=cn pnpm exec tsx scripts/build/build-electron-app.mts
   # Immutable callees choose the mac1 CI runners for same-repository PRs; forks stay hosted.
   # Keep calls unconditional so docs/mobile skips still register their child checks. Each callee's Route job
   # is guarded by the same input as its child, so a run that does not need the child starts no runner for it.
@@ -531,10 +533,11 @@ jobs:
           test -x "$RUNNER_TEMP/test-chrome"
           echo "GUGU_TEST_CHROMIUM=$RUNNER_TEMP/test-chrome" >> "$GITHUB_ENV"
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - name: Agent screenshot regression on the image's Chrome
+      - name: Agent screenshot and server login regressions on the image's Chrome
         run: >-
           pnpm exec vitest run --project session-main --shard=${{ matrix.shard }}/4 --passWithNoTests
           apps/desktop/electron/session/main/core/browser/agent-capture.real-chrome.test.ts
+          apps/desktop/electron/session/main/core/browser/server-private-login.real-chrome.test.ts
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}
@@ -619,31 +622,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-community
       - name: Read public backend version
-        env:
-          BACKEND_DEPLOY_KEY: ${{ secrets.GUGU_SUPABASE_DEPLOY_KEY_RO }}
         run: |
-          if [ -n "$BACKEND_DEPLOY_KEY" ]; then echo "HAS_BACKEND_DEPLOY_KEY=true" >> "$GITHUB_ENV"; fi
           echo "BACKEND_REPOSITORY=$(node -p "require('./.github/community-backend.json').repository")" >> "$GITHUB_ENV"
           echo "BACKEND_REF=$(node -p "require('./.github/community-backend.json').ref")" >> "$GITHUB_ENV"
-      # While the backend repository is private, the default GITHUB_TOKEN cannot read it; a read-only
-      # deploy key on that repository is the only credential used here. Once it is public the secret
-      # can be deleted and the anonymous checkout below takes over unchanged.
-      - if: ${{ env.HAS_BACKEND_DEPLOY_KEY == 'true' }}
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           repository: ${{ env.BACKEND_REPOSITORY }}
           ref: ${{ env.BACKEND_REF }}
-          path: .gugu-supabase
-          ssh-key: ${{ secrets.GUGU_SUPABASE_DEPLOY_KEY_RO }}
+          path: .gugu-backend
           persist-credentials: false
-      - if: ${{ env.HAS_BACKEND_DEPLOY_KEY != 'true' }}
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.BACKEND_REPOSITORY }}
-          ref: ${{ env.BACKEND_REF }}
-          path: .gugu-supabase
-          persist-credentials: false
-      - run: pnpm --dir .gugu-supabase install --frozen-lockfile
+      - run: pnpm --dir .gugu-backend install --frozen-lockfile
       - name: Pull Docker Hub images through mirror.gcr.io
         run: |
           config=/etc/docker/daemon.json
@@ -651,11 +639,11 @@ jobs:
           echo "$current" | jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' | sudo tee "$config"
           sudo systemctl restart docker
           docker info --format '{{.RegistryConfig.Mirrors}}'
-      - run: pnpm --dir .gugu-supabase test:db:start
-      - run: pnpm --dir .gugu-supabase test:installation
+      - run: pnpm --dir .gugu-backend test:db:start
+      - run: pnpm --dir .gugu-backend test:installation
       - run: pnpm exec vitest run --project supabase-contract
       - if: ${{ always() }}
-        run: pnpm --dir .gugu-supabase test:db:stop
+        run: pnpm --dir .gugu-backend test:db:stop
   gate:
     name: Typecheck, lint, and test
     if: ${{ always() }}

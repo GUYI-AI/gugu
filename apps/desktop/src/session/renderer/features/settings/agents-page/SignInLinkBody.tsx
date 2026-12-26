@@ -167,7 +167,7 @@ function subscriptionAuthorizationCopy(phase: SignInLinkPhase, mode: Subscriptio
 
 const CODE_FORM = 'subscription-authorization-code-form';
 
-export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, onClose, onBack, onCancel, onRetry, browser, failure }: {
+export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, onClose, onBack, onCancel, onRetry, browser, failure, notInstalled }: {
   phase: SignInLinkPhase;
   link?: string | null;
   userCode?: string | null;
@@ -180,6 +180,8 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
   onRetry: () => void;
   browser?: ReturnType<typeof useSignInBrowserLink>;
   failure?: string | null;
+  /** The program itself is missing: retrying gives no new link, and the failure already says what to do. */
+  notInstalled?: boolean;
 }) {
   const { translate } = useSessionMessages();
   const [copied, setCopied] = useState<string>();
@@ -223,7 +225,7 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
         </div>
         {!device && codeEntry && <CodeEntry entry={codeEntry} verifying={phase === 'verifying'} inline onFilled={setFilled} />}
       </>}
-      {code.hint && <p className="gg-plan-auth-hint">{translate(hint)}</p>}
+      {code.hint && !notInstalled && <p className="gg-plan-auth-hint">{translate(hint)}</p>}
     </div>
     <SubscriptionAuthFooter failed={failed} continuable={code.continuable}
       onClose={onClose} onBack={onBack} onCancel={onCancel} onRetry={onRetry} />

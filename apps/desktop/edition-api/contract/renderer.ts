@@ -1,8 +1,119 @@
+import type { ComponentType, ReactNode } from 'react'
+import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { PageSpace } from '../../shared/account-process-mode'
+import type { AuthUser } from '@/store/auth'
+
+/** What my menu shows for a managed account, above its own rows. */
+export interface ManagedMenu {
+  /** The usage row's credits: whose they are, the balance (undefined while reading, null when unreadable) and a note. */
+  label: string
+  balance: string | null | undefined
+  note: string | null
+  openUsage: () => void
+  /** The organization's own entry: an icon at the foot of the sidebar, open or collapsed to the rail. */
+  entry: { label: string; open: () => void }
+}
+
+/** The organization as a tab of its own on the phone, between 伙伴 and 我的. */
+export interface PhoneTeamTab {
+  /**
+   * null only for an account without an organization: while the organization is still loading, return the entry — null
+   * takes the tab away and sends a shown page of it back to 消息. `pending` is how many things wait for me there.
+   * `shown`: the phone's shell is the one drawn. Elsewhere nothing shows the count, so it need not be fetched.
+   */
+  useEntry: (shown: boolean) => { label: string; pending: number } | null
+  /**
+   * The tab's page, kept mounted beside the other tabs. `active`: this tab is the one in view; a page left goes back to
+   * its first page. `onPushedChange`: another of its pages covers the first one, and the shell puts the tab bar away.
+   * The status bar's strip above the page takes `--phone-team-bg`, if the edition sets it on the phone shell.
+   */
+  Page: ComponentType<{
+    active: boolean; onPushedChange: (pushed: boolean) => void
+    /** Called as a page a link opened is closed: the person goes back to where they followed it. Does nothing otherwise. */
+    leaveLink: () => void
+  }>
+}
+
+/** What 「my menu」 can open besides signing an account in again. */
+export type JoinKind = 'create' | 'join'
+export interface JoinOptions {
+  label: string
+  rows: readonly { kind: JoinKind; title: string; subtitle: string }[]
+}
+export type SpaceDialogRequest = { kind: JoinKind } | { kind: 'sign-in'; space: { kind: PageSpace['kind'] } }
+
+export interface DirectoryMembers {
+  /** People the account can reach through its organization, without being in its address book. */
+  people: readonly ContactUser[]
+  /** Their section on contact pages; null when there is none. `count` is undefined until read. */
+  section: { title: string; count: number | undefined } | null
+  /** Drawn where the members are listed: a failed read and its retry. */
+  notice: ReactNode
+}
+
 /**
- * What the product shell asks of an edition in the renderer, grouped by surface: login, account, settings, me,
- * directory, usage, links, shell. The shell asks by capability and never which edition it is.
+ * What the product shell asks of an edition in the renderer, grouped by surface. The shell asks by capability and never
+ * which edition it is. The `use…` members are hooks: the shell calls them unconditionally.
  */
 export interface RendererEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
+  shell: {
+    /** Starts what the edition listens to for as long as the window lives; returns the stop. */
+    start: () => () => void
+    /** Drawn over every signed-in page. */
+    Overlays: ComponentType
+    /** Desktop pages drawn over the main layout. */
+    LayoutPages: ComponentType
+    /**
+     * The frame around the signed-in product for an account the edition serves itself (`aside` is drawn beside the
+     * product, outside whatever the frame holds back); null: the shell's own frame, with first run.
+     */
+    accountFrame: (user: AuthUser) => ComponentType<{ user: AuthUser; aside: ReactNode; children: ReactNode }> | null
+    useNavigation: (input: { mobile: boolean; openPhoneTab: (linked?: boolean) => void }) => void
+    phoneTab?: PhoneTeamTab
+  }
+  login: {
+    /**
+     * The sign-in page's other way in: `pane` replaces the personal card while chosen; `footer` goes under the card.
+     * `busy`: a personal sign-in is under way. `brand`: the phone page's own brand mark.
+     */
+    useSignIn: (input: { busy: boolean; googleAvailable: boolean; brand?: ReactNode }) => { pane: ReactNode; footer: ReactNode }
+  }
+  account: {
+    /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */
+    isManaged: (user: { accountKind?: string } | null | undefined) => boolean
+    /** The same for the account shown, on an installation that serves managed accounts. */
+    useManaged: () => boolean
+    /** Top of the account page. */
+    Membership: ComponentType
+    /** How the shown account signs in, on the account page. `children` are the personal methods; an account that signs
+     * in another way gets its own in their place. */
+    SignInSection: ComponentType<{ children: ReactNode }>
+  }
+  settings: {
+    /** Translation key of what an organization is called, on its row in the account switcher. */
+    organizationLabelKey: string
+  }
+  me: {
+    /** Null for an account that is not managed. */
+    useMenu: (open: boolean) => ManagedMenu | null
+    /** What the shown account is, for its row in the account switcher; null until known. */
+    useShownSpace: () => PageSpace | null
+    /** Null when there is nothing to create or join. */
+    useJoinOptions: () => JoinOptions | null
+    /** The dialog for a create, join or organization sign-in request; null: the shell signs a personal account in. */
+    SpaceDialog: ComponentType<{ request: SpaceDialogRequest; onPersonal: () => void; onClose: () => void }> | null
+  }
+  directory: {
+    useMembers: () => DirectoryMembers
+  }
+  usage: {
+    /** The credits block of the usage page for a managed account. */
+    Credits: ComponentType
+  }
+  links: {
+    /** Takes a link `edition.isAccountLink` answered yes to. */
+    open: (link: string) => void
+  }
 }

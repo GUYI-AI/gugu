@@ -1,3 +1,5 @@
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { shownAs } from '../../lib/contactDisplayName'
 import { useTranslation } from 'react-i18next'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
@@ -117,6 +119,7 @@ function MemberList({ label, total, members }: { label: string; total: number; m
   const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
   const { user } = useAuth()
   const names = useShownAgentName(members.map((member) => ({ name: identitiesById[member.id]?.display_name ?? '', createdAt: member.type === 'agent' ? identitiesById[member.id]?.created_at ?? undefined : undefined })))
+  const aliases = useContactAliases()
   if (total === 0) return null
   return (
     <div className="!mb-4 max-w-[620px]">
@@ -127,7 +130,7 @@ function MemberList({ label, total, members }: { label: string; total: number; m
         return (
           <div key={member.id} className="flex min-h-[var(--control-h-touch)] min-w-0 items-center gap-3">
             <Avatar name={names[index]!} avatarUrl={identity?.avatar} seed={member.id} size="sm" isAgent={member.type === 'agent'} />
-            <span className="min-w-0 flex-1 truncate text-[length:var(--font-body)] text-[var(--fg)]">{names[index]}</span>
+            <span className="min-w-0 flex-1 truncate text-[length:var(--font-body)] text-[var(--fg)]">{shownAs(names[index]!, aliases[member.id])}</span>
             <span className="shrink-0 text-xs text-[var(--muted-fg)]">
               {mine ? <OwnAgentWhere agentId={member.id} deviceId={profilesById[member.id]?.device_id} /> : ct(`profile.roles.${normalizeGroupRole(member.role)}`)}
             </span>
@@ -138,11 +141,11 @@ function MemberList({ label, total, members }: { label: string; total: number; m
   )
 }
 
-/** 我自己的 Agent:在哪台机器 · 此刻的状态(与通讯录 Agent 行同一句)。 */
+/** 我自己的 Agent:在哪台机器，此刻的状态(与通讯录 Agent 行同一句)。 */
 function OwnAgentWhere({ agentId, deviceId }: { agentId: string; deviceId: string | null | undefined }) {
   const { t } = useTranslation('messaging')
   const { devices } = useDevicesStore()
   const { status, presence } = useAgentDisplayStatus(agentId)
   const { label } = useShownAgentContactStatus(agentId, status, presence.presentation)
-  return <>{[agentLocationText(resolveAgentLocation(deviceId, devices), t), label].filter(Boolean).join(' · ')}</>
+  return <>{[agentLocationText(resolveAgentLocation(deviceId, devices), t), label].filter(Boolean).join(ct('common.listSeparator'))}</>
 }

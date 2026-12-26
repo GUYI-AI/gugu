@@ -39,7 +39,7 @@ export function ChatDetailsQuickActions({ chatId, kind, sourceChatId, sourceKind
   const topicCalls = topics.reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   return (
     <DetailsTiles>
-      <DetailsTile icon={<Search />} label={t(isRoomChat(kind) ? 'groupDetails.searchHistory' : 'groupDetails.searchChat')} testId="chat-details-search" onClick={() => searchInChat(chatId)} />
+      <DetailsTile icon={<Search />} label={t('groupDetails.search')} aria-label={t(isRoomChat(kind) ? 'groupDetails.searchHistory' : 'groupDetails.searchChat')} testId="chat-details-search" onClick={() => searchInChat(chatId)} />
       <DetailsTile icon={<Folder />} label={folderName} testId="chat-details-folder" onClick={() => openPanelItem(chatId, folderItem())} />
       {!hideApps && <Popover.Root open={appsOpen} modal={false} onOpenChange={setAppsOpen}>
         <Popover.Trigger ref={appsAnchor} render={<DetailsTile icon={<LayoutGrid />} label={t('header.apps')} testId="chat-details-apps" />} />

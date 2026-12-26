@@ -157,8 +157,10 @@ export type RecordBoundary = { messageId?: string } & (
   /**
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
+   * `retries` = this harness may try again by itself, and its record does not say so: what the agent does next, with nobody
+   * asking again, is still this turn. `replyCut` = the model's reply stopped before its end, in the harness's words and not the provider's.
    */
-  | { kind: 'turn_failed'; detail?: string; status?: number });
+  | { kind: 'turn_failed'; detail?: string; status?: number; retries?: true; replyCut?: true });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -318,6 +320,15 @@ export type { SettlementOption } from '../../../core/src/shared/questionAnswer.t
  * 原契约只带结算状态、不带提问内容 ⇒ 手机拿到 pending 也只能干瞪眼）。
  * 全部可选：宿主没填时手机如实说「请在桌面端回答」，❌ 不渲染任何猜出来的按钮。
  */
+/** What a permission request asks to do, where the card can say it better than a tool name. */
+export type ApprovalFacts = { about?: 'command' | 'edit' | 'read'; purpose?: string; files?: readonly string[] };
+
+/**
+ * The same facts as a host sends them. A read goes in a field of its own, never as an `about` value: a client looks
+ * `about` up among the values it knows, and one released before reads had cards must still draw its generic card.
+ */
+export type ApprovalWireFacts = { about?: 'command' | 'edit'; purpose?: string; files?: readonly string[]; readFiles?: readonly string[] };
+
 export type Settlement = {
   itemId: string;
   /** 这是审批还是提问 —— 决定卡片形态，也回填 `sessionTimeline.sessionRespond` 的 `kind`。 */
@@ -326,9 +337,16 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
+  /** An approval's explanation, where `detail` says what would be touched. Absent on older hosts. */
+  description?: string;
   /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
   tool?: string;
   subject?: PermissionSubject | null;
+  /** What an approval is about (`ApprovalWireFacts`): absent on older hosts. */
+  about?: ApprovalWireFacts['about'];
+  purpose?: string;
+  files?: readonly string[];
+  readFiles?: readonly string[];
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
   /**
@@ -448,7 +466,8 @@ export type TimelineInsert = {
 export type InsertDelivery =
   | { state: 'receiving' }
   | { state: 'accepted' }
-  | { state: 'awaiting-choice' }
+  /** returnable: only words, so cancelling it puts all of it back in the composer. */
+  | { state: 'awaiting-choice'; returnable?: true }
   | { state: 'failed'; resendable: boolean; discardable?: true; failure: string }
   | { state: 'unknown'; resendable: boolean; discardable?: true; failure: string | null };
 
@@ -603,8 +622,13 @@ export type PendingRequest = {
   kind: 'permission' | 'question';
   title: string;
   detail?: string;
+  description?: string;
   tool?: string;
   subject?: PermissionSubject | null;
+  about?: ApprovalWireFacts['about'];
+  purpose?: string;
+  files?: readonly string[];
+  readFiles?: readonly string[];
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
   questions?: readonly SettlementQuestion[];
@@ -1196,6 +1220,10 @@ export type GuguCatalogReason =
   | 'key-rejected'
   /** The provider says the selected route has no API key. */
   | 'key-missing'
+  /** The computer that runs the session holds a key for this model and cannot decrypt it: enter it again. */
+  | 'key-unreadable'
+  /** The saved connection the session's model is on was deleted: switch the model and try again. */
+  | 'connection-removed'
   /** 认不出的串(老版本宿主送来的原文):与 `service-unavailable` 同一句,❌ 原样显示。 */
   | 'unknown';
 
@@ -1219,7 +1247,7 @@ const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
-  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
+  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable', 'connection-removed',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */
@@ -1410,7 +1438,7 @@ export type SessionpageSessionOlderRequest = { conversationId: string; beforeTur
 export type SessionpageOpenedFileReadRequest = { conversationId: string; path: string; offset: number; length: number };
 /** 读到的一段。`etag` 在文件被改时变:几段对不上 = 读的时候文件变了。`data` 是 base64。 */
 export type SessionpageOpenedFileChunk = { size: number; etag: string; data: string };
-/** 手机一次看的文件最多这么大:附件卡指的是给人看的汇报、网页、文档,不是任意大文件。 */
+/** 手机预览的文件最多这么大(整份读进页面内存里画)。更大的只能「下载」:分块边读边写到手机上,不受这个数限制。 */
 export const OPENED_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 export type SessionpageSessionSubscribeRequest = {

@@ -1,4 +1,5 @@
 import type { GitHubAccountSummary, GitHubImportCliAccountsResponse } from '@shared/github';
+import { GitHubCliOutdatedError } from '../services/github-cli-token-reader';
 import {
   GITHUB_PROVIDER_ID,
   toGitHubAccount,
@@ -17,8 +18,7 @@ type GitHubCliAccountImporter = Pick<GitHubCliAccountImportService, 'importAccou
 export class GitHubAccountService {
   constructor(
     private readonly accountStore: GitHubAccountServiceStore,
-    private readonly cliAccountImporter: GitHubCliAccountImporter,
-    private readonly clearCachedClients: (host?: string, accountId?: string) => void = () => {}
+    private readonly cliAccountImporter: GitHubCliAccountImporter
   ) {}
 
   async listAccounts(): Promise<GitHubAccountSummary[]> {
@@ -32,12 +32,20 @@ export class GitHubAccountService {
   }
 
   async importCliAccounts(): Promise<Extract<GitHubImportCliAccountsResponse, { success: true }>> {
-    const imported = await this.cliAccountImporter.importAccounts();
+    let imported: GitHubAccount[] = [];
+    let cliOutdated = false;
+    try {
+      imported = await this.cliAccountImporter.importAccounts();
+    } catch (error) {
+      if (!(error instanceof GitHubCliOutdatedError)) throw error;
+      cliOutdated = true;
+    }
     const importedAccountIds = [...new Set(imported.map((account) => account.id))];
     return {
       success: true,
       accounts: await this.listAccounts(),
       importedAccountIds,
+      ...(cliOutdated ? { cliOutdated } : {}),
     };
   }
 
@@ -49,11 +57,7 @@ export class GitHubAccountService {
 
   async removeAccount(accountId: string): Promise<GitHubAccountSummary[] | null> {
     const removed = await this.accountStore.removeAccount(GITHUB_PROVIDER_ID, accountId);
-    if (!removed) return null;
-
-    const account = toGitHubAccount(removed);
-    this.clearCachedClients(account.host, account.id);
-    return this.listAccounts();
+    return removed ? this.listAccounts() : null;
   }
 
   private toAccountSummary(

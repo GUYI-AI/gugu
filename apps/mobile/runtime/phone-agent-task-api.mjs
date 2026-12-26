@@ -6,6 +6,7 @@ import { retryInterruptedPhoneJob } from './phone-agent-retry.mjs'
 import { attentionEvents } from './phone-attention.mjs'
 import { CONTEXT_COMMAND } from '../../../packages/session-core/src/acp/commands.ts'
 import { turnAnnotationSchema } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
+import { phoneText } from './phone-text.mjs'
 
 const failure = (code, message) => new SessionInputAdmissionError(message, 'rejected', code)
 const timelineReads = { sessionSnapshot: 'snapshot', sessionAfter: 'after', sessionOlder: 'older' }
@@ -31,15 +32,15 @@ const inputText = (input) => {
 export function createPhoneTaskApi({ ownerId, store, models, timelines, actions, findSession, verifyAgent, admit, publish, interrupt }) {
   const admitting = new Map()
   const send = async (input, requestId) => {
-    if (input.annotations !== undefined && !turnAnnotationSchema.array().safeParse(input.annotations).success) throw failure('invalid_args', '评论无效')
+    if (input.annotations !== undefined && !turnAnnotationSchema.array().safeParse(input.annotations).success) throw failure('invalid_args', phoneText().commentsInvalid)
     const annotations = input.annotations ?? []
-    if (typeof input.text !== 'string') throw failure('invalid_args', '请先填写任务内容')
+    if (typeof input.text !== 'string') throw failure('invalid_args', phoneText().taskEmpty)
     if (input.files !== undefined && (!Array.isArray(input.files) || input.files.some(file =>
       !file || typeof file.itemId !== 'string' || !file.itemId || typeof file.promptText !== 'string' || !file.promptText.trim()))) {
-      throw failure('invalid_args', '附件无效')
+      throw failure('invalid_args', phoneText().attachmentsInvalid)
     }
     const text = inputText(input)
-    if (!text.trim() && !annotations.length) throw failure('invalid_args', '请先填写任务内容')
+    if (!text.trim() && !annotations.length) throw failure('invalid_args', phoneText().taskEmpty)
     let clientId, sessionId
     try {
       clientId = input.clientRequestId ? uuid(input.clientRequestId, 'clientRequestId') : requestId ?? randomUUID()
@@ -49,21 +50,21 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     const fingerprint = inputFingerprint(input.text, input.files ?? [], annotations)
     const pending = admitting.get(id)
     if (pending) {
-      if (pending.fingerprint !== fingerprint) throw new SessionInputAdmissionError('原消息尚在确认，不能更换内容', 'uncertain', 'invalid_args')
+      if (pending.fingerprint !== fingerprint) throw new SessionInputAdmissionError(phoneText().sendUnconfirmed, 'uncertain', 'invalid_args')
       return pending.result
     }
     let fresh = false
     const result = (async () => {
       const existing = store.state.jobs[id]
       if (existing) {
-        if (existing.inputFingerprint !== fingerprint) throw new SessionInputAdmissionError('同一个发送请求不能更换任务内容，请先重试原消息', 'uncertain', 'invalid_args')
+        if (existing.inputFingerprint !== fingerprint) throw new SessionInputAdmissionError(phoneText().sendChanged, 'uncertain', 'invalid_args')
         // Replays confirm existing custody, even if permission was revoked after a lost ACK.
         // A prior save may have failed after entering memory; acknowledge only after it succeeds.
         existing.clientMessageId ||= clientId
         await store.save()
       } else {
         // Refused before custody, so the running turn is not stopped for it.
-        if (CONTEXT_COMMAND.test(text)) throw failure('unsupported', '手机智能体还不支持这个命令')
+        if (CONTEXT_COMMAND.test(text)) throw failure('unsupported', phoneText().commandUnsupported)
         const agent = findSession(sessionId)
         await verifyAgent(agent.agentUserId)
         // The person's words; the files sent with them are linked in them (`fileLinkLines`).
@@ -91,17 +92,17 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     return { mode: null, effort: null,
       // Catalog ids as they are: the composer reads them as this session's own platform models and switches in place (#4846).
       model: { selected: agent.modelId, available: catalog.map((model) => ({ id: model.id, name: model.display_name })) },
-      modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: '手机智能体',
+      modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: phoneText().agentName,
         platformModels: catalog.map((model) => ({ id: model.id, displayName: model.display_name, creditMultiplier: model.credit_multiplier ?? null, contextWindow: model.context_window ?? null, reasoningEfforts: null, requiresMembership: model.requires_membership === true, hidden: model.hidden === true })),
         ownCatalog: null, ownAuth: null,
         liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' } } }
   }
   const changeModel = async (method, input, agent) => {
     // A job takes its model lease when it starts (phone-agent-host `models.issue`): a change made while one runs is the next job's model.
-    if (method === 'sessionSetOption' && input.dimension !== 'model') throw failure('unsupported', '手机智能体当前只提供模型选择，权限由手机能力授权控制')
-    if (method === 'sessionReloadModel' && input.modelSource !== 'platform') throw failure('unsupported', '手机智能体当前只支持咕咕平台模型')
+    if (method === 'sessionSetOption' && input.dimension !== 'model') throw failure('unsupported', phoneText().modelOnly)
+    if (method === 'sessionReloadModel' && input.modelSource !== 'platform') throw failure('unsupported', phoneText().guguModelsOnly)
     const selected = method === 'sessionSetOption' ? input.value : input.model
-    if (typeof selected !== 'string' || !selected) throw failure('invalid_args', '请选择可用的平台模型')
+    if (typeof selected !== 'string' || !selected) throw failure('invalid_args', phoneText().chooseModel)
     agent.modelId = await models.resolve(selected.startsWith('platform:') ? selected : `platform:${selected}`)
     await store.save(); publish()
     return options(agent)

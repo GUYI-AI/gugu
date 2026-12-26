@@ -6,7 +6,9 @@ import {
   ANDROID_NOTIFICATION_PROBLEM_COPY, androidNotificationProblem, openAndroidNotificationSettings,
 } from '../notificationDiagnostics'
 import { useDevicePreferences } from '../devicePreferences'
+import { rendererLogger } from '../log'
 import { useAppActive } from '../onScreenChat'
+import { useLocale } from '@/i18n/useLocale'
 
 const NOTICE_KEY = 'android-chat-notification-settings'
 
@@ -15,6 +17,15 @@ export function useAndroidNotificationReminder(active: boolean): void {
   const settings = useDevicePreferences()
   const foreground = useAppActive()
   const previous = useRef<string | null>(null)
+  const { resolvedLocale } = useLocale()
+
+  // Category names follow the app's language. Again on each return: a service may have made one since.
+  useEffect(() => {
+    if (!foreground) return
+    void platform.androidNotificationSettings?.tidy().catch((error: unknown) => {
+      rendererLogger('chat-notification').warn({ error: error instanceof Error ? error.name : 'unknown' }, 'notification categories could not be tidied')
+    })
+  }, [foreground, resolvedLocale])
 
   useEffect(() => {
     if (!platform.androidNotificationSettings || !active) return

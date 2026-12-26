@@ -56,6 +56,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
       capabilities: {
         hostDependency: { updates: { kind: 'none' }, uninstall: { kind: 'none' } },
         hooks: { kind: 'none' },
+        effort: { kind: 'none' },
         sessions: { kind: 'stateless' },
         ...agent.capabilities,
       },
@@ -392,7 +393,9 @@ afterEach(async () => {
 it('subscriptions contains only Gugu membership and does not turn membership errors into Free', async () => {
   control.membershipError = true;
   root.render(<SessionSettingsContent section="subscriptions" portalContainer={layer} />);
-  await until('membership error is visible', () => host.querySelector('[data-testid="subscription-row-gugu"]')?.textContent?.includes('offline') === true);
+  // A phone says it as the retry standing where the credits would (components/ui/ReadFailed), no sentence on the page.
+  await page.viewport(390, 844);
+  await until('the failed read offers a retry where the credits go', () => !!host.querySelector('[data-testid="subscription-credits-balance"] button[aria-label*="offline"]'));
   const gugu = host.querySelector('[data-testid="subscription-row-gugu"]')!;
   expect(gugu.querySelector('.subscription-plan-badge')).toBeNull();
   expect(host.querySelector('[data-testid="subscription-row-claude"]')).toBeNull();
@@ -1020,7 +1023,7 @@ it('shows a localized connection-read failure and retries the same real reading'
   control.connectionsError = true;
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
   const card = () => host.querySelector('[data-testid="settings-coding-plans"]');
-  await until('the model list reports the failed read', () => card()?.textContent?.includes('暂时无法读取 Claude Code 的连接。') === true);
+  await until('the model list reports the failed read', () => card()?.textContent?.includes('暂时无法读取 Claude Code 的连接') === true);
   expect(card()?.textContent).not.toContain('Connections offline');
   control.connectionsError = false;
   const retry = [...card()!.querySelectorAll('button')].find(button => button.textContent === '重试')!;

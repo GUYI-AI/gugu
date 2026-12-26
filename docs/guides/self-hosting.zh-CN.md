@@ -9,7 +9,7 @@
 - Git、[`.node-version`](../../.node-version) 指定的 Node 和 [`package.json`](../../package.json) 指定的 pnpm。
 - macOS 上的 Xcode 命令行工具，用于编译原生模块。
 - Linux 需要 `make`、`g++`、Python 3 和 `curl`。给类型检查留足内存。一次在限制为 7 GB 的容器中构建时内存不足，具体用量随代码版本与并行任务变化。
-- 专用的 Supabase Cloud 项目或[装有 Docker 的 Linux 服务器](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md)。在本机测试以外使用时，还需配置 SMTP 发送登录验证码。
+- 专用的 Supabase Cloud 项目或[装有 Docker 的 Linux 服务器](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md)。在本机测试以外使用时，还需配置 SMTP 发送登录验证码。
 - 本机安装并登录的 Claude Code、Codex 等 Agent CLI，或自己的模型 API 配置。
 
 ## 安装社区后端
@@ -18,13 +18,13 @@
 
 ```sh
 git clone --branch dev https://github.com/GUYI-AI/gugu.git
-git clone --branch dev https://github.com/GUYI-AI/gugu-supabase.git
+git clone --branch dev https://github.com/GUYI-AI/gugu-backend.git
 ```
 
-使用 Docker 时，按 [Linux 安装指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting-linux.md) 运行安装命令并加上 `--client-dir ../gugu`，然后继续安装客户端。使用 Cloud 时，按后端的[自部署指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md)准备项目、配置 SMTP，并在本机设置 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`。然后初始化：
+使用 Docker 时，按 [Linux 安装指南](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting-linux.md) 运行安装命令并加上 `--client-dir ../gugu`，然后继续安装客户端。使用 Cloud 时，按后端的[自部署指南](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md)准备项目、配置 SMTP，并在本机设置 `SUPABASE_PROJECT_REF` 和 `SUPABASE_ACCESS_TOKEN`。然后初始化：
 
 ```sh
-cd gugu-supabase
+cd gugu-backend
 pnpm install --frozen-lockfile
 pnpm run setup --client-dir ../gugu
 ```
@@ -42,7 +42,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 每次安装依赖后执行 `rebuild:native`，为 Electron 编译原生模块。`GUGU_DB_TARGET=local` 选择 `.envs/local.env`；启动脚本设置隔离的 `GUGU_HOME` 和 `GUGU_USER_DATA_DIR`，并打印目录、调试端口与日志位置。开发目录自定义方式见[开发入口](development-tools.md)。
 
-登录并完成引导后，沿用本机 CLI 的登录，或在设置 → 订阅中连接自己的认证，再创建本地 Agent。
+登录后，沿用本机 CLI 的登录，或在设置 → 模型里登录订阅、添加模型，再创建本地 Agent。
 
 ### 连接另一台电脑
 
@@ -56,6 +56,10 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 使用自签证书时，除了把根证书装进系统，启动客户端时还要设置 `NODE_EXTRA_CA_CERTS=/path/to/root.crt`。少了后一步，会出现文字能发、文件发不出去的情况。公共机构签发的证书不需要这两步。
 
 后端地址变了以后，重新运行安装命令，把新文件拷到每台电脑，再重启客户端。账号和消息都在后端，不受影响。
+
+### 不构建客户端直接连接
+
+已经装好的客户端也能从登录页连到你的后端：点**连接到你自己部署的咕咕**，填地址。后端要有 `server-info` 函数，安装命令会部署它。手机只能连 https 地址；电脑端也接受 `http://`。安卓手机还要求证书由公网受信任的机构签发：自签证书或内网 CA 多半连不上，界面只提示“这台没有回应，看看它开着没有”。
 
 <a name="headless-servers"></a>
 
@@ -82,7 +86,7 @@ GUGU_DB_TARGET=local bash scripts/dev/dev-app.sh
 
 请用当前源码的安装脚本更新这两个位置，再启动重新构建的桌面端。远程隧道的 curl 和 wget 命令都会把下载站地址（`GUGU_SERVER_DOWNLOAD_BASE`）和桌面端的后端地址（`GUGU_SERVER_BACKEND`）传给安装脚本。目标机器必须能访问后端，手动安装时还须能访问下载站。安装脚本会拒绝缺少后端标识的旧包。
 
-执行 `gugu-server login` 后，复制终端给出的完整链接。在连接同一后端、已登录的咕咕桌面端里打开「设置 → 设备 → 添加一台机器 → 远程隧道」，粘贴到安装命令下方的输入框。请勿把链接转给他人。核对机器名和短码，只在刚刚亲自发起登录时点「允许」。有些 Supabase 网关会禁止网页提交表单，或[把网页显示成纯文本](https://supabase.com/docs/guides/functions/limits)。在咕咕里确认无需另建网站。
+执行 `gugu-server-beta login` 后，复制终端给出的完整链接。在连接同一后端、已登录的咕咕桌面端里打开「设置 → 设备 → 添加一台机器 → 远程隧道」，粘贴到安装命令下方的输入框。请勿把链接转给他人。核对机器名和短码，只在刚刚亲自发起登录时点「允许」。有些 Supabase 网关会禁止网页提交表单，或[把网页显示成纯文本](https://supabase.com/docs/guides/functions/limits)。在咕咕里确认无需另建网站。
 
 ## 你的网站(分享链接、Google 登录、条款页)
 
@@ -120,7 +124,7 @@ GUGU_DB_TARGET=local GUGU_ANDROID_ALLOW_LOCAL_HTTP=1 GUGU_TIER=beta pnpm android
 
 ## 文件与可选服务
 
-附件使用自己的 Supabase Storage。多人协同编辑文件还需运行后端的 `services/files`，见[文件服务指南](https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/files-service.md)。
+附件使用自己的 Supabase Storage。多人协同编辑文件还需运行后端的 `services/files`，见[文件服务指南](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/files-service.md)。
 
 社区后端不运行任何官方服务（云托管、官方模型、计费、团队组织、移动推送）。客户端启动时向后端询问它运行哪些服务，只显示这些，见[可选官方服务](optional-cloud-services.md)。社区初始化也不配置远程隧道中继。本地 Agent 使用自己的认证。官方托管、模型网关、支付和隧道中继的服务端不在下面两个公开仓库中。
 
@@ -129,6 +133,6 @@ GUGU_DB_TARGET=local GUGU_ANDROID_ALLOW_LOCAL_HTTP=1 GUGU_TIER=beta pnpm android
 | 仓库 | 内容 |
 | --- | --- |
 | [gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android 壳、无界面 server，以及共用的会话、助理、记忆与任务编排代码 |
-| [gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | 身份、消息、同步、设备通信、权限与基础文件服务 |
+| [gugu-backend](https://github.com/GUYI-AI/gugu-backend) | 身份、消息、同步、设备通信、权限与基础文件服务 |
 
 检查命令见[开发入口](development-tools.md)，贡献规则见[贡献指南](../../CONTRIBUTING.zh-CN.md)。许可条件以 [LICENSE](../../LICENSE) 为准，完整 Apache 2.0 文本见 [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0)。

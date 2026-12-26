@@ -13,12 +13,13 @@ final class PrivateFileSink {
     private final File pending, ready, file;
     private final MessageDigest digest;
     private final long size;
+    /** The digest named at the start; null where the sender hashes the bytes as it sends them and names it at commit. */
     private final String expected;
     private long written;
     private boolean closed, committed;
 
     PrivateFileSink(File root, String name, long size, String sha256) throws Exception {
-        if (size < 0 || size > 9007199254740991L || sha256 == null || !sha256.matches("[0-9a-f]{64}") ||
+        if (size < 0 || size > 9007199254740991L || sha256 != null && !sha256.matches("[0-9a-f]{64}") ||
                 name == null || name.isEmpty() || name.equals(".") || name.equals("..") || name.matches("(?s).*[\\\\/\\p{Cntrl}].*")) throw new IOException("Invalid file commitment");
         this.size = size;
         expected = sha256;
@@ -39,10 +40,16 @@ final class PrivateFileSink {
     }
 
     File commit() throws IOException {
+        return commit(null);
+    }
+
+    File commit(String sha256) throws IOException {
+        String named = expected != null ? expected : sha256;
+        if (named == null) throw fail("File stage has no SHA-256");
         if (closed || committed || written != size || file.length() != size) throw fail("Incomplete file stage");
         StringBuilder actual = new StringBuilder(64);
         for (byte value : digest.digest()) actual.append(String.format("%02x", value & 255));
-        if (!actual.toString().equals(expected)) throw fail("integrity_failed: File SHA-256 mismatch"); // isFileIntegrityError (fileResolver.ts) reads this code
+        if (!actual.toString().equals(named)) throw fail("integrity_failed: File SHA-256 mismatch"); // isFileIntegrityError (fileResolver.ts) reads this code
         try (FileOutputStream output = new FileOutputStream(file, true)) { output.getFD().sync(); }
         if (!file.setReadOnly() || ready.exists() || !pending.renameTo(ready)) throw fail("Could not publish verified file");
         committed = true;

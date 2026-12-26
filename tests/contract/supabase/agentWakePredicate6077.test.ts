@@ -245,7 +245,7 @@ describe('#6077 push 与 pull 对同一条消息给出同一个收件集', () =>
   }))
 
   // 拉收件箱不比墙钟:`ahead` 的入库时钟比 pull 读到的时钟快(= 两次读之间时钟往回跳了,mac1/colima 实测最多 459 ms),
-  // 照样拉得到,同样不含 @别人 的那条。(旧名字 pull_agent_unread / pull_agent_inbox 已由 gugu-supabase 删掉。)
+  // 照样拉得到,同样不含 @别人 的那条。(旧名字 pull_agent_unread / pull_agent_inbox 已由 gugu-backend 删掉。)
   it('墙钟往回跳也拉得到:入库时钟比读时钟快的消息照样在,同样不含 @别人 的那条', async () => rollback(async () => {
     const room = await seed()
     await joinAll(room, room.group)

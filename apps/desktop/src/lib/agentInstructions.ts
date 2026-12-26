@@ -28,7 +28,8 @@ export function useAgentMachine(agent: ContactWithProfile): AgentMachine | null 
 }
 
 export function machineHost(deviceId: string, here: boolean) {
-  return here ? rpcOn(null) : platform.kind === 'electron' ? rpcOn(deviceId) : machineRpc(deviceId)
+  // A phone has no main process to ask: its own agents are asked over the same line as any machine's.
+  return platform.kind === 'electron' ? rpcOn(here ? null : deviceId) : machineRpc(deviceId)
 }
 
 /** The machine's line is down: said as offline, not as a failure. */

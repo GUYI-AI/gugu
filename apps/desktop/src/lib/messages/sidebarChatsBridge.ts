@@ -6,7 +6,7 @@
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { readWindowPublication as read, writeWindowPublication as write } from '../windowPublication';
 import { subscribeWindowSignal } from '../windowSignal';
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import type { JoinedGroup } from '../sidebarJoinedGroups'
@@ -64,6 +64,8 @@ export type SidebarFreshAgent = {
   readonly lit: boolean
   /** `beside`: a Ctrl/Cmd-click, as a conversation row's (ChatRow). */
   readonly open: (beside?: boolean) => void
+  /** Its right-click menu, drawn at a point: the one every other row without a conversation has. */
+  readonly menu: (at: { x: number; y: number }, onClose: () => void) => ReactNode
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
@@ -107,11 +109,6 @@ const FILTERS_EVENT = 'gugu:sidebar-filters'
 const readFilters = () => read<readonly SidebarFilter[]>(FILTERS_KEY) ?? NO_FILTERS
 const subscribeFilters = subscribeTo(FILTERS_EVENT)
 export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
-
-/** The unread list: the chat list with only its unread filter on (Android's message card opens it). */
-export function showOnlyUnreadChats(): void {
-  write(FILTERS_KEY, FILTERS_EVENT, ['unread'] satisfies SidebarFilter[])
-}
 
 export function toggleSidebarFilter(filter: SidebarFilter) {
   const current = readFilters()

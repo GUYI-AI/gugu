@@ -21,8 +21,11 @@ vi.mock('./fold', () => ({
   openFold: (request: FoldRequest) => new Promise((resolve) => {
     const entry = { session: request.sessionId, request, renamed: 0, writing: false, finish: () => {}, written: () => {} };
     // A fold with nothing in it yet, as a feed reads one; `recordRenamed` counted.
-    const fold = { dispose: () => {}, subscribe: () => () => {}, recordRenamed: () => { entry.renamed += 1; }, tail: () => [],
-      questions: () => new Map(), journalLines: () => [], epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: () => [],
+    const lines: string[] = [];
+    let tell = (_change: object) => {};
+    const fold = { dispose: () => {}, subscribe: (listener: (change: object) => void) => { tell = listener; return () => {}; },
+      catchUp: async () => { lines.push('gugu:read'); tell({}); }, recordRenamed: () => { entry.renamed += 1; }, tail: () => [],
+      questions: () => new Map(), journalLines: () => lines, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: () => [],
       recentActions: () => [], agents: [], awaiting: () => [], lineage: () => [], missingRefs: () => [], partialLines: () => [] };
     entry.finish = () => resolve({ fold, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
     folds.push(entry);
@@ -114,6 +117,26 @@ describe('the fold process', () => {
     await settle();
     expect(live.renamed).toBe(0);
     expect(folds.filter((fold) => fold.session === 'acp')).toHaveLength(1);
+  });
+
+  it('sends what a catch-up read before it answers it', async () => {
+    port.emit('message', { id: ++id, open: { sessionId: 'caught', checkpoint: '/archive/caught.json', turns: '/archive/caught.turns',
+      journal: null, locator: { harness: 'claude', providerSessionId: 'caught', roots: [] } } });
+    await settle();
+    const live = folds.at(-1)!;
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+    const { feed } = (port.sent.findLast((reply) => 'opened' in reply) as { opened: { feed: number } }).opened;
+
+    const asked = ++id;
+    port.emit('message', { id: asked, feed, call: { catchUp: true } });
+    await settle();
+    const push = port.sent.findIndex((reply) => (reply.push as { journalKeys?: string[] } | undefined)?.journalKeys?.includes('gugu:read'));
+    const answer = port.sent.findIndex((reply) => reply.id === asked && 'result' in reply);
+    expect(push).toBeGreaterThan(-1);
+    expect(push).toBeLessThan(answer);
   });
 
   // A restart removes the session's archive once its timeline is closed (`restartSession`): a fold still writing then

@@ -21,7 +21,7 @@ patchedDependencies:
     hash: aa1f938b5a7800e5368b491620f8c6505b5d330b61b36a770442c21051b38ded
     path: patches/@xterm__headless@6.0.0.patch
   app-builder-lib@26.15.3:
-    hash: 17decba8399624ec033e64538d86c9017e0f378f1dafabdb15e034c5f9fc1eca
+    hash: a4099f8edaa9a54781985ae04fb2fe625d26d87c06cb33e713ac110df345559e
     path: patches/app-builder-lib@26.15.3.patch
   photoswipe@5.4.4:
     hash: 2d2464a973952f25f77b7fe3061585f9cea4f5f08acdb419a7b3040c9c59fe42
@@ -52,48 +52,18 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.293
         version: 0.3.293(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
-      '@codemirror/lang-css':
-        specifier: 6.3.1
-        version: 6.3.1
-      '@codemirror/lang-html':
-        specifier: 6.4.12
-        version: 6.4.12
-      '@codemirror/lang-javascript':
-        specifier: 6.2.5
-        version: 6.2.5
-      '@codemirror/lang-php':
-        specifier: 6.0.2
-        version: 6.0.2
-      '@codemirror/lang-sql':
-        specifier: 6.10.0
-        version: 6.10.0
-      '@codemirror/lang-vue':
-        specifier: 0.1.3
-        version: 0.1.3
-      '@codemirror/legacy-modes':
-        specifier: 6.5.4
-        version: 6.5.4
-      '@codemirror/merge':
-        specifier: 6.12.3
-        version: 6.12.3
       '@gugu-acp/compat':
         specifier: 1.0.28
         version: 1.0.28
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
-      '@noble/curves':
-        specifier: 2.4.0
-        version: 2.4.0
       '@parcel/watcher':
         specifier: ^2.5.6
         version: 2.5.6
       '@playwright/mcp':
         specifier: 0.0.83
         version: 0.0.83
-      '@supabase/supabase-js':
-        specifier: ^2.39.0
-        version: 2.103.0
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
@@ -106,9 +76,6 @@ importers:
       detect-libc:
         specifier: ^2.1.2
         version: 2.1.2
-      drizzle-orm:
-        specifier: ^0.32.1
-        version: 0.32.2(@types/better-sqlite3@7.6.13)(@types/react@19.2.17)(better-sqlite3@13.2.0)(pg@8.16.3)(react@19.2.7)
       eventsource-parser:
         specifier: 3.1.0
         version: 3.1.0
@@ -139,9 +106,6 @@ importers:
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@24.13.3)
-      tldts:
-        specifier: 7.0.28
-        version: 7.0.28
       ws:
         specifier: ^8.23.1
         version: 8.23.1
@@ -188,18 +152,42 @@ importers:
       '@codemirror/commands':
         specifier: 6.10.3
         version: 6.10.3
+      '@codemirror/lang-css':
+        specifier: 6.3.1
+        version: 6.3.1
+      '@codemirror/lang-html':
+        specifier: 6.4.12
+        version: 6.4.12
+      '@codemirror/lang-javascript':
+        specifier: 6.2.5
+        version: 6.2.5
       '@codemirror/lang-json':
         specifier: 6.0.2
         version: 6.0.2
       '@codemirror/lang-markdown':
         specifier: 6.5.2
         version: 6.5.2
+      '@codemirror/lang-php':
+        specifier: 6.0.2
+        version: 6.0.2
+      '@codemirror/lang-sql':
+        specifier: 6.10.0
+        version: 6.10.0
+      '@codemirror/lang-vue':
+        specifier: 0.1.3
+        version: 0.1.3
       '@codemirror/language':
         specifier: 6.12.3
         version: 6.12.3
+      '@codemirror/legacy-modes':
+        specifier: 6.5.4
+        version: 6.5.4
       '@codemirror/lint':
         specifier: 6.9.7
         version: 6.9.7
+      '@codemirror/merge':
+        specifier: 6.12.3
+        version: 6.12.3
       '@codemirror/search':
         specifier: 6.7.0
         version: 6.7.0
@@ -263,6 +251,9 @@ importers:
       '@lezer/markdown':
         specifier: 1.6.4
         version: 1.6.4
+      '@noble/curves':
+        specifier: 2.4.0
+        version: 2.4.0
       '@octokit/auth-oauth-device':
         specifier: ^8.0.3
         version: 8.0.3
@@ -278,6 +269,9 @@ importers:
       '@storybook/react-vite':
         specifier: ^10.6.10
         version: 10.6.10(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rollup@4.60.1)(storybook@10.6.10(@types/react@19.2.17)(prettier@3.8.2)(react@19.2.7))(typescript@6.0.3)(vite@8.4.1(patch_hash=2ee0996ba0e8875f4ea9cdbdb46e272378b8bca21c88964223d5ed21edb17eac)(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.1)(yaml@2.8.1))
+      '@supabase/supabase-js':
+        specifier: ^2.39.0
+        version: 2.103.0
       '@tailwindcss/postcss':
         specifier: ^4.3.1
         version: 4.3.1
@@ -437,6 +431,9 @@ importers:
       drizzle-kit:
         specifier: ^0.24.2
         version: 0.24.2
+      drizzle-orm:
+        specifier: ^0.32.1
+        version: 0.32.2(@types/better-sqlite3@7.6.13)(@types/react@19.2.17)(better-sqlite3@13.2.0)(pg@8.16.3)(react@19.2.7)
       electron:
         specifier: ^45.3.4
         version: 45.3.4
@@ -512,9 +509,6 @@ importers:
       mobx-react-lite:
         specifier: ^4.1.1
         version: 4.1.1(mobx@6.16.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      nbranch:
-        specifier: ^0.1.1
-        version: 0.1.1
       pg:
         specifier: 8.16.3
         version: 8.16.3
@@ -590,6 +584,9 @@ importers:
       tailwindcss:
         specifier: ^4.3.1
         version: 4.3.1
+      tldts:
+        specifier: 7.0.28
+        version: 7.0.28
       ts-pattern:
         specifier: ^5.9.0
         version: 5.9.0
@@ -5379,9 +5376,6 @@ packages:
   '@types/ssh2@1.15.5':
     resolution: {integrity: sha512-N1ASjp/nXH3ovBHddRJpli4ozpk6UdDYIX4RJWFa9L1YKnzdhTlVmiGHm4DZnj/jLbqZpes4aeR30EFGQtvhQQ==}
 
-  '@types/stopword@2.0.3':
-    resolution: {integrity: sha512-hioMj0lOvISM+EDevf7ijG8EMbU+J3pj4SstCyfQC1t39uPYpAe7beSfBdU6c1d9jeECTQQtR3UJWtVoUO8Weg==}
-
   '@types/tough-cookie@4.0.5':
     resolution: {integrity: sha512-/Ad8+nIOV7Rl++6f1BdKxFSMgmoqEoYbHRpPcx3JEfv8VRsQe9Z4mCXeJBzxs7mbHY/XOZZuXlRNfhpVPbs6ZA==}
 
@@ -6323,10 +6317,6 @@ packages:
     resolution: {integrity: sha512-D3uMHtGc/fcO1Gt1/L7i1e33VOvD4A9hfQLP+6ewd+BvG/gQ84Yh4oftEhAdjSMgBgwGL+jsppT7JYNpo6MHHg==}
     engines: {node: '>= 10'}
 
-  compromise@14.16.0:
-    resolution: {integrity: sha512-4DFYl/Hl7sW4XWUDfx9S5vxqyYKpZDwwqrpXsQv5acdbVP+joKceIcIaLb0lhVWUpDBV0OnExk/o/dnYUwXnhQ==}
-    engines: {node: '>=12.0.0'}
-
   concat-map@0.0.1:
     resolution: {integrity: sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg==}
 
@@ -6778,10 +6768,6 @@ packages:
 
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
-
-  efrt@2.7.0:
-    resolution: {integrity: sha512-/RInbCy1d4P6Zdfa+TMVsf/ufZVotat5hCw3QXmWtjU+3pFEOvOQ7ibo3aIxyCJw2leIeAMjmPj+1SLJiCpdrQ==}
-    engines: {node: '>=12.0.0'}
 
   ejs@3.1.10:
     resolution: {integrity: sha512-UeJmFfOrAQS8OJWPZ4qtgHyWExa088/MtK5UEyoJGFH67cDEXkZSviOiKRCZ4Xij0zxI3JECgYs3oKx+AizQBA==}
@@ -7388,10 +7374,6 @@ packages:
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
-
-  grad-school@0.0.5:
-    resolution: {integrity: sha512-rXunEHF9M9EkMydTBux7+IryYXEZinRk6g8OBOGDBzo/qWJjhTxy86i5q7lQYpCLHN8Sqv1XX3OIOc7ka2gtvQ==}
-    engines: {node: '>=8.0.0'}
 
   graphemer@1.4.0:
     resolution: {integrity: sha512-EtKwoO6kxCL9WO5xipiHTZlSzBm7WLT627TqC/uVRd0HKmq8NXyebnNYxDoBi7wt8eTWrUrKXCOVaFq9x1kgag==}
@@ -8683,10 +8665,6 @@ packages:
 
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
-
-  nbranch@0.1.1:
-    resolution: {integrity: sha512-MBymFqWDxu1sQd6kQX5SJUvyIyCQVgyAUCoIsSGNGf8I6JFL2s5VUMiRZTNwLQK5BUg7LpxRzPGNTvXWrDnooA==}
-    engines: {node: '>=18'}
 
   negotiator@1.0.0:
     resolution: {integrity: sha512-8Ofs/AUQh8MaEcrlq5xOX0CQ9ypTF5dl78mjlMNfOK08fzpgTHQRQPBxcPlEtIw0yRpws+Zo/3r+5WRby7u3Gg==}
@@ -10031,9 +10009,6 @@ packages:
     resolution: {integrity: sha512-eCPu1qRxPVkl5605OTWF8Wz40b4Mf45NY5LQmVPQ599knfs5QhASUm9GbJ5BDMDOXgrnh0wyEdvzmL//YMlw0A==}
     engines: {node: '>=18'}
 
-  stopword@3.1.5:
-    resolution: {integrity: sha512-OgLYGVFCNa430WOrj9tYZhQge5yg6vd6JsKredveAqEhdLVQkfrpnQIGjx0L9lLqzL4Kq4J8yNTcfQR/MpBwhg==}
-
   storybook-solidjs-vite@10.6.0:
     resolution: {integrity: sha512-/nNRk0D8Uwvqny/DKVNBsCzajjmC//cATifF66ebnpjpRBCwBrflg2ymsGEE0D9LmDsdcMBn1rsoe6Z4C2Jzbw==}
     peerDependencies:
@@ -10146,9 +10121,6 @@ packages:
 
   style-mod@4.1.3:
     resolution: {integrity: sha512-i/n8VsZydrugj3Iuzll8+x/00GH2vnYsk1eomD8QiRrSAeW6ItbCQDtfXCeJHd0iwiNagqjQkvpvREEPtW3IoQ==}
-
-  suffix-thumb@5.0.2:
-    resolution: {integrity: sha512-I5PWXAFKx3FYnI9a+dQMWNqTxoRt6vdBdb0O+BJ1sxXCWtSoQCusc13E58f+9p4MYx/qCnEMkD5jac6K2j3dgA==}
 
   sumchecker@3.0.1:
     resolution: {integrity: sha512-MvjXzkz/BOfyVDkG0oFOtBxHX2u3gKbMHIF/dXblZsgD3BWOFLmHovIpZY7BykJdAjcqRCBi1WYBNdEC9yI7vg==}
@@ -15211,8 +15183,6 @@ snapshots:
     dependencies:
       '@types/node': 18.19.130
 
-  '@types/stopword@2.0.3': {}
-
   '@types/tough-cookie@4.0.5': {}
 
   '@types/unist@3.0.3': {}
@@ -15926,7 +15896,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  app-builder-lib@26.15.3(patch_hash=17decba8399624ec033e64538d86c9017e0f378f1dafabdb15e034c5f9fc1eca)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3):
+  app-builder-lib@26.15.3(patch_hash=a4099f8edaa9a54781985ae04fb2fe625d26d87c06cb33e713ac110df345559e)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3):
     dependencies:
       '@electron/asar': 3.4.1
       '@electron/fuses': 1.8.0
@@ -16491,12 +16461,6 @@ snapshots:
       normalize-path: 3.0.0
       readable-stream: 3.6.2
 
-  compromise@14.16.0:
-    dependencies:
-      efrt: 2.7.0
-      grad-school: 0.0.5
-      suffix-thumb: 5.0.2
-
   concat-map@0.0.1: {}
 
   concat-stream@1.4.11:
@@ -16752,7 +16716,7 @@ snapshots:
 
   dmg-builder@26.15.3(electron-builder-squirrel-windows@24.13.3):
     dependencies:
-      app-builder-lib: 26.15.3(patch_hash=17decba8399624ec033e64538d86c9017e0f378f1dafabdb15e034c5f9fc1eca)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3)
+      app-builder-lib: 26.15.3(patch_hash=a4099f8edaa9a54781985ae04fb2fe625d26d87c06cb33e713ac110df345559e)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3)
       builder-util: 26.15.3
       fs-extra: 10.1.0
       js-yaml: 4.1.1
@@ -16840,8 +16804,6 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  efrt@2.7.0: {}
-
   ejs@3.1.10:
     dependencies:
       jake: 10.9.4
@@ -16858,7 +16820,7 @@ snapshots:
 
   electron-builder@26.15.3(electron-builder-squirrel-windows@24.13.3):
     dependencies:
-      app-builder-lib: 26.15.3(patch_hash=17decba8399624ec033e64538d86c9017e0f378f1dafabdb15e034c5f9fc1eca)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3)
+      app-builder-lib: 26.15.3(patch_hash=a4099f8edaa9a54781985ae04fb2fe625d26d87c06cb33e713ac110df345559e)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3)
       builder-util: 26.15.3
       builder-util-runtime: 9.7.0
       chalk: 4.1.2
@@ -17655,8 +17617,6 @@ snapshots:
   graceful-fs@4.2.11: {}
 
   graceful-fs@4.2.12: {}
-
-  grad-school@0.0.5: {}
 
   graphemer@1.4.0: {}
 
@@ -19149,12 +19109,6 @@ snapshots:
       - supports-color
 
   natural-compare@1.4.0: {}
-
-  nbranch@0.1.1:
-    dependencies:
-      '@types/stopword': 2.0.3
-      compromise: 14.16.0
-      stopword: 3.1.5
 
   negotiator@1.0.0: {}
 
@@ -20686,8 +20640,6 @@ snapshots:
 
   stdin-discarder@0.3.2: {}
 
-  stopword@3.1.5: {}
-
   storybook-solidjs-vite@10.6.0(solid-js@1.9.14)(storybook@10.6.10(@types/react@19.2.17)(prettier@3.8.2)(react@19.2.7))(typescript@6.0.3)(vite-plugin-solid@2.11.12(@testing-library/jest-dom@6.9.1)(solid-js@1.9.14)(vite@8.4.1(patch_hash=2ee0996ba0e8875f4ea9cdbdb46e272378b8bca21c88964223d5ed21edb17eac)(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.1)(yaml@2.8.1)))(vite@8.4.1(patch_hash=2ee0996ba0e8875f4ea9cdbdb46e272378b8bca21c88964223d5ed21edb17eac)(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.1)(yaml@2.8.1)):
     dependencies:
       '@storybook/builder-vite': 10.6.10(storybook@10.6.10(@types/react@19.2.17)(prettier@3.8.2)(react@19.2.7))(vite@8.4.1(patch_hash=2ee0996ba0e8875f4ea9cdbdb46e272378b8bca21c88964223d5ed21edb17eac)(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.1)(yaml@2.8.1))
@@ -20806,8 +20758,6 @@ snapshots:
   strip-json-comments@5.0.3: {}
 
   style-mod@4.1.3: {}
-
-  suffix-thumb@5.0.2: {}
 
   sumchecker@3.0.1:
     dependencies:

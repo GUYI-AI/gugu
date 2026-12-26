@@ -17,17 +17,18 @@ import type { BesideDocument, PreviewFolders } from '@/session/shared/extensions
 import type { ServedPage } from '@gugu/session-chat-ui/markdown-figures';
 import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { registerHtmlPreview } from './html-preview-registration';
+import { phonePreviewOrigins } from './phone-preview-origins';
 
 /** The machine keeping a file the page asked for is off: which one (the page around the preview says so). */
 type BesideOffline = { machine: string; deviceId: string; itemId?: string };
 
 /**
  * A chat folder's HTML document, previewed with its folder (chat-folder-preview.ts): its page's relative URLs show the
- * files beside it. The desktop's `gugu-preview://` handler answers in main; the phone's WebView client asks this page,
- * which answers the same way. The web target has neither, and gives the document alone.
+ * files beside it. The desktop's `gugu-preview://` handler answers in main; Android's WebView client asks this page,
+ * which answers the same way. The web and iPhone have neither, and give the document alone.
  */
 export function chatFolderPreview(itemId: string, copy: ChatFolderPreviewCopy, onOffline: (holder: BesideOffline) => void): ((html: string) => Promise<HtmlPreviewRegistration>) | undefined {
-  if (platform.kind === 'capacitor') return (html) => phonePreview(itemId, html, copy, onOffline);
+  if (phonePreviewOrigins()) return (html) => phonePreview(itemId, html, copy, onOffline);
   if (platform.kind !== 'electron') return undefined;
   return async (html) => {
     let previewId: string | null = null;
@@ -161,7 +162,7 @@ async function answerFor(request: PhoneRequest): Promise<PreviewAnswer> {
     if (found?.kind !== 'file') preview.beside.delete(path);
     // The whole file, never a piece: the WebView applies a range to an intercepted response itself (GuguPreviewOrigins.java).
     const answer = await answerBesideDocument(found, { path, range: null, copy: preview.copy, csp: preview.csp });
-    // A teammate's machine is not in our device list. The page watches the adjacent item, never the HTML file.
+    // Someone else's machine is not in our device list. The page watches the adjacent item, never the HTML file.
     if (found?.kind === 'offline') preview.onOffline({ machine: found.machine, deviceId: found.deviceId, itemId: found.itemId });
     return answer;
   } catch {

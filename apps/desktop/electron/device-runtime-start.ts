@@ -9,7 +9,6 @@ import {
 } from '@gugu/core'
 import { createLogger, switchLogFileForOwner } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
-import { runDueScheduledTasksForOwner } from './scheduled-tasks-runner'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
 import { createDesktopDeviceRpcSubscription } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
@@ -19,6 +18,7 @@ import { platformRelaySessionsRestored } from './sessionpage/sessionpage-platfor
 import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-search'
 import {
   setSessionIntegrationBridge,
+  setSessionSignInForwarder,
   setSessionIntegrationSkillBridge,
   setSessionWebSearchBridge,
 } from './capability-bundle'
@@ -26,6 +26,7 @@ import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createDesktopGuguMcpHost, type AcpMcpServer, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { ServerAuthProvider } from './server/server-auth'
 import { deviceKind } from '../shared/device-kind'
+import type { StableMcpHost } from './stable-mcp-persistence'
 
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -40,12 +41,15 @@ interface DeviceRuntimeStartDeps {
   accountProcessesOwnDevice: boolean
   /** main.ts `let mainWindow`: read on entry and again at the end, as before. */
   mainWindow: () => BrowserWindow | null
-  desktopAuthProvider: () => RuntimeAuthProvider
+  /** The sign-in itself (foundation/account.ts `signedIn`): this runtime also sees to a change of account. */
+  signedInProvider: () => RuntimeAuthProvider
+  anotherAccount: (accountId: string) => boolean
   /** main.ts `let primaryGuguMcpHost`: created here when still empty. */
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
   setPrimaryGuguMcpHost: (host: DesktopGuguMcpHost) => void
-  stableMcpPersistence: (name: string) => GuguMcpHostPersistence
+  stableMcpPersistence: (name: StableMcpHost) => GuguMcpHostPersistence
   integrationMcpServersFor: (grantKey: string, subjectId: string) => Promise<AcpMcpServer[]>
+  signedInMcpServerFor: (grantKey: string, subjectId: string, name: string) => Promise<{ url: string; headers: Record<string, string> }>
   /** main.ts `const integrationMcpLogger`. */
   integrationMcpLogger: ReturnType<typeof createLogger>
   /** main.ts `let deviceRuntimeHost`: created here when still empty, then started now or when the window has loaded. */
@@ -83,18 +87,19 @@ interface DeviceRuntimeStartDeps {
 function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   if (deps.accountProcessesOwnDevice) return
   const {
-    SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
-    integrationMcpServersFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
+    SERVER_MODE, mainWindow, signedInProvider, anotherAccount, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
+    integrationMcpServersFor, signedInMcpServerFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilities, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler, restartForAccount,
   } = deps
   if (!mainWindow() && !SERVER_MODE) return
-  const hostAuthProvider = desktopAuthProvider()
+  const hostAuthProvider = signedInProvider()
   if (primaryGuguMcpHost() == null) setPrimaryGuguMcpHost(createDesktopGuguMcpHost(stableMcpPersistence('gugu-mcp')))
   // 一个收口:任何一家拿得到咕咕自己那台 MCP,就同样拿得到已连接的集成(见 setSessionIntegrationBridge)。
   setSessionIntegrationBridge(integrationMcpServersFor)
+  setSessionSignInForwarder(signedInMcpServerFor)
   setSessionWebSearchBridge(platformWebSearchForSession)
   // #7210 连上的官方命令行带的 skills,同一个收口:会话要能开,读不出来只让它们缺席、在日志里说出来。
   setSessionIntegrationSkillBridge(() =>
@@ -112,6 +117,8 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections()?.() },
     authProvider: hostAuthProvider,
     ownerWorkAllowed: async owner => SERVER_MODE || desktopClosureBootReady() && !await desktopClosureHost().isPaused(owner),
+    // @@@session-data-dir 每个账号一份会话数据:换成别的账号 ⇒ 重启,进它的目录(owner 已先落盘)。
+    anotherAccount: { is: anotherAccount, handOver: restartForAccount },
     makeIdentityClient: (accessToken) =>
       makeIdentityClient(accessToken) as unknown as DeviceRuntimeIdentityClient,
     subscribeCommandWake: createDesktopDeviceCommandWakeSubscription({ supabase }),
@@ -140,9 +147,6 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     onAgentRosterRemoved: onLocalAgentRosterRemoved,
     // #4277 日志按账号分文件:owner 一确立,主进程与会话页两份日志都切到 logs/users/<id>/。
     onOwnerEstablished: (ownerUserId) => {
-      // @@@session-data-dir 每个账号一份会话数据:换成别的账号 ⇒ 重启,进它的目录(owner 已先落盘)。
-      const opened = emdashBridge()?.sessionDataAccountId()
-      if (opened !== undefined && opened !== ownerUserId) return restartForAccount()
       switchLogFileForOwner(ownerUserId)
       void claimFreeCreditsForOwner(hostAuthProvider, ownerUserId)
       // @@@4467 上一轮退出(或中途撤销失败)没结清的平台票,在属主身份就绪时结清。会话页的平台票只由主账号签发。
@@ -160,7 +164,6 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
         createLogger('logger').warn({ ownerUserId, sessionLog }, '#4277 任务页日志没能切到账号文件,继续写原文件')
       }
     },
-    runScheduledTasks: (ctx) => runDueScheduledTasksForOwner(ctx),
     warn: (message) => console.warn(message),
     onAuthExpired: (message) => { void showAuthExpiredNotification(message) },
     ...(serverAuth() ? { onDeviceRemoved: serverDeviceRemovedHandler(serverAuth()!) } : {}),

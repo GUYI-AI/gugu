@@ -24,7 +24,7 @@ export default {
   phonePermissions: {
     systemPurpose: {
       notifications: '接收智能体进展和聊天新消息',
-      batteryOptimization: '熄屏后也能收到新消息',
+      batteryOptimization: '减少系统对智能体后台运行的限制',
       camera: '扫码添加好友或加入群聊',
       microphone: '发送语音消息',
       fileAccess: '打开你选择的文件夹',
@@ -47,6 +47,7 @@ export default {
     rowLabel: '{{title}}，{{status}}',
     partialReadFailed: '部分权限状态读取失败，点击对应项可重新读取。',
     openSettingsFailed: '无法打开系统权限设置，请在系统设置中找到咕咕。',
+    appGroup: '咕咕',
     agentGroup: '这台手机上的智能体权限',
   },
   ios: {

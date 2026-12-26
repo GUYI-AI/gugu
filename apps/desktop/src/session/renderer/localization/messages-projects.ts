@@ -141,7 +141,7 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.workspaceDefaultTerminal': '默认终端',
   'browser.workspaceTerminalOptions': '终端选项',
   'browser.workspaceRecent': '最近',
-  'browser.workspaceRecentEmpty': '暂无最近打开的文件夹',
+  'browser.workspaceRecentEmpty': '暂无最近打开的内容',
   'browser.workspaceRemoveRecent': '从最近打开中移除 {label}',
   'browser.copyScreenshot': '复制网页截图',
   'browser.actions': '浏览器操作',

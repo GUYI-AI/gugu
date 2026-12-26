@@ -59,7 +59,7 @@ export function listConversationNotifications(accountId: string, conversations: 
   return native.listed({ accountId, channelId, conversations, labels })
 }
 
-/** A tap on the message card: its one conversation, or the unread list for several (a cold-start tap is kept by the plugin
+/** A tap on the message card: the conversation and message the closed card shows (a cold-start tap is kept by the plugin
  * until the first listener). */
 export function subscribeConversationNotificationTaps(listener: (tap: NotificationTap) => void): () => void {
   if (!conversationNotificationsAvailable()) return () => undefined
@@ -67,8 +67,9 @@ export function subscribeConversationNotificationTaps(listener: (tap: Notificati
   let handle: { remove: () => Promise<void> } | null = null
   void native.addListener('opened', (data) => {
     if (!active) return
-    if (data.unread === true) listener({ chatId: null, unread: true })
-    else if (typeof data.chatId === 'string' && data.chatId.length > 0) listener({ chatId: data.chatId })
+    const { chatId, messageId } = data
+    if (typeof chatId !== 'string' || chatId.length === 0) return
+    listener({ chatId, ...(typeof messageId === 'string' && messageId.length > 0 ? { messageId } : {}) })
   }).then(
     (registered) => {
       handle = registered

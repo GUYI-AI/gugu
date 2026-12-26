@@ -39,6 +39,6 @@ it('loads an MP3 with native controls and releases the player on close', async (
 it('keeps the unsupported message for an unknown binary attachment', async () => {
   await open('sample.bin', new Blob([new Uint8Array([0, 255])], { type: 'application/octet-stream' }))
   await until('binary preview response', () => !!host.container.querySelector('[data-file-selection]')?.textContent)
-  expect(host.container.textContent).toContain('This file type cannot be previewed here.')
+  expect(host.container.textContent).toContain('This file type cannot be previewed here')
   expect(host.container.querySelector('audio')).toBeNull()
 })

@@ -15,6 +15,7 @@ const RUN_ERROR_DISPLAY: Record<RunError['step'], Partial<Record<string, ErrorFo
     previous_running: (translate) => translate('automations.errorQueuePreviousRunning'),
     manually_stopped: (translate) => translate('automations.errorQueueManuallyStopped'),
     disabled: (translate) => translate('automations.errorQueueDisabled'),
+    trigger_changed: (translate) => translate('automations.errorQueueTriggerChanged'),
     no_actions_configured: (translate) => translate('automations.errorQueueNoActions'),
   },
   create_session: {

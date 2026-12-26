@@ -58,7 +58,7 @@ final class GuguInProcessHost {
         do {
             try runtime.start(["context": GuguHostJournal.object(context), "prompt": prompt,
                 "modelId": modelId, "systemPrompt": systemPrompt, "tools": tools, "messages": messages,
-                "communicationTools": communication != nil])
+                "locale": GuguPhoneText.current, "communicationTools": communication != nil])
         } catch {
             try journal.finish(context, result: ["status": "failed", "error": "Cannot start packaged runtime", "text": ""])
             throw error
@@ -88,6 +88,10 @@ final class GuguInProcessHost {
 
     /// Internal backend read, not a capability declaration. The registry must
     /// supply its verified session context; renderer input cannot create one.
+    func readFailureNotice(_ input: [String: Any], completion: @escaping ([String: Any]) -> Void) throws {
+        try runtime.readFailureNotice(input, completion: completion)
+    }
+
     func readTimeline(context: GuguHostContext, method: String, cursor: [String: Any]? = nil,
                       limit: Int? = nil, beforeTurnId: String? = nil, trim: Bool = true,
                       pendingRequests: [[String: Any]] = [], queuedPrompts: [[String: Any]] = [], settlements: [[String: Any]] = [], retriedJobIds: [String] = [], interruptedInputs: [[String: Any]] = [], inputOrder: [String] = [],
@@ -263,8 +267,10 @@ final class GuguInProcessHost {
         guard let action = bridge.payload["actionName"] as? String,
               let args = bridge.payload["args"] as? [String: Any],
               let callId = bridge.payload["toolCallId"] as? String else { throw failure("invalid_args", "Native tool payload is incomplete") }
+        let confirmation = bridge.payload["confirmation"] as? [String: String]
+        guard action == "calendar.events.list" || confirmation?["title"] != nil && confirmation?["detail"] != nil else { throw failure("invalid_args", "Native tool payload has no question for the owner") }
         let deadline = Int64(Date().timeIntervalSince1970 * 1000) + 15 * 60 * 1000
-        let (request, prior) = try journal.admitTool(context, toolCallId: callId, action: action, arguments: args, deadlineAtMs: deadline)
+        let (request, prior) = try journal.admitTool(context, toolCallId: callId, action: action, arguments: args, confirmation: confirmation, deadlineAtMs: deadline)
         let access = control(for: request)
         try executor.validateAccess(access)
         if let prior {

@@ -9,6 +9,7 @@ const customer = z.discriminatedUnion('enabled', [
     service_user_id: id,
     dm_chat_id: id.nullable(),
     pending_confirmation_message_ids: z.array(id).optional(),
+    feedback_message_ids: z.array(id),
   }),
 ])
 
@@ -18,6 +19,7 @@ export function readCustomerSupport(data: unknown) {
     serviceId: state.service_user_id,
     chatId: state.dm_chat_id,
     questions: state.pending_confirmation_message_ids ?? [],
+    feedback: state.feedback_message_ids,
   } : null
 }
 
@@ -34,19 +36,13 @@ export function pendingQuestion(support: CustomerSupport | null, message: Messag
     && support.questions.includes(message.id)
 }
 
-// Feedback always starts with one text message. The same marker travels on each of its screenshots.
-// A window may start part-way through a case, so an image never starts a section by itself.
+// The server names the text message each submitted feedback starts with; a section opens there.
 export function supportRows(messages: MessageItem[], support: CustomerSupport) {
-  const started = new Set<number>()
-  return messages.map(message => {
-    const own = message.chat_id === support.chatId && message.is_mine
-    const number = own && message.annotations?.find(note => note.support_feedback)?.support_feedback
-    const question = pendingQuestion(support, message)
-    const row = { type: 'message' as const, message, question }
-    if (!number) return row
-    const first = message.content_type === 'text' && !started.has(number)
-    if (first) started.add(number)
-    const annotations = message.annotations?.filter(note => !note.support_feedback)
-    return { ...row, message: { ...message, annotations }, newFeedback: first && message.seq > 1 }
-  })
+  const starts = new Set(support.feedback)
+  return messages.map(message => ({
+    type: 'message' as const,
+    message,
+    question: pendingQuestion(support, message),
+    newFeedback: message.chat_id === support.chatId && starts.has(message.id) && message.seq > 1,
+  }))
 }

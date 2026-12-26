@@ -18,6 +18,11 @@ const view: PasswordSaveRequest = { kind: 'save', requestId: '55555555-5555-4555
   sessionTitle: '注册账号', sessionId: 'session-1', deviceId: 'device-1', expiresAt: Date.now() + 60_000, hint: 'A GitHub fine-grained token' }
 
 describe('a password request waits as an Ask of its session', () => {
+  it('says a run in words a surface without the card can show: nothing in them unseen', async () => {
+    const { hint: _, ...rest } = view
+    await openPasswordRequest({ ...rest, kind: 'run', requestId: '88888888-8888-4888-8888-888888888888', name: 'Check\u202e key', description: 'Reads it\u00ad.', command: 'true', cwd: '/', secrets: [] }, () => {})
+    expect(asked.pop()!.request).toMatchObject({ title: '研究助理: Check‹U+202E› key', detail: 'Reads it‹U+00AD›.' })
+  })
   it('opens in the Agent session with the card as payload, refuses answers from surfaces without the card, and ends with the outcome', async () => {
     const reject = vi.fn()
     await openPasswordRequest(view, reject)
@@ -40,6 +45,12 @@ describe('a password request waits as an Ask of its session', () => {
     expect(options.refuse?.({ optionId: 'reject', by: 'phone' })).toBeNull()
     expect(options.refuse?.({ optionId: 'open', by: 'phone' })).toMatch(/computer/)
     answer({ optionId: 'reject', by: 'phone' })
+    await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
+  })
+  it('turns the request down when its session is archived or deleted while it waits', async () => {
+    const reject = vi.fn()
+    await openPasswordRequest({ ...view, requestId: '99999999-9999-4999-8999-999999999999' }, reject)
+    asked.at(-1)!.answer('withdrawn')
     await vi.waitFor(() => expect(reject).toHaveBeenCalledTimes(1))
   })
   it('a session that is gone fails loudly, so the request is dropped', async () => {

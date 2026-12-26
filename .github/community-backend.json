@@ -1,5 +1,5 @@
 {
-  "repository": "GUYI-AI/gugu-supabase",
-  "ref": "c9ba1b39fadffa003d0406ad437bef094873ee38",
-  "status": "The public repository's development head with 20261220190000_bots_as_agents (gugu-supabase #25)."
+  "repository": "GUYI-AI/gugu-backend",
+  "ref": "f790fc56455df4df23dda0ce3290bc2120cc3384",
+  "status": "Accounts that sign in with a phone number can use the server (gugu-backend#8); gugu-backend dev through #14."
 }

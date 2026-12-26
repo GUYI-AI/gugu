@@ -6,9 +6,9 @@ import { cn } from '@/lib/cn';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
 import { composerDrafts } from './composer-drafts';
-import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerFrameLiftClassName, sessionComposerTrayClassName } from './session-composer-styles';
+import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerChipRowClassName, sessionComposerFrameLiftClassName } from './session-composer-styles';
 
-const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
+const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.writeProgress', 'groupAgent.summarizeFile'] as const;
 const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
 
 /** What a page draws in place of the title and the starters; 'pending': not known yet, neither is drawn. */
@@ -27,7 +27,7 @@ function CreationHero({ title, intro, typed, unknown, children }: {
   const hidden = own ? Boolean(own.hidden) : typed || unknown;
   return (
     <>
-      {title && <h1 className={cn('gg-type-page-title mt-3 text-balance', intro === 'pending' && 'invisible')}>{own?.title ?? title}</h1>}
+      {title && <h1 className={cn('gg-type-page-title text-balance', intro === 'pending' && 'invisible')}>{own?.title ?? title}</h1>}
       <div data-slot={own ? undefined : 'composer-empty-starters'} aria-hidden={hidden || undefined}
         className={cn('flex justify-center', own ? 'w-full' : 'mt-3 flex-wrap gap-2', hidden && 'invisible')}>
         {own ? own.body : children}
@@ -82,7 +82,7 @@ export const AgentCreationBody = observer(function AgentCreationBody({
       <div className={phone ? 'gg-aw-create-dock' : sessionComposerDockBandClassName}>
         <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid={`${testId}-composer`}>
           {notice}
-          <div className={phone ? 'gg-aw-thread-extras' : sessionComposerTrayClassName}>{controls}</div>
+          <div className={phone ? 'gg-aw-thread-extras' : sessionComposerChipRowClassName}>{controls}</div>
           {children && <div className={phone ? undefined : sessionComposerFrameLiftClassName}>{children}</div>}
         </div>
       </div>

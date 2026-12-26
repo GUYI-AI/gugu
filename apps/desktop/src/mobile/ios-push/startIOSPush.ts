@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { platform } from '@/platform'
-import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
+import { iosPushReleaseEntry } from '@/platform/mobileRuntimeRegistry'
 import { readDevicePreferences, subscribeDevicePreferences } from '@/lib/devicePreferences'
 import { rendererLogger } from '@/lib/log'
 import { UI_EVENTS } from '@/lib/uiEvents'
@@ -16,13 +16,12 @@ const native = registerPlugin<{
   configure(input: { expectedBinding: IOSOwnerBinding; chatEnabled: boolean; taskEnabled: boolean; chatSoundEnabled: boolean; taskSoundEnabled: boolean }): Promise<void>
   status(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
   register(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
+  leave(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
   addListener(event: 'reconcile' | 'tokenChanged' | 'registrationReady', listener: (hint: { ownerId: string; kind: string; chatId?: string }) => void): Promise<{ remove(): Promise<void> }>
 }>('GuguPushNotifications')
 const log = rendererLogger('ios/push')
 
 function taskPushFlags(settings: IOSHostRuntimeSnapshot['settings']) {
-  // The task preference lives in the phone's host. Without one, chat alerts register as on a new installation.
-  if (!PHONE_AGENT_HOSTING) return { enabled: false, sound: false }
   if (settings.status === 'ready') return settings.meta?.value
   // A new installation can receive chat alerts before it has saved any task preferences.
   if (settings.status === 'unknown' && settings.error?.code === 'settings_unavailable') {
@@ -30,6 +29,15 @@ function taskPushFlags(settings: IOSHostRuntimeSnapshot['settings']) {
   }
   return null
 }
+
+// Another account is taken over the one shown (@@@phone-sign-ins): its registration goes, its login stays. The native
+// client refuses the next account's registration while it remembers this one; `leave` forgets it even when the server
+// could not be told, which `revoke` does not.
+iosPushReleaseEntry.register(async () => {
+  if (Capacitor.getPlatform() !== 'ios' || !Capacitor.isPluginAvailable('GuguPushNotifications')) return
+  const owner = getIOSOwnerPublicationSnapshot()
+  if (owner.status === 'ready' && owner.binding) await native.leave({ expectedBinding: owner.binding })
+})
 
 export function startIOSPush(): () => void {
   if (Capacitor.getPlatform() !== 'ios' || !Capacitor.isPluginAvailable('GuguPushNotifications')) return () => {}
@@ -43,7 +51,7 @@ export function startIOSPush(): () => void {
     const host = iosHostRuntime.getSnapshot()
     const chat = readDevicePreferences()
     const task = taskPushFlags(host.settings)
-    const binding = owner.status === 'ready' && (!PHONE_AGENT_HOSTING || sameIOSBinding(owner.binding, host.binding)) ? owner.binding : null
+    const binding = owner.status === 'ready' && sameIOSBinding(owner.binding, host.binding) ? owner.binding : null
     const key = JSON.stringify([binding, task, chat, owner.status])
     if (!force && key === signature) return
     signature = key

@@ -5,7 +5,6 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
-import { PHONE_AGENT_HOSTING } from '@gugu/core/shared/phoneAgentHosting'
 import type { DeviceActionSummary } from '@gugu/core/shared/deviceActions'
 import {
   DEVICE_ACTIONS_CHANNELS,
@@ -49,6 +48,7 @@ import {
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { IconButton } from '../ui/IconButton'
+import { useBackLayer } from '../ui/sheetStack'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow, Toggle } from './SettingsPrimitives'
 import { useDeviceActionGroupText } from './deviceActionGroupText'
 import { devicesModel } from '../../store/devicesCache'
@@ -156,6 +156,7 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
 }
 
 function PageHeader({ title, subtitle, backLabel, onBack, trailing, testId, panelNavigation = false }: { panelNavigation?: boolean; title: ReactNode; subtitle?: ReactNode; backLabel: string; onBack?: () => void; trailing?: ReactNode; testId?: string }) {
+  useBackLayer(panelNavigation ? undefined : onBack, useMobileShell()) // only while the back button below is drawn
   if (panelNavigation) return <div className="flex flex-col gap-1"><div className="flex items-center gap-2"><h1 className="ta-page-title min-w-0 flex-1">{title}</h1>{trailing}</div>{subtitle ? <SettingsNote>{subtitle}</SettingsNote> : null}</div>
   return (
     <div className="flex flex-col gap-1">
@@ -471,7 +472,7 @@ function OtherDeviceActions({ device, compact = false, machineOnline }: { device
     for (const action of actions ?? []) grouped.set(action.group, [...(grouped.get(action.group) ?? []), action])
     return grouped
   }, [actions])
-  if (isPhoneDevice(device)) return <SettingsGroup><SettingsRow title={t('devices.kind.phone')} description={PHONE_AGENT_HOSTING ? t('devices.phoneActions.localAgentOnly') : undefined} control={<Chip>{t(device.is_online ? 'devices.online' : 'devices.offline')}</Chip>} /></SettingsGroup>
+  if (isPhoneDevice(device)) return <SettingsGroup><SettingsRow title={t('devices.kind.phone')} description={t('devices.phoneActions.localAgentOnly')} control={<Chip>{t(device.is_online ? 'devices.online' : 'devices.offline')}</Chip>} /></SettingsGroup>
   if (device.capabilities.host_kind === 'server') return <SettingsNote data-testid="settings-device-actions-server">{t('devices.deviceActions.serverNone')}</SettingsNote>
   const readError = report?.read_error
   if (readError) return <SettingsNote role="alert" tone="danger" data-testid="settings-device-actions-read-failed">{t('devices.deviceActions.otherReadFailed', { message: readError })}</SettingsNote>

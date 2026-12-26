@@ -2,13 +2,14 @@
  * #6264 咕咕 server 的机器上限(owner 2026-09-24):「远程 SSH 不限。其实总机器上限就是 10 台，
  * 但是那个云机器上限就是 3 台」「一开始不用披露，等用户碰到设备上限了再触发」。
  *
- * 库在两处拦(GUYI-AI/gugu-supabase 的 identity.gugu_machine_limit_refusal 与设备行触发器 identity.gugu_devices_enforce_machine_limit):
+ * 库在两处拦(GUYI-AI/gugu-backend 的 identity.gugu_machine_limit_refusal 与设备行触发器 identity.gugu_devices_enforce_machine_limit):
  *  · 登录时 —— server-login 的 poll 回 `{ error: 'machine_limit', limit, used, max }`;
  *  · 设备行落库时 —— 心跳被拒 `DEVICE_LIMIT_REACHED: {"limit":…,"used":…,"max":…}`。
  * 这里只管把两种形状读成同一个对象、说成同一句人话(server 终端与日志用;桌面走 i18n,措辞一致)。
  */
 
 import { REMOTE_TUNNEL_OPEN } from './remoteTunnel'
+import { serverCommand } from './serverCommand'
 
 export type MachineLimitKind = 'total' | 'tunnel'
 
@@ -89,7 +90,7 @@ export function machineLimitRefusalFromError(error: unknown): MachineLimitRefusa
   return parseMachineLimitRefusal(end >= 0 ? json.slice(0, end + 1) : json)
 }
 
-/** 哪条上限、用了几台。与确认页(gugu-supabase server-login/page.ts)同一套措辞。 */
+/** 哪条上限、用了几台。与确认页(gugu-backend server-login/page.ts)同一套措辞。 */
 export function machineLimitMessage(refusal: MachineLimitRefusal | null): string {
   if (refusal?.limit === 'tunnel') {
     return `经咕咕云连接（远程隧道）的咕咕 server 最多 ${refusal.max} 台，你已经连了 ${refusal.used} 台。从咕咕桌面用远程 SSH 添加的机器不占这个名额。`
@@ -101,8 +102,8 @@ export function machineLimitMessage(refusal: MachineLimitRefusal | null): string
 }
 
 /** 下一步去哪:server 终端里说的那一句。 */
-export const MACHINE_LIMIT_NEXT_STEP = `在咕咕桌面「设置 → 设备」里移除一台不用的机器，或在「设置 → 会员与额度」升级会员，然后${
-  REMOTE_TUNNEL_OPEN ? '重新执行 gugu-server login' : '重新用远程 SSH 添加这台机器'
+export const MACHINE_LIMIT_NEXT_STEP = `在咕咕桌面「设置 → 设备」里移除一台不用的机器，或在「设置 → 订阅」升级会员，然后${
+  REMOTE_TUNNEL_OPEN ? `重新执行 ${serverCommand()} login` : '重新用远程 SSH 添加这台机器'
 }。`
 
 export interface MachineLimitCheckRpcClient {

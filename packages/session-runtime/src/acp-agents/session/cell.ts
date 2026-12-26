@@ -34,6 +34,7 @@ import type {
   SessionUsage,
   SessionPromptReceipt,
   StopReason,
+  ToolApproval,
   ToolCallItem,
   TranscriptTurn,
   TranscriptTurnOutcome,
@@ -51,6 +52,7 @@ import {
   runningBackgroundCommands,
   withDeclaredCategories,
 } from '@gugu/session-core/acp';
+import { toolApproval } from '@gugu/session-core/session-record/live-requests';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, commandToken, goalAcceptsTokenBudget, invokesCommand, isWithheldCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
@@ -80,7 +82,7 @@ import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, typ
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
-import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
+import { failedTurnText, isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
 import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
 import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
 import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
@@ -243,13 +245,13 @@ export class SessionCell {
   /** Cancellation/teardown retires native admissions started before that boundary, even after ready/resume. */
   private nativeAdmissionGeneration = 0;
   private nativePersonStopGeneration = 0;
+  /** The turn gugu stopped so a message could go in: its outcome says so, ❌ that the person stopped it. */
+  private stoppedForMessageTurn: string | undefined;
   /** Cancellation would also withdraw inputs already admitted by the native adapter. */
   private nativeInputAfterStart = false;
-  /** 这一轮被这一家以「正常结束」掩盖的失败(见 `acp.turnFailure`)。 */
-  private providerTurnFailure: string | null = null;
   /**
-   * stderr 那一行认出的失败(`acp.turnFailure.fromStderrLine`)。两家的 stderr 失败说的都是「什么都没说就结束」
-   * 那一种(Antigravity 执行器开头就挂、MiMo 的错误被 ACP 腿吞掉),所以只在这一轮一个字都没出时才算(复核 93)。
+   * stderr 那一行认出的失败(`acp.turnFailure.fromStderrLine`)。它说的是「什么都没说就结束」那一种
+   * (MiMo 的错误被 ACP 腿吞掉),所以只在这一轮一个字都没出时才算(复核 93)。
    */
   private providerStderrFailure: string | null = null;
   /** 那一家自己的报错说明是凭据不能用(见 `acp.turnFailure.fromStderrLine`)。 */
@@ -511,7 +513,6 @@ export class SessionCell {
   beginReplay(at = Date.now()): void {
     this.replayHistoryUnknown = false;
     this.recordedDeliveryIds = undefined;
-    this.transcript.setTurnIndexBase(0);
     this.replayingHistory = true;
     this.replayedEvents = [];
     this.promptSequence += 1;
@@ -531,7 +532,7 @@ export class SessionCell {
    * message is read for it.
    */
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
-    this.lastTurnError = outcome?.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome?.kind === 'error' ? failedTurnText(outcome) : null;
     this.foldingReplay = true;
     try {
       for (const event of this.replayedEvents.splice(0)) this.push(event);
@@ -558,11 +559,6 @@ export class SessionCell {
    */
   useRecordedDeliveries(ids: readonly string[] | null): void {
     this.recordedDeliveryIds = ids ? new Set(ids) : null;
-  }
-
-  /** #980 没有重放把回合序号顶上去:从宿主给的序号接着数,❌ 与库里上一次运行的同名回合撞号。 */
-  continueTurnIndexAt(base: number): void {
-    this.transcript.setTurnIndexBase(base);
   }
 
   private reconcileReplayedQueue(): void {
@@ -801,7 +797,6 @@ export class SessionCell {
   }
 
   private ignoreProviderFailureText(event: NormalizedEvent): boolean {
-    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return true;
     if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
       this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
         sessionId: this.sessionId,
@@ -848,6 +843,7 @@ export class SessionCell {
     if (event.kind === 'tool_call') {
       this.fillToolCall(this.machine.pendingPermissions.find((request) => request.toolCall?.toolCallId === event.toolCallId)?.toolCall ?? null);
     }
+    if (event.kind === 'tool_call' || event.kind === 'tool_update') this.stampApproval(event.toolCallId);
     if (event.kind === 'tool_call' || event.kind === 'tool_update') this.scheduleQueuedSteering();
   }
 
@@ -1061,13 +1057,19 @@ export class SessionCell {
   }
 
   /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
-  async cancel(turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(turnId?: string, personStop?: true, forMessage?: true, beforeStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
+    // The first stop says why: a message sent while the person's stop is still landing leaves it theirs.
+    const stopping = this.machine.phase.kind === 'cancelling';
     const dispatchResult = this.dispatchFor<AcpCancelTurnError>({ type: 'Cancel' }, [
       'invalid_state',
     ]);
     if (!dispatchResult.success) return dispatchResult;
+    // A message steered into this turn and not read yet stays in the queue the stop keeps.
+    if (beforeStop) this.closeRequested = true;
     this.nativeAdmissionGeneration += 1;
+    if (personStop) this.stoppedForMessageTurn = undefined;
+    else if (forMessage && !stopping) this.stoppedForMessageTurn = this.transcript.activeTurn?.id;
     if (personStop) {
       this.nativePersonStopGeneration = this.nativeAdmissionGeneration;
       this.pendingNativeSteers = [];
@@ -1223,8 +1225,12 @@ export class SessionCell {
     }
   }
 
-  resolvePermission(requestId: string, optionId: string): Result<void, InvalidStateError> {
-    if (!this.machine.pendingPermissions.some((p) => p.requestId === requestId)) {
+  /** Answers approvals whose call the stream has not named yet (see `stampApproval`), by tool call id. */
+  private readonly unstampedApprovals = new Map<string, ToolApproval>();
+
+  resolvePermission(requestId: string, optionId: string, note?: string): Result<void, InvalidStateError> {
+    const request = this.machine.pendingPermissions.find((p) => p.requestId === requestId);
+    if (!request) {
       return acpErr.invalidState(`No resolver for requestId '${requestId}'`);
     }
     const dispatchResult = this.dispatchFor<InvalidStateError>(
@@ -1238,6 +1244,12 @@ export class SessionCell {
       requestId,
       optionId,
     });
+    // Before the agent goes on, so the answered card stands ahead of what the answer led to.
+    const approval = permissionWaitKind(request) === 'approval' ? toolApproval(request, optionId, note) : undefined;
+    if (approval && request.toolCall) {
+      this.unstampedApprovals.set(request.toolCall.toolCallId, approval);
+      this.stampApproval(request.toolCall.toolCallId);
+    }
     this.permissions.settle(requestId, optionId);
     return ok();
   }
@@ -1690,6 +1702,8 @@ export class SessionCell {
 
   private openTurnCompletion(): void {
     if (this.activeTurnCompletion) return;
+    // Cleared as a turn opens: a replay, or the tail of the last turn, also passes through the transcript.
+    this.turnHadAgentOutput = false;
     this.activeTurnCompletion = new Promise<Result<SessionPromptResult, AcpSendPromptError>>((resolve) => {
       this.resolveActiveTurnCompletion = resolve;
     });
@@ -1698,11 +1712,9 @@ export class SessionCell {
   private closeTurnCompletion(result: Result<SessionPromptResult, AcpSendPromptError> = ok({ queued: false })): void {
     this.retrying = null;
     this.nativeInputAfterStart = false;
-    this.providerTurnFailure = null;
     this.providerStderrFailure = null;
     this.providerTurnSignIn = false;
     this.credentialRefusal = null;
-    this.turnHadAgentOutput = false;
     const resolve = this.resolveActiveTurnCompletion;
     this.dequeueAfterFailure = true;
     this.requeuedAfterTokenBoundary = false;
@@ -1763,7 +1775,7 @@ export class SessionCell {
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.settleTurn(outcome, Date.now(), opts?.foreground);
     this.lastWorkEndedAt = Date.now();
-    this.lastTurnError = outcome.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome.kind === 'error' ? failedTurnText(outcome) : null;
     this.settleRequests();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.emitTranscriptChanged();
@@ -1800,7 +1812,7 @@ export class SessionCell {
 
   private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
     return outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      ? acpErr.promptFailed({ name: 'ForegroundError', message: failedTurnText(outcome) ?? 'Foreground failed' })
       : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 
@@ -1853,7 +1865,7 @@ export class SessionCell {
     } : () => finish();
     // Some providers report a swallowed failure on stderr, independently of their result pipe.
     if (event.stopReason === 'end_turn' && this.deps.turnFailure?.watchesStderr
-      && !this.turnHadAgentOutput && !this.providerTurnFailure && !this.providerStderrFailure) {
+      && !this.turnHadAgentOutput && !this.providerStderrFailure) {
       void new Promise(resolve => setTimeout(resolve, STDERR_FAILURE_GRACE_MS)).then(settle);
     } else settle();
   }
@@ -1876,7 +1888,7 @@ export class SessionCell {
       const reason = event.stopReason;
       this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
         || reason === 'max_tokens' || reason === 'max_turn_requests'
-        ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
+        ? this.settledOutcome(reason, event.usage) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
     }
   }
 
@@ -2173,21 +2185,8 @@ export class SessionCell {
     this.providerStderrFailure = this.providerStderrFailure ? `${this.providerStderrFailure}\n${message}` : message;
   }
 
-  /** 见 `acp.turnFailure.fromAgentMessage`:只在回合进行中认;认出来就记下、这块文字不进转录(它会作为失败详情出现)。 */
-  private takeProviderFailureMessage(event: NormalizedEvent): boolean {
-    const classify = this.deps.turnFailure?.fromAgentMessage;
-    if (!classify || event.kind !== 'message' || event.role !== 'assistant') return false;
-    const failure = classify(event.text);
-    if (!failure) return false;
-    const phase = this.machine.phase.kind;
-    if (phase === 'working' || phase === 'cancelling') {
-      this.providerTurnFailure = this.providerTurnFailure ? `${this.providerTurnFailure}\n${failure}` : failure;
-    }
-    return true;
-  }
-
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
-  private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
+  private settledOutcome(stopReason: StopReason, usage: IdleAgentState['usage']): TranscriptTurnOutcome {
     // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
     // the host knows it sent the cancel; every reader takes the outcome from here (turn-identity C6).
     // A harness that reports a turn it gave up on as cancelled (`turnFailure.cancelledWithoutCancel`): when the host
@@ -2196,19 +2195,25 @@ export class SessionCell {
       return { kind: 'error', reason: 'prompt_failed' };
     }
     if (stopReason === 'cancelled' || this.machine.phase.kind === 'cancelling') {
-      return { kind: 'cancelled', reason: 'cancelled' };
+      const forMessage = this.stoppedForMessageTurn !== undefined && this.stoppedForMessageTurn === this.transcript.activeTurn?.id;
+      return { kind: 'cancelled', reason: forMessage ? 'interrupted_for_message' : 'cancelled' };
     }
     const refused = this.deps.hostCredentials ? refusedTurnOutcome(this.credentialRefusal) : null;
     if (stopReason === 'end_turn' && refused) return refused;
     const stderrFailure = this.turnHadAgentOutput ? null : this.providerStderrFailure;
-    const failure = [this.providerTurnFailure, stderrFailure].filter(Boolean).join('\n');
-    if (stopReason === 'end_turn' && failure) {
+    if (stopReason === 'end_turn' && stderrFailure) {
       return {
         kind: 'error',
         reason: 'prompt_failed',
-        detail: failure,
-        ...(stderrFailure && this.providerTurnSignIn ? { signInRequired: true } : {}),
+        detail: stderrFailure,
+        ...(this.providerTurnSignIn ? { signInRequired: true } : {}),
       };
+    }
+    // @@@empty-reply - a model gateway that loses its upstream can answer with a well-formed reply that has nothing in
+    // it, and the engine ends the turn `end_turn` (claude asks once more first). Its own count tells this from a turn that
+    // never called a model (a slash command): tokens were spent and none were written.
+    if (stopReason === 'end_turn' && !this.turnHadAgentOutput && usage?.outputTokens === 0 && Number(usage.totalTokens) > 0) {
+      return { kind: 'error', reason: 'empty_reply' };
     }
     return outcomeFromStopReason(stopReason);
   }
@@ -3108,6 +3113,18 @@ export class SessionCell {
     if (Object.keys(patch).length === 0) return;
     const { toolCallId } = source;
     this.push({ kind: 'tool_update', toolCallId, ...patch });
+  }
+
+  /**
+   * Keeps a person's answer on the call it was about (`ToolApproval`), so the transcript draws the answered card. Some
+   * agents name the call in the stream only once it is allowed: the answer waits for that line.
+   */
+  private stampApproval(toolCallId: string): void {
+    const approval = this.unstampedApprovals.get(toolCallId);
+    const turn = this.transcript.activeTurn;
+    if (!approval || !turn || !findToolCall(turn.items, makeToolId(turn.id, toolCallId), toolCallId)) return;
+    this.unstampedApprovals.delete(toolCallId);
+    this.push({ kind: 'tool_update', toolCallId, approval });
   }
 
   private buildPermissionToolCall(

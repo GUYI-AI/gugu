@@ -69,10 +69,11 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
       : password ? passwordAskWords(password, translateSessionMessage) : null
   const kind = item.kind ?? 'permission'
   const options = (item.options ?? []).map(option => ({ optionId: option.optionId, name: option.name, kind: option.kind ?? '', ...(words ? { label: words.label(option.optionId) } : {}) }))
-  const request = words ? { requestId: item.itemId, title: words.title, ...(words.description ? { description: words.description } : {}), options }
+  const about: ComposerPermissionRequest['about'] = install ? 'app' : capability ? 'device' : password ? 'secret' : undefined
+  const request = words ? { requestId: item.itemId, title: words.title, about, ...(words.description ? { description: words.description } : {}), options }
     : toComposerPermission({
       requestId: item.itemId, toolCallId: item.itemId, waitKind: kind === 'question' ? 'question' : 'approval', title: item.title ?? '',
-      options, subject: item.subject, tool: item.tool, detail: item.detail,
+      options, subject: item.subject, tool: item.tool, detail: item.detail, description: item.description, about: item.about, purpose: item.purpose, files: item.files, readFiles: item.readFiles,
     }, translateSessionMessage, undefined, harness)!
   const resolve = (optionId: string, note?: string) => {
     const reply = (answer: { optionId: string; digest?: string }) =>

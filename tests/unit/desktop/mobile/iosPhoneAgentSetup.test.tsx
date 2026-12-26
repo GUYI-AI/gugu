@@ -10,16 +10,21 @@ const native = vi.hoisted(() => ({
   owner: 'owner-a', available: true, publication: null as IOSOwnerPublicationState | null,
   snapshot: null as IOSHostRuntimeSnapshot | null, listeners: new Set<() => void>(),
   retry: vi.fn(), stop: vi.fn(), retryOwner: vi.fn(), androidInstallation: vi.fn(), androidHost: vi.fn(),
-  copy: vi.fn(),
+  copy: vi.fn(), agentsOffered: true,
 }))
+vi.mock('../../../../apps/desktop/src/lib/devices/phoneAgentsOffered', () => ({ usePhoneAgentsOffered: () => native.agentsOffered }))
 vi.mock('@capacitor/core', async original => ({
   ...await original<typeof import('@capacitor/core')>(),
   Capacitor: { getPlatform: () => 'ios', isNativePlatform: () => true, isPluginAvailable: () => true },
 }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
-  kind: 'capacitor', capabilities: { get phoneAgentHost() { return native.available }, phoneDevice: false },
+  kind: 'capacitor', systemPermissions: ['notifications'], capabilities: { get phoneAgentHost() { return native.available }, phoneDevice: false },
   writeClipboardText: native.copy,
 } }))
+// The first-run notification page comes ahead of this guide and has its own tests (phoneNotificationSetup.test.tsx).
+vi.mock('../../../../apps/desktop/src/mobile/local-agent/notificationStep', async original => ({
+  ...await original<typeof import('../../../../apps/desktop/src/mobile/local-agent/notificationStep')>(), notificationSetupDone: () => true,
+}))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: native.owner } }) }))
 vi.mock('../../../../apps/desktop/src/mobile/ios-runtime/startIOSOwnerPublication', () => ({
   getIOSOwnerPublicationSnapshot: () => native.publication,
@@ -63,7 +68,7 @@ const element = (id: string) => h.container.querySelector<HTMLElement>(`[data-te
 const publish = async () => act(async () => native.listeners.forEach(changed => changed()))
 const product = () => createNode(PhoneAgentSetupGate, { ownerId: native.owner, children: createNode(PhoneHostSetupEntry) })
 beforeEach(() => {
-  vi.clearAllMocks(); localStorage.clear(); native.owner = `owner-${++ownerSequence}`; native.available = true; native.listeners.clear()
+  vi.clearAllMocks(); localStorage.clear(); native.owner = `owner-${++ownerSequence}`; native.available = true; native.agentsOffered = true; native.listeners.clear()
   ready(); native.retry.mockResolvedValue(undefined); native.stop.mockResolvedValue(undefined)
   native.androidInstallation.mockRejectedValue(new Error('Android installation must not run on iOS'))
   native.androidHost.mockImplementation(() => { throw new Error('Android host must not run on iOS') })
@@ -72,6 +77,13 @@ beforeEach(() => {
 afterEach(() => h.cleanup())
 
 describe('iOS reuses the phone setup and host controls', () => {
+  it('offers no phone agent in the guide or the entry where the installation has no official models', async () => {
+    native.agentsOffered = false
+    await h.render(product())
+    expect(element('phone-setup-open-permissions')).not.toBeNull()
+    expect(element('phone-setup-enable-host')).toBeNull()
+    expect(element('agent-watch-setup-phone')).toBeNull()
+  })
   it('opens, completes and reopens the existing guide without Android calls or permission grants', async () => {
     await h.render(product())
     expect(element('phone-agent-setup-form')).not.toBeNull()

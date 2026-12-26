@@ -7,6 +7,7 @@ import { useGroupAvatarUpload } from './useGroupAvatarUpload'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
+import '../ui/ask.css'
 
 /** The group card and details expose the same face, permissions, image drop and editor. */
 export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, setAvatarUrl, onError, square, testId = 'group-avatar' }: {
@@ -60,14 +61,14 @@ function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset
   const close = () => { if (!busy) onClose() }
   const fileInput = useRef<HTMLInputElement>(null)
   return (
-    <Sheet onClose={close} desktopWidth="min(360px, 100%)" mobileFitContent testId="group-avatar-editor" ariaLabel={t('group.settings.avatarEditor.title')}>
+    <Sheet onClose={close} desktopWidth="400px" mobileFitContent dimNested="soft" testId="group-avatar-editor" ariaLabel={t('group.settings.avatarEditor.title')}>
       {mobile && <PhoneBottomSheetHeader title={t('group.settings.avatarEditor.title')} closeLabel={t('common.close')} onClose={close} disabled={busy} />}
-      <div className="flex flex-col items-center gap-4 !p-5">
-        {!mobile && <h3 className="m-0 self-start text-[length:var(--font-heading)] font-semibold text-[var(--fg)]">{t('group.settings.avatarEditor.title')}</h3>}
+      <div className="gg-askbox-card flex flex-col items-center gap-4 !p-5">
+        {!mobile && <h3 className="m-0 self-start text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{t('group.settings.avatarEditor.title')}</h3>}
         <Avatar variant="group" name={groupName} avatarUrl={avatarUrl} seed={chatId} size={96} />
         <input ref={fileInput} type="file" accept="image/*" hidden
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void onFile(file).then(onClose) }} />
-        <div className="flex w-full flex-col gap-2">
+        <div className="flex w-full flex-col gap-2 max-[719px]:gap-3">
           <Button variant="primary" data-testid="group-avatar-upload" disabled={busy} onClick={() => fileInput.current?.click()}>{t('group.settings.avatarEditor.upload')}</Button>
           <Button variant="ghost" data-testid="group-avatar-reset" disabled={busy || !avatarUrl} onClick={() => { void onReset().then(onClose) }}>{t('group.settings.avatarEditor.reset')}</Button>
         </div>

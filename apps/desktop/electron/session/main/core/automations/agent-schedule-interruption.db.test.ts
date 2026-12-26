@@ -122,5 +122,5 @@ it.each(['reserved-before-start', 'started-before-admission', 'admitted-before-d
         expect([...before.chargesAtDispatch, ...after.chargesAtDispatch]).toEqual([cutAt === 'reserved-before-start' ? 2 : 1]);
       }
       expect(fixture.sqlite.prepare('SELECT count(*) FROM session_pending').pluck().get()).toBe(1);
-    } finally { scheduler.stop(); await after.owner.signOut(); }
+    } finally { scheduler.stop(); await after.owner.signOut(); await before.owner.signOut(); }
   });

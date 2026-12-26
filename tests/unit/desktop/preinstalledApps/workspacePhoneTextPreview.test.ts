@@ -27,7 +27,7 @@ const gugu = {
   onContextChanged: vi.fn((listener: typeof changeContext) => { changeContext = listener; return () => {} }),
   onLink: vi.fn(() => () => {}),
   navigation: { go: vi.fn(async (_delta: number) => true) },
-  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, view: cmView, state: cmState, language: cmLanguage, code: { highlighting: [] } })),
+  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, view: cmView, state: cmState, language: cmLanguage, code: { highlighting: [], findBox: [] } })),
   files: {
     viewPreferences: vi.fn(async () => ({ showAppData: false })),
     onChanged: vi.fn(() => () => {}),
@@ -67,7 +67,7 @@ it('renders the handed phone text file with its metadata, navigation, and existi
   expect(document.body.classList.contains('phone-chat-text-preview')).toBe(true)
   expect(document.body.classList.contains('phone-chat-plain-text')).toBe(true)
   expect(document.querySelectorAll('.doc-head')).toHaveLength(1)
-  expect(element('phone-text-meta').textContent).toBe('TXT · 105 B')
+  expect(element('phone-text-meta').textContent).toBe('TXT，105 B')
   for (const id of ['page-back', 'phone-text-share', 'phone-text-download', 'more']) {
     expect(element(id).hidden).toBe(false)
     expect(element(id).getAttribute('aria-label')).toBeTruthy()
@@ -87,7 +87,7 @@ it('gives phone code the same single header but keeps the editor gutter', async 
   expect(document.body.classList.contains('phone-chat-text-preview')).toBe(true)
   expect(document.body.classList.contains('phone-chat-plain-text')).toBe(false)
   expect(document.querySelectorAll('.doc-head')).toHaveLength(1)
-  expect(element('phone-text-meta').textContent).toBe('JS · 105 B')
+  expect(element('phone-text-meta').textContent).toBe('JS，105 B')
   expect(document.querySelector('.cm-lineNumbers')).not.toBeNull()
   changeContext(context('example.js'))
   await until('default code header restored', () => !document.body.classList.contains('phone-chat-text-preview'))

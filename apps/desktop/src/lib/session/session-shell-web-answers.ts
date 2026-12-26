@@ -2,8 +2,7 @@
 //
 // 网页版里壳就是这个浏览器页面本身,会话页嵌在它里面,所以壳通道的应答是同一文档内的函数调用。
 // 账号侧的活(给会话开账号、查名片、开私聊)壳委托给宿主的 `sessionpageIdentity.*`:登录态由壳按次交给
-// 宿主(session-shell-auth-handoff.ts),roster 在宿主机上,两样只有宿主能一起拿到。壳仍是应答方:
-// 分享名片由壳用自己的通讯录数据打开(与桌面版同一条 UI 事件 → MainLayout → SharePosterDialog)。
+// 宿主(session-shell-auth-handoff.ts),roster 在宿主机上,两样只有宿主能一起拿到。
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { createRPCClient } from '@/session/shared/lib/ipc/rpc'
@@ -21,17 +20,6 @@ export function createWebSessionShellAnswers(hostInvoke: SessionShellInvoke): Se
     ensureAgentAddress: (input) => host.sessionpageIdentity.ensureAgentAddress(input),
     birthGroupJoin: (sessionId) => host.sessionpageIdentity.birthGroupJoin(sessionId),
     retryBirthGroupJoin: (sessionId) => host.sessionpageIdentity.retryBirthGroupJoin(sessionId),
-    // 点了必须有反应:有身份 → 与桌面版同一条 UI 事件打开分享名片;没身份 → 同一条「不可分享」toast。
-    shareAgent: async (sessionId) => {
-      const card = await host.sessionpageIdentity.agentCard(sessionId)
-      if (!card) {
-        window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageShareAgentUnavailable, { detail: null }))
-        return false
-      }
-      // 分享浮层要摆会话 id(#6093);名片只答「是哪个 agent」,问题那一半在这里补上。
-      window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageShareAgent, { detail: { ...card, sessionId } }))
-      return true
-    },
     openFeedback: async (context) => {
       if (!await capabilityOffered('feedback')) return false
       window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback, { detail: context ?? {} }))

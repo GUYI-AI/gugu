@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { dataPath } from '@gugu/core/local/state/localData';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { isValidExtensionId } from '@shared/extensions/manifest';
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
@@ -11,7 +13,7 @@ export type AppRevision =
   | { kind: 'workspace'; changes: { chatId: string; itemIds: string[] }[] }
   | { kind: 'mounts' | 'devices' | 'skipped' | 'inventory' }
   | { kind: 'members'; changes: [string, MemberChange[]][]; renamed: string[] }
-  | { kind: 'backgrounds'; appIds: string[] };
+  | { kind: 'backgrounds'; appIds: string[]; from?: string };
 
 export type AppPageRequest = {
   kind: 'activate' | 'permissions' | 'installed' | 'disable' | 'unbind' | 'remove' | 'clear' | 'bytes' | 'isOpen' | 'untilClosed';
@@ -48,7 +50,7 @@ async function ifShown<T>(work: () => Promise<T>): Promise<T | typeof APP_WINDOW
 // @@@pending-app-storage - Only an uninstall can leave a request to reclaim an orphan partition. An explicit
 // clear is for the device as it is now. Replaying it after an account switch could erase another person's edits.
 const storage = new KeyedMutex();
-const pendingRoot = () => join(dirname(appsRoot()), 'pending-app-storage');
+const pendingRoot = () => dataPath(dirname(appsRoot()), 'pending-app-storage');
 
 function marker(appId: string): string {
   if (!isValidExtensionId(appId)) throw new Error('Invalid App id');
@@ -109,10 +111,13 @@ export async function notifyAppWatchers(change: AppRevision): Promise<void> {
   await Promise.all([applyRevision(change), send && ifShown(() => send(change))]);
 }
 
+// Tells the window that this account's process is not the one it heard from before.
+const thisProcess = randomUUID();
+
 /** Every one that should run now, not a change: a window that missed one is set right by the next. */
 export async function tellWindowBackgrounds(appIds: string[]): Promise<void> {
   const send = remote;
-  if (send) await ifShown(() => send({ kind: 'backgrounds', appIds }));
+  if (send) await ifShown(() => send({ kind: 'backgrounds', appIds, from: thisProcess }));
 }
 
 export function refreshAppLists(): void {

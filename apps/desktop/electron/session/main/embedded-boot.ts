@@ -38,7 +38,7 @@ import './core/apps/app-session-snapshot' // load order only: used by ./core/app
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
 // import 只会拿到复制品。
-import '@main/core/secrets/encrypted-app-secrets-store' // load order only: used by ./boot-services
+import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
 import { interruptTuiTurn } from '@main/core/sessions/interrupt-tui-turn'
 import '../../foundation/egress/harness-proxy' // load order only: used by ./boot-lifecycle
 export { setUserPathRefresher } from './utils/userEnv'
@@ -231,6 +231,7 @@ export {
   type PlatformModelCatalogResolver,
   type PlatformModelCatalogSnapshot,
 } from '@main/core/agents/platform-model-catalog-hook'
+export { setPlatformDraftResolver } from '@main/core/pull-requests/draft/platform-draft-hook'
 // @@@sessionpage TASKPAGE-FUSION — re-export the MCP-injector setter on the module boundary so the gugu
 // host can give session-page codex sessions the gugu MCP send tool + gugu identity at session start.
 export { sessionLife }
@@ -404,6 +405,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER, installAppBridgeRelay)
 
   await initializeSessionHostDatabase()
+  void encryptedAppSecretsStore.resealByWindow()
   installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
@@ -648,6 +650,7 @@ export { captureSessionpageProjectionViewer }
 /** #6264 经云端中转的附件:这台机器取中转桶的实现(宿主按自己的登录态拼好交回给上面那组处理器)。 */
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'
+export { sessionsLeavingInterrupts, stopTerminalsBeforeLeaving } from './core/sessions/account-leave'
 
 /** Refresh the account heartbeat at authorization boundaries, without waiting
  * for the periodic report. The connection service belongs to this bundle. */

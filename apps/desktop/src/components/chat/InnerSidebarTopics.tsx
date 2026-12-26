@@ -11,6 +11,7 @@ import {
   sidebarRowHoverActionsClass, sidebarRowRestActionsClass,
 } from '@/session/renderer/features/sidebar/sidebar-primitives'
 import { SidebarRowQuickAction } from '@/session/renderer/features/sidebar/sidebar-row-quick-action'
+import { SidebarSessionTitle } from '@/session/renderer/features/sidebar/sidebar-session-title'
 import { clearDraggedScreenContent, startChatDrag } from '@/session/renderer/lib/drag-screen-content'
 import { useChatStore, useChatStoreSelect, useStoreValueBy } from '../../store/chatContext'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
@@ -24,6 +25,7 @@ import { SearchField } from '../ui/SearchField'
 import { ChatRowContextMenu } from './ChatRowContextMenu'
 import { TopicAttention } from './GroupTopicsRows'
 import { PinnedMark } from '../ui/PinnedMark'
+import { MicroLabel } from '@/session/renderer/lib/ui/label'
 import { topicsOfChat } from './innerSidebarTopicsModel'
 import { useCloseTopic } from './useCloseTopic'
 import { useGroupChatSettings } from './useGroupChatSettings'
@@ -56,7 +58,7 @@ function AllTopics({ chatId, windowId }: { chatId: string; windowId?: string }) 
   const others = useTopicsOfChat(chatId).topics ?? []
   return (
     <>
-      <div className="px-1 pb-1">
+      <div className="pb-1">
         <SearchField
           variant="nav"
           value={query}
@@ -80,6 +82,15 @@ function selectTopicRows(topics: readonly ChatItem[], others: readonly TopicSumm
   const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   const active = topics.some(topic => topic.id === focusedChatId) ? focusedChatId : null
   return { needle, rows, unjoined, calling, active }
+}
+
+/** The icon in the agents' face cell and the agents' own title: both lists of the column share one name column, and a long name
+ * runs to its end under the pointer. */
+function TopicRowName({ name }: { name: string }) {
+  return <>
+    <span className="flex size-[18px] shrink-0 items-center justify-center text-foreground-muted"><MessageSquare className="size-4" /></span>
+    <SidebarSessionTitle title={name} className="text-left text-foreground" />
+  </>
 }
 
 // One topic row (SidebarMenuRow, h-8) before the window measures it.
@@ -182,28 +193,30 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
     sessionPage.leaveSplit(blockKey.chat(topicId))
   })
 
+  // My topics first, then the group's others under their own title, as the agents below them have "From other groups".
+  const heading = unjoined.length ? 1 : 0
   const renderLine = useCallback((index: number) => {
     const topic = rows[index]
     if (topic) return <InnerTopicRow topic={topic} active={topic.id === focusedChatId} onOpen={open} onOpenInWindow={openInWindow} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={!windowId && split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
-    const other = unjoined[index - rows.length]!
+    if (heading && index === rows.length) return <div role="presentation" data-other-topics=""><MicroLabel className="text-foreground-muted">{t('history.otherTopics')}</MicroLabel></div>
+    const other = unjoined[index - rows.length - heading]!
     return (
-      <SidebarMenuRow role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: other.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: other.chat_id })}>
-        <SidebarMenuAction data-topic-row={other.chat_id} data-pane-opener="" aria-label={other.name} className={cn('gap-2', sidebarRowContentInsetX)}>
-          <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
-          <span className="truncate">{other.name}</span>
+      <SidebarMenuRow role="listitem" data-topic-line="" className="gap-1 pr-1" onClick={(event) => open({ id: other.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: other.chat_id })}>
+        <SidebarMenuAction data-topic-row={other.chat_id} data-pane-opener="" aria-label={other.name} className={sidebarRowContentInsetX}>
+          <TopicRowName name={other.name} />
         </SidebarMenuAction>
       </SidebarMenuRow>
     )
-  }, [rows, unjoined, focusedChatId, open, openInWindow, pin, canClose, close, setLevel, remove, windowId, split, leaveSplit])
-  const keyOf = useCallback((index: number) => rows[index]?.id ?? unjoined[index - rows.length]!.chat_id, [rows, unjoined])
+  }, [rows, unjoined, heading, t, focusedChatId, open, openInWindow, pin, canClose, close, setLevel, remove, windowId, split, leaveSplit])
+  const keyOf = useCallback((index: number) => rows[index]?.id ?? (heading && index === rows.length ? 'other-topics' : unjoined[index - rows.length - heading]!.chat_id), [rows, unjoined, heading])
 
   if (needle && rows.length === 0 && unjoined.length === 0) {
-    return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('history.empty.searchTopics')}</p>
+    return <p className="py-1 ps-[34px] pe-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('history.empty.searchTopics')}</p>
   }
   return (
     <div ref={setList} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
       {/* Another search is another list: its window starts over at the visible lines instead of moving every grown one. */}
-      <GrowingList key={needle} scroller={scroller} windowRef={windowRef} count={rows.length + unjoined.length} getKey={keyOf} estimateSize={topicRowEstimate} renderLine={renderLine} />
+      <GrowingList key={needle} scroller={scroller} windowRef={windowRef} count={rows.length + heading + unjoined.length} getKey={keyOf} estimateSize={topicRowEstimate} renderLine={renderLine} />
     </div>
   )
 }
@@ -230,6 +243,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
     <>
       <SidebarMenuRow
         role="listitem"
+        data-topic-line=""
         isActive={active || Boolean(onLeaveSplit)}
         className="group/row gap-1 pr-1"
         draggable
@@ -244,9 +258,8 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
         onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}
       >
         <SidebarMenuAction allowNativeDrag data-topic-row={topic.id} data-pane-opener="" aria-current={active ? 'page' : undefined} aria-label={topic.name ?? ''}
-          className={cn('gap-2', sidebarRowContentInsetX)}>
-          <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
-          <span className="truncate">{topic.name}</span>
+          className={sidebarRowContentInsetX}>
+          <TopicRowName name={topic.name ?? ''} />
         </SidebarMenuAction>
         <span className={sidebarRowActionsSlotClass} data-row-hover-actions>
           <span className={sidebarRowHoverActionsClass}>
@@ -257,7 +270,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
               <Archive />
             </SidebarRowQuickAction>}
           </span>
-          <span className={cn(sidebarRowRestActionsClass, 'mr-1 gap-1')}>{unread}{topic.is_pinned ? <PinnedMark /> : null}</span>
+          <span className={cn(sidebarRowRestActionsClass, 'gap-1')}>{unread}{topic.is_pinned ? <PinnedMark /> : null}</span>
         </span>
       </SidebarMenuRow>
       {preview.card}

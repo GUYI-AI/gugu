@@ -2,7 +2,8 @@ import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
-import { accountKindFromMetadata } from '@/features/team/accountKind'
+import { AccountKeptError } from './accountKeptError'
+import { edition } from '@gugu/edition/shared'
 import { setAccessTokenOwner } from './authBoundedFetch'
 import { createClock, READ_STEPS_MS, requests } from './connection/clock'
 import { link } from './connection/link'
@@ -11,6 +12,7 @@ import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoun
 import { publishRendererSession } from './sessionPublication'
 import { refreshSshMachines } from './sshLinkChannel'
 import { MAIN_AUTH_STORAGE_KEY, mainAuthSessionStorage, supabase } from './supabase'
+import './account/phonePageSignIns'
 import { phoneHostAuthAvailable, phoneHostGetSession, phoneHostRefreshSession, phoneHostRestoreSession, phoneHostSignOut, setPhoneHostAuthHandoffBarrier, forgetClosedPhoneHostSession } from './phoneHostAuth'
 import { platform } from '../platform'
 import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
@@ -38,15 +40,17 @@ export interface SessionCoordinatorDeps {
   /** Accounts in their own processes (desktop): main decides a sign-out first (`commit`: false when it has none to decide). */
   decidedSignOut?: DecidedSignOut
   /**
-   * Accounts in their own processes (desktop): `open` — the sign-in the window keeps for another signed-in account, null
-   * when none; `renew` — a fresh one granted by that account's process, which renews its own sign-in (design §2).
+   * Several accounts kept signed in (desktop account processes; the phone): `open` — the sign-in kept for another one,
+   * null when none; `renew` — a fresh one granted by that account's process (design §2; a phone rejects). The phone also
+   * `forget`s one signed out or lost (desktop: main does). `leave`: the one shown is about to be left for `next`; false when
+   * it is not (desktop: tasks are running and the person would rather stay).
    */
   pageSignIns?: {
     open: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
     renew: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
+    forget?: (accountId: string) => Promise<void>
+    leave?: (shown: Session, next: Session) => Promise<boolean>
   }
-  prepareIdentityMigration?: (ownerId: string) => Promise<void>
-  finishIdentityMigration?: (ownerId: string) => Promise<void>
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
   hydrateUser: (user: User, signal: AbortSignal) => Promise<AuthUser | null>
   publishSession: (event: string, session: Session | null) => void
@@ -124,13 +128,11 @@ function isPermanentAuthError(value: unknown): boolean {
 }
 function userFromSession(session: Session): AuthUser {
   const user = session.user
-  return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: accountKindFromMetadata(user.app_metadata) }
+  return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: edition.accountKind(user.app_metadata) }
 }
-/** The same person in the same identity generation and account kind: who they are, as read, carries over. */
+/** The same person: what was read about them carries over. */
 function sameIdentity(current: SessionCoordinatorSnapshot, next: Session): boolean {
   return current.user?.id === next.user.id
-    && (current.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (next.user.app_metadata?.gugu_identity_generation ?? 0)
-    && (current.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (next.user.app_metadata?.gugu_account_kind ?? 'personal')
 }
 function expired(session: Session): boolean { return (session.expires_at ?? Infinity) * 1_000 <= Date.now() }
 function sessionWork(generation: number, session: Session): Work {
@@ -259,50 +261,46 @@ export class SessionCoordinator {
   }
 
   beginInteractiveLogin(): number { return ++this.interactiveAttempt }
-  acceptInteractiveSession(attempt: number, session: Session): Promise<void> {
-    if (!this.active || attempt !== this.interactiveAttempt) return Promise.resolve()
+  /** Rejects with AccountKeptError when the account shown is not left. */
+  async acceptInteractiveSession(attempt: number, session: Session): Promise<void> {
+    if (!this.active || attempt !== this.interactiveAttempt) return
     this.interactiveAttempt += 1
-    return this.acceptSession('SIGNED_IN', session, true)
+    // Every way another account is taken over the one shown (a switch, signing one in, an invitation) passes here.
+    const shown = this.snapshot.session, leave = this.deps.pageSignIns?.leave
+    if (leave && shown && shown.user.id !== session.user.id && !await leave(shown, session)) throw new AccountKeptError()
+    await this.acceptSession('SIGNED_IN', session, true)
   }
 
   /**
-   * Show another account signed in on this computer (accounts in their own processes, design §1): the window hands over the
-   * sign-in it keeps for it (account-process/page-sign-ins.ts), and the page takes it as it takes a sign-in — a new
-   * identity, no reload. The account shown before stays signed in: its sign-in stays kept in the window and its process
-   * runs on. ❌ logout(): that signs it out. When the kept sign-in no longer renews (it was not renewed while another
-   * account was shown), the account's process, signed in on its own, grants the page a fresh one (design §2): the person
-   * signs in again ('needs-sign-in') only when that process cannot sign in either.
+   * Show another account signed in on this device (desktop account processes, design §1; the phone, @@@phone-sign-ins):
+   * the sign-in kept for it is handed over, and the page takes it as it takes a sign-in — a new identity, no reload. The
+   * account shown before stays signed in: its sign-in stays kept (on the desktop its process stops). ❌ logout(): that
+   * signs it out. When the kept sign-in no longer renews, the account's desktop process, if one runs, grants a fresh one
+   * (design §2): the person signs in again ('needs-sign-in') only when there is none or it cannot sign in either. 'kept'
+   * when the account shown is not left. Any other failure to take the kept sign-in (offline, a server error) rejects:
+   * nothing is wrong with it.
    */
-  async switchAccount(accountId: string): Promise<'switched' | 'needs-sign-in'> {
+  async switchAccount(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
     const pageSignIns = this.deps.pageSignIns
-    if (!pageSignIns) throw new Error('Only a window whose accounts run in their own processes switches accounts')
+    if (!pageSignIns) throw new Error('Only a device that keeps several accounts signed in switches accounts')
     const attempt = this.beginInteractiveLogin()
     const taken = async (tokens: { access_token: string; refresh_token: string } | null) => {
       if (!tokens) return null
       const { data, error } = await this.deps.restoreSession(tokens)
+      // Only a sign-in the server refuses needs the person again: one it could not be asked about is kept and still good.
+      if (error && !isPermanentAuthError(error)) throw errorOf(error, 'Account switch failed')
       return !error && data.session?.user.id === accountId ? data.session : null
     }
     const session = await taken(await pageSignIns.open(accountId))
       ?? await taken(await pageSignIns.renew(accountId).catch(() => null))
     if (!session) return 'needs-sign-in'
-    await this.acceptInteractiveSession(attempt, session)
-    return 'switched'
-  }
-
-  /** An in-place identity switch keeps the human owner while changing every
-   * server capability. Hold 401 recovery until the fresh official session lands. */
-  async migrateIdentity(run: (actorId: string) => Promise<Session>): Promise<void> {
-    const original = this.snapshot.session
-    if (!this.active || !original) throw new Error('Identity migration requires a signed-in owner')
-    const attempt = this.beginInteractiveLogin(), release = this.beginAuthHandoff()
     try {
-      await this.deps.prepareIdentityMigration?.(original.user.id)
-      const session = await run(original.user.id)
-      if (session.user.id !== original.user.id) throw new Error('Identity migration owner changed')
       await this.acceptInteractiveSession(attempt, session)
-    } finally {
-      try { await this.deps.finishIdentityMigration?.(original.user.id) } finally { release() }
+    } catch (error) {
+      if (error instanceof AccountKeptError) return 'kept'
+      throw error
     }
+    return 'switched'
   }
 
   logout(): Promise<{ success: boolean }> {
@@ -343,6 +341,7 @@ export class SessionCoordinator {
       await this.deps.clearClosedAccountCache?.(ownerId)
       requireCurrent()
       if (original) await this.deps.clearPersistedSession(original, this.generationAbort.signal)
+      await this.deps.pageSignIns?.forget?.(ownerId)
       requireCurrent()
       await ingestMessages(ownerId, 'clear')
       requireCurrent()
@@ -802,6 +801,8 @@ export class SessionCoordinator {
     const session = plan.session
     if (session) try {
       await this.deps.clearPersistedSession(session, this.generationAbort.signal)
+      const forget = this.deps.pageSignIns?.forget
+      if (forget) await forget(session.user.id)
       if (!this.generationIsCurrent(plan.generation)) return false
       plan.session = null
       this.resetRetry('terminal-storage')
@@ -887,12 +888,12 @@ export class SessionCoordinator {
     this.resumeUnsubscribe?.(); this.resumeUnsubscribe = null
   }
 }
+const hostSessionOf = (session: Session): HumanAuthSession => ({ user_id: session.user.id, email: session.user.email ?? null,
+  access_token: session.access_token, refresh_token: session.refresh_token,
+  refresh_owner: 'desktop', updated_at: new Date().toISOString() })
 async function writeHostMirror(session: Session): Promise<void> {
   if (!platform.capabilities.localHumanAuthSession) return
-  const mirror: HumanAuthSession = { user_id: session.user.id, email: session.user.email ?? null,
-    access_token: session.access_token, refresh_token: session.refresh_token,
-    refresh_owner: 'desktop', updated_at: new Date().toISOString() }
-  await platform.writeHumanAuthSession(mirror)
+  await platform.writeHumanAuthSession(hostSessionOf(session))
   // The host filters SSH mappings by this mirror's owner. Renderer auth publication is earlier than this acknowledgement.
   await refreshSshMachines().catch(() => undefined)
 }
@@ -915,7 +916,7 @@ export const sessionCoordinator = new SessionCoordinator({
     const refreshToken = saved?.user.id === current?.user.id ? saved?.refresh_token : session.refresh_token
     return refreshSessionOnce(refreshToken ?? session.refresh_token)
   }),
-  restoreSession: (session) => phoneHostRestoreSession(() => supabase.auth.setSession(session)),
+  restoreSession: (session) => phoneHostRestoreSession(subjectOf(session.access_token), () => supabase.auth.setSession(session)),
   onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, session) => listener(event, session)),
   // @@@6659 退出只吊销这一个会话 —— 不传 scope 时 supabase-js 默认 global,同账号所有设备一起被踢下线。
   prepareSignOut: async () => {
@@ -928,13 +929,17 @@ export const sessionCoordinator = new SessionCoordinator({
     commit: ownerId => platform.commitAccountSignOut!(ownerId),
     revoke: session => supabase.auth.admin.signOut(session.access_token, 'local'),
   },
-  ...(platform.openPageSignIn && platform.renewPageSignIn ? { pageSignIns: { open: platform.openPageSignIn, renew: platform.renewPageSignIn } } : {}),
-  prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
-  finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
+  ...(platform.openPageSignIn && platform.renewPageSignIn ? { pageSignIns: { open: platform.openPageSignIn, renew: platform.renewPageSignIn,
+    forget: platform.forgetPageSignIn,
+    leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))) } } : {}),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
   publishSession: publishRendererSession,
-  writeMirror: writeHostMirror,
+  writeMirror: async session => {
+    // The phone keeps each sign-in it takes for a switch back, renewals too (@@@phone-sign-ins).
+    await platform.keepPageSignIn?.(session)
+    await writeHostMirror(session)
+  },
   clearMirror: clearHostMirror,
   loadPersistedSession: () => Promise.resolve(mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)),
   getPersistedSessionState: () => mainAuthSessionStorage.getState(),

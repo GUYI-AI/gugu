@@ -200,6 +200,37 @@ describe('useAgentInstallationStatuses invalidate', () => {
     expect(availability.auth).toEqual({ kind: 'unknown' });
   });
 
+  it.each([
+    [null, { success: true, data: {} }, { result: 'ok' }],
+    [null, { success: false, error: { type: 'no-install-command', output: 'private words' } }, { result: 'failed', reason: 'no-install-command' }],
+    [null, { success: false, error: { type: 'cancelled' } }, { result: 'cancelled', reason: 'cancelled' }],
+    [null, undefined, { result: 'failed', reason: 'unknown' }],
+    ['server-a', { success: true, data: {} }, null],
+  ])('tells how an install on this computer ended (machine %s, %j)', async (machine, answer, told) => {
+    const eventSend = vi.fn();
+    window.electronAPI = { eventSend } as never;
+    try {
+      mocks.install.mockResolvedValue(answer);
+      await renderAvailability(machine);
+      await act(async () => { await api!.installAsync({ id: 'codex' }).catch(() => undefined); });
+      expect(eventSend.mock.calls).toEqual(told ? [['product-event:report', { account: ACCOUNT, event: { event: 'engine_install', engine: 'codex', ...told, duration_ms: expect.any(Number) } }]] : []);
+    } finally { delete (window as { electronAPI?: unknown }).electronAPI; }
+  });
+
+  it('tells an install as the account it began under, whoever is signed in when it ends', async () => {
+    const eventSend = vi.fn();
+    window.electronAPI = { eventSend } as never;
+    try {
+      let fail!: (error: Error) => void;
+      mocks.install.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+      await renderAvailability(null);
+      let operation!: Promise<unknown>;
+      await act(async () => { operation = api!.installAsync({ id: 'codex' }).catch(() => undefined); });
+      await act(async () => { followRendererSession('SIGNED_IN', 'somebody-else'); fail(new Error('gone')); await operation; });
+      expect(eventSend.mock.calls.map(([, sent]) => sent.account)).toEqual([ACCOUNT]);
+    } finally { delete (window as { electronAPI?: unknown }).electronAPI; }
+  });
+
   it('preserves an authentication read error after a successful install', async () => {
     await renderAvailability(null);
     mocks.refreshAuthStatus.mockRejectedValue(new Error('Authentication read failed'));
@@ -409,6 +440,7 @@ describe('useAgentInstallationStatuses invalidate', () => {
     const keys = [
       agentInstallationStatus.key(null),
       agentsMetadata.key(null),
+      agentReplicas.offeredAgents.key(null),
       managementAgents.key(null),
       managementAgent.key(null, 'claude'),
       agentIcons.key(null),

@@ -1,15 +1,16 @@
-import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { useMutation, useMutationState } from '@tanstack/react-query';
 import { useReplicas, type Reading as ReplicaReading } from '@/lib/replica';
 import { marketDeviceReading, readOnDevicesWith } from '../market-device-readings';
 import { useEffect, useState } from 'react';
-import { Check, ChevronDown } from '@/lib/icons';
+import { ChevronDown } from '@/lib/icons';
 import type { RemoteHostDevice } from '@shared/remote-hosts';
 import { remoteHostReachable } from '@shared/remote-hosts';
 import { Button } from '@renderer/lib/ui/button';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@renderer/lib/ui/popover';
-import { menuButtonRowClassName, menuRowCheckClassName, menuRowLabelClassName } from '@/components/ui/Menu';
-import { SearchInput } from '@renderer/lib/ui/search-input';
+import { MenuSearch, searchableMenuClassName } from '@/components/ui/Menu';
+import { menuShowsSearch } from '@gugu/session-ui/react/primitives';
+import { CheckMenuFooter, CheckMenuRow } from '@renderer/lib/ui/check-menu';
+import { cn } from '@renderer/utils/utils';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { machineUnavailableReason, formatAgo, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
@@ -34,6 +35,16 @@ type PickerRow = {
 };
 
 type Target = { device: RemoteHostDevice; host: LibraryHost };
+
+/** The footer and about three rows: with less than this under the trigger the menu has no usable list there. */
+const ROOM_BELOW = 170;
+
+/** What the picker does to the chosen devices, as its button says it. */
+const SUBMIT = {
+  install: 'apps.installAction',
+  connect: 'integrations.connect',
+  add: 'apps.directory.add',
+} as const;
 
 export function useMarketDevicePicker<Reading, Plan>({
   itemKey, read, describe, install, refresh,
@@ -134,11 +145,11 @@ export function useMarketDevicePicker<Reading, Plan>({
   };
 }
 
-export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, blockDismiss = false, size }: {
+export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install', blockDismiss = false, size }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   rows: readonly PickerRow[];
-  submitLabel?: string;
+  action?: keyof typeof SUBMIT;
   blockDismiss?: boolean;
   /** The trigger's size: an App's page puts it in its row of large buttons. */
   size?: 'lg';
@@ -148,7 +159,8 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [batch, setBatch] = useState<ReadonlySet<string>>(new Set());
-  const searchable = rows.length > 10;
+  const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  const searchable = menuShowsSearch(rows.length);
   const query = search.trim().toLocaleLowerCase();
   const matched = searchable && query ? rows.filter(({ name }) => name.toLocaleLowerCase().includes(query)) : rows;
   const selectedRows = rows.filter((row) => row.state === 'available' && selected.has(row.id));
@@ -164,7 +176,8 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
     for (const row of selectedRows) row.start?.();
   };
   const installing = rows.some((row) => row.state === 'working');
-  const searchLabel = translate('marketDetail.searchDevices');
+  const dialog = trigger?.closest('[role="dialog"]') ?? undefined;
+  const cramped = !!trigger && !!dialog && dialog.getBoundingClientRect().bottom - trigger.getBoundingClientRect().bottom < ROOM_BELOW;
 
   return (
     <Popover open={open} onOpenChange={(next, event) => {
@@ -174,47 +187,39 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
       }
       onOpenChange(next);
     }}>
-      <PopoverTrigger render={<Button variant="outline" size={size} data-testid="market-detail-other-devices" />}>
+      <PopoverTrigger ref={setTrigger} render={<Button variant="outline" size={size} data-testid="market-detail-other-devices" />}>
         {translate('marketDetail.otherDevices')}
         <ChevronDown className={open ? 'rotate-180' : undefined} aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="start" menu className="w-[360px] min-w-0 max-w-[min(360px,calc(100vw-2rem))] p-0" data-testid="market-detail-device-picker">
+      {/* Under its trigger and inside the dialog it was opened from: where the room is short, the list scrolls. Only where
+          not even a few rows fit below does it open above; it never covers the trigger. */}
+      <PopoverContent align="start" menu collisionBoundary={dialog}
+        collisionAvoidance={{ side: cramped ? 'flip' : 'none', align: 'shift', fallbackAxisSide: 'none' }}
+        className={cn(searchableMenuClassName, 'w-[280px] max-w-[calc(100vw-2rem)] overflow-clip')} data-testid="market-detail-device-picker">
         <PopoverTitle className="sr-only">{translate('marketDetail.otherDevices')}</PopoverTitle>
         {searchable && (
-          <div className="border-b border-border p-3">
-            <SearchInput type="search" aria-label={searchLabel} placeholder={searchLabel} value={search} onChange={(event) => setSearch(event.target.value)} />
-          </div>
+          <MenuSearch className="static shrink-0" value={search} onChange={setSearch} placeholder={translate('marketDetail.searchDevices')}
+            empty={matched.length === 0} noResults={translate('marketDetail.noMatchingDevices')} />
         )}
-        <div className={`p-1 max-h-[min(360px,45vh)] overflow-y-auto`}>
-          {matched.length > 0 ? <ul>{matched.map((row) => (
-            <DeviceLine key={row.id} row={row}
-              checked={row.state === 'current' || row.state === 'working' && batch.has(row.id) || selected.has(row.id)}
-              onCheck={(checked) => toggle(row.id, checked)} />
-          ))}</ul> : <p className="px-3 py-3 text-[var(--menu-icon)]">
-            {translate(rows.length > 0 ? 'marketDetail.noMatchingDevices' : 'marketDetail.noOtherDevices')}
-          </p>}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {matched.length > 0 && <ul>{matched.map((row) => (
+            <li key={row.id} data-device-id={row.id} data-state={row.state}>
+              <CheckMenuRow name={row.name} disabled={row.state !== 'available'}
+                checked={row.state === 'current' || row.state === 'working' && batch.has(row.id) || selected.has(row.id)}
+                onCheckedChange={(checked) => toggle(row.id, checked)}
+                status={row.state === 'working' ? <LoadingIndicator size="inline" /> : row.detail && <span title={row.hint ?? row.detail}>{row.detail}</span>} />
+            </li>
+          ))}</ul>}
+          {rows.length === 0 && <p className="px-3 py-2 text-[var(--menu-icon)]">{translate('marketDetail.noOtherDevices')}</p>}
         </div>
-        <div className="flex justify-end border-t border-border p-3">
-          <Button disabled={selectedRows.length === 0} onClick={start} data-testid="market-detail-install-selected">
-            {installing && selectedRows.length === 0 && <LoadingIndicator size="inline" />}
-            {submitLabel ?? translate('apps.installAction')}
+        <CheckMenuFooter summary={selectedRows.length > 0 ? translate('marketDetail.selectedDevices', { count: selectedRows.length })
+          : installing ? <><LoadingIndicator size="inline" />{translate('apps.installing')}</>
+          : translate('marketDetail.selectDevices')}>
+          <Button size="sm" disabled={selectedRows.length === 0} onClick={start} data-testid="market-detail-install-selected">
+            {translate(SUBMIT[action])}
           </Button>
-        </div>
+        </CheckMenuFooter>
       </PopoverContent>
     </Popover>
-  );
-}
-
-/** A device is a row of a multi-choice menu: picking it keeps the list open and marks it with the trailing check. */
-function DeviceLine({ row, checked, onCheck }: { row: PickerRow; checked: boolean; onCheck: (checked: boolean) => void }) {
-  return (
-    <li data-device-id={row.id} data-state={row.state}>
-      <ButtonPrimitive role="checkbox" aria-checked={checked} aria-label={row.name} disabled={row.state !== 'available'}
-        className={menuButtonRowClassName} onClick={() => onCheck(!checked)}>
-        <span className={`${menuRowLabelClassName} truncate`} title={row.name}>{row.name}</span>
-        <span className="text-right text-xs text-[var(--menu-icon)]" title={row.hint}>{row.state === 'working' ? <LoadingIndicator size="inline" /> : row.detail}</span>
-        <Check size={16} aria-hidden className={checked ? menuRowCheckClassName : `${menuRowCheckClassName} invisible`} />
-      </ButtonPrimitive>
-    </li>
   );
 }

@@ -526,16 +526,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/edition-team/main/issue-intents.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/edition-team/main/payment-checkout.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/typing-stall-capture.ts",
     "count": 2
   },
@@ -846,31 +836,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/features/team/AccountIdentityMigration.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamAuthPane.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamInviteDialog.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamMembers.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamTopupDialog.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/lib/account/authErrors.ts",
     "count": 1
   },
@@ -1072,21 +1037,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/agent-creation-block.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/create-session-modal/use-create-session-state.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/commit-card.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/pr-entry/create-pr-modal.tsx",
     "count": 1
   },
   {

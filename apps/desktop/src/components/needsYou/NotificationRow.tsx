@@ -5,9 +5,11 @@ import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import { formatCalendarDay } from '@/i18n/format'
 import { useChatStore } from '@/store/chatContext'
-import { ChevronDown, ChevronRight, KeyRound } from '@/lib/icons'
+import { ChevronDown, ChevronRight, KeyRound, Server } from '@/lib/icons'
 import type { NotificationEntry } from '@/lib/notification-center'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
+import { useContactAliases } from '@/hooks/useContactAliases'
+import { shownAs } from '@/lib/contactDisplayName'
 import { AgentIcon } from '@renderer/lib/components/agent-icon'
 import { statusWords } from './agentEventFeed'
 import { programOf } from './bellAnswers'
@@ -24,15 +26,15 @@ const timeOf = ({ at }: NotificationEntry) => at > 0 ? formatCalendarDay(new Dat
 const messagesOf = (entries: readonly NotificationEntry[]) =>
   new Set(entries.map(entry => entry.key.slice(0, entry.key.lastIndexOf('#')))).size
 
-/** The new device a password entry is about. */
-const isDevice = ({ kind, key, detail }: NotificationEntry) => kind === 'password' && !!detail && key.startsWith('password-device:')
+/** The new device a password entry is about, or the remote machine a card of its own is about. */
+const isDevice = ({ kind, key, detail }: NotificationEntry) => !!detail && (kind === 'password' ? key.startsWith('password-device:') : key.startsWith('card:ssh-link:'))
 
 /** Whose line an entry is, told from what the entry already holds. */
 function useSender(entry: NotificationEntry) {
   const { identitiesById, chats } = useChatStore('identitiesById', 'chats')
   const { kind, agent, from, chatId } = entry
   const chat = chatId ? chats.find(item => item.id === chatId) : undefined
-  // The agent of a session (what failed or waits, or who asks for a password), who a request is from, or the other of the
+  // The agent of a session (what failed or waits), who a request is from, or the other of the
   // chat a message was not delivered to. A chat without one other is a group.
   const userId = agent ? agent.userId : from?.id ?? chat?.peer_user_id ?? undefined
   const identity = userId ? identitiesById[userId] : undefined
@@ -41,7 +43,7 @@ function useSender(entry: NotificationEntry) {
   const device = isDevice(entry)
   // None of these: Gugu's own (a card, or an entry from before lines said whose they are).
   const own = kind !== 'agent' && !(agent || from || chatId || program || device)
-  const isAgent = kind === 'agent' || (kind === 'password' && !!agent) || !!from?.isAgent || identity?.type === 'agent'
+  const isAgent = kind === 'agent' || !!from?.isAgent || identity?.type === 'agent'
   return { userId, identity, group, chatId, program, device, own, isAgent }
 }
 
@@ -54,7 +56,8 @@ function lineFace(entry: NotificationEntry, sender: Sender, name: string, marked
     <span className={`gg-notification-mark ${faceClass(mobile)}`} data-gugu={gugu || undefined} aria-hidden>{child}</span>
   if (own) return mark(<img src="assets/app/gugu-icon-512.png" alt="" />, true)
   if (program) return mark(<AgentIcon id={program} size={Math.round(size * 0.58)} />)
-  if (device) return mark(<KeyRound size={mobile ? 20 : 14} />)
+  const DeviceIcon = entry.kind === 'card' ? Server : KeyRound
+  if (device) return mark(<DeviceIcon size={mobile ? 20 : 14} />)
   if (group) return <Avatar variant="group" name={name} avatarUrl={group.avatar ?? null} seed={group.id} size={size} />
   const tone = entry.kind === 'agent' && marked && (entry.tone === 'error' || entry.tone === 'needs_user') ? entry.tone : undefined
   return <Avatar name={name} avatarUrl={identity?.avatar ?? null} seed={userId ?? chatId}
@@ -68,11 +71,12 @@ type Answered = { word: string; open: boolean }
 function useLine({ entry, folded }: BellLine, mobile: boolean, waiting?: boolean, answered?: Answered) {
   const { t } = useTranslation('main')
   const sender = useSender(entry)
-  const { identity, group, own, isAgent } = sender
+  const { userId, identity, group, own, isAgent } = sender
+  const aliases = useContactAliases()
   // A line is unread while anything it holds is.
   const unread = [entry, ...folded].some(item => !item.read)
   const known = own ? t('settings.general.notificationsGugu')
-    : group ? chatDisplayName(group, undefined) : identity?.display_name || entry.title
+    : group ? chatDisplayName(group, undefined) : shownAs(identity?.display_name || entry.title, aliases[userId ?? ''])
   // An agent still being named shows that it is being named, as everywhere else its name is drawn.
   const createdAt = isAgent ? identity?.created_at ?? undefined : undefined
   const [name, task] = useShownAgentName([{ name: known, createdAt }, { name: entry.title, createdAt }])
@@ -159,10 +163,11 @@ export const NotificationGroupRow = observer(function NotificationGroupRow({ gro
   const { t } = useTranslation('main')
   const { t: tm } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
+  const aliases = useContactAliases()
   // The group counts and names agents, not lines.
   const agents = [...new Map(lines.map(line => [agentOf(line.entry), line.entry])).values()].map(entry => {
     const identity = entry.agent?.userId ? identitiesById[entry.agent.userId] : undefined
-    return { entry, name: identity?.display_name || entry.title, avatar: identity?.avatar ?? null }
+    return { entry, name: shownAs(identity?.display_name || entry.title, aliases[entry.agent?.userId ?? '']), avatar: identity?.avatar ?? null }
   })
   const unread = entries.some(entry => !entry.read)
   const size = faceSize(mobile)

@@ -18,6 +18,7 @@ import { givesAgentTools } from '@shared/extensions/app-places'
 import { applyOwnerTimeZoneContext } from './server/owner-timezone'
 import type { createAccountResumeHandler } from './server/account-resume-wiring'
 import { createDeviceLinkHost } from './server/device-link-host'
+import { lookAgainWhenWindowConnects } from './sessionpage/owned-agents-changed'
 import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
 import type { TunnelMachines } from './server/tunnel-machines'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
@@ -82,6 +83,8 @@ interface SessionpageBootContinuationDeps {
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   /** main.ts `localDeviceId`: this account process's device, reported to the window with its readiness. */
   localDeviceId: () => Promise<string | null>
+  /** What the window of this account passes on (sessionpage/owned-agents-changed.ts). */
+  ownedAgentsChanged: (removed: boolean) => Promise<void>
 }
 
 /** The fulfilment callback of `await emdashBoot.then(…)` in app.whenReady: same parameters (none), same async-ness. */
@@ -113,7 +116,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       const link = createDeviceLinkHost({
         userId: () => process.env.GUGU_SERVER_ACCOUNT ?? null,
         createHandlers: () => createPrimaryDeviceRpcHandlers(),
-        answerApp: emdash.accountAppWorkspace,
+        answerApp: async input => input?.kind === 'ownedAgentsChanged' ? await deps.ownedAgentsChanged(input.removed === true) : await emdash.accountAppWorkspace(input),
         warn: (message) => createLogger('server/link').warn({}, message),
         // #7199 心跳随行报「隧道最近一次有流量」(会话页宿主的心跳不算):云电脑的管家据此判闲置。
         onActivity: () => noteTunnelActivity(),
@@ -123,6 +126,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
           ...workingCopyStreams(async () => process.env.GUGU_SERVER_ACCOUNT ?? ''),
         },
       })
+      lookAgainWhenWindowConnects(deps.ownedAgentsChanged, err => createLogger('server/link').warn({ err: String(err) }, 'my agents could not be looked at again'))
       await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
         timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
         if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
@@ -287,6 +291,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       }))
       return {
         servers,
+        signedIn: picked.servers.filter((server) => server.auth === 'oauth').map((server) => server.name),
         settle: ({ delivered, collided }) => {
           const leftOut = [...picked.leftOut, ...collided.map((item) => ({ name: item.name, reason: 'collides' as const, with: item.with }))]
           if (leftOut.length > 0) createLogger('library-mcp').info({ sessionId, leftOut }, 'library MCP left out of the session')

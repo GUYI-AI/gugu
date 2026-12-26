@@ -32,7 +32,7 @@ import type { PlanEntryInput } from '../models/plan';
 import type { SessionNoticeCode } from '../models/turns/session-notice';
 import type { CompactionStatus } from '../models/turns/compaction';
 import type { TranscriptTurnTrigger } from '../models/turns/turn';
-import type { ToolImage } from '../models/turns/tool-calls';
+import type { ToolApproval, ToolImage } from '../models/turns/tool-calls';
 import type { TerminalExit, TerminalState } from '../models/terminals';
 import type { EntityContent, EntityMeta } from '../models/entity-content';
 import type { SessionTerminalUpdate, SessionTerminalChunk } from '../session-protocol';
@@ -409,6 +409,8 @@ export type NormalizedEvent =
       backgroundTaskId?: string;
       /** 那个后台任务的完成通知到了 —— 它不再在跑(#5117)。 */
       backgroundTaskDone?: true;
+      /** The person answered this call's approval card (the session cell stamps it). */
+      approval?: ToolApproval;
       exitStatus?: TerminalExit;
     }
   | {

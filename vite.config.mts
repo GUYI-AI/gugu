@@ -34,6 +34,7 @@ import {
   extensionPreloadEntry,
 } from './scripts/build/product-build-entries.mts'
 import { editionAliases, editionGuard } from './scripts/edition/edition.mjs'
+import { regionAliases, regionGuard } from './scripts/region/region.mjs'
 import {
   EMDASH_EXTERNAL,
   SESSIONPAGE_NODE18_BANNER,
@@ -131,6 +132,7 @@ const changelogUrls = {
 
 const workspaceAliases = {
   ...editionAliases(),
+  ...regionAliases(),
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/desktop/src', import.meta.url)),
 }
@@ -168,6 +170,8 @@ const sessionMainVite: ElectronOptions['vite'] = {
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
+    __GUGU_PRODUCT_EVENTS_HOST__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_HOST ?? ''),
+    __GUGU_PRODUCT_EVENTS_KEY__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_KEY ?? ''),
     __GUGU_OFFICIAL_SERVER_PACKAGES__: JSON.stringify(hasOfficialServerPackages(bakedSupabaseUrl)),
     // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build/build-env-preflight.mts serverChannelForDb)。
     __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
@@ -204,6 +208,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
     },
   },
   plugins: [
+    regionGuard(),
     {
       name: 'gugu-server-boot-preload',
       generateBundle() {
@@ -401,7 +406,7 @@ export const electronBuildEntries: ElectronOptions[] = [
       // The preload decides which trusted bridges exist (e.g. Settings → 密码 in Beta). Without the tier it reads
       // `typeof __GUGU_TIER__` at runtime, gets undefined, and silently withholds every Beta-only bridge.
       define: { __GUGU_TIER__: JSON.stringify(guguTier) },
-      plugins: [deterministicModuleSideEffects()],
+      plugins: [regionGuard(), deterministicModuleSideEffects()],
     },
     onstart(options) {
       if (!viteOwnsElectronProcess) return
@@ -420,7 +425,7 @@ export const electronBuildEntries: ElectronOptions[] = [
         alias: workspaceAliases,
       },
       define: { __GUGU_TIER__: JSON.stringify(guguTier) },
-      plugins: [deterministicModuleSideEffects()],
+      plugins: [regionGuard(), deterministicModuleSideEffects()],
     },
     onstart(options) {
       if (!viteOwnsElectronProcess) return
@@ -726,6 +731,7 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     editionGuard(),
+    regionGuard(),
     startupFirstFrame(isElectronTarget),
     pdfjsResources(),
     colorMixFallback(),

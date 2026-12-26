@@ -508,6 +508,9 @@
   --bg-overlay-modal: rgba(0,0,0,0.56);
   --bg-overlay-phone-sheet: rgb(0 0 0 / 16%);
   --bg-overlay-strong: rgba(0,0,0,0.35);
+  /* Under white text or an icon lying on a picture of any page: the same in both themes. */
+  --bg-on-picture: rgb(0 0 0 / .62);
+  --bg-on-picture-strong: rgb(0 0 0 / .78);
 
   /* Component aliases — host primitives and the session-page skin bridge share these semantics. */
   /* #7333 开关:关 = 填充面 + 灰旋钮,开 = 墨色轨道 + 表面色旋钮(Switch.tsx 读 --primary-fg)。 */
@@ -651,16 +654,29 @@
   /* @@@hairline-7333 — 暗色分支:轻边界 10%、强调边界 15%(assistant-ui 的 --border / --input)。 */
   --border: color-mix(in oklab, var(--fg) 10%, transparent);
   --border-strong: color-mix(in oklab, var(--fg) 15%, transparent);
-  /* A toast's close button (notice-host.css): in dark it is drawn as the card's text, with no outline. */
-  --notice-close-fg: var(--fg);
-  --notice-close-border: transparent;
   --hover: color-mix(in oklab, var(--fg) 4%, transparent);
   /* @@@selected-neutral-7333 — 选中 = 前景 7.5% 的中性层(用户裁决);live 蓝只留给运行/连接/链接这类真实语义。 */
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent);
   --rail-selected: color-mix(in oklab, var(--fg) 5%, transparent); /* 最左栏选中:比列表里的选中行轻一档(gugu-dev#181 原型) */
-  --capsule-bg: color-mix(in oklab, var(--fg) 10%, transparent); /* 第 16 版:浮动胶囊;深色下取中性的抬升色 */
-  --capsule-hover: color-mix(in oklab, var(--fg) 14%, transparent);
-  --capsule-shadow: 0 0 0 .5px var(--border-strong);
+  /* The conversation capsule, a raised button (index.css .conversation-capsule-layer): a shadow barely shows on dark, so the
+     face is lighter and lit along its top edge. ❌ A shadow reaching further than 11px below (y + blur): the tab strip's
+     overflow cuts it there. The halo's colours are the light that now and then runs round it (capsule-halo.css). */
+  --capsule-bg: linear-gradient(180deg, color-mix(in oklab, var(--fg) 18%, var(--card)), color-mix(in oklab, var(--fg) 12%, var(--card)));
+  --capsule-hover: linear-gradient(180deg, color-mix(in oklab, var(--fg) 23%, var(--card)), color-mix(in oklab, var(--fg) 17%, var(--card)));
+  --capsule-active: color-mix(in oklab, var(--fg) 8%, var(--card));
+  --capsule-shadow: 0 0 0 .5px rgb(0 0 0 / .7), inset 0 1px 0 rgb(255 255 255 / .16), 0 1px 2px rgb(0 0 0 / .7), 0 3px 8px rgb(0 0 0 / .6);
+  --capsule-shadow-hover: var(--capsule-shadow);
+  --capsule-shadow-active: 0 0 0 .5px rgb(255 255 255 / .14), inset 0 1px 4px rgb(0 0 0 / .55);
+  --halo-tail: rgb(68 147 248 / .55);
+  --halo-body: #6cb6ff;
+  --halo-core: #d6ebff;
+  /* The forge's button (forge-button.css), the same in both themes: a dark face, molten light running round its edge. */
+  --forge-face: linear-gradient(180deg, #3a2a3d, #1a1420);
+  --forge-ink: #fff4e8;
+  --forge-gold: #ffd08a;
+  --forge-ember: #ff8a5c;
+  --forge-rose: #ff6fa8;
+  --forge-violet: #a68bff;
   --card-pop-shadow: var(--shadow-lift);
   --segment-on-shadow: none;
   --topic-mark-bg: var(--muted);
@@ -876,9 +892,6 @@
   /* @@@hairline-7333 亮色分支:8% / 12%。 */
   --border: color-mix(in oklab, var(--fg) 8%, transparent);
   --border-strong: color-mix(in oklab, var(--fg) 12%, transparent);
-  /* A toast's close button (notice-host.css): in light a gray ✕ in a round gray outline, as sonner drew it. */
-  --notice-close-fg: #171717;
-  --notice-close-border: #ededed;
   --hover: color-mix(in oklab, var(--fg) 4%, transparent);
   --selected: color-mix(in oklab, var(--fg) 7.5%, transparent); /* @@@selected-neutral-7333 */
   --rail-selected: color-mix(in oklab, var(--fg) 5%, transparent); /* 最左栏选中:比列表里的选中行轻一档(gugu-dev#181 原型) */
@@ -888,9 +901,15 @@
   /* Secondary text drawn straight on that ground (the sidebars' previews, counts, headers): ≥ 5.38:1 on every stop and
      ≥ 4.57:1 on a selected row (7.5% over the darkest stop), WCAG 1.4.3. The neutral --muted-fg is 4.45 / 3.78 there. */
   --shell-muted-fg: #605c55;
-  --capsule-bg: #efe7dc; /* 第 16 版:对话卡片顶上那颗浮动胶囊(设计稿 .capsule) */
-  --capsule-hover: #e8dfd2;
-  --capsule-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04); /* 设计稿 .capsule */
+  --capsule-bg: linear-gradient(180deg, var(--card), color-mix(in oklab, var(--fg) 3%, var(--card)));
+  --capsule-hover: var(--capsule-bg);
+  --capsule-active: color-mix(in oklab, var(--fg) 4%, var(--card));
+  --capsule-shadow: 0 0 0 .5px rgb(0 0 0 / .12), 0 1px 2px rgb(0 0 0 / .11), 0 3px 8px rgb(0 0 0 / .09), inset 0 1px 0 rgb(255 255 255);
+  --capsule-shadow-hover: 0 0 0 .5px rgb(0 0 0 / .15), 0 2px 3px rgb(0 0 0 / .13), 0 3px 8px rgb(0 0 0 / .15), inset 0 1px 0 rgb(255 255 255);
+  --capsule-shadow-active: 0 0 0 .5px rgb(0 0 0 / .18), inset 0 1px 3px rgb(0 0 0 / .12);
+  --halo-tail: rgb(9 105 218 / .45);
+  --halo-body: #0969da;
+  --halo-core: #6cb6ff;
   --card-pop-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 8px 28px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.06); /* 设计稿 .pop:名片 */
   --segment-on-shadow: 0 1px 2px rgba(0,0,0,.08); /* 设计稿 .seg span.on */
   --topic-mark-bg: #f4ece4; /* 设计稿:话题的圆底消息图标 */
@@ -949,16 +968,6 @@
   --mk-featured-2-glow: #b9edb7; --mk-featured-2-from: #359c98; --mk-featured-2-to: #4383ad;
 }
 [data-theme="light"] { --mk-featured-veil: transparent; }
-
-/* Organization star map */
-:root {
-  --team-sky-star: #f6f8fa; --team-sky-glow: .45; --team-sky-line: rgb(190 210 255 / 30%); --team-sky-dust: #c9d6ff;
-  --team-sky-cloud: #388bfd; --team-sky-haze: #a371f7; --team-sky-flow: #cfe0ff; --team-sky-alpha: .13; --team-sky-beta: .08;
-}
-[data-theme="light"] {
-  --team-sky-star: #232323; --team-sky-glow: .16; --team-sky-line: rgb(35 35 35 / 30%); --team-sky-dust: #5f5f5f;
-  --team-sky-cloud: #0969da; --team-sky-haze: #8250df; --team-sky-flow: #0969da; --team-sky-alpha: .05; --team-sky-beta: .035;
-}
 
 /* File icons (packages/session-shared/src/file-icons): 9 hues + 2 neutrals, one value per theme, from its manifest.json
    palette (light ≥ 4.5:1 on the page except amber 4.2; ≥ 3:1 on every other surface and inside a tile). A tile is the
@@ -1302,17 +1311,6 @@ input {
   from {
     opacity: 0;
     transform: scale(0.97) translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes gg-as-pop {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
   }
   to {
     opacity: 1;
@@ -2071,6 +2069,10 @@ body.barcode-scanner-active #root {
    would be drawn over that conversation. */
 :root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-destinations { view-transition-name: phone-tabbar-destinations; }
 :root[data-mobile-arrived] [data-phone-tabbar]:not([inert]) .gg-phone-nav-search { view-transition-name: phone-tabbar-search; }
+/* The bar's veil over the rows (phone-look.css) is in neither capsule: unnamed, the page group covered it, and the rows
+   showed at both ends of the bar until the transition ended. It is painted before the capsules, so it stays under them. */
+:root[data-mobile-arrived] [data-phone-tabbar]:not([inert])::before { view-transition-name: phone-tabbar-veil; }
+::view-transition-group(phone-tabbar-veil), ::view-transition-new(phone-tabbar-veil) { animation: none; }
 ::view-transition-group(phone-tabbar-destinations), ::view-transition-group(phone-tabbar-search) {
   animation: none;
   border-radius: 999px;
@@ -2372,11 +2374,13 @@ body.barcode-scanner-active #root {
 /* Textless, so it has no baseline of its own: in a text line (a menu row's meta) it would sit on the baseline and grow the
    line by the descent; top-aligned it takes the count's 18px box exactly. Flex parents ignore vertical-align. */
 .gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; vertical-align: top; background: var(--faint-fg); }
-/* A row's unread mark on its avatar's top-right corner (AvatarUnread): the count's left edge 12px in from the avatar's
-   right edge, its top 2px above the avatar. */
+/* A row's unread mark on its avatar's top-right corner (AvatarUnread), its top 2px above the avatar. The count's right
+   edge is fixed 6px outside the avatar and more digits grow leftwards: ❌ a fixed left edge (「99+」 covered the name, and
+   the folded rail cut it off). The dot sits where a one-digit count centres. */
 .gg-avatar-unread { position: relative; display: inline-flex; flex: none; }
-.gg-avatar-unread > .gg-avatar-unread-mark { position: absolute; top: -2px; left: calc(100% - 12px); margin: 0; }
-.gg-avatar-unread > .gg-avatar-unread-mark[data-shape='dot'] { top: 3px; left: calc(100% - 7px); }
+.gg-avatar-unread > .gg-avatar-unread-mark { position: absolute; top: -2px; right: -6px; margin: 0; }
+.gg-avatar-unread > .gg-avatar-unread-mark[data-shape='count'] { padding: 0 4px; }
+.gg-avatar-unread > .gg-avatar-unread-mark[data-shape='dot'] { top: 3px; right: auto; left: calc(100% - 7px); }
 
 /* #5111 设置→账户 头像上传钮的**内容**。钮本身是 ui/Button variant=ghost(hover/press/disabled
    全部由那份变体表出,这里不重复一遍);这三条只管钮里面那块 40px 的头像与上传中的遮罩。 */
@@ -2449,10 +2453,19 @@ body.barcode-scanner-active #root {
   background: var(--bubble-quote-bar-other);
   pointer-events: none;
 }
-.gg-topic-anchor[data-side='theirs'] { align-items: flex-start; padding-left: 10px; }
+.gg-topic-anchor[data-side='theirs'] { padding-left: 10px; }
 .gg-topic-anchor[data-side='theirs']::before { left: 0; }
-.gg-topic-anchor[data-side='mine'] { align-items: flex-end; padding-right: 10px; }
+.gg-topic-anchor[data-side='mine'] { padding-right: 10px; }
 .gg-topic-anchor[data-side='mine']::before { right: 0; background: var(--bubble-quote-bar-mine); }
+.gg-topic-anchor-facts { display: contents; }
+/* The chip's own rule lets it shrink, and a utility class does not outrank it. */
+.gg-topic-anchor-facts > [data-slot] { flex: none; }
+.gg-topic-anchor-facts > span:not([data-slot]) { flex: none; white-space: nowrap; font-size: var(--font-caption); color: var(--text-secondary); }
+/* Who opened it gives way first, as a whole and never cut in half: with no room beside the empty item in front it wraps to a
+   second line, which the one-line height hides. The name is shortened only after that. Its gap to the line is its own, so it
+   goes with it; what room is left stands before the chevron, never between two facts. */
+.gg-topic-anchor-facts > span[data-yields]:not([data-slot]) { display: flex; flex: 0 9999 auto; flex-wrap: wrap; column-gap: 8px; min-width: 0; height: 1lh; margin-inline-start: -8px; overflow: hidden; }
+.gg-topic-anchor-facts > [data-yields]::before { content: ''; width: 0; height: 1lh; }
 
 /* @@@5856 会话列表里的话题子行:挂在来源那条线底下,❌ 不是一条平级的会话(owner:「怎么还有把一个
    topic 当做群的形式表达」)。缩进 + 一条竖轨是「从属」唯一读得出来的两样;❌ 不给它头像 ——

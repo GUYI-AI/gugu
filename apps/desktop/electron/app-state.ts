@@ -1,5 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** 窗口主题和托盘提示存在 userData；缺文件或半截 JSON 按空读，避免启动循环，I/O 故障照实抛。 */
 export function readStateFile(file: string): Record<string, unknown> {
@@ -23,7 +23,7 @@ export function writeStateFile(file: string, state: Record<string, unknown>): vo
 }
 
 export function createAppState(userData: () => string) {
-  const file = () => join(userData(), 'app-state.json')
+  const file = () => dataPath(userData(), 'app-state.json')
   return {
     readAppState: () => readStateFile(file()),
     writeAppState: (state: Record<string, unknown>) => writeStateFile(file(), state),

@@ -1,4 +1,3 @@
-import { PHONE_AGENT_HOSTING } from '../shared/phoneAgentHosting'
 import { permanentlyRemove } from './agentIdentityRemoval'
 import { parseSessionBootFailures } from '../shared/sessionBootTasks'
 import { parseVersionRequestOutcome } from '../shared/serverVersionOutcome'
@@ -142,9 +141,14 @@ export function isPhoneDevice(device: Pick<Device, 'capabilities'>): boolean {
   return device.capabilities.host_kind === 'phone'
 }
 
+/** No tool of an iPhone's agent opens a file (Android's reads and writes them). */
+export function agentOpensFiles(device: Pick<Device, 'capabilities' | 'platform'>): boolean {
+  return !(isPhoneDevice(device) && device.platform === 'ios')
+}
+
 export function isAgentHostDevice(device: Pick<Device, 'capabilities'>): boolean {
   return !isPhoneDevice(device)
-    || (PHONE_AGENT_HOSTING && typeof device.capabilities.host_runtime_capability === 'number'
+    || (typeof device.capabilities.host_runtime_capability === 'number'
       && device.capabilities.host_runtime_capability > 0 && device.capabilities.runtimes.length > 0)
 }
 

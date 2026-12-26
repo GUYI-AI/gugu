@@ -21,12 +21,11 @@ export interface ContactUser {
 
 /**
  * @@@contact-profile — the profile cell (@@@profile-cell) of a contact. It is held apart from the identity and may not
- * have been read yet, so these are not fields of `ContactUser`: not read is not "none", "private" or "online". A surface
+ * have been read yet, so these are not fields of `ContactUser`: not read is not "none" or "online". A surface
  * asks `hasProfile` first and leaves the item out until it is; whatever writes a profile back takes a `ContactWithProfile`.
  */
 interface ContactProfile {
   bio: string | null
-  agent_public: boolean | null
   desired_status: AgentDesiredStatus | null
   // @@@1761 'cloud:' 前缀 = 云 agent 运行时标记（isCloudAgentMarked 判定用）
   device_id: string | null
@@ -35,7 +34,7 @@ export type ContactWithProfile = ContactUser & ContactProfile
 
 /** The projection lays the whole profile cell on a contact or none of it, so one of its fields tells. */
 export function hasProfile(contact: ContactUser): contact is ContactWithProfile {
-  return 'agent_public' in contact
+  return 'desired_status' in contact
 }
 
 export interface FriendRequest {

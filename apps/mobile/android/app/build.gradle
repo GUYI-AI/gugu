@@ -123,7 +123,8 @@ android {
         resValue "string", "app_name", guguAppLabel
         resValue "string", "title_activity_main", guguAppLabel
         // 系统「打开方式」里那一项(AndroidManifest 的 VIEW intent-filter):跟着档位走,beta 与正式版同机时分得清发给谁。
-        resValue "string", "share_target_open_with", "发送到${guguAppLabel}"
+        // It follows the phone's language: res/values and res/values-zh.
+        manifestPlaceholders.guguShareLabel = guguIsBeta ? "@string/share_target_open_with_beta" : "@string/share_target_open_with"
         // App Links 的 <data android:host> 不带端口(本地库 127.0.0.1:54321 那种只是没有可验证的链接,不影响别的)。
         manifestPlaceholders.guguLinkScheme = guguLinkScheme
         manifestPlaceholders.guguDbHost = guguDbHost.replaceFirst(/:\d+$/, "")

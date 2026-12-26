@@ -148,6 +148,22 @@ describe('Codex 用量', () => {
     });
   });
 
+  it('carries the plan the usage service reports now, whatever the saved token still says', async () => {
+    const window = { primary_window: { used_percent: 1, limit_window_seconds: 2_592_000 } };
+    const files = { '.codex/auth.json': JSON.stringify({ ...chatgptAuth('plus'), tokens: { access_token: 'test-access' } }) };
+    const read = async (planType?: string) => {
+      requestUsage.mockResolvedValue({ ...(planType ? { plan_type: planType } : {}), rate_limit: window });
+      return readCodexUsage(ctx(files), { payer: 'subscription', plan: 'ChatGPT Plus' });
+    };
+    await expect(read('free')).resolves.toMatchObject({ currentPlan: { plan: 'ChatGPT Free' } });
+    await expect(read('free_workspace')).resolves.toMatchObject({ currentPlan: { plan: 'ChatGPT', tierUnknown: true } });
+    await expect(read()).resolves.not.toHaveProperty('currentPlan');
+    // An answer without any quota window still says which plan the account is on.
+    requestUsage.mockResolvedValue({ plan_type: 'free' });
+    await expect(readCodexUsage(ctx(files), { payer: 'subscription' }))
+      .resolves.toMatchObject({ kind: 'unavailable', reason: 'error', currentPlan: { plan: 'ChatGPT Free' } });
+  });
+
   it('does not invent absent windows, preserves unknown durations and additional groups', () => {
     expect(windowsFromUsage({ rate_limit: {
       primary_window: null,

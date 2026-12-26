@@ -382,6 +382,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'session-packages',
+          // A test here may start its own Node under tsx, which no alias of this file reaches.
+          env: { TSX_TSCONFIG_PATH: resolve(__dirname, 'scripts/region/tsconfig.unbundled.json') },
           ...unitModuleCache,
           ...sharedWorker('packages/session-core/vitest.setup.ts'),
           environment: 'node',
@@ -550,7 +552,7 @@ export default defineConfig({
             ...SCROLLBARS_SHOWN,
           ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts'],
-          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
+          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.test.{ts,tsx}'],
         },
       },
       {

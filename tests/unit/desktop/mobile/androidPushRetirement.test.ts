@@ -4,6 +4,7 @@ import { publishRendererSession } from '@/lib/sessionPublication'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { prepareAndroidPushSignOut } from '@/mobile/android-push/startAndroidPush'
+import { androidPushReleaseEntry } from '@/platform/mobileRuntimeRegistry'
 
 const push = vi.hoisted(() => ({
   rpc: vi.fn(), revoke: vi.fn(), status: vi.fn(),
@@ -54,4 +55,18 @@ it('requires the original close receipt on a cold official sign-out', async () =
   await expect(prepareAndroidPushSignOut()).rejects.toThrow('not confirmed')
   expect(push.rpc).toHaveBeenCalledWith('mobile_push_close_installation', expect.objectContaining({ p_original_session_id: push.session }))
   expect(push.revoke).not.toHaveBeenCalled()
+})
+
+it('gives up only this login\'s registration when another account is switched to, keeping the login and the device token', async () => {
+  resetInstallationCapabilitiesForTest({ release: 'test', capabilities: new Set(['mobile_push']) })
+  const key = 'gugu.androidPush.v1:' + push.install + ':owner:' + push.session
+  const receipt = { registration_id: '33333333-3333-4333-8333-333333333333', generation: '44444444-4444-4444-8444-444444444444' }
+  localStorage.setItem(key, JSON.stringify(receipt))
+  push.rpc.mockResolvedValue({ data: true, error: null })
+  await androidPushReleaseEntry.get()()
+  // Never mobile_push_close_installation: that fences the login, and it is switched back to.
+  expect(push.rpc).toHaveBeenCalledExactlyOnceWith('mobile_push_revoke', {
+    p_installation_id: push.install, p_registration_id: receipt.registration_id, p_generation: receipt.generation })
+  expect(push.revoke).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'owner', localOnly: true }))
+  expect(localStorage.getItem(key)).toBeNull()
 })

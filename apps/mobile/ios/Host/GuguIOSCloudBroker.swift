@@ -8,7 +8,7 @@ enum GuguIOSCloudOperation {
     case readDevice
     case withdrawDevice([String: Any])
     case activeAgent(String)
-    case startProvision(operationId: String, provisionId: String, displayName: String, modelId: String)
+    case startProvision(operationId: String, provisionId: String, displayName: String, modelId: String, locale: String?)
     case readProvision(String)
     case claimProvision(operationId: String, retryProvisionId: String?)
     case prepareProvision([String: Any])
@@ -26,6 +26,8 @@ enum GuguIOSCloudOperation {
     case runtimeState([String: Any])
     case modelSelection(agentId: String, modelId: String)
     case sendMessage([String: Any])
+    /// A failed turn's notice (`deliveryDisclosureMessage`'s row): a system row under a stable id; a second post is a no-op.
+    case postNotice([String: Any])
     case birthGroup(String)
     case joinBirthGroup(chatId: String, agentId: String)
     case resolveChat(String)
@@ -216,10 +218,12 @@ final class GuguIOSCloudBroker {
                 query: [.init(name: "device_id", value: "eq.\(b.deviceId)"), .init(name: "user_id", value: "eq.\(b.ownerId)"), .init(name: "select", value: "device_id")], prefer: "return=representation")
         case .heartbeat(let instance): return rpc("runtime_instance_heartbeat", ["p_instance_id": try id(instance), "p_device_id": b.deviceId])
         case .activeAgent(let agent): return read("active_users", "id,type,owner_user_id,device_id,display_name,gugu_number,desired_status", [("id", try id(agent)), ("owner_user_id", b.ownerId), ("device_id", b.deviceId), ("type", "agent")])
-        case .startProvision(let operation, let provision, let name, let model):
+        case .startProvision(let operation, let provision, let name, let model, let locale):
             let member: [String: Any] = ["provision_id": try id(provision), "member_key": "single", "display_name": name, "agent_type": "pi", "inherit_memory": false, "history_import_required": false]
+            var blueprint: [String: Any] = ["kind": "single", "concurrency_limit": 1, "members": [member]]
+            if let locale { blueprint["locale"] = locale }
             return rpc("start_agent_provision_operation", ["p_operation_id": try id(operation), "p_device_id": b.deviceId,
-                "p_blueprint": ["kind": "single", "concurrency_limit": 1, "members": [member]], "p_memory_content": NSNull(),
+                "p_blueprint": blueprint, "p_memory_content": NSNull(),
                 "p_initial_message": NSNull(), "p_model": "platform:\(model)", "p_effort": NSNull(), "p_permission_mode": NSNull()])
         case .readProvision(let value): return read("agent_provisions", "*", [("id", try id(value))])
         case .claimProvision(let operation, let retry): return rpc("claim_provision_slots", ["p_operation_id": try id(operation), "p_limit": 1, "p_retry_provision_ids": try retry.map { [try id($0)] } as Any? ?? NSNull()])
@@ -253,6 +257,12 @@ final class GuguIOSCloudBroker {
         case .runtimeState(let body): return Spec(path: Self.runtimeStatePath, body: body)
         case .modelSelection(let agent, let model): return rpc("report_agent_model_selection", ["p_agent_user_id": try id(agent), "p_applied": ["source": "platform", "modelId": model], "p_error": NSNull()])
         case .sendMessage(let body): return rpc("send_message_idempotent", body, schema: "chat")
+        case .postNotice(let row):
+            guard row["content_type"] as? String == "system", let notice = row["id"] as? String, let chat = row["chat_id"] as? String, let sender = row["sender_user_id"] as? String else {
+                throw Self.failure("invalid_args", "A failure notice is a system row with its id, chat and sender")
+            }
+            _ = try [notice, chat, sender].map(id)
+            return Spec(path: "rest/v1/messages", schema: "chat", body: row, query: [.init(name: "on_conflict", value: "id")], prefer: "resolution=ignore-duplicates,return=minimal")
         case .birthGroup(let target):
             let numeric = !target.isEmpty && target.allSatisfy { $0.isASCII && $0.isNumber }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id,kind,status"), .init(name: numeric ? "public_id" : "id", value: "eq.\(numeric ? target : try id(target))")])

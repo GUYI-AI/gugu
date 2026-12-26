@@ -11,14 +11,17 @@ import type {
 
 export function usageUnavailable(
   reason: SubscriptionUsageUnavailableReason,
-  extra: { consoleUrl?: string; message?: string; replacesPrevious?: true } = {}
+  extra: { consoleUrl?: string; message?: string; replacesPrevious?: true; currentPlan?: { plan: string; tierUnknown?: boolean } } = {}
 ): SubscriptionUsageReading {
   return { kind: 'unavailable', reason, ...extra, readAt: Date.now() };
 }
 
-export function usageWindows(windows: SubscriptionUsageWindow[]): SubscriptionUsageReading {
+export function usageWindows(
+  windows: SubscriptionUsageWindow[],
+  currentPlan?: { plan: string; tierUnknown?: boolean }
+): SubscriptionUsageReading {
   if (windows.length === 0) return usageUnavailable('error', { message: '厂商答了，但里面一个额度窗口都没有。' });
-  return { kind: 'windows', windows, readAt: Date.now() };
+  return { kind: 'windows', windows, readAt: Date.now(), ...(currentPlan ? { currentPlan } : {}) };
 }
 
 /** 读一份 JSON;不存在 / 解析不了 ⇒ null(调用方据此答「判不出」,❌ 当成「没有」)。 */
@@ -112,6 +115,12 @@ export function chatgptPlanName(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const name = CHATGPT_PLAN_NAMES[raw.trim().toLowerCase()];
   return name ? `ChatGPT ${name}` : undefined;
+}
+
+/** 表外的档位只写到家族(`tierUnknown`)。 */
+export function chatgptPlan(raw: unknown): { plan: string; tierUnknown?: true } {
+  const name = chatgptPlanName(raw);
+  return name ? { plan: name } : { plan: 'ChatGPT', tierUnknown: true };
 }
 
 /** 解一枚 ChatGPT 登录令牌(id_token 或 access_token)里的 `chatgpt_plan_type`。 */

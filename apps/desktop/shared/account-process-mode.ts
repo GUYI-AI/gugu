@@ -19,11 +19,12 @@ export const ACCOUNT_UNREAD_CHANNEL = 'account-process:unread'
  * The window's account's process as a machine: its device is the machine reached over the local link. `deviceId` is null
  * while that process comes up, and `down` once it will not serve (its start failed, or no device in time). Null while the
  * window knows of no account: signed out, or the page has not told it yet. Whether anyone is signed in is the page's to
- * say (renderer-is-auth-server); the window says only whether that account's process serves.
+ * say (renderer-is-auth-server); the window says only whether that account's process serves. `moving`: its data is being
+ * brought into its folder first, for longer than a moment.
  */
-export type AccountProcessHome = { accountId: string; deviceId: string | null; down: boolean }
+export type AccountProcessHome = { accountId: string; deviceId: string | null; down: boolean; moving?: true }
 
 /** What a signed-in account is, as its page said while it showed it: the switcher's row for it. Not a secret. */
-export type PageSpace = { kind: 'personal' | 'team'; name: string | null }
+export type PageSpace = { kind: 'personal' | 'organization'; name: string | null }
 /** An account signed in on this computer (account-process/page-sign-ins.ts list): null `space` until its page has said. */
 export type ListedPageSignIn = { accountId: string; email: string | null; space: PageSpace | null }

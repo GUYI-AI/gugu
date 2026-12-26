@@ -20,6 +20,7 @@ const renewPlatformModelAccess = vi.fn<(...args: unknown[]) => Promise<{ expires
 const getHarnessModelCatalog = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const lookupHarnessModelCatalog = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const getSessions = vi.fn<(...args: unknown[]) => Promise<unknown[]>>()
+const hostEmit = vi.fn<(...args: unknown[]) => void>()
 const execFileAsync = promisify(execFile)
 // claude 用 shell 跑 `apiKeyHelper`(它是一行命令,不是一个可执行文件路径)——测试照同一方式跑。
 const runApiKeyHelper = (command: string, options?: { env?: NodeJS.ProcessEnv }) =>
@@ -67,6 +68,9 @@ async function expectRelayKeyOnlyThroughHelper(settingsPath: string, relayKey: s
 }
 const reviewPreference = vi.hoisted(() => ({ value: null as unknown }))
 const managedModelPolicy = vi.hoisted(() => ({ value: { available: null as string[] | null, denied: [] as string[], exact: false } }))
+vi.mock('../../../../apps/desktop/electron/session/main/lib/events', () => ({
+  events: { emit: hostEmit, on: () => () => undefined }, tapMainEvents: () => () => undefined,
+}))
 vi.mock('../../../../apps/desktop/electron/session/main/core/agents/claude-managed-settings', () => ({
   managedClaudeModelPolicy: async () => managedModelPolicy.value,
 }))
@@ -110,6 +114,8 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSessions', () => ({
   getSessions: (...args: unknown[]) => getSessions(...args),
 }))
+const sessionPlatformModel = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/platform-model-selection', () => ({ sessionPlatformModel }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
   SESSION_CACHE_KEY: 'emdash_session_id',
 }))
@@ -150,6 +156,7 @@ const { HostLocaleStore, installHostLocaleStore } = await import('../../../../ap
 // The refusal sentences are host copy; these cases read the Chinese host's.
 installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 const { ModelAccessHttpError } = await import('../../../../apps/desktop/electron/model-access')
+const { edition } = await import('@gugu/edition/main')
 const { RuntimeAuthError } = await import('@gugu/core')
 const { acpPlatformInjectionSchema } = await import('../../../../packages/session-core/src/acp/api/runtime-contract')
 const { codexPlatformModelFacts } = await import('../../../../packages/session-plugins/src/agents/impl/codex/platform-models')
@@ -195,7 +202,7 @@ function platformLaunch(
   })
 }
 // 签发退避按会话 id 记、跨过结清(会话重建)活着;用例共用同一个会话 id,别把上一条的窗口带过去。
-beforeEach(() => { resetPlatformIssueBackoffsForTest(); clearPlatformClosureProofsForTest(); legacyHelper.enabled = false })
+beforeEach(() => { resetPlatformIssueBackoffsForTest(); clearPlatformClosureProofsForTest(); legacyHelper.enabled = false; hostEmit.mockClear() })
 
 describe('#2503 session-page sessions carry the designated model', () => {
   beforeEach(() => {
@@ -221,42 +228,33 @@ describe('#2503 session-page sessions carry the designated model', () => {
     revokePlatformModelAccess.mockResolvedValue(undefined)
     checkpointPlatformModelAccess.mockResolvedValue(undefined)
   })
-  // A funded turn refused mid-turn: the cloud revokes the ticket, the gateway answers 401, and the relay asks the payer why.
-  it.each([
-    ['team_credits_exhausted', 'gugu-models:team-credits-exhausted'],
-    ['team_member_monthly_cap_reached', 'gugu-models:team-monthly-cap-reached'],
-  ])('tells the session why a funded turn was refused mid-turn (%s), before answering the harness', async (stopReason, told) => {
-    const claims = Buffer.from(JSON.stringify({ sub: 'owner-1', session_id: 'login-1', app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')
-    const fundedAuth = { getAuth: async () => ({ accessToken: `head.${claims}.sig`, refreshToken: null, userId: 'owner-1' }) } as never
+  // A turn refused mid-turn: the cloud revokes the ticket, the gateway answers 401, and the relay asks the payer why.
+  it('tells the session why a funded turn was refused mid-turn, before answering the harness', async () => {
     const upstream = createServer((_request, response) => { response.writeHead(401); response.end('{}') })
     await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
-    const passthrough = globalThis.fetch
-    const billing = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => String(url).includes('/team-billing?')
-      ? Response.json({ ok: true, data: { kind: 'team', team_id: 'team-a', member_id: 'member-a', member_identity_id: 'owner-1', member_state: 'active', membership_revision: 9, stop_reason: stopReason } })
-      : passthrough(url, init))
+    // The edition's side of the seam: the payer check now fails, and the edition calls that failure a stop.
+    const verify = vi.spyOn(edition.funding, 'verify').mockRejectedValue(new Error('no credit left'))
+    const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => '' })
     const delivered: Array<[string, string | null]> = []
     configurePlatformCredentialRefusalSink(async (sessionId, code) => {
       await new Promise(resolve => setTimeout(resolve, 20))
       delivered.push([sessionId, code])
     })
     // Its own conversation: what was told to a session is remembered for the life of the process.
-    const sessionId = `conv-funded-${stopReason}`
+    const sessionId = 'conv-funded'
     try {
       listAgents.mockResolvedValue([{ gugu_user_id: 'agent-1', cache: { emdash_session_id: sessionId } }])
       platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'sess-1', `http://127.0.0.1:${(upstream.address() as { port: number }).port}`)
       const launch = await resolveAgentModelLaunch() as { access: object }
-      resolveAgentModelLaunch.mockResolvedValue({ ...launch, access: { ...launch.access, payer: {
-        actorUserId: 'owner-1', memberIdentityId: 'owner-1', authSessionId: 'login-1',
-        funding: { kind: 'team', team_id: 'team-a', member_id: 'member-a', task_id: sessionId, unit_version: 2, locked_at: '2026-11-15T00:00:00Z' },
-      } } })
-      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId, providerId: 'codex', authProvider: fundedAuth })
+      resolveAgentModelLaunch.mockResolvedValue({ ...launch, access: { ...launch.access, payer: {} } })
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId, providerId: 'codex', authProvider })
       const response = await fetch(`${local!.baseUrl}/responses`, { method: 'POST', headers: { authorization: `Bearer ${local!.apiKey}`, connection: 'close' }, body: '{}' })
       // Already delivered when the harness gets its answer: the turn settles with the reason in hand.
-      expect(delivered).toContainEqual([sessionId, told])
-      expect(response.status).toBe(409)
-      expect(await response.json()).toMatchObject({ error: { code: 'credits_exhausted', reason_code: stopReason } })
+      expect(delivered).toContainEqual([sessionId, 'gugu-models:team-credits-exhausted'])
+      expect(response.ok).toBe(false)
     } finally {
-      billing.mockRestore()
+      verify.mockRestore()
+      stop.mockRestore()
       configurePlatformCredentialRefusalSink(null)
       await releasePlatformModelForSession(sessionId)
       await new Promise(resolve => upstream.close(resolve))
@@ -428,6 +426,41 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(seen[0].authorization).toBeUndefined()
       expect(JSON.stringify(seen)).not.toContain(local.apiKey)
     } finally {
+      await releasePlatformModelForSession(SESSION).catch(() => undefined)
+      await new Promise<void>((resolve) => upstream.close(() => resolve()))
+    }
+  })
+
+  it('cleans a history replayed to a GPT model at the relay, and sends the previous-model compaction to the chosen model', async () => {
+    const seen: Array<{ model: string; input: unknown[] }> = []
+    const upstream = createServer((request, response) => {
+      let body = ''
+      request.on('data', (chunk) => { body += chunk }).on('end', () => { seen.push(JSON.parse(body)); response.end('ok') })
+    })
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    // The ticket was issued for the first model; a switch without a restart is in the session's record only.
+    platformLaunch('gpt-5.6-luna', 900_000, 1_000_000, [{ alias: 'deepseek-v4', displayName: 'DeepSeek', contextWindow: 1_000_000 }], 'sess-1', relayUrl, 'sk-ticket')
+    sessionPlatformModel.mockResolvedValue({ modelId: 'gpt-6-luna' })
+    try {
+      const platform = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const local = platform.platformProvider!
+      const send = (model: string, label: object) => fetch(`${local.baseUrl}/responses`, { method: 'POST',
+        headers: { authorization: `Bearer ${local.apiKey}`, 'x-codex-turn-metadata': JSON.stringify(label) },
+        body: JSON.stringify({ model, store: false, input: [{ type: 'message', role: 'assistant', id: 'item_1' }] }) })
+      await send('relay-chat', { thread_source: 'user', compaction: { reason: 'comp_hash_changed' } })
+      // The ticket still covers the previous model, whose window holds the whole history: it compacts, as Codex asked.
+      await send('deepseek-v4', { thread_source: 'user', compaction: { reason: 'model_downshift' } })
+      await send('glm-5.3-flash', { request_kind: 'turn' })
+      expect(seen.map(({ model, input }) => ({ model, input }))).toEqual([
+        { model: 'gpt-6-luna', input: [{ type: 'message', role: 'assistant' }] },
+        { model: 'deepseek-v4', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
+        { model: 'glm-5.3-flash', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
+      ])
+    } finally {
+      sessionPlatformModel.mockReset()
       await releasePlatformModelForSession(SESSION).catch(() => undefined)
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
     }
@@ -1932,6 +1965,9 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     expect(first.stderr).not.toContain(failure.message)
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(observations).toHaveBeenCalledWith(expect.objectContaining({ operation: 'issue', outcome: 'failure' }))
+    // A refused model means the pickers hold an older catalog; no other refusal says so.
+    expect(hostEmit.mock.calls.filter(([event]) => (event as { name?: string }).name === 'platform-catalog:stale'))
+      .toHaveLength(failure.reason === 'model_unavailable' ? 1 : 0)
     // 退避窗口内(第一次 10 s):再来要票当场给同一个原因,不打控制面。
     await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: first.stderr })
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)

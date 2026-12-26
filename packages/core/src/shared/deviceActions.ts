@@ -8,7 +8,6 @@
  * 点「连接」),只作调用方发起 device_call。改字段 = 改合同,各端一起改。
  * 协议原文贴在 #7199 的评论里。
  */
-import { PHONE_AGENT_HOSTING } from './phoneAgentHosting'
 
 /** 请执行(RPC 请求 type);设备的 `device.action:reply` = 收到(或开工前就判出来的终局结果)。 */
 export const DEVICE_ACTION_RPC_TYPE = 'device.action'
@@ -68,7 +67,7 @@ export interface DeviceActionManifestEntry {
   input_schema: Record<string, unknown>
   available: boolean
   unavailable_reason?: DeviceActionUnavailableReason
-  /** 不可用时给人看的一句话(如「在咕咕的 设置 → 设备 → 这台电脑能做的事 里打开「日历」」)。 */
+  /** 不可用时给人看的一句话(如「在咕咕的 设置 → 本机控制 里打开「日历」」)。 */
   unavailable_detail?: string
 }
 
@@ -306,7 +305,6 @@ export function crossDeviceAction(action: string): boolean {
 }
 
 /** Built by the receiving host, never from caller-supplied device claims. */
-export function deviceScopeError(deviceId: string) {
-  if (!PHONE_AGENT_HOSTING && deviceId.startsWith('phone-')) return { code: 'device_scope_mismatch' as const, message: `手机（device:${deviceId}）不再运行智能体，它的设备能力目前不能调用。` }
-  return { code: 'device_scope_mismatch' as const, message: `设备能力只能由这台设备上的任务 Agent 使用。请在这台设备上创建任务 Agent：session_spawn device="device:${deviceId}"。若任务宿主未启用，请主人先到那台设备开启任务宿主；不能由其他设备代调。` }
+export function deviceScopeError(message: string) {
+  return { code: 'device_scope_mismatch' as const, message }
 }

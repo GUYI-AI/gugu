@@ -1,3 +1,5 @@
+import { ownServer } from './ownServer'
+import { serverCommand } from './serverCommand'
 /**
  * 远程隧道(只经咕咕云连着、没从这台电脑经 SSH 装的机器)—— 开放。
  *
@@ -15,7 +17,7 @@ export const REMOTE_TUNNEL_OPEN = true
 
 /** 服务器上「还没账号 / 登录失效了,怎么办」那一句里的动作。 */
 export const SERVER_LOGIN_ACTION = REMOTE_TUNNEL_OPEN
-  ? '执行 gugu-server login'
+  ? `执行 ${serverCommand()} login`
   : '在咕咕桌面「设置 → 设备 → 添加一台机器」用远程 SSH 添加这台机器'
 
 // ── 中转在哪 ───────────────────────────────────────────────────────────────────
@@ -52,6 +54,7 @@ declare const __GUGU_RELAY_URL__: string | undefined
 
 /** 这个构建连哪个中转:环境变量优先(开发、测试),其次构建时烘进去的那一份;都没有 = 不开远程隧道的终端。 */
 export function resolveRelayEndpoint(env: NodeJS.ProcessEnv = process.env): RelayEndpoint | null {
+  if (ownServer()) return null // the built relay belongs to the built backend (@@@own-server)
   const baked = typeof __GUGU_RELAY_URL__ !== 'undefined' ? __GUGU_RELAY_URL__ : ''
   return parseRelayUrl(env.GUGU_RELAY_URL || baked)
 }

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { ChatCommands } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { openSentFile } from './sent-message-open';
+import { noteDeliveryOpened } from '@/lib/asks';
 import { MessageBody } from '@/components/chat/MessageBody';
 import { SentMessageSurface } from '@/components/chat/sentMessageSurface';
 
@@ -36,6 +37,6 @@ export function SentMessageBody({ message, commands, onSize }: {
     ...(message.session_file ? { session_file: { ...message.session_file, session_id: sessionId } } : {}) };
   return <div ref={box} data-sent-message-body-content={message.id} style={{ width: 'fit-content', maxWidth: '100%', minWidth: 0 }}>
     <SentMessageSurface.Provider value><MessageBody message={shown} compact={false} isGroup={false} senderName={commands?.conversationAgentName?.() ?? ''}
-      time={null} onOpenFile={meta => openSentFile(meta, message, commands)} onOpenWorkspaceFile={link => commands?.onOpenFile?.({ path: link.path, itemId: message.id, source: 'prose-link', ...(link.at ? { at: link.at } : {}) })} /></SentMessageSurface.Provider>
+      time={null} onOpenFile={meta => { noteDeliveryOpened(shown); openSentFile(meta, message, commands) }} onOpenWorkspaceFile={link => commands?.onOpenFile?.({ path: link.path, itemId: message.id, source: 'prose-link', ...(link.at ? { at: link.at } : {}) })} /></SentMessageSurface.Provider>
   </div>;
 }

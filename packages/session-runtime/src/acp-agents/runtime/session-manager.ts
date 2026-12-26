@@ -783,10 +783,9 @@ export class SessionManager implements InboundRouter {
         if (latest) record.cell.applySessionMeta(latest);
       }
       // #980 不重放(宿主说不要,或这一家只会 resume)⇒ 补投去重的那份「agent 收到过什么」由宿主从记录里读好
-      // 带进来,没带 = 读不出来;回合序号从宿主给的库尾接着数。
+      // 带进来,没带 = 读不出来。
       if (input.replayHistory === false || !reattach.replays) {
         record.cell.useRecordedDeliveries(input.recordedDeliveryIds ?? null);
-        record.cell.continueTurnIndexAt(input.turnIndexBase ?? 0);
       }
 
       const loadingCell = record.cell;
@@ -1149,11 +1148,11 @@ export class SessionManager implements InboundRouter {
     return record.queuePersistenceFailure() ?? result;
   }
 
-  async cancel(sessionId: string, turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(sessionId: string, turnId?: string, personStop?: true, forMessage?: true, beforeStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     const record = this.cells.get(sessionId);
     // No session, no turn: a cancel bound to one stopped nothing.
     if (!record) return ok(turnId === undefined ? null : { alreadyEnded: true as const });
-    return record.cell.cancel(turnId, personStop);
+    return record.cell.cancel(turnId, personStop, forMessage, beforeStop);
   }
 
   finishHistoryRevert(sessionId: string): void { this.cells.get(sessionId)?.cell.finishHistoryRevert(); }
@@ -1291,11 +1290,12 @@ export class SessionManager implements InboundRouter {
   resolvePermission(
     sessionId: string,
     requestId: string,
-    optionId: string
+    optionId: string,
+    note?: string
   ): Result<void, AcpResolvePermissionError> {
     const record = this.cells.get(sessionId);
     if (!record) return acpErr.sessionNotFound(sessionId);
-    return record.cell.resolvePermission(requestId, optionId);
+    return record.cell.resolvePermission(requestId, optionId, note);
   }
 
   /** What the startup-settings steps read from this manager: the host deps, and which record a session id holds now. */
@@ -1864,7 +1864,6 @@ export class SessionManager implements InboundRouter {
     return turnFailure
       ? {
           turnFailure: {
-            ...(turnFailure.fromAgentMessage ? { fromAgentMessage: turnFailure.fromAgentMessage } : {}),
             watchesStderr: Boolean(turnFailure.fromStderrLine),
             ...(turnFailure.cancelledWithoutCancel ? { cancelledWithoutCancel: true } : {}),
           },

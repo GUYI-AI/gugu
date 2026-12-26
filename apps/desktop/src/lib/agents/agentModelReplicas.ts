@@ -3,7 +3,8 @@ import { fetchCreateOptions, fetchPhoneCreateOptions } from '@/components/sessio
 import { fetchPlatformModelCatalog, fetchSessionCreateModels, readAgentModelSelection, type SessionCreateVia } from '../agentModelSelection'
 import { replica } from '../replica'
 import { rendererLogger } from '../log'
-import { PLATFORM_MODELS_CHANGED_EVENT } from '@shared/core/agents/platform-model'
+import { PLATFORM_MODELS_CHANGED_EVENT, platformCatalogStaleChannel } from '@shared/core/agents/platform-model'
+import { events } from '@renderer/lib/ipc'
 
 /** The account's platform model catalog. */
 export const platformModels = replica({
@@ -20,12 +21,14 @@ export const platformModels = replica({
 })
 
 /**
- * The catalog may have changed: a models-changed signal (#7092), or the account's plan changed (#7056: a membership
- * bought on the web; the credits read it on the return, nothing pushes here). ❌ Every focus or return: the catalog read is
+ * The catalog may have changed: a models-changed signal (#7092), the host saw a ticket refused for its model, or the
+ * account's plan changed (#7056: a membership bought on the web; the credits read it on the return, nothing pushes here).
+ * ❌ Every focus or return: the catalog read is
  * the costly one, and a return with the same plan changes nothing in it.
  */
 export function followCatalogChanges(refresh: () => void): () => void {
   window.addEventListener(PLATFORM_MODELS_CHANGED_EVENT, refresh)
+  const stopRefusals = events.on(platformCatalogStaleChannel, () => refresh())
   // Loaded on first use: the billing module (and its credit reads) stays out of this module's importers' graph.
   let stopPlan: (() => void) | null = null
   let stopped = false
@@ -42,6 +45,7 @@ export function followCatalogChanges(refresh: () => void): () => void {
   return () => {
     stopped = true
     window.removeEventListener(PLATFORM_MODELS_CHANGED_EVENT, refresh)
+    stopRefusals()
     stopPlan?.()
   }
 }

@@ -1,12 +1,11 @@
 // @@@share-with-apps — 安卓壳的系统分享两个方向(product spec)。原生 GuguSharePlugin 只搬运;
 // 分享进来的文件在这里读成 File 就让原生删副本,界面不认识路径。
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import type { IncomingShare, IncomingShareFailure, ShareToAppsPayload } from './types'
+import type { IncomingShare, IncomingShareFailure, SaveResult, SaveStream, ShareToAppsPayload } from './types'
 import { rendererLogger } from '../lib/log'
 import { hostCatalog } from '../../shared/host-localization'
 import { getLocaleSnapshot } from '@/i18n/runtime'
 import { stageFileSource, FILE_CHUNK_BYTES, type FileHandle, type FileStageCommand } from '@gugu/core/shared/fileResolver'
-import { fileSha256 } from '@gugu/core/shared/fileDigest'
 import { bytesToBase64 } from '../session/shared/lib/base64'
 
 const log = rendererLogger('mobile/share-with-apps')
@@ -31,6 +30,7 @@ interface GuguSharePlugin {
   stage(options: Omit<FileStageCommand, 'bytes'> & { bytes?: string }): Promise<unknown>
   share(options: { text?: string; title?: string; files?: Array<{ id: string; name: string; mimeType?: string }> }): Promise<void>
   open(options: { id: string; name: string }): Promise<void>
+  copyImage(options: { id: string; name: string }): Promise<void>
   save(options: { id: string; name: string; mimeType: string; albumMessage: string }): Promise<{ saved: boolean; announced?: boolean }>
   release(options: { id: string }): Promise<void>
   addListener(event: 'shareReceived', listener: (share: NativeIncomingShare) => void): Promise<PluginListenerHandle>
@@ -38,11 +38,22 @@ interface GuguSharePlugin {
 
 const plugin = registerPlugin<GuguSharePlugin>('GuguShare')
 
-export async function shareToApps(payload: ShareToAppsPayload): Promise<void> {
-  const files = []
-  for (const { file, name, mimeType } of payload.files ?? []) files.push({ id: await stage(file, name), name, mimeType })
-  for (const { blob, name } of payload.blobs ?? []) files.push({ id: await stageBlob(blob, name), name, mimeType: blob.type })
-  await plugin.share({ text: payload.text, title: payload.title, ...(files.length ? { files } : {}) })
+export async function shareToApps({ signal, ...payload }: ShareToAppsPayload): Promise<void> {
+  const files: Array<{ id: string; name: string; mimeType?: string }> = []
+  // Disposing a handle stops its download; what was staged by then is let go, and no sheet is shown.
+  const drop = () => { for (const { file } of payload.files ?? []) void file.dispose() }
+  signal?.addEventListener('abort', drop, { once: true })
+  try {
+    if (signal?.aborted) drop()
+    signal?.throwIfAborted()
+    for (const { file, name, mimeType } of payload.files ?? []) files.push({ id: await stage(file, name), name, mimeType })
+    for (const { blob, name } of payload.blobs ?? []) files.push({ id: await stageBlob(blob, name), name, mimeType: blob.type })
+    signal?.throwIfAborted()
+    await plugin.share({ text: payload.text, title: payload.title, ...(files.length ? { files } : {}) })
+  } catch (error) {
+    if (signal?.aborted) for (const { id } of files) await sendStage({ op: 'abort', id })
+    throw error
+  } finally { signal?.removeEventListener('abort', drop) }
 }
 
 const sendStage = (command: FileStageCommand) => plugin.stage(command.op === 'chunk' ? { ...command, bytes: bytesToBase64(command.bytes) } : command)
@@ -50,25 +61,44 @@ const stage = (file: FileHandle, name: string) => stageFileSource(file, name, se
 export const openInApps = async (file: FileHandle, name: string): Promise<void> => plugin.open({ id: await stage(file, name), name })
 
 /** A generated Blob in the same bounded native staging a file takes. */
-async function stageBlob(blob: Blob, name: string): Promise<string> {
-  const stream = async function* () {
-    const reader = blob.stream().getReader()
-    try { for (;;) { const part = await reader.read(); if (part.done) break; for (let i = 0; i < part.value.length; i += FILE_CHUNK_BYTES) yield part.value.subarray(i, i + FILE_CHUNK_BYTES) } }
-    finally { await reader.cancel() }
-  }
-  const hash = fileSha256.create(); for await (const bytes of stream()) hash.update(bytes)
-  const sha256 = Array.from(hash.digest(), byte => byte.toString(16).padStart(2, '0')).join('')
-  return stageFileSource({ revision: { size_bytes: blob.size, sha256, content_type: blob.type }, stream, dispose: async () => {} }, name, sendStage)
+const stageBlob = (blob: Blob, name: string) => stageStream(blobSource(blob), name)
+
+async function* blobFrames(blob: Blob): AsyncIterable<Uint8Array> {
+  const reader = blob.stream().getReader()
+  try { for (;;) { const part = await reader.read(); if (part.done) break; for (let i = 0; i < part.value.length; i += FILE_CHUNK_BYTES) yield part.value.subarray(i, i + FILE_CHUNK_BYTES) } }
+  finally { await reader.cancel() }
 }
+const blobSource = (blob: Blob): SaveStream => ({ size: blob.size, contentType: blob.type, stream: () => blobFrames(blob) })
+const stageStream = (source: SaveStream, name: string) => stageFileSource(
+  { revision: { size_bytes: source.size, content_type: source.contentType }, stream: source.stream, dispose: async () => {} }, name, sendStage)
+
+/** The picture to the Android clipboard: staged like any handover, then copied natively. */
+export const copyImage = async (png: Blob): Promise<void> => plugin.copyImage({ id: await stageBlob(png, 'image.png'), name: 'image.png' })
 
 /**
- * A generated Blob uses the same bounded native staging, then the native save: pictures and videos into the photo album,
- * other files through the system save picker. Android says "saved to the album" itself (`announced`).
+ * Bytes staged frame by frame as they arrive, then the native save: pictures and videos into the photo album, other files
+ * through the system save picker. No more than a few frames are ever in this page's memory. Android says "saved to the
+ * album" itself (`announced`).
+ *
+ * `signal` abandons the save for as long as it is staged: what was staged is let go and nothing is written. `handedOver` says
+ * that time is over: the native save has it, and the system's own screen is where it is cancelled.
  */
-export async function saveToDevice(blob: Blob, name: string): Promise<{ saved: boolean; announced?: boolean }> {
+export async function saveStreamToDevice(source: SaveStream, name: string, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> {
   const albumMessage = hostCatalog(getLocaleSnapshot().resolvedLocale).album.saved
-  return plugin.save({ id: await stageBlob(blob, name), name, mimeType: blob.type, albumMessage })
+  async function* untilAbandoned() {
+    for await (const bytes of source.stream()) { signal?.throwIfAborted(); yield bytes }
+  }
+  const id = await stageStream({ ...source, stream: untilAbandoned }, name)
+  if (signal?.aborted) {
+    await sendStage({ op: 'abort', id })
+    signal.throwIfAborted()
+  }
+  handedOver?.()
+  return plugin.save({ id, name, mimeType: source.contentType, albumMessage })
 }
+
+export const saveToDevice = (blob: Blob, name: string, signal?: AbortSignal, handedOver?: () => void): Promise<SaveResult> =>
+  saveStreamToDevice(blobSource(blob), name, signal, handedOver)
 
 /** 浏览器分享网页常给「标题 + 链接」两段(EXTRA_SUBJECT / EXTRA_TEXT);标题已在正文里就不重复。 */
 function incomingShareText(subject: string | null, text: string | null): string | null {

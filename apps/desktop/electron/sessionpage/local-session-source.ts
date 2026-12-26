@@ -1,5 +1,4 @@
 import { homedir } from 'node:os'
-import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
 import type { LocalSessionIndex, ManagedSessions, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
 import { agentHomesHome } from '@gugu/session-core/agents/plugins'
@@ -9,6 +8,7 @@ import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/sh
 import { sessionPageNumber } from '../../src/session/shared/extensions/app-sessions'
 import { createLocalSessionPreviewClient } from './local-session-preview-client'
 import { createLogger } from '../lib/logger'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 // @@@sessionpage 导入本机会话 (spec session-page-import)：宿主侧的实现，注入给会话页。
 //
@@ -114,7 +114,7 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
     if (disposed) throw new Error('Local session source is shutting down')
     index ??= createLocalSessionIndex({
       ...scanOptions,
-      cacheFilePath: join(userDataPath, 'taskpage-local-session-index.json'),
+      cacheFilePath: dataPath(userDataPath, 'taskpage-local-session-index.json'),
       signal: controller.signal,
     })
     return index

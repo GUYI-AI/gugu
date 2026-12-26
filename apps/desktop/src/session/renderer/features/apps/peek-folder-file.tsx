@@ -11,6 +11,7 @@ import { appViewStore } from './app-view-store';
 import { pickSessionOpener, type SessionOpener } from './open-with';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
+import { PreviewNotice } from '@/components/preview/PreviewNotice';
 import { holdFolderWorkspace, peekStore } from './peek-store';
 
 type FolderPeek = Extract<PeekTarget, { kind: 'folder' }>;
@@ -110,10 +111,6 @@ function useHeldWorkspace(target: FolderPeek): 'ready' | string | null {
 }
 
 function Unread({ target, why }: { target: FolderPeek; why?: string }) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center p-4 text-center text-sm text-foreground-muted">
-      <p>{why ?? target.name}</p>
-      {target.deviceId ? null : <OpenWithSystemButton absolutePath={target.absolutePath} workspace={target} />}
-    </div>
-  );
+  return <PreviewNotice name={target.name}
+    action={target.deviceId ? undefined : <OpenWithSystemButton absolutePath={target.absolutePath} workspace={target} />}>{why ?? target.name}</PreviewNotice>;
 }

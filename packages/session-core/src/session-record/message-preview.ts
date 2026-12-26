@@ -5,7 +5,7 @@ import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ToolNode, TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
 import { z } from 'zod';
-import { transcriptTurnOutcomeSchema } from '../acp/models/turns';
+import { compareTurns, transcriptTurnOutcomeSchema } from '../acp/models/turns';
 import { previewActivitySourceSchema } from './preview-activity';
 import type { PreviewActivity, PreviewActivitySources } from './preview-activity';
 
@@ -23,7 +23,7 @@ export const MESSAGE_PREVIEW_RPC = {
 
 export const MESSAGE_PREVIEW_EVENT = 'preview';
 
-/** 与 gugu-supabase `chat.message_preview_relay` 拼的 topic 逐字相同。 */
+/** 与 gugu-backend `chat.message_preview_relay` 拼的 topic 逐字相同。 */
 export function messagePreviewTopic(chatId: string, agentId: string): string {
   return `gugu:preview:${chatId}:${agentId}`;
 }
@@ -171,7 +171,7 @@ export function projectMessagePreview(
     entries.push(entry);
   };
 
-  const ordered = [...turns].sort((a, b) => a.seq - b.seq);
+  const ordered = [...turns].sort(compareTurns);
   let lastItem: TranscriptItem | undefined;
   for (const turn of ordered) {
     const sources = activitySources?.(turn);

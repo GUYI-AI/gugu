@@ -1,8 +1,6 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { partitionPhones, sortDevices } from '@/lib/devicesSort'
 import { device } from '../../../support/testHarness'
-// These cover the phone's own host, which the switch keeps off in the product (phoneAgentHostingOff.test.tsx covers off).
-vi.mock('@gugu/core/shared/phoneAgentHosting', () => ({ PHONE_AGENT_HOSTING: true }))
 
 const labels = (list: readonly { label: string }[]) => list.map(d => d.label)
 
@@ -35,18 +33,26 @@ it('reuses a correctly marked phone and clears its local flag on iOS host withdr
   const host = device('host', [], { is_current_device: true,
     capabilities: { terminals: [], host_kind: 'phone', host_runtime_capability: 1, runtimes: ['pi'] } })
   const camera = device('camera', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
-  const { machines, phones } = partitionPhones([host, camera], 'host', true)
+  const { machines, phones } = partitionPhones([host, camera], 'host', true, true)
   expect(machines[0]).toBe(host)
   expect(phones[0].is_current_device).toBe(false)
-  expect(partitionPhones(machines, null, true).machines[0].is_current_device).toBe(false)
+  expect(partitionPhones(machines, null, true, true).machines[0].is_current_device).toBe(false)
   expect(host.is_current_device).toBe(true)
 })
 
 it('marks an action-only phone outside iOS without overwriting other device identities', () => {
   const computer = device('computer', [], { is_current_device: true })
   const phone = device('phone', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
-  const { machines, phones } = partitionPhones([computer, phone], 'phone', false)
+  const { machines, phones } = partitionPhones([computer, phone], 'phone', false, true)
   expect(machines[0]).toBe(computer)
   expect(phones[0].is_current_device).toBe(true)
-  expect(partitionPhones([phone], null, false).phones[0]).toBe(phone)
+  expect(partitionPhones([phone], null, false, true).phones[0]).toBe(phone)
+})
+
+it('counts a hosting phone as action-only where the installation offers no phone agents', () => {
+  const computer = device('computer', [])
+  const phone = device('phone', [], { capabilities: { terminals: [], host_kind: 'phone', host_runtime_capability: 1, runtimes: ['pi'] } })
+  const { machines, phones } = partitionPhones([computer, phone], null, false, false)
+  expect(machines).toEqual([computer])
+  expect(phones).toEqual([phone])
 })

@@ -43,7 +43,7 @@ private final class Fixture {
         let owner = UUID().uuidString.lowercased(), install = UUID().uuidString.lowercased()
         binding = .init(ownerId: owner, deviceId: "phone-\(install)-\(owner)", installationId: install)
         store = try .init(root: root.appendingPathComponent("backend"), binding: binding)
-        runtime = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0")
+        runtime = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
         let captured = binding
         lifecycle = .init(root: root.appendingPathComponent("host"), verifiedIdentity: { captured })
         _ = try store.admit("agents", id: agentId, fingerprint: "synthetic-cloud-command") {
@@ -72,6 +72,7 @@ private final class Fixture {
         case "list_member_ids": reply = ([self.agentId] + (self.inboxSender.map { [$0] } ?? [])).map { ["user_id": $0] }
         case "chat_facts": reply = [["kind": "group", "group_prompt": self.inboxRules]]
         case "send_message_idempotent": reply = [["id": body["p_message_id"]!]]
+        case "capabilities": reply = ["release": "fixture", "capabilities": ["platform_models"]]
         case "model-access":
             let action = body["action"] as! String; self.actions.append(action)
             reply = action == "issue" ? ["session_id": UUID().uuidString.lowercased(), "protocol": "openai-chat-completions", "relay_url": "https://model.invalid", "token": "synthetic-short-token", "model": "wire-model", "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))] : ["ok": true]
@@ -168,6 +169,41 @@ private final class Fixture {
         }
         try require(f.model.calls == 3, "Completed native journal was executed again")
         cases.append("completed_native_execution_cannot_retry_from_interrupted_backend_settlement")
+        // A backlog (a phone that was away, or whose inbox was stuck) is one turn per chat, not one per message.
+        func admitRow(_ seq: Int, in room: String, whisper: Bool = false, serverNotice: Bool = false) throws -> (job: String, source: String) {
+            var row = sourceRow; let source = UUID().uuidString.lowercased()
+            row["id"] = source; row["chat_id"] = room; row["seq"] = seq; row["content"] = "backlog message \(seq)"; row["is_whisper"] = whisper
+            if serverNotice { row["is_whisper"] = true; row["sender_user_id"] = NSNull(); row["sender_type"] = NSNull(); row["content_type"] = "system" }
+            let delivery = try project(row), job = try f.store.inboxJobID(agentId: f.agentId, sourceMessageId: source)
+            let admitted: Result<Void, Error> = try awaitResult { scheduler.admit(agent: try! f.agent, text: delivery.prompt, id: job, delivery: delivery, completion: $0) }; _ = try admitted.get()
+            return (job, source)
+        }
+        let otherChat = UUID().uuidString.lowercased()
+        scheduler.holdTurns()
+        let first = try admitRow(50, in: chat), secondRow = try admitRow(51, in: chat), private_ = try admitRow(52, in: chat, whisper: true)
+        let elsewhere = try admitRow(53, in: otherChat), notice = try admitRow(54, in: chat, serverNotice: true), newest = try admitRow(55, in: chat)
+        _ = scheduler.healthFailure()
+        try require(f.model.calls == 3, "A turn started before the scan released its admissions")
+        scheduler.releaseTurns()
+        try f.waitStatus(newest.job, "done"); try f.waitStatus(private_.job, "done"); try f.waitStatus(elsewhere.job, "done"); try f.waitStatus(notice.job, "done")
+        let head = try f.store.record("inputs", id: newest.job)!, merged = head["prompt"] as? String ?? ""
+        try require(f.model.calls == 7 && !merged.contains(notice.source) && merged.hasPrefix("<gugu_deliveries count=\"3\"") && [first, secondRow, newest].allSatisfy { merged.contains($0.source) }
+            && !merged.contains(private_.source) && !merged.contains(elsewhere.source) && (head["route"] as? [String: Any])?["sourceMessageId"] as? String == newest.source,
+            "Waiting deliveries of one chat were not one turn answering the newest, apart from whispers and other chats: \(f.model.calls) \(merged.prefix(200))")
+        try require(try [first, secondRow].allSatisfy { try f.store.record("inputs", id: $0.job)?["status"] as? String == "merged" }, "Merged deliveries stayed queued")
+        cases.append("waiting_deliveries_of_one_chat_run_as_one_turn_apart_from_whispers_and_other_chats")
+        // A stop asked before this work was taken on does not stop it.
+        f.model.held = true
+        let later = UUID().uuidString.lowercased()
+        let laterAdmitted: Result<Void, Error> = try awaitResult { scheduler.admit(agent: try! f.agent, text: "work asked after the stop", id: later, completion: $0) }; _ = try laterAdmitted.get()
+        try require(f.model.started.wait(timeout: .now() + 10) == .success, "Pi did not start")
+        let early: Result<Bool, Error> = try awaitResult { scheduler.cancel(sessionId: f.sessionId, requestId: UUID().uuidString.lowercased(), admittedBefore: GuguServerClock.shared.now().timeIntervalSince1970 - 600, completion: $0) }
+        try require(try !early.get() && (try f.store.record("inputs", id: later))?["status"] as? String == "running", "A stale stop cancelled newer work")
+        let current: Result<Bool, Error> = try awaitResult { scheduler.cancel(sessionId: f.sessionId, requestId: UUID().uuidString.lowercased(), admittedBefore: GuguServerClock.shared.now().timeIntervalSince1970 + 1, completion: $0) }
+        try require(try current.get(), "A current stop was ignored")
+        try f.waitStatus(later, "cancelled")
+        f.model.held = false
+        cases.append("a_stop_command_stops_only_work_taken_on_before_it_was_asked")
         let stop: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; _ = try stop.get()
 
         let interrupted = try Fixture(root.appendingPathComponent("interrupted"), asset: asset)
@@ -242,6 +278,7 @@ private final class Fixture {
         let pendingJSON = String(decoding: try JSONSerialization.data(withJSONObject: pending), as: UTF8.self)
         let calls = try write.lifecycle.journal(binding: write.binding).calls(jobId: writeId), request = calls.first!["requestId"] as! String
         try require(request.count == 64 && pendingJSON.contains(request) && write.calendar.writes == 0, "Exact native approval was absent or write ran before approval")
+        try require(pendingJSON.contains("Fixture only") && pendingJSON.contains("2026-11-08T12:00:00+08:00") && !pendingJSON.contains("start_ms"), "The card did not ask about the event as the agent wrote it")
         let declined: Result<[String: Any], Error> = try awaitResult { writeScheduler.respond(agent: try! write.agent, requestId: request, option: "cancel", completion: $0) }; _ = try declined.get(); try write.waitStatus(writeId, "done")
         try require(write.calendar.writes == 0, "Declining exact native approval wrote a calendar event")
         cases.append("real_Pi_pending_approval_uses_original_digest_and_decline_writes_zero")
@@ -252,6 +289,29 @@ private final class Fixture {
         try require(try repeated.get()["accepted"] as? Bool == false && write.calendar.writes == 0, "Resolved rejection was converted into approval")
         cases.append("shared_timeline_retains_resolved_rejection_and_repeated_response_cannot_write")
         let stoppedWrite: Result<Void, Error> = try awaitResult { writeScheduler.stop(completion: $0) }; _ = try stoppedWrite.get()
+
+        // The App was updated while a call waited, saved without a question: opening again ends it, and the session still reads.
+        let updated = try Fixture(root.appendingPathComponent("updated"), asset: asset), waitingId = UUID().uuidString.lowercased()
+        let before = GuguHostContext(ownerId: updated.binding.ownerId, installationId: updated.binding.installationId,
+            agentUserId: updated.agentId, sessionId: updated.sessionId, jobId: waitingId,
+            contextEpoch: try updated.agent["contextEpoch"] as! String, runtimeInstanceId: UUID().uuidString.lowercased())
+        let earlier = try GuguHostJournal(root: root.appendingPathComponent("updated/host"), ownerId: updated.binding.ownerId, installationId: updated.binding.installationId)
+        let asking: [String: Any] = ["role": "user", "content": [["type": "text", "text": "Asked before the update"]], "timestamp": 1]
+        _ = try earlier.admit(before, prompt: "Asked before the update", modelId: "catalog-id", clientMessageId: UUID().uuidString.lowercased())
+        try earlier.record(before, event: ["type": "message_end", "message": asking], messages: [asking])
+        _ = try earlier.admitTool(before, toolCallId: "waiting", action: "calendar.events.create", arguments: ["title": "fixture"], deadlineAtMs: Int64(Date().timeIntervalSince1970 * 1000) + 60000)
+        try require(try earlier.calls(jobId: waitingId).first?["status"] as? String == "needs_confirmation", "The saved call was not waiting")
+        _ = try updated.store.admit("inputs", id: waitingId, fingerprint: "before-the-update") {
+            ["id": waitingId, "agentId": updated.agentId, "sessionId": updated.sessionId, "contextEpoch": before.contextEpoch,
+             "prompt": "Asked before the update", "status": "running", "sequence": 1]
+        }
+        let updatedScheduler = try updated.scheduler()
+        let reread: [String: Any] = try awaitResult { updatedScheduler.timeline(agent: try! updated.agent, method: "snapshot", input: ["trim": false], completion: $0) }
+        let rereadJSON = String(decoding: try JSONSerialization.data(withJSONObject: reread), as: UTF8.self)
+        try require(reread["ok"] as? Bool == true && rereadJSON.contains("Asked before the update"), "A call saved without a question made the session unreadable: \(rereadJSON)")
+        try require(try updated.lifecycle.journal(binding: updated.binding).calls(jobId: waitingId).first?["status"] as? String == "interrupted", "The saved call still waits for an answer")
+        let stoppedUpdated: Result<Void, Error> = try awaitResult { updatedScheduler.stop(completion: $0) }; _ = try stoppedUpdated.get()
+        cases.append("call_saved_without_a_question_ends_on_reopen_and_the_session_reads")
 
         let approved = try Fixture(root.appendingPathComponent("approved"), asset: asset); approved.model.write = true
         let approvedScheduler = try approved.scheduler(), approvedId = UUID().uuidString.lowercased()

@@ -111,6 +111,23 @@ describe('computeMergeUiState', () => {
     });
   });
 
+  it.each([
+    ['FAILURE', 'COMPLETED', 'Checks not passing'],
+    ['NEUTRAL', 'IN_PROGRESS', 'Checks still running'],
+  ] as const)('does not call a clean pull request ready while a check is %s / %s', (conclusion, status, title) => {
+    expect(
+      computeMergeUiState(makePr({ mergeStateStatus: 'CLEAN', checks: [makeCheck({ conclusion, status })] }))
+    ).toMatchObject({ title, canMerge: false, canBypassRequirements: true });
+  });
+
+  it('keeps a clean pull request with passing checks ready', () => {
+    expect(
+      computeMergeUiState(
+        makePr({ mergeStateStatus: 'CLEAN', checks: [makeCheck({ status: 'COMPLETED', conclusion: 'SUCCESS' })] })
+      )
+    ).toMatchObject({ kind: 'ready', canMerge: true });
+  });
+
   it.each(['DIRTY', 'UNKNOWN'] satisfies MergeStateStatus[])(
     'does not offer bypass for non-requirement merge state %s',
     (mergeStateStatus) => {

@@ -14,6 +14,7 @@ import { type MarkdownTrust, hookLinkIconFallback, rehypeLinkIcons } from '@gugu
 import { documentToHtml } from '@gugu/session-chat-ui/markdown-html'
 import { highlightCodeBlocks } from '@gugu/session-chat-ui/highlight'
 import { drawFigures, layFigures, type FigureHost } from '@gugu/session-chat-ui/markdown-figures'
+import { copyCodeOnClick } from '@gugu/session-chat-ui/markdown-code-copy'
 import { openDiagramViewer } from '@/lib/imageViewer'
 import { htmlRenderPageServer } from '../preview/html-render-page'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
@@ -36,6 +37,7 @@ const FilePicture = lazy(() => import('./MarkdownPicture').then(module => ({ def
 const WebPicture = lazy(() => import('./MarkdownPicture').then(module => ({ default: module.WebPicture })))
 import { revealMarkdownAnchor } from './revealAnchor'
 import { besideLink } from '../../lib/guguLinks'
+import { noteDeliveryOpened } from '../../lib/asks'
 import { followMessageLink } from '../../lib/messages/followMessageLink'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
@@ -261,6 +263,7 @@ export const Markdown = memo(function Markdown({
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {
     const link = event.metaKey || event.ctrlKey ? besideLink(href) : href
+    noteDeliveryOpened(message, href)
     return !!link && ((message ? followMessageLink(link, { message }) : followMessageLink(link)) || !!onOpenLink?.(href, event) || openWebLink(href, event))
   }
   const linkClick = (href: string) => (event: MouseEvent) => {
@@ -271,15 +274,8 @@ export const Markdown = memo(function Markdown({
     const target = event.target as Element
     // A slot's component and a figure answer their own clicks.
     if (target.closest('[data-gg-slot], [data-gg-figure]')) return
-    const copy = target.closest('[data-gg-copy]')
-    if (copy) {
-      // The code as written: the line break that ends its last line is the fence's, not the code's.
-      void copyTextWithFeedback((copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '').replace(/\n$/, '')).then(() => {
-        copy.setAttribute('data-copied', '')
-        setTimeout(() => copy.removeAttribute('data-copied'), 2000)
-      }, () => undefined)
-      return
-    }
+    // copyTextWithFeedback says a refusal itself (a notice), so the failure needs nothing more here.
+    if (copyCodeOnClick(target, copyTextWithFeedback, () => undefined)) return
     const link = target.closest<HTMLAnchorElement>('a[href]')
     if (!link) return
     const href = link.getAttribute('href') ?? ''

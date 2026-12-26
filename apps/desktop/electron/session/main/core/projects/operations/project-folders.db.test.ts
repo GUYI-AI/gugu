@@ -96,7 +96,7 @@ describe('project folders', () => {
     rootA = path.join(tmp, 'gugu');
     rootB = path.join(tmp, 'other');
     worktree = path.join(tmp, 'gugu-7341');
-    related = path.join(tmp, 'gugu-supabase');
+    related = path.join(tmp, 'gugu-backend');
     for (const dir of [rootA, rootB, worktree, related]) await mkdir(dir);
     fixture.sqlite.exec(`
       INSERT INTO workspaces (id, kind, location, type, path, key) VALUES ('ws-root-a', 'project-root', 'local', 'local', '${rootA}', '${computeWorkspaceKey(rootA as CanonicalPath)}');
@@ -122,13 +122,14 @@ describe('project folders', () => {
     expect(await listProjectFolders('project-a')).toMatchObject({ success: true, data: [{ path: inspection.existingFolderPath }] });
   });
 
-  async function createGroupSession(id: string, chatId: string) {
+  async function createGroupSession(id: string, chatId: string, modelId?: string) {
     const { createSession } = await import('../../sessions/operations/createSession');
     return createSession({
       projectId: 'project-a', birthGroup: { chatId, asTask: true, folder: { deviceId: 'device', path: rootA } },
       workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId: 'ws-root-a' } },
       sessionConfig: { version: '1', name: 'Review', initialSession: {
         id, provider: 'codex', title: 'Review', origin: { kind: 'create', firstUtterance: 'Review' },
+        ...(modelId ? { platformModel: { modelId } } : {}),
       } },
     });
   }
@@ -140,6 +141,16 @@ describe('project folders', () => {
     const rows = fixture.sqlite.prepare(`SELECT workspace_id, json_extract(config, '$.birthChatId') AS chat,
       json_extract(config, '$.birthFolder.path') AS folder FROM sessions ORDER BY id`).all();
     expect(rows).toEqual(['hello-a', 'hello-b'].map(chat => ({ workspace_id: 'ws-root-a', chat, folder: rootA })));
+  });
+
+  it('a creation that arrives after its retry made the agent changes nothing about it', async () => {
+    const { sessionPlatformModel } = await import('../../sessions/platform-model-selection');
+    // Both are under way before either writes its row.
+    const [made, late] = await Promise.allSettled([createGroupSession('one-agent', 'group', 'picked-now'), createGroupSession('one-agent', 'group', 'picked-before')]);
+    expect(made).toMatchObject({ status: 'fulfilled', value: { success: true } });
+    expect(late).toMatchObject({ status: 'rejected' });
+    expect(await sessionPlatformModel('one-agent')).toEqual({ modelId: 'picked-now' });
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM sessions WHERE id = ?').get('one-agent')).toEqual({ n: 1 });
   });
 
   it('discards the chosen group folder when creation rolls back', async () => {
@@ -242,7 +253,7 @@ describe('project folders', () => {
     it('根目录在前,挂上的按挂上的先后;会话只数本项目没归档的;分支落在各自的卡上', async () => {
       mocks.branches.set(rootA, 'dev');
       mocks.branches.set(worktree, 'feat/7341-project-folders');
-      // 先挂的 related 排在前面 —— 挂上的先后,不是路径的字母序(gugu-7341 < gugu-supabase),也不是随机 id
+      // 先挂的 related 排在前面 —— 挂上的先后,不是路径的字母序(gugu-7341 < gugu-backend),也不是随机 id
       at('2026-10-16T01:00:00.000Z');
       const relatedFolder = await attachOk('project-a', related);
       at('2026-10-16T02:00:00.000Z');

@@ -2,6 +2,7 @@ import { heldRows, hydrateLife, OUTCOME_UNKNOWN, retryBackoffMs, shouldStartAfte
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
+import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
@@ -12,8 +13,9 @@ import type {
   StageName,
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
+import { CONNECTION_CHANGED } from '../agents/connection-launches';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
-import { discardable, isCompact, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
+import { discardable, isCompact, isContinuation, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
@@ -102,9 +104,13 @@ interface Entry {
   /** What the leg reported of the stage in `since`; cleared whenever the stage changes. */
   step: LegStartStep | null;
   run: Run | null;
+  /** What a reconfigure under way will say to carry on the reply it ends, until the person says something instead. */
+  continuation?: ReplyContinuation;
   /** IO ownership only. Life, not this promise, answers whether a session can accept a message. */
   effects: Promise<void>;
 }
+
+type ReplyContinuation = Readonly<{ text: string; messageId: string }>;
 
 interface ResendConfirmation {
   token: string;
@@ -249,7 +255,6 @@ export class SessionLife {
   private tail: Promise<void> | null = null;
   /** v3.1 #7: from leave's first interrupt until the epoch advances, nothing may start a run. */
   private leaving = false;
-  private identityMigrationPause: { owner: string; epoch: number } | null = null;
   /** #3884: the host process is quitting; see beginHostQuit. Never reset: the process is ending. */
   private quitting = false;
 
@@ -353,38 +358,6 @@ export class SessionLife {
     });
   }
 
-  /** Stop old-identity connections while retaining persistent sessions and side
-   * chats. Unlike signing out, migration must not delete any runtime fork. */
-  pauseForIdentityMigration(owner: string): Promise<void> {
-    return this.transition(async () => {
-      if (this.account !== owner || this.identityMigrationPause) throw new Error('Identity migration owner changed');
-      this.leaving = true;
-      try {
-        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'interrupt', reason: 'sign-out', ownerUserId: owner });
-        for (const [sessionId, entry] of this.entries) {
-          await this.drain(entry);
-          if (!terminal(entry.life)) throw new Error(`Session ${sessionId} did not stop for identity migration`);
-        }
-        this.epoch += 1;
-        this.identityMigrationPause = { owner, epoch: this.epoch };
-      } catch (error) {
-        this.leaving = false;
-        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
-        throw error;
-      }
-    });
-  }
-
-  resumeAfterIdentityMigration(owner: string): Promise<void> {
-    return this.transition(async () => {
-      const paused = this.identityMigrationPause;
-      if (!paused || paused.owner !== owner || this.account !== owner || paused.epoch !== this.epoch) return;
-      this.identityMigrationPause = null;
-      this.leaving = false;
-      for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
-    });
-  }
-
   private transition(run: () => Promise<void>): Promise<void> {
     // Idle: run now, so a sign-out's interrupts land before the caller replaces its credentials.
     const next = this.tail ? this.tail.then(run) : run();
@@ -419,7 +392,6 @@ export class SessionLife {
     // Old-epoch receipts remain valid through teardown; only terminal sessions cross the epoch.
     this.epoch += 1;
     this.account = null;
-    this.identityMigrationPause = null;
     this.entries.clear();
     // The old account's failed starts go with it: no retry timer of theirs may fire into the next account.
     for (const sessionId of [...this.startRetries.keys()]) this.dropStartRetry(sessionId);
@@ -462,6 +434,7 @@ export class SessionLife {
     const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
+      if (input.delivery?.origin === 'manual') this.dropContinuation(sessionId);
       const before = this.entries.get(sessionId)?.version;
       this.deliver(sessionId, result.seq);
       // A new row is part of the projection whatever the state did with it (a failed or busy session keeps it queued
@@ -716,10 +689,54 @@ export class SessionLife {
     return { state: 'started', cause };
   }
 
+  /**
+   * @@@reconfigure-in-one-stop - the session is `stopping` from this call until `record` has written the new settings, so
+   * nothing waiting is sent to the engine that is going away, or on half-written settings. `endReply` ends the running
+   * reply before the engine stops, and says whether it was cut short: then `continueWith` goes ahead of what waits.
+   * However this ends, the stop settles as every stop does, and what waits starts the session again. Stopped by the
+   * person meanwhile, it stays stopped.
+   */
+  async reconfigure(sessionId: string, { endReply, record, continueWith }: {
+    endReply: () => Promise<boolean>; record: () => Promise<void>; continueWith?: ReplyContinuation;
+  }): Promise<void> {
+    const entry = this.entry(sessionId);
+    const heldBefore = this.read(sessionId).hold === 'user-stop';
+    if (continueWith) entry.continuation = continueWith;
+    const ended = this.chain(sessionId, entry, endReply);
+    this.send(sessionId, { k: 'interrupt', reason: 'reconfigure' });
+    await this.chain(sessionId, entry, async () => {
+      try {
+        const cut = await ended;
+        await record();
+        if (cut && entry.continuation) this.enqueue({ sessionId, ...entry.continuation, kind: 'ordinary', turn: { kind: 'prompt', origin: 'manual', continues: true } });
+      } finally { entry.continuation = undefined; }
+    });
+    if (heldBefore || this.read(sessionId).hold !== 'user-stop') this.start(sessionId, 'reconfigure');
+  }
+
+  /** The person's stop, or a message of theirs, takes the place of the line that would carry on their cut reply. */
+  private dropContinuation(sessionId: string): void {
+    const entry = this.entries.get(sessionId);
+    if (entry) entry.continuation = undefined;
+    for (const row of this.ports.store(sessionId).unaccepted(sessionId)) {
+      if (row.state === 'queued' && isContinuation(row)) this.send(sessionId, { k: 'discard-row', seq: row.seq });
+    }
+  }
+
   interrupt(sessionId: string, event: InterruptEvent): Promise<void> {
     const entry = this.entry(sessionId);
+    if (event.reason === 'user-stop') this.dropContinuation(sessionId);
     this.send(sessionId, event);
     return this.drain(entry); // the entry, not the id: a delete removes it from the map before its IO ends
+  }
+
+  /**
+   * The session's workspace is torn down (the app quits, its project closes): what runs stops, and stays stopped until its
+   * person starts it again. A failed start runs nothing, and its failure is not theirs: it stays as it is, so the
+   * next message starts the session.
+   */
+  async stopForTeardown(sessionId: string): Promise<void> {
+    if (this.entry(sessionId).life.kind !== 'failed') await this.interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' });
   }
 
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
@@ -746,6 +763,7 @@ export class SessionLife {
     const rows = store.unaccepted(sessionId).filter(row => ids.includes(row.message.id));
     if (rows.some(row => !discardable(row))) throw new Error(`Session ${sessionId}: only the person's own waiting messages change`);
     if (!store.reviseQueued(sessionId, revision)) return false;
+    if (revision.kind === 'insert') this.dropContinuation(sessionId);
     const entry = this.entry(sessionId);
     const before = entry.version;
     // While a stop is still settling a delivery is kept, not sent: insert asks it to start again once stopped instead.
@@ -922,6 +940,7 @@ export class SessionLife {
 
   /** Stop retires insert cancellation attempts before idle; the queued messages themselves still drain at idle. */
   stopTurn(sessionId: string): void {
+    this.dropContinuation(sessionId);
     const entry = this.entries.get(sessionId);
     if (entry && retireInsertCancellations(entry)) this.publish(sessionId, entry);
   }
@@ -932,6 +951,12 @@ export class SessionLife {
     const { life } = entry;
     return { kind: life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: life.kind === 'dormant' && life.lastExit?.processExited === true,
       ...(life.kind === 'failed' && life.hold.reason === 'start-failed' && life.hold.awaitsPerson ? { awaitsPerson: true as const } : {}) };
+  }
+
+  /** Why its last start failed, while it is held for that; null otherwise. */
+  startFailure(sessionId: string): string | null {
+    const { life } = this.known(sessionId);
+    return life.kind === 'failed' && life.hold.reason === 'start-failed' ? life.hold.cause.message : null;
   }
 
   private known(sessionId: string): Omit<Entry, 'events'> {
@@ -1048,8 +1073,8 @@ export class SessionLife {
 
   private queueEffects(sessionId: string, entry: Entry, effects: readonly Effect[], committed: readonly Effect[], oldRun: Run | null, removed: boolean): void {
     const run = entry.run;
-    const current = entry.effects.then(() => this.runEffects(sessionId, entry, effects, oldRun, run)).catch((error: unknown) => { this.ports.failed(sessionId, error); });
-    entry.effects = current;
+    void this.chain(sessionId, entry, () => this.runEffects(sessionId, entry, effects, oldRun, run)).catch((error: unknown) => { this.ports.failed(sessionId, error); });
+    const current = entry.effects;
     if (removed) {
       this.draining.set(sessionId, current);
       void current.then(() => { if (this.draining.get(sessionId) === current) this.draining.delete(sessionId); })
@@ -1059,10 +1084,20 @@ export class SessionLife {
       if (this.entries.get(sessionId) === entry && committed.some(effect => effect.e === 'write-receipt' && effect.receipt.state === 'unknown')) {
         this.reconcileNativeInputs(sessionId);
       }
+    }).catch((error: unknown) => this.ports.failed(sessionId, error));
+  }
+
+  /** Runs `work` behind the session's IO. A stop settles once nothing is left behind it, failed work included. */
+  private chain<T>(sessionId: string, entry: Entry, work: () => Promise<T>): Promise<T> {
+    const done = entry.effects.then(work);
+    const current: Promise<void> = done.then(() => {}, () => {});
+    entry.effects = current;
+    void current.then(() => {
       if (this.entries.get(sessionId) === entry && entry.effects === current && entry.life.kind === 'stopping') {
         this.send(sessionId, { k: 'settled', gen: entry.life.gen });
       }
     }).catch((error: unknown) => this.ports.failed(sessionId, error));
+    return done;
   }
 
   private async runEffects(sessionId: string, entry: Entry, effects: readonly Effect[], oldRun: Run | null, run: Run | null): Promise<void> {
@@ -1172,9 +1207,12 @@ export class SessionLife {
         return;
       case 'channel-lost': {
         // #552: one redelivery per row. A row that already lost a channel once fails on the second loss.
-        const lostBefore = this.ports.store(sessionId).row(sessionId, effect.seq).failure !== null;
+        // A restart for a changed connection is not a loss: it neither uses that redelivery nor forgets an earlier loss.
+        const earlier = this.ports.store(sessionId).row(sessionId, effect.seq).failure;
+        const restart = result.cause.name === CONNECTION_CHANGED;
+        const lostBefore = !restart && earlier !== null && earlier.name !== CONNECTION_CHANGED;
         this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, nativeReceiptId: null,
-          result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: result.cause });
+          result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: restart ? earlier ?? result.cause : result.cause });
         return;
       }
     }
@@ -1271,13 +1309,19 @@ function shouldPublishLife(previous: Life, life: Life, effects: readonly Effect[
   return previous !== life || effects.length > 0 || retiredRetries;
 }
 
+/** Files, comments and a quote cannot be put back in the composer from the row: such a message is not offered a cancel. */
+function onlyWords(row: PendingRow): boolean {
+  const { delivery, text } = row.message;
+  return row.state === 'queued' && discardable(row) && !delivery?.attachments?.length && !delivery?.annotations?.length && !readMessageQuote(text);
+}
+
 function pendingItem(row: PendingRow, life: Life, held: boolean, insertCancellationRetry: boolean): LifeView['pending']['items'][number] {
   return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
     ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}),
     ...(row.message.delivery?.waits ? { waits: true as const } : {}), ...(row.message.delivery?.queueEdit ? { queueEdit: row.message.delivery.queueEdit } : {}),
     ...(isInserted(row) ? { inserted: true as const,
       ...(insertCancellationRetry && row.state === 'queued' && !held ? { insertCancellationRetry: true as const } : {}),
-    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row),
+    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row), ...(onlyWords(row) ? { returnable: true as const } : {}),
     resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 

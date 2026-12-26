@@ -38,6 +38,16 @@ export class McpReauthorizationRequiredError extends Error {
   }
 }
 
+/** The person said no on the authorization page. */
+export class McpAuthorizationDeniedError extends Error {}
+
+/** Nobody came back from the authorization page in time. */
+export class McpAuthorizationTimeoutError extends Error {
+  constructor() {
+    super('Authorization timed out. Try again.');
+  }
+}
+
 class McpAuthorizationServerChangedError extends Error {
   constructor(boundIssuer: string, discoveredIssuer: string) {
     super(
@@ -173,7 +183,8 @@ function listenForCallback(expectedState: string, signal: AbortSignal): Promise<
     const denied = url.searchParams.get('error');
     if (denied) {
       respond(response, 400, FAILURE_PAGE);
-      settle({ error: new Error(url.searchParams.get('error_description') || denied) });
+      const said = url.searchParams.get('error_description') || denied;
+      settle({ error: denied === 'access_denied' ? new McpAuthorizationDeniedError(said) : new Error(said) });
       return;
     }
     const code = url.searchParams.get('code');
@@ -187,7 +198,7 @@ function listenForCallback(expectedState: string, signal: AbortSignal): Promise<
   });
 
   const timer = setTimeout(
-    () => settle({ error: new Error('Authorization timed out. Try again.') }),
+    () => settle({ error: new McpAuthorizationTimeoutError() }),
     AUTHORIZATION_TIMEOUT_MS
   );
   timer.unref();

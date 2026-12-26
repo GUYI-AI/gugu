@@ -158,10 +158,13 @@ export function registerSshLinkIpc(options: {
       if (!send(body)) send({ error: { code: 'answer_too_large', message: 'The answer is too large to send back (over 8 MB)' } })
     }
     if (!options.answerWindowCall) return void reply({ error: { code: 'unknown_method', message: 'This window answers no calls' } })
-    if (!options.localAccountSocket?.(deviceId)) return void reply({ error: { code: WINDOW_ACCOUNT_NOT_SHOWN, message: 'This window does not show that account now' } })
+    const shown = () => !!options.localAccountSocket?.(deviceId)
+    const notShown = { error: { code: WINDOW_ACCOUNT_NOT_SHOWN, message: 'This window does not show that account now' } }
+    if (!shown()) return void reply(notShown)
     const answer = options.answerWindowCall
     Promise.resolve().then(() => answer(String(call.method), call.params, account)).then(
-      (result) => reply({ result }),
+      // Switched away while it was being answered: what the window found out is not that account's any more.
+      (result) => reply(shown() ? { result } : notShown),
       (error: unknown) => reply({ error: {
         code: typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'window_failed',
         message: error instanceof Error ? error.message : String(error),

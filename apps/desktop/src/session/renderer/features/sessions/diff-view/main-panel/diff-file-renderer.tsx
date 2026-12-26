@@ -53,7 +53,7 @@ export const DiffFileRenderer = observer(function DiffFileRenderer({ tab }: Diff
     }
     case 'binary':
       return (
-        <div className="text-foreground-muted flex h-full items-center justify-center text-sm">
+        <div className="text-foreground-muted flex h-full items-center justify-center px-4 text-center text-xs">
           {translate('diff.binaryNoDiff')}
         </div>
       );
@@ -201,7 +201,7 @@ const DiffContentPreview = observer(function DiffContentPreview({
 
   if (tab.status === 'deleted') {
     return (
-      <div className="text-foreground-muted flex h-full items-center justify-center text-sm">
+      <div className="text-foreground-muted flex h-full items-center justify-center px-4 text-center text-xs">
         {translate('diff.deletedNoPreview')}
       </div>
     );

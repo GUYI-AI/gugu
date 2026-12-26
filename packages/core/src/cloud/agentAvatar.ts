@@ -33,7 +33,7 @@ export function managedAgentAvatarPath(publicUrl: string | null | undefined): st
   if (index < 0) return null
   const path = publicUrl.slice(index + marker.length).split(/[?#]/)[0]
   // agent-look/ 下是(已退役的助理形象)所有 agent 共用的定格图,不归任何一只 agent 管:换照片时 ❌ 去删它。
-  // 按路径判:那里的东西整套由后端清掉(gugu-supabase),这一条随它一起删。
+  // 按路径判:那里的东西整套由后端清掉(gugu-backend),这一条随它一起删。
   if (path.startsWith('agent-look/')) return null
   return path || null
 }

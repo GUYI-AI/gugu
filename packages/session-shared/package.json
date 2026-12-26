@@ -10,8 +10,12 @@
   ],
   "exports": {
     "./content-menu": "./src/content-menu.ts",
+    "./voice-level": "./src/voice-level.ts",
     "./canonical-path": "./src/canonical-path.ts",
+    "./copy-confirmation": "./src/copy-confirmation.ts",
     "./animation-visibility.css": "./src/animation-visibility.css",
+    "./ask-card.css": "./src/ask-card.css",
+    "./ask-card": "./src/ask-card.ts",
     "./animation-visibility": "./src/animation-visibility.ts",
     "./running-glyph.css": "./src/running-glyph.css",
     "./logger/context-node": "./src/logger/context-node.ts",

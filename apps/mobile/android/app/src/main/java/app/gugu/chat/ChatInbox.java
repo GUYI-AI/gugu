@@ -23,6 +23,8 @@ final class ChatInbox {
     static final int MAX_MESSAGES = 5;
     /** Past this many conversations the oldest one is no longer counted. */
     static final int MAX_CONVERSATIONS = 100;
+    /** A line the app found at a cold start has no message id of its own; its id starts with this. */
+    static final String LISTED_ID_PREFIX = "listed:";
 
     static final class Message {
         final String id;
@@ -173,7 +175,7 @@ final class ChatInbox {
             Conversation held = conversations.remove(l.chatId);
             ArrayDeque<Message> latest = new ArrayDeque<>();
             if (held != null) latest.addAll(held.latest);
-            latest.add(new Message("listed:" + l.chatId + ":" + l.sentAt, "", l.authorName, l.body, l.sentAt));
+            latest.add(new Message(LISTED_ID_PREFIX + l.chatId + ":" + l.sentAt, "", l.authorName, l.body, l.sentAt));
             while (latest.size() > MAX_MESSAGES) latest.removeFirst();
             put(new Conversation(l.chatId, l.title, l.group, l.shortcutId, held != null ? held.count : 1, false, new ArrayList<>(latest)));
         }

@@ -56,6 +56,8 @@ export type RenderMentionIcon = (attrs: {
   name?: string;
   role?: MentionRole | null;
   engine?: string | null;
+  /** The box it is drawn in: 14 in a pill (the default), 20 in a menu row's icon slot. */
+  size?: number;
 }) => ReactNode | null;
 
 // ── Context mention provider ──────────────────────────────────────────────────

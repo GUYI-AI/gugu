@@ -2,11 +2,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appDataTooLarge } from '@shared/extensions/app-data';
 import { resolvesInside } from '@shared/extensions/path-containment';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /**
  * One folder per extension that both halves of it share: its tab / background pages
  * (through `readData` / `writeData` / `listData`) and the MCP programs it runs for agents
- * (through `GUGU_EXTENSION_DATA_DIR`). Refs #6387. The device's, whoever is signed in (主人 10-01).
+ * (through `GUGU_EXTENSION_DATA_DIR`). Refs #6387. The account's, as what its
+ * pages save (partition.ts); the computer's while the accounts' sessions run in the window.
  *
  * Without it an extension that gives agents tools has two stores that never meet — the
  * program writes a note to disk, the page keeps its own copy in browser storage, and the
@@ -17,7 +19,7 @@ import { resolvesInside } from '@shared/extensions/path-containment';
 export const APP_DATA_DIR_NAME = 'extension-data';
 
 export function appDataDir(userDataDir: string, appId: string): string {
-  return path.join(userDataDir, APP_DATA_DIR_NAME, appId);
+  return dataPath(userDataDir, APP_DATA_DIR_NAME, appId);
 }
 
 /** The codes a page branches on (`bridgeFailure`), the same here and for a page on another machine. */

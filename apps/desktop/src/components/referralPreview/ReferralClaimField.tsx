@@ -7,6 +7,7 @@ import { clearPersonalReferral, pendingPersonalReferral } from '@/lib/referralPe
 import { Button } from '../ui/Button'
 import { useReferral } from './useReferral'
 import { clearViewState, takeLegacyLocalStorage, useViewState, writeViewState, type ViewPanel } from '@/lib/viewStateTable'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const referralDraftOf = (userId: string): ViewPanel => ({ conversation: 'account:referral', panel: 'draft', account: userId })
 for (const prefix of ['gugu:referral-entry-review:', 'gugu:referral-code:']) {
@@ -58,11 +59,11 @@ export function ReferralClaimField({ userId }: { userId: string }) {
           {t(busy ? 'referrals.confirming' : 'referrals.confirm')}
         </Button>
       </div>
-      <p id={`${fieldId}-note`} className="m-0 text-left text-[length:var(--font-caption)] text-[var(--muted-fg)]"
+      {status || !failed ? <p id={`${fieldId}-note`} className="m-0 text-left text-[length:var(--font-caption)] text-[var(--muted-fg)]"
         role={status || failed ? 'alert' : undefined}>
         {t(status ? `referrals.status.${status}` : failed ? 'referrals.unavailable' : 'referrals.optionalNote')}
-      </p>
-      {failed && <Button variant="ghost" size="sm" onClick={reload}>{t('referrals.retry')}</Button>}
+      </p> : null}
+      {failed && <ReadFailed kind="block" message={t('referrals.unavailable')} onRetry={reload} />}
     </div>
   )
 }

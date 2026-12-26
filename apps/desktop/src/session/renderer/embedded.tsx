@@ -66,6 +66,7 @@ import { wireModelRegistryInvalidation } from '@renderer/lib/text-model/invalida
 import { modelRegistry } from '@renderer/lib/text-model/model-registry';
 import { wireAgentReadings } from '@renderer/lib/stores/agent-replicas';
 import { readWorkspace } from '@/lib/workspace/workspace';
+import { onAccountChange, replicaAccount } from '@/lib/replica';
 import { log } from '@renderer/utils/logger';
 import type { NavigationSnapshot, SidebarSnapshot } from '@shared/view-state';
 import { App } from './App';
@@ -76,6 +77,7 @@ import { setEmbedVisible, setPortalContainer } from './lib/portal-container';
 import { setEmbedView, type EmbedView } from './lib/stores/embed-view';
 import { installSessionStartupFailureBridge } from './features/sessions/stores/session-startup-failures';
 import { installSessionViewRequestBridge } from './features/sessions/stores/session-view-requests';
+import { openSessionDetailsWhenReady } from './features/sessions/open-session-details';
 import { openChatResource } from './features/sessions/open-chat-resource';
 import { openChatOnScreen, returnToChatOnScreen } from './features/chats/open-chat';
 import { showGroupParticipant } from './features/chats/group-participant-actions';
@@ -84,6 +86,11 @@ import { wireGroupParticipantAccount } from './features/chats/group-participant-
 import { openSidebarPin, unpinSessionFromSidebar } from './features/sidebar/sidebar-pin-actions';
 import { installSessionTabViews, prewarmSessionTabViews } from './features/sessions/session-tab-views';
 import { appState } from './lib/stores/app-state';
+import { disposeAcpChatResources } from './features/sessions/acp/acp-chat-resource-manager';
+import { composerDrafts } from './features/sessions/composer-drafts';
+import { takeSharedCallSettings } from './features/sessions/voice-call/call-settings';
+import { forgetChatLayouts } from './features/chats/chat-tabs/chat-layouts';
+import { expertChoices } from './features/sessions/expert-choice';
 import { restoreSavedScreenSessionLocations, savedScreenSessionIds } from './features/sessions/restore-session-projects';
 import { SessionLocalizationProvider } from './localization/localization-provider';
 import { publishSessionPageEntry } from '@renderer/lib/lib/session-page-entry';
@@ -177,6 +184,7 @@ function wireProcess(): void {
     returnToChat: returnToChatOnScreen,
     focusedChat,
     openChatResource,
+    openDetails: openSessionDetailsWhenReady,
     openChatInWindow: (chatId, fromWindowId) => openInWindow({ kind: 'chat', chatId }, undefined, fromWindowId),
     openChatWithinWindow: (windowId, chatId) => showInWindow(windowId, { kind: 'chat', chatId }),
     windowChatId: (windowId) => {
@@ -274,6 +282,9 @@ function wireProcess(): void {
  * lost session): the next account gets a fresh tree and a fresh restore, never the previous account's.
  */
 async function mountSessionPage(): Promise<void> {
+  shownAccount = replicaAccount().id;
+  composerDrafts.returnTo(shownAccount);
+  if (shownAccount) takeSharedCallSettings(shownAccount);
   const mountEl = window.__EMDASH_MOUNT__;
   const container = mountEl ?? (document.getElementById('root') as HTMLElement);
   // Settings restoration is additive. Do not hold the only React mount behind a non-critical RPC: a first-run
@@ -317,6 +328,7 @@ async function mountSessionPage(): Promise<void> {
   if (sidebarResult) {
     appState.sidebar.restoreSnapshot(sidebarResult as Partial<SidebarSnapshot>);
   }
+  appState.keepShell();
 
   renderSessionTree(container, mountEl);
 }
@@ -325,15 +337,31 @@ async function mountSessionPage(): Promise<void> {
 // 它落地后自己广播一次重测,见 terminal-font-ready.ts。
 watchTerminalFontReady();
 
-/** The account's product went away: drop its tree. The next `mountSessionPage` starts from a fresh root. */
+/**
+ * The account's product went away: drop its tree, and what its stores hold (they are module singletons and would outlive
+ * the tree). The next `mountSessionPage` starts from a fresh root and reads that account's own.
+ */
 function unmountSessionPage(): void {
   const container = window.__EMDASH_MOUNT__ ?? document.getElementById('root');
   if (container) unmountEntryRoot(container);
+  forgetChatLayouts();
+  auxWindows.forgetAccount();
+  appState.forgetAccount();
+  disposeAcpChatResources();
+  composerDrafts.leaveAccount(shownAccount);
+  expertChoices.clear();
 }
 
 let commandsReady = false;
+/** Whose page is mounted, or was last; null once it signed out. */
+let shownAccount: string | null = null;
 let hmrReevaluated = false;
 wireProcess();
+onAccountChange((id) => {
+  if (id !== null || shownAccount === null) return;
+  composerDrafts.forgetAccount(shownAccount);
+  shownAccount = null;
+});
 publishSessionPageEntry({ mountSessionPage, unmountSessionPage });
 // Opened on its own (session-embedded.html, no host): there is no account lifetime around it, so it mounts at once.
 if (!window.__EMDASH_MOUNT__ && !hmrReevaluated) {

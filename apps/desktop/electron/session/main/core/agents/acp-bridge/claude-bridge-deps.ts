@@ -17,15 +17,17 @@ import { getPlugin } from '../plugin-registry';
 import { parseCliVersion, parseCompat, type CompatCheck, type VersionedCompat } from './pairing';
 import { versionProbeArgs } from '@gugu/session-core/deps/runtime';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
+import { homePath } from '@gugu/core/local/state/localData';
 
 const COMPAT_PACKAGE = '@gugu-acp/compat';
 const BUNDLED_BRIDGE_ALIAS = '@agentclientprotocol/claude-agent-acp';
 
 export function claudeBridgeCacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(resolveGuguHome(env), 'acp-bridges');
+  return homePath(resolveGuguHome(env), 'acp-bridges');
 }
 
-const versionMemo = new Map<string, string | null>();
+/** One `claude --version` per program file: who asks while it runs waits for the same answer; a failed one is not kept. */
+const versionReads = new Map<string, Promise<string | null>>();
 
 function execText(command: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<string> {
   // Windows 上 npm 装的 claude 是 `.cmd` 壳,execFile 不经 shell 跑不了(CVE-2024-27980)。
@@ -71,11 +73,16 @@ export const realClaudeBridgeDeps: ClaudeBridgeDeps = {
     } catch {
       /* 读不到 stat 就不记忆 */
     }
-    if (versionMemo.has(key)) return versionMemo.get(key)!;
-    const out = await execText(cliPath, await versionProbeArgs(cliPath, ['--version'], new LocalExecutionContext()), env, 30_000);
-    const version = parseCliVersion(out, getPlugin('claude').capabilities.hostDependency.versionLine);
-    if (key !== cliPath) versionMemo.set(key, version);
-    return version;
+    const known = versionReads.get(key);
+    if (known) return known;
+    const read = (async () => {
+      const out = await execText(cliPath, await versionProbeArgs(cliPath, ['--version'], new LocalExecutionContext()), env, 30_000);
+      return parseCliVersion(out, getPlugin('claude').capabilities.hostDependency.versionLine);
+    })();
+    versionReads.set(key, read);
+    const forget = () => { versionReads.delete(key); };
+    void read.then(key === cliPath ? forget : undefined, forget);
+    return read;
   },
   readBundled() {
     const req = createRequire(join(app.getAppPath(), 'package.json'));

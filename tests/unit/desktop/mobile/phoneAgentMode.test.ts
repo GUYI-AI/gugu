@@ -48,8 +48,9 @@ vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog', (
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider', () => ({ createPhoneActionProvider: () => ({}), mergeCallRecord: () => [] }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost', () => ({ createPhoneDeviceRpcHost: test.rpcHost }))
 
-import { disconnectPhoneDevice, retirePhoneAgentHost, startPhoneDevice, stopPhoneAgentHost, restartPhoneAgentHost, refreshPhoneDevice, quiescePhoneForAccountClosure, quiesceClosedPhoneOwner, PHONE_HEARTBEAT_MS, phoneOsState, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
+import { disconnectPhoneDevice, startPhoneDevice, stopPhoneAgentHost, restartPhoneAgentHost, refreshPhoneDevice, quiescePhoneForAccountClosure, quiesceClosedPhoneOwner, PHONE_HEARTBEAT_MS, phoneOsState, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
 import { phoneDeviceId, phoneInstallId, readPhoneDeviceSettings, setPhoneAgentHostEnabled, setPhoneDeviceEnabled } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { getLocaleSnapshot } from '../../../../apps/desktop/src/i18n/runtime'
 
 /** The OS state as the one holder (the phoneOsState replica) has it. */
 const osShown = () => { const reading = phoneOsState.peek(); return reading.state === 'value' ? reading.value : null }
@@ -224,7 +225,7 @@ describe('one phone endpoint owns registration and RPC', () => {
       test.accessToken = 'renewed-test-access'
       test.authSignal?.()
       await vi.advanceTimersByTimeAsync(0)
-      expect.soft(test.configure).toHaveBeenLastCalledWith(expect.objectContaining({ accessToken: 'renewed-test-access' }))
+      expect.soft(test.configure).toHaveBeenLastCalledWith(expect.objectContaining({ accessToken: 'renewed-test-access', locale: getLocaleSnapshot().resolvedLocale }))
       expect.soft(test.configure).toHaveBeenCalledTimes(3)
       expect.soft(test.hostState).toHaveBeenCalledOnce()
       expect.soft(test.stopHost).not.toHaveBeenCalled()
@@ -416,34 +417,6 @@ describe('one phone endpoint owns registration and RPC', () => {
     expect(test.updateEq).toHaveBeenCalledTimes(2)
     await expect(disconnectPhoneDevice(test.ownerId)).resolves.toEqual({ removed: false, retainedForHost: true })
     expect(test.remove).not.toHaveBeenCalled()
-  })
-
-  it('retires a host an earlier version left on: native stop first, then the row, then both switches', async () => {
-    const deviceId = phoneDeviceId(phoneInstallId('owned-install', 'owned-registration'), test.ownerId)
-    setPhoneAgentHostEnabled(test.ownerId, true); setPhoneDeviceEnabled(test.ownerId, true)
-    await retirePhoneAgentHost(test.ownerId)
-    expect(test.stopHost).toHaveBeenCalledWith({ ownerId: test.ownerId, clearCredentials: true })
-    expect(test.stopHost.mock.invocationCallOrder[0]).toBeLessThan(test.update.mock.invocationCallOrder[0]!)
-    expect(test.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'offline', capabilities: { host_kind: 'phone', runtimes: [], host_runtime_capability: 1, keep: 'unchanged' } }))
-    expect(Object.fromEntries(test.updateEq.mock.calls)).toEqual({ user_id: test.ownerId, device_id: deviceId })
-    expect(readPhoneDeviceSettings(test.ownerId)).toMatchObject({ enabled: false, hostEnabled: false })
-    expect(test.remove).not.toHaveBeenCalled()
-    expect(test.configure).not.toHaveBeenCalled()
-    // The next start has nothing left to publish.
-    await retirePhoneAgentHost(test.ownerId)
-    expect(test.update).toHaveBeenCalledOnce()
-  })
-
-  it.each([
-    ['the native stop fails', () => test.stopHost.mockRejectedValueOnce(new Error('still running'))],
-    ['the row cannot be written', () => test.updated.mockResolvedValueOnce({ error: { message: 'offline' } })],
-  ])('keeps the switches for the next start when %s', async (_name, fail) => {
-    setPhoneAgentHostEnabled(test.ownerId, true)
-    fail()
-    await expect(retirePhoneAgentHost(test.ownerId)).rejects.toThrow()
-    expect(readPhoneDeviceSettings(test.ownerId).hostEnabled).toBe(true)
-    await retirePhoneAgentHost(test.ownerId)
-    expect(readPhoneDeviceSettings(test.ownerId).hostEnabled).toBe(false)
   })
 
   it('still removes an action-only phone without task history', async () => {
