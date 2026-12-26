@@ -36,6 +36,8 @@ export type MenuTableItem<A extends string> = {
   fold?: true
   danger?: true
   disabled?: boolean
+  /** What the row opens is drawn by the menu's own component: choosing it does not ask the menu to close. */
+  keepsMenu?: true
   /** The command that does the same from the keyboard, where this entry's row answers it: its current key is drawn at the row's end. */
   command?: CommandId
 }

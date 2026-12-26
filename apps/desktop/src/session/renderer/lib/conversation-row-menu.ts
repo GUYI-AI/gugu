@@ -75,7 +75,7 @@ function allItems(state: ConversationRowMenuState, canRead: boolean): Conversati
     ...commonActions(state, canRead),
   ]
   // 更多 — alias: set once per friend.
-  if (state.friend) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true })
+  if (state.friend) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true, keepsMenu: true })
   // 更多 — the group's topics, as one list: only a list of one group's topics offers it (the topics popup).
   if (state.kind === 'topic') items.push({ id: 'mark-topics-read', label: messaging('chatList.markTopicsRead'), icon: 'read', fold: true, disabled: !state.hasTopicsUnread })
   // 更多, last — leaving a group or removing a friend: rare and destructive (back only by being invited or added
@@ -144,6 +144,6 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   // (session-menu.ts). A topic's only entry to it (design 12-02: a click opens the topic in place, so no double-click).
   if (state.canOpenWindow) items.push({ id: 'open-window', label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true })
   // 更多 — alias: set once per friend, as the contacts row has it.
-  if (state.canSetAlias) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true })
+  if (state.canSetAlias) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true, keepsMenu: true })
   return items
 }

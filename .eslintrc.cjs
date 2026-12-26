@@ -1,4 +1,5 @@
 const buttonStyleDebt = require('./scripts/checks/button-style-debt-baseline.json')
+const mainProcessPrograms = require('./scripts/checks/main-process-programs.cjs')
 
 // @@@spawnsync-input (#3766) —— 这段是这条缺陷在本仓的**唯一**完整说明,别处只留一行指回这里。
 //
@@ -288,6 +289,14 @@ module.exports = {
       files: ['packages/session-ui/src/react/primitives/growing-list/growing-list.tsx'],
       rules: {
         'no-restricted-imports': ['error', { patterns: [radixImportGate], paths: childProcessImportGate }]
+      }
+    },
+    {
+      // The main process starts a program through runProgram; the listed files start one themselves, each with its reason.
+      files: ['apps/desktop/electron/**/*.{ts,mts}'],
+      excludedFiles: mainProcessPrograms.files,
+      rules: {
+        'no-restricted-imports': ['error', { patterns: [radixImportGate, growingListGate], paths: [...childProcessImportGate, ...mainProcessPrograms.gates] }]
       }
     },
     {

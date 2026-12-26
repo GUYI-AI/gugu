@@ -47,7 +47,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', InitialResizeObserver);
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   record.wanted = []; f.cancel.mockReset().mockResolvedValue(true);
-  f.install.mockReset(); f.probe.mockReset().mockResolvedValue(undefined); f.list.mockReset().mockResolvedValue([]); f.status.mockReset().mockResolvedValue({ used: { kind: 'method', method: 'mise' }, installations: [{ provenance: { ours: true, kind: 'mise' }, status: 'available' }] });
+  f.install.mockReset(); f.probe.mockReset().mockResolvedValue(undefined); f.list.mockReset().mockResolvedValue([]); f.status.mockReset().mockResolvedValue({ used: { kind: 'auto' }, installations: [{ isActive: true, provenance: { ours: true, kind: 'mise' }, status: 'available' }] });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); queryClient.clear(); });
@@ -82,7 +82,7 @@ describe('managed installations survive leaving the selection step (#7582)', () 
   });
   it('does not report an external installed copy as a successful managed install', async () => {
     f.install.mockResolvedValue({ success: true });
-    f.status.mockResolvedValue({ used: { kind: 'auto' }, installations: [{ provenance: { ours: false, kind: 'path' }, status: 'available' }] });
+    f.status.mockResolvedValue({ used: { kind: 'auto' }, installations: [{ isActive: true, provenance: { ours: false, kind: 'path' }, status: 'available' }] });
     await act(async () => root.render(<><NoticeHost /><AgentInstallHost /><Flow /></>));
     await act(async () => host.querySelector('button')!.click());
     expect(host.querySelector('[role="alert"]')!.getAttribute('data-tier')).toBe('error');

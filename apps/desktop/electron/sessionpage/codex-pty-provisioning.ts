@@ -113,9 +113,6 @@ interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
     autonomy: SessionAutonomyCapability | null,
     includePromptBlocks: boolean,
     chatContext?: ProvisionedSessionpageAgent['chatContext'],
-    /** Facts already known during provisioning avoid another identity query (#5331). */
-    // #5331 Pass facts known during creation. In a test with the database 3 s away, the redundant identity read held up the Codex terminal surface.
-    identityFacts?: ProvisionedSessionpageAgent['agentIdentityFacts'],
   ) => Promise<Materialization>
   onTurnLifecycle?: (info: CodexPtyStartInfo, lifecycle: CodexTurnLifecycle) => void
 }
@@ -219,7 +216,6 @@ async function loadPtyEngineOptions(
     { permissionMode: resolveSessionPermissionMode(info) },
     !resumeThreadId,
     provisioned.chatContext,
-    provisioned.agentIdentityFacts,
   ), signal, (ms) => { codexSteps['capabilities-loaded'] = ms })
   // The bundle owns MCP, identity, model, permission and notify in threadConfig (#5380).
   // The sidecar shares the TUI environment and thread store.
