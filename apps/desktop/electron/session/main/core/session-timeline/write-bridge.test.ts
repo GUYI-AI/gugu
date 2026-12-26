@@ -24,7 +24,10 @@ const state = vi.hoisted(() => ({
   warnings: [] as unknown[],
   /** session-life's queue entry: what an ACP reply hands over. */
   enqueued: [] as unknown[],
+  /** Sessions whose harness question cards were closed by the person's words. */
+  withdrawn: [] as string[],
 }));
+vi.mock('@main/core/asks', () => ({ withdrawHarnessQuestions: (sessionId: string) => state.withdrawn.push(sessionId) }));
 vi.mock('@main/core/sessions/session-life', () => ({
   sessionLife: () => ({ stopTurn: (id: string) => state.calls.push(`stop:${id}`), enqueue: (input: unknown) => { state.enqueued.push(input); return { seq: 1, state: 'queued' }; } }),
 }));
@@ -300,6 +303,21 @@ it('ACP custody keeps the caption as sent until Life admits it', async () => {
     expect.objectContaining({ text: 'original caption', delivery: { queue: true, origin: 'manual' } }),
     expect.objectContaining({ text: 'following text' }),
   ]);
+});
+
+describe('words typed for a terminal session close the question its harness is asking', () => {
+  it.each([
+    ['sent at once', {}, 'accepted', ['conv-1']],
+    ['queued by the router', {}, 'queued', ['conv-1']],
+    // Marked as the person's, so it closes the card when it is accepted after the turn.
+    ['held until the turn ends', { afterTurn: true }, 'queued', []],
+    ['with no receipt', {}, 'outcome-unknown', []],
+  ] as const)('%s', async (_name, extra, status, closed) => {
+    state.withdrawn.length = 0;
+    state.sendStatus = status;
+    await bridge.deliverSessionText(ptyTarget, { text: 'words', ...extra }).catch(() => {});
+    expect(state.withdrawn).toEqual(closed);
+  });
 });
 
 describe('session text admission fencing', () => {
