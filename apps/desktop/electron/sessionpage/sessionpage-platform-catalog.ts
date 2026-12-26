@@ -163,7 +163,7 @@ export async function sessionpagePlatformCatalog(input: {
   let models: PlatformModelOption[] = []
   let catalogError: string | null = null
   try {
-    const catalog = await listPlatformModels(input.authProvider!)
+    const catalog = (await listPlatformModels(input.authProvider!))
       // ❌ 这里曾经还有一道 `model.engineIds.includes(providerId)`。它是一张**人工准入名单**,
       // 而准入与否已经被上面的 `protocol`(引擎说哪条协议,编译期完备的代码事实)和这里的
       // `protocols`(模型支持哪条协议,运营数据)完整决定 —— 名单只能让结果比事实更严,

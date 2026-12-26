@@ -21,6 +21,14 @@ vi.mock('@gugu/core/cloud/config', () => ({
   getSupabaseUrl: () => 'https://db.example.test',
 }))
 
+vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({ canProvisionSessionpageAgent: () => true }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-session-agent', () => ({ localAgentForSession: async () => null }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/agents/installed-effort', () => ({
+  installedBinary: async () => ({ path: '/fixture/codex', version: 'fixture' }),
+  installedPersistentModel: async (model: string) => model === 'gpt-6.3-astra',
+}))
+
+import { sessionpagePlatformCatalog } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-catalog'
 import { codexTerminalEffort, platformEffortRows, platformTicketEfforts } from '../../../../apps/desktop/electron/sessionpage/platform-efforts'
 import { listPlatformModels, resolveAgentModelLaunch, issuePlatformModelAccess } from '../../../../apps/desktop/electron/model-access'
 import { createLogger } from '../../../../apps/desktop/electron/lib/logger'
@@ -490,4 +498,19 @@ it('projects Persistent only for matching Codex, model and route on both catalog
     const fresh = { ...access, switchableModels: access.switchableModels.map(model => ({ ...model, ...change })) }
     expect((await platformTicketEfforts('codex', fresh, installed)).reasoningEfforts).toEqual(normal)
   }
+})
+
+it.each([true, false])('awaits the host catalog and offers only eligible Codex rows (route verified %s)', async verified => {
+  coreMocks.requireRuntimeAuth.mockResolvedValue({ accessToken: 'fixture-jwt', userId: 'fixture-owner' })
+  const id = 'gpt-6.3-astra'
+  const row = { id, display_name: 'Astra', protocols: ['openai-responses'], enabled: true,
+    reasoning_efforts: ['medium', 'high'], default_reasoning_effort: 'medium', codex_persistent: verified }
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ models: [
+    row, { ...row, id: 'disabled', enabled: false }, { ...row, id: 'other', protocols: ['anthropic-messages'] },
+  ] }))
+  const result = await sessionpagePlatformCatalog({ authProvider: {} as never, providerId: 'codex', surface: 'acp' })
+  expect(result.catalogError).toBeNull()
+  expect(result.models).toEqual([expect.objectContaining({
+    id, defaultReasoningEffort: 'medium', reasoningEfforts: verified ? ['medium', 'high', 'persistent'] : ['medium', 'high'],
+  })])
 })
