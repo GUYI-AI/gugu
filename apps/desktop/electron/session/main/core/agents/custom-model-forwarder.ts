@@ -73,9 +73,12 @@ export async function customModelSessionKey(resolveTarget: TargetResolver, sessi
 }
 
 const PORT_NAME = 'custom-models';
-/** Names its session, so a request says which one sent it; without one it is the process's own. */
+/**
+ * A 43-character signature, then the session it names, so a request says which one sent it; without one it is the
+ * process's own. No separator: the log redactors end an `sk-` key at the first character outside [A-Za-z0-9_-].
+ */
 const localKey = (secret: string, sessionId = '') =>
-  `sk-gugu-${Buffer.from(sessionId).toString('base64url')}.${createHmac('sha256', secret).update(sessionId).digest('base64url')}`;
+  `sk-gugu-${createHmac('sha256', secret).update(sessionId).digest('base64url')}${Buffer.from(sessionId).toString('base64url')}`;
 
 /** Sets the priority tier whatever the harness put there (Codex sends `default` when its own Fast is off). */
 export function withPriorityTier(raw: Buffer<ArrayBuffer>): Buffer<ArrayBuffer> {
@@ -100,7 +103,7 @@ async function start(resolveTarget: TargetResolver): Promise<Forwarder> {
 
 /** The process key (no session) or a session key, compared in constant time. */
 function caller(supplied: string, secret: string): { sessionId?: string } | null {
-  const sessionId = Buffer.from(supplied.match(/^sk-gugu-([\w-]*)\./)?.[1] ?? '', 'base64url').toString();
+  const sessionId = Buffer.from(supplied.match(/^sk-gugu-[\w-]{43}([\w-]*)$/)?.[1] ?? '', 'base64url').toString();
   const given = Buffer.from(supplied), expected = Buffer.from(localKey(secret, sessionId));
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   return sessionId ? { sessionId } : {};
@@ -120,7 +123,8 @@ function forwardPath(endpoint: string, suffix: string, gemini: boolean): string 
 
 async function forward(request: IncomingMessage, response: ServerResponse, secret: string, resolveTarget: TargetResolver): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-  const route = url.pathname.match(/^\/r\/([^/]+)\/([^/]+)(.*)$/);
+  const converted = url.pathname.match(/^\/c\/([^/]+)(\/r\/.*)$/);
+  const route = (converted?.[2] ?? url.pathname).match(/^\/r\/([^/]+)\/([^/]+)(.*)$/);
   const [protocolName, routeId, ...unexpected] = (route?.[2] ?? '').split('~');
   const protocol = modelProtocolSchema.safeParse(protocolName);
   const gemini = protocol.success && protocol.data === 'gemini-generate-content';
@@ -129,11 +133,13 @@ async function forward(request: IncomingMessage, response: ServerResponse, secre
     response.writeHead(401).end();
     return;
   }
-  const converted = url.pathname.match(/^\/c\/([^/]+)(\/r\/[^/]+\/[^/]+)(.*)$/);
+  if (!route || !protocol.success || unexpected.length || (routeId !== undefined && !/^[0-9a-f-]{36}$/i.test(routeId))) { response.writeHead(404).end(); return; }
+  const target = await resolveTarget(route[1]!, protocol.data, routeId, from.sessionId, previousModelCompaction(request.headers) ?? undefined);
+  if (!target) { response.writeHead(404).end(); return; }
   if (converted) {
-    const base = await converterFor(converted[1]!, converted[2]!);
+    const base = await converterFor(converted[1]!, `/r/${route[1]}/${route[2]}`);
     await proxyPlatformCredentialRequest(request, response, {
-      upstream: () => new URL(`${base}${converted[3]}${url.search}`),
+      upstream: () => new URL(`${base}${route[3]}${url.search}`),
       credential: async () => localKey(secret),
       credentialHeaders: (key) => ({ authorization: `Bearer ${key}` }),
       maxRequestBytes: 50 * 1024 * 1024,
@@ -141,9 +147,6 @@ async function forward(request: IncomingMessage, response: ServerResponse, secre
     });
     return;
   }
-  if (!route || !protocol.success || unexpected.length || (routeId !== undefined && !/^[0-9a-f-]{36}$/i.test(routeId))) { response.writeHead(404).end(); return; }
-  const target = await resolveTarget(route[1]!, protocol.data, routeId, from.sessionId, previousModelCompaction(request.headers) ?? undefined);
-  if (!target) { response.writeHead(404).end(); return; }
 
   url.searchParams.delete('key');
   const endpoint = target.endpoint.replace(/\/$/, '');
@@ -178,7 +181,7 @@ function requestBody(request: IncomingMessage, path: string, protocol: ModelProt
   } };
 }
 
-/** The port and local token live as long as the app's generated provider catalog. */
+/** Stops listening. The next start takes the same port and keys when a directory keeps them. */
 export function releaseCustomModelForwarders(): void {
   const started = pending;
   pending = undefined;
