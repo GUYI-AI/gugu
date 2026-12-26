@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import type { PtyProcess } from '@gugu/session-core/pty';
 import { NodePtySpawner } from '@gugu/session-core/pty/node';
 import type { AgentAuthContext, AgentAuthStatus, SubscriptionUsageReading, SubscriptionUsageWindow } from '@gugu/session-core/agents/plugins';
+import type { HelpLink } from '@gugu/session-core/acp';
 import { log } from '@gugu/session-shared/logger';
 import { clampPercent, finiteNumber, usageUnavailable } from '../../helpers/subscription';
 import { accountFingerprint, createAgyProbeProfile } from './acp-tier';
+import { agyRefusals, type AgyRefusal } from './refusal';
 import { rememberAgyAccount } from './account-memory';
 
 /**
@@ -44,6 +46,9 @@ import { rememberAgyAccount } from './account-memory';
  * before any prompt and with agy's own question whether to trust the folder still open. Nothing is ever typed: a
  * keystroke would answer whatever agy shows first (the trust question, or the sign-in menu of a signed-out agy).
  * Still `authenticating` when the time is up ⇒ not signed in.
+ *
+ * An account whose quota request Google refuses (403, e.g. it must be verified first) stays `initializing` and never
+ * reports a quota (agy 1.6.4, measured). The probe's own log holds the refusal (./refusal.ts), so it is the answer.
  */
 
 const TIMEOUT_MS = 30_000;
@@ -51,6 +56,7 @@ const POLL_MS = 250;
 /** The pty's tree gets SIGTERM, then SIGKILL two seconds later (PosixPtyTerminator); ConPTY closes at once. */
 const STOP_MS = 5_000;
 const STATUS_FILE = 'status.jsonl';
+const LOG_FILE = 'agy.log';
 /** One payload per line: cmd's `more` ends each with a line break, `cat` does not. */
 const STATUS_LINE_COMMAND = process.platform === 'win32'
   ? `more >> ${STATUS_FILE}`
@@ -73,14 +79,15 @@ type AgyStatusLine = { email?: unknown; quota?: unknown; agent_state?: unknown }
 export async function readAntigravityStatusLineQuota(
   ctx: AgentAuthContext, signIn: AgentAuthStatus, timeoutMs = TIMEOUT_MS,
 ): Promise<SubscriptionUsageReading> {
-  let payload: AgyStatusLine;
+  let answer: Awaited<ReturnType<typeof captureStatusLine>>;
   const generation = ctx.env.GEMINI_HOME?.trim() ? await accountFingerprint(ctx) : null;
   try {
-    payload = await captureStatusLine(ctx, timeoutMs);
+    answer = await captureStatusLine(ctx, timeoutMs);
   } catch (error) {
     return failed(error instanceof Error ? error.message : String(error));
   }
-  const reading = quotaFromStatusLine(payload, signIn.kind === 'authenticated' ? signIn.account : undefined);
+  if ('refused' in answer) return failed(answer.refused.message, answer.refused.helpLink);
+  const reading = quotaFromStatusLine(answer, signIn.kind === 'authenticated' ? signIn.account : undefined);
   // The row of a keychain sign-in names this account from now on, while the sign-in stays the same (./account-memory.ts).
   if (reading.kind === 'windows' && reading.account) {
     await rememberAgyAccount(ctx, generation, reading.account)
@@ -124,12 +131,15 @@ export function quotaFromStatusLine(payload: AgyStatusLine, rowAccount: string |
   return { kind: 'windows', windows, account: email, ...(notReported.length ? { notReported } : {}), readAt: Date.now() };
 }
 
-function failed(message: string): SubscriptionUsageReading {
-  return usageUnavailable('error', { replacesPrevious: true, message });
+function failed(message: string, helpLink?: HelpLink): SubscriptionUsageReading {
+  return usageUnavailable('error', { replacesPrevious: true, message, ...(helpLink ? { helpLink } : {}) });
 }
 
-/** Run agy interactively until its status line names the account and its quota; the probe's files go with it. */
-async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Promise<AgyStatusLine> {
+/**
+ * Run agy interactively until its status line names the account and its quota, or its log says Google refused the quota
+ * request; the probe's files go with it.
+ */
+async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Promise<AgyStatusLine | { refused: AgyRefusal }> {
   const managed = ctx.env.GEMINI_HOME?.trim();
   if (!managed) throw new Error('宿主没给 GEMINI_HOME，找不到 agy 的账号目录。');
   const scratch = await mkdtemp(join(tmpdir(), 'gugu-agy-quota-'));
@@ -139,12 +149,13 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
     const profile = await createAgyProbeProfile(managed, scratch);
     const status = join(scratch, STATUS_FILE);
     const settings = join(scratch, 'settings.json');
+    const agyLog = join(scratch, LOG_FILE);
     await writeFile(settings, JSON.stringify({ statusLine: { type: 'command', command: STATUS_LINE_COMMAND } }), { mode: 0o600 });
     let exit: string | undefined;
     // No input ever reaches agy's terminal (see above).
     pty = await new NodePtySpawner().spawn({
       command: ctx.cli,
-      args: ['--settings', settings],
+      args: ['--settings', settings, '--log-file', agyLog],
       cwd: scratch,
       cols: 120,
       rows: 40,
@@ -165,6 +176,9 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
       });
       const reading = payloads.findLast(payload => typeof payload.email === 'string' && payload.email && hasQuota(payload));
       if (reading) return reading;
+      const refused = agyRefusals(await readFile(agyLog, 'utf8').catch(() => ''))
+        .find(refusal => refusal.method === 'retrieveUserQuotaSummary');
+      if (refused) return { refused };
       if (exit) throw new Error(exit);
       if (Date.now() - started > timeoutMs) {
         if (payloads.at(-1)?.agent_state === 'authenticating') return { agent_state: 'authenticating' };
