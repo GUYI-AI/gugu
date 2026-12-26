@@ -75,7 +75,8 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
         <p className="whitespace-pre-line break-words">{failure.message}</p>
         <InstallFailureDetails failure={failure} />
       </div>}
-      {!available && !failure && !busy && agent?.lookup && <div className="px-4 pb-4"><AgentLookupLine lookup={agent.lookup} onCheck={vm.refresh} /></div>}
+      {/* What auto-detection saw on PATH says nothing about a program named by hand that is gone; the header names it. */}
+      {!available && !failure && !busy && (!named || active?.status === 'error') && agent?.lookup && <div className="px-4 pb-4"><AgentLookupLine lookup={agent.lookup} onCheck={vm.refresh} /></div>}
       {(available || progressing || replaces || !install) && copies.length > 0 && <div role="radiogroup" aria-label={translate('agentsPage.sourceHeading')} className="grid gap-1 p-2 pt-0">
         {copies.map(([kind, copy]) => (
           <label key={kind} className="flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-sm has-[:checked]:bg-row-selected has-[input:enabled]:cursor-pointer has-[input:enabled]:hover:bg-row-hover">
