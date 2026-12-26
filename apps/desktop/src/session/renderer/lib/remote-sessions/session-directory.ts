@@ -9,6 +9,7 @@ import type {
 import { sessionListFromDigest, startSessionListSync, type SessionListSync, type SessionpageSessionListClient } from './session-list-sync'
 import { useSelect, type Readable } from '@/lib/selectStore'
 import { platform } from '@/platform'
+import type { DevicesContextValue } from '@/store/devicesContext'
 import { log } from '@renderer/utils/logger'
 
 /**
@@ -41,7 +42,7 @@ const EMPTY: DeviceSessions = { projects: [], sessions: [], cached: true, loadin
 // Keep the single directory and its subscribers on that document, not in either bundle.
 type DirectoryRetry = { ownerId: string; run: () => void | Promise<void> }
 type DeviceSync = { sync: SessionListSync; holders: Set<() => boolean> }
-type DirectoryState = { devices: readonly Device[]; live: Readonly<Record<string, DeviceSessions>>; listeners: Set<() => void>; retries: Map<string, DirectoryRetry>; syncs: Map<string, DeviceSync>; stopForeground: (() => void) | null; phoneReaders: number; demandListeners: Set<() => void> }
+type DirectoryState = { store?: DevicesContextValue; devices: readonly Device[]; live: Readonly<Record<string, DeviceSessions>>; listeners: Set<() => void>; retries: Map<string, DirectoryRetry>; syncs: Map<string, DeviceSync>; stopForeground: (() => void) | null; phoneReaders: number; demandListeners: Set<() => void> }
 const DIRECTORY_KEY = '__GUGU_SESSION_DIRECTORY__' as const
 const newDirectory = (): DirectoryState => ({ devices: [], live: {}, listeners: new Set(), retries: new Map(), syncs: new Map(), stopForeground: null, phoneReaders: 0, demandListeners: new Set() })
 const fallback = newDirectory()
@@ -182,6 +183,18 @@ export function directoryDevices(): readonly Device[] {
 
 export function useDirectoryDevices(): readonly Device[] {
   return useSyncExternalStore(subscribeDeviceSessions, directoryDevices)
+}
+
+/** The shell's DevicesProvider value, for the session page's own React root (its App provides DevicesContext again). */
+export function publishDevicesStore(store: DevicesContextValue): void {
+  const state = directoryState()
+  if (state.store === store) return
+  state.store = store
+  for (const listener of state.listeners) listener()
+}
+
+export function useShellDevicesStore(): DevicesContextValue | undefined {
+  return useSyncExternalStore(subscribeDeviceSessions, () => directoryState().store)
 }
 
 /** Each synchronizer removes only the device it owns; computer cleanup must preserve phone summaries. */
