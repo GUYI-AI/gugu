@@ -45,8 +45,9 @@ export class IOSHostRuntimeStore {
   start(): () => void {
     if (++this.subscribers === 1) {
       const stopOwner = this.owner.subscribe(() => this.synchronize())
-      // The host says things itself, in the language its configuration names.
-      const stopLocale = subscribeLocale(() => { this.configured = null; this.synchronize(true) })
+      // The host says things itself, in the language its configuration names. One still
+      // unanswered names the previous language, so it is not waited for either.
+      const stopLocale = subscribeLocale(() => { this.configured = null; this.configuration = null; this.synchronize(true) })
       this.stopSource = () => { stopOwner(); stopLocale() }
       this.synchronize()
     }
