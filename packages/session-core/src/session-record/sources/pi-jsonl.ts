@@ -1,7 +1,6 @@
 import { isAbsolute, join } from 'node:path';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
-import { isReplyCut } from '../../acp/upstream-said';
 import type { RecordContentBlock as ContentBlock } from './shared';
 
 import type { RecordBoundary, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
@@ -119,8 +118,7 @@ function decodeCompaction(entry: TreeNode): RecordEntry[] {
 function assistantBoundary(boundary: RecordBoundary, message: Record<string, unknown>): RecordBoundary {
   // A failure keeps what Pi recorded the provider saying, a Gugu credit refusal included. Pi records each try as a reply of its own.
   if (boundary.kind !== 'turn_failed') return boundary;
-  const failed = failedBoundary(message.errorMessage);
-  return { ...failed, retries: true, ...(isReplyCut(failed.detail) ? { replyCut: true as const } : {}) };
+  return { ...failedBoundary(message.errorMessage), retries: true };
 }
 
 function assistantBlock(block: Record<string, unknown> | null, messageId: string): NormalizedEvent | null {

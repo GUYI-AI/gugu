@@ -23,7 +23,8 @@ describe('a missing DSH API key after send', () => {
 describe('a model reply that stopped before its end', () => {
   const pi = (words: string) => classifyTurnFailure({ at: 'prompt', providerId: 'pi', cause: { name: 'RequestError', code: -32603, message: words, data: { details: words } } }).outcome;
 
-  it.each(['Stream ended without finish_reason', 'Anthropic stream ended before message_stop', 'terminated'])('is marked while it is live: %s', (words) => {
+  it.each(['Stream ended without finish_reason', 'Anthropic stream ended before message_stop', 'terminated',
+    'terminated: other side closed (UND_ERR_SOCKET)', 'terminated: read ECONNRESET'])('is marked while it is live: %s', (words) => {
     const outcome = pi(words);
     expect(outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed', replyCut: true });
     expect(outcome).toHaveProperty('detail', expect.stringContaining(words));

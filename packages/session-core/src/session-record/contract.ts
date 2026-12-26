@@ -158,9 +158,9 @@ export type RecordBoundary = { messageId?: string } & (
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
    * `retries` = this harness may try again by itself, and its record does not say so: what the agent does next, with nobody
-   * asking again, is still this turn. `replyCut` = the model's reply stopped before its end, in the harness's words and not the provider's.
+   * asking again, is still this turn.
    */
-  | { kind: 'turn_failed'; detail?: string; status?: number; retries?: true; replyCut?: true });
+  | { kind: 'turn_failed'; detail?: string; status?: number; retries?: true });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
