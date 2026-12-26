@@ -11,7 +11,6 @@ import { updateDeviceSessions } from '../../../../apps/desktop/src/session/rende
 import { messageQuoteText, readMessageQuote } from '@gugu/core/shared/ui/messageQuote'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
-import { DeviceRpcChannelError } from '@gugu/core/cloud/deviceRpcRequester'
 
 import previousSend from '../../../fixtures/session-input-with-files.json'
 
@@ -19,7 +18,7 @@ const toast = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/hooks/use-toast', () => ({ toast }))
 const notices = vi.hoisted(() => ({ show: vi.fn(), dismiss: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: notices.show, dismissNotice: notices.dismiss }))
-const scope = vi.hoisted(() => ({ owner: 'account-a', platform: 'electron', phones: [] as Array<{ device_id: string; is_online: boolean; last_seen_at?: string; capabilities: { host_kind: string; remote_protocol?: number } }>, devices: [{ device_id: 'host-a', is_online: false, capabilities: {} }], received: new Map<string, string>(), send: vi.fn(), machines: [] as (string | null)[] }))
+const scope = vi.hoisted(() => ({ owner: 'account-a', platform: 'electron', phones: [] as Array<{ device_id: string; is_online: boolean; capabilities: { host_kind: string; remote_protocol?: number } }>, devices: [{ device_id: 'host-a', is_online: false, capabilities: {} }], received: new Map<string, string>(), send: vi.fn(), machines: [] as (string | null)[] }))
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererSession: () => ({ user: { id: scope.owner } }), observeRendererSession: () => () => {} }))
 vi.mock('../../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: scope.devices, phones: scope.phones }) }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: { get kind() { return scope.platform } } }))
@@ -368,44 +367,6 @@ describe('native input shell lifecycle', () => {
     expect(scope.send).toHaveBeenCalledWith({ conversationId: 'session-a', text, clientMessageId: input.id })
     expect(readMessageQuote(scope.received.get(input.id)!)).toEqual(expect.objectContaining({ source, excerpt: '源消息原文', body }))
     await vi.waitFor(() => expect(harness.container.querySelector('[data-native-input-id]')).toBeNull())
-  })
-
-  it('waits for a phone that was put aside, and sends the same input once when the phone is heard from again', async () => {
-    const phone = (seen: string) => [{ device_id: 'phone-ios', is_online: true, last_seen_at: seen, capabilities: { host_kind: 'phone', remote_protocol: 18 } }]
-    scope.phones = phone('2026-01-01T00:00:00Z')
-    scope.send.mockRejectedValue(new DeviceRpcChannelError('no answer to taskhost.attach', 'unreachable'))
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    let input!: Awaited<ReturnType<typeof enqueueSessionInput>>
-    await act(async () => { input = await enqueueSessionInput({ deviceId: 'phone-ios', sessionId: 'ios-task', text: 'while away', queued: false }) })
-    await vi.waitFor(() => expect(rows()[0]?.failure).toEqual({ code: 'host-offline' }))
-    for (let count = 0; count < 3; count++) await act(kick)
-    const tried = scope.send.mock.calls.length
-    const show = async (seen: string) => { scope.phones = phone(seen); await act(async () => { await harness.render(<SessionInputOutboxHost accountId={scope.owner} />); await settle() }) }
-    await show('2026-01-01T00:00:00Z')
-    expect(scope.send).toHaveBeenCalledTimes(tried)
-    scope.send.mockResolvedValue(undefined)
-    await show('2026-01-01T00:01:00Z')
-    await vi.waitFor(() => expect(core!.outbox.get(input.id)).toBeUndefined())
-    expect(scope.send).toHaveBeenCalledTimes(tried + 1)
-    expect(new Set(scope.send.mock.calls.map(([request]) => request.clientRequestId))).toEqual(new Set([input.id]))
-  })
-
-  it('does not send again at every heartbeat of a computer whose line does not answer', async () => {
-    const computer = (seen: string) => [{ device_id: 'computer', is_online: true, last_seen_at: seen, capabilities: { host_kind: 'server', remote_protocol: 18 } }]
-    scope.phones = computer('2026-01-01T00:00:00Z')
-    updateDeviceSessions('computer', { cached: false, connected: true, sessions: [{ conversationId: 'task', nativeInputVersion: 2 }] as never })
-    scope.send.mockRejectedValue(new DeviceRpcChannelError('no answer to taskhost.attach', 'unreachable'))
-    await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    await act(async () => { await enqueueSessionInput({ deviceId: 'computer', sessionId: 'task', text: 'no line', queued: false }) })
-    await vi.waitFor(() => expect(rows()[0]?.failure).toEqual({ code: 'host-offline' }))
-    for (let count = 0; count < 3; count++) await act(kick)
-    const tried = scope.send.mock.calls.length
-    expect(tried).toBeGreaterThan(0)
-    for (const minute of ['01', '02']) {
-      scope.phones = computer(`2026-01-01T00:${minute}:00Z`)
-      await act(async () => { await harness.render(<SessionInputOutboxHost accountId={scope.owner} />); await settle() })
-    }
-    expect(scope.send).toHaveBeenCalledTimes(tried)
   })
 
   it('keeps offline text visibly queued, then sends once when the host returns, without opening a chat envelope', async () => {

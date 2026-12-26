@@ -59,14 +59,10 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         const { deviceId, sessionId } = item.payload as SessionSend
         if (!deviceId) return false
         const online = (list: Device[]) => list.some(row => row.device_id === deviceId && row.is_online)
-        // A phone put aside stops answering before the list calls it offline, and may be back before it ever does: heard from again, it is back.
-        // It may hold the input already (only its answer was lost); it knows it by its id. A computer keeps its heartbeat while its line does not answer.
-        const phoneSeen = (list: Device[]) => { const row = list.find(row => row.device_id === deviceId); return row && isPhoneDevice(row) ? Date.parse(row.last_seen_at ?? '') : NaN }
         const connected = (entries: typeof directory) => entries[deviceId]?.connected === true
         const advertised = (entries: typeof directory) => entries[deviceId]?.sessions.some(row =>
           row.conversationId === sessionId && (row.nativeInputVersion === 1 || row.nativeInputVersion === 2))
         return online(hosts.current) && !online(priorDevices) || connected(directory) && !connected(priorDirectory)
-          || item.failure?.code === 'host-offline' && online(hosts.current) && phoneSeen(hosts.current) > phoneSeen(priorDevices)
           || item.failure?.code === 'host-not-ready' && !!advertised(directory) && !advertised(priorDirectory)
       })
       priorDevices = hosts.current

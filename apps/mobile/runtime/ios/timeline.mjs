@@ -12,7 +12,7 @@ const blocks = content => typeof content === 'string' ? [{ type: 'text', text: c
 // The source is the native journal's actual Pi message_end events. These are not
 // synthetic JSONL records, model summaries or copied cloud chat messages.
 function entriesOf(jobs, accessChanged) {
-  const entries = [], clients = new Map(), inputJobs = new Map(), untimed = new Set()
+  const entries = [], clients = new Map(), inputJobs = new Map()
   // Where the agent stopped seeing what came before: after the last task of each context that lost the calendar.
   const lost = new Set(jobs.filter(job => job.contextInvalidated).map(job => job.context.contextEpoch))
   const last = new Map(jobs.map(job => [job.context?.contextEpoch, job]))
@@ -61,7 +61,6 @@ function entriesOf(jobs, accessChanged) {
       if (job.clientMessageId) clients.set(key, job.clientMessageId)
     }
     if (!ended && ['failed', 'cancelled', 'interrupted'].includes(job.status)) {
-      if (job.cancelledAtMs === undefined) untimed.add(jobId)
       if (job.status !== 'interrupted') entries.push({ key: `native-status:${jobId}`, event: { kind: 'session_notice', code: 'provider-notice',
         title: job.error || `Native task ${job.status}`, detail: job.error || `Native task ${job.status}` } })
       entries.push(boundaryEntry(`native-status:${jobId}`, job.cancelledAtMs, { kind: job.status === 'cancelled' ? 'turn_aborted' : 'turn_failed' }))
@@ -73,14 +72,14 @@ function entriesOf(jobs, accessChanged) {
       entries.push(boundaryEntry(`native-access:${epoch}`, undefined, { kind: 'turn_end', stopReason: 'end_turn' }))
     }
   }
-  return { entries, clients, inputJobs, untimed }
+  return { entries, clients, inputJobs }
 }
 
-function identify(value, { clients, inputJobs, untimed }, jobs, retriedJobIds) {
+function identify(value, clients, inputJobs, jobs, retriedJobIds) {
   const turns = rows => projectPhoneTaskOutcomes(rows.map(turn => ({ ...turn, items: turn.items.map(item => {
     const client = item.kind === 'message' && item.role === 'user' ? clients.get(item.id.split(':message:').at(-1)) : null
     return client ? { ...item, _meta: { ...item._meta, guguClientMessageId: client } } : item
-  }) })), inputJobs, jobs, retriedJobIds, untimed)
+  }) })), inputJobs, jobs, retriedJobIds)
   if (Array.isArray(value.turns)) return { ...value, turns: turns(value.turns) }
   if (value.ok === true && value.batch) return { ...value, batch: { ...value.batch, turns: turns(value.batch.turns) } }
   if (value.ok === false && value.snapshot) return { ...value, snapshot: { ...value.snapshot, turns: turns(value.snapshot.turns) } }
@@ -101,7 +100,7 @@ async function read(input) {
   if (order.size) jobs.sort((a, b) => (order.get(a.context.jobId) ?? Infinity) - (order.get(b.context.jobId) ?? Infinity))
   if (!['snapshot', 'after', 'older'].includes(method)) throw fail('unknown_method', 'Unsupported native timeline read')
   if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) throw fail('invalid_args', 'Timeline limit must be positive')
-  const record = entriesOf(jobs, input.accessChanged), { entries } = record
+  const { entries, clients, inputJobs } = entriesOf(jobs, input.accessChanged)
   const revision = phoneInterruptionRevision(jobs, input.retriedJobIds)
   let cached = sources.get(key)
   const prefix = cached && cached.revision === revision && cached.entries.length <= entries.length
@@ -140,7 +139,7 @@ async function read(input) {
     if (typeof input.beforeTurnId !== 'string') throw fail('invalid_args', 'Older timeline needs a turn ID')
     value = await cached.timeline.getOlder({ beforeTurnId: input.beforeTurnId, limit: input.limit })
   }
-  value = identify(value, record, jobs, input.retriedJobIds)
+  value = identify(value, clients, inputJobs, jobs, input.retriedJobIds)
   if (input.trim !== true) return value
   return method === 'snapshot' ? trimSnapshotForTransport(value) : method === 'after' ? trimAfterResultForTransport(value) : trimOlderForTransport(value)
 }
