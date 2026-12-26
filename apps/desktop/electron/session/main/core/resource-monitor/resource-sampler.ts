@@ -8,6 +8,7 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { collectRendererMetrics } from './renderer-metrics';
 import { collectAcpResourceRoots } from '../acp/runtime-process/resource-roots';
+import { resourceSessionLabels } from '../acp/runtime-process/resource-session-labels';
 import { accountProcessTrees, type ResourceProcess, type ResourceProcessRoot } from './process-accounting';
 import { listResourceProcesses, collectLedgerResourceRoots } from './owned-processes';
 import { collectResourceContext } from './context';
@@ -43,19 +44,29 @@ export function sampleOnce(): Promise<ResourceSnapshot> {
   inFlight ??= collectSample().finally(() => { inFlight = null; });
   return inFlight;
 }
+/** A terminal's name: a plain terminal's own; a session terminal's through the one listing source (@@@session-outside-home),
+ * its id's scope being its session. */
+async function ptyLabels(active: ReturnType<typeof ptySessionRegistry.listActiveSessions>): Promise<(ptySessionId: string) => string | undefined> {
+  const scope = (id: string) => parsePtySessionId(id)?.scopeId;
+  const labels = await resourceSessionLabels([...new Set(active.flatMap(a => scope(a.ptySessionId) ?? []))]);
+  const own = new Map(active.flatMap(a => a.metadata?.terminalName ? [[a.ptySessionId, a.metadata.terminalName] as const] : []));
+  return (id) => { const session = scope(id); return own.get(id) ?? (session === undefined ? undefined : labels.get(session)); };
+}
+
 async function collectSample(): Promise<ResourceSnapshot> {
   const active = ptySessionRegistry.listActiveSessions();
+  const labelOf = await ptyLabels(active);
   const { usage: appUsage, processes: electronProcesses } = sampleAppUsage();
   // Keep Windows sampling to its existing roots until it has a native process-tree reader.
   if (process.platform === 'win32') {
     const pids = active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [a.pid] : []);
-    const entries = ptyEntries(active, await samplePidUsage(pids));
+    const entries = ptyEntries(active, labelOf, await samplePidUsage(pids));
     return completeSnapshot(appUsage, electronProcesses, entries, undefined, 'electron-and-pty-roots');
   }
   const roots: ResourceProcessRoot[] = [
     { id: 'electron-main', pid: process.pid, kind: 'electron', label: 'Main' },
     ...electronProcesses.map(p => ({ id: `electron:${p.pid}`, pid: p.pid, kind: 'electron' as const, label: p.name ?? p.type })),
-    ...active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [{ id: a.ptySessionId, pid: a.pid, kind: 'pty' as const, label: a.metadata?.title ?? a.ptySessionId }] : []),
+    ...active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [{ id: a.ptySessionId, pid: a.pid, kind: 'pty' as const, label: labelOf(a.ptySessionId) ?? a.ptySessionId }] : []),
   ];
   const [processes, acpRoots] = await Promise.all([
     listResourceProcesses().catch((cause: unknown) => { throw new ProcessListReadError(cause); }),
@@ -68,7 +79,7 @@ async function collectSample(): Promise<ResourceSnapshot> {
   mergeElectronProcessUsage(electronProcesses, usage);
   const { groups: processGroups, pidsByRoot } = accountProcessTrees(roots, processes, usage);
   const appProcesses = summarizeUnassignedElectron(roots, processGroups, pidsByRoot, electronProcesses, appUsage);
-  const entries = ptyEntries(active, usage, { processes, pidsByRoot });
+  const entries = ptyEntries(active, labelOf, usage, { processes, pidsByRoot });
 
   return completeSnapshot(appUsage, appProcesses, entries, processGroups, 'owned-process-tree', memory);
 }
@@ -105,7 +116,7 @@ function summarizeUnassignedElectron(
 }
 
 function ptyEntries(
-  active: ReturnType<typeof ptySessionRegistry.listActiveSessions>, usage: ProcessUsageMap,
+  active: ReturnType<typeof ptySessionRegistry.listActiveSessions>, labelOf: (ptySessionId: string) => string | undefined, usage: ProcessUsageMap,
   tree?: { processes: ResourceProcess[]; pidsByRoot: Map<string, number[]> },
 ): ResourcePtyEntry[] {
   return active.flatMap(a => {
@@ -122,7 +133,7 @@ function ptyEntries(
     return [{
       ...parsed, ptySessionId: a.ptySessionId, pid: a.pid, ppid: rootUsage?.ppid,
       cpu: stats?.cpu ?? 0, memory: stats?.memory ?? 0,
-      providerId: a.metadata?.providerId, title: a.metadata?.title,
+      providerId: a.metadata?.providerId, title: labelOf(a.ptySessionId),
     }];
   });
 }
