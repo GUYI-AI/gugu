@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { createElectronHostIpc } from '@main/lib/host-ipc';
-import { releaseSubscriptionsOf } from '../../sender-subscriptions';
+import { releaseSubscriptionsOf, releaseWatchingSenders } from '../../sender-subscriptions';
 import { registerRPCRouter } from '@shared/lib/ipc/rpc';
 import { sessionTimelineController } from '../../session-timeline/controller';
 import { workspaceWatches } from './workspace-watches';
@@ -114,4 +114,23 @@ it.each([false, true])('drains every sender subscription before reporting errors
     expect(caught).toBeInstanceOf(AggregateError);
     expect((caught as AggregateError).errors).toEqual([fileError, timelineError]);
   } else expect(caught).toBe(fileError);
+});
+
+it('releases the watches of every document that is still open, one being opened too, whichever release fails', async () => {
+  const handlers = new Map<string, (event: { sender: { id: number } }, ...args: unknown[]) => unknown>();
+  registerRPCRouter({ files: workspaceWatches }, { handle: (name, cb) => { handlers.set(name, cb); } });
+  const watch = (sender: number, id: string) => handlers.get('files.watch')!({ sender: { id: sender } }, 'p', { kind: 'file', workspaceId: 'w', path: 'a.md' }, id);
+  const [first, second, late] = [vi.fn(() => { throw new Error('already closed'); }), vi.fn(), vi.fn()];
+  const opening = Promise.withResolvers<() => void>();
+  rig.watch.mockResolvedValueOnce(first).mockResolvedValueOnce(second).mockReturnValueOnce(opening.promise);
+  await watch(51, 'one');
+  await watch(52, 'two');
+  const pending = watch(52, 'three');
+  await Promise.resolve();
+  expect(() => releaseWatchingSenders()).toThrow('already closed');
+  expect(first).toHaveBeenCalledOnce();
+  expect(second).toHaveBeenCalledOnce();
+  opening.resolve(late);
+  await pending;
+  expect(late).toHaveBeenCalledOnce();
 });

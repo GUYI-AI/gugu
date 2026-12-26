@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUFFER_DEBOUNCE_MS, diffKey, samePathKey } from './model-registry-helpers';
-
-describe('BUFFER_DEBOUNCE_MS', () => {
-  it('waits two seconds before saving a recovery buffer', () => {
-    expect(BUFFER_DEBOUNCE_MS).toBe(2000);
-  });
-});
+import { diffKey, samePathKey } from './model-registry-helpers';
 
 describe('diffKey', () => {
   it('joins the original and modified URIs with ::', () => {

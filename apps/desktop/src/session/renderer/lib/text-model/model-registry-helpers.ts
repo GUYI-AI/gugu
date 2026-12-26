@@ -1,4 +1,5 @@
-export const BUFFER_DEBOUNCE_MS = 2000;
+/** An edit is in the recovery buffer this long after it, however much is typed next: the app can go without closing its files. */
+export const BUFFER_KEEP_DELAY_MS = 500;
 
 export function diffKey(originalUri: string, modifiedUri: string): string {
   return `${originalUri}::${modifiedUri}`;

@@ -12,6 +12,8 @@ import { watchPath } from '../watch-path';
 type Stop = () => void;
 const subscriptions = new Map<number, Map<string, Stop>>();
 
+export const watchingSenders = (): number[] => [...subscriptions.keys()];
+
 export function takeWorkspaceWatches(sender: number): Iterable<Stop> {
   const watches = subscriptions.get(sender);
   subscriptions.delete(sender);

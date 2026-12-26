@@ -639,6 +639,23 @@ describe('TextModelRegistry', () => {
     expect(registry.isDirty(uri)).toBe(true);
   });
 
+  it('keeps edits for recovery while the person goes on typing, one write at a time', async () => {
+    vi.useFakeTimers();
+    fileMocks.saveBuffer.mockClear();
+    const { registry, uri } = await openDirty('typing.md', 'old\n', '');
+    const model = registry.getModelByUri(uri)!;
+    const type = async (times: number) => { for (let i = 0; i < times; i += 1) { model.edit({ from: model.doc.length, insert: 'x' }); await vi.advanceTimersByTimeAsync(100); } };
+    await type(12);
+    expect(fileMocks.saveBuffer).toHaveBeenCalledTimes(2);
+    let finish!: () => void;
+    fileMocks.saveBuffer.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await type(20);
+    expect(fileMocks.saveBuffer).toHaveBeenCalledTimes(3);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'typing.md', 'x'.repeat(32));
+  });
+
   it('keeps recovery writes ordered behind an older in-flight autosave', async () => {
     vi.useFakeTimers();
     fileMocks.saveBuffer.mockClear();

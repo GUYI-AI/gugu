@@ -11,7 +11,7 @@ import { appSourcesRoot, appDataRoot, appsService } from './apps-root'
 import { appProgramRegistry, stopAllAppPrograms, type AppPrograms } from './app-programs'
 import { bundleContentDigest, ensureSessionSnapshot, pruneSessionSnapshots, sessionSnapshotDir } from './app-session-snapshot'
 import { installAppBridgeRelay, requestAppInstallConsent, setAppHostWindowChannel as configureAppHostWindowChannel, type AppHostWindowChannel } from './app-bridge-relay'
-import { pushAppStateToAllSurfaces, pushContextToAllSurfaces } from './app-bridge'
+import { pushAppStateToAllSurfaces, pushContextToAllSurfaces, stopAllPageWatches } from './app-bridge'
 import { runAppAgentAction } from './app-agent-actions'
 import { askInstallInSession } from './consent-in-session'
 import { lookGalleryPicture } from './app-look-picture'
@@ -20,7 +20,7 @@ import { stopAllAppBackgrounds, syncAppBackgrounds } from './app-background'
 import { autoUpdateAtBoot } from './auto-update-apps'
 
 export { installAppBridgeRelay, type AppHostWindowChannel }
-export const appHostShutdown = { stopBackgrounds: stopAllAppBackgrounds, stopPrograms: stopAllAppPrograms }
+export const appHostShutdown = { stopBackgrounds: stopAllAppBackgrounds, stopPrograms: stopAllAppPrograms, stopPageWatches: stopAllPageWatches }
 
 // @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
 // 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import

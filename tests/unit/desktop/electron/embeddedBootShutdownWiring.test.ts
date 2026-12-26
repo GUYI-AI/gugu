@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { ResourceMap } from '../../../../packages/session-core/src/lib/resource-map'
 
 function setup() {
   const order: string[] = []
@@ -29,6 +30,8 @@ function setup() {
     stopResourceSampler: action('resource-sampler'),
     prSyncScheduler: { dispose: action('pr-sync') },
     acpAgentStatusBridge: { dispose: action('acp-status') },
+    releaseWatchingSenders: action('window-watches'),
+    stopAllPageWatches: action('app-page-watches'),
     projectManager: { release: action('project-release'), dispose: action('project-dispose') },
     runtimeManager: { dispose: action('runtime-manager') },
     disposeAcpRuntimeProcess: action('acp-runtime'),
@@ -50,7 +53,7 @@ function setup() {
     exports,
     require: (id: string) => id === 'node:perf_hooks' ? { performance: globals.performance } : globals,
   })
-  const { disposeEmdashModule, setStopDatabaseMaintenance, setStopActivityCollector } = exports.createSessionHostShutdown(globals.stopAllAppBackgrounds, globals.stopAllAppPrograms)
+  const { disposeEmdashModule, setStopDatabaseMaintenance, setStopActivityCollector } = exports.createSessionHostShutdown(globals.stopAllAppBackgrounds, globals.stopAllAppPrograms, globals.stopAllPageWatches)
   setStopActivityCollector(globals.stopActivityCollector)
   setStopDatabaseMaintenance(stopDatabaseMaintenance)
   return { ...globals, dispose: disposeEmdashModule, gate, maintenanceStarted, order }
@@ -68,8 +71,24 @@ describe('embedded session host shutdown', () => {
     await first
     expect(f.order.slice(7)).toEqual([
       'automations', 'extension-programs', 'agent-hooks', 'agent-status', 'resource-sampler', 'pr-sync', 'acp-status',
-      'project-release', 'project-dispose', 'runtime-manager', 'acp-runtime', 'agent-config-runtime', 'scope', 'pty',
+      'window-watches', 'app-page-watches', 'project-release', 'project-dispose', 'runtime-manager', 'acp-runtime', 'agent-config-runtime', 'scope', 'pty',
       'activity', 'view-state', 'index', 'database', 'logs', 'logs',
+    ])
+  })
+
+  it('closes everything after the local runtime while the window and an App page still watch a folder', async () => {
+    const f = setup()
+    const runtimes = new ResourceMap<object>({ teardown: () => { f.order.push('runtime-closed') } })
+    const [byWindow, byPage] = await Promise.all([runtimes.acquire('local', async () => ({})), runtimes.acquire('local', async () => ({}))])
+    f.releaseWatchingSenders.mockImplementationOnce(() => { void byWindow.release() })
+    f.stopAllPageWatches.mockImplementationOnce(() => { void byPage.release() })
+    f.runtimeManager.dispose.mockImplementationOnce(() => runtimes.dispose())
+    f.gate.resolve()
+    const closing = f.dispose()
+    await vi.waitFor(() => expect(f.order).toContain('runtime-closed'))
+    await closing
+    expect(f.order.slice(f.order.indexOf('acp-runtime'))).toEqual([
+      'acp-runtime', 'agent-config-runtime', 'scope', 'pty', 'activity', 'view-state', 'index', 'database', 'logs', 'logs',
     ])
   })
 

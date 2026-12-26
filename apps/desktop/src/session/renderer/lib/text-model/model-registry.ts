@@ -11,7 +11,7 @@ import { EDITOR_CONFIRM_FILE_BYTES } from '@renderer/lib/editor/file-size-limits
 import { HEAD_REF, type GitRef } from '@shared/core/git/types';
 import { gitRefToString, refsEqual } from '@shared/core/git/utils';
 import { buildModelUri, isExternalModelRoot } from './model-uri';
-import { BUFFER_DEBOUNCE_MS, diffKey, samePathKey } from './model-registry-helpers';
+import { BUFFER_KEEP_DELAY_MS, diffKey, samePathKey } from './model-registry-helpers';
 import { readDiskText, type DiskTextRead } from './disk-text-read';
 import type { TextModel } from './text-model';
 import { workspaceBackend, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
@@ -503,7 +503,7 @@ export class TextModelRegistry {
     return uri;
   }
 
-  /** Dirty tracking, content version and the debounced crash-recovery save for one buffer. */
+  /** Dirty tracking, content version and the crash-recovery save for one buffer. */
   private watchBuffer(uri: string, model: TextModel): void {
     this.bufferContentDisposables.set(uri, model.onDidChange(() => {
       if (this.reloadingFromDisk.has(uri)) return;
@@ -519,13 +519,13 @@ export class TextModelRegistry {
   }
 
   private scheduleBufferPersistence(uri: string): void {
-    const previous = this.bufferAutosaveTimers.get(uri);
-    if (previous !== undefined) clearTimeout(previous);
+    if (this.bufferAutosaveTimers.has(uri)) return;
     this.bufferAutosaveTimers.set(uri, setTimeout(() => {
       this.bufferAutosaveTimers.delete(uri);
       const entry = this.modelMap.get(uri);
-      if (entry?.type === 'buffer') this.keepBuffer(uri, entry);
-    }, BUFFER_DEBOUNCE_MS));
+      // One on its way takes what was typed meanwhile (persistBuffer): a long file's does not queue up behind itself.
+      if (entry?.type === 'buffer' && !this.bufferPersistence.has(uri)) this.keepBuffer(uri, entry);
+    }, BUFFER_KEEP_DELAY_MS));
   }
 
   private keepBuffer(uri: string, entry: BufferModelEntry): void {

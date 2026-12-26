@@ -8,13 +8,14 @@
 //   - saving: refused as `content-changed` (someone else's write since this read), read again, merge, write once more.
 //     One save at a time (`saving` while it is on its way); saving again meanwhile is that same save.
 //   - gone: the text stays, and a save makes the file again.
-//   - edits survive a crash: a debounced draft, cleared by a save or by discarding.
+//   - edits survive a crash or a quit: a draft, kept while the person types, cleared by a save or by discarding.
 //
 // Pure, the editor and the file calls handed in: judged in tests/unit/desktop/preinstalledApps/workspaceSourceFile.test.ts.
 
 export const CONFIRM_BYTES = 20 * 1024 * 1024
 export const HARD_MAX_BYTES = 100 * 1024 * 1024
-const DRAFT_DEBOUNCE_MS = 2000
+/** An edit is in the draft this long after it, however much is typed next: the app can go without the page leaving. */
+const DRAFT_DELAY_MS = 500
 
 /** The file's line ending, by majority: lines are kept apart in the document and written back with it. */
 function lineEnding(text) {
@@ -40,6 +41,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
   let buffer = null
   let reloading = false
   let draftTimer = null
+  let keeping = null
   let refreshing = null
   let refreshAgain = false
   let failedOver = null
@@ -62,7 +64,24 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
   }
   const writeDraft = () => {
     cancelDraft()
-    if (self.dirty) void io.draft?.put(value()).catch(onError)
+    if (!io.draft) return
+    // Typed back to what the file says: an earlier draft would bring the text back.
+    if (!self.dirty) return clearDraft()
+    const put = io.draft.put(value()).catch(onError).finally(() => { if (keeping === put) keeping = null })
+    keeping = put
+  }
+  // A long file's draft may take longer to keep than the next edit's wait: one on its way at a time.
+  const scheduleDraft = () => {
+    draftTimer ??= setTimeout(() => {
+      draftTimer = null
+      if (keeping) scheduleDraft()
+      else writeDraft()
+    }, DRAFT_DELAY_MS)
+  }
+  // After the draft on its way, which would put the text back.
+  const clearDraft = () => {
+    if (keeping) void keeping.then(() => { if (!self.dirty) return io.draft.clear() }).catch(onError)
+    else void io.draft?.clear().catch(onError)
   }
   const replaceBuffer = (next) => {
     const mine = buffer.text()
@@ -79,10 +98,13 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
   function applyDisk(content) {
     const incoming = documentText(content)
     const mine = buffer.text()
-    const next = !self.dirty || mine === incoming ? incoming : text.mergeThreeWay(disk, mine, incoming)
+    const edited = self.dirty
+    const next = !edited || mine === incoming ? incoming : text.mergeThreeWay(disk, mine, incoming)
     replaceBuffer(next)
     setDisk(content)
     report({ dirty: next !== disk })
+    // The draft was made against the file as it was: kept as it is, it would undo their change once saved.
+    if (edited) scheduleDraft()
   }
 
   // One read at a time, and one more if the file changed meanwhile: a write shows as two changes (emptied, then filled), and
@@ -156,7 +178,8 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
     cancelDraft()
     // What was typed while it was being written is still unsaved.
     report({ deleted: false, dirty: value() !== content })
-    if (!self.dirty) void io.draft?.clear().catch(onError)
+    if (self.dirty) scheduleDraft()
+    else clearDraft()
     return true
   }
 
@@ -186,8 +209,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
     edited() {
       if (reloading) return
       report({ dirty: value() !== diskValue() })
-      clearTimeout(draftTimer)
-      draftTimer = setTimeout(writeDraft, DRAFT_DEBOUNCE_MS)
+      scheduleDraft()
     },
 
     /** Something changed the file where it is. */
@@ -219,10 +241,10 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
       cancelDraft()
       replaceBuffer(disk)
       report({ dirty: false })
-      void io.draft?.clear().catch(onError)
+      clearDraft()
     },
 
-    /** The page is going: what is unsaved is on its way to the draft, whichever moment the debounce had reached. */
+    /** The page is going: what is unsaved is on its way to the draft, whatever was left of the wait. */
     flush() {
       if (draftTimer !== null) writeDraft()
     },
