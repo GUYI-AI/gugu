@@ -36,8 +36,10 @@ async function open(owner: string | null) {
   const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
   windowLock = { release: releaseHeldDirectories };
   host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
+  expect(host.sessionDataOfAnotherAccount('someone else'), 'none is open yet').toBe(false);
   const dir = host.sessionDataDir();
   expect(host.sessionDataAccountId()).toBe(owner);
+  expect(['someone else', ...(owner ? [owner] : [])].map(host.sessionDataOfAnotherAccount)).toEqual([true, ...(owner ? [false] : [])]);
   return dir;
 }
 

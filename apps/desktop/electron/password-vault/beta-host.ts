@@ -67,10 +67,10 @@ const accounts = new PasswordAccountLifetime<Account>({
     value.sync.sealAdmission()
   },
   async dispose(value) {
-    await value.pull.stop()
-    await value.vault.dispose()
-    await value.sync.close()
+    // Each is ended whatever became of the one before it.
+    try { await value.pull.stop() } finally { try { await value.vault.dispose() } finally { await value.sync.close() } }
   },
+  unclean: error => createLogger('password-vault').error({ code: error instanceof VaultError ? error.code : 'unknown' }, 'password vault of an account that was left did not end cleanly'),
   unavailable,
 })
 const person = Object.freeze({})
@@ -135,10 +135,10 @@ async function createAccount(ownerId: string, host: NativeHost) {
   const port: { sync?: VaultSync } = {}
   const assertPerson = (value: unknown) => { assertCurrent(); if (value !== person) throw unavailable() }
   const { vault } = createVaultStorage({ root, accountId: ownerId, installationBinding: app.getPath('userData'),
-    sync: { publish: change => port.sync ? port.sync.publish(change) : Promise.resolve() },
+    sync: { publish: change => port.sync!.publish(change), opened: vault => port.sync!.opened(vault), wrote: vault => port.sync!.wrote(vault) },
     assertLocalPerson: assertPerson, assertOwnedLocalAgent: assertPerson,
     assertPrivateStorageReady: protection, keys,
-    invalidate: async event => { login.invalidate(); remote.invalidate(); runs.invalidate(event.credentialId) },
+    invalidate: async event => { login.invalidate(); remote.invalidate(); runs.invalidate(event.credentialId); if (event.reason === 'replaced') changed() },
   }, login.sink, async (operation, signal) => {
     if (await host.account() !== ownerId) throw unavailable()
     const result = await access.acquireFeatureGuard(operation, signal)

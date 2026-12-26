@@ -43,7 +43,7 @@ private final class Fixture {
         let owner = UUID().uuidString.lowercased(), install = UUID().uuidString.lowercased()
         binding = .init(ownerId: owner, deviceId: "phone-\(install)-\(owner)", installationId: install)
         store = try .init(root: root.appendingPathComponent("backend"), binding: binding)
-        runtime = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0")
+        runtime = .init(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
         let captured = binding
         lifecycle = .init(root: root.appendingPathComponent("host"), verifiedIdentity: { captured })
         _ = try store.admit("agents", id: agentId, fingerprint: "synthetic-cloud-command") {
