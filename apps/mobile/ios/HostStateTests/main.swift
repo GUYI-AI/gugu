@@ -98,6 +98,8 @@ final class FixtureModel: GuguModelCompleting {
         try reopened.approve(late); try reopened.beginMutation(late); try reopened.cancel(second)
         try reopened.finishMutation(late, result: ["event_id": "known-late-fixture"])
         check(try reopened.job(second.jobId)["status"] as? String == "cancelled")
+        let stoppedAt = try reopened.job(second.jobId)["cancelledAtMs"] as? Int64 ?? 0
+        check(abs(stoppedAt - Int64(Date().timeIntervalSince1970 * 1000)) < 60000)
         let moved = root.appendingPathComponent(owner + "-moved")
         try FileManager.default.moveItem(at: root.appendingPathComponent(owner), to: moved)
         let third = binding(owner: owner, install: install)

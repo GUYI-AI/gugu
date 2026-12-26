@@ -11,6 +11,7 @@
 // transcript draw.
 
 import { useMemo, useSyncExternalStore } from 'react'
+import { DeviceRpcChannelError } from '@gugu/core/cloud/deviceRpcRequester'
 import { sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { upgradeStoredTurnFiles, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
@@ -140,6 +141,8 @@ export function sessionInputKind(deps: {
     failure(error): OutboxFailure {
       if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: 'no-acknowledgement', code: 'no-acknowledgement' }
       if (error instanceof SessionInputFailureError) return { reason: 'unreachable', message: error.failure.code, code: error.failure.code }
+      // The host did not answer the call that opens its line (deviceRpcAttach): for the person who sent it, that machine is offline.
+      if (error instanceof DeviceRpcChannelError && error.reason === 'unreachable') return { reason: 'unreachable', message: 'host-offline', code: 'host-offline' }
       if (error instanceof OutboxRejected) return { reason: error.reason, message: error.message, code: 'send-failed' }
       const message = error instanceof Error ? error.message : String(error)
       // Only the receiving boundary can refuse: anything else is sent again.

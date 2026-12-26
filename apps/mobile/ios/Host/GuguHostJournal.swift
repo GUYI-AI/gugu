@@ -189,13 +189,18 @@ final class GuguHostJournal {
         }
     }
 
+    /// Nothing the runtime reports after this is saved, so the stop writes its own time: how long the reply ran is read from it.
+    private static func cancel(_ job: inout [String: Any]) {
+        job["status"] = "cancelled"; job["cancelledAtMs"] = Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
     func cancel(_ context: GuguHostContext) throws {
         try lock.lock(); defer { lock.unlock() }
         try checkActive(context)
         try update { next in
             var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
             var job = jobs[context.jobId]!
-            job["status"] = "cancelled"
+            Self.cancel(&job)
             jobs[context.jobId] = job
             next["jobs"] = jobs
             var calls = next["calls"] as? [String: [String: Any]] ?? [:]
@@ -354,7 +359,7 @@ final class GuguHostJournal {
             for (id, var job) in jobs where job["usedCalendar"] as? Bool == true {
                 job["contextInvalidated"] = true
                 if ["running", "needs_user"].contains(job["status"] as? String ?? "") {
-                    job["status"] = "cancelled"
+                    Self.cancel(&job)
                     if let raw = job["context"] as? [String: Any] { affected.append(try Self.context(raw)) }
                 }
                 jobs[id] = job
@@ -428,7 +433,7 @@ final class GuguHostJournal {
         try update { next in
             var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
             for (id, var job) in jobs where ["running", "needs_user", "queued"].contains(job["status"] as? String ?? "") {
-                job["status"] = "cancelled"; jobs[id] = job
+                Self.cancel(&job); jobs[id] = job
             }
             var calls = next["calls"] as? [String: [String: Any]] ?? [:]
             for (id, var call) in calls {

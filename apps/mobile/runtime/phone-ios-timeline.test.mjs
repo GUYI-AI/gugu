@@ -75,3 +75,13 @@ test('a failed turn shows its reason in the private chat: the provider error, or
   const result = await readNativeTimeline({ ...input(), jobs: [failed, looped] })
   assert.deepEqual(result.turns.map(turn => [turn.outcome.kind, turn.outcome.detail]), [['error', said], ['error', looped.error]])
 })
+
+test('a stopped reply ran until the stop, and a record without that time claims no end', async () => {
+  const stopped = job('cancelled'), old = job('cancelled')
+  for (const row of [stopped, old]) row.events = [{ type: 'message_end', message: { role: 'user', content: row.prompt, timestamp: 1_000 } }]
+  stopped.cancelledAtMs = 13_000
+  const { turns } = await readNativeTimeline({ ...input(), jobs: [stopped, old] })
+  assert.deepEqual(turns.map(turn => turn.outcome.kind), ['cancelled', 'cancelled'])
+  assert.equal(turns[0].endedAt - turns[0].startedAt, 12_000)
+  assert.equal(turns[1].endedAt, undefined)
+})
