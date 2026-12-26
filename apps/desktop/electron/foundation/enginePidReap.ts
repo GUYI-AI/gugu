@@ -311,7 +311,7 @@ function isPidAliveReal(pid: number): boolean {
   }
 }
 
-function isProcessGroupAliveReal(pgid: number): boolean {
+export function isProcessGroupAliveReal(pgid: number): boolean {
   if (process.platform === 'win32') return isPidAliveReal(pgid)
   try {
     process.kill(-pgid, 0)

@@ -153,7 +153,7 @@ export class LocalTerminalProvider implements TerminalProvider {
     if (this.ptysBySession.has(ptySessionId)) return;
     const tmuxEnabled = await this.resolveTmuxSetting();
     if (tmuxEnabled && process.platform !== 'win32') {
-      await assertTmuxAvailable(this.ctx, `terminal ${terminal.id}`, makeTmuxSessionName(ptySessionId));
+      await assertTmuxAvailable(this.ctx, `terminal ${terminal.id}`);
     }
     const shellProfile = await this.getSessionShellProfile(ptySessionId, shellIntent);
 

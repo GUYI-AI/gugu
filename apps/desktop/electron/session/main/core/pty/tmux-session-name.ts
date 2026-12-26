@@ -4,6 +4,7 @@ import type { IExecutionContext } from '@gugu/session-core/exec';
 import { log } from '@main/lib/logger';
 import { quoteShellArg } from '../../../../foundation/shell-escape';
 import { writeTerminalStart } from './terminal-start-file';
+import { earlierTmuxServerEnded } from './tmux-backend-startup-sweep';
 
 export const TMUX_SESSION_PREFIX = 'gugu-';
 const TMUX_HISTORY_LIMIT = 100_000;
@@ -104,21 +105,11 @@ export function tmuxExecArgs(
   return { command: invocation.command, args: [...invocation.argsPrefix, ...args] };
 }
 
-/** Terminals whose engine could not be ended when their tmux server was closed, each with whether it still runs. */
-const stillRunning = new Map<string, () => boolean>();
-
-export function holdTmuxSessionWhile(sessionName: string, engineRuns: () => boolean): void {
-  stillRunning.set(sessionName, engineRuns);
-}
-
-/** Asked before every start in tmux. A second engine on a conversation the first may still write is refused. */
 export async function assertTmuxAvailable(
   ctx: Pick<IExecutionContext, 'supportsLocalSpawn' | 'exec'>,
-  context: string,
-  sessionName: string
+  context: string
 ): Promise<void> {
-  if (stillRunning.get(sessionName)?.()) throw new Error(`${context}: its earlier engine is still running`);
-  stillRunning.delete(sessionName);
+  if (ctx.supportsLocalSpawn) await earlierTmuxServerEnded();
   const { command, args } = tmuxExecArgs(ctx, ['-V']);
   try {
     await ctx.exec(command, args);

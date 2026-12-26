@@ -195,7 +195,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
       return daemon
     } catch (error) {
       droidLogger().warn({ sessionId: binding.sessionId, err: String(error) }, '接回 tmux 里的 droid daemon 失败 —— 收掉它,新起一台')
-      await survivor.terminate().catch(() => undefined)
+      await survivor.terminate()
       return null
     }
   }

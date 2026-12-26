@@ -480,7 +480,7 @@ export class LocalSessionProvider implements SessionProvider {
     attempt.tmuxEnabled = await this.resolveTmuxSetting();
     mark('tmux-setting');
     if (attempt.tmuxEnabled && process.platform !== 'win32') {
-      await assertTmuxAvailable(this.ctx, `session ${session.id}`, makeTmuxSessionName(attempt.ptySessionId));
+      await assertTmuxAvailable(this.ctx, `session ${session.id}`);
     }
     // A detached tmux attachment does not prove that its child process ended, so
     // onExit cannot validate identity there. The next start is the

@@ -451,7 +451,7 @@ async function launchCodexPty(
           { sessionId: info.sessionId, err: String(error) },
           '接回 tmux 里的 codex app-server 失败 —— 收掉它,新起一台',
         )
-        await survivor.terminate().catch(() => undefined)
+        await survivor.terminate()
         session = makeSession()
       }
     }
