@@ -102,7 +102,9 @@ const targetArgs = new Set(process.argv.slice(2))
 const isWindowsOnlyBuild =
   (targetArgs.has('--win') || targetArgs.has('-w')) &&
   !(targetArgs.has('--mac') || targetArgs.has('-m') || targetArgs.has('--linux') || targetArgs.has('-l'))
-const extraResources = [{ from: 'mise-bundle/${os}-${arch}', to: 'mise-bundle', filter: ['**/*'] }]
+// @@@installer-compressed-mise - mise.exe is a quarter of the Windows installer as ZIP. The installer carries it outside
+// the ZIP under its own LZMA instead (build-resources/nsis/zip-transaction.nsh) and writes it to this same place.
+const extraResources = [{ from: 'mise-bundle/${os}-${arch}', to: 'mise-bundle', filter: isWindowsOnlyBuild ? ['**/*', '!mise/bin/mise.exe'] : ['**/*'] }]
 // 远程隧道的中转客户端 frpc(scripts/build/build-frpc-bundle.mjs,版本与哈希钉在 scripts/frpc-release.json):
 // 打包前由下面的 beforePack 按目标平台取好,运行时在 Resources/frpc-bundle/ 找(electron/server/frpc-runner.ts)。
 extraResources.push({ from: 'frpc-bundle/${os}-${arch}', to: 'frpc-bundle', filter: ['**/*', '!release.json'] })
@@ -478,17 +480,21 @@ module.exports = {
     '!**/node_modules/better-sqlite3/build/Release/test_extension.node',
     '!node_modules/**/deps/**/*.{c,h,cc,cpp,hpp}',
     '!node_modules/**/*.{ts,mts,cts}',
-    // @@@target-prebuilds - only the target's native prebuilds ship (the rebuilt Release/conpty payload stays).
+    // @@@one-native-copy - beforePack rebuilds node-pty and better-sqlite3 for the target, and both load build/Release
+    // first (Windows' conpty payload is restored into it). The other copies never load: npm's prebuilds, the
+    // bin/<platform>-<arch>-<abi> copy electron-rebuild leaves, and node-pty's vendored conpty for both architectures.
     // ❌ Never as a mac/win/linux `files` list: a platform list of only `!` patterns makes electron-builder
     // add `**/*` and pack the whole checkout (0.3.1 betas shipped the repo and the CD overlay that way).
-    '!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**',
-    // SQLite 13 prefers our verified per-arch Release build; do not ship eight unused npm prebuilds.
-    '!**/node_modules/better-sqlite3/prebuilds/**',
+    '!**/node_modules/{node-pty,better-sqlite3}/{prebuilds,bin}/**',
+    '!**/node_modules/node-pty/third_party/**',
     '!**/node_modules/@parcel/watcher-!(${platform}-${arch}*)/**',
     // sharp draws image previews in plain-Node processes only (the headless server, the phone); the desktop is Electron
     // and draws with nativeImage (main.ts), so sharp and its libvips never ship in the desktop package.
     '!**/node_modules/sharp/**',
     '!**/node_modules/@img/**',
+    // Reading matter for people: cursor-history's readme pictures and translations, and what `npm help` opens.
+    '!**/node_modules/cursor-history/docs/**',
+    '!**/node_modules/npm/{docs,man}/**',
   ],
   // @@@kill-asar (#2299 / 0.2.26 闪退治本) — asar 关闭:整个 app 落地为 Contents/Resources/app/ 一棵
   // 真实目录树,不再有 app.asar(虚拟 fs)+ app.asar.unpacked(真实旁挂)的「双世界」。原本 asarUnpack

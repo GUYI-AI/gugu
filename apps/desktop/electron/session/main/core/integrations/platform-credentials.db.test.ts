@@ -197,7 +197,7 @@ async function device(
   platform: Platform,
   name: string,
   clock = { now: 1_000_000 },
-  options: { noPlatform?: boolean; requestTimeoutMs?: number; listTimeoutMs?: number } = {}
+  options: { noPlatform?: boolean; requestTimeoutMs?: number; listTimeoutMs?: number; accountsAreOwn?: () => Promise<boolean> } = {}
 ) {
   const fixture = await openRegistryFixture('empty');
   opened.push(fixture);
@@ -214,6 +214,7 @@ async function device(
         ...(options.requestTimeoutMs ? { requestTimeoutMs: options.requestTimeoutMs } : {}),
       }),
     installationRunsNoPlatform: () => Boolean(options.noPlatform),
+    accountsAreOwn: options.accountsAreOwn ?? (async () => true),
     accounts: fixture.registry,
     providers: platformCustodyProviders,
     log: { info: (...args: unknown[]) => logs.push(args), warn: (...args: unknown[]) => logs.push(args) },
@@ -398,6 +399,24 @@ describe('credentials the platform keeps (#921)', () => {
     await c.service.refresh({ maxAgeMs: 0 });
     expect(platform.requests.filter((request) => request.method === 'PUT')).toHaveLength(2);
     expect(JSON.stringify(c.logs)).not.toContain(GOOD);
+  });
+
+  it('leaves the connections on this device as they are while another account is signed in', async () => {
+    const platform = fakePlatform();
+    const own = { value: false };
+    const c = await device(platform, 'C', undefined, { accountsAreOwn: async () => own.value });
+    await c.fixture.registry.upsertAccount({ providerId: 'amap', accountId: 'default', secret: JSON.stringify({ apiKey: GOOD }) });
+    for (const stored of [false, true]) {
+      if (stored) platform.saved.set('amap', { apiKey: BAD, rejected: false });
+      expect(await c.service.refresh({ maxAgeMs: 0 })).toBe(false);
+      expect(c.fixture.secretStore.secrets.get(AMAP_SECRET_REF)).toBe(JSON.stringify({ apiKey: GOOD }));
+      expect((await c.fixture.registry.listAccounts('amap')).map((row) => row.meta?.credentialSource)).not.toContain('platform');
+    }
+    expect(platform.requests.filter((request) => request.method === 'PUT')).toEqual([]);
+    platform.saved.delete('amap');
+    own.value = true;
+    await lookedInTheBackground(c);
+    expect(platform.saved.get('amap')?.apiKey).toBe(GOOD);
   });
 
   it('only an installation without the platform service keeps the key on this computer, and reaches AMap from here', async () => {
@@ -678,6 +697,7 @@ describe('credentials the platform keeps (#921)', () => {
     const service = new PlatformCredentialService({
       client: async () => null,
       installationRunsNoPlatform: () => true,
+      accountsAreOwn: async () => true,
       accounts: fixture.registry,
       providers: () => {
         throw new TypeError("Cannot read properties of undefined (reading 'auth')");
@@ -988,7 +1008,7 @@ describe('credentials the platform keeps, before the installation answers capabi
         override: null, supabaseUrl: 'https://db.test',
         build: (baseUrl) => createPlatformIntegrationsClient({ baseUrl, accessToken: async () => 'A-session-2', anonKey: 'anon', fetch: platform.fetchImpl }),
       }),
-      installationRunsNoPlatform,
+      installationRunsNoPlatform, accountsAreOwn: async () => true,
       accounts: registry, providers: platformCustodyProviders, log: { info: () => {}, warn: () => {} }, now: () => 2_000_000,
     });
     return { service, answer };
@@ -1040,7 +1060,7 @@ describe('credentials the platform keeps, before the installation answers capabi
     const service = new PlatformCredentialService({
       client: () => installationPlatformClient({ override: null, supabaseUrl: 'https://db.test',
         build: (baseUrl) => createPlatformIntegrationsClient({ baseUrl, accessToken: async () => 'A-session-2', anonKey: 'anon', fetch: platform.fetchImpl }) }),
-      installationRunsNoPlatform, accounts: registry, providers: platformCustodyProviders, log: { info: () => {}, warn: () => {} }, now: () => 2_000_000,
+      installationRunsNoPlatform, accountsAreOwn: async () => true, accounts: registry, providers: platformCustodyProviders, log: { info: () => {}, warn: () => {} }, now: () => 2_000_000,
     });
     const requests = platform.requests.length;
     expect(service.custody('amap')).toBe('local');

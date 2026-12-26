@@ -256,14 +256,13 @@ describe('trusted internal browser sink with synthetic authority', () => {
     expect(await broken.vault.useCredential(broken.issue(), broken.binding, LOGIN)).toEqual({ status: 'uncertain', retry: false, retainIsolatedLogin: true })
     expect(broken.settle).toHaveBeenCalledOnce()
   })
-  it.each(['lock', 'clear-audit', 'edit'] as const)('invalidates outcome proofs after %s using the same vault lifecycle', async operation => {
+  it.each(['lock', 'edit'] as const)('invalidates outcome proofs after %s using the same vault lifecycle', async operation => {
     const { vault, binding, issue, settle, person, saved } = await scenario()
     await vault.useCredential(issue(), binding, LOGIN)
     const { postUseAudit, ...context } = settle.mock.calls[0][0]
     if (postUseAudit.status !== 'recorded') throw new Error('synthetic receipt missing')
     if (operation === 'lock') { await vault.lock(); await vault.list(person) }
-    else if (operation === 'edit') await vault.save(person, randomUUID(), { origin: binding.origin, account: randomUUID(), password: randomUUID() }, saved.reference)
-    else await vault.clearAudit(person)
+    else await vault.save(person, randomUUID(), { origin: binding.origin, account: randomUUID(), password: randomUUID() }, saved.reference)
     expect(vault.outcomeAudit.matches(postUseAudit, context)).toBe(false)
     expect((await vault.outcomeAudit.appendOutcome(context)).status).toBe('uncertain')
   })

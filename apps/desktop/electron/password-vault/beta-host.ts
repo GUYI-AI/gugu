@@ -67,10 +67,10 @@ const accounts = new PasswordAccountLifetime<Account>({
     value.sync.sealAdmission()
   },
   async dispose(value) {
-    await value.pull.stop()
-    await value.vault.dispose()
-    await value.sync.close()
+    // Each is ended whatever became of the one before it.
+    try { await value.pull.stop() } finally { try { await value.vault.dispose() } finally { await value.sync.close() } }
   },
+  unclean: error => createLogger('password-vault').error({ code: error instanceof VaultError ? error.code : 'unknown' }, 'password vault of an account that was left did not end cleanly'),
   unavailable,
 })
 const person = Object.freeze({})
