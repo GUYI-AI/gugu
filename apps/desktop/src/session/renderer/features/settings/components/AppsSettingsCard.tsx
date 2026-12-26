@@ -12,7 +12,6 @@ import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Cloud, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
 import { useCapability } from '@/lib/installationCapabilities';
-import { CloudComputerPane } from '@/components/cloudComputer/CloudComputerPane';
 import { openSidebarSession } from '@renderer/features/sidebar/sidebar-session-item';
 import type { Expert } from '@/lib/experts';
 import type { Forging } from '@renderer/features/apps/panel/expert-forge';
@@ -21,7 +20,7 @@ import { expertChoices, pickExpert } from '@renderer/features/sessions/expert-ch
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { action } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { useDebounce } from '@renderer/lib/hooks/useDebounce';
 import { useLibraryHost } from '@renderer/features/library/library-host';
@@ -115,6 +114,9 @@ import {
   type MarketSubject,
   type ShelfState,
 } from './apps-settings-derive';
+
+// 打开那一栏才读它:账单、登录客户端都随它来。
+const CloudComputerPane = lazy(() => import('@/components/cloudComputer/CloudComputerPane').then((module) => ({ default: module.CloudComputerPane })));
 
 export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgentDetail, installedPage, renderInstalledApps, onOpenInstalledApp }: {
   onOpenAgentDetail?: (agentId: string) => void;
@@ -1021,14 +1023,14 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     return (
       <div className="mk flex flex-col" data-testid="apps-computer" ref={rootRef}>
         {tabsRow}
-        <CloudComputerPane
+        <Suspense fallback={null}><CloudComputerPane
           onNewAgent={(deviceId, prompt) => {
             if (prompt) composerDrafts.set(NEW_SESSION_DRAFT_KEY, prompt);
             remoteHostsStore.requestNewSession(deviceId);
             navigate('new-session');
           }}
           onOpenAgent={(agent) => openSidebarSession(agent.projectId, agent.conversationId)}
-        />
+        /></Suspense>
       </div>
     );
   }
