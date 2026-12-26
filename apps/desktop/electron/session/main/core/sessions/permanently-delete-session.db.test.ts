@@ -305,6 +305,11 @@ describe('permanentlyDeleteSessions', () => {
 
   it('a local delete that fails leaves no tombstone: the session keeps its journal and receipts, and a retry deletes it', async () => {
     insertSession('stuck', { removed: 'agent-stuck', providerSessionId: 'provider-stuck' });
+    insertSession('stuck-other', { archived: false });
+    const keys = (id: string) => [`native-conversation-activity:${id}`, `native-conversation-read:${id}`];
+    const all = [...keys('stuck'), ...keys('stuck-other')].sort();
+    const put = fixture.sqlite.prepare('INSERT INTO kv (key, value, updated_at) VALUES (?, ?, 0)');
+    for (const key of all) put.run(key, '{}');
     fixture.sqlite.exec(`CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions WHEN OLD.id = 'stuck' BEGIN SELECT RAISE(ABORT, 'disk said no'); END;`);
 
     const outcome = await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'stuck' }]);
@@ -312,8 +317,10 @@ describe('permanentlyDeleteSessions', () => {
     expect(outcome.failed).toEqual([{ projectId: 'p1', sessionId: 'stuck', reason: 'failed' }]);
     expect(exists('stuck')).toBe(true);
     expect(kvKeys('fork-capture-tombstone:')).toEqual([]);
+    expect(kvKeys('native-conversation-').sort()).toEqual(all);
     fixture.sqlite.exec('DROP TRIGGER refuse_delete');
     expect((await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'stuck' }])).deleted).toHaveLength(1);
+    expect(kvKeys('native-conversation-').sort()).toEqual(keys('stuck-other'));
     expect(kvKeys('fork-capture-tombstone:').sort()).toEqual(['fork-capture-tombstone:provider-stuck', 'fork-capture-tombstone:stuck']);
   });
 
