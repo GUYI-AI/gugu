@@ -35,7 +35,8 @@ export function dashboardSharesLogin(): boolean {
   return typeof __GUGU_SERVER_CHANNEL__ === 'string' && __GUGU_SERVER_CHANNEL__ === 'stable'
 }
 
-export type DashboardSection = 'topup'
+/** `computer`:去买(或续)这一种云电脑,面板按地址里的 `?computer=` 出那张结账页。 */
+export type DashboardSection = 'topup' | { computer: string }
 
 /**
  * 面板地址。带 token_hash 时放进 fragment(#handoff=…):fragment 不进服务器日志、不进 Referer;
@@ -43,6 +44,7 @@ export type DashboardSection = 'topup'
  * 怎么打开见 `openDashboard`(./openDashboard.ts)。
  */
 export function dashboardUrl(section?: DashboardSection, tokenHash?: string | null): string {
-  const parts = [section, tokenHash ? `handoff=${encodeURIComponent(tokenHash)}` : null].filter(Boolean)
-  return parts.length ? `${GUGU_BILLING_URL}#${parts.join('&')}` : GUGU_BILLING_URL
+  const query = typeof section === 'object' ? `?computer=${encodeURIComponent(section.computer)}` : ''
+  const parts = [typeof section === 'string' ? section : null, tokenHash ? `handoff=${encodeURIComponent(tokenHash)}` : null].filter(Boolean)
+  return `${GUGU_BILLING_URL}${query}${parts.length ? `#${parts.join('&')}` : ''}`
 }

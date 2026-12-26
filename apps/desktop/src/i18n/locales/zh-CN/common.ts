@@ -43,7 +43,12 @@ export default {
       "wake_incomplete": "准备未完成，请稍后重试。",
       "sleep_incomplete": "操作未完成，请稍后重试。",
       "close_incomplete": "关闭未完成，请重试。",
-      "computer_lost": "云服务商已回收你的咕咕，原有数据无法恢复。"
+      "computer_lost": "云服务商已回收你的咕咕，原有数据无法恢复。",
+      "expired": "云电脑已到期，续费后继续使用。",
+      "refund_due": "云电脑没有开成，钱已退或正在退给你。",
+      "refund_pending": "这一期正在退款，不能再开。",
+      "account_banned": "账号已停用，云电脑不能使用。",
+      "account_unsupported": "这个账号不能使用云电脑。"
     }
   },
   "machineNotice": {

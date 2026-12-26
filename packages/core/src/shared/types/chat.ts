@@ -334,6 +334,8 @@ export interface Device {
    * `deviceAcceptsWork`。不是云电脑 = 缺席。
    */
   cloud_computer?: CloudComputerPresence
+  /** 这台是账号买来的云电脑(管家报了它的配置):它是一台给人用的机器,和别的机器一样列出、可选。不是 = 缺席。 */
+  cloud_computer_bought?: true
 }
 
 /** 摘要里的一条会话。只有状态，没有正文 —— 「内容不在手机落库」那条边界没有放开。 */
