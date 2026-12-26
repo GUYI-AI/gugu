@@ -36,8 +36,8 @@ export interface BoxSystem {
   lostProgram(files: Iterable<string>): Promise<string | undefined>;
   /** The app a program is a part of. */
   bundle(file: string): string | undefined;
-  /** Where the programs are that those in /usr/bin only stand for, and look up at each start. */
-  behindUsrBin(): Promise<string | undefined>;
+  /** Done outside before a box whose programs get these variables. */
+  prepare(env: NodeJS.ProcessEnv): Promise<void>;
   /** srt's command, with what srt leaves open here closed. */
   closed(argv: readonly string[]): readonly string[];
   whyRefused(): Promise<{ said: 'ubuntu' | 'denied'; command?: string }>;
@@ -179,9 +179,9 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, ke
  */
 export async function boxedGit(launcher: string, git: string, place: Pick<AgentSandboxPlan, 'write' | 'read' | 'keep'>, words: Words, load: SrtLoader = loadSrt): Promise<string> {
   const srt = await startSrt(load, words), home = homedir();
+  await here().prepare(process.env);
   const settings = here().ruled([join(home, '.gitconfig'), join(home, '.config/git')]);
-  const behind = await here().behindUsrBin(), program = behind && git === '/usr/bin/git' ? join(behind, 'git') : git;
-  const argv = await wrapped(srt, `eval "exec ${quote(program)} $GUGU_GIT_ARGS"`, home,
+  const argv = await wrapped(srt, `eval "exec ${quote(git)} $GUGU_GIT_ARGS"`, home,
     { ...place, read: [...place.read, ...settings, ...await programFolders([git], home, words)], hide: [] });
   await writeFile(launcher, `#!/bin/bash
 q="'" escaped="'\\''"
@@ -209,12 +209,12 @@ export async function boxed(
 
   const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home, plan.failed);
 
-  const tools = await here().behindUsrBin();
+  await here().prepare({ ...spawn.env, HOME: plan.write[1] });
   // Set inside, over what srt sets there. The home folder is the session's own: npm and others keep caches in it. srt's temp
   // folder is one for all sessions, and its NO_PROXY sends local addresses past the proxy, the only way to Gugu's ports.
   // Node and electron's installer use a proxy only when told to.
   const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=', 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
-    `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`, ...tools ? [`PATH=${(spawn.env.PATH ?? '').replace(/(?<=^|:)\/usr\/bin(?=:|$)/, `${tools}:/usr/bin`)}`] : []];
+    `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
   const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '), spawn.cwd,
     { ...plan, read: [...plan.read, ...programs, ...await toolFolders(spawn.env.PATH ?? '', home)] }, commandId);
   return {

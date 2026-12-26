@@ -21,7 +21,7 @@ export const linux: BoxSystem = {
     return undefined;
   },
   bundle: () => undefined,
-  behindUsrBin: async () => undefined,
+  prepare: async () => undefined,
   closed: (argv) => argv,
   async whyRefused() {
     const ubuntu = await readFile('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').then((on) => on.trim() === '1', () => false);
