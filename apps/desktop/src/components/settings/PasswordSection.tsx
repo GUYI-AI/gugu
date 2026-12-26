@@ -336,7 +336,7 @@ function GrantsPage({ item, busy, run, go, error, actionsHost }: ScreenProps & {
 function GrantLevel({ name, level, disabled, onChange }: { name: string; level: PasswordLevel; disabled: boolean; onChange: (level?: PasswordLevel) => void }) {
   const { t } = useTranslation('settings')
   return <Select<PasswordLevel | 'revoke'> value={level} disabled={disabled} onValueChange={next => { if (next && next !== level) onChange(next === 'revoke' ? undefined : next) }}>
-    <SelectTrigger size="sm" aria-label={`${t('passwords.permission')} ${name}`}><SelectValue>{t(LEVEL[level])}</SelectValue></SelectTrigger>
+    <SelectTrigger aria-label={`${t('passwords.permission')} ${name}`}><SelectValue>{t(LEVEL[level])}</SelectValue></SelectTrigger>
     <SelectContent align="end" alignItemWithTrigger={false}>
       {(['read', 'write'] as const).map(value => <SelectItem key={value} value={value}>{t(LEVEL[value])}</SelectItem>)}
       <SelectItem value="revoke" className="text-[var(--menu-danger)]">{t('passwords.revoke')}</SelectItem>
