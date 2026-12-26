@@ -18,7 +18,7 @@ import {
   createAcpAgentConnection,
   type AcpConnectionError,
 } from './acp-agent-connection';
-import { sandboxAcpSpawn } from '../sandbox/sandbox-acp-spawn';
+import { boxed } from '../../box/box';
 
 type AcpConnectionProcessHost = Pick<AcpProcessHost, 'spawn' | 'spawnTerminal'>;
 
@@ -185,7 +185,7 @@ async function provisionAcpConnection(
   // Sandbox off: the same spawn object comes back untouched. On: srt wraps it or the start fails here.
   let launch: AgentHostAcpSpawn;
   try {
-    launch = await sandboxAcpSpawn(spawn.data, input.runContext.sandbox, scope);
+    launch = await boxed(spawn.data, input.runContext.sandbox, scope);
   } catch (error) {
     throw acpErr.spawnFailed(toSerializedError(error)).error;
   }

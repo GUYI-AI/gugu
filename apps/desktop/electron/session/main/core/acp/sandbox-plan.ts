@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, sep } from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
+import { asRoot, boxSupported } from '@gugu/session-runtime/box';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
@@ -32,13 +33,12 @@ export async function requireOwnAgentSession(sessionId: string, providerSessionI
 
 /** This harness's sandbox declaration on this computer; undefined = not tried there, so it cannot be turned on. */
 export const harnessSandbox = (providerId: string): HarnessSandbox | undefined =>
-  process.platform === 'win32' ? undefined : getPlugin(providerId).capabilities.sessionBundle.sandbox;
+  boxSupported() ? getPlugin(providerId).capabilities.sessionBundle.sandbox : undefined;
 
 export function requireHarnessSandbox(providerId: string): HarnessSandbox {
   const declared = harnessSandbox(providerId);
   if (!declared) throw new HarnessStartupError(hostText(sessionHostCopy().sandbox.untested, { agent: getPlugin(providerId).metadata.name }));
-  // Root reads what file permissions keep from everyone else, all over the system folders the sandbox leaves readable.
-  if (process.getuid?.() === 0) throw new HarnessStartupError(sessionHostCopy().sandbox.root);
+  if (asRoot()) throw new HarnessStartupError(sessionHostCopy().sandbox.root);
   return declared;
 }
 

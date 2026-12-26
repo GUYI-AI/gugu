@@ -118,7 +118,7 @@ export const agentRunContextSchema = z.object({
    * 在主进程算,理由同 `cli`:配对要读版本、可能要下载,worker 看不见也不该自己做。
    */
   acpAdapterEntry: z.string().optional(),
-  /** Absent = sandbox off, and the launch is exactly the one Gugu makes without a sandbox (`sandboxAcpSpawn`). */
+  /** Absent = sandbox off, and the launch is exactly the one Gugu makes without a sandbox (`@@@box`). */
   sandbox: agentSandboxPlanSchema.optional(),
 });
 

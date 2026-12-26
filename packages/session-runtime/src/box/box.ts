@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
@@ -11,15 +11,45 @@ import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-conte
 import { diskWindowsShimReader, resolvePosixNodeScriptEntry } from '@gugu/session-core/exec';
 import type { AgentHostAcpSpawn } from '@gugu/session-core/agents/plugins';
 import type { Scope } from '@gugu/session-wire/util';
+import { linux } from './linux';
+import { mac } from './mac';
+import { NOT_INTERNET, onInternet } from './network';
 
 /**
- * @@@agent-sandbox - the one place an ACP launch is put inside srt (sandbox-runtime).
+ * @@@box - the one place an engine is put inside srt (sandbox-runtime), and the one that knows how systems differ.
  *
  * No plan (the sandbox is off) returns the very spawn it was given and never loads srt. With one, the engine and every
- * command it runs can write the plan's folders, read those plus the programs themselves, and reach only Gugu's own
- * local ports. Those services hold the real model keys, so no real key is inside. Whatever stops the sandbox from
- * starting fails the launch; it never runs unsandboxed instead.
+ * command it runs can write the plan's folders, read those plus the programs themselves, and reach the internet and
+ * Gugu's own local services, but nothing else on this computer or its network. Those services hold the real model keys, so
+ * no real key is inside. Whatever stops the box from starting fails the launch; it never runs without one instead.
  */
+export interface BoxSystem {
+  /** Folders at the top of the disk that programs need. All else there is the person's, a data disk too. */
+  system: ReadonlySet<string>;
+  /** Temp folders inside those. */
+  temp: readonly string[];
+  /** What programs need in the others. */
+  needed: readonly string[];
+  /** Of what may not be written, what this system can refuse. */
+  keep(paths: readonly string[]): readonly string[];
+  /** A program that could not be found inside. */
+  lostProgram(files: Iterable<string>): Promise<string | undefined>;
+  /** The app a program is a part of. */
+  bundle(file: string): string | undefined;
+  /** srt's command, with what srt leaves open here closed. */
+  closed(argv: readonly string[]): readonly string[];
+  whyRefused(): Promise<{ said: 'ubuntu' | 'denied'; command?: string }>;
+}
+
+const SYSTEMS: Partial<Record<NodeJS.Platform, BoxSystem>> = { linux, darwin: mac };
+export const boxSupported = (): boolean => SYSTEMS[process.platform] !== undefined;
+/** Root reads what file permissions keep from everyone else, all over the system folders the box leaves readable. */
+export const asRoot = (): boolean => process.getuid?.() === 0;
+function here(): BoxSystem {
+  const system = SYSTEMS[process.platform];
+  if (!system) throw new Error(`No box on ${process.platform}`);
+  return system;
+}
 
 type Srt = typeof import('@anthropic-ai/sandbox-runtime').SandboxManager;
 export type SrtLoader = () => Promise<Srt>;
@@ -38,13 +68,13 @@ function startSrt(load: SrtLoader, words: Words): Promise<Srt> {
     if (missing.length) throw failure(words.missing, { missing: missing.join('; ') });
     await srt.initialize(
       {
-        // Only local ports are ever allowed: none of them goes through the person's own proxy.
-        network: { allowedDomains: [], deniedDomains: [], parentProxy: { noProxy: '127.0.0.1,localhost' } },
+        // Checked again as it connects: by then a name can have another address.
+        network: { allowedDomains: [], deniedDomains: [], deniedResolvedAddresses: NOT_INTERNET },
         filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
         allowPty: true,
       },
-      // No prompt: an address that is not on this launch's list is refused.
-      async () => false
+      // Asked for each place that is not one of Gugu's own services.
+      async ({ host }) => await onInternet(host) || { allow: false, reason: 'Gugu\'s sandbox reaches the internet, but not this computer or its local network' }
     );
     await tryOnce(srt, words);
     return srt;
@@ -53,9 +83,6 @@ function startSrt(load: SrtLoader, words: Words): Promise<Srt> {
   return ready;
 }
 
-/** Lets bwrap alone past Ubuntu's rule against user namespaces (on since 23.10), for good. Tried on Ubuntu 24.04. */
-const ALLOW_BWRAP = String.raw`printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap`;
-
 /** A container, or a Linux that keeps programs from making their own sandbox, has all srt asks for and still cannot start one. */
 async function tryOnce(srt: Srt, words: Words): Promise<void> {
   const { argv } = await srt.wrapWithSandboxArgv('true');
@@ -63,33 +90,24 @@ async function tryOnce(srt: Srt, words: Words): Promise<void> {
     await promisify(execFile)(argv[0]!, argv.slice(1));
   } catch (error) {
     console.warn('sandbox: a first try did not start', String((error as { stderr?: unknown }).stderr ?? error).trim());
-    const ubuntu = await readFile('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').then((on) => on.trim() === '1', () => false);
-    throw failure(ubuntu ? words.ubuntu : words.denied, { command: ALLOW_BWRAP }, error);
+    const { said, command = '' } = await here().whyRefused();
+    throw failure(words[said], { command }, error);
   } finally {
     srt.cleanupAfterCommand();
   }
 }
 
-/** What stays readable at the top of the disk: programs need it. All else there is the person's, a data disk too. */
-const SYSTEM = new Set(process.platform === 'darwin'
-  ? ['bin', 'sbin', 'usr', 'etc', 'opt', 'var', 'dev', 'nix', 'run', 'private', 'cores', 'System', 'Library', 'Applications', '.vol', '.file', '.nofollow', '.resolve']
-  : ['bin', 'sbin', 'lib', 'lib32', 'lib64', 'libx32', 'usr', 'etc', 'opt', 'nix', 'snap', 'dev', 'proc', 'sys']);
-/** Temp folders inside those, on macOS. */
-const SHARED_TEMP = ['/private/tmp', '/private/var/tmp', '/private/var/folders'];
-/** NixOS keeps its programs in the first; /etc/resolv.conf often points into the second. */
-const SYSTEM_IN_RUN = ['/run/current-system', '/run/systemd/resolve'];
-
 const existing = (paths: readonly string[]) => paths.filter((path) => existsSync(path));
 const privateFolders = async (home: string) => [...new Set([
-  ...(await readdir('/')).filter((name) => !SYSTEM.has(name)).map((name) => `/${name}`), ...existing(SHARED_TEMP), home, tmpdir(),
+  ...(await readdir('/')).filter((name) => !here().system.has(name)).map((name) => `/${name}`), ...here().temp, home, tmpdir(),
 ])];
 
 const isWithin = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 
 /** The folder a program loads its own files from: its app bundle, its node_modules, its package, or just its folder. */
 function programFolder(file: string, home: string): string {
-  // A macOS bundle, or one version of an engine Gugu installed: never the folder above, which holds the other engines.
-  const whole = /^.*?\.app(?=\/)|^.*\/mise\/data\/installs\/[^/]+\/[^/]+(?=\/)/.exec(file)?.[0];
+  // One version of an engine Gugu installed: never the folder above, which holds the other engines.
+  const whole = here().bundle(file) ?? /^.*\/mise\/data\/installs\/[^/]+\/[^/]+(?=\/)/.exec(file)?.[0];
   if (whole) return whole;
   const modules = file.indexOf('/node_modules/');
   if (modules > 0) return file.slice(0, modules + '/node_modules'.length);
@@ -107,29 +125,29 @@ async function programFolders(files: readonly (string | undefined)[], home: stri
     const behind = resolvePosixNodeScriptEntry(file, diskWindowsShimReader);
     return behind ? [behind.entry, ...(behind.node ? [behind.node] : [])] : [file];
   });
-  // On Linux what is hidden is mounted over, links with it: a program named through a linked folder would not be found.
-  for (const file of process.platform === 'linux' ? new Set([...named, ...programs]) : []) {
-    const folder = await realpath(dirname(file));
-    if (folder !== dirname(file) && !SYSTEM.has(file.split(sep)[1]!)) throw failure(words.linkedFolder, { file });
-  }
+  const file = await here().lostProgram(new Set([...named, ...programs]));
+  if (file) throw failure(words.linkedFolder, { file });
   const real = await Promise.all(programs.map((file) => realpath(file)));
   const folders = [...[...named, ...programs].map((file) => dirname(file)), ...real.map((file) => programFolder(file, home))];
   // A program lying right in the home directory must not open all of it.
   return [...new Set(folders)].filter((folder) => !isWithin(home, folder));
 }
 
-/** git's own settings inside: the person's are hidden with their home folder, so the name for a commit comes along. */
+/**
+ * git's own settings inside: the person's are hidden with their home folder, so the name for a commit comes along; what keeps
+ * their passwords stays out.
+ */
 async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
   const own = (key: string) => promisify(execFile)('git', ['-C', plan.write[0]!, 'config', key]).then(({ stdout }) => stdout.trim(), () => '');
   const [name, email] = await Promise.all([own('user.name'), own('user.email')]);
   const file = join(plan.handed, 'gitconfig');
-  await writeFile(file, `[user]\n${name && `name = ${JSON.stringify(name)}\n`}${email && `email = ${JSON.stringify(email)}\n`}`);
+  await writeFile(file, `[credential]\nhelper =\n[user]\n${name && `name = ${JSON.stringify(name)}\n`}${email && `email = ${JSON.stringify(email)}\n`}`);
   return file;
 }
 
 const quote = (part: string) => `'${part.replaceAll("'", `'\\''`)}'`;
 
-export async function sandboxAcpSpawn(
+export async function boxed(
   spawn: AgentHostAcpSpawn,
   plan: AgentSandboxPlan | undefined,
   scope: Scope,
@@ -150,11 +168,9 @@ export async function sandboxAcpSpawn(
     .filter((path): path is string => !!path);
   const programs = await programFolders([spawn.command, spawn.args[0], spawn.executable], home, plan.failed);
 
-  // macOS refuses by path, there or not; Linux mounts, so only what is there.
-  const kept = process.platform === 'linux' ? existing(plan.keep) : plan.keep;
-  // Set inside the sandbox, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY
-  // sends local addresses past the proxy, the only way to Gugu's ports.
-  const inside = [...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=',
+  // Set inside, over what srt sets there: its own temp folder is one for all sessions, and its NO_PROXY sends local
+  // addresses past the proxy, the only way to Gugu's ports. Node and electron's installer use a proxy only when told to.
+  const inside = [...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=', 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
     `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
   const { argv } = await srt.wrapWithSandboxArgv(
     ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '),
@@ -162,16 +178,16 @@ export async function sandboxAcpSpawn(
     {
       filesystem: {
         denyRead: [...await privateFolders(home), ...existing(plan.hide)],
-        allowRead: [...plan.write, ...plan.read, ...programs, ...srtOwn, ...existing(SYSTEM_IN_RUN)],
+        allowRead: [...plan.write, ...plan.read, ...programs, ...srtOwn, ...existing(here().needed)],
         allowWrite: [...plan.write],
-        denyWrite: kept,
+        denyWrite: [...here().keep(plan.keep)],
       },
     },
     undefined,
     spawn.cwd,
     { commandId }
   );
-  const [command, ...args] = argv;
+  const [command, ...args] = here().closed(argv);
   if (!command) throw new Error('srt returned no command');
   return {
     ...spawn,

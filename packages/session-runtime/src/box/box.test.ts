@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createScope } from '@gugu/session-wire/util';
 import type { AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import type { AgentHostAcpSpawn } from '@gugu/session-core/agents/plugins';
-import { sandboxAcpSpawn, type SrtLoader } from './sandbox-acp-spawn';
+import { boxed, type SrtLoader } from './box';
 
 let root: string;
 beforeEach(async () => {
@@ -56,12 +56,12 @@ function fakeSrt(errors: string[] = [], wrapped = ['/usr/bin/env', '--']) {
   return { srt, load };
 }
 
-describe('sandboxAcpSpawn', () => {
+describe('boxed', () => {
   it('with the sandbox off returns the very launch it was given and never loads srt', async () => {
     const spawn = launch();
     const before = structuredClone(spawn);
     const { load } = fakeSrt();
-    const result = await sandboxAcpSpawn(spawn, undefined, createScope(), load);
+    const result = await boxed(spawn, undefined, createScope(), load);
     expect(result).toBe(spawn);
     expect(result).toEqual(before);
     expect(load).not.toHaveBeenCalled();
@@ -70,13 +70,13 @@ describe('sandboxAcpSpawn', () => {
   // Before the next case: srt is started once per process, and a failed start is not kept.
   it('fails the launch when the computer lacks what the sandbox needs', async () => {
     const { srt, load } = fakeSrt(['bubblewrap (bwrap) not installed']);
-    await expect(sandboxAcpSpawn(launch(), await sandboxPlan(), createScope(), load)).rejects.toThrow(/^MISSING .*bubblewrap/);
+    await expect(boxed(launch(), await sandboxPlan(), createScope(), load)).rejects.toThrow(/^MISSING .*bubblewrap/);
     expect(srt.wrapWithSandboxArgv).not.toHaveBeenCalled();
   });
 
   it('says the computer cannot run a sandbox when a first try fails, as in a container', async () => {
     const { load } = fakeSrt([], ['/bin/sh', '-c', 'echo "cannot mount proc" >&2; exit 1']);
-    await expect(sandboxAcpSpawn(launch(), await sandboxPlan(), createScope(), load)).rejects.toThrow(/^NOT ALLOWED/);
+    await expect(boxed(launch(), await sandboxPlan(), createScope(), load)).rejects.toThrow(/^NOT ALLOWED/);
   });
 
   it('gives srt the plan as it is, and cleans up with the session', async () => {
@@ -86,12 +86,12 @@ describe('sandboxAcpSpawn', () => {
     await mkdir(join(root, 'project/.git/hooks'), { recursive: true });
     await mkdir(join(root, 'shared'));
     const spawn = { ...launch(), release: vi.fn() };
-    const result = await sandboxAcpSpawn(spawn, plan, scope, load);
+    const result = await boxed(spawn, plan, scope, load);
 
     expect(result.command).toBe('/usr/bin/env');
     expect(result.cwd).toBe(spawn.cwd);
     expect(result.env).toBe(spawn.env);
-    expect(result.args.at(-1)).toBe(`exec env 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'GIT_CONFIG_GLOBAL=${plan.handed}/gitconfig' `
+    expect(result.args.at(-1)).toBe(`exec env 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.handed}/gitconfig' `
       + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;
@@ -124,15 +124,15 @@ describe('sandboxAcpSpawn', () => {
     execFileSync('git', ['init', '-q', project]);
     execFileSync('git', ['-C', project, 'config', 'user.name', 'Zoë "Z" O\\Neil']);
     vi.resetModules();
-    const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
-    await sandboxAcpSpawn(launch(), plan, createScope(), fakeSrt().load);
+    const { boxed } = await import('./box');
+    await boxed(launch(), plan, createScope(), fakeSrt().load);
     execFileSync('git', ['-C', project, 'config', '--unset', 'user.name']);
     expect(execFileSync('git', ['-C', project, 'config', 'user.name'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: join(plan.handed, 'gitconfig') } }).trim()).toBe('Zoë "Z" O\\Neil');
   });
 
   it('an engine Gugu installed can be read behind its launcher: that version, not the ones beside it', async () => {
     vi.resetModules(); // srt is started once per process: a new one for this case
-    const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
+    const { boxed } = await import('./box');
     const { srt, load } = fakeSrt();
     const installs = join(root, 'agents/mise/data/installs');
     const engine = join(installs, 'http-gugu-claude/2.1.0/bin/claude');
@@ -142,7 +142,7 @@ describe('sandboxAcpSpawn', () => {
     await writeFile(join(root, 'package.json'), '{}');
     await writeFile(engine, 'binary');
     await writeFile(launcher, `#!/bin/sh\n# gugu-release: 2.1.0\n{ true > '${installs}/http-gugu-claude/2.1.0/.gugu-sessions/'"$$"; } 2>/dev/null\nexec '${engine}' "$@"\n`);
-    await sandboxAcpSpawn({ ...launch(), args: [], executable: launcher }, await sandboxPlan(), createScope(), load);
+    await boxed({ ...launch(), args: [], executable: launcher }, await sandboxPlan(), createScope(), load);
     const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowRead: string[] } };
     expect(filesystem.allowRead).toContain(join(installs, 'http-gugu-claude/2.1.0'));
     for (const tooWide of [root, join(root, 'agents'), installs, join(installs, 'http-gugu-claude')]) expect(filesystem.allowRead).not.toContain(tooWide);
@@ -150,12 +150,12 @@ describe('sandboxAcpSpawn', () => {
 
   it.runIf(process.platform === 'linux')('says which program it cannot find when that lies behind a linked folder', async () => {
     vi.resetModules();
-    const { sandboxAcpSpawn } = await import('./sandbox-acp-spawn');
+    const { boxed } = await import('./box');
     const { load } = fakeSrt();
     await mkdir(join(root, 'v2/bin'), { recursive: true });
     await writeFile(join(root, 'v2/bin/claude'), 'binary');
     await symlink(join(root, 'v2'), join(root, 'current'));
-    await expect(sandboxAcpSpawn({ ...launch(), executable: join(root, 'current/bin/claude') }, await sandboxPlan(), createScope(), load))
+    await expect(boxed({ ...launch(), executable: join(root, 'current/bin/claude') }, await sandboxPlan(), createScope(), load))
       .rejects.toThrow(/^LINKED .*current\/bin\/claude$/);
   });
 });
