@@ -430,6 +430,16 @@ function developerInstructionsFrom(params) {
 }
 
 /**
+ * @@@outer-sandbox - Gugu already runs this whole process in its sandbox, and Codex's own cannot start inside another one
+ * (macOS refuses it). Codex's is turned off then, and a mode that asks before leaving it asks before every command that
+ * is not known to be safe. The picker keeps showing the mode the person chose.
+ */
+const OUTER_SANDBOX = process.env.GUGU_CODEX_OUTER_SANDBOX === '1'
+const NO_CODEX_SANDBOX = ':danger-full-access'
+/** @param {string} policy */
+const approvalPolicyHere = (policy) => OUTER_SANDBOX && policy === 'on-request' ? 'untrusted' : policy
+
+/**
  * The host's Codex materializer puts native thread permission fields in this namespaced ACP
  * metadata. Args policy masks those settings in Codex 0.147.
  * @param {{_meta?: {guguCodex?: {permissionProfile?: PermissionProfile, threadStart?: Record<string, unknown>}}} | null | undefined} params
@@ -450,7 +460,9 @@ function codexThreadPermissionFrom(params) {
   }
   const approvalsReviewer = threadStart.approvalsReviewer === 'auto_review' ? 'auto_review' : 'user'
   if (approvalsReviewer === 'auto_review' && !autoReviewSupported) throw new Error('This Codex app-server does not expose verified Auto-review support')
-  return { profile, mode: approvalsReviewer === 'auto_review' ? 'auto-review' : profile, threadStart: { approvalPolicy, sandbox, approvalsReviewer } }
+  const mode = approvalsReviewer === 'auto_review' ? 'auto-review' : profile
+  return { profile: OUTER_SANDBOX ? NO_CODEX_SANDBOX : profile, mode,
+    threadStart: { approvalPolicy: approvalPolicyHere(approvalPolicy), sandbox: OUTER_SANDBOX ? 'danger-full-access' : sandbox, approvalsReviewer } }
 }
 
 /** @typedef {string | Record<string, unknown> | null | undefined} PermissionProfile */
@@ -1664,7 +1676,7 @@ function publishNativeSettings(params) {
     )
     return
   }
-  if (profile) selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
+  if (profile && !OUTER_SANDBOX) selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
   void (async () => {
     const modes = await probePermissionModes(null, selectedPermissionProfile)
     sessionUpdate({
@@ -2895,8 +2907,8 @@ async function setAcpConfigOption(id, params) {
   const autonomy = CODEX_AUTONOMY_BY_MODE[mode]
   await appRequest('thread/settings/update', {
     threadId: sessionId,
-    permissions: mode === 'ai-review' ? CODEX_AI_REVIEW_PROFILE : wanted,
-    ...(autonomy ? { approvalPolicy: autonomy.approvalPolicy, approvalsReviewer: autonomy.approvalsReviewer } : {}),
+    permissions: OUTER_SANDBOX ? NO_CODEX_SANDBOX : mode === 'ai-review' ? CODEX_AI_REVIEW_PROFILE : wanted,
+    ...(autonomy ? { approvalPolicy: approvalPolicyHere(autonomy.approvalPolicy), approvalsReviewer: autonomy.approvalsReviewer } : {}),
   })
   selectedPermissionProfile = wanted || null
   // 切权限档的回包也要带上 model / thought_level 两组 —— 只回 mode 一组,

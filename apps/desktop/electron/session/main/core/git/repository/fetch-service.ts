@@ -15,7 +15,9 @@ export class GitRepositoryFetchService {
 
   constructor(
     private readonly gitRepository: GitRepositoryFetchTarget,
-    private readonly getRemote: () => Promise<string | undefined>
+    private readonly getRemote: () => Promise<string | undefined>,
+    /** Not by itself there: a fetch runs programs the repository's settings name, with the person's sign-in. */
+    private readonly onlyWhenAsked: () => boolean = () => false
   ) {}
 
   /** Start the background fetch loop: immediate fetch, then every `intervalMs`. */
@@ -74,7 +76,7 @@ export class GitRepositoryFetchService {
   /** A repository with no remote has nothing to fetch: the background loop skips it (an explicit fetch() still runs). */
   private async _canBackgroundFetchWithoutPrompt(): Promise<boolean> {
     try {
-      return (await this.gitRepository.getRemotes()).length > 0;
+      return (await this.gitRepository.getRemotes()).length > 0 && !this.onlyWhenAsked();
     } catch {
       return false;
     }

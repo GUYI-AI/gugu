@@ -339,6 +339,7 @@ function acpPlatformEnvelope(
     return {
       kind: 'session-meta',
       platformAccessSessionId,
+      ...(platform.files ? { files: platform.files } : {}),
       sessionMeta: claudeAcpPlatformSessionMeta({
         settingsDocumentPath: platform.settingsDocumentPath,
         // The 0600 settings document is the sole carrier of these model and relay values (#5255).

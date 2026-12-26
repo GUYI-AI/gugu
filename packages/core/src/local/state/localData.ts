@@ -42,6 +42,8 @@ export const HOME = {
   'private-service-permissions': 'account',
   'reaped-agents.json': 'account',
   'runtime-fork-ownership': 'account',
+  // One folder per sandboxed session, its engine's own config folder and records.
+  'sandbox-homes': 'account',
   'skill-library': 'account',
   'task-funding': 'account',
   'taskpage-agent-archival-sync.json': 'account',

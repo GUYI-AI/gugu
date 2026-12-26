@@ -712,7 +712,7 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'transcript_path') {
-      if (event.path === this.reportedTranscriptPath) return;
+      if (this.deps.sandboxed || event.path === this.reportedTranscriptPath) return;
       this.reportedTranscriptPath = event.path;
       this.deps.callbacks?.onSessionStateChanged?.();
       return;
