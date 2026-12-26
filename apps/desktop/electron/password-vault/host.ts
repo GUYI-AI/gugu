@@ -21,7 +21,7 @@ export function createVaultStorage(dependencies: VaultStorageDependencies, brows
     assertPrivateStorageReady: dependencies.assertPrivateStorageReady.bind(dependencies),
     invalidate: dependencies.invalidate.bind(dependencies), now: dependencies.now?.bind(dependencies),
     sync: sync && Object.freeze({ publish: sync.publish.bind(sync), opened: sync.opened.bind(sync), wrote: sync.wrote.bind(sync) }),
-    keys: Object.freeze({ verifyPerson: keys.verifyPerson.bind(keys), wrap: keys.wrap.bind(keys), unwrap: keys.unwrap.bind(keys) }),
+    keys: Object.freeze({ verifyPerson: keys.verifyPerson?.bind(keys), wrap: keys.wrap.bind(keys), unwrap: keys.unwrap.bind(keys) }),
     browser: sink, acquireFeatureGuard,
   })
   const vault = new LocalPasswordVault(fixed)
