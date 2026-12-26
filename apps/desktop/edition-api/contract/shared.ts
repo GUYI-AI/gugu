@@ -1,3 +1,5 @@
+import type { GuguCatalogReason } from '@gugu/session-core/session-record/contract'
+
 /** What an edition answers in any process: no React, no Node, safe to read from low-level modules. */
 export interface SharedEdition {
   /** Session-page messages this edition words its own way, by language: message key → text. */
@@ -8,4 +10,6 @@ export interface SharedEdition {
   accountTokenKind(accessToken: string): 'personal' | 'managed' | 'unknown'
   /** A link this edition takes as an authentication input; it must never reach extension navigation or logs. */
   isAccountLink(link: string): boolean
+  /** The reason this client words for the `reason_code` a refused spend carries; null for a word the edition does not know. */
+  creditStop?(reasonCode: string): GuguCatalogReason | null
 }
