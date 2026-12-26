@@ -175,7 +175,7 @@ describe('chat editor draft writes', () => {
   it('keeps the live group message draft when the separate creation sheet sends a task', async () => {
     const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 412 })
-    const created = vi.spyOn(sessionRpc, 'createSession').mockResolvedValue({ conversationId: 'session', projectId: 'project', title: 'Task', taskMessageId: 'card' })
+    const created = vi.spyOn(sessionRpc, 'createSession').mockResolvedValue({ conversationId: 'session', projectId: 'project', title: 'Task', taskMessageId: 'card', session: { conversationId: 'session', projectId: 'project', title: 'Task', harness: 'codex', runtime: 'acp', agentStatus: null, lastInteractedAt: null, supported: true } })
     vi.spyOn(sessionRpc, 'fetchCreateOptions').mockResolvedValue({ projects: [], lastUsed: null, harnesses: [
       { id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['full-access'] },
     ] })

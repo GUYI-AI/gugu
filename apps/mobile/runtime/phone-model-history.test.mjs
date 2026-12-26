@@ -5,23 +5,31 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { STOPPED_NOTE, withStoppedReplies } from './phone-stopped-reply.mjs'
+import { STOPPED_NOTE, modelHistory } from './phone-model-history.mjs'
+import { DIRECT_TURN_HINT, buildSessionDirectEnvelope, mergeDeliveryEnvelopes } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 
 const user = (text) => ({ role: 'user', content: [{ type: 'text', text }], timestamp: 1 })
 const reply = (content, stopReason) => ({ role: 'assistant', content, stopReason, model: 'm', timestamp: 2 })
 const text = (text) => ({ type: 'text', text })
 const call = (id) => ({ type: 'toolCall', id, name: 'look', arguments: {} })
+const told = (words) => ({ ...user(words), content: [text(words), text(DIRECT_TURN_HINT)] })
 const note = { role: 'user', content: [text(STOPPED_NOTE)], timestamp: 2 }
 
 test('a stopped reply is what was written, then that it was stopped', async () => {
   const [asked, partial, next] = [user('essay'), reply([{ type: 'thinking', thinking: 'plan' }, text('It was dusk'), call('never-ran')], 'aborted'), user('2+2?')]
-  assert.deepEqual(await withStoppedReplies([asked, partial, next]), [asked, { ...partial, content: [text('It was dusk')], stopReason: 'stop' }, note, next])
+  assert.deepEqual(await modelHistory([asked, partial, next]), [told('essay'), { ...partial, content: [text('It was dusk')], stopReason: 'stop' }, note, told('2+2?')])
   assert.equal(partial.stopReason, 'aborted')
 })
 test('stopped before a word, it leaves no empty reply; replies that ended or failed stay as they were', async () => {
   const failed = reply([text('half')], 'error'), done = reply([text('4')], 'stop')
-  assert.deepEqual(await withStoppedReplies([user('a'), reply([text('')], 'aborted'), user('b'), reply([], 'aborted'), user('c'), failed, user('d'), done]),
-    [user('a'), note, user('b'), note, user('c'), failed, user('d'), done])
+  assert.deepEqual(await modelHistory([user('a'), reply([text('')], 'aborted'), user('b'), reply([], 'aborted'), user('c'), failed, user('d'), done]),
+    [told('a'), note, told('b'), note, told('c'), failed, told('d'), done])
+})
+test('what the owner wrote here says so; what was delivered already says where it came from', async () => {
+  const sent = (content) => buildSessionDirectEnvelope({ senderSessionId: randomUUID(), senderTitle: 'Other', messageId: randomUUID(), content, at: 'now' })
+  const one = user(sent('a')), batch = user(mergeDeliveryEnvelopes([sent('b'), sent('c')])), asked = user('d')
+  assert.deepEqual(await modelHistory([one, batch, asked]), [one, batch, told('d')])
+  assert.deepEqual(asked, user('d'))
 })
 
 // A provider that writes, calls a tool or waits as each request says, and keeps what it was sent.
@@ -45,6 +53,7 @@ async function provider(t) {
   t.after(() => { server.closeAllConnections(); server.close() })
   return { asked, script, baseUrl: `http://127.0.0.1:${server.address().port}/v1`, held: () => new Promise((resolve) => waiting.push(resolve)) }
 }
+const here = (words) => ['user', words + DIRECT_TURN_HINT]
 const said = ({ messages }) => messages.map(({ role, content, tool_calls }) => [role, tool_calls ? 'call' : typeof content === 'string' ? content : content.map((block) => block.text).join('')])
 
 test('Android: stopped after a tool ran, before a word and inside a tool, the next question on another model gets only itself to answer', async (t) => {
@@ -64,8 +73,8 @@ test('Android: stopped after a tool ran, before a word and inside a tool, the ne
   p.script.push({ text: '4' })
   assert.equal((await turn('2+2?', 'two')).text, '4')
   assert.equal(p.asked.at(-1).model, 'two')
-  assert.deepEqual(said(p.asked.at(-1)), [['user', 'essay'], ['assistant', 'call'], ['tool', 'dusk at six'], ['assistant', 'It was dusk'], ['user', STOPPED_NOTE], ['user', 'poem'], ['user', STOPPED_NOTE],
-    ['user', 'song'], ['assistant', 'call'], ['tool', 'stopped'], ['user', STOPPED_NOTE], ['user', '2+2?']])
+  assert.deepEqual(said(p.asked.at(-1)), [here('essay'), ['assistant', 'call'], ['tool', 'dusk at six'], ['assistant', 'It was dusk'], ['user', STOPPED_NOTE], here('poem'), ['user', STOPPED_NOTE],
+    here('song'), ['assistant', 'call'], ['tool', 'stopped'], ['user', STOPPED_NOTE], here('2+2?')])
   assert.equal(looked, 2)
 })
 
@@ -111,7 +120,7 @@ test('iPhone: the same, through its own runtime', async () => {
   const four = answering('stop', { content: '4' })
   assert.equal((await turn('2+2?', again.messages, four, 'two')).text, '4')
   assert.equal(asked.at(-1).model, 'two')
-  assert.deepEqual(asked.at(-1).messages.filter(({ role }) => role !== 'system'), ['essay', STOPPED_NOTE, 'poem', STOPPED_NOTE, '2+2?'].map((content) => ({ role: 'user', content })))
+  assert.deepEqual(asked.at(-1).messages.filter(({ role }) => role !== 'system'), ['essay', STOPPED_NOTE, 'poem', STOPPED_NOTE, '2+2?'].map((words) => words === STOPPED_NOTE ? words : `${words}\n${DIRECT_TURN_HINT}`).map((content) => ({ role: 'user', content })))
   // Ended for repeating a refused call, nobody stopped it.
   const looped = await turn('song', [], answering('tool_calls', { content: null, tool_calls: [{ id: 'c', type: 'function', function: { name: 'phone_calendar_list', arguments: '{"date":"2026-11-08"}' } }] }))
   assert.equal(looped.status, 'failed'); assert.match(looped.error, /refused 3 times/)

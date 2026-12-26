@@ -17,13 +17,52 @@ describe('declared-only levels of the installed codex', () => {
     expect(await declared('old', table('high', 'ultra'))).toEqual([]);
   });
 
-  it('offers none when codex is absent or cannot be asked, and asks again only for another version', async () => {
+  it('offers none when codex is absent', async () => {
     expect(await declared('absent', table('persistent'), null)).toEqual([]);
-    const broken = vi.fn(async (): Promise<string> => { throw new Error('spawn failed'); });
-    expect(await declared('broken', broken)).toEqual([]);
-    expect(await declared('broken', broken)).toEqual([]);
-    expect(broken).toHaveBeenCalledTimes(1);
-    expect(await declared('repaired', table('persistent'))).toEqual(['persistent']);
+  });
+
+  it('asks a binary that failed once more at the next launch, once for all of them and waited for by none', async () => {
+    let answer!: (value: string) => void;
+    const read = vi.fn((): Promise<string> => Promise.reject(new Error('spawn failed')));
+    expect(await declared('broken', read)).toEqual([]);
+    // A list only shows what is known.
+    expect(Object.keys((await listedEffortCapability('codex', codex, { path: '/bin/codex', version: 'broken' }, read, async () => true))
+      .declaredOnlyOptions!)).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    read.mockImplementation(() => new Promise<string>((resolve) => { answer = resolve; }));
+    emit.mockClear();
+    // Three launches together, none of them held by the read they started.
+    expect(await Promise.all([declared('broken', read), declared('broken', read), declared('broken', read)])).toEqual([[], [], []]);
+    expect(read).toHaveBeenCalledTimes(2);
+    answer(await table('persistent')());
+    await vi.waitFor(() => expect(emit).toHaveBeenCalledWith(agentCapabilitiesChangedChannel, { providerId: 'codex' }));
+    expect(await declared('broken', read)).toEqual(['persistent']);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds its callers for ten seconds between them, and takes an answer that comes later', async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (value: string) => void;
+      const read = vi.fn(() => new Promise<string>((resolve) => { answer = resolve; }));
+      const first = declared('late', read);
+      await vi.advanceTimersByTimeAsync(9_000);
+      let second: string[] | undefined;
+      void declared('late', read).then((levels) => { second = levels; });
+      await vi.advanceTimersByTimeAsync(1_000);
+      // The second came nine seconds in and is let go with the first, not ten seconds after it arrived.
+      expect([await first, second]).toEqual([[], []]);
+      expect(await declared('late', read)).toEqual([]);
+      emit.mockClear();
+      answer(await table('persistent')());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(emit).toHaveBeenCalledWith(agentCapabilitiesChangedChannel, { providerId: 'codex' });
+      expect(await declared('late', read)).toEqual(['persistent']);
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the agent list from waiting unless a saved model has Persistent, and says when the table arrives', async () => {
