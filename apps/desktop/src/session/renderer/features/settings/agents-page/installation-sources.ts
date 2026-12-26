@@ -173,6 +173,13 @@ export function describedInstallation(input: {
   return findInstallation(input.installations, input.selectedSource);
 }
 
+/** 人点名要跑的那一个(命令 / 路径 / 固定的那份文件);没点名是 null。装别的副本换不掉它。 */
+export function namedProgram(ref: SelectedSource | undefined): string | null {
+  if (ref?.kind === 'cli') return ref.command || null;
+  if (ref?.kind === 'path') return ref.path || null;
+  return ref?.kind === 'pinned' ? ref.realpath : null;
+}
+
 /** 选中的是不是手动指定的目标(path / cli 在界面上是同一条)。 */
 export function isManualRef(
   ref: SelectedSource,

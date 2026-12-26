@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { AgentInstallationStatus, AgentPayload, SelectedSource } from '@shared/core/agents/agent-payload'
 import { installedAgentControl } from './installed-agent-control'
 
-// An update offered for a copy the person installed installs Gugu's own. It is offered only when that copy would then
-// run: installing never changes a program the person named.
+// An update offered for a copy Gugu did not install is Gugu's own copy taking over: a `switch`, which the row asks
+// about before it installs and chooses it.
 const agent = {
   id: 'claude',
   installOptions: [{ method: 'mise', command: 'mise install' }],
@@ -18,13 +18,11 @@ function reading(used: SelectedSource, id: string): AgentInstallationStatus {
 }
 
 describe('installedAgentControl', () => {
-  it('offers the install when nothing was chosen', () => {
-    expect(installedAgentControl(agent, reading({ kind: 'auto' }, '/usr/bin/claude'), false).update).toMatchObject({ kind: 'install' })
-  })
   it.each([
-    ['a command', { kind: 'cli', command: 'reclaude' }, 'cli'],
-    ['a pinned copy', { kind: 'pinned', realpath: '/usr/bin/claude' }, '/usr/bin/claude'],
-  ] as const)('offers none when %s was chosen', (_label, used, id) => {
-    expect(installedAgentControl(agent, reading(used, id), false).update).toBeNull()
+    ['nothing', { kind: 'auto' }, '/usr/bin/claude', null],
+    ['a command', { kind: 'cli', command: 'reclaude' }, 'cli', 'reclaude'],
+    ['a pinned copy', { kind: 'pinned', realpath: '/usr/bin/claude' }, '/usr/bin/claude', '/usr/bin/claude'],
+  ] as const)('offers a switch when %s was chosen', (_label, used, id, named) => {
+    expect(installedAgentControl(agent, reading(used, id), false)).toMatchObject({ update: { kind: 'switch' }, named })
   })
 })
