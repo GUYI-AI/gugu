@@ -10,7 +10,7 @@ export function PageWait() {
   const shown = useSelect(pageWaitHolders, (holders) => holders > 0)
   if (!shown) return null
   return (
-    <div className="gg-page-wait">
+    <div className="gg-page-wait gg-window-layer">
       <LoadingIndicator size="page" ariaLabel={t('shell.loading')} />
     </div>
   )

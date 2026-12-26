@@ -53,7 +53,7 @@ const readiness = vi.hoisted(() => {
 })
 import { FullScreenLoader } from '../../../../apps/desktop/src/components/FullScreenLoader'
 import { PageWait } from '../../../../apps/desktop/src/lib/loading/PageWait'
-import { usePageWaitHold } from '../../../../apps/desktop/src/lib/loading/pageWaitHold'
+import { PAGE_WAIT_FOLLOW_LIMIT_MS, useFollowPageWait, usePageWaitHold } from '../../../../apps/desktop/src/lib/loading/pageWaitHold'
 import { awaitPending } from '../../../support/awaitFact'
 import { createReactHarness } from '../../../support/testHarness'
 import { cancelPendingFromEarlierFiles } from '../../../support/cancelPendingFromEarlierFiles'
@@ -131,6 +131,22 @@ describe('FullScreenLoader', () => {
       await harness.render(<PageWait />)
       expect(marks()).toHaveLength(0)
     } finally { harness.cleanup() }
+  })
+
+  it('a stage that follows the wait keeps it only so long, so what never finishes does not keep the window', async () => {
+    const harness = createReactHarness()
+    const Stage = () => <div data-holds={useFollowPageWait(true) || undefined} />
+    const mark = () => harness.container.querySelector('[data-testid="loading-indicator"]')
+    await harness.render(<><FullScreenLoader /><PageWait /></>)
+    vi.useFakeTimers()
+    try {
+      await harness.render(<><Stage /><PageWait /></>)
+      expect(mark()).not.toBeNull()
+      expect(harness.container.querySelector('.gg-page-wait')?.classList.contains('gg-window-layer')).toBe(true)
+      await act(async () => { vi.advanceTimersByTime(PAGE_WAIT_FOLLOW_LIMIT_MS) })
+      expect(mark()).toBeNull()
+      expect(harness.container.querySelector('[data-holds]')).toBeNull()
+    } finally { harness.cleanup(); vi.useRealTimers() }
   })
 
   // Q-0167: what the next file of this worker starts from. file-start-reset first cancels what this file scheduled;

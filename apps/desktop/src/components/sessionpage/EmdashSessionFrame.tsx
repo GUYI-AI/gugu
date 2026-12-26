@@ -20,7 +20,7 @@ import { sessionSkinClassName } from './sessionSkin'
 import { markModalFrame } from './markModalFrame'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { pageWaitShown, usePageWaitHold } from '@/lib/loading/pageWaitHold'
+import { useFollowPageWait } from '@/lib/loading/pageWaitHold'
 import { hasStartupMotion, retainStartupMotion, subscribeStartupMotion } from '@/lib/startup-motion'
 import {
   createSessionHostWsClient,
@@ -322,9 +322,7 @@ export function EmdashSessionFrame() {
   // Held in the commit that mounts it: the wordmark leaves right after the first commit unless something holds it.
   useLayoutEffect(() => holdsStartup ? retainStartupMotion() : undefined, [holdsStartup])
   // Mounted out of a whole-window wait (sign-in, an account switch), it keeps that one up the same way.
-  const [followsPageWait] = useState(pageWaitShown)
-  const holdsPageWait = followsPageWait && loadState === 'loading' && !disconnected && !startedBehind
-  usePageWaitHold(holdsPageWait)
+  const holdsPageWait = useFollowPageWait(loadState === 'loading' && !disconnected && !startedBehind)
   // MainLayout places the frame over its slot in its own layout effect, after this one; a hidden slot leaves it 0 × 0.
   useEffect(() => {
     const box = rootRef.current?.getBoundingClientRect()
