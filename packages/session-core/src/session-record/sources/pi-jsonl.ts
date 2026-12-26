@@ -1,6 +1,7 @@
 import { isAbsolute, join } from 'node:path';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
+import { isReplyCut } from '../../acp/upstream-said';
 import type { RecordContentBlock as ContentBlock } from './shared';
 
 import type { RecordBoundary, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
@@ -119,14 +120,8 @@ function assistantBoundary(boundary: RecordBoundary, message: Record<string, unk
   // A failure keeps what Pi recorded the provider saying, a Gugu credit refusal included. Pi records each try as a reply of its own.
   if (boundary.kind !== 'turn_failed') return boundary;
   const failed = failedBoundary(message.errorMessage);
-  return { ...failed, retries: true, ...(REPLY_CUT.test(failed.detail ?? '') ? { replyCut: true as const } : {}) };
+  return { ...failed, retries: true, ...(isReplyCut(failed.detail) ? { replyCut: true as const } : {}) };
 }
-
-/**
- * The errors Pi records for a reply that stopped early: pi-ai's own for a stream closed too soon, one wording per provider API
- * (`Stream ended without finish_reason`), and Node's `terminated` for a connection that dropped while the reply was coming in.
- */
-const REPLY_CUT = /^(?:terminated$|[\w .-]*\bstream (?:ended|closed) (?:before|without) )/i;
 
 function assistantBlock(block: Record<string, unknown> | null, messageId: string): NormalizedEvent | null {
   if (block?.type === 'text' && typeof block.text === 'string' && block.text) {

@@ -56,3 +56,12 @@ export function upstreamSaid(text: string, data?: unknown): string | undefined {
   const sentence = Array.from(redactAll(first)).slice(0, MAX_SAID_LENGTH).join('');
   return status === undefined || new RegExp(`\\b${status}\\b`).test(sentence) ? sentence : `${sentence} (HTTP ${status})`;
 }
+
+/**
+ * Whether these are the words Pi has for a reply that stopped early: pi-ai's own for a stream closed too soon, one wording per
+ * provider API (`Stream ended without finish_reason`), and Node's `terminated` for a connection that dropped while the reply was
+ * coming in. Pi's bridge rejects the prompt with the words Pi records, so the live turn and the saved one are read by this one rule.
+ */
+export function isReplyCut(words: string | undefined): boolean {
+  return /^(?:terminated$|[\w .-]*\bstream (?:ended|closed) (?:before|without) )/i.test(words ?? '');
+}

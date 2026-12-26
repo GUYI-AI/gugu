@@ -19,3 +19,17 @@ describe('a missing DSH API key after send', () => {
     expect(classifyTurnFailure({ at: 'prompt', providerId, cause }).outcome).not.toHaveProperty('guguReason');
   });
 });
+
+describe('a model reply that stopped before its end', () => {
+  const pi = (words: string) => classifyTurnFailure({ at: 'prompt', providerId: 'pi', cause: { name: 'RequestError', code: -32603, message: words, data: { details: words } } }).outcome;
+
+  it.each(['Stream ended without finish_reason', 'Anthropic stream ended before message_stop', 'terminated'])('is marked while it is live: %s', (words) => {
+    const outcome = pi(words);
+    expect(outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed', replyCut: true });
+    expect(outcome).toHaveProperty('detail', expect.stringContaining(words));
+  });
+
+  it.each(['402: {"error":{"message":"Your credits ran out"}}', 'Your account was terminated', 'Connection error.'])('leaves other failures in their own words: %s', (words) => {
+    expect(pi(words)).not.toHaveProperty('replyCut');
+  });
+});

@@ -1,4 +1,4 @@
-import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, upstreamSaid, type AdapterExit, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
+import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, isReplyCut, upstreamSaid, type AdapterExit, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract';
 import { errorDetail, type SerializedError } from '@gugu/session-shared';
 import { redactSecrets } from '@gugu/session-shared/logger';
@@ -207,6 +207,7 @@ function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
       ...(signInRequired ? { signInRequired: true } : {}),
       ...(signInRequired && isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}),
       ...(said ? { said } : {}),
+      ...(isReplyCut(fact.cause.message) ? { replyCut: true } : {}),
     },
     provisional,
   };
