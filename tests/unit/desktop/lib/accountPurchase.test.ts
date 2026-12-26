@@ -13,13 +13,15 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', async (importOriginal) => (
 
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { billingLinksAvailable } from '@/lib/session/appLinks'
-import '@/lib/billing/purchase'
+import { purchaseAccess } from '@/lib/billing/purchase'
 import { accountCannotPurchase, accountCanPurchase, useAccountCanPurchase } from '@/lib/billing/purchaseFact'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 
 const signIn = (id: string) => publishRendererSession('SIGNED_IN', { user: { id }, access_token: 'purchase-fixture' } as Session)
 const answers = (data: unknown) => rpc.mockResolvedValue({ data, error: null })
 const upsell = () => translateSessionMessage('composer.platformModelUpgradeTitle')
+const kept = (id: string) => Object.values<{ key?: unknown[]; value?: unknown }>(JSON.parse(localStorage.getItem('gugu.readModel.v1:' + id) ?? '{}'))
+  .filter(entry => entry?.key?.[0] === 'purchaseAccess').map(entry => entry.value)
 
 beforeEach(() => {
   rpc.mockReset()
@@ -47,10 +49,20 @@ describe('whether the signed-in account is offered a purchase', () => {
     expect(rpc.mock.calls.map(([name]) => name)).toEqual(['can_purchase', 'can_purchase'])
   })
 
-  test('a backend without the read, or a read that fails, leaves purchases as they were', async () => {
+  test('the answer is kept across restarts, under an account id as long as a real one', async () => {
+    const id = '0b9f3c5e-6d0a-4b7e-9f43-1f2f6a7b8c9d'
+    answers(true)
+    signIn(id)
+    accountCanPurchase()
+    await vi.waitFor(() => expect(kept(id)).toEqual([true]))
+  })
+
+  test('a backend without the read, or a read that fails, leaves purchases as they were and keeps nothing', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'no such function' } })
     signIn('older-backend')
     await vi.waitFor(() => expect(accountCanPurchase()).toBe(true))
+    expect(purchaseAccess.peek().state).toBe('error')
+    expect(kept('older-backend')).toEqual([])
 
     rpc.mockResolvedValue({ data: null, error: { code: '500', message: 'unavailable' } })
     signIn('failing-read')
@@ -73,6 +85,25 @@ describe('whether the signed-in account is offered a purchase', () => {
     await act(async () => signIn('organization-account-later'))
     await drawn('none')
     await vi.waitFor(() => expect(accountCannotPurchase()).toBe(true))
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
+  })
+
+  test('a surface drawn before a refusal draws its sentence again once the answer is in', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    let answer: (value: { data: unknown; error: null }) => void = () => {}
+    rpc.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    signIn('organization-account-slow')
+    const host = document.createElement('div'), root = createRoot(host)
+    const Notice = () => {
+      useAccountCanPurchase()
+      return createElement('span', null, accountCannotPurchase() ? 'ask the administrator' : 'members only')
+    }
+    await act(async () => root.render(createElement(Notice)))
+    await vi.waitFor(() => expect(rpc).toHaveBeenCalled())
+    expect(host.textContent).toBe('members only')
+    await act(async () => answer({ data: false, error: null }))
+    await vi.waitFor(async () => { await act(async () => {}); expect(host.textContent).toBe('ask the administrator') })
     await act(async () => root.unmount())
     vi.unstubAllGlobals()
   })

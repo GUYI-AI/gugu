@@ -12,7 +12,7 @@ export const purchaseAccess = replica({
   name: 'purchaseAccess',
   scope: 'account',
   read: () => readCanPurchase(dataClient),
-  persist: { maxBytes: 16, maxEntries: 1 },
+  persist: { maxBytes: 256, maxEntries: 1 },
   fresh: Infinity,
 })
 

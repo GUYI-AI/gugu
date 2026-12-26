@@ -19,7 +19,9 @@ export const accountCannotPurchase = (): boolean => fact.refused()
 
 const subscribe = (changed: () => void) => fact.subscribe(changed)
 
-/** For a surface that draws a purchase entry: draws again when the answer arrives or the account changes. */
+const standing = () => accountCanPurchase() ? 'offered' : accountCannotPurchase() ? 'refused' : 'unanswered'
+
+/** For a surface that draws a purchase entry or its refusal: draws again when the answer arrives or the account changes. */
 export function useAccountCanPurchase(): boolean {
-  return useSyncExternalStore(subscribe, accountCanPurchase)
+  return useSyncExternalStore(subscribe, standing) === 'offered'
 }

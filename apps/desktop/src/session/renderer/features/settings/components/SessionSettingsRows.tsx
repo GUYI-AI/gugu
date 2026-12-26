@@ -70,7 +70,7 @@ const PlatformModelSettingRow: React.FC<{
   const ordered = catalog.state === 'value'
     ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => canPurchase && option.requiresMembership)]
     : null;
-  const modelName = (id: string) => ordered?.find(option => option.id === id)?.displayName ?? id;
+  const modelName = (id: string) => (catalog.state === 'value' ? catalog.value : []).find(option => option.id === id)?.displayName ?? id;
   // 目录还没读到时画占位，读失败才只剩 id。
   const labelOf = (value: string): React.ReactNode =>
     value === MODEL_OFF
