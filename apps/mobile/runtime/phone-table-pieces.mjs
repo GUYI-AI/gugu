@@ -81,14 +81,12 @@ export function drawTable(answer, by, file) {
       ? cell(`${plain(g.first)} → ${plain(g.last)}`) + cell(`${move(g.change)}<br>${percent(g.change_percent)}`, `color:${tone(g.change)}`) : cell(plain(g.sum)))), ...(rest ? [cell(rest, 'color:#6f817a')] : [])]) + note(zh ? '没算进涨跌' : 'not compared'))
   }
   pieces[`sum ${subject}${mine}`] = plain(total.sum)
-  if (total.first !== undefined) {
-    pieces[`first ${subject}${mine}`] = plain(total.first); pieces[`last ${subject}${mine}`] = plain(total.last)
-  }
   if (total.values) {
     const course = total.values.slice(from, to + 1)
     if (!course.includes(null) && Math.min(...course) >= 0 && Math.max(...course) > 0) pieces[`line ${subject}${mine}`] = piece(line(course, names, plain) + note(zh ? '没画进来' : 'not shown'))
-    pieces[`change ${subject}${mine}`] = move(total.change); pieces[`percent ${subject}${mine}`] = percent(total.change_percent)
   }
+  if (total.first !== undefined) Object.assign(pieces, { [`first ${subject}${mine}`]: plain(total.first), [`last ${subject}${mine}`]: plain(total.last) })
+  if (total.values) Object.assign(pieces, { [`change ${subject}${mine}`]: move(total.change), [`percent ${subject}${mine}`]: percent(total.change_percent) })
   return { pieces, say: across && groups ? groups.map((g) => `${g.name} ${words(g)}`) : undefined }
 }
 
