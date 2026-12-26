@@ -17,7 +17,6 @@ vi.mock('../../../../apps/desktop/electron/server/server-account-lock', async ()
   return {
     accountLockHolder: probe.holder,
     accountLockDataDirs: probe.directories,
-    sameAccountLockInode: probe.same,
   }
 })
 
@@ -48,7 +47,7 @@ beforeEach(() => {
   const open = fs.openSync.bind(fs), close = fs.closeSync.bind(fs)
   vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
     const fd = open(file, flags, mode)
-    if (typeof file === 'string' && /\/(?:server\.lock|\.server-lock-pending-[^/]+)$/.test(file)) {
+    if (typeof file === 'string' && /\/server\.lock(?:\.\d+)?$/.test(file)) {
       descriptors.set(fd, flags === 'r' ? 'r' : 'w')
     }
     return fd
@@ -126,13 +125,15 @@ it('does not treat a status reader as the lock owner', () => {
 
 it('takes over a stale account lock without touching another live account or its engine ledger', async () => {
   const accountA = tmp(), accountB = tmp()
-  const lockA = hold(accountA)
+  const other = new AccountInstanceLock()
+  expect(other.acquire(accountA)).toBe(true)
+  const lockA = path.join(accountA, 'server.lock')
   fs.writeFileSync(path.join(accountA, 'engine-ledger.json'), 'preserve')
   fs.writeFileSync(path.join(accountB, 'server.lock'), String(process.pid))
   vi.stubEnv('GUGU_TASK_HOST_USER_DATA', accountB)
   vi.resetModules()
   const { app, holdAccountLock } = await import('../../../../apps/desktop/electron/server/server-electron-shim')
-  release = () => app.releaseSingleInstanceLock()
+  release = () => { app.releaseSingleInstanceLock(); other.release() }
   expect(app.requestSingleInstanceLock()).toBe(true)
   // Held: its own directory claims the same lock again (the desktop account process holds it before its server starts);
   // account A is refused because its lock is already held outside this process's lock table.
@@ -149,29 +150,15 @@ it('leaves a lock intact when its descriptors cannot be inspected', () => {
   expect(fs.readFileSync(file, 'utf8')).toBe(String(process.pid))
 })
 
-it.each(['', 'unpublished'])('does not steal a writable legacy lock before a valid PID is published: %j', (pidText) => {
+it.each(['', 'junk', '2147483647', String(process.pid)])('is taken whatever an exited process left in server.lock: %j', (left) => {
   const dir = tmp(), file = path.join(dir, 'server.lock'), instance = new AccountInstanceLock()
-  const fd = fs.openSync(file, 'wx'); fds.push(fd); fs.writeSync(fd, pidText)
-  const inode = fs.fstatSync(fd, { bigint: true }).ino
+  fs.writeFileSync(file, left)
   release = () => instance.release()
-  expect(() => accountLockHolder(dir)).toThrow('Cannot verify account lock ownership')
-  expect(() => instance.acquire(dir)).toThrow('Cannot verify account lock ownership')
-  expect(fs.statSync(file, { bigint: true }).ino).toBe(inode)
-  expect(fs.readFileSync(file, 'utf8')).toBe(pidText)
-})
-
-it('does not remove a replacement inode when an older owner releases its descriptor', async () => {
-  const dir = tmp()
-  vi.stubEnv('GUGU_TASK_HOST_USER_DATA', dir)
-  vi.resetModules()
-  const { app } = await import('../../../../apps/desktop/electron/server/server-electron-shim')
-  release = () => app.releaseSingleInstanceLock()
-  expect(app.requestSingleInstanceLock()).toBe(true)
-  const file = path.join(dir, 'server.lock')
-  fs.unlinkSync(file)
-  fs.writeFileSync(file, 'replacement')
-  app.releaseSingleInstanceLock()
-  expect(fs.readFileSync(file, 'utf8')).toBe('replacement')
+  expect(instance.acquire(dir)).toBe(true)
+  expect(fs.readFileSync(file, 'utf8')).toBe(String(process.pid))
+  expect(accountLockHolder(dir)).toBe(process.pid)
+  instance.release()
+  expect(fs.readdirSync(dir)).toEqual(['server-lock.sqlite'])
 })
 
 it.each(['0100001', '0100002'])('recognizes Linux writable inode ownership with flags %s', (flags) => {
@@ -233,7 +220,7 @@ it.each(['r', 'w', 'u'])('uses complete macOS FD enumeration with access %s', (a
   expect(inspect.mock.calls[0][1]).toEqual(['-nP', '-a', '-p', String(process.pid), '-F', 'faDitn'])
 })
 
-it('serializes stale-lock takeover before rename and releases the permanent guard', () => {
+it('holds the guard before the PID record is written, and releases it', () => {
   const dir = tmp(), first = new AccountInstanceLock(), second = new AccountInstanceLock()
   fs.writeFileSync(path.join(dir, 'server.lock'), '2147483647')
   const rename = fs.renameSync.bind(fs)
@@ -260,11 +247,11 @@ it('serializes stale-lock takeover before rename and releases the permanent guar
 
 it('publishes a complete PID record atomically instead of exposing an empty new lock', () => {
   const dir = tmp(), instance = new AccountInstanceLock(), file = path.join(dir, 'server.lock')
-  const link = fs.linkSync.bind(fs)
-  const publish = vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+  const rename = fs.renameSync.bind(fs)
+  const publish = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
     expect(fs.existsSync(file)).toBe(false)
     expect(fs.readFileSync(from, 'utf8')).toBe(String(process.pid))
-    return link(from, to)
+    return rename(from, to)
   })
   release = () => instance.release()
   expect(instance.acquire(dir)).toBe(true)
@@ -277,21 +264,4 @@ it('can prove a macOS PID is stale even when another regular filename contains e
   const inspect = inspection({ status: 0, stderr: '', stdout: `p${process.pid}\nf7\naw\ntREG\nD0x${stat.dev.toString(16)}\ni${stat.ino + 1n}\nn/var/log/error.log\n` })
   const probe = createAccountLockProbe({ fs, platform: 'darwin', kill: () => {}, spawnSync: inspect })
   expect(probe.holder(dir)).toBe(null)
-})
-
-it('restores a legacy replacement that appeared before the atomic rename', () => {
-  const dir = tmp(), owner = new AccountInstanceLock(), file = path.join(dir, 'server.lock')
-  fs.writeFileSync(file, '2147483647')
-  const rename = fs.renameSync.bind(fs)
-  let replacement: bigint | undefined
-  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-    fs.unlinkSync(file)
-    hold(dir)
-    replacement = fs.statSync(file, { bigint: true }).ino
-    return rename(from, to)
-  })
-  release = () => owner.release()
-  expect(owner.acquire(dir)).toBe(false)
-  expect(fs.statSync(file, { bigint: true }).ino).toBe(replacement)
-  expect(accountLockHolder(dir)).toBe(process.pid)
 })

@@ -160,7 +160,8 @@ function pointCurrent(home, directory, platform = process.platform) {
   fs.renameSync(temporary, path.join(home, 'current'))
 }
 function live(pid) {
-  try { process.kill(pid, 0) } catch (error) { return error.code !== 'ESRCH' }
+  // EPERM means the pid is someone else's process; on Linux its command line still says whether it is a server.
+  try { process.kill(pid, 0) } catch (error) { if (error.code === 'ESRCH') return false }
   if (process.platform !== 'linux') return true
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
@@ -192,6 +193,8 @@ function lockInfo(home, name = file(home, 'server.lock')) {
   } finally { fs.closeSync(fd) }
 }
 function lockLive(info, alive) {
+  // A lock is published with its pid already written: an empty or unreadable one is what a power loss left.
+  if (!Number.isSafeInteger(info.pid) || info.pid <= 0) return false
   const id = bootId()
   if (id && info.proof?.pid === info.pid && typeof info.proof.bootId === 'string' && info.proof.bootId && info.proof.bootId !== id) return false
   if (!alive(info.pid)) return false
@@ -214,7 +217,7 @@ function windowsLockOwner(pid, modified) {
 function homeLockHolder(home, alive = live) {
   try {
     const info = lockInfo(home)
-    return Number.isSafeInteger(info.pid) && info.pid > 0 && lockLive(info, alive) ? info.pid : null
+    return lockLive(info, alive) ? info.pid : null
   } catch (error) { if (error.code === 'ENOENT') return null; throw error }
 }
 function removeLock(home, name) {
@@ -276,20 +279,18 @@ function acquireHomeLock(home, alive = live) {
   fs.mkdirSync(path.dirname(lock), { recursive: true })
   // A settled duplicate must not create temporary files or change the live data directory's mtime.
   try {
-    const current = lockInfo(home)
-    if (!Number.isSafeInteger(current.pid) || current.pid <= 0 || lockLive(current, alive)) return null
+    if (lockLive(lockInfo(home), alive)) return null
   } catch (error) { if (error.code !== 'ENOENT') throw error }
   if (!tryPublishHomeLock(home, lock)) {
     const original = lockInfo(home)
     const holder = original.pid
-    // Invalid/empty content can belong to a writer between open(wx) and its PID write.
-    if (!Number.isSafeInteger(holder) || holder <= 0 || lockLive(original, alive)) return null
+    if (lockLive(original, alive)) return null
     const stale = `${lock}.stale-${process.pid}-${Date.now()}`
     try { fs.renameSync(lock, stale) }
     catch (error) { if (error.code === 'ENOENT') return null; throw error }
     try {
       const moved = lockInfo(home, stale)
-      if (moved.pid !== holder || moved.stat.ino !== original.stat.ino || moved.stat.dev !== original.stat.dev) {
+      if (!Object.is(moved.pid, holder) || moved.stat.ino !== original.stat.ino || moved.stat.dev !== original.stat.dev) {
         // Another starter replaced the stale lock. Restore it without overwriting any newer owner.
         try { fs.linkSync(stale, lock) } catch (error) { if (error.code !== 'EEXIST') throw error }
         return null
@@ -395,10 +396,7 @@ if (process.argv[2] === 'run' && process.execArgv.some((arg, i) => arg === '--re
     waitForPreviousPid()
     release = acquireHomeLock(home)
     if (!release) {
-      const empty = fs.readFileSync(file(home, 'server.lock'), 'utf8').trim() === ''
-      process.stderr.write(empty
-        ? '[server] Installation lock file is empty. Confirm that no server is running, then remove data/server.lock and start again.\n'
-        : '[server] Installation lock is held; refusing a duplicate start.\n')
+      process.stderr.write('[server] Installation lock is held; refusing a duplicate start.\n')
       process.exit(78)
     }
     process.on('exit', release)
