@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ToolNode, TranscriptItem, TranscriptTurn } from '../acp/client';
-import { projectMessagePreview } from './message-preview';
+import { previewActivityLine, projectMessagePreview } from './message-preview';
 
 function envelope(chat: string, body = 'hi', msg = 'msg:1'): string {
   return [
@@ -229,4 +229,17 @@ it('starts the 70-unit message tail on a whole character', () => {
   expect(entry('前🌿' + tail)).toMatchObject({ text: tail, truncated: true });
   expect(entry('🌿' + tail.slice(1))).toMatchObject({ text: '🌿' + tail.slice(1), truncated: false });
   expect(entry('前前' + tail)).toMatchObject({ text: '前' + tail, truncated: true });
+});
+
+it('卡片顶行的时间是 agent 最近一次动静,不是回合开头,也不算别人发来的输入', () => {
+  const at = (item: TranscriptItem, clock: Record<string, number>) => ({ ...item, ...clock }) as TranscriptItem;
+  const running = { ...turn(1, [
+    at(user(envelope('111')), { at: 900 }),
+    at(said('开工'), { at: 200 }),
+    at(tool('execute-tool-call'), { at: 300, completedAt: 500 }),
+  ], false), startedAt: 100 } as TranscriptTurn;
+  expect(previewActivityLine({ turns: [running], recentActions: ['Bash'], lastActionAt: 300 })).toEqual({ toolCalls: 1, activeAt: 500 });
+  // A subagent's call is in no turn's items; the record still times it.
+  expect(previewActivityLine({ turns: [running], recentActions: ['Bash', 'Read'], lastActionAt: 700 })).toEqual({ toolCalls: 2, activeAt: 700 });
+  expect(previewActivityLine({ turns: [] })).toEqual({ toolCalls: 0, activeAt: null });
 });

@@ -31,7 +31,7 @@ function harness(overrides: Partial<SessionCoordinatorDeps> = {}) {
 describe('trusted closure finalization preserves the active owner', () => {
   it('finalizes the closed owner locally without another live-auth logout or mirror clear', async () => {
     const forget = vi.fn(async () => {})
-    const h = harness({ pageSignIns: { open: async () => null, forget } })
+    const h = harness({ pageSignIns: { open: async () => null, list: async () => [], lost: async () => {}, forget } })
     stops.push(h.coordinator.start()); await h.login(session())
     vi.mocked(h.deps.clearMirror).mockClear(); vi.mocked(h.deps.clearPersistedSession).mockClear()
     await h.coordinator.finalizeClosedOwner('user-a')

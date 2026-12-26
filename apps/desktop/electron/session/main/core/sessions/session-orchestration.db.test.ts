@@ -22,6 +22,7 @@ import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
 import { setSessionHostLocale } from '../host-locale';
 import { appsService } from '../apps/apps-root';
+import { recordSessionSandbox } from '../../../../foundation/session-sandbox';
 
 const mocks = vi.hoisted(() => ({
   /** The task search the panel runs (search-service); its own index is covered by its own tests. */
@@ -259,6 +260,10 @@ import {
   describePageOutsideWorkspace,
 } from '../session-timeline/remote-pane';
 import { setSessionNamer } from './session-name';
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
+
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 
 // Run the boot registration against the test's installed App catalog and the real Session tab reader.
 const bootSource = readFileSync(new URL('../../embedded-boot.ts', import.meta.url), 'utf8');
@@ -1789,6 +1794,71 @@ describe('session orchestration', () => {
       expect(childRows()).toEqual([]);
     });
 
+    describe('and a sandboxed caller\'s child in the caller\'s own folder, nowhere else', () => {
+      const launch = {};
+      beforeEach(() => {
+        project2Root();
+        recordSessionSandbox('caller', { write: ['/repo/ws-1'] } as never, launch);
+      });
+      afterEach(() => recordSessionSandbox('caller', 'open', launch));
+
+      it.each([
+        ['another group, no cwd', ['/other'], { chat_id: 'chat-8', parent_session_id: null }],
+        ['another group, naming its folder', ['/other', '/repo/ws-1'], { chat_id: 'chat-8', parent_session_id: null, cwd: '/other' }],
+        ['a folder inside its own', ['/repo/ws-1'], { chat_id: 'chat-7', cwd: '/repo/ws-1/sub' }],
+        ['no cwd, a group without its folder', ['/other'], {}],
+        ['under a session that lives in another group', ['/other'], { parent_session_id: 'elsewhere' }],
+      ])('refuses %s', async (_what, folders, ask) => {
+        insertSession('elsewhere', { birthChatId: 'chat-8' });
+        mocks.groupFolders.mockResolvedValue(folders);
+        const before = childRows();
+        await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask })).rejects.toThrow('只能在它自己的文件夹里');
+        expect(childRows()).toEqual(before);
+      });
+
+      it.each([
+        ['no cwd', ['/other', '/repo/ws-1'], {}],
+        ['naming its own folder', ['/repo/ws-1'], { cwd: '/repo/ws-1' }],
+        ['another group that has its folder', ['/other', '/repo/ws-1'], { chat_id: 'chat-8', parent_session_id: null }],
+        ['under another session whose group has its folder', ['/repo/ws-1'], { parent_session_id: 'elsewhere' }],
+      ])('starts one with %s', async (_what, folders, ask) => {
+        insertSession('elsewhere', { birthChatId: 'chat-8' });
+        mocks.groupFolders.mockResolvedValue(folders);
+        const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask }) as { session_id: string };
+        expect(workspaceOf(child.session_id)).toBe('workspace-1');
+      });
+
+      // Whether it runs in the sandbox is in its row, decided when it is made (`sandboxAtBirth`).
+      describe('in the sandbox too', () => {
+        beforeEach(() => {
+          insertSession('elsewhere', { birthChatId: 'chat-8' });
+          fixture.sqlite.exec(`UPDATE sessions SET config = json_set(config, '$.sandbox', json('true')) WHERE id = 'caller'`);
+          mocks.groupFolders.mockResolvedValue(['/repo/ws-1']);
+        });
+        const spawn = (ask: object) => runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask }) as Promise<{ session_id: string }>;
+
+        it.each([
+          ['nothing said', {}],
+          ['another harness', { harness: 'claude' }],
+          ['another parent', { parent_session_id: 'elsewhere' }],
+          ['no parent', { parent_session_id: null, chat_id: 'chat-8' }],
+          ['another harness under another parent', { harness: 'claude', parent_session_id: 'elsewhere' }],
+        ])('with %s', async (_what, ask) => {
+          const { session_id } = await spawn(ask);
+          expect(fixture.sqlite.prepare(`SELECT json_extract(config, '$.sandbox') AS sandbox FROM sessions WHERE id = ?`).get(session_id)).toEqual({ sandbox: 1 });
+        });
+
+        it.each([
+          ['to stay out of it', { sandbox: false }, '它开的会话也必须开'],
+          ['to stay out of it, under another parent', { sandbox: false, parent_session_id: 'elsewhere' }, '它开的会话也必须开'],
+          ['a terminal', { transport: 'pty' }, '终端还不支持沙盒'],
+        ])('and none when it asks for %s', async (_what, ask, why) => {
+          const before = childRows();
+          await expect(spawn(ask)).rejects.toThrow(why);
+          expect(childRows()).toEqual(before);
+        });
+      });
+    });
   });
 
   // owner 12-04: an Agent born outside a chat has its folder on its private chat — the directory it works in.

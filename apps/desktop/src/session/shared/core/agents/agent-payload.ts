@@ -169,6 +169,8 @@ export type AgentCapabilities = {
     | { kind: 'required'; evidence: string }
     | { kind: 'not-required'; evidence: string }
     | { kind: 'unverified' };
+  /** It has been tried in Gugu's sandbox on this kind of computer, so the switch can be turned on. */
+  sandbox?: boolean;
 };
 
 export function agentSupportsAcp(capabilities: AgentCapabilities | undefined | null): boolean {

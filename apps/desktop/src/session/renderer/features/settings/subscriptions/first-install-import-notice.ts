@@ -3,7 +3,7 @@ import { i18n } from '@/i18n'
 import { customModels } from '@renderer/features/sessions/session-config/custom-models'
 import { Import } from '@/lib/icons'
 import { notify, persistentNotices, withdrawNotice } from '@/lib/notices'
-import { replica } from '@/lib/replica'
+import { ofMachine, replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentConfigImportHomes, openAgentHomeImportPage } from './ensure-agent-home'
@@ -35,7 +35,7 @@ async function scanFirstInstallHomes(): Promise<AgentHomeScan[]> {
 
 export const firstInstallImportHomes = replica({
   name: 'firstInstallImportHomes',
-  scope: 'device',
+  ...ofMachine,
   read: async (_device: string, machine: string | null = null): Promise<AgentHomeScan[]> =>
     (await (machine ? agentConfigImportHomes.fetch(machine) : scanFirstInstallHomes())).filter(offersImport),
 })

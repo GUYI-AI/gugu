@@ -235,8 +235,8 @@ export function MessagePreviewCard({
     return { name: sender?.display_name ?? '', createdAt: sender?.type === 'agent' ? sender.created_at ?? undefined : undefined }
   }))
   const senderName = (id: string | null) => id ? shownAs(senderNames[senderIds.indexOf(id)] ?? '', aliases[id]) : ''
-  const meta = [t(`runtime.stateWord.${token.stateKey}`),
-    token.toolCount > 0 ? `${token.toolCount} ${t('runtime.toolCallUnit')}` : null, formatRelativeTime(token.lastActiveAt) ?? t('runtime.justNow'),
+  const meta = [t('runtime.stateWord.running'),
+    preview?.toolCalls ? `${preview.toolCalls} ${t('runtime.toolCallUnit')}` : null, formatRelativeTime(preview?.activeAt),
   ].filter(Boolean).join(metadataSeparator())
 
   const note = previewNote(state, preview, hostLabel, t)
