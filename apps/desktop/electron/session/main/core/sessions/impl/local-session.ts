@@ -151,8 +151,8 @@ function describeStartupExit({ exitCode, signal }: PtyExitInfo, { isResuming, sh
       : exitCode !== undefined
         ? `exit code ${exitCode}`
         : 'an unknown exit status';
+  if (shellSetupHeld) return new HarnessStartupError(sessionHostCopy().startedWithoutShellSetup);
   if (!isResuming) return new HarnessStartupError(`The agent exited (${reason}).`);
-  if (shellSetupHeld) return new HarnessStartupError(sessionHostCopy().resumedWithoutShellSetup);
   return new HarnessStartupError(
     `Agent session failed to resume${providerSessionId ? ` thread ${providerSessionId}` : ''} (${reason}).`
       + ' Retry restoring this task; if the original thread was deleted, start a new task.',
@@ -566,8 +566,10 @@ export class LocalSessionProvider implements SessionProvider {
     // #5331 台账:平台模型这一发从前是 sessionpage hook 的**参数表达式**,无法单独计时。
     const platformModelForSpawn = await sessionPlatformModel(session.id);
     mark('platform-model');
-    // `@@@scripts-by-hand`: a session that was there before starts by itself, when its page is there or a message comes.
-    attempt.shellSetupHeld = !!this.shellSetup && isResuming && !attempt.byPerson && await sandboxedAround(this.sessionPath) !== null;
+    // `@@@scripts-by-hand`: one that was there before starts by itself, when its page is there or a message comes; so does a
+    // new one that an automation, an agent or an App made.
+    const byItself = !attempt.byPerson && (isResuming || !!(session.automationRunId || session.spawnedBySessionId || session.spawnedByExtensionId));
+    attempt.shellSetupHeld = !!this.shellSetup && byItself && await sandboxedAround(this.sessionPath) !== null;
     return {
       workspaceTrust, sessionpageHook, agentSession, runContext, executableCli, compatibleRuntime,
       ...startup, storageForkedProviderSessionId, commandResuming, platformModelForSpawn,

@@ -206,8 +206,8 @@ const HOST_CATALOG = {
           linkedFolder: '沙盒没能启动：智能体要用的程序 {file} 装在一个软链接文件夹里，沙盒里找不到它。请把它装到普通文件夹里，或者在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
         },
       },
-      /** 恢复终端会话时没跑 shellSetup,而引擎没起来(`@@@scripts-by-hand`)。 */
-      resumedWithoutShellSetup: '智能体没有恢复起来。沙盒里的智能体可能改过项目 shellSetup 用到的文件，所以这次恢复没有运行它；没起来可能就是因为这个。请先检查 shellSetup 和它用到的文件，确认没问题再点「重试」，重试时会运行它。',
+      /** 起终端会话时没跑 shellSetup,而引擎没起来(`@@@scripts-by-hand`)。 */
+      startedWithoutShellSetup: '智能体没有起来。沙盒里的智能体可能改过项目 shellSetup 用到的文件，所以这次没有运行它；没起来可能就是因为这个。请先检查 shellSetup 和它用到的文件，确认没问题再点「重试」，重试时会运行它。',
       sessionOptions: {
         noRuntime: '这台机器上没有运行中的 ACP 会话，无法修改选项。',
         notRunning: '这条会话未在运行，运行后才能修改选项。',
@@ -735,7 +735,7 @@ const HOST_CATALOG = {
           linkedFolder: 'The sandbox could not start: the agent needs {file}, which is installed in a linked folder and cannot be found in the sandbox. Install it in an ordinary folder, or turn the sandbox off in Apps → Agents → Advanced, then start a new session.',
         },
       },
-      resumedWithoutShellSetup: 'The agent did not come back. A sandboxed agent may have changed files that the project\'s shellSetup uses, so it was not run this time. That may be why. Check shellSetup and those files first, then choose Retry, which runs it.',
+      startedWithoutShellSetup: 'The agent did not start. A sandboxed agent may have changed files that the project\'s shellSetup uses, so it was not run this time. That may be why. Check shellSetup and those files first, then choose Retry, which runs it.',
       sessionOptions: {
         noRuntime: 'No ACP session is running on this machine, so options cannot be changed.',
         notRunning: 'This session is not running. Its options can be changed once it runs.',

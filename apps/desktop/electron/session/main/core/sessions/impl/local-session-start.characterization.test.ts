@@ -275,15 +275,20 @@ it.each(['native-session', undefined])('only a manual stop lets a detached legac
 
 // `@@@scripts-by-hand`: a page that is there, or a message, starts a session that was there before; nobody asked for that.
 it.each([
-  ['in any project', null, true, false, true],
-  ['where a sandbox has run', '/fixtures', true, false, false],
-  ['where a sandbox has run, asked by a person', '/fixtures', true, true, true],
-  ['where a sandbox has run, a new session', '/fixtures', false, false, true],
-] as const)('a session %s: shellSetup runs', async (_, around, resuming, byPerson, runs) => {
+  ['in any project', null, true, false, true, {}],
+  ['where a sandbox has run', '/fixtures', true, false, false, {}],
+  ['where a sandbox has run, asked by a person', '/fixtures', true, true, true, {}],
+  ['where a sandbox has run, a new one a person made', '/fixtures', false, false, true, {}],
+  ['where a sandbox has run, a new one an automation made', '/fixtures', false, false, false, { automationRunId: 'run' }],
+  ['where a sandbox has run, a new one an agent made', '/fixtures', false, false, false, { spawnedBySessionId: 'agent' }],
+  ['where a sandbox has run, a new one an App made', '/fixtures', false, false, false, { spawnedByExtensionId: 'app' }],
+  ['where a sandbox has run, a new one an agent made, asked by a person', '/fixtures', false, true, true, { spawnedBySessionId: 'agent' }],
+  ['where no sandbox has run, a new one an agent made', null, false, false, true, { spawnedBySessionId: 'agent' }],
+] as const)('a session %s: shellSetup runs', async (_, around, resuming, byPerson, runs, made) => {
   setSessionHostCopy(hostCatalog('en-US').sessionHost);
   vi.mocked(sandboxedAround).mockResolvedValue(around);
   vi.mocked(spawnLocalPty).mockReturnValue({ isWritable: () => true, write: () => {}, resize: () => {}, kill: () => {}, onData: () => {}, onExit: (end: (info: { exitCode: number }) => void) => { setTimeout(() => end({ exitCode: 127 })); } } as never);
-  await provider(false, 'prepare-shell').startSession({ ...session, providerSessionId: 'native' }, undefined, resuming, undefined, undefined, byPerson).catch(() => {});
+  await provider(false, 'prepare-shell').startSession({ ...session, ...made, providerSessionId: 'native' }, undefined, resuming, undefined, undefined, byPerson).catch(() => {});
   expect(vi.mocked(spawnLocalPty).mock.calls[0]![0].args.join(' ').includes('prepare-shell')).toBe(runs);
   // What the person reads when it does not come up says so, and what to do.
   const said = vi.mocked(events.emit).mock.calls.map(([, payload]) => (payload as { message?: string }).message).find(Boolean);
