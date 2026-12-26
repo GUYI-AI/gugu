@@ -260,6 +260,10 @@ import {
   describePageOutsideWorkspace,
 } from '../session-timeline/remote-pane';
 import { setSessionNamer } from './session-name';
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
+
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 
 // Run the boot registration against the test's installed App catalog and the real Session tab reader.
 const bootSource = readFileSync(new URL('../../embedded-boot.ts', import.meta.url), 'utf8');

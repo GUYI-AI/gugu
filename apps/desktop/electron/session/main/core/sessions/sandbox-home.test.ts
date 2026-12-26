@@ -93,7 +93,7 @@ describe('a sandboxed session\'s config folder', () => {
 
   it.each([
     ['is too large', async (file: string) => truncate(file, 257 * 1024 * 1024), '不能从这个会话分叉：它的记录太大了（超过 256 MB）。请新建一个会话，把需要的内容告诉它。'],
-    ['cannot be read', async (file: string) => chmod(file, 0), '不能从这个会话分叉：它的记录有一份读不了。请再试一次，还是不行就新建一个会话。'],
+    ['cannot be read', async (file: string) => chmod(file, 0), '不能从这个会话分叉：它的记录有一部分读不出来。请再试一次，还是不行就新建一个会话。'],
   ])('of a fork is refused in plain words when a record %s, and the next try starts over', async (_what, change, said) => {
     const source = await prepareSandboxHome('source', bring());
     const record = join(source, 'projects/p/a.jsonl');

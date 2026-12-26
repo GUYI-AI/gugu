@@ -50,7 +50,11 @@ vi.mock('../projects/resolve-session', () => ({
   resolveSession: () => ({ sessions: { detachSession: mocks.detachSession } }),
 }));
 
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
 import { switchSessionRuntime } from './switch-session-runtime';
+
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 
 type Fixture = Awaited<ReturnType<typeof openFixture>>;
 
