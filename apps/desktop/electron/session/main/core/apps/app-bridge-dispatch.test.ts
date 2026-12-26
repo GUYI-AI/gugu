@@ -717,6 +717,16 @@ describe('dispatch at the App host boundary', () => {
     expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, ask);
   });
 
+  it('answers in the account\'s process what a page asks of its program\'s picture and small window', async () => {
+    hooks.capabilities.add('agents:tools');
+    await bind(PAGE, { workspace: `session:${SESSION}` });
+    const page = appSurfaceBindingForTests(PAGE)!, ask = (method: string, args: Record<string, unknown>) => answerBoundPage(page, true, method, args, vi.fn());
+    expect(await ask('appSurfacePost', { message: { action: 'stop' } })).toMatchObject({ ok: true });
+    expect(hooks.surfaces.post).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'page', pageId: PAGE }), { action: 'stop' });
+    expect(await ask('projectionWatch', { id: 'none', watchId: 'v' })).toMatchObject({ ok: false, message: expect.stringContaining('not in this App session') });
+    expect(await ask('projectionMediaOpen', { sourceId: 'none' })).toMatchObject({ ok: false, message: expect.stringContaining('drawing window') });
+  });
+
   it('keeps the group and members supplied by the drawing window for account-side dispatch', async () => {
     await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT });
     const chat = { id: CHAT, name: 'On screen', kind: 'group' as const, groupId: CHAT };

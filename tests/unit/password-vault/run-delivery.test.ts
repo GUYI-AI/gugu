@@ -5,8 +5,9 @@ import { readDeliveryEnvelope } from '../../../packages/core/src/local/agent/del
 import { passwordRunResultOf } from '../../../packages/core/src/shared/passwordBetaProtocol'
 
 const sent = vi.hoisted(() => [] as { text: string }[])
-vi.mock('../../../apps/desktop/electron/session/main/core/sessions/sendMessage', () => ({ sendMessage: async (message: { text: string }) => { sent.push(message) } }))
-vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ endPasswordRequest: () => {} }))
+vi.mock('../../../apps/desktop/electron/session/main/core/sessions/sendMessage', () => ({ sendMessage: async (message: { text: string }) => { sent.push(message) }, readAcceptedMessage: () => undefined }))
+vi.mock('../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => {}, endPasswordRequest: () => {} }))
+vi.mock('../../../apps/desktop/electron/sessionpage/open-password-requests', () => ({ forgetPasswordRequest: () => {}, lapsedPasswordRequests: () => [] }))
 vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ get: () => ({ archivedAt: null, runtime: 'acp', projectId: 'p' }) }) }) }) } }))
 
 const request: RunEnded['request'] = { kind: 'run', requestId: 'id-request', origin: 'https://api.example.test', agent: 'id-agent', agentName: 'Agent', sessionTitle: 'Task',
