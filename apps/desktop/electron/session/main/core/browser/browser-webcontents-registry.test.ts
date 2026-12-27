@@ -49,11 +49,11 @@ let nextWebContentsId = 1;
 
 const PAGE_WINDOW = { id: 'host-window', isDestroyed: () => false, webContents: { focus: vi.fn() } };
 /** #7274 页签的网页由主进程建好后交给登记表(browser-page-views.ts);网页左上角在窗口内容区 (40, 90)。 */
-function adopt(registry: BrowserWebContentsRegistry, browserId: string, webContents: WebContents, mountedInApp = () => false): void {
+function adopt(registry: BrowserWebContentsRegistry, browserId: string, webContents: WebContents, drawnInApp = () => false): void {
   registry.adoptPageWebContents(browserId, webContents, {
     window: () => PAGE_WINDOW as never,
     origin: () => ({ x: 40, y: 90 }),
-    mountedInApp,
+    drawnInApp,
   });
 }
 

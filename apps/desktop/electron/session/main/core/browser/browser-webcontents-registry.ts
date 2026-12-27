@@ -45,7 +45,7 @@ type BrowserPlacement = {
   window: () => BrowserWindow | null;
   origin: () => { x: number; y: number };
   /** An App is drawing the page inside its own tab. */
-  mountedInApp: () => boolean;
+  drawnInApp: () => boolean;
 };
 
 type RegisteredBrowserSession = {
@@ -196,7 +196,7 @@ export class BrowserWebContentsRegistry {
         if (host && !host.isDestroyed()) host.webContents.focus();
       }
       // A click on a page inside an App is a click in that App: following it to the page's own tab would take the App away.
-      if (!placement.mountedInApp()) events.emit(browserFocusedChannel, { browserId: boundBrowserId });
+      if (!placement.drawnInApp()) events.emit(browserFocusedChannel, { browserId: boundBrowserId });
     });
 
     webContents.once('destroyed', () => {
