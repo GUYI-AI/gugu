@@ -1,5 +1,6 @@
 import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
 import { AccountKeptError } from './accountKeptError'
@@ -9,6 +10,7 @@ import { setAccessTokenOwner } from './authBoundedFetch'
 import { createClock, READ_STEPS_MS, requests } from './connection/clock'
 import { link } from './connection/link'
 import { refreshSessionOnce } from './account/refreshSessionOnce'
+import { restoreAside } from './account/restoreAside'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from './authSessionLoss'
 import { publishRendererSession } from './sessionPublication'
 import { refreshSshMachines } from './sshLinkChannel'
@@ -48,6 +50,9 @@ export interface SessionCoordinatorDeps {
    */
   pageSignIns?: {
     open: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+    /** `restoreAside` takes a kept sign-in up without showing its account; `renewed` keeps what that renewed. */
+    restoreAside: SessionCoordinatorDeps['restoreSession']
+    renewed: (accountId: string, tokens: { access_token: string; refresh_token: string }) => Promise<void>
     list: () => Promise<ListedPageSignIn[]>
     lost: (accountId: string) => Promise<void>
     forget?: (accountId: string) => Promise<void>
@@ -132,7 +137,7 @@ function isPermanentAuthError(value: unknown): boolean {
 }
 function userFromSession(session: Session): AuthUser {
   const user = session.user
-  return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: edition.accountKind(user.app_metadata) }
+  return { id: user.id, email: accountEmail(user.email), nickname: '', identityPending: true, accountKind: edition.accountKind(user.app_metadata) }
 }
 /** The same person: what was read about them carries over. */
 function sameIdentity(current: SessionCoordinatorSnapshot, next: Session): boolean {
@@ -186,6 +191,9 @@ export class SessionCoordinator {
   /** @@@4395 本代已请求过登出;用来认领那条迟到的 SIGNED_OUT(见 logout / handleAuthChange)。 */
   private signOutRequested: Work | null = null
   private interactiveAttempt = 0
+  /** Sign-ins and sign-outs the person started. A switch waits its turn, and one made after it was asked outranks it. */
+  private choices = 0
+  private switching: Promise<unknown> = Promise.resolve()
   /** The account shown whose sign-in the server ended, until it has been said (takeLostAccount). */
   private lostAccount: string | null = null
   /** Why the window's mirror is cleared: decided where the sign-in ends, read when the queued clear runs. */
@@ -268,7 +276,7 @@ export class SessionCoordinator {
     })
   }
 
-  beginInteractiveLogin(): number { return ++this.interactiveAttempt }
+  beginInteractiveLogin(): number { this.choices += 1; return ++this.interactiveAttempt }
   /** Rejects with AccountKeptError when the account shown is not left. */
   async acceptInteractiveSession(attempt: number, session: Session): Promise<void> {
     if (!this.active || attempt !== this.interactiveAttempt) return
@@ -288,15 +296,66 @@ export class SessionCoordinator {
    * nothing is wrong with it.
    */
   async switchAccount(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
-    const pageSignIns = this.deps.pageSignIns
-    if (!pageSignIns) throw new Error('Only a device that keeps several accounts signed in switches accounts')
-    const attempt = this.beginInteractiveLogin()
-    const kept = await pageSignIns.open(accountId)
-    const restored = kept && await this.deps.restoreSession(kept)
+    const pageSignIns = this.keptSignIns()
+    return this.inTurn(async attempt => {
+      const kept = await pageSignIns.open(accountId)
+      const session = kept && await this.restoredAs(this.deps.restoreSession, kept, accountId)
+      if (!session) { await pageSignIns.lost(accountId); return 'needs-sign-in' as const }
+      return this.takeSwitched(attempt, session)
+    })
+  }
+
+  /**
+   * Show an account this device holds no sign-in for, issued to another account kept here: `issue` gets that one's access
+   * token and answers the new sign-in. @@@one-renewer - a kept sign-in is renewed by whoever holds it: the account shown
+   * by this coordinator already, one not shown here, in turn with switches, and written back before it is used. A renewal
+   * not written back retires the kept refresh token. 'needs-sign-in' is about `viaAccountId`. ❌ Not for agent tools,
+   * apps or plugins: only the app's own account rows call it (features/accounts/spaces.ts).
+   */
+  async enterThrough(viaAccountId: string, issue: (accessToken: string) => Promise<{ access_token: string; refresh_token: string }>): Promise<'switched' | 'kept' | 'needs-sign-in'> {
+    const pageSignIns = this.keptSignIns()
+    return this.inTurn(async attempt => {
+      let accessToken = this.snapshot.session?.user.id === viaAccountId ? this.snapshot.session.access_token : null
+      if (!accessToken) {
+        const kept = await pageSignIns.open(viaAccountId)
+        const via = kept && await this.restoredAs(pageSignIns.restoreAside, kept, viaAccountId)
+        if (!via) { await pageSignIns.lost(viaAccountId); return 'needs-sign-in' as const }
+        await pageSignIns.renewed(viaAccountId, via)
+        accessToken = via.access_token
+      }
+      const issued = await issue(accessToken)
+      const { data, error } = await this.deps.restoreSession(issued)
+      if (error || !data.session) throw errorOf(error, 'The sign-in just issued was not taken')
+      return this.takeSwitched(attempt, data.session)
+    })
+  }
+
+  private keptSignIns() {
+    if (!this.deps.pageSignIns) throw new Error('Only a device that keeps several accounts signed in switches accounts')
+    return this.deps.pageSignIns
+  }
+
+  /**
+   * Switches go one at a time: each renews or takes over sign-ins the next one reads. 'kept', nothing done, for one the
+   * person has since overtaken by signing in or out: ❌ its attempt taken only when its turn came, it replaced the account
+   * just chosen.
+   */
+  private inTurn<T>(work: (attempt: number) => Promise<T>): Promise<T | 'kept'> {
+    const asked = this.choices
+    const run = this.switching.then(async () => asked === this.choices ? work(++this.interactiveAttempt) : 'kept' as const)
+    this.switching = run.catch(() => {})
+    return run
+  }
+
+  /** The session those tokens give, when it is that account's; null when the server refuses them. */
+  private async restoredAs(restore: SessionCoordinatorDeps['restoreSession'], tokens: { access_token: string; refresh_token: string }, accountId: string): Promise<Session | null> {
+    const restored = await restore(tokens)
     // Only a sign-in the server refuses needs the person again: one it could not be asked about is kept and still good.
-    if (restored?.error && !isPermanentAuthError(restored.error)) throw errorOf(restored.error, 'Account switch failed')
-    const session = restored && !restored.error && restored.data.session?.user.id === accountId ? restored.data.session : null
-    if (!session) { await pageSignIns.lost(accountId); return 'needs-sign-in' }
+    if (restored.error && !isPermanentAuthError(restored.error)) throw errorOf(restored.error, 'Account switch failed')
+    return !restored.error && restored.data.session?.user.id === accountId ? restored.data.session : null
+  }
+
+  private async takeSwitched(attempt: number, session: Session): Promise<'switched' | 'kept'> {
     try {
       await this.acceptInteractiveSession(attempt, session)
     } catch (error) {
@@ -309,6 +368,7 @@ export class SessionCoordinator {
   logout(): Promise<{ success: boolean }> {
     const owner = this.snapshot.session?.user.id
     if (owner && this.logoutFlight?.owner === owner) return this.logoutFlight.done
+    this.choices += 1
     const release = this.beginAuthHandoff()
     const done = this.performLogout().finally(() => { release(); if (this.logoutFlight?.done === done) this.logoutFlight = null })
     if (owner) this.logoutFlight = { owner, done }
@@ -961,7 +1021,7 @@ export class SessionCoordinator {
     this.resumeUnsubscribe?.(); this.resumeUnsubscribe = null
   }
 }
-const hostSessionOf = (session: Session): HumanAuthSession => ({ user_id: session.user.id, email: session.user.email ?? null,
+const hostSessionOf = (session: Session): HumanAuthSession => ({ user_id: session.user.id, email: accountEmail(session.user.email) || null,
   access_token: session.access_token, refresh_token: session.refresh_token,
   refresh_owner: 'desktop', updated_at: new Date().toISOString() })
 async function writeHostMirror(session: Session): Promise<void> {
@@ -1006,8 +1066,9 @@ export const sessionCoordinator = new SessionCoordinator({
     commit: ownerId => platform.commitAccountSignOut!(ownerId),
     revoke: session => supabase.auth.admin.signOut(session.access_token, 'local'),
   },
-  ...(platform.openPageSignIn && platform.listPageSignIns && platform.lostPageSignIn ? { pageSignIns: {
+  ...(platform.openPageSignIn && platform.listPageSignIns && platform.lostPageSignIn && platform.renewPageSignIn ? { pageSignIns: {
     open: platform.openPageSignIn, list: platform.listPageSignIns, lost: platform.lostPageSignIn,
+    restoreAside, renewed: platform.renewPageSignIn,
     forget: platform.forgetPageSignIn,
     deleting: platform.kind === 'electron' ? deletionUnderWay : undefined,
     leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))) } } : {}),

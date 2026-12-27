@@ -237,7 +237,7 @@ const { createSession, createModels, startSession, autoReviewOffReason } = await
 const { AgentInstallFailedError } = await import('@main/core/agents/ensure-agent-installed');
 
 describe('createSession reasoning effort validation', () => {
-  beforeEach(() => { state.agentStatus = 'available'; state.calls = []; state.createParams = []; probe.efforts = []; probe.modelEfforts = {}; });
+  beforeEach(() => { state.agentStatus = 'available'; state.calls = []; state.createParams = []; state.lifeEnqueued = []; probe.efforts = []; probe.modelEfforts = {}; });
   afterEach(() => { probe.efforts = []; probe.modelEfforts = {}; });
 
   it.each([{ effort: 'high' }, { fastMode: true }])('validates and stores the decoded legacy Codex choice %j', async settings => {
@@ -258,6 +258,16 @@ describe('createSession reasoning effort validation', () => {
       check.mockRestore();
       probe.fast = false;
     }
+  });
+
+  it('uses the installed expert when the agent is created, without changing its prompt', async () => {
+    const request = { projectId: 'proj-1', harness: 'codex', model: 'gpt-6-astra', prompt: 'hi' };
+    expect((await createSession({ ...request, expertId: 'market:designer' })).ok).toBe(false);
+    expect(state.createParams).toHaveLength(0);
+    const expertId = 'dc478abd-cc19-488b-a0e7-5076bf83acff';
+    expect((await createSession({ ...request, expertId })).ok).toBe(true);
+    expect(state.createParams[0]).toMatchObject({ birthExpert: { expertId } });
+    expect(state.lifeEnqueued).toMatchObject([{ sessionId: currentSessionId(), text: request.prompt }]);
   });
 
   it('keeps a harness-advertised level, including names outside any static list', async () => {

@@ -4,6 +4,7 @@ import type { ListedPageSignIn, PageSpace } from '../../../shared/account-proces
 import { androidPushReleaseEntry, iosPushReleaseEntry, phoneSignInsEntry } from '@/platform/mobileRuntimeRegistry'
 import { phoneSignInSecrets } from '../supabase'
 import { rendererLogger } from '../log'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { releasePhoneHost } from './phoneHostAuth'
 
 /**
@@ -25,7 +26,7 @@ async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  next[id] = { space: next[id]?.space, email: session.user.email ?? null }
+  next[id] = { space: next[id]?.space, email: accountEmail(session.user.email) || null }
   save(next)
 }
 
@@ -52,6 +53,12 @@ export const phonePageSignIns = {
     const next = rows()
     next[accountId] = { ...next[accountId], space }
     save(next)
+  },
+  /** The sign-in of a kept account not shown was renewed (sessionCoordinator.enterThrough). */
+  async renewed(accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> {
+    // One signed out or forgotten meanwhile stays so.
+    if (await phoneSignInSecrets.get(accountId) === null) return
+    await phoneSignInSecrets.write(accountId, JSON.stringify({ access_token: tokens.access_token, refresh_token: tokens.refresh_token }))
   },
   async open(accountId: string): Promise<{ access_token: string; refresh_token: string } | null> {
     const kept = await phoneSignInSecrets.get(accountId)

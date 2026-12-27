@@ -74,12 +74,13 @@ const sessionOverlayOpen = (): boolean =>
 
 export function SettingsPanel({
   mobile = false, inline = false, onClose, initialSection = 'account', section, onSectionChange, pane, onPaneChange,
-  appDetail, onHandledAppDetail, addCustomModel, onCustomModelDialogClose,
+  appDetail, onHandledAppDetail, addCustomModel, onCustomModelDialogClose, onCreateAgent,
 }: {
   addCustomModel?: boolean
   onCustomModelDialogClose?: () => void
   appDetail?: import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink
   onHandledAppDetail?: () => void
+  onCreateAgent?: () => void
   mobile?: boolean
   // @@@1787 owner:「我的」是底部 tab 之一 → 移动端作 tab 页内联渲染(无 Sheet 壳),nav 层保留底部 tab 栏
   inline?: boolean
@@ -143,7 +144,7 @@ export function SettingsPanel({
       case 'passwords': return <PasswordSection actionsHost={() => passwordActions.current} />
       case 'apps':     return <Suspense fallback={null}><PhoneMarketplace key={requestedSection}
         initialArea={marketConnections ? 'connectors' : 'agents'} appDetail={appDetail} onHandledAppDetail={onHandledAppDetail}
-        showMarketTabs={!detailPage} installedOpen={marketInstalled} onCloseInstalled={() => setMarketInstalled(false)} /></Suspense>
+        onCreateAgent={onCreateAgent} showMarketTabs={!detailPage} installedOpen={marketInstalled} onCloseInstalled={() => setMarketInstalled(false)} /></Suspense>
       case 'phone':    return <PhoneDeviceActionsPage />
       case 'sessions':
       case 'interface':

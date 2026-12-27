@@ -1,7 +1,9 @@
 // #3416 The default sources of chatNotificationPresentation: the faces the chat list already draws, as bitmaps an OS
 // notification can hold. Nothing here decides whose face it is — `identityFace` does, through `memberFace` for people
-// and directly for groups — it only resolves the group face's theme colours and rasterizes what the OS cannot read (SVG).
-import { desktopGroupAvatarColors, groupAvatarSvg } from '@gugu/core/shared/ui/groupAvatar'
+// and directly for groups — it only picks the group face's theme and rasterizes what the OS cannot read (SVG).
+import type { AvatarTheme } from '@gugu/core/shared/ui/avatarPalette.mjs'
+import { groupAvatarColors, groupAvatarSvg } from '@gugu/core/shared/ui/groupAvatar'
+import { readAvatarTheme } from '../avatarTheme'
 import type { PresentationSources } from '../chatNotificationPresentation'
 import { faceImageUrl, identityFace } from '../identityFace'
 import type { Identity } from '../displayIdentity'
@@ -15,19 +17,12 @@ const FACE_PX = 192
 const IDENTITY_WAIT_MS = 4000
 
 /**
- * The default group face on a solid disc, colours already resolved: a notification is drawn by the OS over any
- * background, and an SVG loaded as an image cannot see the page's CSS variables. Seeded by the group's id and named by
- * its first characters, exactly as `Avatar variant="group"` draws it.
+ * The default group face, its colours written into the SVG: a notification is drawn by the OS, and an SVG loaded as an
+ * image cannot see the page's CSS. Seeded by the group's id and named by its first characters, exactly as
+ * `Avatar variant="group"` draws it.
  */
-export function defaultGroupFaceSvg(group: { id: string; name: string }, readVar: (name: string) => string): string {
-  // Colours come from the theme tokens only. A token that cannot be read is an error, not a made-up colour: the
-  // caller then shows the face as unavailable.
-  const colour = (name: string) => {
-    const value = readVar(name).trim()
-    if (!value) throw new Error(`Theme token ${name} is not defined`)
-    return value
-  }
-  return groupAvatarSvg({ ...desktopGroupAvatarColors(group.id, colour), text: group.name, px: FACE_PX, label: group.name })
+export function defaultGroupFaceSvg(group: { id: string; name: string }, theme: AvatarTheme): string {
+  return groupAvatarSvg({ ...groupAvatarColors(group.id, theme), text: group.name, px: FACE_PX, label: group.name })
 }
 
 const rasterize = (src: string) => redrawImage(src, { size: FACE_PX, fit: 'cover', type: 'image/png' })
@@ -68,8 +63,7 @@ export function createNotificationFaceSources(): PresentationSources {
         const url = faceImageUrl(face, 'chat notification')
         return url ? rasterize(url) : null
       }
-      const style = getComputedStyle(document.documentElement)
-      return rasterize(svgUri(defaultGroupFaceSvg({ id, name }, (variable) => style.getPropertyValue(variable))))
+      return rasterize(svgUri(defaultGroupFaceSvg({ id, name }, readAvatarTheme())))
     },
   }
 }

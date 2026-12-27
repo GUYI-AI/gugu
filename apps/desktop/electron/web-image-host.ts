@@ -1,8 +1,8 @@
 import { ipcMain } from 'electron'
 import { egress } from '@gugu/core/shared/egress'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
+import { webPictureBody } from '@gugu/core/shared/webPictureBody'
 
-const MAX_BYTES = 20 * 1024 ** 2
 const TIMEOUT_MS = 15_000
 const MAX_REDIRECTS = 5
 
@@ -24,33 +24,8 @@ export async function fetchWebImage(href: string): Promise<{ bytes: Uint8Array; 
       url = location ? publicWebUrl(new URL(location, url).href) : null
       continue
     }
-    if (!response.ok) throw new Error(`The picture's site answered ${response.status}`)
-    const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
-    if (!contentType.startsWith('image/')) throw new Error(`Not a picture (${contentType || 'no type'})`)
-    if (Number(response.headers.get('content-length') ?? 0) > MAX_BYTES) throw new Error('The picture is larger than 20 MB')
-    return { bytes: await bodyUpTo(response, MAX_BYTES), contentType }
+    return webPictureBody(response)
   }
-}
-
-async function bodyUpTo(response: Response, max: number): Promise<Uint8Array> {
-  const reader = response.body?.getReader()
-  if (!reader) return new Uint8Array()
-  const parts: Uint8Array[] = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > max) {
-      await reader.cancel()
-      throw new Error('The picture is larger than 20 MB')
-    }
-    parts.push(value)
-  }
-  const bytes = new Uint8Array(size)
-  let at = 0
-  for (const part of parts) { bytes.set(part, at); at += part.byteLength }
-  return bytes
 }
 
 export function registerWebImageHost(): void {

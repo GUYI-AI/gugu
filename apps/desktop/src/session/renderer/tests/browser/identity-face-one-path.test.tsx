@@ -1,6 +1,7 @@
 // One identity, one face: every surface that draws a face — React rows, headers, bubbles and mentions (`<Avatar>`) and the
 // image-only ones (delivery cards, App pages, notifications, the share poster) — shows the string `identityFace` +
 // `faceImageUrl` give for it.
+import { AVATAR_PALETTE, avatarColorIndex } from '@gugu/core/shared/ui/avatarPalette.mjs'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -113,11 +114,13 @@ it('uses the source group disc and initials for topics, following renames and cu
     expect(faces).toHaveLength(2)
     expect(faces[1]?.innerHTML).toBe(faces[0]?.innerHTML)
     const disc = faces[0]!.querySelector('circle')!
-    const ink = getComputedStyle(faces[0]!.querySelector('text')!).fill
-    expect(getComputedStyle(disc).stroke).toBe(ink)
-    expect(getComputedStyle(disc).fill).not.toBe('none')
+    const shades = AVATAR_PALETTE[avatarColorIndex(group.id)]!.light
+    expect(disc.getAttribute('stroke')).toBe(shades.groupStroke)
+    expect(faces[0]!.querySelector('text')!.parentElement!.getAttribute('fill')).toBe(shades.groupText)
+    expect(disc.getAttribute('fill')).toBe('#fff')
     expect(disc.getAttribute('stroke-width')).toBe('6.5')
-    const corner = host.querySelector('[data-topic-face] > span:last-child')!.getBoundingClientRect()
+    expect(host.querySelector('[data-topic-badge] circle')!.getAttribute('fill')).toBe(shades.background)
+    const corner = host.querySelector('[data-topic-badge]')!.getBoundingClientRect()
     const face = host.querySelector('[data-topic-face]')!.getBoundingClientRect()
     expect(corner.width).toBe(16)
     expect(corner.right).toBe(face.right)

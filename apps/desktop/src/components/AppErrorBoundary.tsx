@@ -1,6 +1,6 @@
 import React from 'react'
 import { i18n } from '../i18n/runtime'
-import { brand, inLanguage, inTheme } from '../lib/brand'
+import { AppErrorBrand } from './AppErrorBrand'
 
 interface AppErrorBoundaryState {
   error: Error | null
@@ -92,16 +92,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
             boxShadow: 'var(--shadow-popover)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-            {/* 装饰图：紧邻文本已给出品牌名，alt 留空避免读屏重复 */}
-            <img
-              src={inTheme(brand().iconSmall)}
-              alt=""
-              draggable={false}
-              style={{ width: 28, height: 28, objectFit: 'contain', display: 'block' }}
-            />
-            <span style={{ fontSize: 'var(--font-heading)', lineHeight: 'var(--lh-heading)', fontWeight: 600 }}>{inLanguage(brand().name, i18n.language)}</span>
-          </div>
+          <AppErrorBrand />
           <div style={{ fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, marginBottom: 8 }}>{copy.title}</div>
           <div style={{ fontSize: 'var(--font-body)', color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 'var(--lh-body)' }}>
             {copy.description}

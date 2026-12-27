@@ -82,6 +82,22 @@ describe('a task page watched from another computer', () => {
     expect(page.stopScreen).toHaveBeenCalled();
   });
 
+  it('takes an ACK for the connection this one replaced as nothing to do, and still waits for its own', async () => {
+    const { page, paint } = fakePage();
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-screen-replaced', async () => page, packet => packets.push(packet));
+    paint();
+    await tick();
+    const generation = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation: 'the-replaced-one', frame: 1 });
+    paint('d29ybGQ=');
+    await tick();
+    expect(packets.filter(packet => packet.type === 'frame')).toHaveLength(1);
+    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    expect(packets.filter(packet => packet.type === 'frame')).toHaveLength(2);
+    viewer.close();
+  });
+
   it('hands each input to Chrome before the one before it is answered, in order, on an older picture too', async () => {
     const { page, paint } = fakePage({ ordered: true });
     // A busy page: Chrome answers none of them yet.
@@ -142,6 +158,14 @@ describe('a task page watched from another computer', () => {
     const input = { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } as const;
     await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 1, input });
     await expect(two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input })).rejects.toThrow('controlled by another viewer');
+    // The first one looks away: its button is let go, the other drives, and neither has to watch again.
+    await one.receive({ type: 'release', generation: a! });
+    expect(first.page.input).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mouseReleased', button: 'left' }));
+    await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 2, input });
+    await expect(one.receive({ type: 'input', generation: a!, frame: 1, sequence: 2, input })).rejects.toThrow('controlled by another viewer');
+    await two.receive({ type: 'release', generation: b! });
+    await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 3, input });
+    for (const list of packets) expect(list.filter(packet => packet.type === 'state' && packet.state === 'connecting')).toHaveLength(1);
     one.close();
     two.close();
     await tick();

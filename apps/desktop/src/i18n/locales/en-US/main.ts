@@ -566,6 +566,20 @@ export default {
     "welcome": "Welcome to {{brand}}",
     "subtitle": "Sign in and start working with AI",
     "emailLabel": "Email",
+    "phone": {
+      "label": "Phone number",
+      "placeholder": "Phone number",
+      "usePhone": "Continue with phone",
+      "useEmail": "Continue with email",
+      "invalid": "Enter a mainland China mobile number",
+      "linkHint": "Have an email account? Sign in with email first, then add your number on the account page.",
+      "change": "Change number",
+      "checkDigits": "That code is not right. Check the 6 digits in the text message and try again",
+      "tooSoon": "Try again in {{seconds}} s",
+      "limitMinutes": "Too many codes. Try again in {{minutes}} min",
+      "limitHours": "Too many codes. Try again in {{hours}} h",
+      "smsUnavailable": "Text messages can’t be sent right now. Try again later"
+    },
     "signup": {
       "start": "Create an account",
       "back": "Back to sign-in",
@@ -645,6 +659,10 @@ export default {
       "unconfirmed": "Result unconfirmed"
     },
     "agents": "Agents",
+    "experts": "Experts",
+    "expertComputer": "Choose a computer running a version of Gugu that supports experts.",
+    "expertRemoved": "This expert was removed. Reinstall it or tap × to continue without it.",
+    "expertPending": "This draft has a pending request. Finish it before using an expert.",
     "apps": "Apps",
     "connectors": "Connectors",
     "skills": "Skills",

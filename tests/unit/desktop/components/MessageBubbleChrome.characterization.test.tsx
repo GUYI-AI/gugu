@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MemberProfileCardModel } from '../../../../apps/desktop/src/components/MemberProfileCard'
 import { BubbleSender, BubbleTime } from '../../../../apps/desktop/src/components/chat/MessageBubbleChrome'
+import { AVATAR_PALETTE, avatarColorIndex } from '@gugu/core/shared/ui/avatarPalette.mjs'
 
 const observation = vi.hoisted(() => ({ observe: vi.fn(), unobserve: vi.fn() }))
 vi.mock('react-i18next', async (original) => ({
@@ -56,6 +57,12 @@ describe('message bubble sender ownership', () => {
     expect(host.querySelector('[data-message-agent-owner]')).toBeNull()
     expect(observation.unobserve).toHaveBeenCalledWith(sender)
     expect(observation.unobserve).toHaveBeenCalledWith(name)
+  })
+
+  it('writes a phone sender name in the hue of that sender\'s own avatar', () => {
+    act(() => root.render(<BubbleSender chatId="group-1" member={agent} senderId={agent.id} phoneChat />))
+    const sender = host.querySelector<HTMLElement>('[data-message-who]')!
+    expect(sender.style.getPropertyValue('--phone-member-ink')).toBe(AVATAR_PALETTE[avatarColorIndex(agent.id)]!.light.groupText)
   })
 
   it('keeps a name shown as my alias out of a selection, and leaves their own name selectable', () => {

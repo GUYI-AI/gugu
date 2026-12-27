@@ -6,9 +6,11 @@ import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } 
 import { MachinesPage } from '@/components/session-watch/MachinesPage'
 import { ProjectsPage } from '@/mobile/agent-watch/ProjectsPage'
 import { CreateSessionPage, GroupCreationPage } from '../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage'
+import { expertCatalog, type Expert } from '@/lib/experts'
+import { expertChoices } from '@renderer/features/sessions/expert-choice'
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
-import { clickElement, createNode, createReactHarness, deferred } from '../../support/testHarness'
+import { clickElement, createNode, createReactHarness, deferred, typeInto } from '../../support/testHarness'
 import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
 import { myMounts } from '../../../apps/desktop/src/lib/groups/groupMounts'
@@ -17,6 +19,15 @@ import { installOwnedAgentEntry } from '../../../apps/desktop/src/lib/ownedAgent
 import { freshReplicaAccount } from '../../support/replicaAccount'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
+
+vi.mock('@/lib/experts', async original => {
+  const { replica } = await import('@/lib/replica')
+  return {
+    ...await original<object>(),
+    expertCatalog: replica({ name: 'createGateExperts', scope: 'account', fresh: Infinity,
+      read: async () => ({ experts: [], byId: {}, usedAt: {} }) }),
+  }
+})
 
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
 // The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
@@ -155,9 +166,9 @@ describe('phone first-send host readiness', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   const remote: Device = { ...device, platform: 'linux', capabilities: { terminals: [], runtimes: ['codex', 'claude'] } }
-  const prepareCodex = (signedIn = false, platformModel = 'platform:available-model') => {
+  const prepareCodex = (signedIn = false, platformModel = 'platform:available-model', supportsExpert?: boolean) => {
     rpc.options.mockResolvedValue({
-      ...options,
+      ...options, supportsExpert,
       harnesses: ['claude', 'codex'].map((id) => ({ ...options.harnesses[0]!, id, name: id === 'codex' ? 'Codex' : 'Claude Code' })),
       lastUsed: { projectId: 'phone-project', harness: 'claude', sessionView: 'general', permissionMode: null, model: null, effort: null },
     })
@@ -171,6 +182,100 @@ describe('phone first-send host readiness', () => {
       ],
     }))
   }
+
+  function seedExperts() {
+    const key = mobileCreationDraftKey('create-gate-owner')
+    const copy: Expert = {
+      id: 'copy-id', name: 'Reviewer', kind: 'expert', profession: 'Reviewer', category: 'engineering', description: '', tags: [],
+      quickPrompts: ['Review this change'], summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: false,
+      marketId: 'reviewer', installedVersion: '1.0.0', market: null, localized: {},
+    }
+    const writer: Expert = { ...copy, id: 'mine', name: 'Writer', tags: ['blog'], mine: true, marketId: null, installedVersion: null }
+    const team: Expert = { ...writer, kind: 'team', id: 'team', name: 'Review team' }
+    const experts = [writer, team, copy]
+    expertCatalog.set([], { experts, byId: Object.fromEntries(experts.map(row => [row.id, row])), usedAt: { [copy.id]: '2026-12-01T00:00:00Z' } })
+    onTestFinished(() => expertChoices.clear())
+    return { key, copy }
+  }
+
+  function chooseExpert() {
+    const { key, copy } = seedExperts()
+    expertChoices.set(key, { ...copy, id: 'market:reviewer', installedVersion: null })
+    return key
+  }
+
+  it('picks recent individual experts, switches by tag and selects none without touching the draft', async () => {
+    prepareCodex(true, undefined, true)
+    const { key } = seedExperts()
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Keep this text')
+    const trigger = () => form().querySelector<HTMLButtonElement>('[data-testid="phone-create-expert"]')!
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="phone-expert-option"]')]
+    expect(trigger().textContent).toContain(translateSessionMessage('expert.none'))
+    await clickElement(trigger())
+    await until('both individuals', () => rows().length === 2)
+    expect(rows()[0]!.textContent).toContain('Reviewer')
+    await clickElement(rows()[0]!)
+    expect(expertChoices.get(key)?.id).toBe('copy-id')
+    await clickElement(trigger())
+    expect(rows()[0]!.getAttribute('aria-pressed')).toBe('true')
+    await typeInto(document.querySelector<HTMLInputElement>('[data-testid="phone-expert-picker"] input')!, 'blog')
+    expect(rows()).toHaveLength(1)
+    await clickElement(rows()[0]!)
+    expect(trigger().textContent).toContain('Writer')
+    expect(expertChoices.get(key)?.id).toBe('mine')
+    await clickElement(trigger())
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-testid="phone-expert-none"]')!)
+    expect(expertChoices.get(key)).toBeNull()
+    expect(readComposer(input())).toBe('Keep this text')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  it('uses the installed account copy on a compatible computer and clears it on success', async () => {
+    prepareCodex(true, undefined, true)
+    const key = chooseExpert()
+    const onCreated = vi.fn()
+    await harness.render(pageOn(remote, { onCreated }))
+    await write('Review my work')
+    await until('expert ready', () => !send().disabled)
+    await act(async () => { send().click() })
+    await until('created', () => onCreated.mock.calls.length > 0)
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ expertId: 'copy-id', prompt: 'Review my work' }), false)
+    expect(expertChoices.get(key)).toBeNull()
+  })
+
+  it('never drops a chosen expert on an older host unless the user removes it', async () => {
+    prepareCodex(true)
+    const key = chooseExpert()
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Keep this text')
+    await until('host capabilities read', () => rpc.models.mock.calls.length > 0)
+    const targets = form().querySelector('[data-testid="phone-task-target-caption"]')!
+    const choice = targets.querySelector<HTMLButtonElement>('[data-testid="phone-create-expert"]')!
+    expect(choice.textContent).toContain('Reviewer')
+    expect(choice.getAttribute('aria-label')).toContain('Reviewer')
+    expect(send().disabled).toBe(true)
+    await clickElement(targets.querySelector<HTMLButtonElement>('[data-testid="phone-create-expert-clear"]')!)
+    await until('ready without the expert', () => !send().disabled)
+    expect(expertChoices.get(key)).toBeNull()
+    expect(readComposer(input())).toBe('Keep this text')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  it('does not auto-send a plain task if an expert installation fails during folder selection', async () => {
+    prepareCodex(true, undefined, true)
+    const key = chooseExpert()
+    await harness.render(pageOn({ ...remote, device_id: 'bare-computer' }, { onCreated: vi.fn() }))
+    await write('Review my work')
+    await act(async () => { send().click() })
+    await until('folder picker', () => !!document.querySelector('[data-testid="browse-pick-folder"]'))
+    // pickExpert clears its own selection when the install fails.
+    await act(async () => { expertChoices.set(key, null) })
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-testid="browse-pick-folder"]')!)
+    await until('ready to send by hand', () => rpc.models.mock.calls.length > 0 && !send().disabled)
+    expect(rpc.create).not.toHaveBeenCalled()
+    expect(readComposer(input())).toBe('Review my work')
+  })
 
   it('outside a group, a computer with no folder asks before it creates and does not consume the draft', async () => {
     prepareCodex(true)

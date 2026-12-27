@@ -105,6 +105,13 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (typeof accountId !== 'string') throw new Error('Which account to describe is not given')
     deps.pageSignIns?.describe(accountId, readPageSpace(space))
   })
+  // The page renewed the sign-in of an account it does not show.
+  ipcMain.handle('page-sign-ins:renewed', async (event, accountId: unknown, tokens: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    const { access_token, refresh_token } = (tokens ?? {}) as { access_token?: unknown; refresh_token?: unknown }
+    if (typeof accountId !== 'string' || typeof access_token !== 'string' || typeof refresh_token !== 'string') throw new Error('Which account was renewed, and its tokens, are not given')
+    deps.pageSignIns?.renewed(accountId, { accessToken: access_token, refreshToken: refresh_token })
+  })
   // A switch found the account's sign-in no longer taken.
   ipcMain.handle('page-sign-ins:lost', async (event, accountId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
