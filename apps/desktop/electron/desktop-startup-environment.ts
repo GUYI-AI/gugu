@@ -70,7 +70,12 @@ export function configureDesktopRuntimeEnvironment(
   // @@@tmux-socket-isolation Keep Gugu sessions off the user's default tmux socket, with a separate label per tier.
   if (!env.GUGU_TMUX_SOCKET_LABEL) env.GUGU_TMUX_SOCKET_LABEL = `gugu${tierSuffix(tier)}`
   // @@@spawn-tmux-bin Prefer the bundled executable so an app launch works without the shell's PATH.
-  if (!env.GUGU_TMUX_BIN) {
+  // @@@from-the-run-before - "Restart to update" starts the new version with the old one's environment, so the window
+  // is handed paths into the app that just quit (on Linux, into an AppImage mount that is gone; released builds put
+  // tmux's there). The window works out its own; a server-mode process keeps what this run's window handed it.
+  const window = env.GUGU_SERVER_MODE !== '1'
+  if (window) delete env.GUGU_MCP_STDIO_RELAY_ENTRY // session-plugins' GUGU_MCP_STDIO_RELAY_ENTRY_ENV, set only if empty
+  if (!env.GUGU_TMUX_BIN || (window && env.GUGU_TMUX_BIN.endsWith(join('tmux-bundle', 'tmux')))) {
     const resources = app.isPackaged ? process.resourcesPath : app.getAppPath()
     const bundledTmux = process.platform === 'win32'
       ? join(resources, 'psmux-bundle', 'tmux.exe')
