@@ -45,7 +45,7 @@ const anyNonempty = async (paths: string[], excluding?: string) =>
 
 /** The window opens no account's database where accounts run in their own processes: its closure records are in a file of
  * its own, kept as its page sign-ins are (page-sign-ins.ts): 0600 and written whole, asking no system keychain (#6132). */
-export function closureRecordsFile(file: string) {
+function closureRecordsFile(file: string) {
   const read = () => JSON.parse(ifPresent(() => readFileSync(file, 'utf8')) ?? '{}') as Record<string, string>
   return {
     getSecret: async (key: string) => read()[key] ?? null,

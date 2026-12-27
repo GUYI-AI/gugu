@@ -5,7 +5,7 @@ import { phoneText } from './phone-text.mjs'
 
 const failure = message => Object.assign(new Error(message), { code: 'queue_update_failed' })
 /** The identity a reader knows a queued job by: the message the person sent, where there is one. */
-export const phoneMessageId = job => job.clientMessageId ?? job.id
+const phoneMessageId = job => job.clientMessageId ?? job.id
 
 /** This phone's queued inputs in the order they go, each with its session. */
 const queuedInputs = store => Object.values(store.state.jobs).flatMap(job => {

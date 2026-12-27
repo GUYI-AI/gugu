@@ -71,6 +71,16 @@ describe('OAuth callback boundary', () => {
     inbox.subscribe('navigation', navigation)
     expect(navigation).toHaveBeenCalledExactlyOnceWith('gugu-beta://ext/notes/main')
   })
+  it('gives an invite link to the watchers only, for the referral field: nothing opens it', () => {
+    const inbox = new OpenedLinkInbox()
+    const watched = vi.fn(), navigation = vi.fn()
+    inbox.watch(watched)
+    inbox.subscribe('navigation', navigation)
+    const invite = 'gugu-beta://gugu.nextmind.space/j/?r=ABCDEF012345&channel=beta'
+    inbox.push(invite)
+    expect(watched).toHaveBeenCalledExactlyOnceWith(invite)
+    expect(navigation).not.toHaveBeenCalled()
+  })
   it('gives an account link to the watchers only, so signing in does not open it again', () => {
     const inbox = new OpenedLinkInbox()
     const watched = vi.fn(), navigation = vi.fn()
