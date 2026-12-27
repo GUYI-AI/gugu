@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { err, ok, type Lease, type Result } from '@gugu/session-shared';
 import { ExecError, type BoundExec } from '../exec';
+import { commonDirOf } from './local-branches';
 import { KeyedMutex, ResourceMap } from '../lib';
 import type { IWatchService } from '../services/fs-watch/api';
 import { nativeWatchBackend } from '../services/fs-watch/impl/native-backend';
@@ -237,6 +238,10 @@ export class GitRuntime implements IGitRuntime {
         .exec(['rev-parse', '--path-format=absolute', '--git-path', 'objects'])
         .then((result) => result.stdout.trim()),
     ]);
+    // `core.worktree` may name any folder as this one's top: git works there only when it is a checkout of this repository.
+    if (topLevel !== cwd && (await commonDirOf(this.exec.withCwd(topLevel)).catch(() => null)) !== gitCommonDir) {
+      throw new Error(`The repository of ${cwd} names a folder that is not a checkout of it: ${topLevel}`);
+    }
 
     return {
       topLevel: realpathOrResolve(topLevel),

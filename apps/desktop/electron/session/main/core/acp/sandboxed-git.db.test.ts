@@ -10,7 +10,7 @@ import { setSessionHostCopy } from '@main/core/host-copy';
 const mocks = vi.hoisted(() => ({ db: undefined as unknown, boxedGit: vi.fn(async (launcher: string) => launcher) }));
 vi.mock('@main/db/client', () => ({ get db() { return mocks.db; } }));
 vi.mock('@gugu/session-runtime/box', () => ({ boxedGit: mocks.boxedGit }));
-const { gitProgram } = await import('./sandboxed-git');
+const { gitProgram, sandboxWorksIn } = await import('./sandboxed-git');
 setSessionHostCopy(hostCatalog('en-US').sessionHost);
 
 let fixture: Awaited<ReturnType<typeof openFixture>>, root: string, project: string;
@@ -74,4 +74,35 @@ it('reads the repository of a linked worktree, which names it back, and the one 
   sandboxed(join(main, 'packages/web'));
   expect(await box(join(main, 'packages/web'))).toMatchObject({ write: [join(main, 'packages/web')], read: [main] });
   expect(await box(main)).toMatchObject({ write: [], read: [main] });
+});
+
+it('is the person\'s own git in a folder above the session\'s that is in no repository', async () => {
+  await repository(project);
+  sandboxed(project);
+  expect(await box(root)).toBeUndefined();
+  expect(await gitProgram(root)).not.toContain('sandbox-homes');
+});
+
+it('goes by the repository: another worktree of one a session can write is read in a box, one whose repository it cannot is not', async () => {
+  const main = join(root, 'main'), tree = join(root, 'tree'), other = join(root, 'other'), theirs = join(root, 'theirs');
+  await repository(main);
+  git(main, 'worktree', 'add', '-q', tree);
+  sandboxed(main);
+  // The merge preview writes its objects, and the session can write that repository already.
+  expect(await box(tree)).toMatchObject({ write: [join(main, '.git')], read: [tree, join(main, '.git')] });
+  expect(await sandboxWorksIn(tree)).toBe(true);
+  await repository(other);
+  git(other, 'worktree', 'add', '-q', theirs);
+  sandboxed(theirs);
+  expect(await box(other)).toBeUndefined();
+  expect(await sandboxWorksIn(other)).toBe(false);
+});
+
+it('does not let what reads a session\'s own worktree write a repository another session\'s agent can', async () => {
+  const main = join(root, 'main'), tree = join(root, 'tree');
+  await repository(main);
+  git(main, 'worktree', 'add', '-q', tree);
+  sandboxed(main);
+  sandboxed(tree);
+  expect(await box(tree)).toMatchObject({ write: [tree] });
 });
