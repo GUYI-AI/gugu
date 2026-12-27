@@ -253,7 +253,7 @@ export class LocalSessionProvider implements SessionProvider {
   // One hook source per agent process, not per PTY: a tmux-backed agent keeps running (and keeps
   // posting with the token it was started with) after the PTY that attached to it exits.
   private readonly hookSourcesByPtySession = new Map<string, HookSource>();
-  private readonly resolveTmuxSetting: () => Promise<boolean>;
+  private readonly tmux: boolean;
   private readonly shellSetup?: string;
   private readonly shellProfile: ResolvedShellProfile;
   private readonly ctx: IExecutionContext;
@@ -271,7 +271,7 @@ export class LocalSessionProvider implements SessionProvider {
     projectId: string;
     sessionPath: string;
     workspaceId: string;
-    tmux?: boolean | (() => Promise<boolean>);
+    tmux?: boolean;
     shellSetup?: string;
     shellProfile: ResolvedShellProfile;
     ctx: IExecutionContext;
@@ -280,8 +280,7 @@ export class LocalSessionProvider implements SessionProvider {
     this.projectId = projectId;
     this.sessionPath = sessionPath;
     this.workspaceId = workspaceId;
-    const initialTmux = typeof tmux === 'boolean' ? tmux : false;
-    this.resolveTmuxSetting = typeof tmux === 'function' ? tmux : async () => initialTmux;
+    this.tmux = tmux;
     this.shellSetup = shellSetup;
     this.shellProfile = shellProfile;
     this.ctx = ctx;
@@ -479,8 +478,7 @@ export class LocalSessionProvider implements SessionProvider {
 
   private async prepareLocalStart(attempt: LocalStart): Promise<LocalStartPreparation> {
     const { session, plugin, isResuming, mark } = attempt;
-    attempt.tmuxEnabled = await this.resolveTmuxSetting();
-    mark('tmux-setting');
+    attempt.tmuxEnabled = this.tmux;
     await earlierTmuxServerEnded();
     if (attempt.tmuxEnabled && process.platform !== 'win32') {
       await assertTmuxAvailable(this.ctx, `session ${session.id}`);
