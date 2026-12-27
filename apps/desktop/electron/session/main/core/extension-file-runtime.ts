@@ -4,6 +4,7 @@ import { isAbsolute } from 'node:path';
 import { canonicalPath, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 import type { IGitWorktree } from '@gugu/session-core/git';
 import { parseRepositoryRef } from '@shared/repository-ref';
+import type { Draft, DraftCall } from '@shared/core/editor/draft';
 import { AppFileError } from '@shared/extensions/app-files-core';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { log } from '../lib/logger';
@@ -11,15 +12,20 @@ import type { RuntimeManager } from './runtime/types';
 
 const acquireRuntime = async () => (await import('./runtime/runtime-manager')).runtimeManager.acquire();
 
-export async function editorDraft(root: CanonicalPath, projectId: string, workspace: string, path: string, text: unknown) {
+/** A file's draft, the one record every editor of it reads and writes (`@@@unsaved-draft`). */
+export async function editorDraft(root: CanonicalPath | null, projectId: string, workspace: string, path: string, { text, base, withBase }: DraftCall): Promise<Draft | string | null> {
   const { editorBufferService } = await import('./editor/editor-buffer-service');
   // The previous built-in editor also stored absolute paths, so reuse drafts saved under either form.
-  const relative = (name: string) => isAbsolute(name) ? placeUnder(root, canonicalPath(name)) ?? name : name;
+  const relative = (name: string) => root && isAbsolute(name) ? placeUnder(root, canonicalPath(name)) ?? name : name;
   const file = relative(path);
   const buffers = (await editorBufferService.listBuffers(projectId, workspace)).filter((buffer) => relative(buffer.filePath) === file);
-  if (text === undefined) return buffers[0]?.content ?? null;
+  if (text === undefined) {
+    const kept = buffers[0];
+    return !kept ? null : withBase ? { text: kept.content, base: kept.base } : kept.content;
+  }
   await Promise.all(buffers.map((buffer) => editorBufferService.clearBuffer(projectId, workspace, buffer.filePath)));
-  if (text !== null) await editorBufferService.saveBuffer(projectId, workspace, file, String(text));
+  if (text !== null) await editorBufferService.saveBuffer(projectId, workspace, file, String(text), typeof base === 'string' ? base : null);
+  return null;
 }
 
 async function openGit(manager: Pick<RuntimeManager, 'acquire'>, root: string): Promise<{ value: IGitWorktree; release: () => Promise<void> } | null> {

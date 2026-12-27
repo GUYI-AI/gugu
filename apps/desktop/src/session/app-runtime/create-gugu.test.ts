@@ -237,7 +237,7 @@ describe('the gugu object', () => {
     ]);
     expect(Object.keys(gugu.files)).toEqual([
       'showSelection', 'showSelectionBar', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged',
-      'viewPreferences', 'replace', 'copy', 'draft', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
+      'viewPreferences', 'replace', 'copy', 'draft', 'draftWithBase', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
       'download', 'openWith', 'forward', 'reveal', 'openInApps', 'openIn',
     ]);
     expect(Object.isFrozen(gugu)).toBe(true);
@@ -249,7 +249,7 @@ describe('the gugu object', () => {
     expect(Object.keys(gugu)).toEqual(['apiVersion', 'reportError', 'files', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text']);
     expect(Object.keys(gugu.files)).toEqual([
       'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged', 'viewPreferences',
-      'replace', 'copy', 'draft', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
+      'replace', 'copy', 'draft', 'draftWithBase', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
     ]);
   });
 

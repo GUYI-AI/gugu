@@ -22,6 +22,8 @@ const f = vi.hoisted(() => ({
 const selection = vi.hoisted(() => ({ accountId: 'account' }));
 const editor = vi.hoisted(() => ({ listBuffers: vi.fn(), clearBuffer: vi.fn(), saveBuffer: vi.fn() }));
 vi.mock('@main/core/editor/editor-buffer-service', () => ({ editorBufferService: editor }));
+// The changes view names its workspace by id; its folder is the one this file works in.
+vi.mock('@main/core/projects/utils', async (original) => ({ ...await original<object>(), persistedWorkspacePath: () => f.root }));
 // `windowsNames`: one case names saved files as Windows does (`:` saved as `_`) on this real disk. Only `entryPath`, the one
 // place a saved name is decided, reads the separator as Windows; the working copy's own path checks keep this machine's.
 vi.mock('node:path', async (original) => {
@@ -581,7 +583,7 @@ describe('App drafts in the account window', () => {
     await appFileDraft(page(), { ref, text: 'new' });
     await appFileDraft(page(), { ref, text: null });
     const request = { accountId: 'account', kind: 'draft', ...ref };
-    expect(send.mock.calls).toEqual([[request], [{ ...request, text: 'new' }], [{ ...request, text: null }]]);
+    expect(send.mock.calls).toEqual([[{ ...request, call: {} }], [{ ...request, call: { text: 'new' } }], [{ ...request, call: { text: null } }]]);
   });
 
   it('keeps a remote draft on its machine and requires all-machines access', async () => {
@@ -610,13 +612,34 @@ describe('working-copy drafts from the previous editor', () => {
     ]);
     editor.clearBuffer.mockClear();
     editor.saveBuffer.mockClear();
-    await expect(draftHere(ref, undefined)).resolves.toBe('previous editor draft');
+    await expect(draftHere(ref, {})).resolves.toBe('previous editor draft');
     expect(editor.clearBuffer).not.toHaveBeenCalled();
 
-    await draftHere(ref, 'updated');
+    await draftHere(ref, { text: 'updated' });
     expect(editor.clearBuffer.mock.calls).toEqual([['p', 'w', oldPath], ['p', 'w', name]]);
-    expect(editor.saveBuffer).toHaveBeenCalledExactlyOnceWith('p', 'w', name, 'updated');
+    expect(editor.saveBuffer).toHaveBeenCalledExactlyOnceWith('p', 'w', name, 'updated', null);
     expect(editor.clearBuffer.mock.invocationCallOrder[1]).toBeLessThan(editor.saveBuffer.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('one draft for a file, in the Files tab and in the changes view', () => {
+  it('each reads what the other kept, and drops it for both', async () => {
+    const rows = new Map<string, { filePath: string; content: string; base: string | null }>();
+    editor.listBuffers.mockImplementation(async () => [...rows.values()]);
+    editor.saveBuffer.mockImplementation(async (_p: string, _w: string, filePath: string, content: string, base: string | null) => { rows.set(filePath, { filePath, content, base }); });
+    editor.clearBuffer.mockImplementation(async (_p: string, _w: string, filePath: string) => { rows.delete(filePath); });
+    const { editorBufferController } = await import('@main/core/editor/controller');
+    const changes = (call: Parameters<typeof editorBufferController.draft>[3]) => editorBufferController.draft('p', 'w', 'one.md', call);
+    // The Files tab may name it by its whole path.
+    const files = { workspace, id: path.join(f.root, 'one.md') };
+
+    await draftHere(files, { text: 'from files', base: 'a' });
+    await expect(changes({ withBase: true })).resolves.toEqual({ text: 'from files', base: 'a' });
+    await changes({ text: 'from changes', base: 'b' });
+    await expect(draftHere(files, { withBase: true })).resolves.toEqual({ text: 'from changes', base: 'b' });
+    await expect(draftHere(files, {})).resolves.toBe('from changes');
+    await changes({ text: null });
+    await expect(draftHere(files, {})).resolves.toBeNull();
   });
 });
 

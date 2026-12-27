@@ -1,3 +1,4 @@
+import type { Draft } from '@shared/core/editor/draft';
 import type { TabOpenIntent } from '@shared/view-state';
 import { folderOf, placeKey, placeOf, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
@@ -129,7 +130,13 @@ export function filesApi(
     copy: (file: unknown, options?: { name?: string; folder?: string }) =>
       withRef(file, (ref) => host.appFiles.copy({ ref, ...(options?.name === undefined ? {} : { name: options.name }), ...(options?.folder === undefined ? {} : { folder: options.folder }) })),
     /** A file's unsaved edits, kept on its machine for after a crash: read (no `text`), kept, dropped (`null`). */
-    draft: (file: unknown, text?: string | null) => withRef(file, (ref) => host.appFiles.draft({ ref, ...(text === undefined ? {} : { text }) })),
+    draft: (file: unknown, text?: string | null, options?: { base?: string }) =>
+      withRef(file, (ref) => host.appFiles.draft({ ref, ...(text === undefined ? {} : { text }), ...(options?.base === undefined ? {} : { base: options.base }) }) as Promise<string | null>),
+    /** The same edits with the file's text they were typed against. A machine older than this answers the text alone. */
+    draftWithBase: (file: unknown) => withRef(file, async (ref) => {
+      const kept = await host.appFiles.draft({ ref, withBase: true });
+      return typeof kept === 'string' ? { text: kept, base: null } : (kept as Draft | null);
+    }),
     // A working copy's text, where the host has one (`VerbFacts.hosts`): a phone holds none, so these are not on its `gugu`.
     ...(host.appFiles.readText && host.appFiles.exists && host.appFiles.writeText ? workingCopyText(host.appFiles.readText, host.appFiles.exists, host.appFiles.writeText) : {}),
     /** Whether whoever reads may delete each file (an entry, or a list of them), in order — ask as its menu opens. */

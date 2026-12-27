@@ -35,6 +35,7 @@ const gugu = {
     viewPreferences: vi.fn(async () => ({ showAppData: false })),
     onChanged: vi.fn((place: Record<string, unknown>, heard: Heard) => { watches.push({ place, heard }); return () => {} }),
     draft: vi.fn(async () => null),
+    draftWithBase: vi.fn(async () => null),
     open: vi.fn(async ({ id, workspace }: { id: string; workspace?: string }) => { throw workspace ? unreachable(id) : id === 'later.md' ? notNow(id) : refusal(id) }),
   },
 }
