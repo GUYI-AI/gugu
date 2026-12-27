@@ -46,14 +46,16 @@ const accountDeviceId = (accounts: ClosureAccounts, ownerId: string) =>
  * (`gugu_devices.auth_session_id`, set by a trigger on each change of `last_seen_at`), and one closure is one sign-in
  * throughout: the window's. Where the account runs in its own process, that process wrote the row under a sign-in of its
  * own, so once it has ended the window writes `last_seen_at` once, which binds the row to the window's sign-in. The
- * server refuses every later write of a sealed device; after a cancel the process's next heartbeat takes the row back.
+ * server refuses every later write of a sealed device, this one too: a closure prepared again (a new code after the
+ * device was sealed) finds the row as the first preparation claimed it. After a cancel the process's next heartbeat takes
+ * the row back.
  */
 async function claimAccountDevice(accounts: ClosureAccounts, ownerId: string, auth: PushedRuntimeAuth) {
   const session = closureV2Auth(auth)
   if (session?.ownerId !== ownerId) throw new ClosureFailure('wrong_local_owner')
   const { error } = await makeIdentityClient(session.accessToken).from('gugu_devices')
     .update({ last_seen_at: new Date().toISOString() }).eq('device_id', await accountDeviceId(accounts, ownerId))
-  if (error) throw new Error(error.message)
+  if (error && error.message !== 'DEVICE_CLOSURE_PREPARING') throw new Error(error.message)
 }
 
 export function getDesktopClosureHost({
