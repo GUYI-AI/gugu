@@ -17,9 +17,16 @@ beforeEach(() => {
   rpc.getChangedFiles.mockResolvedValue({ success: false });
 });
 
-it.each([[true, 1], [false, 0]])('a review page lacking a PR\'s commits fetches them by itself only where that is allowed (%s)', async (allowed, times) => {
-  rpc.fetchesByItself.mockResolvedValue(allowed);
+it('a review page lacking a PR\'s commits fetches them by itself where it may', async () => {
+  rpc.fetchesByItself.mockResolvedValue(true);
   await expect(files()).resolves.toEqual([]);
-  expect(rpc.fetch).toHaveBeenCalledTimes(times);
-  expect(rpc.fetchPrForReview).toHaveBeenCalledTimes(times);
+  expect(rpc.fetch).toHaveBeenCalledOnce();
+  expect(rpc.fetchPrForReview).toHaveBeenCalledOnce();
+});
+
+it('where it may not fetch, it says why there are no files instead of listing none', async () => {
+  rpc.fetchesByItself.mockResolvedValue(false);
+  await expect(files()).rejects.toThrow('PR #7');
+  expect(rpc.fetch).not.toHaveBeenCalled();
+  expect(rpc.fetchPrForReview).not.toHaveBeenCalled();
 });
