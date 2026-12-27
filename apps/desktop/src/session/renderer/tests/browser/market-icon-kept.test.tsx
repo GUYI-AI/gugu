@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '@/lib/replica'
-import { marketIcon } from '@/lib/files/webImage'
+import { keepMarketIcon, marketIcon } from '@/lib/files/webImage'
 import { MarketAppIcon } from '@renderer/features/apps/panel/market-app-icon'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -37,6 +37,18 @@ describe('market icons from other sites', () => {
     leave(); queryClient.clear()
     expect(await show(address, true)).toMatch(/^blob:/)
     expect(fetched).toHaveBeenCalledTimes(1)
+  })
+
+  // Cards of one publisher all start from the address, and each says so when its picture loads.
+  it('does not read a kept icon again until the copy is a week old', async () => {
+    const address = `data:image/png;base64,${PNG}#shared`
+    await keepMarketIcon(address)
+    await keepMarketIcon(address)
+    expect(fetched).toHaveBeenCalledTimes(1)
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 8 * 24 * 3600_000 })
+    await keepMarketIcon(address)
+    vi.useRealTimers()
+    expect(fetched).toHaveBeenCalledTimes(2)
   })
 
   it('leaves our own download site’s icons to the page', async () => {

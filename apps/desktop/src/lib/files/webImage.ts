@@ -50,6 +50,7 @@ const iconLog = rendererLogger('market-icons')
 const iconKey = async (url: string) => `${attachmentCacheOrigin}/icon/${await sha256Hex(url)}`
 /** Addresses being kept, or that could not be this run (a page without a host process reads only what CORS allows). */
 const keeping = new Set<string>()
+const iconStale = (kept: Response) => Date.now() - Number(kept.headers.get(ICON_KEPT_AT)) > ICON_STALE_MS
 
 /**
  * A market's icon from another site (a connector's, a skill publisher's): the address to draw it from. The first time
@@ -63,7 +64,7 @@ export const marketIcon = replica({
   read: async (_device: string, url: string) => {
     const kept = await (await attachmentCache()).match(await iconKey(url))
     if (!kept) return url
-    if (Date.now() - Number(kept.headers.get(ICON_KEPT_AT)) > ICON_STALE_MS) void keepMarketIcon(url)
+    if (iconStale(kept)) void keepMarketIcon(url)
     return URL.createObjectURL(await kept.blob())
   },
   fresh: Infinity,
@@ -74,9 +75,14 @@ export async function keepMarketIcon(url: string): Promise<void> {
   if (keeping.has(url)) return
   keeping.add(url)
   try {
-    const blob = await platform.fetchWebImage(url)
-    await putAttachment(await iconKey(url), blob, { [ICON_KEPT_AT]: String(Date.now()) })
-    marketIcon.at(url).set(URL.createObjectURL(blob))
+    const key = await iconKey(url)
+    const kept = await (await attachmentCache()).match(key)
+    // Another card with the same address may have kept it already.
+    if (!kept || iconStale(kept)) {
+      const blob = await platform.fetchWebImage(url)
+      await putAttachment(key, blob, { [ICON_KEPT_AT]: String(Date.now()) })
+      marketIcon.at(url).set(URL.createObjectURL(blob))
+    }
     keeping.delete(url)
   } catch (error) {
     iconLog.warn({ url, error }, 'market icon not kept')
