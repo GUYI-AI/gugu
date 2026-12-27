@@ -15,8 +15,6 @@ export function isConnectionReadRetryable(error: unknown): boolean {
     || name === 'TypeError' && /fetch|network|load failed/i.test(message ?? '')
 }
 
-export const retryConnectionRead = (count: number, error: unknown) => count < 2 && isConnectionReadRetryable(error)
-
 /** Read-only shell operations may accept this signal to cancel their transport.
  * A late result cannot turn the timed-out read into a successful one. */
 export async function withConnectionReadDeadline<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {

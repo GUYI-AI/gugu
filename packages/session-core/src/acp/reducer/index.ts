@@ -22,7 +22,6 @@ export type {
 export type { AttachmentRef } from '../models/attachments';
 export type { AgentState } from '../models/agents';
 export type {
-  PlanEntry,
   PlanEntryInput,
   PlanEntryPriority,
   PlanEntryStatus,
@@ -37,7 +36,6 @@ export type {
 
 export {
   makeMessageId,
-  makeParentId,
   makePlanId,
   makeThinkingId,
   makeToolId,

@@ -6,7 +6,6 @@ export {
   runWithLogger,
   setLogContextStore,
   setRootLogger,
-  withLogFields,
   type LogContextStore,
 } from './context';
 export { formatMessage, serializeLogValue, stringifyLogValue } from './format';

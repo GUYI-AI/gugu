@@ -34,13 +34,6 @@ export type SessionpageWorkspaceEntry = {
   size: number;
 };
 
-export type SessionpageWorkspaceReadRequest = {
-  sessionId: string;
-  path: string;
-  offset: number;
-  length: number;
-};
-
 /** 写回时的「打开时那一版」:`'*'` = 人已经看过冲突、明确要覆盖。 */
 export const WORKSPACE_WRITE_FORCE = '*';
 
@@ -63,9 +56,6 @@ export type SessionpageWorkspaceWriteRequest = {
 
 /** 写回时版本对不上:error.code 就是它,message 里是那台机器上此刻的 etag。 */
 export const WORKSPACE_CONFLICT_CODE = 'conflict';
-
-/** 名字已被占用(新建 / 改名 / 不替换的上传)。 */
-export const WORKSPACE_EXISTS_CODE = 'already_exists';
 
 export type SessionpageGitIdentity = { name: string; email: string };
 

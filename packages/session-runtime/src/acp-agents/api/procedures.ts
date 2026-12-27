@@ -275,5 +275,3 @@ function detachedPromptError(error: AcpSendPromptError): Error {
   return cause?.name === 'AcpPromptCancelled' && cause.code === 'CANCELLED'
     ? new WireError('CANCELLED', message, { cause }) : new Error(message);
 }
-
-export type AcpProcedures = ReturnType<typeof createAcpProcedures>;
