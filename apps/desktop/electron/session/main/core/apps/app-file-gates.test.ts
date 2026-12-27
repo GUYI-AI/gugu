@@ -658,6 +658,8 @@ describe('one draft for a file, in the Files tab and in the changes view', () =>
     await changes.put('from changes', 'b');
     await expect(files.get()).resolves.toEqual({ text: 'from changes', base: 'b' });
     await expect(draftHere(ref, {})).resolves.toBe('from changes');
+    // A text written without its base asks nothing back: `files.draft(file, text)` answers as it did.
+    await expect(draftHere(ref, { text: 'bare' })).resolves.toBeNull();
     await changes.clear();
     await expect(files.get()).resolves.toBeNull();
   });

@@ -24,7 +24,7 @@ export async function editorDraft(root: CanonicalPath | null, projectId: string,
     await Promise.all(buffers.map((buffer) => editorBufferService.clearBuffer(projectId, workspace, buffer.filePath)));
     if (text === null) return null;
     await editorBufferService.saveBuffer(projectId, workspace, file, String(text), baseId ?? null, baseId === undefined ? null : held);
-    return baseId !== undefined && held === null;
+    return baseId === undefined ? null : held === null;
   }
   if (baseId !== undefined) {
     if (base === undefined) return held;

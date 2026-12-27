@@ -146,6 +146,27 @@ describe('unsaved text kept for after a quit', () => {
     expect(one.onError).toHaveBeenCalledTimes(2);
   });
 
+  it('drops on discard what a write that did not come back whole may have left', async () => {
+    const { held, store } = record();
+    const one = editor(store);
+    one.type('b\n');
+    await later();
+    // Nothing of the next write lands: what was there before is still its own.
+    store.put.mockRejectedValueOnce(new Error('offline'));
+    one.type('c\n');
+    await later();
+    one.type('a\n');
+    await later();
+    expect(held.kept).toBeNull();
+    // The text lands, the rest of the write does not.
+    store.put.mockImplementationOnce(async (text) => { held.kept = { text, base: null }; throw new Error('offline'); });
+    one.type('d\n');
+    await later();
+    one.type('a\n');
+    await later();
+    expect(held.kept).toBeNull();
+  });
+
   it('opens the file when reading the draft throws before it can answer', async () => {
     const { store } = record();
     store.get.mockImplementationOnce(() => { throw new TypeError('no draft call here'); });

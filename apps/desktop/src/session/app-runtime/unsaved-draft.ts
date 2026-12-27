@@ -26,23 +26,27 @@ export function unsavedDraft({ store, state, onError }: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let writing: Promise<void> | null = null;
   let again = false;
-  /** The text this editor last put there or took from there: the only draft it drops. */
+  /** The text this editor last put there or took from there. */
   let mine: { text: string; base: string | null } | null = null;
+  /** The text of a write that did not come back whole: it may be there all the same. These two are all it drops. */
+  let unanswered: string | null = null;
 
   async function write(): Promise<void> {
     const now = state();
     if (now === undefined) return;
     if (now === null) {
-      if (!mine) return;
+      if (!mine && unanswered === null) return;
       const kept = await store.get();
-      if (kept && lines(kept.text) === mine.text) await store.clear();
-      mine = null;
+      if (kept && (lines(kept.text) === mine?.text || lines(kept.text) === unanswered)) await store.clear();
+      mine = unanswered = null;
       return;
     }
     const next = { text: lines(now.text), base: lines(now.base) };
     if (mine?.text === next.text && mine.base === next.base) return;
+    unanswered = next.text;
     await store.put(next.text, next.base);
     mine = next;
+    unanswered = null;
   }
 
   /** One write on its way at a time; a change meanwhile is written after it. */
