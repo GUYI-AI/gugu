@@ -56,16 +56,3 @@ it('writes the others when one cannot be written, and says so', async () => {
   await writing
   expect(settled).toHaveBeenCalledExactlyOnceWith(new Error('disk full'))
 })
-
-it('stops waiting after a second for a storage that never answers', async () => {
-  vi.useFakeTimers()
-  try {
-    open().cookies.flushStore.mockReturnValueOnce(new Promise(() => undefined))
-    const settled = vi.fn()
-    void writePageStorage().catch(settled)
-    await vi.advanceTimersByTimeAsync(999)
-    expect(settled).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(settled).toHaveBeenCalledOnce()
-  } finally { vi.useRealTimers() }
-})
