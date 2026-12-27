@@ -10,7 +10,7 @@ import { startStartupMotion, claimStartupBrand, commitStartupContent, discardSta
 const edition = vi.hoisted(() => ({ startupPicture: vi.fn((): { moves: boolean; read(): Promise<Blob | null> } | null => null) }))
 vi.mock('@gugu/edition/boot', () => edition)
 
-const team: OrganizationBrand = { name: '青澜工作台', slogan: '让每一件事，都有人在做。', word: '', logo: null, logoDark: null, accent: null, emptyBare: false }
+const team: OrganizationBrand = { name: '青澜工作台', slogan: '让每一件事，都有人在做。', sloganEn: '', word: '', logo: null, logoDark: null, accent: null, emptyBare: false }
 const still = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#1f8a9e"/></svg>')
 const firstFrameScript = [...indexDocument.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]!).find(text => text.includes('guguStartupBrand'))!
 const added: Element[] = []
