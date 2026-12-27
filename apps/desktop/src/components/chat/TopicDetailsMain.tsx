@@ -13,6 +13,7 @@ import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { useChatStore } from '@/store/chatContext'
 import { useContactAliases } from '@/hooks/useContactAliases'
+import { useHasSeat } from '@/hooks/useHasSeat'
 import { useRoomCollab } from '../../hooks/useRoomCollab'
 import { DetailsGroupTitle, DetailsHero, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
@@ -32,6 +33,7 @@ const OPENS_ON_MAIN = ['main'] as const
  * 话题(第 16 版:点话题 = 换主会话)的「详情」:来源头像加井号 + 话题名(能改的人点了改)+来源对话;话题成员块(进话题成员页);
  * 搜索聊天记录 / 文件 / 应用 / 回到来源对话;「聊天」一组;来源群的群主/管理员多一组「外部通知」(话题自己的 Webhook);红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
  * 来源群里照样看得见,所以 ❌ 从本地列表抹掉),没有群公告那一组。
+ * 「聊天」和「退出话题」只给话题里的人(useHasSeat):来源群的人可以读没加入的话题,那里没有自己的东西可设。
  */
 export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, onClose, onSetNotificationLevel, onTogglePinned }: {
   chat: ChatItem
@@ -46,6 +48,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
 }) {
   const { t } = useTranslation('messaging')
   const sourceChatId = chat.source_chat_id ?? null
+  const seated = useHasSeat(chat)
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const source = sourceChatId ? chats.find((row) => row.id === sourceChatId) : undefined
   const sourceName = source && chatDisplayName(source, identitiesById[source.peer_user_id ?? '']?.display_name)
@@ -97,7 +100,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
   )
   const members = { topic: chat, chatId: chat.id, settings, memberIds, total, onOpen: () => push('members') }
   const exit = <TopicExitAction confirming={confirmLeave} leaving={leaving} error={error}
-    canLeave={Boolean(currentUserId)} phone={Boolean(onClose)} onConfirm={setConfirmLeave} onLeave={leave} />
+    canLeave={seated} phone={Boolean(onClose)} onConfirm={setConfirmLeave} onLeave={leave} />
   const actions = { activeChat: chat, onSetNotificationLevel, onTogglePinned }
   const webhookEntry = <TopicWebhookEntry chatId={chat.id} source={source} settings={settings} phone={onClose !== undefined} onOpen={() => push('webhooks')} />
   if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={<>{webhookEntry}{exit}</>}>
@@ -125,8 +128,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
       {hero}
       <GroupMembersBlock {...members} people={null} agents={null} />
       <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} sourceChatId={sourceChatId ?? undefined} sourceKind={source?.kind} />
-      <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
-      <ChatManagementActions {...actions} appearance="details" />
+      <ChatManagementActions {...actions} appearance="details" heading={<DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>} />
       {webhookEntry}
       {exit}
     </DetailsPage>

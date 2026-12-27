@@ -17,6 +17,7 @@ import { openInfoTab } from '../../session/renderer/features/chats/chat-tabs/cha
 import { Avatar, TopicMark } from '../Avatar'
 import { ConversationCard } from './ConversationCard'
 import { useGroupChatSettings } from './useGroupChatSettings'
+import { useHasSeat } from '../../hooks/useHasSeat'
 import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
 
 /**
@@ -34,6 +35,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose }: {
   const showDetailsHint = useGroupDetailsEntryHint() && chat.kind === 'group'
   const { setChatNotificationLevel } = useChatStore('setChatNotificationLevel')
   const room = isRoomChat(chat.kind)
+  const seated = useHasSeat(chat)
   const { toast } = useToast()
   const { settings, update, setAvatarUrl } = useGroupChatSettings(room ? chat.id : null)
   const findHotkey = getEffectiveHotkey('app.find', getAppSettingValueSnapshot('keyboard'))
@@ -59,7 +61,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose }: {
     name={name}
     subtitle={subtitle}
     onRename={room && settings?.can_manage ? async (next) => { if (!(await update({ name: next }))) throw new Error('group rename failed') } : null}
-    notify={{ on: (chat.notification_level ?? 'all') !== 'none', set: (on) => void setChatNotificationLevel(chat.id, on ? 'all' : 'none') }}
+    notify={seated ? { on: (chat.notification_level ?? 'all') !== 'none', set: (on) => void setChatNotificationLevel(chat.id, on ? 'all' : 'none') } : null}
     action={{ icon: <Search size={16} />, label: t(room ? 'header.searchHistory' : 'header.searchChat'), testId: 'conversation-card-search',
       end: findHotkey ? formatHotkeyText(findHotkey) : undefined, run: () => { onClose(); searchInChat(chat.id) } }}
     onDetails={() => { onClose(); openInfoTab(chat.id, 'main') }}
