@@ -21,15 +21,6 @@
     "@anthropic-ai/sandbox-runtime": "0.0.84",
     "@gugu/session-core": "workspace:*",
     "@gugu/session-shared": "workspace:*",
-    "@gugu/session-wire": "workspace:*",
-    "zod": "^4.4.3"
-  },
-  "peerDependencies": {
-    "node-pty": "1.2.0-beta.18"
-  },
-  "peerDependenciesMeta": {
-    "node-pty": {
-      "optional": true
-    }
+    "@gugu/session-wire": "workspace:*"
   }
 }

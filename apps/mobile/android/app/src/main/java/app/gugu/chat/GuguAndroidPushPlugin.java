@@ -14,7 +14,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.mixpush.core.BaseMixPushProvider;
 import com.mixpush.core.MixPushClient;
-import com.mixpush.core.MixPushMessage;
 import com.mixpush.core.MixPushPlatform;
 import com.mixpush.core.MixPushReceiver;
 import java.util.Collections;
@@ -31,7 +30,6 @@ public final class GuguAndroidPushPlugin extends Plugin {
                 if (owner != null && "fcm".equals(platform.getPlatformName()))
                     notifyListeners("tokenChanged", new JSObject(), true);
             }
-            @Override public void onNotificationMessageClicked(Context context, MixPushMessage message) { }
         });
         opened(getActivity().getIntent());
     }

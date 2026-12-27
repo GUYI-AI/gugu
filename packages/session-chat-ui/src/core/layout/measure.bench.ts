@@ -1,8 +1,8 @@
 /**
  * Node micro-benchmarks for layout hot paths.
  *
- * All benchmarks run in the `node` Vitest project (pure JS, no DOM).
- * Use `pnpm --filter @gugu/session-chat-ui run test:bench` to execute.
+ * They run in the chat-ui browser project. From the repo root:
+ *   pnpm exec vitest bench --run --project session-chat-ui-browser
  *
  * Scenarios:
  *   - caches.parseBlocks: markdown parse + caching on representative bodies
