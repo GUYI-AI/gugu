@@ -43,7 +43,7 @@ function query(table: string) {
       if (table === 'chats') return { data: [GROUP].includes(String(filters.get('id'))) ? { id: filters.get('id') } : null, error: null };
       if (table === 'users') {
         const type = users.get(String(filters.get('id')));
-        return { data: type ? { id: filters.get('id'), type } : null, error: null };
+        return { data: type ? { id: filters.get('id'), type, display_name: 'Ada' } : null, error: null };
       }
       throw new Error(`unexpected table ${table}`);
     },
@@ -256,12 +256,13 @@ describe('to a member of a chat: a whisper in the person\'s name, from this App 
   });
 
   it.each([
-    ['23514', 'recipient_not_member', 'a whisper refused for membership', 'not-found'],
-    ['P0001', 'recipient_not_member', 'a visible send refused for membership', 'not-found'],
-    ['23514', undefined, 'new row violates unrelated check constraint', 'failed'],
-  ])('F78: maps only a membership refusal (%s %s) to not-found', async (code, hint, message, expected) => {
+    ['23514', 'recipient_not_member', 'a whisper refused for membership', false, 'not-found'],
+    ['P0001', 'recipient_not_member', 'a visible send refused for membership', true, 'not-found'],
+    ['23514', undefined, 'new row violates unrelated check constraint', false, 'failed'],
+  ])('F78: maps only a membership refusal (%s %s: %s) to not-found', async (code, hint, message, visible, expected) => {
     rpcError = { code, hint, message };
-    await expect(send('dinner-vote', { to: `user:${AGENT}`, text: 'your move' })).rejects.toMatchObject({ code: expected, message });
+    await expect(send('dinner-vote', { to: `user:${AGENT}`, text: 'your move', visible })).rejects.toMatchObject({ code: expected, message });
+    expect(rpcs.map(call => call.args.p_is_whisper)).toEqual([!visible]);
   });
 
   // 摩擦单 F79(统筹 07:49):群里的人一样收得到,仍是悄悄话、标明来自这个 App。

@@ -407,10 +407,6 @@ export async function issuePlatformModelAccess(input: {
     if (cause instanceof ModelAccessHttpError) await claim?.refused(cause.code)
     throw cause
   }
-  const protocol = payload.protocol
-  if (!isModelAccessProtocol(protocol)) {
-    throw new Error('model access response has an invalid protocol')
-  }
   const accessSessionId = required(payload.session_id, 'session_id')
   let payer: TicketPayer | undefined
   try {
@@ -423,20 +419,34 @@ export async function issuePlatformModelAccess(input: {
     throw cause
   }
   await recordIssuedAccess(auth, accessSessionId, input.sessionId, payer)
-  const issued: IssuedModelAccess = {
-    ...(payer ? { payer } : {}),
-    accessSessionId,
-    relayUrl: required(payload.relay_url, 'relay_url').replace(/\/$/, ''),
-    token: required(payload.token, 'token'),
-    model: required(payload.model, 'model'),
-    protocol,
-    expiresAt: required(payload.expires_at, 'expires_at'),
-    contextWindow: specWindow(payload.context_window, required(payload.model, 'model')),
-    reasoningEfforts: specEfforts(payload.reasoning_efforts, required(payload.model, 'model')),
-    switchableModels: switchableModels(payload.switchable_models),
-    callableRoutes: callableRoutes(payload.callable_routes),
-    membershipLocked: membershipLockedAliases(payload.membership_locked),
-    modelId: required(payload.model_id, 'model_id'),
+  let issued: IssuedModelAccess
+  try {
+    const protocol = payload.protocol
+    if (!isModelAccessProtocol(protocol)) {
+      throw new Error('model access response has an invalid protocol')
+    }
+    issued = {
+      ...(payer ? { payer } : {}),
+      accessSessionId,
+      relayUrl: required(payload.relay_url, 'relay_url').replace(/\/$/, ''),
+      token: required(payload.token, 'token'),
+      model: required(payload.model, 'model'),
+      protocol,
+      expiresAt: required(payload.expires_at, 'expires_at'),
+      contextWindow: specWindow(payload.context_window, required(payload.model, 'model')),
+      reasoningEfforts: specEfforts(payload.reasoning_efforts, required(payload.model, 'model')),
+      switchableModels: switchableModels(payload.switchable_models),
+      callableRoutes: callableRoutes(payload.callable_routes),
+      membershipLocked: membershipLockedAliases(payload.membership_locked),
+      modelId: required(payload.model_id, 'model_id'),
+    }
+  } catch (cause) {
+    // A ticket that cannot be read back whole is never used: revoke it now. A failed revocation keeps its ledger row
+    // for the next start to settle, and the reason the ticket was refused is still what the caller is told.
+    await revokePlatformModelAccess(input.authProvider, accessSessionId).catch((error: unknown) => {
+      ledgerLog.error({ accessSessionId, err: error }, 'unusable model access ticket could not be revoked')
+    })
+    throw cause
   }
   await claim?.settled()
   return issued
