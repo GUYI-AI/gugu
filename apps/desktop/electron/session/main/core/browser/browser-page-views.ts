@@ -330,7 +330,8 @@ function createBrowserPage(args: { browserId: string; partition: string; windowN
 function installBrowserPage(page: BrowserPage): void {
   browserWebContentsRegistry.adoptPageWebContents(page.browserId, page.webContents, {
     window: () => (page.runtime.host && !page.runtime.host.isDestroyed() ? page.runtime.host : null),
-    origin: () => (page.fullscreen ? { x: 0, y: 0 } : { x: page.rect?.x ?? 0, y: page.rect?.y ?? 0 }),
+    // Where the view is drawn now (its tab, full screen, or inside an App), not where its tab last asked for it.
+    origin: () => { const { x, y } = page.runtime.view.getBounds(); return { x, y }; },
     mountedInApp: () => page.presentation !== undefined,
   });
   // A synchronous host callback during adoption can revoke/retire this very candidate.
