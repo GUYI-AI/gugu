@@ -49,10 +49,7 @@ sessions, or windows create and dispose keyed host instances over time.
 
 ```ts
 const pair = memoryTransportPair();
-const stop = serve(pair.right, controller, {
-  logger,
-  instrumentation: loggerInstrumentation(logger),
-});
+const stop = serve(pair.right, controller, { logger, instrumentation });
 ```
 
 `serve()` returns an unsubscribe. Call it when the transport or server session

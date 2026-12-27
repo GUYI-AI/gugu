@@ -68,7 +68,7 @@ disconnects, unknown paths, and uncaught handler exceptions. See
 Mutations are members of `liveModel()` definitions. The live model host runs the
 inline handler, or one passed to `createLiveModelHost()`.
 
-`mutation()` is for operations that must settle live model cursors. Use
+`mutation()` is for operations that update live models. Use
 `procedure()` for calls that do not update live models and `liveJob()` for
 long-running work.
 

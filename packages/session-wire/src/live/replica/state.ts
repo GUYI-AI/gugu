@@ -7,7 +7,6 @@ import type { WireInstrumentation } from '../../observability';
 import { LiveFollower } from '../follower';
 import type { LiveCursor, LiveSnapshot, LiveSource, LiveUpdate } from '../protocol';
 import type { LiveChangeMeta } from '../state';
-import { LiveStateWaiters } from '../state/waiters';
 import { detachSettled, releaseOnFailedReady } from './release';
 import { createPlainStore, createStateMaterializer, type StateStore } from './store';
 
@@ -32,12 +31,9 @@ export class ReplicaState<T> implements LiveSource {
   private readonly goneEmitter = new Emitter<WireError>();
   private readonly follower: LiveFollower<T>;
   private readonly store: StateStore<T>;
-  private readonly waiters = new LiveStateWaiters(() => this.cursor);
-  private readonly localWaiters = new LiveStateWaiters(() => this.localCursor());
   private readonly detachPromise: Promise<Unsubscribe>;
   private localGeneration = nextGeneration();
   private localSequence = 0;
-  private upstreamBase: LiveCursor | undefined;
   /** Every snapshot can race subscribed updates, including reconnect and gap recovery. */
   private snapshotUpdates: LiveUpdate[] | null = [];
   private disposed = false;
@@ -98,10 +94,6 @@ export class ReplicaState<T> implements LiveSource {
   }
 
   seed(snapshot: LiveSnapshot<T>): void {
-    this.upstreamBase = {
-      generation: snapshot.generation,
-      sequence: snapshot.sequence,
-    };
     this.follower.seed(snapshot);
   }
 
@@ -143,40 +135,9 @@ export class ReplicaState<T> implements LiveSource {
     return this.goneEmitter.subscribe(cb);
   }
 
-  waitForCursor(target: LiveCursor, timeoutMs = 15_000): Promise<void> {
-    return this.waiters.waitForCursor(target, timeoutMs);
-  }
-
-  waitForLocalCursor(target: LiveCursor, timeoutMs = 15_000): Promise<void> {
-    return this.localWaiters.waitForCursor(target, timeoutMs);
-  }
-
-  waitForMutation(mutationId: string, timeoutMs = 15_000): Promise<void> {
-    return this.waiters.waitForMutation(mutationId, timeoutMs);
-  }
-
-  localCursorFor(upstream: LiveCursor): LiveCursor {
-    const current = this.cursor;
-    if (
-      !current ||
-      !this.upstreamBase ||
-      current.generation !== upstream.generation ||
-      this.upstreamBase.generation !== upstream.generation
-    ) {
-      return this.localCursor();
-    }
-
-    return {
-      generation: this.localGeneration,
-      sequence: Math.max(0, upstream.sequence - this.upstreamBase.sequence),
-    };
-  }
-
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
-    this.waiters.rejectAll(new Error('ReplicaState disposed'));
-    this.localWaiters.rejectAll(new Error('ReplicaState disposed'));
     this.emitter.clear();
     this.changeEmitter.clear();
     this.goneEmitter.clear();
@@ -184,13 +145,9 @@ export class ReplicaState<T> implements LiveSource {
   }
 
   private handleSeeded(): void {
-    this.upstreamBase = this.cursor;
     this.localGeneration = nextGeneration(this.localGeneration);
     this.localSequence = 0;
     this.emitChange({ kind: 'seed' });
-    this.waiters.flushCursorWaiters();
-    this.waiters.flushAllMutationWaiters();
-    this.localWaiters.flushCursorWaiters();
     this.replaySnapshotUpdates();
   }
 
@@ -218,16 +175,6 @@ export class ReplicaState<T> implements LiveSource {
       mutationIds: update.mutationIds,
     });
     this.emitChange({ kind: 'update', mutationIds: update.mutationIds ?? [] });
-    this.waiters.flushCursorWaiters();
-    this.waiters.flushMutationWaiters(update.mutationIds ?? []);
-    this.localWaiters.flushCursorWaiters();
-  }
-
-  private localCursor(): LiveCursor {
-    return {
-      generation: this.localGeneration,
-      sequence: this.localSequence,
-    };
   }
 
   private emitChange(meta: LiveChangeMeta): void {

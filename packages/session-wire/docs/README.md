@@ -26,7 +26,7 @@ flowchart TB
     mutations[Mutations and registries]
   end
   subgraph observability [Observability]
-    instrumentation[Instrumentation and logging]
+    instrumentation[Instrumentation]
   end
   runtime --> api --> live
   observability --> api
@@ -58,8 +58,8 @@ hooks are cross-cutting and can be attached to API, live, and runtime surfaces.
     and blob channels.
   - [Wire errors](./api/errors.md): error planes, `WireErrorCode` meanings,
     origins, and retry guidance.
-  - [Transports](./api/transports.md): memory, ports, Electron, reconnecting, and
-    logging transports.
+  - [Transports](./api/transports.md): memory, ports, Electron, and reconnecting
+    transports.
 - Live:
   - [Live states and protocol](./live/live-model.md): snapshots, updates,
     cursors, `LiveState`, and replicas.
@@ -69,7 +69,7 @@ hooks are cross-cutting and can be attached to API, live, and runtime surfaces.
     explicit gap callbacks after reattach.
   - [Live jobs](./live/live-job.md): progress, cancellation, terminal state,
     retention, and contract job handles.
-  - [Mutations](./live/mutations.md): mutation ids, host contexts, cursor settling,
+  - [Mutations](./live/mutations.md): mutation ids, host contexts, returned cursors,
     idempotency cache, and retry behavior.
   - [Replicas](./live/replicas.md): `ReplicaState`, `ReplicaLog`, pluggable
     stores, and serving cached state.
@@ -83,7 +83,7 @@ hooks are cross-cutting and can be attached to API, live, and runtime surfaces.
   - [Workers](./runtime/workers.md): worker lifecycle helpers, lazy spawning,
     ambient logging, and process-hosted contract examples.
 - [Observability](./observability.md): ambient logger context, instrumentation
-  hooks, controller logging, transport debug logging, and scope loggers.
+  hooks, and scope loggers.
 
 ## Package Exports
 
@@ -96,10 +96,9 @@ import { createController, LiveState, defineContract } from '@gugu/session-wire'
 
 Use narrower subpath exports at app boundaries:
 
-- `@gugu/session-wire/live`: live primitives, live model hosts, and mutation settling.
+- `@gugu/session-wire/live`: live primitives, replicas, and live model hosts.
 - `@gugu/session-wire/api`: contract definition, controller creation, client creation, and transports.
-- `@gugu/session-wire/observability`: instrumentation hooks, logger adapters, and
-  controller logging middleware.
+- `@gugu/session-wire/observability`: instrumentation hook types.
 - `@gugu/session-wire/util`: dependency-free utilities: `Scope`, `ManagedSource`,
   and `deduplicateRequests`.
 - `@gugu/session-wire/util/mobx`: the MobX-backed replica store

@@ -2,7 +2,7 @@
 
 `@gugu/session-wire` exposes observability at the same boundaries that own runtime
 behavior: server calls, client calls, live topic attachment, mutation dedupe,
-live-client resyncs, transport messages, and scope cleanup.
+live-client resyncs, transport connection events, and scope cleanup.
 
 ## Ambient Logger
 
@@ -36,7 +36,9 @@ Use `WireInstrumentation` for typed events that can be adapted to logs, metrics,
 or tracing:
 
 ```ts
-const instrumentation = loggerInstrumentation(logger);
+const instrumentation: WireInstrumentation = {
+  callEnd: (event) => logger.debug('wire call', { path: event.path, ok: event.ok }),
+};
 
 serve(transport, controller, { logger, instrumentation });
 const connection = connect(clientTransport, { instrumentation });
@@ -53,52 +55,7 @@ Hooks currently cover:
 - scope cleanup errors.
 - transport connect/disconnect events.
 
-Helpers:
-
-- `loggerInstrumentation(logger, options?)`: map hooks to structured log lines.
-- `summarizePayload(value, options?)`: prepare, redact, stringify, and truncate a
-  payload summary for debug logs.
-
-`loggerInstrumentation(logger, { payloads: true })` includes redacted, truncated
-payload summaries at debug level.
-
-## Server Logging Middleware
-
-Use `withLogging()` to decorate a `Controller` with semantic request logs:
-
-```ts
-const loggedController = withLogging(controller, logger, {
-  level: 'debug',
-  payloads: true,
-});
-
-serve(transport, loggedController, { logger });
-```
-
-This logs the endpoint path, duration, outcome, and optional redacted input and
-result payloads. It composes with `createController()` because it preserves the
-`Controller` shape.
-
 Serving and client options are documented in [API serving](./api/serving.md).
-
-## Protocol Debug Logging
-
-Use `loggingTransport()` when you need a full wire-message firehose:
-
-```ts
-serve(
-  loggingTransport(serverTransport, logger.child({ side: 'server' }), {
-    payloads: true,
-  }),
-  withLogging(controller, logger, { level: 'debug', payloads: true })
-);
-```
-
-This logs every sent and received protocol message: `call`, `result`, `snapshot`,
-`attach`, `detach`, `update`, and `cancel`. Payload logging should be used for
-local debugging because even redacted summaries can be noisy.
-
-Transport construction is documented in [API transports](./api/transports.md).
 
 ## Scope Logging
 
@@ -115,14 +72,3 @@ sessionScope.log.info('session started');
 Cleanup errors are reported through the scope logger by default.
 
 Scope lifecycle behavior is documented in [runtime lifecycle](./runtime/lifecycle.md).
-
-## Example
-
-Run the logging example:
-
-```bash
-pnpm --filter @gugu/session-wire run example:logging
-```
-
-It wires together `withLogging()`, `loggingTransport()`, `loggerInstrumentation()`,
-redacted debug payloads, and a forced live-client resync.

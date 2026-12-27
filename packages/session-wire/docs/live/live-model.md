@@ -79,12 +79,3 @@ snapshots and ordered updates, then resync when:
 The reported resync reasons are `generation`, `sequence-gap`, `patch-failed`,
 and `validation`. Schema validation is skipped when `NODE_ENV === 'production'`;
 the generation and sequence checks are the primary correctness mechanism.
-
-## Cursor and Mutation Waiters
-
-`waitForCursor(cursor, timeoutMs?)` resolves when the client has reached a
-cursor. `waitForMutation(mutationId, timeoutMs?)` resolves when an applied update
-contains the mutation id, or when a seed/resync lands because the snapshot is
-authoritative.
-
-Use them to settle mutations; see [mutations](./mutations.md).

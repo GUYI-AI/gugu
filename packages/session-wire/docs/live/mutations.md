@@ -20,8 +20,8 @@ server.produce(
 );
 ```
 
-The update carries `mutationIds: ['example-add-task']`. A `ReplicaState` can resolve
-`waitForMutation('example-add-task')` when it applies that update.
+The update carries `mutationIds: ['example-add-task']`. A `ReplicaState` passes
+those ids to `onChange` when it applies that update.
 
 ## Hosts and Context
 
@@ -61,7 +61,7 @@ type LiveMutationResult<D, E> =
 The `data.data` value is the domain result. `data.cursors` tells the client which
 live model bindings need to catch up.
 
-## Client Settling
+## Sending From A Client
 
 A live model client handle sends a mutation with `mutate(name, envelope)`:
 
@@ -74,9 +74,8 @@ const result = await contractClient.session.mutate('setTitle', {
 ```
 
 If no id is provided, the client generates one with `createMutationId()`. A
-`ReplicaState` following a touched member has observed the mutation once it
-applies an update tagged with that id (`waitForMutation`) or reaches the returned
-cursor (`waitForCursor`).
+`ReplicaState` following a touched member has observed the mutation once its
+`onChange` metadata lists that id.
 
 ## Idempotency and Retries
 
@@ -118,6 +117,6 @@ within one server process lifetime, not durable exactly-once semantics. If a
 mutation has durable side effects such as database writes, store the
 `mutationId` in that domain layer too.
 
-Use `procedure()` for API calls that do not need live model cursor settling.
+Use `procedure()` for API calls that do not update live models.
 `mutation()` is only valid as a member of `liveModel().mutations`
 in the contract API.
