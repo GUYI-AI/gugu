@@ -5,6 +5,13 @@ const { fetch, ticket, invoke } = vi.hoisted(() => ({
   ticket: vi.fn<(_auth: unknown, _signal: AbortSignal) => Promise<unknown>>(),
   invoke: vi.fn<(_auth: unknown, _body: Record<string, unknown>, _signal: AbortSignal) => Promise<Record<string, unknown>>>(),
 }))
+const { declared, label } = vi.hoisted(() => ({
+  declared: vi.fn<(_name: string) => Promise<boolean>>(),
+  label: vi.fn<(picture: { bytes: Uint8Array; contentType: string }, _producer: string) => Promise<unknown>>(),
+}))
+vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: declared }))
+vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://api.example.test' }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/ai-image-label', () => ({ labelAiImage: label }))
 
 vi.mock('@gugu/core/shared/egress', () => ({ egress: { fetch } }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeMediaModelAccess: invoke }))
@@ -34,9 +41,33 @@ const picture = () => fetch.mockResolvedValue(Response.json({ data: [{ b64_json:
 
 beforeEach(() => {
   vi.resetAllMocks()
+  declared.mockResolvedValue(false)
 })
 
 describe('platform image generation', () => {
+  test('labels the picture only where the installation declares it, naming the server as its maker', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
+    listing()
+    picture()
+    await tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())
+    expect(label).not.toHaveBeenCalled()
+
+    declared.mockImplementation(async name => name === 'ai_content_label')
+    label.mockResolvedValue({ bytes: JPEG, contentType: 'image/png' })
+    picture()
+    const result = await tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())
+    expect(label).toHaveBeenCalledWith({ bytes: PNG, contentType: 'image/png' }, 'api.example.test')
+    expect(result).toEqual({ bytes: JPEG, contentType: 'image/png', model: 'MiniMax-H3-Image', price_cny: 0.16 })
+  })
+
+  test('a server that cannot be asked about the label stops the call before anything is drawn or charged', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
+    listing()
+    declared.mockRejectedValue(new Error('capabilities() failed with HTTP 503'))
+    await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow('HTTP 503')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   test('draws with the service\'s default for this person, not the ticket\'s first model, and says the model and price', async () => {
     granting({ '/v1/images/generations': ['MiniMax-H3-Image', 'A-dear-image'].sort() })
     listing()

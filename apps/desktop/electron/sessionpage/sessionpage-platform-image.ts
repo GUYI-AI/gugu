@@ -1,4 +1,6 @@
 import type { RuntimeAuth } from '@gugu/core'
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { invokeMediaModelAccess } from '../model-access'
@@ -7,6 +9,7 @@ import {
 } from '../mcp/gugu-image-generation'
 import { onAccountToolsTicket } from './account-tools-call'
 import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
+import { labelAiImage } from './ai-image-label'
 import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
@@ -34,6 +37,8 @@ export function platformImageGeneration(): SessionImageGeneration {
       const ticket = await accountToolsTicket(auth, signal)
       if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
       const { model, price } = chooseModel(await models(auth, signal, { size, edit: !!image }) as ImageListing, requested)
+      // Asked before the paid call: a server that cannot answer refuses here, with nothing charged.
+      const labelled = await capabilityOffered('ai_content_label')
       const route = image ? IMAGE_EDIT_ROUTE : IMAGE_ROUTE
       if (!ticket.callableRoutes[route]?.includes(model)) {
         throw platformToolFailure(`This account cannot ${image ? 'change pictures' : 'draw pictures'} with ${model}.`, 'not-charged',
@@ -64,7 +69,8 @@ export function platformImageGeneration(): SessionImageGeneration {
       })
       const contentType = imageContentType(bytes)
       if (!contentType) throw platformToolFailure('The image service answered with something that is not a picture.', 'may-be-charged', 'Try again.')
-      return { bytes, contentType, model, price_cny: price } satisfies ImageResult
+      const picture = { bytes, contentType }
+      return { ...(labelled ? await labelAiImage(picture, new URL(getSupabaseUrl()).hostname) : picture), model, price_cny: price } satisfies ImageResult
     },
   }
 }
