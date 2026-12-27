@@ -35,6 +35,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
   /** `_history`: appState.history, the back/forward stack (created before this store, handed in by appState). */
   constructor(private readonly _history: NavigationHistoryStore) {
     makeAutoObservable<NavigationStore, '_history'>(this, { _history: false });
+    _history.here = () => this._historyEntry(this.currentViewId, this.viewParamsStore[this.currentViewId] ?? {});
   }
 
   registerView(viewId: ViewId, options?: { transientParams?: readonly string[]; placeParams?: readonly string[]; modal?: boolean; toggle?: boolean }): void {

@@ -8,8 +8,8 @@ import { appState } from '@renderer/lib/stores/app-state';
 
 // The shell reads and moves the session page's own history through this bridge.
 function installSessionpageHistory(w: Window): void {
-  // 后退看 index 即可；删除最后一条前进记录时 index 可能不动，修订号的低位单独记前进是否可用。
-  const revision = () => appState.history.index * 2 + Number(appState.history.canGoForward);
+  // 删除最后一条前进记录时 index 可能不动；窗口跟着屏走（不记步）时能不能退、能不能进也会变而 index 不动：修订号两位单独记。
+  const revision = () => appState.history.index * 4 + Number(appState.history.canGoBack) * 2 + Number(appState.history.canGoForward);
   installSessionpageHistoryBridge(w as unknown as SessionpageHistoryBridgeWindow, {
     canGoBack: () => appState.history.canGoBack,
     canGoForward: () => appState.history.canGoForward,

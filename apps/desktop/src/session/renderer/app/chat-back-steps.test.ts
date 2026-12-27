@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '@/lib/chatRemovalBridge';
-import { navigateBack } from '@renderer/lib/components/nav-buttons';
+import { navigateBack, navigateForward } from '@renderer/lib/components/nav-buttons';
 import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
 import { screenLayout } from './screen-layout';
@@ -119,6 +119,38 @@ describe('the window following what is on screen is no step', () => {
     expect(sessionAt()).toBe('s');
     back();
     expect(at()).toBe('a');
+  });
+
+  it('a split pane closed, leaving the window at the step before the cursor: the first Back already moves', () => {
+    visit('a');
+    visit('b');
+    visit('a');
+    showSessionBeside(session('b'));
+    closeScreenBlock(screenLayout.blockOfSession('b')!);
+    expect(sessionAt()).toBe('a');
+    back();
+    expect(sessionAt()).toBe('b');
+  });
+
+  it('focus moved back to the first pane: Back passes that pane by, and Forward does the same on the way up', () => {
+    visit('a');
+    visit('b');
+    visit('a');
+    showSessionBeside(session('b'));
+    focusScreenBlock(screenLayout.blockOfSession('a')!);
+    back();
+    expect(sessionAt()).toBe('b');
+    expect(history.canGoForward).toBe(true);
+    navigateForward(history.canGoForward);
+    expect(sessionAt()).toBe('a');
+  });
+
+  it('nothing but the place you are on behind the cursor: Back is off', () => {
+    navigation.restoreSnapshot({ currentViewId: 'session', viewParams: { session: session('a') } });
+    visit('b');
+    expect(history.canGoBack).toBe(true);
+    navigation.navigateTransient('session', session('a'));
+    expect(history.canGoBack).toBe(false);
   });
 
   it('a session in a window of its own: going to it and back any number of times adds no step', () => {

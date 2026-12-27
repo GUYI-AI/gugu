@@ -45,10 +45,13 @@ export class NavigationHistoryStore {
   private navigating = false;
   /** The tab each session last showed: a return to a session is a step at that tab. */
   private readonly shownTabs = new Map<string, string>();
+  /** Where the window is now (NavigationStore says). */
+  here: () => HistoryEntry | undefined = () => undefined;
 
   constructor() {
     makeAutoObservable(this, {
       entries: observable.ref,
+      here: false,
       canGoBack: true,
       canGoForward: true,
     });
@@ -61,11 +64,32 @@ export class NavigationHistoryStore {
   }
 
   get canGoBack(): boolean {
-    return this.index > 0;
+    return this.backIndex >= 0;
   }
 
   get canGoForward(): boolean {
-    return this.index < this.entries.length - 1;
+    return this.forwardIndex >= 0;
+  }
+
+  /**
+   * @@@already-here - Following what is on screen moves the window without a step (a split pane closed, focus moved),
+   * so a step next to the cursor can be the very place the window is at. Back and Forward pass those by.
+   */
+  private isHere(entry: HistoryEntry): boolean {
+    const here = this.here();
+    if (!here) return false;
+    if (entry.kind === 'tab' && here.kind === 'tab') {
+      return entry.sessionId === here.sessionId && (entry.tabId === undefined || entry.tabId === this.shownTabs.get(here.sessionId));
+    }
+    return entriesEqual(entry, here);
+  }
+
+  private get backIndex(): number {
+    return this.entries.findLastIndex((entry, index) => index < this.index && !this.isHere(entry));
+  }
+
+  private get forwardIndex(): number {
+    return this.entries.findIndex((entry, index) => index > this.index && !this.isHere(entry));
   }
 
   push(entry: HistoryEntry): void {
@@ -124,11 +148,11 @@ export class NavigationHistoryStore {
   }
 
   back(apply: (entry: HistoryEntry) => void): void {
-    if (this.canGoBack) this._moveTo(this.index - 1, () => apply(this.entries[this.index]!));
+    if (this.canGoBack) this._moveTo(this.backIndex, () => apply(this.entries[this.index]!));
   }
 
   forward(apply: (entry: HistoryEntry) => void): void {
-    if (this.canGoForward) this._moveTo(this.index + 1, () => apply(this.entries[this.index]!));
+    if (this.canGoForward) this._moveTo(this.forwardIndex, () => apply(this.entries[this.index]!));
   }
 
   /** Back past every step `left` matches (all of them: before the first step). `apply` shows the page returned to. */
