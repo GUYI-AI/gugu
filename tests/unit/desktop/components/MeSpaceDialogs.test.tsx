@@ -12,7 +12,7 @@ vi.mock('@/pages/LoginPage', () => ({ LoginPage: () => null }))
 
 const { MeSpaceDialogs } = await import('@/components/me/MeSpaceDialogs')
 
-const row: Space = { accountId: 'seat', kind: 'organization', name: 'Lab', email: 'seat@team.invalid', address: 'me@lab.test', signedOut: true }
+const row: Space = { accountId: 'seat', kind: 'organization', name: 'Lab', email: 'me@lab.test', address: 'me@lab.test', signedOut: true }
 const lost = vi.fn(async () => {}), forget = vi.fn(async () => {}), close = vi.fn()
 let refused: (address: string) => void = () => {}
 let harness: ReturnType<typeof createReactHarness>
