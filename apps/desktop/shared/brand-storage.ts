@@ -7,6 +7,11 @@ export const BRAND_POSTER_KEY = 'gugu.brand.poster'
 /** What a device wears: a brand as it is stored (`OrganizationBrand`, plus what its writer keeps with it). */
 export interface StoredLook { brand: object; poster: string | null }
 
+export function forgetLook(storage: Pick<Storage, 'removeItem'>): void {
+  storage.removeItem(BRAND_KEY)
+  storage.removeItem(BRAND_POSTER_KEY)
+}
+
 export function storeLook(storage: Pick<Storage, 'setItem' | 'removeItem'>, { brand, poster }: StoredLook): void {
   storage.setItem(BRAND_KEY, JSON.stringify(brand))
   storage.removeItem(BRAND_POSTER_KEY)

@@ -65,8 +65,10 @@ export function configureOwnServer(): string | undefined {
 /** What the connect that led to this launch brought along. Read once: later launches wear what the page stored. */
 function takeLook(lookFile: string, server: OwnServer | null): StoredLook | undefined {
   if (!existsSync(lookFile)) return undefined
-  const saved = JSON.parse(readFileSync(lookFile, 'utf8')) as { url: string; look: StoredLook }
+  const text = readFileSync(lookFile, 'utf8')
+  // Gone before it is parsed: a damaged file must not stop every later launch.
   rmSync(lookFile)
+  const saved = JSON.parse(text) as { url: string; look: StoredLook }
   return saved.url === server?.url ? saved.look : undefined
 }
 
