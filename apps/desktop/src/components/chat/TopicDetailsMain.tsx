@@ -2,8 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { ChevronLeft, LogOut, MessageSquare } from '@/lib/icons'
-import { Avatar } from '../Avatar'
+import { ChevronLeft, LogOut } from '@/lib/icons'
+import { Avatar, TopicMark } from '../Avatar'
 import { groupInviteAccess } from '@/lib/groupMemberPermissions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
@@ -21,7 +21,6 @@ import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions
 import { GroupMembersBlock } from './GroupInfoRows'
 import { TopicNameEdit } from './TopicNameEdit'
 import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
-import { TopicMark } from './TopicMark'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useDetailsPages } from './useSettingsPages'
@@ -100,7 +99,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
   if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={exit}>
     <div className="gg-room-identity">
       <div className="gg-room-name gg-phone-topic-name">
-        <span className="gg-room-topic-mark"><MessageSquare size={20} aria-hidden /></span>
+        <TopicMark sourceId={sourceChatId} size={40} />
         <TopicNameEdit phoneTopic chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />
       </div>
       {sourceName && <small>{t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName })}</small>}

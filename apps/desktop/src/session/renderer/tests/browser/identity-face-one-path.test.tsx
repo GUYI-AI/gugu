@@ -6,8 +6,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
-import { Avatar } from '@/components/Avatar'
-import { TopicMark } from '@/components/chat/TopicMark'
+import { Avatar, TopicMark } from '@/components/Avatar'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIdentity'
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
@@ -134,7 +133,20 @@ it('uses the source group disc and initials for topics, following renames and cu
   }
 })
 
-it("wears the peer's picture for a topic of a 1:1, and keeps the plain disc on the phone", async () => {
+it("draws a topic's own chat id as its source's face, never as a group of its own", async () => {
+  const group = { id: 'design', kind: 'group', name: '设计工作室', first_unread: null, calls: 0 }
+  publishChatSummaries([group, { id: 'topic-1', kind: 'topic', name: '首页文案', source_chat_id: 'design', first_unread: null, calls: 0 }])
+  try {
+    await drawn(<Avatar name="首页文案" seed="topic-1" variant="group" size={40} />)
+    expect(host.querySelector('[data-topic-face] text')?.textContent).toBe('设计')
+    expect(host.querySelector('[data-topic-face] circle')!.getAttribute('stroke')).toBe(AVATAR_PALETTE[avatarColorIndex('design')]!.light.groupStroke)
+    expect(host.querySelector('[data-topic-badge]')).not.toBeNull()
+  } finally {
+    act(() => publishChatSummaries([]))
+  }
+})
+
+it("wears the peer's picture for a topic of a 1:1, on the phone too", async () => {
   await page.viewport(1280, 800)
   publishChatSummaries([{ id: 'direct', kind: 'dm', peer_user_id: 'human-with-look', name: 'h', first_unread: null, calls: 0 }])
   try {
@@ -142,8 +154,7 @@ it("wears the peer's picture for a topic of a 1:1, and keeps the plain disc on t
     expect(img?.getAttribute('src')).toBe(LOOK)
     await page.viewport(390, 844)
     await drawn(<TopicMark key="phone" sourceId="direct" size={40} />)
-    expect(host.querySelector('[data-topic-face]')).toBeNull()
-    expect(host.querySelector('svg')).not.toBeNull()
+    expect(host.querySelector('[data-topic-face]')).not.toBeNull()
   } finally {
     act(() => publishChatSummaries([]))
     await page.viewport(1280, 800)
