@@ -27,6 +27,8 @@ it('lists a space this device holds no sign-in for beside the ones it does, once
   expect(spaces.getSnapshot().map(space => [space.accountId, space.kind, space.name, space.through?.key ?? null])).toEqual([
     ['me', 'personal', null, null], ['lab', 'organization', 'Lab', 'team-lab'], ['studio', 'organization', 'Studio', null],
   ])
+  // A space only reachable says no address: the one of the account that enters it is not its own.
+  expect(spaces.getSnapshot()[1].email).toBeNull()
   await spaces.switchTo('studio')
   expect(test.switchAccount).toHaveBeenCalledExactlyOnceWith('studio')
   await spaces.switchTo('lab')
@@ -37,6 +39,17 @@ it('enters a signed-out space through the account that reaches it, instead of as
   test.listed = [me, { ...studio, signedOut: true }]
   await spaces.refresh()
   expect(spaces.getSnapshot().find(space => space.accountId === 'studio')).toMatchObject({ signedOut: false, through: { accountId: 'me', key: 'team-studio' } })
+})
+
+it('keeps a disabled row disabled, with the address it is known by, until an account kept here reaches it again', async () => {
+  const gone: ListedPageSignIn = { ...studio, signedOut: true, disabled: true, space: { kind: 'organization', name: 'Studio', address: 'me@studio.test' } }
+  test.listed = [gone]
+  await spaces.refresh()
+  expect(spaces.getSnapshot()).toMatchObject([{ email: 'seat@team.invalid', address: 'me@studio.test', signedOut: true, disabled: true }])
+  test.listed = [me, gone]
+  await spaces.refresh()
+  const row = spaces.getSnapshot().find(space => space.accountId === 'studio')!
+  expect([row.signedOut, row.disabled, row.through?.key]).toEqual([false, undefined, 'team-studio'])
 })
 
 it('enters through that account on the same tap when the sign-in of its own turns out to be over', async () => {

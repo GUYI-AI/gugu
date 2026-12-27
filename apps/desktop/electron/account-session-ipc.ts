@@ -112,11 +112,17 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (typeof accountId !== 'string' || typeof access_token !== 'string' || typeof refresh_token !== 'string') throw new Error('Which account was renewed, and its tokens, are not given')
     deps.pageSignIns?.renewed(accountId, { accessToken: access_token, refreshToken: refresh_token })
   })
+  // The person removes a kept account from this computer (its row in the switcher).
+  ipcMain.handle('page-sign-ins:forget', async (event, accountId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account to forget is not given')
+    deps.pageSignIns?.forget(accountId)
+  })
   // A switch found the account's sign-in no longer taken.
-  ipcMain.handle('page-sign-ins:lost', async (event, accountId: unknown) => {
+  ipcMain.handle('page-sign-ins:lost', async (event, accountId: unknown, disabled: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     if (typeof accountId !== 'string') throw new Error('Which account lost its sign-in is not given')
-    deps.pageSignIns?.lost(accountId)
+    deps.pageSignIns?.lost(accountId, disabled === true)
   })
   ipcMain.handle('page-sign-ins:open', async (event, accountId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')

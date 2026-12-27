@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { dropDriveSlash } from '../../../../packages/session-shared/src/canonical-path'
 import { safePathSegment, shortHome } from '../../../../apps/desktop/src/session/shared/path-name'
 import { normalizeFileTreePath } from '../../../../apps/desktop/src/session/renderer/features/sessions/file-tree/tree-utils'
 import { displayPathForChange } from '../../../../apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/changes-tree-utils'
@@ -41,4 +42,12 @@ it('strips filesystem roots once from changes paths', () => {
 it('keeps drive-root workspaces available to remote HTML preview', () => {
   expect(remotePageRoot('C:/')).toEqual({ kind: 'workspace', prefix: 'C:/', segments: [] })
   expect(remotePageRoot('C:\\')).toEqual({ kind: 'workspace', prefix: 'C:/', segments: [] })
+})
+
+it('drops the slash a file address puts before a drive, and no other', () => {
+  expect(dropDriveSlash('/C:/Users/me/a.md')).toBe('C:/Users/me/a.md')
+  expect(dropDriveSlash('/c:\\Users\\me')).toBe('c:\\Users\\me')
+  expect(dropDriveSlash('/Users/me/a.md')).toBe('/Users/me/a.md')
+  expect(dropDriveSlash('C:/a')).toBe('C:/a')
+  expect(dropDriveSlash('/C:')).toBe('/C:')
 })

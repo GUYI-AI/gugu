@@ -4,8 +4,8 @@ import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
 import { messageForUser } from '../../lib/userFacingError'
 
 /**
- * #3934 A group's webhooks, for its owner or admins (the database refuses anyone else). The manage page, the list and a
- * webhook's page read this one entry. Memory only (no `persist`): every row carries its token.
+ * #3934 A group's or group topic's webhooks, for the group's owner or admins (the database refuses anyone else). The entry
+ * row, the list and a webhook's page read this one entry. Memory only (no `persist`): every row carries its token.
  */
 const groupWebhookList = replica({
   name: 'groupWebhooks',

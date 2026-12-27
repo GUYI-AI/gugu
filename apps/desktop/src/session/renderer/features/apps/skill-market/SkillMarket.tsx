@@ -30,8 +30,8 @@ import './skill-market.css'
 
 type Translate = SessionTranslate
 
-export const SkillFace = ({ skill, hero }: { skill: Pick<MarketSkill, 'name' | 'source'>; hero?: boolean }) =>
-  <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source)} hero={hero} kept />
+export const SkillFace = ({ skill, hero }: { skill: Pick<MarketSkill, 'name' | 'source' | 'avatar'>; hero?: boolean }) =>
+  <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source, skill.avatar)} hero={hero} kept />
 
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 /** `atLeast`: `n` is the count rounded down. */
@@ -195,11 +195,19 @@ function StopBanner({ detail, stop }: { detail: MarketSkillDetail; stop: Operati
 function UnreadSkillPage({ id, reading, backLabel, onBack }: { id: string; reading: Reading<MarketSkillDetail>; backLabel?: string; onBack: () => void }) {
   const { translate } = useSessionMessages()
   const gone = reading.state === 'error' && reading.error instanceof SkillMarketError && reading.error.kind === 'missing'
+  const source = id.split('/').slice(0, 2).join('/')
   return <div className="mk" data-testid="skill-page" data-skill={id}>
     <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
-    {reading.state === 'unknown' ? <p className="mk-note">{translate('apps.loading')}</p>
+    {reading.state === 'unknown' ? <>
+      {/* What the row already said stands while the skill is read. */}
+      <header className="mk-dh">
+        <AppProductHeader name={id.split('/')[2]!} publisher={source} facts={[]} icon={<SkillFace hero skill={{ name: id.split('/')[2]!, source }} />}
+          links={<><Out href={`https://github.com/${source}`}>GitHub</Out><Out href={`https://skills.sh/${id}`}>skills.sh</Out></>}>{null}</AppProductHeader>
+      </header>
+      <p className="mk-note">{translate('skillMarket.reading')}</p>
+    </>
       : <div className="mk-banner is-warn" role="alert" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source: id.split('/').slice(0, 2).join('/') }) : translate('skillMarket.offline')}</span>
+        <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source }) : translate('skillMarket.offline')}</span>
         {!gone && reading.state === 'error' && <Button type="button" variant="ghost" size="sm" onClick={() => void reading.retry?.()}>{translate('apps.retry')}</Button>}
       </div>}
   </div>

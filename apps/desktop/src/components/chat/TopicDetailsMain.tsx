@@ -24,13 +24,14 @@ import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
 import { TopicMark } from './TopicMark'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import { useDetailsPages } from './useSettingsPages'
+import { isWebhooksPage, useDetailsPages, type WebhooksPage } from './useSettingsPages'
+import { TopicWebhookEntry, TopicWebhookPages } from './TopicWebhooks'
 
 const OPENS_ON_MAIN = ['main'] as const
 
 /**
  * 话题(第 16 版:点话题 = 换主会话)的「详情」:来源头像加井号 + 话题名(能改的人点了改)+来源对话;话题成员块(进话题成员页);
- * 搜索聊天记录 / 文件 / 应用 / 回到来源对话;「聊天」一组;红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
+ * 搜索聊天记录 / 文件 / 应用 / 回到来源对话;「聊天」一组;来源群的群主/管理员多一组「外部通知」(话题自己的 Webhook);红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
  * 来源群里照样看得见,所以 ❌ 从本地列表抹掉),没有群公告那一组。
  */
 export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, onClose, onSetNotificationLevel, onTogglePinned }: {
@@ -52,7 +53,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
   const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
   const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot, currentUserId) : undefined, authorityRevision)
   // Same stack as the group info (useDetailsPages): the same open comes back on the page it was left on, a new open on the details.
-  const { page, push, pop } = useDetailsPages<'main' | 'members'>(chat.id, opening, OPENS_ON_MAIN)
+  const { page, push, pop } = useDetailsPages<'main' | 'members' | WebhooksPage>(chat.id, opening, OPENS_ON_MAIN)
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -70,6 +71,8 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
       {membersPage(() => pop())}
     </div>
   )
+
+  if (isWebhooksPage(page)) return <TopicWebhookPages chatId={chat.id} members={roster} page={page} push={push} pop={pop} onClose={onClose} />
 
   const leave = async () => {
     if (!currentUserId || leaving) return
@@ -97,7 +100,8 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
   const exit = <TopicExitAction confirming={confirmLeave} leaving={leaving} error={error}
     canLeave={Boolean(currentUserId)} phone={Boolean(onClose)} onConfirm={setConfirmLeave} onLeave={leave} />
   const actions = { activeChat: chat, onSetNotificationLevel, onTogglePinned }
-  if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={exit}>
+  const webhookEntry = <TopicWebhookEntry chatId={chat.id} source={source} settings={settings} phone={onClose !== undefined} onOpen={() => push('webhooks')} />
+  if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={<>{webhookEntry}{exit}</>}>
     <div className="gg-room-identity">
       <div className="gg-room-name gg-phone-topic-name">
         <span className="gg-room-topic-mark"><MessageSquare size={20} aria-hidden /></span>
@@ -124,6 +128,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
       <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} sourceChatId={sourceChatId ?? undefined} sourceKind={source?.kind} />
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
       <ChatManagementActions {...actions} appearance="details" />
+      {webhookEntry}
       {exit}
     </DetailsPage>
   )
