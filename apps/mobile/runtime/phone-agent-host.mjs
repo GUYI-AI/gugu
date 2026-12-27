@@ -994,7 +994,12 @@ async function flushPhoneAskerNotices(host) {
       const agent = host.agents().find((row) => row.agentUserId === agentUserId)
       if (!agent || notice?.status !== 'pending' || host.stopped || host.signingOut || Date.parse(notice.nextAttemptAt ?? '') > Date.now()) continue
       try {
-        if (notice.groups) await host.authorizeReply(notice.groups, { sessionId: agent.sessionId, permissionRequirements: notice.permissionRequirements })
+        // A refused permission ends the result for good, as it ends a chat reply (`deliverPhoneOutbox`): granting it again
+        // never sends the old one. The sentence still goes, so the asker stops waiting.
+        if (notice.groups) await host.authorizeReply(notice.groups, { sessionId: agent.sessionId, permissionRequirements: notice.permissionRequirements }).catch((error) => {
+          if (!['revoked', 'not_granted', 'os_permission'].includes(error.code)) throw error
+          delete notice.context; delete notice.groups; delete notice.permissionRequirements
+        })
         await host.sendSession(agent, [route.caller.sessionId], notice.text, { reply_to_message_id: `msg:${route.sourceMessageId}`, context: notice.context, delivery_id: notice.id, delivery_at: notice.createdAt }, notice.id)
         notice.status = 'sent'; notice.sentAt = new Date().toISOString(); delete notice.error
       } catch (error) {
