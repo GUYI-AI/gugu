@@ -1,5 +1,7 @@
 import { Hash, MessageSquare } from '@/lib/icons'
+import { groupAvatarColors } from '@gugu/core/shared/ui/groupAvatar'
 import { useMobileShell } from '@/hooks/useMobileShell'
+import { useAvatarTheme } from '@/lib/avatarTheme'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
 import { cn } from '@/lib/cn'
@@ -15,6 +17,7 @@ function CentredGlyph({ px, glyph, className }: { px: number; glyph: number; cla
  *  of, keep the plain message disc. */
 export function TopicMark({ sourceId, size = 'sm', glyph }: { sourceId?: string | null; size?: AvatarProps['size']; glyph?: number }) {
   const mobile = useMobileShell()
+  const theme = useAvatarTheme()
   const source = useChatSummariesSelect(rows => sourceId ? rows.get(sourceId) : undefined)
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
   const direct = source?.kind === 'dm'
@@ -26,7 +29,7 @@ export function TopicMark({ sourceId, size = 'sm', glyph }: { sourceId?: string 
   return (
     <span aria-hidden data-topic-face="" className="relative inline-flex shrink-0">
       <Avatar variant={direct ? 'default' : 'group'} seed={seed} name={source.alias || source.name || ''} avatarUrl={direct ? peer?.avatar : source.avatar} size={px} />
-      <span className="absolute bottom-0 right-0 grid size-2/5 min-h-2.5 min-w-2.5 place-items-center rounded-full bg-[var(--topic-hash)] text-[var(--color-white)]">
+      <span className="absolute bottom-0 right-0 grid size-2/5 min-h-2.5 min-w-2.5 place-items-center rounded-full text-[var(--color-white)]" style={{ background: groupAvatarColors(seed, theme).badge }}>
         <Hash className="size-[72%]" strokeWidth={3} />
       </span>
     </span>
