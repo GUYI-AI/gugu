@@ -36,6 +36,8 @@ export function togglePage(viewId: 'automations' | 'session-history'): void {
       else navigation.navigate(page ? 'screen' : 'home');
     }
   );
+  // What shows there may not be what that step recorded: the step follows.
+  history.follow();
 }
 
 export function navigateForward(canGoForward: boolean): void {

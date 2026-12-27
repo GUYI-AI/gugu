@@ -195,7 +195,7 @@ function forgetChatOnScreen(chatId: string): void {
   const navigation = appState.navigation;
   if (isScreenView(navigation.currentViewId)) followFocus();
   const asked = navigation.viewParamsStore.chat as { chatId?: string } | undefined;
-  if (navigation.currentViewId === 'chat' && asked?.chatId === chatId) navigation.navigate('home');
+  if (navigation.currentViewId === 'chat' && asked?.chatId === chatId) navigation.navigateTransient('home');
 }
 
 /** The groups drawn in the main screen or a standalone window. */
@@ -237,7 +237,7 @@ export function ensureScreenLayoutSync(): void {
   );
   // 导航是进入某块的意图;启动时先由整屏快照决定摆法和焦点,不能把旧视图参数再当一次点击。
   if (screenLayout.layout) {
-    if (isScreenView(appState.navigation.currentViewId)) followFocus();
+    if (isScreenView(appState.navigation.currentViewId)) returnToScreen();
   } else {
     showNavigationBlock(navigationBlock());
   }
@@ -404,14 +404,11 @@ function livesInEntryRoom(sessionId: string): boolean {
   return !!room && roomListsSession(room, sessionId, summaries);
 }
 
-/** Which of navigation-store's two arrivals: a step of the back stack (the person went there), or none. */
-type Arrival = 'navigate' | 'navigateTransient';
-
-function followFocusedLocation(navigation: typeof appState.navigation, focusedBlock: ScreenBlockContent | undefined, by: Arrival): boolean {
+function followFocusedLocation(navigation: typeof appState.navigation, focusedBlock: ScreenBlockContent | undefined): boolean {
   // 正看着对话块:导航到那条对话(左边那一行高亮)。
   if (focusedBlock?.kind === 'chat') {
     const current = navigation.viewParamsStore.chat as { chatId?: string } | undefined;
-    if (navigation.currentViewId !== 'chat' || current?.chatId !== focusedBlock.chatId) navigation[by]('chat', { chatId: focusedBlock.chatId });
+    if (navigation.currentViewId !== 'chat' || current?.chatId !== focusedBlock.chatId) navigation.navigateTransient('chat', { chatId: focusedBlock.chatId });
     return true;
   }
   return false;
@@ -425,28 +422,28 @@ function restoreBlockFocus(focusedId: string | null): void {
  * 导航跟到正看着的那块(会话块)。正看着 App 那块时导航指着最近看过的会话:它还在这屏上就不动;
  * 不在了(开在窗里、窗刚关掉)就跟到这屏上最近看过的那块会话 —— 导航那一下会把会话块当成正看着的,还给 App。
  */
-function followFocus(by: Arrival = 'navigateTransient'): void {
+function followFocus(): void {
   const navigation = appState.navigation;
   const focusedBlock = screenLayout.focusedBlockId ? screenLayout.blocks.get(screenLayout.focusedBlockId) : undefined;
-  if (followFocusedLocation(navigation, focusedBlock, by)) return;
+  if (followFocusedLocation(navigation, focusedBlock)) return;
   const current = navigation.viewParamsStore.session as Partial<ScreenSession> | undefined;
   const onScreen = navigation.currentViewId === 'session' && !!current?.sessionId && !!screenLayout.blockOfSession(current.sessionId);
   const focusedId = screenLayout.focusedBlockId;
   const session = screenLayout.focusedSession ?? (onScreen ? undefined : screenLayout.recentSession);
   if (!session) {
-    if ((focusedBlock?.kind === 'app' || focusedBlock?.kind === 'chat-app') && !onScreen && navigation.currentViewId !== 'screen') navigation[by]('screen');
+    if ((focusedBlock?.kind === 'app' || focusedBlock?.kind === 'chat-app') && !onScreen && navigation.currentViewId !== 'screen') navigation.navigateTransient('screen');
     return;
   }
   if (navigation.currentViewId === 'session' && current?.sessionId === session.sessionId) return;
-  navigation[by]('session', session);
+  navigation.navigateTransient('session', session);
   restoreBlockFocus(focusedId);
 }
 
 /** 回到消息工作区:导航跟回这屏的焦点,不从某一类视图的旧参数重开另一屏。空工作区才去首页。 */
-export function returnToScreen(by: Arrival = 'navigate'): void {
-  followFocus(by);
+export function returnToScreen(): void {
+  followFocus();
   // 只剩 App 块、或 App 正有焦点而没有会话块:也还是这屏,无需重开一个旧任务来承载它。
-  if (!isScreenView(appState.navigation.currentViewId)) appState.navigation[by](screenLayout.layout ? 'screen' : 'home');
+  if (!isScreenView(appState.navigation.currentViewId)) appState.navigation.navigateTransient(screenLayout.layout ? 'screen' : 'home');
 }
 
 /** 在一块里按下 = 看这一块。 */
@@ -505,21 +502,23 @@ function sharesScreenRoom(content: ScreenBlockContent): boolean {
 
 /** ⌘ 点左边一行 = 并排放在正看着那块右边。它开在单独的窗里:把那扇窗提到前面(一个会话只在一处)。 */
 export function showSessionBeside(target: ScreenSession): void {
-  if (raiseWindowOf({ kind: 'session', ...target })) return;
-  if (!sharesScreenRoom({ kind: 'session', ...target })) return showOnScreen({ kind: 'session', ...target });
-  if (!screenLayout.showBeside(target, { even: halfWontFit(screenLayout.focusedBlockId, 'right') })) {
-    fullToast();
-    return;
-  }
-  followFocus('navigate');
+  appState.history.step(() => {
+    if (raiseWindowOf({ kind: 'session', ...target })) return;
+    if (!sharesScreenRoom({ kind: 'session', ...target })) return showOnScreen({ kind: 'session', ...target });
+    if (!screenLayout.showBeside(target, { even: halfWontFit(screenLayout.focusedBlockId, 'right') })) {
+      fullToast();
+      return;
+    }
+    followFocus();
+  });
 }
 
 /** 把一样东西摆到这屏上(项目、对话;会话走导航):它在哪组就整组回来,否则单独一屏。 */
-export function showOnScreen(content: ScreenBlockContent, by: Arrival = 'navigate'): void {
+export function showOnScreen(content: ScreenBlockContent): void {
   if (raiseWindowOf(content)) return;
   tabFullscreen.exit();
   showUnderEntry(content);
-  followFocus(by);
+  followFocus();
 }
 
 /**
@@ -527,37 +526,41 @@ export function showOnScreen(content: ScreenBlockContent, by: Arrival = 'navigat
  * 群单独一屏;正在群里建的智能体也退出来,回到群聊。
  */
 export function navigateToGroupRoot(chatId: string, beside = false, windowId?: string): void {
-  // The group itself is its timeline: an agent being created there (drawn in the timeline's place) is left the way its
-  // composer tag's × leaves it, typed words handed back to the group composer.
-  cancelComposerVerb(chatId, sessionDispatchDraftKey(chatId));
-  showGroupOnScreen(chatId, beside, windowId);
+  appState.history.step(() => {
+    // The group itself is its timeline: an agent being created there (drawn in the timeline's place) is left the way its
+    // composer tag's × leaves it, typed words handed back to the group composer.
+    cancelComposerVerb(chatId, sessionDispatchDraftKey(chatId));
+    showGroupOnScreen(chatId, beside, windowId);
+  });
 }
 
 /** The group alone on the screen, whatever its block shows now (creating an agent in it lands here and stays creating). */
-export function showGroupOnScreen(chatId: string, beside = false, windowId?: string, by: Arrival = 'navigate'): void {
+export function showGroupOnScreen(chatId: string, beside = false, windowId?: string): void {
   const root: ScreenBlockContent = { kind: 'chat', chatId };
   if (windowId) return showInWindow(windowId, root);
   if (raiseWindowOf(root)) return;
   if (beside) return showBesideOnScreen(root);
   tabFullscreen.exit();
   screenLayout.showRoot(root);
-  followFocus(by);
+  followFocus();
 }
 
 /** ⌘ 点左边一行(项目、对话、会话都一样):并排放在正看着那块右边;满了提示。 */
 export function showBesideOnScreen(content: ScreenBlockContent): void {
-  if (raiseWindowOf(content)) return;
-  if (!sharesScreenRoom(content)) return showOnScreen(content);
-  tabFullscreen.exit();
-  if (content.kind === 'session') {
-    showSessionBeside(content);
-    return;
-  }
-  if (!screenLayout.showBeside(content, { even: halfWontFit(screenLayout.focusedBlockId, 'right') })) {
-    fullToast();
-    return;
-  }
-  followFocus('navigate');
+  appState.history.step(() => {
+    if (raiseWindowOf(content)) return;
+    if (!sharesScreenRoom(content)) return showOnScreen(content);
+    tabFullscreen.exit();
+    if (content.kind === 'session') {
+      showSessionBeside(content);
+      return;
+    }
+    if (!screenLayout.showBeside(content, { even: halfWontFit(screenLayout.focusedBlockId, 'right') })) {
+      fullToast();
+      return;
+    }
+    followFocus();
+  });
 }
 
 /** 贴着 `targetId` 那块的一条边分出一块放它(内层侧栏的一行、一块的 ⋮⋮ 拖到边上松手)。 */
@@ -567,17 +570,19 @@ export function placeOnScreen(content: ScreenBlockContent, targetId: string, edg
     if (screenLayout.isFull && !blockOf(content)) fullToast();
     return false;
   }
-  // 它在单独的窗里(从窗里拖回来):那扇窗收掉,回到这屏。
-  const windowed = auxWindows.windowOf(content);
-  if (windowed) auxWindows.remove(windowed.id);
-  // 从左边拖来一条不在屏上的会话 = 和点那一行一样:它的对话页签要打开(它的页签之前全关掉过,❌ 拖过来是一块空面板,
-  // owner 10-10 实测)。已经在屏上、只是挪位置的不动它的页签。
-  const arriving = content.kind === 'session' && !windowed && !blockOf(content) ? content : null;
-  screenLayout.placeAt(content, targetId, edge, { even: halfWontFit(targetId, edge) });
-  if (arriving) openSessionInSessionWhenReady({ projectId: arriving.projectId, sessionId: arriving.sessionId });
-  // 一个 App 只有一份:进了一块,原来摆着它的那条会话自己就不留了(app-placement-sync)。
-  if (content.kind === 'app') appPlacementStore.take(content.tabKind);
-  followFocus('navigate');
+  appState.history.step(() => {
+    // 它在单独的窗里(从窗里拖回来):那扇窗收掉,回到这屏。
+    const windowed = auxWindows.windowOf(content);
+    if (windowed) auxWindows.remove(windowed.id);
+    // 从左边拖来一条不在屏上的会话 = 和点那一行一样:它的对话页签要打开(它的页签之前全关掉过,❌ 拖过来是一块空面板,
+    // owner 10-10 实测)。已经在屏上、只是挪位置的不动它的页签。
+    const arriving = content.kind === 'session' && !windowed && !blockOf(content) ? content : null;
+    screenLayout.placeAt(content, targetId, edge, { even: halfWontFit(targetId, edge) });
+    if (arriving) openSessionInSessionWhenReady({ projectId: arriving.projectId, sessionId: arriving.sessionId });
+    // 一个 App 只有一份:进了一块,原来摆着它的那条会话自己就不留了(app-placement-sync)。
+    if (content.kind === 'app') appPlacementStore.take(content.tabKind);
+    followFocus();
+  });
   return true;
 }
 
@@ -629,14 +634,14 @@ export function openInWindow(content: WindowableContent, at?: { screenX: number;
     if (screenLayout.order.length > 1) closeScreenBlock(blockId);
     else if (content.kind === 'chat') {
       screenLayout.forgetContent(content);
-      appState.navigation.navigate('screen');
+      appState.navigation.navigateTransient('screen');
     } else {
       screenLayout.forgetContent(content);
       const previous = screenLayout.previous;
       if (previous && contentKey(previous) !== contentKey(content) && !auxWindows.windowOf(previous)) {
         showUnderEntry(previous);
         followFocus();
-      } else appState.navigation.navigate('home');
+      } else appState.navigation.navigateTransient('home');
     }
   }
   auxWindows.add(content, at);
@@ -745,8 +750,10 @@ export function revealAppBlock(tabKind: string): boolean {
   if (screenLayout.parkedContents.some((block) => block.kind === 'app' && block.tabKind === tabKind)) screenLayout.show({ kind: 'app', tabKind });
   const blockId = screenLayout.blockOfApp(tabKind);
   if (!blockId) return false;
-  screenLayout.focus(blockId);
-  returnToScreen();
+  appState.history.step(() => {
+    screenLayout.focus(blockId);
+    returnToScreen();
+  });
   return true;
 }
 

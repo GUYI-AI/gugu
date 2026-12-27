@@ -26,6 +26,6 @@ export function leaveSessionView(sessionId: string, fallback: 'screen' | 'new-se
   // 「上次停在哪条会话」也不能再是它:屏空了要摆回上一条时(refillScreen)读的就是这一格,留着它就把一块空白摆回来。
   nav.forgetViewParams('session');
   if (!viewing) return;
-  if (entryChat) showGroupOnScreen(entryChat, false, undefined, 'navigateTransient');
+  if (entryChat) showGroupOnScreen(entryChat);
   else nav.navigate(fallback);
 }

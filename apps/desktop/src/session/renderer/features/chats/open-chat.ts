@@ -8,13 +8,12 @@ import { requestComposerEntryFocus } from '@/lib/composerEntryFocus';
  * 壳要打开一条对话(侧栏「对话」里点一行、通知、链接、「发消息」……,gugu-dev#181):对话是这屏的一块。
  * ⌘ 点只在看这屏时才拼到旁边(同会话行、项目行)。
  */
-export function openChatOnScreen(chatId: string, beside: boolean, purpose?: 'resource', within = false, by: 'navigate' | 'navigateTransient' = 'navigate'): void {
+export function openChatOnScreen(chatId: string, beside: boolean, purpose?: 'resource', within = false): void {
   // `within`: opened from inside the screen (a profile card's 「发消息」): it stays that screen's entry's (screen-layout `entry`).
-  if (within) return screenLayout.withinEntry(() => openChatOnScreen(chatId, beside, purpose, false, by));
+  if (within) return screenLayout.withinEntry(() => openChatOnScreen(chatId, beside, purpose));
   if (openOwnedAgentEntry(chatId, undefined, undefined, undefined, purpose, beside ? 'beside' : undefined)) return;
   const content: ScreenBlockContent = { kind: 'chat', chatId };
-  if (beside && isScreenView(appState.navigation.currentViewId)) showBesideOnScreen(content);
-  else showOnScreen(content, by);
+  appState.history.step(() => (beside && isScreenView(appState.navigation.currentViewId) ? showBesideOnScreen : showOnScreen)(content));
   // A group reopens on what was left open in it, so the keyboard goes to that one's message box.
   const left = screenLayout.currentEntry === contentKey(content) ? screenLayout.focusedSession : undefined;
   requestComposerEntryFocus(purpose ? null : left ? 'session:' + left.sessionId : 'chat:' + chatId);

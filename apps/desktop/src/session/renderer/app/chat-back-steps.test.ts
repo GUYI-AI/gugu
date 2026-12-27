@@ -154,6 +154,26 @@ describe('the window following what is on screen is no step', () => {
     expect(history.canGoBack).toBe(false);
   });
 
+  it('a step is where the person ends up, however many moves it takes', () => {
+    visit('a');
+    history.step(() => {
+      showOnScreen({ kind: 'chat', chatId: 'g' });
+      navigation.navigate('session', session('b'));
+    });
+    back();
+    expect(sessionAt()).toBe('a');
+  });
+
+  it('the window following to a new place moves the step it is on there, not a step of its own', () => {
+    visit('a');
+    visit('b');
+    navigation.navigateTransient('session', session('c'));
+    back();
+    expect(sessionAt()).toBe('a');
+    navigateForward(history.canGoForward);
+    expect(sessionAt()).toBe('c');
+  });
+
   it('a Back button watching since before the first step turns on with it', () => {
     const seen: boolean[] = [];
     const stop = autorun(() => seen.push(history.canGoBack));

@@ -75,14 +75,15 @@ function mainArea(): string {
 export function openSidebarPin(sessionId: string, homeChatId: string): void {
   const projectId = sidebarProjectOf(sessionId);
   if (projectId === null) return;
-  // One click, one step: the home is opened on the way, the agent is where the person went.
-  openChatOnScreen(homeChatId, false, undefined, false, 'navigateTransient');
+  // One click, one step. The agent is opened once the home's column has settled: it follows the step that opening the
+  // home added, or is the step itself when the person was on that home already.
+  const stepped = appState.history.step(() => openChatOnScreen(homeChatId, false));
   const home = mainArea();
   when(
     () => mainArea() !== home || innerSidebarChat.get()?.chatId === homeChatId,
     () => {
       if (mainArea() !== home) return;
-      appState.navigation.navigate('session', { projectId, sessionId });
+      appState.navigation[stepped ? 'navigateTransient' : 'navigate']('session', { projectId, sessionId });
       openSessionInSessionWhenReady({ projectId, sessionId });
     },
     {
