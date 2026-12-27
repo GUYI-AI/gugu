@@ -11,8 +11,7 @@ import { log } from '@main/lib/logger';
 import { ownedStdioEnv } from '@main/core/mcp/owned-stdio-transport';
 import { managedAgentPrefix } from '../dependencies/managed-agent-home';
 import { replaceManagedLauncher } from '../dependencies/managed-launcher-publication';
-import { sampleInstallArchive } from '../dependencies/install-source-race';
-import { createInstallTransport } from '../dependencies/install-source-transport';
+import { nodeArchiveUrl, nodeMirrorEnvironment, rankDownloadMirrors, type DownloadMirror } from '../dependencies/download-mirrors';
 import { bundledMisePath, miseEnvironment } from '../dependencies/mise-installer';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
@@ -30,7 +29,6 @@ const FIRST_RUN_MS = 3 * 60_000;
 const PYTHON_MS = 15 * 60_000;
 const PYTHON_VERSION = '3.12';
 const DOWNLOAD_MS = 10 * 60_000;
-const SAMPLE_MS = 5_000;
 
 const UV_VERSION = '0.14.0';
 /** The official wheels on PyPI, which the China mirrors carry byte for byte: path under `packages/`, then sha256. */
@@ -49,15 +47,7 @@ const UV_WHEELS: Record<string, readonly [string, string]> = {
     '8e0f49f43a6b8dffa1101e53543e751f8ef2b89e2554b820dfd556bc4a4ae3c3'],
 };
 
-/** Where a runtime and, later, the connector's own packages come from: the upstream, or a copy kept in China. */
-type Source = 'official' | 'china';
-const SOURCES: readonly Source[] = ['official', 'china'];
-
-const NODE_DIST: Record<Source, string> = {
-  official: 'https://nodejs.org/dist',
-  china: 'https://registry.npmmirror.com/-/binary/node',
-};
-const UV_FILES: Record<Source, string> = {
+const UV_FILES: Record<DownloadMirror, string> = {
   official: 'https://files.pythonhosted.org/packages',
   china: 'https://pypi.tuna.tsinghua.edu.cn/packages',
 };
@@ -113,35 +103,14 @@ export async function dockerState(): Promise<'running' | 'stopped' | 'missing'> 
   return app ? 'stopped' : 'missing';
 }
 
-function nodeArchive(platform: NodeJS.Platform, arch: string): string {
-  const name = platform === 'win32' ? 'win' : platform;
-  return 'node-v' + MANAGED_NODE_VERSION + '-' + name + '-' + arch + (platform === 'win32' ? '.zip' : '.tar.gz');
-}
-
 function uvWheel(): readonly [string, string] {
   const wheel = UV_WHEELS[process.platform + '-' + process.arch];
   if (!wheel) throw new Error('No uv build for ' + process.platform + '-' + process.arch);
   return wheel;
 }
 
-function sampleUrl(runtime: ConnectorRuntime, source: Source): string {
-  return runtime === 'node'
-    ? NODE_DIST[source] + '/v' + MANAGED_NODE_VERSION + '/' + nodeArchive(process.platform, process.arch)
-    : UV_FILES[source] + '/' + uvWheel()[0];
-}
-
-/** Both sources, the faster first. One that cannot be measured stays as the second try. */
-async function rankSources(runtime: ConnectorRuntime, env: NodeJS.ProcessEnv): Promise<Source[]> {
-  const transport = createInstallTransport(env);
-  const signal = AbortSignal.timeout(SAMPLE_MS);
-  const speeds = await Promise.all(SOURCES.map(async (source) => {
-    try {
-      return (await sampleInstallArchive(sampleUrl(runtime, source), transport.fetch, signal)).bytesPerSecond;
-    } catch {
-      return 0;
-    }
-  }));
-  return [...SOURCES].sort((a, b) => speeds[SOURCES.indexOf(b)]! - speeds[SOURCES.indexOf(a)]!);
+function sampleUrl(runtime: ConnectorRuntime, mirror: DownloadMirror): string {
+  return runtime === 'node' ? nodeArchiveUrl(MANAGED_NODE_VERSION, mirror) : UV_FILES[mirror] + '/' + uvWheel()[0];
 }
 
 const miseRoot = () => path.join(managedAgentPrefix(), 'mise');
@@ -150,7 +119,7 @@ const connectorBinDir = () => path.join(managedAgentPrefix(), 'connector-bin');
 type Report = (progress: LibraryMcpInstallProgress) => void;
 
 /** Downloads with the bundled mise (the one that installs agents, so Node is shared with them). Answers the folder. */
-async function download(runtime: ConnectorRuntime, source: Source, baseEnv: NodeJS.ProcessEnv, report: Report): Promise<string> {
+async function download(runtime: ConnectorRuntime, source: DownloadMirror, baseEnv: NodeJS.ProcessEnv, report: Report): Promise<string> {
   const work = path.join(miseRoot(), 'operations', 'connector-' + runtime);
   await mkdir(work, { recursive: true });
   const config = path.join(work, 'global.toml');
@@ -168,8 +137,7 @@ async function download(runtime: ConnectorRuntime, source: Source, baseEnv: Node
     ].join('\n'));
   let env: NodeJS.ProcessEnv = {
     ...miseEnvironment(miseRoot(), config, baseEnv),
-    // mise resolves file names against it, so the last folder needs its slash. Never fall back to compiling Node.
-    MISE_NODE_MIRROR_URL: NODE_DIST[source] + '/', MISE_NODE_COMPILE: '0',
+    ...nodeMirrorEnvironment(source),
   };
   env = await installerEnvironment(sampleUrl(runtime, source), env);
   const run = (args: string[]) => runMiseProcess(bundledMisePath(), args, {
@@ -219,7 +187,7 @@ export function connectorLauncher(
 }
 
 /** The person's own npm registry in `~/.npmrc` outranks ours; an environment variable would silently replace it. */
-async function launcherDefaults(runtime: ConnectorRuntime, source: Source): Promise<Record<string, string>> {
+async function launcherDefaults(runtime: ConnectorRuntime, source: DownloadMirror): Promise<Record<string, string>> {
   const own = RUNTIME_ENV[runtime];
   if (source !== 'china') return own;
   if (runtime === 'node') {
@@ -233,7 +201,8 @@ async function install(runtime: ConnectorRuntime, report: Report): Promise<strin
   const launcher = path.join(connectorBinDir(), (runtime === 'node' ? 'npx' : 'uvx') + (process.platform === 'win32' ? '.cmd' : ''));
   const env = buildAgentEnv();
   let failure: unknown;
-  for (const source of await rankSources(runtime, miseEnvironment(miseRoot(), path.join(miseRoot(), 'global.toml'), env))) {
+  const sampleEnv = miseEnvironment(miseRoot(), path.join(miseRoot(), 'global.toml'), env);
+  for (const source of await rankDownloadMirrors((mirror) => sampleUrl(runtime, mirror), sampleEnv)) {
     try {
       const { program, bin } = programIn(runtime, await download(runtime, source, env, report));
       if (process.platform !== 'win32') await chmod(program, 0o755);
