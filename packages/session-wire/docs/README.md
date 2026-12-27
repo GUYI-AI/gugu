@@ -36,8 +36,7 @@ materializers (`StateStore`, `LogSink`) own values. Most consumers use
 client handles directly or wrap them in replicas. The API layer turns those
 primitives into a contract with typed procedure calls and live topic client
 handles.
-The runtime layer owns lifecycle utilities and process supervision. Observability
-hooks are cross-cutting and can be attached to API, live, and runtime surfaces.
+The runtime layer owns lifecycle utilities and process supervision.
 
 ## Pages
 
