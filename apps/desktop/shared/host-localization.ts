@@ -65,6 +65,11 @@ const HOST_CATALOG = {
       fromComputer: '（来自 {computer}）',
       fromComputerAgain: '（来自 {computer}）({count})',
     },
+    installedServer: {
+      invalid: '安装包中的服务器地址无效，请联系管理员。',
+      unavailable: '暂时无法连接到安装包指定的服务器。请检查网络或联系管理员。',
+      retry: '重试', quit: '退出',
+    },
     tray: {
       tooltip: '咕咕',
       show: '打开咕咕',
@@ -614,6 +619,11 @@ const HOST_CATALOG = {
       verifyReason: 'show saved passwords',
       fromComputer: ' (from {computer})',
       fromComputerAgain: ' (from {computer}) ({count})',
+    },
+    installedServer: {
+      invalid: 'The installer supplied an invalid server address. Contact your administrator.',
+      unavailable: 'Could not connect to the configured server. Check your network or contact your administrator.',
+      retry: 'Retry', quit: 'Quit',
     },
     tray: {
       tooltip: 'Gugu',

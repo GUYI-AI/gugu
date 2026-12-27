@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { causeCode, egress } from '@gugu/core/shared/egress'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import {
@@ -11,6 +11,8 @@ import {
   probeServer, type ProbeFetch,
 } from '../shared/own-server'
 import { edition } from '@gugu/edition/shared'
+import { applyInstalledServer, installedServerPath } from './installed-server'
+import { hostCopy } from './host-locale-store'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
 import { dataPath } from '@gugu/core/local/state/localData'
@@ -50,17 +52,46 @@ export function configureOwnServer(): string | undefined {
     process.env.GUGU_TMUX_SOCKET_LABEL = `gugu-own-${basename(directory)}`
     delete process.env.GUGU_CLOUD_COMPUTER_URL
   }
-  registerOwnServerIpc(server, file, link => {
+  const relaunch = (link?: string) => {
     void scheduleDesktopRelaunch(createLogger('own-server'), {
       [OWN_SERVER_ENV]: undefined, GUGU_OWN_SERVER_LAUNCH_HOME: undefined, GUGU_HOME: launchHome || undefined,
       ...(server ? { GUGU_TMUX_SOCKET_LABEL: undefined } : {}),
       [LINK_ENV]: link,
     })
-  })
+  }
+  const connect = async (url: string, link?: string) => {
+    // Only the server can supply the key, whether the address came from login or the installer.
+    const answer = await probe(url)
+    if (answer.ok) {
+      writeFileSync(file, JSON.stringify(answer.server), { mode: 0o600 })
+      relaunch(link)
+    }
+    return answer
+  }
+  registerOwnServerIpc(server, file, relaunch, connect)
+  startOnInstalledServer = async () => {
+    const path = installedServerPath(process.platform, process.env.LOCALAPPDATA, app.getPath('appData'))
+    if (!path) return false
+    const result = await applyInstalledServer(path, !!server || existsSync(file), connect, async invalid => {
+      const copy = hostCopy().installedServer
+      const { response } = await dialog.showMessageBox({
+        type: 'error', message: invalid ? copy.invalid : copy.unavailable,
+        buttons: [copy.retry, copy.quit], cancelId: 1, defaultId: 0,
+      })
+      return response === 0
+    })
+    if (result === 'quit') app.quit()
+    return result !== 'continue'
+  }
   return directory
 }
 
-function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch: (link?: string) => void): void {
+// Bound when the desktop chooses its data root, used after installing egress and before starting the sign-in page.
+export let startOnInstalledServer: () => Promise<boolean>
+const probe = (url: string) => probeOwnServer(url, (input, init) => egress.fetch(input, init))
+
+function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch: (link?: string) => void,
+  connect: (url: string, link?: string) => ReturnType<typeof probe>): void {
   // Only the app's own page may ask: a web tab or a link can never set the server.
   const appOrigin = process.env.VITE_DEV_SERVER_URL || 'gugu-app://app/'
   const fromApp = (event: IpcMainInvokeEvent) => {
@@ -68,19 +99,12 @@ function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch:
       throw new Error('The server is chosen on the sign-in screen')
     }
   }
-  const probe = (url: string) => probeOwnServer(url, (input, init) => egress.fetch(input, init))
   ipcMain.on(OWN_SERVER_CURRENT_CHANNEL, (event: IpcMainEvent) => { event.returnValue = current })
   ipcMain.handle(OWN_SERVER_PROBE_CHANNEL, (event, url: string) => { fromApp(event); return probe(url) })
   ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string, link?: string) => {
     fromApp(event)
     if (link !== undefined && !edition.isAccountLink(link)) throw new Error('Only an account link goes along to another server')
-    // Ask again here: the key saved is the one the server answered, never one a page supplied.
-    const answer = await probe(url)
-    if (answer.ok) {
-      writeFileSync(file, JSON.stringify(answer.server), { mode: 0o600 })
-      relaunch(link)
-    }
-    return answer
+    return connect(url, link)
   })
   ipcMain.handle(OWN_SERVER_LEAVE_CHANNEL, event => {
     fromApp(event)

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, powerMonitor, protocol } from 'electron'
+import { startOnInstalledServer } from './own-server-host'
 import { installHostEgress } from './egress/install'
 import { startPersistedMcpHosts } from './mcp-startup-host'
 import { installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
@@ -19,6 +20,8 @@ import { sweepStaleRendezvousSocksNow } from './sessionpage/claude-session-deliv
 import { startDesktopServerRuntime } from './server/desktop-server-boot'
 
 import type { createSessionpageReadyStages } from './sessionpage-ready-stages'
+
+declare const __GUGU_TIER__: string
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
@@ -68,12 +71,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     purgeUpdaterCacheOnce, reportInstallerFailuresOnce, updateChecks, trayHost, reapLog, retiredRunsLog, reportSettingsSweepError, server,
   } = deps
 
-  function installHostServices(): boolean {
-    // Install egress before any service can open a connection.
-    installHostEgress()
-    if (!hasSingleInstanceLock) return false
-    // Before the MCP endpoints below: a tool call that fails on the network answers in this language.
-    installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
+  function installHostServices(): void {
     // The MCP endpoints handed to agents belong to the sessions: with accounts in their own processes, the window runs
     // none, so it binds none back (each account's process does, as any session host).
     if (!deps.sessionsInAccountProcesses) {
@@ -99,7 +97,6 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     })
     void cleanupStaleRemoteFileDirectories(remoteFileTempRoot)
       .catch((error) => createLogger('remote-file-open').error({ err: error }, 'stale cleanup failed'))
-    return true
   }
 
   function installPasskeys(): void {
@@ -188,7 +185,13 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   async function startDesktop(
     sessionpageReady: ReturnType<typeof createSessionpageReadyStages>,
   ): Promise<void> {
-    if (!installHostServices()) return
+    // The installer uses the same egress, server check and restart as manual sign-in. Do this before
+    // opening a window or starting any account services against the built-in server.
+    installHostEgress()
+    if (!hasSingleInstanceLock) return
+    installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
+    if (!SERVER_MODE && app.isPackaged && __GUGU_TIER__ === 'production' && await startOnInstalledServer()) return
+    installHostServices()
     await reapDesktopStartupEngines(reapLog)
     installPasskeys()
     await removeRetiredDesktopCodexRuns(retiredRunsLog)
