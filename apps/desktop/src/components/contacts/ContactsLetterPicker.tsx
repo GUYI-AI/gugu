@@ -8,10 +8,22 @@ import { useTranslation } from 'react-i18next'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('')
 
-/** 首字母跳转:手机一颗「A–Z」开字母格,桌面贴在列表右缘的一条字母栏(调用方给列表留出右边距)。 */
-export function ContactsAzIndex({ mobile, present, onPick }: { mobile: boolean; present: Set<string>; onPick: (letter: string) => void }) {
-  if (mobile) return <ContactsLetterPicker present={present} onPick={onPick} />
-  return <div className="pointer-events-none absolute inset-y-3 right-1 flex w-4 flex-col items-center justify-center">{LETTERS.map((letter) => { const has = present.has(letter); return <Button variant="ghost" size="sm" key={letter} onClick={() => onPick(letter)} disabled={!has} className={cn('!min-h-[13px] !w-[15px] !p-0 text-[9px]', has ? 'pointer-events-auto text-[var(--muted-fg)]' : 'pointer-events-none text-[var(--faint-fg)]')}>{letter}</Button> })}</div>
+/** The directory keeps an index beside each list. The phone's member picker uses a sheet instead. */
+export function ContactsAzIndex({ mobile, present, onPick, inline }: {
+  mobile: boolean; inline?: boolean; present: Set<string>; onPick: (letter: string) => void
+}) {
+  if (mobile && !inline) return <ContactsLetterPicker present={present} onPick={onPick} />
+  const letters = mobile ? LETTERS.filter(letter => present.has(letter)) : LETTERS
+  return <div className={cn('flex flex-col items-center justify-center', !inline && 'pointer-events-none absolute inset-y-3 right-1 w-4')}>
+    {letters.map(letter => {
+      const has = present.has(letter)
+      return <Button variant="ghost" size="sm" key={letter} onClick={() => onPick(letter)} disabled={!has}
+        className={cn('!p-0', mobile ? '!h-6 !min-h-6 !w-6' : '!min-h-[13px] !w-[15px] text-[9px]',
+          inline && !mobile && '!h-4', has ? 'pointer-events-auto text-[var(--muted-fg)]' : 'pointer-events-none text-[var(--faint-fg)]')}>
+        {letter}
+      </Button>
+    })}
+  </div>
 }
 
 /** A touch-sized index replaces 27 tiny hit targets, without changing contact ordering. */

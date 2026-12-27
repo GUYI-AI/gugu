@@ -237,6 +237,25 @@ export default {
     "searchEveryone": "Search everyone on {{brand}}",
     "title": "Search “{{query}}”"
   },
+  "categories": {
+    "heading": "My groups",
+    "create": "New group",
+    "name": "Group name",
+    "rename": "Rename group",
+    "edit": "Edit group",
+    "delete": "Delete group",
+    "confirm": "Delete “{{name}}”?",
+    "explain": "Your contacts and group chats will stay in your directory.",
+    "add": "Add to group",
+    "members": "Add members",
+    "empty": "No members yet",
+    "failed": "Could not load your groups",
+    "writeFailed": "Could not save your groups",
+    "duplicate": "A group with this name already exists",
+    "pinned": "Pinned",
+    "count_one": "{{count}} item",
+    "count_other": "{{count}} items"
+  },
   "sectionPane": {
     "counted": "{{label}} ({{count}})",
     "agents": "Agents",

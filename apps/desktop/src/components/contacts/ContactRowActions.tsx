@@ -1,3 +1,6 @@
+import { chatKey, personKey } from '@/lib/contactGrouping'
+import { CategoryMenu } from './ContactCategoryActions'
+import { CategoryName } from './CategoryName'
 import { useState } from 'react'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { showModal } from '@renderer/lib/modal/modal-provider'
@@ -49,10 +52,13 @@ export function ContactRowContextMenu({
   const { chats } = useChatStore('chats')
   const markRead = useMarkChatsRead()
   const [aliasOpen, setAliasOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
   const agent = contact?.type === 'agent' ? contact : undefined
   const person = contact && !agent ? contact : undefined
+  const member = group ? chatKey(group.chatId) : person ? personKey(person.id) : null
   const chat = group ? chats.find((row) => row.id === group.chatId) : chats.find((row) => row.kind === 'dm' && row.peer_user_id === contact?.id)
   const hasUnread = chat ? hasUnreadInRows(chatsInReadScope(chats, chat.id)) : false
+  if (creating && member) return <CategoryName members={[member]} onClose={onClose} />
   if (aliasOpen && person) return <AliasSheet name={person.display_name} alias={person.alias} avatarUrl={person.avatar} seed={person.id} onSave={(alias) => updateContactAlias(person.id, alias)} onClose={onClose} />
   const common: Record<string, () => void> = {
     ...(onStartChat ? { 'open-chat': onStartChat } : {}),
@@ -71,7 +77,9 @@ export function ContactRowContextMenu({
       }, keysOf(run))
   return (
     <Menu x={x} y={y} onClose={onClose}>
-      <MenuTableItems<string> items={items} testIdPrefix="contact-row" onAction={(id) => { if (id !== 'set-alias') onClose(); run[id]!() }} />
+      <MenuTableItems<string> items={items} testIdPrefix="contact-row" onAction={(id) => { if (id !== 'set-alias') onClose(); run[id]!() }}>
+        {member && <CategoryMenu member={member} onCreate={() => setCreating(true)} />}
+      </MenuTableItems>
     </Menu>
   )
 }

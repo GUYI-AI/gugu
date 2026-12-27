@@ -1,3 +1,4 @@
+import { chatKey } from '@/lib/contactGrouping'
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
@@ -31,8 +32,8 @@ interface DesktopContactSearchOptions {
   people: ContactUser[]
   agents: ContactUser[]
   groups: ContactGroupChat[]
-  /** 多选建群时:可勾的人点一下 = 勾选(框里的字留着,接着搜下一个)。 */
-  pick?: { ids: ReadonlySet<string>; can: (contact: ContactUser) => boolean; onToggle: (contact: ContactUser) => void }
+  /** 多选时可勾人或群聊，搜索词保留。 */
+  pick?: { ids: ReadonlySet<string>; can: (contact: ContactUser) => boolean; onToggle: (contact: ContactUser) => void; onGroup: (group: ContactGroupChat) => void }
   onOpenContact: (contact: ContactUser, sectionKey: string) => void
   onOpenGroup: (group: ContactGroupChat, sectionKey: string) => void
   onSearchEveryone: (number: string) => void
@@ -57,6 +58,7 @@ export function useDesktopContactSearch({ query, onQuery, sections, people, agen
   const current = Math.min(active, rows.length - 1)
 
   const open = (row: Hit) => {
+    if (row.kind === 'group' && pick) return pick.onGroup(row.hit.item)
     if (row.kind === 'contact' && pick?.can(row.hit.item)) return pick.onToggle(row.hit.item)
     onQuery('')
     setActive(0)
@@ -108,7 +110,7 @@ export function useDesktopContactSearch({ query, onQuery, sections, people, agen
         ) : null}
         <ContactsGrid>
           {hits.filter((row) => section.kind !== 'device' || row.kind === 'group').map((row) => (
-            <SearchHitRow key={row.hit.item.id} row={row} picked={row.kind === 'contact' && pick?.can(row.hit.item) ? pick.ids.has(row.hit.item.id) : undefined} active={row === rows[current]} onOpen={() => open(row)} />
+            <SearchHitRow key={row.hit.item.id} row={row} picked={row.kind === 'group' ? pick?.ids.has(chatKey(row.hit.item.id)) : pick?.can(row.hit.item) ? pick.ids.has(row.hit.item.id) : undefined} active={row === rows[current]} onOpen={() => open(row)} />
           ))}
         </ContactsGrid>
       </section>
@@ -139,7 +141,11 @@ function buildContactSearchSections(
 ) {
   if (!result) return []
   const sectionOf = new Map<string, ContactsSection>()
-  for (const section of sections) for (const item of [...section.agents, ...section.people, ...section.groups]) sectionOf.set(item.id, section)
+  for (const section of sections) {
+    // Private groups repeat entries from the directory. A search always opens the original section.
+    if (section.kind === 'category') continue
+    for (const item of [...section.agents, ...section.people, ...section.groups]) sectionOf.set(item.id, section)
+  }
   const hits: Hit[] = [
     ...[...result.people, ...result.agents].flatMap((hit) => { const section = sectionOf.get(hit.item.id); return section ? [{ kind: 'contact' as const, hit, section }] : [] }),
     ...result.groups.flatMap((hit) => { const section = sectionOf.get(hit.item.id); return section ? [{ kind: 'group' as const, hit, section }] : [] }),
