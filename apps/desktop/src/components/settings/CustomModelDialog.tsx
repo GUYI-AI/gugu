@@ -569,8 +569,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     if (catalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
     return { catalogModels, catalogDisabled };
   }
-  function buildCustomModelRequest(saved: CustomModelMeta['endpoints'], unverified: boolean | undefined,
-    unverifiedReason: CustomModelMeta['unverifiedReason'], detectedCatalog?: string[]): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
+  function buildCustomModelRequest({ endpoints: saved, unverified, unverifiedReason, catalogModels: detectedCatalog, catalogWindows = windows }: {
+    endpoints: CustomModelMeta['endpoints']; unverified?: boolean; unverifiedReason?: CustomModelMeta['unverifiedReason'];
+    catalogModels?: string[]; catalogWindows?: Record<string, number>;
+  }): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
     const savedRoutes = routesToSave(saved);
     const models = modelToSave(saved);
     const { catalogModels, catalogDisabled } = catalogModelsToSave(saved);
@@ -587,7 +589,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       ...(typedKey ? { apiKey: typedKey } : {}),
       models: catalog ? catalogModels : models,
       ...(lastCatalog.length ? { catalogModels: lastCatalog } : {}),
-      ...(Object.keys(windows).length ? { catalogWindows: windows } : {}),
+      ...(Object.keys(catalogWindows).length ? { catalogWindows } : {}),
       ...(catalog ? { disabledModels: catalogDisabled } : {}),
     };
   }
@@ -595,7 +597,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     // An unreachable address still saves, with the reason recorded on the connection.
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: normalizeModelBaseUrl(address), modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
     const found = probe && probe !== LATE && probe.success ? probe.data : null;
-    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models };
+    const catalogWindows = statedWindows(windows, found ? probeModelList(found) : undefined);
+    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models, catalogWindows };
   }
   async function answerToSave<T>(work: Promise<T>, onLate?: () => void): Promise<T> {
     const answer = await within(work, SAVE_ANSWER_MS);
@@ -610,12 +613,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     setBusy(true);
     try {
       const client = await answerToSave(getAgentConfigRuntimeClient(machine));
-      let endpointChoice: {
-        endpoints: CustomModelMeta['endpoints'];
-        unverified?: boolean;
-        unverifiedReason?: CustomModelMeta['unverifiedReason'];
-        catalogModels?: string[];
-      } = { endpoints: normalized };
+      let endpointChoice: Parameters<typeof buildCustomModelRequest>[0] = { endpoints: normalized };
       if (address && confirmationRequired) {
         const testedProbe = currentTest?.probe;
         if (testedProbe?.endpoints.length && checked.length) {
@@ -632,7 +630,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           endpointChoice = { ...checkedAddress, unverified: Boolean(checkedAddress.unverifiedReason) };
         }
       }
-      const saving = client.saveCustomModel(buildCustomModelRequest(endpointChoice.endpoints, endpointChoice.unverified, endpointChoice.unverifiedReason, endpointChoice.catalogModels));
+      const saving = client.saveCustomModel(buildCustomModelRequest(endpointChoice));
       const result = await answerToSave(saving, () => {
         // A late save can still update the list.
         void saving.then(late => { if (late.success) void customModels.refresh(machine); }, () => undefined);

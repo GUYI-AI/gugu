@@ -36,7 +36,7 @@ export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
   const { models, failures, endpoints } = probe
   const undecided = failures.flatMap(({ step, reason }) => step !== 'models' && reason !== 'refused' && reason !== 'unauthorized' && reason !== 'model-not-found' ? [step] : [])
   const undecidedField = undecided.length ? { undecided } : {}
-  if (models.length) return { kind: 'listed', models, windows: probe.windows, endpoints, ...undecidedField }
+  if (models.length) return { kind: 'listed', models, windows: probe.windows ?? {}, endpoints, ...undecidedField }
   if (failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'unlisted', reason: 'unauthorized', endpoints, refused: probe.refused ?? [], ...undecidedField }
   // The address answered, just without a list (or only that it does not offer the model it was asked about): the person
   // names the model and the check reruns with it on save.
@@ -45,9 +45,12 @@ export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
   return { kind: 'unlisted', reason: reason ?? 'unreachable', endpoints, ...undecidedField }
 }
 
-/** The context windows stated for a connection's models: what was saved with it, then each later reading. */
+/**
+ * The context windows stated for a connection's models: the newest reading of its list, else what was saved with it.
+ * A reading without `windows` (the names listed early, a connection test) says nothing about them.
+ */
 export function statedWindows(saved: Record<string, number> | undefined, ...lists: (ModelList | undefined)[]): Record<string, number> {
-  return Object.assign({}, saved, ...lists.map(list => list?.kind === 'listed' ? list.windows : undefined))
+  return lists.reduce((windows, list) => (list?.kind === 'listed' && list.windows) || windows, saved ?? {})
 }
 
 /** The models a list names so far: the read's answer, or what the address listed while its protocols are still asked. */
@@ -92,7 +95,7 @@ export function useConnectionModelList(machine: string | null, source: Connectio
         const result = await client.testCustomModel(input)
         if (cancelled) return
         const list: ModelList = !result.success ? { kind: 'failed', message: errorText(result.error) }
-          : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models, windows: result.data.windows }
+          : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models, windows: result.data.windows ?? {} }
           : { kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' }
         publish(list)
       } catch (error) {

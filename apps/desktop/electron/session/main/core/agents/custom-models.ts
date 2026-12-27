@@ -275,7 +275,9 @@ async function readCustomModelForSave(id: string, apiUrl: string): Promise<Store
 /** The provider's list kept with the connection: what was read before stays while the address and key do. */
 function savedCatalog(input: SaveCustomModel, apiUrl: string, prior: CustomModelMeta | undefined) {
   const kept = prior && !input.apiKey && customModelApiUrl(prior) === apiUrl ? prior : undefined;
-  return { catalogModels: kept?.catalogModels ?? input.catalogModels, catalogWindows: input.catalogWindows ?? kept?.catalogWindows };
+  // A list and its windows are one reading: what this computer last read wins over what an open form still holds.
+  const { catalogModels, catalogWindows } = kept?.catalogModels ? kept : input;
+  return { catalogModels, catalogWindows };
 }
 
 /** A model with no input limit set runs with the window the provider's list states, else what the engine assumes. */

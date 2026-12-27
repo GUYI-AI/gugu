@@ -431,6 +431,11 @@ it('runs a model with no input limit set on the window its provider lists, and a
     session(id, 'codex', customModelOptionId({ connectionId: record.id, modelId: id }));
     expect((await resolveCustomModel('codex', id))?.capabilities?.contextWindow).toBe(window);
   }
+  // The list stops stating windows. A form opened before that still holds them, and saving it does not bring them back.
+  stubTransport(vi.fn(async () => Response.json({ data: [{ id: 'listed' }, { id: 'declared' }, { id: 'unstated' }] })));
+  await testCustomModel({ connectionId: record.id });
+  await saveCustomModel({ id: record.id, name: 'Provider', preset: null, endpoints, models: [{ id: 'listed' }], catalogWindows: windows });
+  expect((await storedCustomModel(record.id))?.catalogWindows).toBeUndefined();
 });
 it('tests an edited address using its saved key only in the host request', async () => {
   const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm' }] });

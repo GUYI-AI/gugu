@@ -594,6 +594,29 @@ it('a connection failure that first occurs during the save-time named-model prob
   expect(state.saved?.unverifiedReason).toEqual({ reason: 'dns', modelId: 'my-model' });
   expect(state.toasts).toEqual([]);
 });
+it('keeps the window the save-time check read when Save is pressed before the list is in', async () => {
+  const read: CustomModelProtocolProbe = { endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://relay.test/v1' }], models: ['my-model'], windows: { 'my-model': 1_048_576 }, failures: [] };
+  let pressed = false;
+  state.probeFor = () => pressed ? Promise.resolve(read) : new Promise(() => {});
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await userEvent.fill(page.getByTestId('custom-model-name'), 'my-model');
+  await until('the background check started', () => state.probes.length > 0);
+  pressed = true;
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.catalogWindows).toEqual({ 'my-model': 1_048_576 });
+});
+it('forgets a saved window once the provider’s list stops stating it', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'm' }], catalogModels: ['m'], catalogWindows: { m: 1_048_576 } };
+  state.probe = { endpoints: connection.endpoints, models: ['m'], failures: [] };
+  render(<CustomModelDialog machine={null} connection={connection} modelId="m" onClose={() => {}} />);
+  await expect.element(page.getByTestId('custom-model-contextWindow')).toHaveAttribute('placeholder', 'Use the provider default');
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved).not.toHaveProperty('catalogWindows');
+});
 it('an address the background check could not resolve is said before saving, and saved unverified with the same reason', async () => {
   state.probe = { endpoints: [], models: [], failures: [{ step: 'models', reason: 'dns' }] };
   render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
