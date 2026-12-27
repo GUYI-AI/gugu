@@ -179,7 +179,7 @@ export function MarketDetailCard({
           </div>
         </div>
       </div>
-      <div className="min-h-0 space-y-6 overflow-y-auto px-6 pt-5 pb-6">
+      <div className="min-h-0 space-y-6 overflow-y-auto overscroll-y-contain px-6 pt-5 pb-6">
         {notice}
         {subtitle && <div className="leading-relaxed text-foreground-muted [&_p:first-child]:mt-0 [&_p:last-child]:mb-0">{subtitle}</div>}
         {details}
