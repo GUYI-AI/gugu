@@ -42,7 +42,7 @@ function publish(): void {
     for (const { accountId, name, key } of via.space?.reach ?? []) {
       const through = { accountId: via.accountId, key }
       const own = rows.get(accountId)
-      if (!own) rows.set(accountId, { accountId, kind: 'organization', name, email: via.email, signedOut: false, through })
+      if (!own) rows.set(accountId, { accountId, kind: 'organization', name, email: null, signedOut: false, through })
       else if (own.signedOut) rows.set(accountId, { ...own, signedOut: false, through })
     }
   }
