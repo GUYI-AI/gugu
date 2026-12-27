@@ -79,10 +79,11 @@ function openedTail(chatId: string, sent: readonly ImMessageRange[], latest: Cha
  */
 export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
   const early = opening
-  const match = early?.matches(viewerId, chatId)
-  if (match) opening = undefined
-  const answer = match ? await early.answer : await askFromStore(viewerId, chatId, readMessageCoverage(viewerId, chatId))
-  return land(viewerId, answer)
+  if (early?.matches(viewerId, chatId)) {
+    opening = undefined
+    return land(viewerId, await early.answer)
+  }
+  return land(viewerId, await askFromStore(viewerId, chatId, readMessageCoverage(viewerId, chatId)))
 }
 
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
