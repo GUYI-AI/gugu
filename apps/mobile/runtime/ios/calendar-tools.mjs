@@ -22,7 +22,7 @@ export function calendarTools(definitions, invoke) {
           if (blockedFields.some((field) => Object.hasOwn(args, field))) throw Object.assign(new Error('Model arguments cannot supply host identity or approval'), { code: 'invalid_args' })
           // The card asks what Android's asks, from the arguments as the agent wrote them: the native ones hold times as numbers.
           const confirmation = action.confirm === 'always'
-            ? { title: action.confirmQuestion(args, phoneText().questions).question, detail: `${actionName}\n${JSON.stringify(args)}` } : undefined
+            ? { title: action.confirmQuestion(args, phoneText().questions).question, detail: JSON.stringify(args) } : undefined
           const data = await withCalendarTransport(async (normalizedAction, normalizedArgs) => {
             if (normalizedAction !== actionName) throw new Error('Calendar native action mismatch')
             // Digest, approval and admission happen natively on this normalized

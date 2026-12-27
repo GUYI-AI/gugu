@@ -440,7 +440,7 @@ test('a preparation failure is disclosed once; a lost delivery acknowledgment su
     assert.equal(turns, 0)
     assert.equal(fx.sessionReplies.length, 1)
     original = fx.sessionReplies[0].args[1]
-    assert.equal(original.text, 'This phone task could not finish: the network connection kept dropping.')
+    assert.equal(original.text, '手机上的任务没做成：网络连接总是断开。')
     assert.doesNotMatch(original.text, /job|fetch|重发|[\da-f]{8}-/)
     journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
     const job = Object.values(journal.jobs)[0]
@@ -511,6 +511,18 @@ test('a result whose permission was taken back before it could be sent is droppe
   const sent = await restart(async (name) => name === 'permissions.check' ? { ok: false, code: 'not_granted', message: 'taken back' } : { ok: true })
   assert.equal(sent.text, unsent.text)
   assert.equal(sent.context, undefined)
+})
+
+test('a run that fails tells the asking agent in the App language, with the raw error beside it', async () => {
+  const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
+  const fx = await fixture(async () => { throw new Error('model output was not valid') })
+  try {
+    await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '执行一次任务' }], 'run-failed')
+    await until(() => fx.sessionReplies.length === 1, fx.events)
+    const said = fx.sessionReplies[0].args[1]
+    assert.equal(said.text, '手机上的任务没做成。')
+    assert.equal(said.context, 'Phone task error: model output was not valid')
+  } finally { await fx.close() }
 })
 
 async function recordTurn(command, hooks, text) {
