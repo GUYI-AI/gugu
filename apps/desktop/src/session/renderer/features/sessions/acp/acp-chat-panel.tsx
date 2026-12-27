@@ -354,7 +354,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     // A turn left to reconcile says the same and more (below); a session failure other than the lost line is its own.
     if (machineLinkLabel && !store.reconcileAwaitingLink && (!error || error.kind === 'connection_lost')) {
       // 买来的那台干不了活的原因,比「连不上」说得清,也带着能办的那一件。
-      if (cloudTrouble) return { code: 'machine-unreachable', label: cloudTrouble.text, detail: 'cloud-computer', actions: cloudTrouble.action ? [cloudTrouble.action] : [] };
+      if (cloudTrouble) return { code: 'machine-unreachable', label: cloudTrouble.text, detail: 'bought-computer', actions: cloudTrouble.action ? [cloudTrouble.action] : [] };
       return {
         code: 'machine-unreachable',
         label: machineLinkLabel,
