@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { Unknown } from '@/components/ui/Unknown'
-import { useCloudComputerUsage, useMyCloudComputer, usePayingCloudComputer } from '@/lib/billing/myCloudComputer'
+import { cloudComputerUsage, useCloudComputerUsage, useMyCloudComputer, usePayingCloudComputer } from '@/lib/billing/myCloudComputer'
 import { cloudComputer, useCloudComputer } from '@/lib/devices/cloudComputer'
 import { retryOf, valueOf } from '@/lib/replica'
 import { messageForUser } from '@/lib/userFacingError'
@@ -53,6 +53,8 @@ export function CloudComputerPane({ onNewAgent, onOpenAgent }: Props) {
   const usage = useCloudComputerUsage(!!billing?.mine && !!snapshot?.plan)
   // 管家那份平时只在变的时候重问;打开这一栏是要看此刻的。
   useEffect(() => { void cloudComputer.refresh() }, [])
+  // 时长同理:刚交到手上那一刻读到的还是空的,进它那一页时再问一次。
+  useEffect(() => { if (page === 'mine') void cloudComputerUsage.refresh() }, [page])
 
   const failed = billingReading.state === 'error' ? billingReading : cloudReading.state === 'error' ? cloudReading : null
   const notOpen = cloud?.available === false
