@@ -27,6 +27,8 @@ it('lists a space this device holds no sign-in for beside the ones it does, once
   expect(spaces.getSnapshot().map(space => [space.accountId, space.kind, space.name, space.through?.key ?? null])).toEqual([
     ['me', 'personal', null, null], ['lab', 'organization', 'Lab', 'team-lab'], ['studio', 'organization', 'Studio', null],
   ])
+  // A space only reachable says no address: the one of the account that enters it is not its own.
+  expect(spaces.getSnapshot()[1].email).toBeNull()
   await spaces.switchTo('studio')
   expect(test.switchAccount).toHaveBeenCalledExactlyOnceWith('studio')
   await spaces.switchTo('lab')
