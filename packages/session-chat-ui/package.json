@@ -42,8 +42,7 @@
   },
   "scripts": {
     "storybook": "storybook dev -p 6007",
-    "build-storybook": "storybook build",
-    "test:bench": "vitest bench --project browser"
+    "build-storybook": "storybook build"
   },
   "dependencies": {
     "@chenglou/pretext": "^0.0.8",
