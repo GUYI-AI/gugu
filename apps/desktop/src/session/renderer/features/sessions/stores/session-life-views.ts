@@ -96,7 +96,8 @@ export function watchLife(route: LifeRoute, sessionId: string | null, wanted: ()
   };
 }
 
-/** A failure in this epoch is said next to the view mirrored so far (❌ dropped). */
+/** A failure in this epoch is said next to the view mirrored so far (❌ dropped). `unknown_method` is none: a host without
+ * this read (a phone that has not updated) has no view to give. */
 export async function readLifeVia(route: LifeRoute, sessionId: string): Promise<LifeView> {
   const epoch = machines.get(route.key)?.epoch;
   const key = viewKey(route.key, sessionId);
@@ -105,7 +106,8 @@ export async function readLifeVia(route: LifeRoute, sessionId: string): Promise<
     if (machines.get(route.key)?.epoch === epoch) accept(route.key, view);
     return views.get(key) ?? view;
   } catch (error) {
-    if (machines.get(route.key)?.epoch === epoch) runInAction(() => { failures.set(key, error instanceof Error ? error.message : String(error)); });
+    const unread = (error as { code?: unknown }).code !== 'unknown_method' && machines.get(route.key)?.epoch === epoch;
+    if (unread) runInAction(() => { failures.set(key, error instanceof Error ? error.message : String(error)); });
     throw error;
   }
 }

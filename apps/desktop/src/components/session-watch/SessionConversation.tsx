@@ -31,6 +31,7 @@ import { useSessionConversationDraft } from './use-session-conversation-draft'
 import { cancelWaitingInput } from '@/lib/agents/cancelWaitingInput'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useConversationQueue } from '@/components/chat/useConversationQueue'
+import { ownQueuedPrompts, queuedDeliveryView } from './phone-queued-deliveries'
 import { SessionTranscriptView } from '@/components/assistant-ui/session-transcript-view.aui'
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useDraftAttachmentPreview } from '../chat/useDraftAttachmentPreview'
@@ -213,7 +214,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   // One its host refused is drawn by its own row, with why and its resend, ❌ by this page's first copy as still going.
   const goingFirstPrompt = senderInputs.some(input => input.id === pendingFirstPrompt?.id && input.admission === 'rejected') ? null : pendingFirstPrompt
   const { received, lifeView, pendingMessages } = useSessionReceivedInputs(
-    timeline, { life, placeableLife, waiting, projectedInputs, senderInputs, emitsInserts })
+    timeline, { sessionId, phoneHost }, { life, placeableLife, waiting, projectedInputs, senderInputs, emitsInserts })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
     { hostReachable, giveBack: composerDraft.restoreNote, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
@@ -297,7 +298,8 @@ function useSessionComposerQueue(timeline: AgentWatchTimeline,
   const draftKey = `${account}/${deviceId}/${sessionId}`
   // The waiting messages are their host's (queued on another surface, or held by a stop); every change goes to it.
   // This surface queues none of its own: a send while the agent works goes in now.
-  const queue = useConversationQueue({ deviceId, sessionId, local, phoneHost }, timeline.queuedPrompts, steers)
+  const queued = useMemo(() => phoneHost ? ownQueuedPrompts(timeline.queuedPrompts) : timeline.queuedPrompts, [phoneHost, timeline.queuedPrompts])
+  const queue = useConversationQueue({ deviceId, sessionId, local, phoneHost }, queued, steers)
   return { senderInputs, life, draftKey, queue }
 }
 
@@ -527,6 +529,7 @@ function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: strin
 }
 
 function useSessionReceivedInputs(timeline: AgentWatchTimeline,
+  { sessionId, phoneHost }: Pick<SessionLocation, 'sessionId' | 'phoneHost'>,
   { life, placeableLife, waiting, projectedInputs, senderInputs, emitsInserts }: {
     life: ReturnType<typeof useSessionLifeView>
     placeableLife: LifeView | null
@@ -541,8 +544,10 @@ function useSessionReceivedInputs(timeline: AgentWatchTimeline,
   // Commands read the host view at click time; a new view must not republish them (see `commands`).
   const lifeView = useRef(life.view)
   lifeView.current = life.view
-  const receivedInputs = useMemo(() => emitsInserts ? [] : hostRowPrompts(placeableLife, nativeTurns, undefined, timeline.hasOlder)
-    .filter(input => !waiting.has(input.id)), [emitsInserts, placeableLife, nativeTurns, timeline.hasOlder, waiting])
+  const deliveries = useMemo(() => phoneHost ? queuedDeliveryView(sessionId, timeline.queuedPrompts) : null,
+    [phoneHost, sessionId, timeline.queuedPrompts])
+  const receivedInputs = useMemo(() => emitsInserts ? [] : hostRowPrompts(placeableLife ?? deliveries, nativeTurns, undefined, timeline.hasOlder)
+    .filter(input => !waiting.has(input.id)), [emitsInserts, placeableLife, deliveries, nativeTurns, timeline.hasOlder, waiting])
   const received = useRef<{ inputs: readonly PendingPrompt[] }>({ inputs: [] })
   received.current = { inputs: receivedInputs }
   const pendingMessages = useMemo(() => [...receivedInputs, ...projectedInputs.slice(1), ...projectRejectedSessionInputs(senderInputs, nativeTurns)],

@@ -387,6 +387,47 @@ private final class Fixture {
         try require(try held.lifecycle.journal(binding: held.binding).job(heldId)["status"] as? String == "cancelled", "Stop did not persist native cancellation")
         cases.append("same_root_facade_reuses_live_custody_and_stop_cancels_real_Pi")
 
+        // The queue above the composer is changed by the identity the person's message has there, not the input's own id.
+        let edited = try Fixture(root.appendingPathComponent("edited"), asset: asset); edited.model.held = true
+        let editScheduler = try edited.scheduler()
+        func queued(_ text: String) throws -> (input: String, message: String) {
+            let input = UUID().uuidString.lowercased(), message = UUID().uuidString.lowercased()
+            let accepted: Result<Void, Error> = try awaitResult { editScheduler.admit(agent: try! edited.agent, text: text, id: input, clientMessageId: message, completion: $0) }
+            try accepted.get(); return (input, message)
+        }
+        func change(_ action: [String: Any]) throws {
+            let changed: Result<Void, Error> = try awaitResult { editScheduler.changeQueue(agent: try! edited.agent, action: action, requestId: UUID().uuidString.lowercased(), completion: $0) }
+            try changed.get()
+        }
+        func endHeldTurn() {
+            edited.model.held = false
+            edited.model.heldReply?(["ok": true, "data": ["choices": [["finish_reason": "stop", "message": ["role": "assistant", "content": "Fixture Pi completed"]]]]])
+        }
+        func firstAsked(_ words: String) -> Int? { edited.model.asked.firstIndex { $0.contains(words) } }
+        let running = try queued("running turn")
+        try require(edited.model.started.wait(timeout: .now() + 10) == .success, "Edit fixture turn did not start")
+        let beingEdited = try queued("unsaved-original-words"), other = try queued("goes-meanwhile")
+        try change(["kind": "edit", "id": beingEdited.message, "text": "unsaved-original-words", "queueEdit": ["draftText": "half typed", "originalDraftText": ""]])
+        endHeldTurn()
+        try edited.waitStatus(running.input, "done"); try edited.waitStatus(other.input, "done")
+        try require(try edited.store.record("inputs", id: beingEdited.input)?["status"] as? String == "queued" && firstAsked("unsaved-original-words") == nil, "A message being edited was sent with its old words")
+        try change(["kind": "edit", "id": beingEdited.message, "text": "saved-new-words"])
+        try edited.waitStatus(beingEdited.input, "done")
+        try require(firstAsked("saved-new-words") != nil && firstAsked("unsaved-original-words") == nil, "The saved words were not what went")
+        cases.append("message_being_edited_waits_and_goes_with_its_saved_words")
+        edited.model.held = true
+        let holding = try queued("second running turn")
+        try require(edited.model.started.wait(timeout: .now() + 10) == .success, "Reorder fixture turn did not start")
+        let deleted = try queued("deleted-before-it-went"), ahead = try queued("queued-first"), behind = try queued("queued-second")
+        try change(["kind": "delete", "id": deleted.message])
+        try change(["kind": "reorder", "ids": [behind.message, ahead.message]])
+        endHeldTurn()
+        try edited.waitStatus(holding.input, "done"); try edited.waitStatus(ahead.input, "done"); try edited.waitStatus(behind.input, "done")
+        try require(try edited.store.record("inputs", id: deleted.input)?["status"] as? String == "cancelled" && firstAsked("deleted-before-it-went") == nil, "A deleted message was sent")
+        guard let sentSecond = firstAsked("queued-second"), let sentFirst = firstAsked("queued-first"), sentSecond < sentFirst else { throw GuguHostFailure(code: "scheduler_test_failed", message: "Reordered messages did not go in their new order") }
+        let editStop: Result<Void, Error> = try awaitResult { editScheduler.stop(completion: $0) }; try editStop.get()
+        cases.append("queue_delete_and_reorder_by_message_id")
+
         // Disconnecting the calendar (or reconnecting it, or iOS taking it away) ends what the agent may still read, not the session.
         for observed in [true, false] {
             let lost = try Fixture(root.appendingPathComponent("calendar-lost-\(observed)"), asset: asset); lost.model.write = true
