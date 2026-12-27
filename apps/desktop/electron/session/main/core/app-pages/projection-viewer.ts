@@ -20,6 +20,7 @@ export class ProjectionViewer {
   private pending: ProjectionFrame | null = null;
   private visible: ProjectionFrame | null = null;
   private inputSequence = 0;
+  private turn = 0;
   private off: () => void = () => {};
 
   constructor(readonly generation: string, private readonly baseline: number, readonly connection: ProjectionConnection,
@@ -28,6 +29,18 @@ export class ProjectionViewer {
     const off = connection.onClose(() => this.close('Connection closed'));
     if (this.abort.signal.aborted) off();
     else this.off = off;
+  }
+
+  /** This viewer's name to its source while it drives: a new one each time it lets go, as after a new connection. */
+  get driver(): string { return this.turn ? `${this.generation}:${this.turn}` : this.generation; }
+
+  /** Returns the name whose held input the source must release. The pictures go on. */
+  letGo(generation: string): string {
+    this.abort.signal.throwIfAborted();
+    if (generation !== this.generation) throw new Error('Stale projection input');
+    const was = this.driver;
+    this.turn += 1;
+    return was;
   }
 
   private post(packet: ProjectionHostPacket): void {

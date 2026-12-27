@@ -62,15 +62,6 @@ export function projectionPresentation(raw: unknown): ProjectionPresentation | n
   return admitted;
 }
 
-export function projectionPresentationPacket(raw: unknown): ProjectionPresentationPacket {
-  const value = object(raw);
-  if (value.type !== 'presentation' || !text(value.sourceId, 256) || !text(value.generation, 128) || !positive(value.revision)) {
-    throw new Error('Invalid projection presentation packet');
-  }
-  return { type: 'presentation', sourceId: value.sourceId, generation: value.generation,
-    revision: value.revision, presentation: projectionPresentation(value.presentation) };
-}
-
 export function sameProjectionPicture(a: ProjectionPicture, b: ProjectionPicture): boolean {
   return a.sequence === b.sequence && a.width === b.width && a.height === b.height
     && !!a.target && !!b.target && a.target.id === b.target.id && a.target.revision === b.target.revision;
