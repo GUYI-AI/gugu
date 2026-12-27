@@ -256,6 +256,22 @@ describe('when a line is written', () => {
     expect(publish).toHaveBeenCalledTimes(10)
   })
 
+  it('does not pay twice for what the model answered uselessly, until there is something else to ask', async () => {
+    generate.mockResolvedValue({ outcome: 'answered', content: 'not the shape asked for' })
+    await listening()
+    pending = ['agent-1']
+    await ask()
+    await ask()
+    expect(generate).toHaveBeenCalledTimes(1)
+    timelines['session-1'] = [turn(2, [said('换个查法')])]
+    await ask()
+    expect(generate).toHaveBeenCalledTimes(2)
+    model = 'another-model'
+    await ask()
+    expect(generate).toHaveBeenCalledTimes(3)
+    expect(publish).not.toHaveBeenCalled()
+  })
+
   it('subscribes again at the next change when subscribing failed', async () => {
     listen.mockRejectedValueOnce(new Error('unavailable'))
     const host = await listening()

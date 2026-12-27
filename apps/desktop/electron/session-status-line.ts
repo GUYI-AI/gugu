@@ -5,7 +5,8 @@
  * - 请求从主人自己的频道来(订上、重连各读一遍),每个只发给本机一次。
  * - 一次被要很多句时排着写,整台电脑同时最多写 `WRITES_AT_ONCE` 句:每一句都要开一条会话记录、叫一次模型。
  * - 关掉(设置里模型为空)= 撤掉存着的那一句:被要到时撤,关掉的那一下把本机智能体的都撤。
- * - 换了模型、没积分、模型要会员、模型回了用不上的内容:留着上一句。
+ * - 换了模型、没积分、模型要会员、模型回了用不上的内容:留着上一句。回话用不上的那份内容,这台电脑不再问第二次:
+ *   每问一次都花主人的钱。
  */
 import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
@@ -51,6 +52,8 @@ export interface SessionStatusLineDeps {
 
 export function createSessionStatusLines(deps: SessionStatusLineDeps) {
   let listening: { ownerId: string; stop: Promise<() => Promise<void>> } | null = null
+  /** 各智能体上一回没得到能用的一句时,问的是什么。 */
+  const unusable = new Map<string, string>()
   /** 上一批写完(或没写成)。 */
   let written: Promise<void> = Promise.resolve()
 
@@ -61,6 +64,8 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     if (!heard.length && !rounds.length) return
     const senders = statusSenders(heard)
     const instructions = statusInstructions(heard, senders.length ? await deps.own(senders) : new Set())
+    const asking = JSON.stringify([modelId, instructions, rounds])
+    if (unusable.get(agentUserId) === asking) return
     const answer = await deps.generate({
       agentUserId,
       sessionId,
@@ -71,6 +76,7 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
     if (answer.outcome !== 'answered' || (await deps.model()) !== modelId) return
     const line = parseSessionStatusReply(answer.content ?? '')
     if (line) return deps.publish(agentUserId, line)
+    unusable.set(agentUserId, asking)
     log.warn({ sessionId, modelId, contentLength: answer.content?.length ?? null }, 'session status: the model did not answer as asked')
   }
 
