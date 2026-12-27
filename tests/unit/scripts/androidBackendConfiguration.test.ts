@@ -1,9 +1,9 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { writeAndroidBackend } from '../../scripts/build/prepare-android-backend.mts'
+import { writeAndroidBackend } from '../../../scripts/build/prepare-android-backend.mts'
 
 const anon = `header.${Buffer.from(JSON.stringify({ role: 'anon' })).toString('base64url')}.signature`
 const environment = { VITE_SUPABASE_URL: 'https://fixture.invalid', VITE_SUPABASE_ANON_KEY: anon }

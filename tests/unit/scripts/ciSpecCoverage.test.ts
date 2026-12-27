@@ -270,6 +270,18 @@ describe('CI e2e/integration spec coverage', () => {
     )
   })
 
+  it('accepts an exempted iOS suite while its file exists', () => {
+    const root = fixtureRoot()
+    const live = 'apps/mobile/ios/HostValidation/LiveTests.swift'
+    mkdirSync(path.join(root, path.dirname(live)), { recursive: true })
+    writeFileSync(path.join(root, live), 'import XCTest\n')
+    const gone = 'apps/mobile/ios/HostValidation/DeletedTests.swift'
+
+    const result = auditCoverage({ root, manifest: exemption([live, gone]), trackedPaths: [] })
+
+    expect(result.errors).toEqual([`stale exemption fixture-exemption: ${gone} is not a discovered test declaration`])
+  })
+
   it('rejects an exemption path without a declared concrete reason', () => {
     const root = fixtureRoot()
     const justified = 'tests/integration/justified.test.ts'
