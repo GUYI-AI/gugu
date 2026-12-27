@@ -165,11 +165,12 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   // An account made by phone has no email, so its number is the one way it signs in.
   const byPhoneOnly = (current: LoginMethodsView) => Boolean(current.phone) && !current.email
   const cancelRow = <SettingsRow control={button(t('loginMethods.cancel'), () => { setStage('idle'); setCode(''); setPhone(''); setError('') })} />
+  const changing = stage !== 'idle' && stage !== 'signout'
   const phoneAccountMethods = (current: LoginMethodsView) => <>
     {phoneMethod(current)}
     {stage === 'verify' && verificationRow(current)}
     {phoneStages(current)}
-    {stage !== 'idle' && stage !== 'signout' && cancelRow}
+    {changing && cancelRow}
   </>
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
@@ -213,7 +214,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
           }
         }) })} />}
       {phoneStages(current)}
-      {stage !== 'idle' && stage !== 'signout' && cancelRow}
+      {changing && cancelRow}
       {googlePending && <Button type="button" variant="ghost" size="sm" onClick={() => { void cancelAccountGoogle() }}>{t('loginMethods.cancelGoogle')}</Button>}
     </>
   }

@@ -3,21 +3,17 @@ import { readsKeyboardInset } from '@gugu/session-ui/react/primitives'
 import { flushSync } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Trans, useTranslation } from 'react-i18next'
-import { authService } from '../lib/auth'
 import { AccountKeptError } from '../lib/accountKeptError'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
-import type { GoogleLoginFailure } from '../lib/account/googleLoginFlow'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
-import { GoogleMark } from './login/GoogleMark'
-import { AuthDivider } from './login/AuthDivider'
+import { SignInChoices } from './login/SignInChoices'
 import { AuthAddressField } from './login/AuthAddressField'
 import { useSignInAddress } from './login/useSignInAddress'
-import { useCapability } from '../lib/installationCapabilities'
 import { HelpImproveCheck } from '@/components/HelpImprove'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
 import { useLoginOtpSend } from './login/useLoginOtpSend'
@@ -81,11 +77,6 @@ function showLoginExpiry(status: string, registering: boolean) {
   return status === 'expired' && !registering
 }
 
-/** A suspended account is said the same way however it signed in. */
-function googleFailureCopy(failure: Exclude<GoogleLoginFailure, 'cancelled'>) {
-  return failure === 'suspended' ? 'auth.accountSuspended' as const : `auth.google.${failure}` as const
-}
-
 function selectField(input: HTMLInputElement | null) {
   input?.focus()
   input?.select()
@@ -114,8 +105,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     signupConsentAdapter.documentVersion(consent.document_version.endsWith('-en') ? 'en' : 'zh') ? consent : undefined
   const needsConsent = signupConsentAdapter.enabled
   const own = useOwnServerForm()
-  // A phone account is made by its first code, so where signing up asks for consent there is no phone way yet.
-  const address = useSignInAddress(useCapability('phone_sign_in') && !needsConsent && !own.server)
+  const address = useSignInAddress({ needsConsent, ownServer: Boolean(own.server) })
   const otpSend = useLoginOtpSend(address.request)
   const sendOtp = (to: string) => {
     const intent: LoginOtpIntent | undefined = !needsConsent ? undefined
@@ -204,31 +194,15 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     sendOtp(address.value)
   }
 
-  const addressFields = () => {
-    const offersGoogle = !registering && googleAvailable
-    const googleRunning = google.busy && google.phase !== 'failed'
-    // Past the browser there is nothing left to cancel.
-    const googleFinishing = ['restoring', 'accepting'].includes(google.phase)
-    const googleActionBlocked = loading || otpRequestPending || googleFinishing || (google.busy && google.phase === 'failed')
-    return <>
-      <Fold open={!own.addressing && !own.server}>
-      {offersGoogle && <Button type="button" variant="secondary" size="xl" className="gugu-auth-google"
-          disabled={googleActionBlocked}
-          onClick={() => { setError(''); void (google.busy ? googleLogin.cancel() : googleLogin.start()) }}>
-          <GoogleMark />{t(googleRunning && !googleFinishing ? 'auth.google.cancel' : 'auth.google.signIn')}
-      </Button>}
-      {address.offersPhone && <Button type="button" variant="secondary" size="xl" className="gugu-auth-method" disabled={loginInProgress}
-          onClick={() => takeAddress(address.otherFieldId, address.toggle)}>{t(address.byPhone ? 'auth.phone.useEmail' : 'auth.phone.usePhone')}</Button>}
-      {googleRunning && <p role="status" className="gugu-auth-status">{t(google.phase === 'authorizing' ? 'auth.google.waiting' : 'auth.google.exchanging')}</p>}
-      {google.failure && google.failure !== 'cancelled' && <LoginError message={t(googleFailureCopy(google.failure))} />}
-      {google.notice && <LoginError message={t('auth.google.staleCallback')} />}
-      {(offersGoogle || address.offersPhone) && <AuthDivider />}
-      </Fold>
-      <Fold open={!own.addressing} className={own.addressing || own.server ? 'gg-own-gap' : ''}>
-        <AuthAddressField address={address} onEdit={clearErrors} />
-      </Fold>
-    </>
-  }
+  const addressFields = () => <>
+    <Fold open={!own.addressing && !own.server}>
+      <SignInChoices offersGoogle={!registering && googleAvailable} address={address} busy={loading || otpRequestPending}
+        disabled={loginInProgress} onGoogle={() => setError('')} onSwitch={() => takeAddress(address.otherFieldId, address.toggle)} />
+    </Fold>
+    <Fold open={!own.addressing} className={own.addressing || own.server ? 'gg-own-gap' : ''}>
+      <AuthAddressField address={address} onEdit={clearErrors} />
+    </Fold>
+  </>
   const resendLabel = otpSend.countdown > 0 ? t('auth.resendCountdown', { seconds: otpSend.countdown }) : t('auth.resend')
   /** No code went out: sending one is the only thing left to do, so the form's button does it. */
   const unsent = step === 'otp' && otpSend.phase === 'failed'
