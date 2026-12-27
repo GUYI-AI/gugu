@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { clearMessageWindows, initializeMessageWindows } from '../../../../apps/desktop/src/lib/messageWindows'
 import type { ImMessageRange } from '../../../../apps/desktop/src/session/shared/core/im-messages'
-import { openConversation } from '../../../../apps/desktop/src/lib/conversationReads'
+import { openConversation, prepareUnreadOpen } from '../../../../apps/desktop/src/lib/conversationReads'
 
 const mock = vi.hoisted(() => ({
   rpc: vi.fn(), coverage: vi.fn(), window: vi.fn(), ingest: vi.fn(),
@@ -22,6 +23,13 @@ const sample = JSON.parse(readFileSync(new URL('../../../fixtures/delivery/conve
 const chatId = 'chat'
 const page = { chatId, threadRootId: null, fromSeq: 50, toSeq: 79, ev: 80 }
 const thread = { ...page, threadRootId: 'thread', toSeq: 120 }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mock.coverage.mockResolvedValue({ ranges: [page], viewV: 0 })
+  mock.window.mockReturnValue(Array.from({ length: 30 }, (_, i) => ({ seq: 79 - i })))
+  mock.rpc.mockResolvedValue({ data: { ...sample, latest: null, changed: [], people: [], latest_seq: 79, view_v: 0 } })
+})
 
 it('extends only the last main range when it holds the whole page at a known view', async () => {
   const ask = async (ranges: ImMessageRange[], n: number, viewV: number | null = 0) => {
@@ -46,4 +54,43 @@ it('extends only the last main range when it holds the whole page at a known vie
   expect(fresh.p_tail_seq).toBe(0)
   expect((await ask([thread], 30)).p_tail_seq).toBe(0)
   expect((await ask([], 0)).p_ranges).toEqual([])
+})
+
+it.each([true, false])('hands the clicked row to one reader whether the answer beats mount or not (%s)', async fast => {
+  const click = prepareUnreadOpen('viewer', chatId)!
+  expect(mock.coverage).toHaveBeenCalledOnce()
+  expect(mock.rpc).not.toHaveBeenCalled()
+  const early = click()!
+  if (fast) await early.answer
+  expect(mock.ingest).not.toHaveBeenCalled()
+  await openConversation('viewer', chatId, early)
+  expect(mock.coverage).toHaveBeenCalledOnce()
+  expect(mock.rpc).toHaveBeenCalledExactlyOnceWith('open_chat', expect.objectContaining({ p_tail_seq: 79 }))
+  expect(mock.ingest).toHaveBeenCalledOnce()
+})
+
+it('drops an unclicked preparation across a change of account generation', async () => {
+  const click = prepareUnreadOpen('viewer', chatId)!
+  clearMessageWindows('viewer')
+  initializeMessageWindows('viewer')
+  expect(click()).toBeUndefined()
+  expect(mock.rpc).not.toHaveBeenCalled()
+  await openConversation('viewer', chatId)
+  expect(mock.rpc).toHaveBeenCalledOnce()
+})
+
+it('never hands one account an answer obtained by another', async () => {
+  const early = prepareUnreadOpen('viewer', chatId)!()!
+  await early.answer
+  await openConversation('another', chatId, early)
+  expect(mock.rpc).toHaveBeenCalledTimes(2)
+  expect(mock.ingest.mock.calls.map(([user]) => user)).toEqual(['another'])
+})
+
+it('reports an early read failure to the owner instead of silently issuing the request twice', async () => {
+  mock.rpc.mockResolvedValueOnce({ error: { message: 'failed open' } })
+  const early = prepareUnreadOpen('viewer', chatId)!()!
+  await expect(openConversation('viewer', chatId, early)).rejects.toThrow('failed open')
+  expect(mock.rpc).toHaveBeenCalledOnce()
+  expect(mock.ingest).not.toHaveBeenCalled()
 })

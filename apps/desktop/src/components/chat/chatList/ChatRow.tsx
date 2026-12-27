@@ -6,7 +6,7 @@ import { BellOff, PanelLeft } from '@/lib/icons'
 import { ListRow } from '../../ui/ListRow'
 import { useAuth } from '../../../store/auth'
 import { previewLinkName } from '../composerLinkNamesModel'
-import { useChatStore, useChatStoreReader } from '../../../store/chatContext'
+import { useChatStore, useChatStoreReader, useChatStoreSelect } from '../../../store/chatContext'
 import { ChatRowContextMenu } from '../ChatRowContextMenu'
 import { useNearViewport } from '../useNearViewport'
 import { warmRowAuthority } from '../useGroupChatSettings'
@@ -100,11 +100,12 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const startRead = useRef<(() => void) | undefined>(undefined)
   const unread = !picking && !pinnedHome && chat.kind === 'group' && chat.first_unread?.message_id
   // Phone lists mount every row. Warm only the visible unread groups' local cursors, never their network reads.
-  const visible = useNearViewport(element, !!unread, '0px', true)
+  const prepare = useChatStoreSelect(store => store.conversations.prepareUnread)
+  const visible = useNearViewport(element, !!prepare && !!unread, '0px', true)
   useEffect(() => {
-    if (account && visible && unread) startRead.current = getStore().conversations.prepareUnread?.(chat.id)
+    if (visible && unread) startRead.current = prepare?.(chat.id)
     return () => { startRead.current = undefined }
-  }, [account, chat.id, unread, visible, getStore])
+  }, [chat.id, unread, visible, prepare])
   const longPress = useLongPress(at => { if (mobile && !picking) menu.openMenu(at) })
   const { identity: peerIdentity, isAgent: isAgentChat } = useConversationPeer(chat, identitiesById)
   // @@@5856 这四处判的都是「这是不是一个**场所**」(有自己的名字/头像/成员),不是「是不是群」。
