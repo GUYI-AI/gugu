@@ -49,6 +49,7 @@ type Live = {
   viewParamsStore: Record<string, unknown>;
   shownMore: Set<string>;
   navigate: (view: string, params: Record<string, unknown>) => void;
+  navigateTransient: (view: string, params: Record<string, unknown>) => void;
 };
 vi.hoisted(() => {
   vi.stubEnv('GUGU_SUPABASE_URL', 'http://127.0.0.1:9');
@@ -126,6 +127,10 @@ state.live = observable({
     this.currentViewId = view;
     this.pageViewId = view;
     this.viewParamsStore = { [view]: params };
+  },
+  // The window following the screen: the same arrival (the real one differs only in the back stack).
+  navigateTransient(view: string, params: Record<string, unknown>) {
+    this.navigate(view, params);
   },
 });
 // The sessions and their agents are observable too (the sidebar store and the bindings are mobx).
