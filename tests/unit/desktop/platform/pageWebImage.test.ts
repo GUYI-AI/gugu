@@ -35,7 +35,8 @@ describe('the page’s fetchWebImage', () => {
   })
 
   it('reads none of an answer that declares itself larger, or is not a picture', async () => {
-    for (const headers of [{ 'content-length': String(21 * MB) }, { 'content-type': 'text/html' }]) {
+    const refused: Record<string, string>[] = [{ 'content-length': String(21 * MB) }, { 'content-type': 'text/html' }]
+    for (const headers of refused) {
       const sent = answer(100, headers)
       await expect(fetchWebImage('https://pics.example.org/a.png')).rejects.toThrow()
       expect(sent).toEqual({ pieces: 0, cancelled: true })
