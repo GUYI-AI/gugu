@@ -891,6 +891,8 @@ if (args[0] === 'pr') {
         [MAC]: { decider: DECIDER, output: 'desktop-mac' },
         'Desktop app build (macos-15) / Route': { decider: DECIDER, output: 'desktop-mac' },
         [ANDROID]: { decider: DECIDER, output: 'android' },
+        'iOS tests / Route': { decider: DECIDER, output: 'ios' },
+        'iOS tests / iOS Swift tests': { decider: DECIDER, output: 'ios' },
         ...Object.fromEntries([
           'Session database, chat UI browser and tooling / Route',
           'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
