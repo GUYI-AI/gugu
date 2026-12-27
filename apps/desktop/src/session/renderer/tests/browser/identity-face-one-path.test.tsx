@@ -4,7 +4,7 @@
 import { AVATAR_PALETTE, avatarColorIndex } from '@gugu/core/shared/ui/avatarPalette.mjs'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Avatar, TopicMark } from '@/components/Avatar'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
@@ -12,11 +12,25 @@ import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIde
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { memberFace } from '@/lib/memberFaces'
+import { ChatBlockHead } from '@/components/chat/ChatBlockHead'
+import { ChatSummaryAvatar } from '@renderer/features/chats/chat-tabs/chat-summary-avatar'
 import { AutomationAgentAvatar } from '@renderer/features/automations/components/AutomationAgentAvatar'
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { senderAvatarUrl } from '@renderer/lib/chat/sender-avatar'
 import { displayIdentity } from '../../../../../../../tests/support/testHarness'
 import '@/styles/tokens.css'
+
+// The record of a topic the reader has not joined, in place of the network read.
+vi.mock('@/lib/readableTopic', async () => {
+  const { replica } = await import('@/lib/replica')
+  return {
+    readableTopic: replica({
+      name: 'readableTopicStandIn',
+      scope: 'device',
+      read: async (_owner: string, chatId: string) => chatId === 'topic-open' ? { id: chatId, kind: 'topic', source_chat_id: 'design' } : null,
+    }),
+  }
+})
 
 // A look address the retired assistant figure stored in the avatar field (agent-look/v1/<colour>.webp?rest=…).
 const LOOK = 'https://example.supabase.co/storage/v1/object/public/avatars/agent-look/v1/mint.webp?rest=happy'
@@ -143,6 +157,26 @@ it("draws a topic's own chat id as its source's face, never as a group of its ow
     expect(host.querySelector('[data-topic-badge]')).not.toBeNull()
   } finally {
     act(() => publishChatSummaries([]))
+  }
+})
+
+it("draws a topic the reader has not joined with its source's face in its tabs", async () => {
+  publishChatSummaries([{ id: 'design', kind: 'group', name: '设计工作室', first_unread: null, calls: 0 }])
+  const icon = document.body.appendChild(document.createElement('span'))
+  const title = document.body.appendChild(document.createElement('span'))
+  try {
+    const open = { id: 'topic-open', kind: 'topic', name: '首页文案', source_chat_id: 'design' }
+    await drawn(<ChatBlockHead host={{ icon, title }} chat={open as never} name={open.name} avatar={null} isAgent={false} />)
+    // A tab-sized group face is a glyph, not initials: its ring says whose it is.
+    const ring = (under: Element) => under.querySelector('[data-topic-face] [data-group-face] circle')?.getAttribute('stroke')
+    const stroke = AVATAR_PALETTE[avatarColorIndex('design')]!.light.groupStroke
+    expect(ring(icon)).toBe(stroke)
+    await drawn(<ChatSummaryAvatar chatId="topic-open" size={16} />)
+    await vi.waitFor(() => expect(ring(host)).toBe(stroke))
+  } finally {
+    act(() => publishChatSummaries([]))
+    icon.remove()
+    title.remove()
   }
 })
 
