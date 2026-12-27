@@ -131,8 +131,11 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       if (closed || !driving) return;
       driving = false;
       const current = generation;
-      try { await bridge.send({ watchId, packet: { type: 'release', generation: current } }); }
-      catch (error) { if (!closed && current === generation) throw error; }
+      try {
+        // The phone and remote live-picture transports answer a refusal instead of throwing it.
+        const outcome = await bridge.send({ watchId, packet: { type: 'release', generation: current } });
+        if (outcome && outcome.status !== 'applied') throw new Error(outcome.reason);
+      } catch (error) { if (!closed && current === generation) throw error; }
     },
     async close() {
       if (closed) return;
