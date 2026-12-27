@@ -193,8 +193,7 @@ final class GuguIOSTaskScheduler {
                         let same = delivery.map { route?["sourceMessageId"] as? String == $0.sourceMessageId && route?["chatId"] as? String == $0.chatId }
                             ?? (existing["fingerprint"] as? String == fingerprint)
                         guard existing["agentId"] as? String == agent["agentUserId"] as? String,
-                              existing["sessionId"] as? String == agent["sessionId"] as? String,
-                              let epoch = existing["contextEpoch"] as? String, GuguIOSSourceAccess.context(epoch, belongsTo: agent), same else { throw Self.failure("duplicate_conflict", "Original input ID has different custody or content") }; return
+                              existing["sessionId"] as? String == agent["sessionId"] as? String, same else { throw Self.failure("duplicate_conflict", "Original input ID has different custody or content") }; return
                     }
                     let sequence = (state["nextInputSequence"] as? Int ?? 0) + 1; state["nextInputSequence"] = sequence
                     rows[id] = ["id": id, "fingerprint": fingerprint, "agentId": agent["agentUserId"]!, "sessionId": agent["sessionId"]!,
@@ -237,12 +236,10 @@ final class GuguIOSTaskScheduler {
                 try self.store.transaction { state in
                     var rows = state["inputs"] as? [String: [String: Any]] ?? [:]
                     guard let original = rows[jobId], original["agentId"] as? String == agentId,
-                          original["sessionId"] as? String == session,
-                          let epoch = original["contextEpoch"] as? String, GuguIOSSourceAccess.context(epoch, belongsTo: agent) else { throw Self.failure("stale_context", "Interrupted task no longer belongs to this phone context") }
+                          original["sessionId"] as? String == session else { throw Self.failure("stale_context", "Interrupted task no longer belongs to this phone context") }
                     guard original["status"] as? String == "interrupted", let prompt = original["prompt"] as? String else { throw Self.failure("invalid_args", "Only an interrupted phone task can be retried") }
                     if let existing = rows[id] {
-                        guard existing["retryOf"] as? String == jobId, existing["agentId"] as? String == agentId,
-                              let epoch = existing["contextEpoch"] as? String, GuguIOSSourceAccess.context(epoch, belongsTo: agent) else { throw Self.failure("duplicate_conflict", "Retry identity belongs to another task") }
+                        guard existing["retryOf"] as? String == jobId, existing["agentId"] as? String == agentId else { throw Self.failure("duplicate_conflict", "Retry identity belongs to another task") }
                         return
                     }
                     let sequence = (state["nextInputSequence"] as? Int ?? 0) + 1; state["nextInputSequence"] = sequence
@@ -572,8 +569,6 @@ final class GuguIOSTaskScheduler {
         let epoch = UUID().uuidString.lowercased()
         try store.transaction { state in
             var agents = state["agents"] as? [String: [String: Any]] ?? [:], rows = state["inputs"] as? [String: [String: Any]] ?? [:]
-            let endedEpochs = agents[ended.agentUserId]?["endedEpochs"] as? [String] ?? []
-            agents[ended.agentUserId]?["endedEpochs"] = endedEpochs + [ended.contextEpoch]
             agents[ended.agentUserId]?["contextEpoch"] = epoch
             for (id, row) in rows where row["agentId"] as? String == ended.agentUserId && (id == ended.jobId || row["status"] as? String == "queued") { rows[id]?["contextEpoch"] = epoch }
             state["agents"] = agents; state["inputs"] = rows
@@ -658,9 +653,8 @@ final class GuguIOSTaskScheduler {
         guard agent["ownerId"] as? String == binding.ownerId, agent["deviceId"] as? String == binding.deviceId,
               let id = agent["agentUserId"] as? String, UUID(uuidString: id) != nil,
               let session = agent["sessionId"] as? String, UUID(uuidString: session) != nil,
-              let epoch = agent["contextEpoch"] as? String, UUID(uuidString: epoch) != nil,
               let saved = try store.record("agents", id: id), saved["status"] as? String != "archived", saved["agentUserId"] as? String == id, saved["ownerId"] as? String == binding.ownerId, saved["deviceId"] as? String == binding.deviceId,
-              saved["sessionId"] as? String == session, GuguIOSSourceAccess.context(epoch, belongsTo: saved) else {
+              saved["sessionId"] as? String == session else {
             throw Self.failure("stale_context", "Task does not match the durable native session registry")
         }
         return saved

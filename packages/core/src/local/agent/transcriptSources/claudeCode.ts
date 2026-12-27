@@ -8,6 +8,7 @@ import {
   type TranscriptFrame
 } from '../transcriptSource'
 import { isDeliveryEnvelope } from '../deliveryEnvelope'
+import { readQuestionAnswerDelivery } from '../../../shared/questionAnswer'
 import { contextToolRefs, type ContextFrame } from './contextProjection'
 
 function claudeContext(entry: Record<string, unknown>, record: ClaudeRecord): ContextFrame {
@@ -88,7 +89,8 @@ interface ClaudeRecord {
 function isUserText(text: string, isMeta: boolean): boolean {
   const trimmed = text.trim()
   if (isMeta || trimmed.length === 0) return false
-  if (trimmed.startsWith('<')) return isDeliveryEnvelope(trimmed)
+  // What the host types for the person is theirs: a delivery, or their answer to the agent's question.
+  if (trimmed.startsWith('<')) return isDeliveryEnvelope(trimmed) || readQuestionAnswerDelivery(trimmed) !== undefined
   return !trimmed.startsWith('Caveat:')
 }
 

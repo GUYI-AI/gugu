@@ -4,7 +4,7 @@ import type { User } from '@supabase/supabase-js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { notifyManager as readModelNotify } from '@tanstack/react-query'
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
-import { createReactHarness, selectValue, typeInto } from '../../../support/testHarness'
+import { chooseOption, createReactHarness, selectNamed, typeInto } from '../../../support/testHarness'
 import { AccountLoginMethods } from '../../../../apps/desktop/src/components/settings/AccountLoginMethods'
 
 const state = vi.hoisted(() => ({
@@ -109,15 +109,15 @@ it('uses the selected address for each confirmation code and updates the display
   await typeInto(host.querySelector<HTMLInputElement>('#account-new-email')!, 'new@example.test')
   await clickAction(host, 'sendCode')
   expect(state.change).toHaveBeenCalledExactlyOnceWith('new@example.test')
-  const source = host.querySelector<HTMLSelectElement>('#account-code-source')!
+  const source = () => selectNamed('loginMethods.codeSource').textContent
   const confirmation = () => host.querySelector<HTMLInputElement>('#account-email-code')!
   await typeInto(confirmation(), '111111')
-  await selectValue(source, 'current')
+  await chooseOption('loginMethods.codeSource', 'loginMethods.currentEmailSource')
   expect(confirmation().value).toBe('')
   await typeInto(confirmation(), '222222')
   await clickAction(host, 'confirmEmail')
   expect(state.confirm).toHaveBeenNthCalledWith(1, 'new@example.test', '222222', 'alice@example.test')
-  expect(source.value).toBe('new')
+  expect(source()).toBe('loginMethods.newEmailSource')
   expect(host.querySelector('[role="status"]')?.textContent).toBe('loginMethods.secondCode')
 
   await typeInto(confirmation(), '333333')

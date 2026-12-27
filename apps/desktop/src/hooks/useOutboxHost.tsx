@@ -60,8 +60,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         if (!deviceId) return false
         const online = (list: Device[]) => list.some(row => row.device_id === deviceId && row.is_online)
         const connected = (entries: typeof directory) => entries[deviceId]?.connected === true
-        const advertised = (entries: typeof directory) => entries[deviceId]?.sessions.some(row =>
-          row.conversationId === sessionId && (row.nativeInputVersion === 1 || row.nativeInputVersion === 2))
+        const advertised = (entries: typeof directory) => entries[deviceId]?.sessions.some(row => row.conversationId === sessionId && row.nativeInputVersion)
         return online(hosts.current) && !online(priorDevices) || connected(directory) && !connected(priorDirectory)
           || item.failure?.code === 'host-not-ready' && !!advertised(directory) && !advertised(priorDirectory)
       })
@@ -102,8 +101,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           if (remoteId && device && !device.is_online) throw new SessionInputFailureError({ code: 'host-offline' })
           const phone = device && isPhoneDevice(device)
           if (remoteId && !phone) {
-            const version = nativeInputVersion(remoteId, sessionId)
-            if (![1, 2].some(supported => supported === version)) throw new SessionInputFailureError({ code: 'host-not-ready' })
+            if (!nativeInputVersion(remoteId, sessionId)) throw new SessionInputFailureError({ code: 'host-not-ready' })
           }
           const request = wireRequest(input)
           if (platform.kind === 'electron' && !phone) {

@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, open, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { CODEX_QUESTION_REPLY_TAG, questionAnswerDelivery, questionReplyText } from '@gugu/core/shared/questionAnswer';
 import { readBoundedLocalSessionPreview } from '../../../../apps/desktop/electron/sessionpage/local-session-preview';
 import { transcriptPrefixMetadata } from '../../../../apps/desktop/electron/sessionpage/transcript-prefix-metadata';
 
@@ -69,6 +70,19 @@ it('uses the same parser rules for sidechains, machine injections and user-only 
   expect(result.title).toBe('真实用户');
   expect(result.head.map(turn => turn.content)).toEqual(['先出现的助手', '真实用户']);
   expect(result.providerSessionId).toBe('native-id');
+});
+
+it.each(['claude-code', 'codex'] as const)('leaves a question card answer out of a %s preview, which draws no receipt for it', async engine => {
+  const input = await fixture(engine);
+  const answers = [questionAnswerDelivery({ state: 'answered', answers: [{ selected: ['Noodles'] }] }, 'The owner answered.'),
+    questionReplyText({ tag: CODEX_QUESTION_REPLY_TAG, questionIds: ['a'] }, ['Lunch?'], [{ selected: ['Noodles'] }])];
+  const said = (role: string, text: string) => engine === 'claude-code' ? message(text, role)
+    : JSON.stringify({ type: 'response_item', payload: { type: 'message', role, content: [{ type: 'input_text', text }] } });
+  await writeFile(input.filePath, [...(engine === 'codex' ? [JSON.stringify({ type: 'session_meta', payload: { id: 'codex-id', cwd: '/work' } })] : []),
+    said('user', 'Plan lunch'), ...answers.map(text => said('user', text)), said('assistant', 'Ordering noodles.')].join('\n'));
+  const result = await readBoundedLocalSessionPreview(input);
+  expect(result.head.map(turn => turn.content)).toEqual(['Plan lunch', 'Ordering noodles.']);
+  expect(result.turnCount).toBe(2);
 });
 
 it('does not parse/return a giant JSON record or fabricate its message count', async () => {
