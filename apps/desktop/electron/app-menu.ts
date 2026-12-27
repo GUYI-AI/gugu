@@ -32,23 +32,31 @@ function acceleratorFor(command: 'app.settings' | 'app.closeWindow' | 'session.t
  */
 function applicationMenuTemplate(
   platform: NodeJS.Platform,
-  { locked, settingsLabel, openSettings, keyboard }: { keyboard?: MenuKeyboard; locked: boolean; settingsLabel: string; openSettings: () => void },
+  { locked, settingsLabel, openSettings, keyboard, productLabels }: {
+    keyboard?: MenuKeyboard
+    locked: boolean
+    settingsLabel: string
+    openSettings: () => void
+    productLabels?: Record<'about' | 'hide' | 'quit', string>
+  },
 ): MenuItemConstructorOptions[] {
+  const productItem = (role: 'about' | 'hide' | 'quit'): MenuItemConstructorOptions =>
+    productLabels ? { role, label: productLabels[role] } : { role }
   const appMenu: MenuItemConstructorOptions = {
     role: 'appMenu',
     submenu: [
-      { role: 'about' },
+      productItem('about'),
       { type: 'separator' },
       // 按下 ⌘, 时 mac 先找菜单里的快捷键,渲染层那条 Mod+, 就收不到了;打开设置是幂等的,两边都接也只开一次。
       { label: settingsLabel, accelerator: acceleratorFor('app.settings', keyboard), click: () => openSettings() },
       { type: 'separator' },
       { role: 'services' },
       { type: 'separator' },
-      { role: 'hide' },
+      productItem('hide'),
       { role: 'hideOthers' },
       { role: 'unhide' },
       { type: 'separator' },
-      { role: 'quit' },
+      productItem('quit'),
     ],
   }
   if (locked) return lockedMenuTemplate(platform, appMenu)

@@ -70,9 +70,12 @@ const HOST_CATALOG = {
       show: '打开咕咕',
       quit: '退出咕咕',
     },
-    /** mac 菜单栏「咕咕」那一栏里自己加的项(其余是系统 role,系统自己翻)。 */
+    /** Branded installs override only labels containing the product name. */
     appMenu: {
       settings: '设置…',
+      about: '关于{name}',
+      hide: '隐藏{name}',
+      quit: '退出{name}',
     },
     fileViewerMenu: {
       copy: '复制', cite: '引用', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
@@ -619,6 +622,9 @@ const HOST_CATALOG = {
     },
     appMenu: {
       settings: 'Settings…',
+      about: 'About {name}',
+      hide: 'Hide {name}',
+      quit: 'Quit {name}',
     },
     fileViewerMenu: {
       copy: 'Copy', cite: 'Cite', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',

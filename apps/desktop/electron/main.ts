@@ -283,7 +283,6 @@ import './linux-pointer-media' // load order only: used by ./desktop-startup-env
 import './linux-notification-service' // load order only: used by ./app-notification-host
 import { hostCopy } from './host-locale-store'
 import { installedAppearance, type InstalledAppearance } from './installed-appearance'
-import { loadNativeControls } from './mac-sidebar-window-controls'
 import { createDesktopTrayHost } from './desktop-tray-host'
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { registerWebImageHost } from './web-image-host'
@@ -600,11 +599,7 @@ const { refresh: refreshApplicationMenu, keyboardChanged } = createDesktopMenuHo
   state,
   focusMainWindow,
   menuCloseRouting,
-  onMenuInstalled: () => {
-    if (process.platform !== 'darwin') return
-    const look = desktopAppearance()
-    if (look) loadNativeControls()?.setAppMenuTitle(look.name)
-  },
+  installedName: () => desktopAppearance()?.name,
 })
 
 const {

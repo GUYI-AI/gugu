@@ -177,6 +177,17 @@ static napi_value RestoreBundleIcon(napi_env env, napi_callback_info info) {
   }
 }
 
+@interface GuguAppMenuTitle : NSObject
++ (void)apply:(NSString*)title;
+@end
+
+@implementation GuguAppMenuTitle
++ (void)apply:(NSString*)title {
+  NSMenuItem* item = NSApp.mainMenu.itemArray.firstObject;
+  if (item.submenu) item.title = item.submenu.title = title;
+}
+@end
+
 static napi_value SetAppMenuTitle(napi_env env, napi_callback_info info) {
   napi_value arg;
   size_t count = 1, length = 0;
@@ -186,8 +197,13 @@ static napi_value SetAppMenuTitle(napi_env env, napi_callback_info info) {
     NSMutableData* bytes = [NSMutableData dataWithLength:length + 1];
     if (napi_get_value_string_utf8(env, arg, (char*)bytes.mutableBytes, bytes.length, &length) != napi_ok) return nullptr;
     NSString* title = [[NSString alloc] initWithBytes:bytes.bytes length:length encoding:NSUTF8StringEncoding];
-    NSMenuItem* item = NSApp.mainMenu.itemArray.firstObject;
-    if (title.length && item.submenu) item.title = item.submenu.title = title;
+    if (!title.length) return nullptr;
+    // @@@app-menu-install - Electron 45 queues Menu::SetApplicationMenu at order 0 in
+    // the default run-loop mode. A synchronous write would rename the outgoing menu.
+    NSRunLoop* loop = NSRunLoop.currentRunLoop;
+    [loop cancelPerformSelectorsWithTarget:[GuguAppMenuTitle class]];
+    [loop performSelector:@selector(apply:) target:[GuguAppMenuTitle class]
+                 argument:title order:1 modes:@[NSDefaultRunLoopMode]];
   }
   return nullptr;
 }
