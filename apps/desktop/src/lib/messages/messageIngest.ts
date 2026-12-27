@@ -7,6 +7,12 @@ import { createLocalMessageStore } from './localMessageStore'
 import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, messageWindowStamp, oweMessageWindow, owedMessageWindows, publishRemovals, setMessageWindow, type HeldRemovals } from '../messageWindows'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
 const commits = new Map<string, Promise<unknown>>()
+
+// A write reports its own failure to its caller. Subsequent reads need only the ordering.
+function pendingCommit(accountId: string) {
+  return commits.get(accountId)?.then(() => undefined, () => undefined)
+}
+
 /** One store per IndexedDB factory: the page has exactly one (unit tests hand each case a fresh one). */
 let phoneStore: { factory: IDBFactory; store: ReturnType<typeof createLocalMessageStore> } | undefined
 
@@ -30,7 +36,7 @@ function store(): MessageStore {
  */
 export async function retireClosedMessageAccount(accountId: string): Promise<void> {
   clearMessageWindows(accountId)
-  await commits.get(accountId)?.then(() => undefined, () => undefined)
+  await pendingCommit(accountId)
   if (!desktopIpc()) await phoneMessages().retireAccount(accountId)
 }
 
@@ -144,7 +150,7 @@ export function readMessagePage(accountId: string, page: ImMessagePage): Promise
 export async function readMessageCoverage(accountId: string, chatId: string): Promise<ImMessageCoverage> {
   // A leave already queued by the list precedes an open after rejoining. Its tombstone belongs in the
   // opening snapshot. Writes arriving after this point still have to pass the transaction's access check.
-  const pending = commits.get(accountId)
+  const pending = pendingCommit(accountId)
   if (pending) await pending
   return store().coverage(accountId, chatId)
 }

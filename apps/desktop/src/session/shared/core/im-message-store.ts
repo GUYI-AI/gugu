@@ -283,14 +283,24 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     throw new Error('deleteChat is what the store applied, not a write it takes')
   }
 
+  // Another window may already have applied the same server view to a cold or outdated chat.
+  // An actual departure or a different view still rejects the whole reply, including its coverage.
+  function checkOpening({ openedFrom: base, writes }: ImMessageBatch): void {
+    if (!base) return
+    const { chatId, viewV } = base
+    const left = departed(chatId)
+    if (left === !!base.departed) {
+      const current = store.access(chatId)?.viewV ?? null
+      if (current === viewV) return
+      const first = writes[0]
+      if (!left && first?.type === 'chatAccess' && first.access.chatId === chatId && first.access.viewV === current) return
+    }
+    throw new Error('Conversation access changed while opening')
+  }
+
   function ingest(batch: ImMessageBatch): ImMessageWrite[] {
     return store.transaction(() => {
-      // A reply can arrive after another window has removed the conversation or changed its visibility.
-      // Only an open made after departure can clear it. Reject the whole stale batch, including its ranges.
-      const base = batch.openedFrom
-      if (base && (departed(base.chatId) !== !!base.departed || (store.access(base.chatId)?.viewV ?? null) !== base.viewV)) {
-        throw new Error('Conversation access changed while opening')
-      }
+      checkOpening(batch)
       const applied: ImMessageWrite[] = []
       const channel = batch.channel
       if (channel) {

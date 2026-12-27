@@ -247,6 +247,35 @@ it('keeps the committed rows and their overlays separate from callers and in ind
   expect(await store.windows(f.a, ['room'], 2)).toEqual(await cold.windows(f.a, ['room'], 2))
 })
 
+it('orders a coverage read after a failed write without carrying its error into another chat', async () => {
+  const { a } = fixture()
+  initializeMessages(a)
+  await ingestMessages(a, batch(a, 'kept'))
+  const failed = ingestMessages(a, { writes: [], ranges: [{ chatId: 'other', fromSeq: 0, toSeq: 1, ev: 1 }] })
+  const opening = readMessageCoverage(a, 'room')
+  await Promise.all([
+    expect(failed).rejects.toThrow('Invalid message coverage range'),
+    expect(opening).resolves.toMatchObject({ viewV: 1, ranges: [{ fromSeq: 1, toSeq: 1, ev: 1 }] }),
+  ])
+})
+
+it.each([null, 0])('accepts two windows opening from view %s when both return the same new view', async viewV => {
+  const f = fixture()
+  const first = f.open(), second = f.open()
+  const chatId = 'room'
+  if (viewV !== null) await first.ingest(f.a, { writes: [{ type: 'chatAccess', access: { chatId, viewV } }] })
+  const before = await first.coverage(f.a, chatId)
+  expect(before.viewV).toBe(viewV)
+  const opening = { ...batch(f.a, 'same'), openedFrom: { chatId, viewV } }
+  await first.ingest(f.a, opening)
+  await second.ingest(f.a, opening)
+  expect((await f.open().windows(f.a, [chatId], 10)).map(row => row.id)).toEqual(['same'])
+  // A matching answer must never reopen a chat since revoked by another window.
+  await first.ingest(f.a, { writes: [{ type: 'chatAccess', access: { chatId, unreadable: true } }] })
+  await expect(second.ingest(f.a, opening)).rejects.toThrow('Conversation access changed')
+  expect(await f.open().windows(f.a, [chatId], 10)).toEqual([])
+})
+
 it('takes an opening snapshot after an already queued departure, even on an immediate rejoin', async () => {
   const { a } = fixture()
   initializeMessages(a)
