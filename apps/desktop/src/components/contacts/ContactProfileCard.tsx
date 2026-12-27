@@ -114,6 +114,7 @@ function AgentProfileCard({
 export function PersonAliasField({ contact }: { contact: ContactUser }) {
   const { t } = useTranslation('contacts')
   const { updateContactAlias } = useContactsStore()
+  if (contact.alias === undefined) return null
   return (
     <label className={styles.aliasRow}>
       <span className={styles.aliasLabel}>{t('profile.alias')}</span>

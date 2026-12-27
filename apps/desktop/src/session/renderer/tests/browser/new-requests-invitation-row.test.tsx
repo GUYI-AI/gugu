@@ -271,7 +271,7 @@ it('shows the phone friend and external-agent details and reopens the same exter
   await preparePhone();
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   const agent: ContactWithProfile = { id: 'agent-1', type: 'agent', owner_user_id: 'another-user', gugu_number: 100001, display_name: '设计助手', avatar: null, created_at: '2026-12-05T00:00:00Z', desired_status: 'online', bio: null, device_id: null, project_path: '/fixture/design' };
-  const friend: ContactUser = { id: 'friend-1', type: 'human', gugu_number: 100002, display_name: '好友样例', avatar: null, email: 'friend@example.test' };
+  const friend: ContactUser = { id: 'friend-1', type: 'human', gugu_number: 100002, display_name: '好友样例', alias: null, avatar: null, email: 'friend@example.test' };
   const common: ContactGroupChat = { id: 'shared-room', public_id: 216015, kind: 'group', name: '界面评审', avatar_url: null, is_muted: false };
   releaseRosters = bindMembers(user.id, { [common.id]: [user.id, agent.id, friend.id] });
   const draw = (externalContact?: { id: string }) => renderWithAppProviders(harness,
