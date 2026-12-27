@@ -15,6 +15,8 @@ type ConversationActions = Pick<ChatContextValue,
   'openUnreadChat' | 'jumpToUnreadEntry' | 'unreadEntry' | 'unreadOpening'>
 
 export type ChatConversationAccess = {
+  /** Prepare a visible unread row locally. Invoke the returned action on selection only. */
+  prepareUnread?: (chatId: string) => (() => void) | undefined
   read: (chatId: string, viewport?: ConversationViewport) => ConversationSnapshot
   subscribe: (chatId: string, listener: (rows: MessageItem[]) => void, viewport: ConversationViewport) => () => void
   setFollowingTail: (chatId: string, viewport: ConversationViewport, following: boolean | undefined) => void
