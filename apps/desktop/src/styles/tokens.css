@@ -575,7 +575,6 @@
   /* Group chat / light modal surfaces (locked light, even in dark theme)。
      「锁死浅色」是这组的语义;#7333 起与其余中性一样是纯灰,明度不随主题翻。 */
 
-  --border-spinner-on-dark: color-mix(in oklab, var(--fg) 50%, transparent);
 
   /* ══════════════════════════════════════════════════════════════════════════
      ❌ 组件里别再写 #fff / #000 / bg-white / text-black / 裸 gray-* zinc-* 类:中性一律取下面这几个名字。
@@ -827,7 +826,6 @@
 
   /* Modal-light tokens stay light surfaces in both themes (modal is intentionally white) */
 
-  --border-spinner-on-dark: color-mix(in oklab, var(--fg) 40%, transparent);
 
   /* @@@canonical-tokens 浅色覆盖 —— #7333 亮色:#fff 内容 / #f9f9f9 底层;前景、填充取 assistant-ui 亮色 --foreground .145、--muted .97(@@@aui-ladder)。 */
   --live: var(--live-light);
@@ -2363,15 +2361,7 @@ body.barcode-scanner-active #root {
   display: grid;
   place-items: center;
   background: var(--bg-overlay-strong);
-}
-
-.gg-avatar-upload-spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--border-spinner-on-dark);
-  border-top-color: var(--card);
-  border-radius: var(--radius-circle);
-  animation: spin 0.6s linear infinite;
+  color: var(--image-fg);
 }
 
 /* @@@5856 话题锚点 —— 它是**那条消息的附件**,不是另一条消息(owner 2026-09-19:
