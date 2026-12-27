@@ -48,6 +48,14 @@ test('the owner is asked in the App language', async () => {
   setPhoneLocale('zh-CN')
 })
 
+test('an action without parameters is asked with no command block', async () => {
+  const f = await fixture()
+  await f.call.execute('ask', { name: 'location.current', args: {} })
+  const [asked] = f.api.settlements(f.agent)
+  assert.ok(asked.title)
+  assert.equal(asked.detail, undefined)
+})
+
 test('the agent that asked is owed a sentence a person can read, with the result beside it', async () => {
   setPhoneLocale('zh-CN')
   let broken = false

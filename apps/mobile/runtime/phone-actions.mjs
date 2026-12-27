@@ -22,7 +22,7 @@ function phoneConfirmationSettlement(pending, text) {
   const answered = Boolean(pending.respondedAt ?? pending.approvedByMessageId)
   return { itemId: pending.id, kind: 'permission', title: pending.question,
     description: hostText(text.validUntil, { time: whenText(Date.parse(pending.expiresAt), text) }),
-    detail: JSON.stringify(pending.args),
+    detail: Object.keys(pending.args).length ? JSON.stringify(pending.args) : undefined,
     options: confirmationOptions(text),
     state: answered ? 'resolved' : pending.status === 'pending' ? 'pending' : 'cancelled',
     optionId: answered ? pending.responseOption ?? 'approve' : null,
