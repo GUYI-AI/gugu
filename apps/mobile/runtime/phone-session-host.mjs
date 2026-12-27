@@ -7,6 +7,7 @@ import {
   createPieceJoiner, createSeqOrderer, SESSION_HOST_FRAME_EVENT, SESSION_HOST_PACK, SESSION_HOST_RPC, toPieces,
 } from '../../desktop/src/session/shared/lib/ipc/session-host-device-frames.ts'
 import { sessionpageRecordStatusChannel, sessionpageSessionTimelineChannel } from '../../desktop/src/session/shared/core/session-timeline/sessionTimelineEvents.ts'
+import { sessionLifeViewChannel } from '../../desktop/src/session/shared/core/sessions/sessionEvents.ts'
 import { REMOTE_PROTOCOL_VERSION } from '../../../packages/core/src/cloud/serverMachineHealth.ts'
 import { sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 
@@ -14,7 +15,8 @@ import { sessionInputAdmission } from '../../../packages/core/src/shared/session
  * The phone's session host as a reader sees it: the desktop's session-page host protocol (`host-ws-protocol.ts`) in
  * windows opened over the device link (`taskhost.open / frame / close`, as `device-session-host.ts` takes them), or over
  * the native plugin by this phone's own page. A window asks (`invoke`) and is pushed what it subscribed to: a session's
- * timeline from its cursor on, as it changes (`sessionTimeline.sessionSubscribe`), the one reader contract every host keeps.
+ * timeline from its cursor on, as it changes (`sessionTimeline.sessionSubscribe`), and what waits on it
+ * (`sessionLifeViewChannel`), the one reader contract every host keeps.
  */
 
 /** `sessionTimeline.*` answers as the desktop's router does: `{ok, value}`, a failure `{ok: false, error}`. */
@@ -80,6 +82,12 @@ export function createPhoneSessionHost({ invoke, onChanged, appVersion = () => u
           const moved = !result.ok || next.epoch !== cursor.epoch || next.seq !== cursor.seq
           subscription.cursor = next
           if (moved) event(`${sessionpageSessionTimelineChannel.name}.${subscription.id}`, { subscriptionId: subscription.id, result })
+          // After the timeline: an input that left the queue is already in it.
+          if (subscribed.has(sessionLifeViewChannel.name)) {
+            const view = await invoke('sessions.lifeView', [conversationId.replace(/^session:/, '')], randomUUID(), source)
+            if (subscriptions.get(subscription.id) !== subscription) return
+            event(sessionLifeViewChannel.name, view)
+          }
         } while (subscription.again)
       } catch (error) {
         // A subscription that cannot go on is ended and says why (`SessionpageRecordStatusEvent`), as the desktop's.

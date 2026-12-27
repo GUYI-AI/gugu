@@ -21,7 +21,7 @@ final class GuguIOSHostAdapter {
         "sessionTimeline.sessionsList", "sessionTimeline.sessionOfAgent", "sessionTimeline.sessionCreateOptions",
         "sessionTimeline.sessionCreateModels", "sessionTimeline.sessionSnapshot", "sessionTimeline.sessionAfter",
         "sessionTimeline.sessionOlder", "sessionTimeline.sessionOptions",
-        "appSettings.get", "appSettings.getWithMeta", "sessions.attentionEvents",
+        "appSettings.get", "appSettings.getWithMeta", "sessions.attentionEvents", "sessions.lifeView",
     ]
     private static let mutations: Set<String> = [
         "sessionTimeline.sessionCreate", "sessionTimeline.sessionSend", "sessionTimeline.sessionRetry", "sessionTimeline.sessionRespond",

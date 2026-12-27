@@ -18,6 +18,7 @@ import { REMOTE_PROTOCOL_VERSION, MIN_CLIENT_PROTOCOL } from '../../../packages/
 import { createPhoneAgentCloud } from './phone-agent-cloud.mjs'
 import { createPhoneModelAccess } from './phone-agent-model.mjs'
 import { openPhoneAgentStore, admitPhoneJob, phoneInboxJobId, stableId, uuid } from './phone-agent-store.mjs'
+import { phoneInputWaits } from './phone-conversation-queue.mjs'
 import { createPhoneConversationPublisher, isPhoneOwnerInput, recordPhonePersonalReply } from './phone-conversation-publications.mjs'
 import { stopPhoneSession } from './phone-session-stop.mjs'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
@@ -242,6 +243,9 @@ function createTimelineChangeNotifier(host) {
   changed.listen = (listener) => { listeners.add(listener); return () => listeners.delete(listener) }
   return changed
 }
+
+/** The session whose turn holds the phone's one slot, or null. */
+const runningSession = (host) => host.store.state.agents[host.activeJob?.agentUserId]?.sessionId ?? null
 
 function createPhoneHostTimelines(host) {
   const { root, store } = host
@@ -569,6 +573,7 @@ async function admitPhoneInput(host, input, signal) {
     admitted = { ...input, inputDataProof: structuredClone(proof), usedGroups: [...proof.groups], permissionRequirements: uniqueProofs(proof.permissionRequirements), contextEpoch: agent.contextEpoch }
   }
   signal?.throwIfAborted()
+  if (!store.state.jobs[input.id] && phoneInputWaits(store, admitted, target.sessionId, runningSession(host))) admitted = { ...admitted, waits: true }
   const job = await admitPhoneJob(store, admitted, { agent: target, deviceId })
   void host.conversationPublisher.kick()
   // Start after the admission Promise lets the reader commit its read receipt.
@@ -675,7 +680,7 @@ async function cancelPhoneAgent(host, agent, options = {}) {
   // A person's stop (holdsOwnInput) holds their own waiting words, queued for them to send now or delete; nothing starts
   // them on its own. Deliveries are not theirs to send or delete, and every other stop cancels what waits.
   if (!options.jobId) for (const job of Object.values(store.state.jobs)) if (job.agentUserId === agent.agentUserId && job.status === 'queued') {
-    if (options.holdsOwnInput && isPhoneOwnerInput(store, job)) job.held = true
+    if (options.holdsOwnInput && isPhoneOwnerInput(store, job)) { job.held = true; delete job.inserted }
     else { job.status = 'cancelled'; job.finishedAt = new Date().toISOString() }
     cancelled = true
   }

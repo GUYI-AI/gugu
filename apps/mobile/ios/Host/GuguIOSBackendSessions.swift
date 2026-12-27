@@ -98,6 +98,7 @@ extension GuguIOSNativeBackend {
                 try schedulerOrThrow().cancel(sessionId: row["sessionId"] as! String, requestId: call.requestId) { response in
                     switch response { case .success(let value): result(["cancelled": value]); case .failure(let error): failed(error) }
                 }
+            case "sessions.lifeView": result(try schedulerOrThrow().lifeView(agent: agent(call.arguments.first as? String)))
             case "sessionTimeline.sessionQueue":
                 let input = try input(call), row = try agent(input["conversationId"] as? String)
                 guard let action = input["action"] as? [String: Any] else { throw Self.failure("invalid_args", "Queue operation is required") }
@@ -153,13 +154,13 @@ extension GuguIOSNativeBackend {
             do {
                 _ = try verified.get()
                 let scheduler = try self.schedulerOrThrow()
-                scheduler.admit(agent: row, text: prompt, id: id, clientMessageId: client) { response in
+                scheduler.admit(agent: row, text: prompt, id: id, clientMessageId: client, steer: input["steerIfBusy"] as? Bool == true) { response in
                     switch response {
                     case .success:
                         // An insert: the phone agent takes nothing mid-reply, so its running turn stops and this one goes next
                         // (send now on the waiting input it just became). The input is already in custody either way.
                         if input["steerIfBusy"] as? Bool == true {
-                            scheduler.changeQueue(agent: row, action: ["kind": "send-now", "id": id], requestId: UUID().uuidString) { stopped in
+                            scheduler.changeQueue(agent: row, action: ["kind": "send-now", "id": client], requestId: UUID().uuidString) { stopped in
                                 if case .failure(let error) = stopped { NSLog("gugu-ios-host: interrupt for an insert failed: %@", String(describing: error)) }
                             }
                         }

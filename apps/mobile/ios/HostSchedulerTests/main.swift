@@ -359,6 +359,12 @@ private final class Fixture {
         let waiting = try queueOwn("wait for explicit release")
         let routed = try held.store.inboxJobID(agentId: held.agentId, sourceMessageId: delivery.sourceMessageId)
         let inbound: Result<Void, Error> = try awaitResult { heldScheduler.admit(agent: try! held.agent, text: delivery.prompt, id: routed, delivery: delivery, completion: $0) }; try inbound.get()
+        // What the person sends to a busy phone waits above the composer; what an idle phone takes at once never does.
+        let composerItems = (try heldScheduler.lifeView(agent: try held.agent)["pending"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        try require(composerItems.first { $0["messageId"] as? String == waiting }?["waits"] as? Bool == true, "Input sent to a busy phone does not wait above the composer")
+        try require(composerItems.first { $0["messageId"] as? String == routed }?["waits"] as? Bool != true, "A routed delivery joined the composer queue")
+        try require(try held.store.record("inputs", id: heldId)?["waits"] as? Bool != true, "Input an idle phone took was queued")
+        cases.append("input_sent_to_a_busy_phone_waits_above_composer")
         let cancelId = UUID().uuidString.lowercased()
         let cancel: Result<Bool, Error> = try awaitResult { heldScheduler.cancel(sessionId: held.sessionId, requestId: cancelId, completion: $0) }; _ = try cancel.get(); try held.waitStatus(heldId, "cancelled")
         try require(held.idleAfterWork.wait(timeout: .now() + 5) == .success, "Stopped turn stayed busy")
