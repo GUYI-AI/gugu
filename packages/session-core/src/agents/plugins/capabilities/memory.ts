@@ -28,23 +28,6 @@ import type { PluginFs } from '../../runtime/fs';
  * `resolveSafe` 对任何越出 root 的路径**抛异常**。所以 project 作用域拿宿主那把 fs
  * 根本够不着,必须由调用方另给一把锚在工作区的 fs —— 见 `readMemoryFiles` 的入参形状。
  */
-/** Persisted memory_sources use 'claude-code'. The provider registry uses 'claude'. */
-const MEMORY_SOURCE_PROVIDER_ALIASES: Readonly<Record<string, string>> = {
-  'claude-code': 'claude',
-};
-
-/**
- * 把一个记忆源 id 解析成 registry 的 provider id。
- *
- * 没有别名的原样返回 —— 于是产品将来把选择器放开到全部 36 家时,这里不用跟着改。
- */
-export function memorySourceToProviderId(source: string): string {
-  return MEMORY_SOURCE_PROVIDER_ALIASES[source] ?? source;
-}
-
-/** 已知会经云端载荷落库的记忆源 id。守卫用它反查别名表有没有烂掉。 */
-export const PERSISTED_MEMORY_SOURCE_IDS: readonly string[] = ['claude-code', 'codex'];
-
 export type AgentMemoryScope = 'global' | 'project';
 
 /**
