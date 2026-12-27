@@ -4,7 +4,7 @@
  * No action writes over a file that no commit holds, an ignored one (`.env`) included: git takes
  * those for disposable unless told otherwise.
  */
-import { ExecError, type BoundExec } from '../exec';
+import { ExecError, type BoundExec, type ExecOptions } from '../exec';
 import { gitErrorMessage } from './errors';
 
 export type LocalBranchState = {
@@ -53,7 +53,7 @@ export async function readBranchState(exec: BoundExec, base: string): Promise<Lo
   const { stdout } = await exec.exec(['rev-list', '--count', `refs/heads/${base}..HEAD`]);
   if (Number(stdout.trim()) === 0) return state;
   const [conflicts, holder] = await Promise.all([conflictCount(exec, base), worktreeHolding(exec, base)]);
-  const elsewhere = holder && (await hasTrackedChanges(exec, holder)) ? holder : null;
+  const elsewhere = holder && (await isCheckout(exec, holder)) && (await hasTrackedChanges(exec, holder)) ? holder : null;
   return { ...state, ahead: true, conflicts, elsewhere };
 }
 
@@ -90,7 +90,7 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
   const holder = await worktreeHolding(exec, base);
   if (holder) {
     // A merge of its own, even one that leaves nothing changed, would be cancelled by the abort of a failed one.
-    if ((await hasTrackedChanges(exec, holder)) || (await succeeds(exec, ['-C', holder, 'rev-parse', '-q', '--verify', 'MERGE_HEAD']))) {
+    if (!(await isCheckout(exec, holder)) || (await hasTrackedChanges(exec, holder)) || (await succeeds(exec, ['-C', holder, 'rev-parse', '-q', '--verify', 'MERGE_HEAD']))) {
       return refused({ type: 'elsewhere', branch: base, path: holder });
     }
     const failure = await merge(exec, holder, base, branch);
@@ -122,7 +122,8 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
  */
 async function merge(exec: BoundExec, root: string, base: string, branch: string): Promise<BranchActionError | null> {
   const at = ['-C', root];
-  const result = await previewMerge(exec, at, 'HEAD', `refs/heads/${branch}`).catch((error: unknown) => {
+  // Part of the person's merge, and it writes the merged tree where the merge will.
+  const result = await previewMerge(exec, at, 'HEAD', `refs/heads/${branch}`, { person: true }).catch((error: unknown) => {
     // 129: git does not know the option.
     if (error instanceof ExecError && error.exitCode === 129) return null;
     throw error;
@@ -143,10 +144,10 @@ async function merge(exec: BoundExec, root: string, base: string, branch: string
 }
 
 /** What merging `theirs` into `ours` would leave in the folder, and how many files it cannot settle. Touches nothing. */
-async function previewMerge(exec: BoundExec, at: string[], ours: string, theirs: string): Promise<{ tree: string; conflicts: number }> {
+async function previewMerge(exec: BoundExec, at: string[], ours: string, theirs: string, options?: ExecOptions): Promise<{ tree: string; conflicts: number }> {
   let stdout: string;
   try {
-    ({ stdout } = await exec.exec([...at, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours, theirs]));
+    ({ stdout } = await exec.exec([...at, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours, theirs], options));
   } catch (error) {
     // Exit 1 = conflicts, listed after the tree id.
     if (!(error instanceof ExecError) || error.exitCode !== 1) throw error;
@@ -255,6 +256,16 @@ async function readLastCommit(exec: BoundExec): Promise<LocalBranchState['lastCo
 /** Everything the review page lists as changed, untracked files included. */
 async function isDirty(exec: BoundExec): Promise<boolean> {
   return (await exec.exec(['status', '--porcelain'])).stdout.trim() !== '';
+}
+
+/** The folder all worktrees of a repository share. */
+export async function commonDirOf(exec: BoundExec): Promise<string> {
+  return (await exec.exec(['rev-parse', '--path-format=absolute', '--git-common-dir'])).stdout.trim();
+}
+
+/** A worktree's path is read from the repository's own files, which may name any folder: git works there only when it is a checkout of this repository. */
+async function isCheckout(exec: BoundExec, folder: string): Promise<boolean> {
+  return (await commonDirOf(exec.withCwd(folder)).catch(() => null)) === (await commonDirOf(exec));
 }
 
 /** Untracked files do not hold a merge back: git refuses by itself to overwrite one. */

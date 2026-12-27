@@ -45,3 +45,18 @@ it('closes while a worktree is still held: nobody has to give it back first', as
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+it('does not open a folder a repository names as its top that is not a checkout of it', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'git-runtime-')));
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root });
+  git('init', '-q', 'mine');
+  git('init', '-q', 'other');
+  git('-C', 'mine', 'config', 'core.worktree', join(root, 'other'));
+  const runtime = new GitRuntime({ exec: createGitExec({ cwd: root }) });
+  try {
+    await expect(runtime.openWorktree(join(root, 'mine'))).rejects.toThrow('not a checkout of it');
+  } finally {
+    await runtime.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
