@@ -25,7 +25,7 @@ export const PhoneFirstScreen = observer(function PhoneFirstScreen({ onOpen, usu
   const open = (example: FirstScreenExample) => {
     const words = translate(example.phonePrompt)
     const files = Object.entries(EXAMPLE_FILES[locale][example.id]).map(([name, content]) => new File([content], name, { type: 'text/csv' }))
-    draft.setHandoff({ hiddenContext: '', sendWhenReady: false, words, files })
+    draft.setHandoff({ sendWhenReady: false, words, files })
     draft.setPrompt(words)
     draft.setPending(files.map((file) => ({ file, chip: { id: crypto.randomUUID(), name: file.name, kind: 'file' } })))
     draft.setFolderSelection(phone ? { deviceId: phone, folder: null } : undefined)
