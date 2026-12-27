@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
-import { Avatar } from '../Avatar'
+import { Avatar, TopicMark } from '../Avatar'
 import { TAB_ICON_PX } from '@/lib/session/tabIcon'
 import { Popover } from '../ui/Popover'
 import { ChatConversationCard } from './ChatConversationCard'
@@ -66,14 +66,17 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
     {inviting && chat.kind === 'topic' && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}
     {/* The face goes in a slot of its own: where the conversation is a tab, the tab draws it as its icon (TabChip preSlot),
         so its size and gap are the tab's like any other tab's, ❌ a size of this head's. */}
-    {host.icon ? createPortal(<span className="flex" data-chat-block-avatar=""><Avatar
-      name={name}
-      avatarUrl={avatar}
-      seed={room ? chat.id : chat.peer_user_id ?? undefined}
-      isAgent={isAgent}
-      variant={room ? 'group' : 'default'}
-      size={TAB_ICON_PX}
-    /></span>, host.icon) : null}</>,
+    {/* A topic names its source itself: one not joined has no summary for its chat id to be looked up in. */}
+    {host.icon ? createPortal(<span className="flex" data-chat-block-avatar="">{chat.kind === 'topic'
+      ? <TopicMark sourceId={chat.source_chat_id} size={TAB_ICON_PX} />
+      : <Avatar
+        name={name}
+        avatarUrl={avatar}
+        seed={room ? chat.id : chat.peer_user_id ?? undefined}
+        isAgent={isAgent}
+        variant={room ? 'group' : 'default'}
+        size={TAB_ICON_PX}
+      />}</span>, host.icon) : null}</>,
     host.title,
   ) : null
 }

@@ -14,9 +14,8 @@ import { getAppSettingValueSnapshot } from '@renderer/features/settings/app-sett
 import { getEffectiveHotkey } from '@renderer/lib/hooks/useKeyboardShortcuts'
 import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
 import { openInfoTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
-import { Avatar } from '../Avatar'
+import { Avatar, TopicMark } from '../Avatar'
 import { ConversationCard } from './ConversationCard'
-import { TopicMark } from './TopicMark'
 import { useGroupChatSettings } from './useGroupChatSettings'
 import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
 

@@ -1,7 +1,7 @@
 import { Fragment, type ComponentType, type ReactNode } from 'react'
 import { UnreadMark } from '../AvatarUnread'
 import { useTranslation } from 'react-i18next'
-import { TopicHash } from './TopicMark'
+import { TopicHash } from './TopicHash'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { MenuItem, MenuSearch, useMenuSearch } from '../ui/Menu'

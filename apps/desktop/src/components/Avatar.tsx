@@ -2,7 +2,9 @@ import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { labelOfDisplayStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
-import { groupAvatarColors, groupAvatarSvg } from '@gugu/core/shared/ui/groupAvatar'
+import { groupAvatarColors, groupAvatarSvg, topicBadgeMarkup } from '@gugu/core/shared/ui/groupAvatar'
+import { topicSourceOf, useChatSummariesSelect } from '../lib/chatSummariesBridge'
+import { MessageSquare } from '../lib/icons'
 import { faceImageUrl, identityFace } from '../lib/identityFace'
 import { useAvatarTheme } from '../lib/avatarTheme'
 import { AgentContactStatusMark } from './AgentContactStatusMark'
@@ -45,7 +47,41 @@ function AgentStatusCorner({ status, avatarSize }: { status: AgentDisplayStatus;
   )
 }
 
-export function Avatar({
+/** A face by identity. A topic's chat id is no identity of its own: it is drawn as its TopicMark. */
+export function Avatar(props: AvatarProps) {
+  const { variant, seed } = props
+  const topicOf = useChatSummariesSelect(rows => variant === 'group' && seed ? topicSourceOf(rows, seed) : null)
+  return topicOf ? <TopicMark sourceId={topicOf} size={props.size} /> : <Face {...props} />
+}
+
+/** A topic wears its source conversation's face with a # in the corner; a source this window does not know of leaves the
+ *  plain message disc. */
+export function TopicMark({ sourceId, size = 'sm', glyph }: { sourceId?: string | null; size?: AvatarProps['size']; glyph?: number }) {
+  const theme = useAvatarTheme()
+  const source = useChatSummariesSelect(rows => sourceId ? rows.get(sourceId) : undefined)
+  const px = typeof size === 'number' ? size : AVATAR_PX[size]
+  const direct = source?.kind === 'dm'
+  const seed = direct ? source.peerUserId : sourceId
+  // A 1:1 carries no picture of its own: it is the peer's.
+  const peer = useAvatarIdentity(direct ? source.peerUserId ?? '' : '')
+  if (!source || !seed) {
+    // The viewBox pads the glyph's 24 units, so it sits `glyph` px wide (half the disc unless told) in the middle.
+    const pad = 12 * (px / (glyph ?? px / 2) - 1)
+    return <MessageSquare size={px} viewBox={`${-pad} ${-pad} ${24 + 2 * pad} ${24 + 2 * pad}`} className="shrink-0 rounded-full bg-[var(--topic-mark-bg)] text-[var(--topic-mark-fg)]" />
+  }
+  return (
+    <span aria-hidden data-topic-face="" className="relative inline-flex shrink-0">
+      <Face variant={direct ? 'default' : 'group'} seed={seed} name={source.alias || source.name || ''} avatarUrl={direct ? peer?.avatar : source.avatar} size={px} />
+      {/* In a box of its own: a surface that sizes its icon's own svg (a tab's) would blow the badge up over the face. */}
+      <span className="absolute bottom-0 right-0 size-2/5 min-h-2 min-w-2">
+        <svg data-topic-badge="" viewBox="0 0 24 24" className="block size-full"
+          dangerouslySetInnerHTML={{ __html: topicBadgeMarkup(groupAvatarColors(seed, theme).badge) }} />
+      </span>
+    </span>
+  )
+}
+
+function Face({
   name,
   avatarUrl,
   seed,

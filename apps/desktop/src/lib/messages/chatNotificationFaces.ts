@@ -2,8 +2,9 @@
 // notification can hold. Nothing here decides whose face it is — `identityFace` does, through `memberFace` for people
 // and directly for groups — it only picks the group face's theme and rasterizes what the OS cannot read (SVG).
 import type { AvatarTheme } from '@gugu/core/shared/ui/avatarPalette.mjs'
-import { groupAvatarColors, groupAvatarSvg } from '@gugu/core/shared/ui/groupAvatar'
+import { groupAvatarColors, groupAvatarSvg, topicBadgeMarkup } from '@gugu/core/shared/ui/groupAvatar'
 import { readAvatarTheme } from '../avatarTheme'
+import { readChatSummaries, topicSourceOf } from '../chatSummariesBridge'
 import type { PresentationSources } from '../chatNotificationPresentation'
 import { faceImageUrl, identityFace } from '../identityFace'
 import type { Identity } from '../displayIdentity'
@@ -46,24 +47,53 @@ function identityFromDirectory(id: string): Promise<Identity | null> {
 /** My aliases, for a notification that names someone. Loaded then: the account list, which raises them, loads no contacts code. */
 export const readMyAliases = async (): Promise<Record<string, string | null>> => (await import('../contactsReplicas')).contactAliases.fetch()
 
+/**
+ * A topic's face: its conversation's face with the # the app draws on it (TopicMark), inside the circle a phone crops a
+ * conversation's icon to. `face` is a `data:` URL: an SVG loaded as an image loads nothing else.
+ */
+export function topicFaceSvg(face: string, badge: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${FACE_PX}" height="${FACE_PX}" viewBox="0 0 120 120"><image href="${face}" width="120" height="120"/>`
+    + `<svg x="66" y="66" width="42" height="42" viewBox="0 0 24 24">${topicBadgeMarkup(badge)}</svg></svg>`
+}
+
+async function userFace(identity: { id: string; avatar: string | null }): Promise<string | null> {
+  const face = await memberFace(identity.id, identity.avatar)
+  // memberFace hands the Boring agent default back as the original SVG; an OS notification cannot read SVG.
+  return face && face.startsWith('data:image/svg') ? rasterize(face) : face
+}
+
+async function roomFace({ id, name, avatar }: { id: string; name: string; avatar: string | null }): Promise<string | null> {
+  // An explicit picture that is malformed or does not load is the unavailable state, never the default face
+  // (same rule as Avatar: the default stands for an unset picture only).
+  const face = identityFace({ id, avatar, type: 'group' })
+  if (face.kind !== 'group') {
+    const url = faceImageUrl(face, 'chat notification')
+    return url ? rasterize(url) : null
+  }
+  return rasterize(svgUri(defaultGroupFaceSvg({ id, name }, readAvatarTheme())))
+}
+
+/** A room's face; a topic has none of its own and wears the conversation it came from: a group, or a 1:1's peer. */
+async function groupFace(chat: { id: string; name: string; avatar: string | null }): Promise<string | null> {
+  const summaries = readChatSummaries()
+  const sourceId = summaries && topicSourceOf(summaries, chat.id)
+  if (!sourceId) return roomFace(chat)
+  const source = summaries.get(sourceId)
+  if (!source) return null
+  const peer = source.kind === 'dm' ? source.peerUserId : null
+  const identity = peer ? await identityFromDirectory(peer) : null
+  const face = peer
+    ? identity && await userFace(identity)
+    : await roomFace({ id: sourceId, name: source.alias || source.name || '', avatar: source.avatar })
+  const drawn = face && (face.startsWith('data:') ? face : await rasterize(face))
+  return drawn ? rasterize(svgUri(topicFaceSvg(drawn, groupAvatarColors(peer ?? sourceId, readAvatarTheme()).badge))) : null
+}
+
 export function createNotificationFaceSources(): PresentationSources {
   return {
     identity: identityFromDirectory,
     alias: async id => (await readMyAliases())[id] ?? null,
-    async userFace(identity) {
-      const face = await memberFace(identity.id, identity.avatar)
-      // memberFace hands the Boring agent default back as the original SVG; an OS notification cannot read SVG.
-      return face && face.startsWith('data:image/svg') ? rasterize(face) : face
-    },
-    async groupFace({ id, name, avatar }) {
-      // An explicit picture that is malformed or does not load is the unavailable state, never the default face
-      // (same rule as Avatar: the default stands for an unset picture only).
-      const face = identityFace({ id, avatar, type: 'group' })
-      if (face.kind !== 'group') {
-        const url = faceImageUrl(face, 'chat notification')
-        return url ? rasterize(url) : null
-      }
-      return rasterize(svgUri(defaultGroupFaceSvg({ id, name }, readAvatarTheme())))
-    },
+    userFace,
+    groupFace,
   }
 }
