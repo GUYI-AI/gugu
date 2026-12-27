@@ -15,7 +15,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { Buildings, ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, MessageSquare, Plus, Settings, UserRound } from '@/lib/icons'
+import { Buildings, ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, LogIn, MessageSquare, Plus, Settings, UserRound } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuRowName, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
@@ -263,7 +263,7 @@ export function MeCreateOrJoin({ options, onBack, onPick }: { options: JoinOptio
     </ButtonPrimitive>
     <div className={menuSeparatorClassName} role="separator" />
     {options.rows.map(({ kind, title, subtitle }) => <Fragment key={kind}>
-      {row(kind === 'create' ? <Plus size={22} /> : <Link size={22} />, title, subtitle, () => onPick(kind), `me-space-${kind}`)}
+      {row(kind === 'create' ? <Plus size={22} /> : kind === 'enter' ? <LogIn size={22} /> : <Link size={22} />, title, subtitle, () => onPick(kind), `me-space-${kind}`)}
     </Fragment>)}
   </div>
 }

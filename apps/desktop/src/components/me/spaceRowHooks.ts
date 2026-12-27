@@ -33,7 +33,9 @@ export function useSpaceSwitch(onSignInAgain: (space: Space) => void): (space: S
   return space => {
     if (space.accountId === user?.id) return
     if (space.signedOut) { onSignInAgain(space); return }
-    spaces.switchTo(space.accountId).then(result => { if (result === 'needs-sign-in') onSignInAgain(space) }, (error: unknown) => {
+    // What needs the person again is the account whose sign-in was used: for a space entered through another, that one.
+    const used = () => spaces.getSnapshot().find(row => row.accountId === space.through?.accountId) ?? space
+    spaces.switchTo(space.accountId).then(result => { if (result === 'needs-sign-in') onSignInAgain(used()) }, (error: unknown) => {
       rendererLogger('actions/MeMenu').error({ error }, 'account switch failed')
       toast(t('shell.spaceSwitchFailed'), 'error', messageForUser(error))
     })

@@ -117,6 +117,30 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     await expect(handlers.get('page-sign-ins:leave')!({ sender: {}, senderFrame: {} }, mirror(B, 1))).rejects.toThrow()
   })
 
+  it('keeps a renewal of a kept account the page does not show, and makes no sign-in of one it does not keep', async () => {
+    let shown: string | null = A
+    const { call } = await register(() => shown)
+    await call('human-auth-session:write', mirror(A, 1))
+    shown = B
+    await call('page-sign-ins:renewed', A, { access_token: 'access-2', refresh_token: 'refresh-2' })
+    expect(await call('page-sign-ins:open', A)).toEqual({ access_token: 'access-2', refresh_token: 'refresh-2' })
+    await call('page-sign-ins:renewed', B, { access_token: 'access-2', refresh_token: 'refresh-2' })
+    await call('page-sign-ins:lost', A)
+    await call('page-sign-ins:renewed', A, { access_token: 'access-3', refresh_token: 'refresh-3' })
+    expect(await call('page-sign-ins:open', A)).toBeNull()
+    expect(await call('page-sign-ins:open', B)).toBeNull()
+    await expect(handlers.get('page-sign-ins:renewed')!({ sender: {}, senderFrame: {} }, A, {})).rejects.toThrow()
+  })
+
+  it('keeps with an account what it can enter', async () => {
+    const { call } = await register(() => A)
+    await call('human-auth-session:write', mirror(A, 1))
+    const reach = [{ accountId: B, name: '明川研究院', key: 'team-1' }]
+    await call('page-sign-ins:describe', A, { kind: 'personal', name: null, reach })
+    expect(await call('page-sign-ins:list')).toEqual([expect.objectContaining({ space: { kind: 'personal', name: null, reach } })])
+    await expect(call('page-sign-ins:describe', A, { kind: 'personal', name: null, reach: [{ name: 'x' }] })).rejects.toThrow()
+  })
+
   it('answers only this computer\'s own window', async () => {
     const { call } = await register(() => A)
     await expect(handlers.get('page-sign-ins:open')!({ sender: {}, senderFrame: {} }, A)).rejects.toThrow()

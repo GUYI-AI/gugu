@@ -13,13 +13,15 @@ afterEach(() => { stops.splice(0).forEach(stop => stop()); followRendererSession
 const session = (id: string): Session => ({ access_token: `access-${id}`, refresh_token: `refresh-${id}`, token_type: 'bearer', expires_in: 3600,
   user: { id, aud: 'authenticated', role: 'authenticated', email: `${id}@example.test`, user_metadata: {}, app_metadata: {}, created_at: '2026-01-01' } } as Session)
 const a = session('account-a'), b = session('account-b')
+const renewedA = { ...a, access_token: 'access-account-a-renewed', refresh_token: 'refresh-account-a-renewed' }
+const issuedB = { access_token: b.access_token, refresh_token: b.refresh_token }
 const dead = () => new AuthApiError('Invalid Refresh Token: Already Used', 400, 'refresh_token_already_used')
 
 function harness(over: Partial<SessionCoordinatorDeps> = {}) {
   const sequence: string[] = []
   const deps: SessionCoordinatorDeps = {
     getSession: () => new Promise(() => {}),
-    getUser: async (token: string) => ({ data: { user: token === b.access_token ? b.user : a.user }, error: null }),
+    getUser: async (token: string) => ({ data: { user: token === b.access_token ? b.user : token === 'access-account-c' ? session('account-c').user : a.user }, error: null }),
     refreshSession: vi.fn(async () => ({ data: { session: a }, error: null })),
     restoreSession: vi.fn(async (tokens: { access_token: string }) => ({ data: { session: tokens.access_token === b.access_token ? b : null }, error: null })),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
@@ -35,6 +37,8 @@ function harness(over: Partial<SessionCoordinatorDeps> = {}) {
       open: vi.fn(async (id: string) => id === 'account-b' ? { access_token: b.access_token, refresh_token: b.refresh_token } : null),
       list: vi.fn(async () => []),
       lost: vi.fn(async () => {}),
+      restoreAside: vi.fn(async () => ({ data: { session: renewedA }, error: null })),
+      renewed: vi.fn(async () => { sequence.push('renewed') }),
     },
     ...over,
   }
@@ -113,4 +117,69 @@ it('stays on the account shown when it cannot be left', async () => {
   await h.login()
   await expect(h.coordinator.switchAccount('account-b')).rejects.toThrow('could not be kept')
   expect(h.coordinator.getSnapshot().user?.id).toBe('account-a')
+})
+
+// A space this device holds no sign-in for, entered through another account kept here (enterThrough).
+const c = session('account-c')
+async function shownC(over: Parameters<typeof harness>[0] = {}) {
+  const h = harness(over)
+  await h.coordinator.acceptInteractiveSession(h.coordinator.beginInteractiveLogin(), c)
+  vi.mocked(h.deps.pageSignIns!.open).mockImplementation(async id => id === 'account-a' ? { access_token: a.access_token, refresh_token: a.refresh_token } : null)
+  h.sequence.length = 0
+  return h
+}
+
+it('enters with a kept account\'s token without showing that account, keeping its renewed sign-in before the token is used', async () => {
+  const h = await shownC()
+  const issue = vi.fn(async (token: string) => { h.sequence.push(`issue ${token}`); return issuedB })
+  await expect(h.coordinator.enterThrough('account-a', issue)).resolves.toBe('switched')
+  expect(h.deps.pageSignIns!.restoreAside).toHaveBeenCalledExactlyOnceWith({ access_token: a.access_token, refresh_token: a.refresh_token })
+  expect(h.deps.pageSignIns!.renewed).toHaveBeenCalledExactlyOnceWith('account-a', renewedA)
+  expect(h.sequence.slice(0, 2)).toEqual(['renewed', `issue ${renewedA.access_token}`])
+  expect(h.deps.restoreSession).toHaveBeenCalledExactlyOnceWith(issuedB)
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().user?.id).toBe('account-b'))
+  expect(h.sequence).not.toContain('mirror account-a')
+})
+
+it('uses the sign-in of the account shown as it is: that one has its renewer already', async () => {
+  const h = harness()
+  await h.login()
+  const issue = vi.fn(async () => issuedB)
+  await expect(h.coordinator.enterThrough('account-a', issue)).resolves.toBe('switched')
+  expect(issue).toHaveBeenCalledExactlyOnceWith(a.access_token)
+  expect(h.deps.pageSignIns!.restoreAside).not.toHaveBeenCalled()
+})
+
+it('needs the kept account signed in again when the server refuses it, and keeps it when it cannot be asked', async () => {
+  const h = await shownC(), issue = vi.fn(async () => issuedB)
+  vi.mocked(h.deps.pageSignIns!.restoreAside).mockResolvedValueOnce({ data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) })
+  await expect(h.coordinator.enterThrough('account-a', issue)).rejects.toThrow('Failed to fetch')
+  expect(h.deps.pageSignIns!.lost).not.toHaveBeenCalled()
+  vi.mocked(h.deps.pageSignIns!.restoreAside).mockResolvedValueOnce({ data: { session: null }, error: dead() })
+  await expect(h.coordinator.enterThrough('account-a', issue)).resolves.toBe('needs-sign-in')
+  expect(h.deps.pageSignIns!.lost).toHaveBeenCalledExactlyOnceWith('account-a')
+  expect(issue).not.toHaveBeenCalled()
+  expect(h.coordinator.getSnapshot().user?.id).toBe('account-c')
+})
+
+it('stays when the entry is refused, the kept sign-in still renewed and written back', async () => {
+  const h = await shownC()
+  await expect(h.coordinator.enterThrough('account-a', async () => { throw new Error('refused') })).rejects.toThrow('refused')
+  expect(h.deps.pageSignIns!.renewed).toHaveBeenCalledOnce()
+  expect(h.deps.pageSignIns!.lost).not.toHaveBeenCalled()
+  expect(h.coordinator.getSnapshot().user?.id).toBe('account-c')
+})
+
+it('takes switches one at a time, so one kept sign-in is never renewed twice at once', async () => {
+  const h = await shownC()
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const first = h.coordinator.enterThrough('account-a', async () => { await held; return issuedB })
+  const second = h.coordinator.enterThrough('account-a', async () => issuedB)
+  await vi.waitFor(() => expect(h.deps.pageSignIns!.restoreAside).toHaveBeenCalled())
+  expect(h.deps.pageSignIns!.open).toHaveBeenCalledTimes(1)
+  release()
+  await expect(first).resolves.toBe('switched')
+  await expect(second).resolves.toBe('switched')
+  expect(h.deps.pageSignIns!.open).toHaveBeenCalledTimes(2)
 })

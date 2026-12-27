@@ -40,6 +40,7 @@ function harness(kept: ReturnType<typeof row>[], refused: string[] = []) {
     pageSignIns: {
       open: async (id: string) => ({ access_token: `access-${id}`, refresh_token: `refresh-${id}` }),
       list: async () => kept,
+      restoreAside: async () => ({ data: { session: null }, error: null }), renewed: async () => {},
       lost: vi.fn(async (id: string) => { for (const item of kept) if (item.accountId === id) item.signedOut = true }),
       forget: vi.fn(async () => {}),
     },
