@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ owner: 'A', v2: true, self: vi.fn(), resume: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   kind: 'electron', get accountClosureV2() { return state.v2 ? {} : undefined },
-  getLocalDeviceSelfSnapshot: state.self, resumeAgentsAfterAccountClosure: state.resume,
+  getLocalDeviceSelfSnapshot: state.self, get resumeAgentsAfterAccountClosure() { return state.v2 ? state.resume : undefined },
 } }))
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererSession: () => ({ user: { id: state.owner } }) }))
 import { commitManualAgentDesiredStatus } from '../../../../apps/desktop/src/lib/manualAgentDesiredStatus'
@@ -63,7 +63,7 @@ describe('explicit desktop agent resume after account closure', () => {
     await commitManualAgentDesiredStatus({ ...agent, desired_status: 'online' }, 'offline', commit)
     expect(state.self).not.toHaveBeenCalled(); expect(state.resume).not.toHaveBeenCalled(); expect(commit).toHaveBeenCalledOnce()
   })
-  it('preserves ordinary controls on an older desktop without V2 custody', async () => {
+  it('preserves ordinary controls where no closure leaves agents paused', async () => {
     const commit = vi.fn(); state.v2 = false
     await commitManualAgentDesiredStatus(agent, 'online', commit)
     expect(state.self).not.toHaveBeenCalled(); expect(state.resume).not.toHaveBeenCalled(); expect(commit).toHaveBeenCalledOnce()

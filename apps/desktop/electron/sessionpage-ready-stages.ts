@@ -79,6 +79,8 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   'crossMachine' | 'deviceActionCaller' | 'deviceActionsRuntime' | 'getSessionpageLocalDelivery' | 'localSessionPeers'> {
   state: SessionReadyState
   SERVER_MODE: boolean
+  /** main.ts `const ACCOUNT_HELD`. */
+  ACCOUNT_HELD: boolean
   accountId: Account['accountId']
   readAuth: Account['auth']
   desktopAuthProvider: Account['provider']
@@ -126,7 +128,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   const {
-    state, SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
+    state, SERVER_MODE, ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
     getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
@@ -162,6 +164,10 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     installOtherMachines({ emdash, readAuth, crossMachine })
     installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
     installPasswordVault(emdash)
+    // Closing an account needs no session host here: the accounts' own processes hold the sessions.
+    state.desktopClosureBootReady = true
+    desktopClosureReady.resolve()
+    resumeAccountClosureV2()
   }
 
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
@@ -235,6 +241,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     app.once('will-quit', () => { sessionDatabaseReaders?.stop(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission({
       serverMode: SERVER_MODE,
+      accountHeld: ACCOUNT_HELD,
       accountId,
       bootReady: () => state.desktopClosureBootReady,
       desktopClosureHost,

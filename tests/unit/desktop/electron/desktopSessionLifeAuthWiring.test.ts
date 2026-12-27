@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(serverMode = false) {
+function setup(serverMode = false, held = false) {
   const signIn = vi.fn(async () => undefined)
   const signOut = vi.fn(async () => undefined)
   const loadEmdashBridge = vi.fn(() => ({ sessionLife: () => ({ signIn, signOut }) }))
@@ -14,7 +14,7 @@ function setup(serverMode = false) {
   const error = vi.fn()
   const globals = {
     loadEmdashBridge, accountId, readAuth, desktopClosureHost: () => ({ isPaused }),
-    SERVER_MODE: serverMode, state: { sessionLifeBooted: false }, emdashBoot: boot.promise,
+    SERVER_MODE: serverMode, ACCOUNT_HELD: held, state: { sessionLifeBooted: false }, emdashBoot: boot.promise,
     createLogger: () => ({ error }),
   }
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
@@ -69,6 +69,16 @@ describe('desktop session-life account transitions', () => {
     await server.sessionLifeEnter()
     expect(server.isPaused).not.toHaveBeenCalled()
     expect(server.signIn).toHaveBeenCalledExactlyOnceWith('current')
+  })
+
+  it('signs nobody in where the window said the account is held by its closure', async () => {
+    const f = setup(true, true)
+    f.globals.state.sessionLifeBooted = true
+    await f.sessionLifeEnter()
+    f.boot.resolve()
+    await vi.waitFor(() => expect(f.readAuth).toHaveBeenCalledOnce())
+    await Promise.resolve()
+    expect(f.signIn).not.toHaveBeenCalled()
   })
 
   it('marks the session backend booted before reading the account used for initial sign-in', async () => {

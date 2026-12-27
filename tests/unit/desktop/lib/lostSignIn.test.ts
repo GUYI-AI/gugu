@@ -68,6 +68,16 @@ it('shows another account kept here, personal ones first, with no login page in 
   expect(h.coordinator.takeLostAccount()).toBeNull()
 })
 
+it('shows the login page when the sign-in ended because that account is being deleted', async () => {
+  const h = harness([row('shown', 'personal'), row('personal', 'personal')])
+  h.deps.pageSignIns!.deleting = vi.fn(async () => true)
+  await h.signInThenLose()
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().status).toBe('expired'))
+  expect(h.deps.pageSignIns!.deleting).toHaveBeenCalledExactlyOnceWith('shown')
+  expect(h.deps.restoreSession).not.toHaveBeenCalled()
+  expect(h.coordinator.takeLostAccount()).toBeNull()
+})
+
 it('passes over one the server refuses too, keeping its row as signed out', async () => {
   const h = harness([row('shown', 'personal'), row('personal', 'personal'), row('work', 'organization')], ['personal'])
   await h.signInThenLose()
