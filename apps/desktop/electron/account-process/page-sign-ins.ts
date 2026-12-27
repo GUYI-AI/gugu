@@ -21,7 +21,9 @@ function readReach(value: unknown): ReachableSpace[] {
 export function readPageSpace(value: unknown): PageSpace {
   const raw = value as { kind?: unknown; name?: unknown; reach?: unknown } | null
   if (!raw || (raw.kind !== 'personal' && raw.kind !== 'organization') || (raw.name !== null && typeof raw.name !== 'string')) throw new Error('A space is a kind (personal or organization) and a name')
-  return { kind: raw.kind, name: raw.name === null ? null : raw.name.slice(0, 200), ...(raw.reach === undefined ? {} : { reach: readReach(raw.reach) }) }
+  const { address } = raw as { address?: unknown }
+  return { kind: raw.kind, name: raw.name === null ? null : raw.name.slice(0, 200), ...(raw.reach === undefined ? {} : { reach: readReach(raw.reach) }),
+    ...(typeof address === 'string' ? { address: address.slice(0, 320) } : {}) }
 }
 
 /**
@@ -58,10 +60,11 @@ export function createPageSignIns(userData: string) {
     const kept = text === undefined ? null : (JSON.parse(text) as { email?: unknown }).email
     return typeof kept === 'string' ? kept : null
   }
-  const signedOut = (accountId: string): true | null => {
+  const marked = (mark: 'signedOut' | 'disabled') => (accountId: string): true | null => {
     const text = ifPresent(() => fs.readFileSync(rowFileOf(accountId), 'utf8'))
-    return text !== undefined && (JSON.parse(text) as { signedOut?: unknown }).signedOut === true ? true : null
+    return text !== undefined && (JSON.parse(text) as Record<string, unknown>)[mark] === true ? true : null
   }
+  const signedOut = marked('signedOut'), disabled = marked('disabled')
   const forget = (accountId: string): void => {
     removeStoredFile(fileOf(accountId)); removeStoredFile(rowFileOf(accountId)); removeStoredFile(spaceFileOf(accountId))
   }
@@ -75,7 +78,8 @@ export function createPageSignIns(userData: string) {
     }
   }
   const row = (accountId: string): ListedPageSignIn | null => /^[A-Za-z0-9-]{1,64}$/.test(accountId)
-    ? { accountId, email: told(accountId, 'email', email), space: told(accountId, 'space', space), signedOut: told(accountId, 'signed out', signedOut) === true }
+    ? { accountId, email: told(accountId, 'email', email), space: told(accountId, 'space', space), signedOut: told(accountId, 'signed out', signedOut) === true,
+      ...(told(accountId, 'disabled', disabled) ? { disabled: true as const } : {}) }
     : null
   return {
     keep(signIn: PageSignIn): void {
@@ -110,10 +114,15 @@ export function createPageSignIns(userData: string) {
       writeFile(spaceFileOf(accountId), JSON.stringify(readPageSpace(described)))
     },
     forget,
-    /** The server ended this account's sign-in: its tokens go, its row stays and says so (a new `keep` clears that). */
-    lost(accountId: string): void {
+    /**
+     * The server ended this account's sign-in: its tokens go, its row stays and says so, and says `disabled` when the
+     * server answered that about the account (a new `keep` clears both).
+     */
+    lost(accountId: string, asDisabled = false): void {
       removeStoredFile(fileOf(accountId))
-      if (ifPresent(() => fs.statSync(rowFileOf(accountId)))) writeFile(rowFileOf(accountId), JSON.stringify({ email: told(accountId, 'email', email), signedOut: true }))
+      if (!ifPresent(() => fs.statSync(rowFileOf(accountId)))) return
+      const mark = asDisabled || told(accountId, 'disabled', disabled) === true
+      writeFile(rowFileOf(accountId), JSON.stringify({ email: told(accountId, 'email', email), signedOut: true, ...(mark ? { disabled: true } : {}) }))
     },
     /** Every account signed in here, the one shown included, with what its page last said it is. Reads no token. */
     list(): ListedPageSignIn[] {

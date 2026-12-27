@@ -41,6 +41,17 @@ it('enters a signed-out space through the account that reaches it, instead of as
   expect(spaces.getSnapshot().find(space => space.accountId === 'studio')).toMatchObject({ signedOut: false, through: { accountId: 'me', key: 'team-studio' } })
 })
 
+it('keeps a disabled row disabled, with the address it is known by, until an account kept here reaches it again', async () => {
+  const gone: ListedPageSignIn = { ...studio, signedOut: true, disabled: true, space: { kind: 'organization', name: 'Studio', address: 'me@studio.test' } }
+  test.listed = [gone]
+  await spaces.refresh()
+  expect(spaces.getSnapshot()).toMatchObject([{ email: 'seat@team.invalid', address: 'me@studio.test', signedOut: true, disabled: true }])
+  test.listed = [me, gone]
+  await spaces.refresh()
+  const row = spaces.getSnapshot().find(space => space.accountId === 'studio')!
+  expect([row.signedOut, row.disabled, row.through?.key]).toEqual([false, undefined, 'team-studio'])
+})
+
 it('enters through that account on the same tap when the sign-in of its own turns out to be over', async () => {
   await spaces.refresh()
   test.switchAccount.mockImplementationOnce(async () => { test.listed = [me, { ...studio, signedOut: true }]; return 'needs-sign-in' })

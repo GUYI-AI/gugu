@@ -281,7 +281,7 @@ export interface AppPlatform {
   /** The phone: that account signed out; it leaves this device. */
   forgetPageSignIn?: (accountId: string) => Promise<void>
   /** Accounts kept signed in: the server ended that account's sign-in. It stays listed as signed out. */
-  lostPageSignIn?: (accountId: string) => Promise<void>
+  lostPageSignIn?: (accountId: string, disabled?: boolean) => Promise<void>
   /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
   leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>

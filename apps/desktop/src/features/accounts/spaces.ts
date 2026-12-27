@@ -16,8 +16,12 @@ export type Space = {
   /** The organization's name; null for a personal account (and for one whose page has not said yet: its email shows). */
   name: string | null
   email: string | null
+  /** The address the person knows it by, where `email` is not one (PageSpace.address). */
+  address?: string
   /** The server ended its sign-in (kept with the row): it needs signing in again. */
   signedOut: boolean
+  /** Signing it in again was answered that the account is disabled: the row says so and can only be removed. */
+  disabled?: true
   /** This device has no sign-in for it that works, and another account kept here can enter it: which, and by what word. */
   through?: { accountId: string; key: string }
 }
@@ -34,7 +38,7 @@ const ordered = (a: Space, b: Space) => (a.kind === b.kind ? 0 : a.kind === 'per
 function publish(): void {
   const rows = new Map<string, Space>(listed.map(row => [row.accountId, {
     accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'organization' ? row.space.name : null,
-    email: row.email, signedOut: row.signedOut,
+    email: row.email, address: row.space?.address, signedOut: row.signedOut, disabled: row.disabled,
   }]))
   // What the accounts kept here can enter, one row a space: a sign-in of its own kept here comes first.
   for (const via of edition.me.enterSpace ? listed : []) {
@@ -43,7 +47,7 @@ function publish(): void {
       const through = { accountId: via.accountId, key }
       const own = rows.get(accountId)
       if (!own) rows.set(accountId, { accountId, kind: 'organization', name, email: null, signedOut: false, through })
-      else if (own.signedOut) rows.set(accountId, { ...own, signedOut: false, through })
+      else if (own.signedOut) rows.set(accountId, { ...own, signedOut: false, disabled: undefined, through })
     }
   }
   snapshot = [...rows.values()].sort(ordered)

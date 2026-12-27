@@ -7,7 +7,7 @@ import { menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, me
 import { Sheet } from '@/components/ui/Sheet'
 import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { SpaceMark } from './MeMenu'
-import { useSpaceRows, useSpaceSwitch } from './spaceRowHooks'
+import { useEndedSpaceWords, useSpaceRows, useSpaceSwitch } from './spaceRowHooks'
 import { MeSpaceDialogs, type SpaceDialog } from './MeSpaceDialogs'
 
 /**
@@ -17,6 +17,7 @@ import { MeSpaceDialogs, type SpaceDialog } from './MeSpaceDialogs'
 export function SwitchAccountSheet({ shownId, onClose }: { shownId: string; onClose: () => void }) {
   const { t } = useTranslation('main')
   const rows = useSpaceRows(shownId)
+  const ended = useEndedSpaceWords()
   const [dialog, setDialog] = useState<SpaceDialog | null>(null)
   const switchTo = useSpaceSwitch(space => setDialog({ kind: 'sign-in', space }))
   if (dialog) return <MeSpaceDialogs dialog={dialog} onClose={onClose} />
@@ -31,7 +32,7 @@ export function SwitchAccountSheet({ shownId, onClose }: { shownId: string; onCl
     <PhoneBottomSheetHeader title={t('shell.spaceSwitch')} onClose={onClose} />
     <div className="px-2 pb-6">
       {rows.map(({ space, title }) => row(space.accountId, <SpaceMark space={space} />,
-        <span className="gg-me-two-lines"><span>{title}</span><span className="gg-me-hint">{space.signedOut ? t('shell.spaceSignInAgain') : space.email}</span></span>,
+        <span className="gg-me-two-lines"><span>{title}</span><span className="gg-me-hint">{ended(space) ?? space.email}</span></span>,
         () => { if (space.accountId === shownId) onClose(); else switchTo(space) }, space.accountId === shownId))}
       {row('another', <Plus size={22} />, t('shell.spaceSignInAnother'), () => setDialog({ kind: 'another' }))}
     </div>
