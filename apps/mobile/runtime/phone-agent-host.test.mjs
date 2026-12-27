@@ -256,6 +256,8 @@ test('a read phone failure stays an error and the next real failed turn becomes 
     assert.notEqual(page.events[0].event_id, page.events[1].event_id)
     assert.ok(page.events[0].at <= page.events[1].at)
     assert.deepEqual([page.cursor, page.more], [2, false])
+    // While it stays in the error, the session's time is that row's: the bell reads its entry by the two being the same.
+    assert.equal(Date.parse((await summary()).lastInteractedAt), page.events[1].at)
     assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [1])).events.map(event => event.seq), [2])
     assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [2])).events, [])
     await assert.rejects(fx.host.invoke('sessions.attentionEvents', [3]), /attention_cursor_ahead/)
@@ -773,6 +775,9 @@ test('the native task page approves a fixed phone operation once while a forged 
     const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])
     assert.equal(snapshot.settlements.length, 1)
     assert.equal(snapshot.settlements[0].state, 'pending')
+    // Nothing has happened since it began to wait, so the bell keeps counting it.
+    const [wait] = (await fx.host.invoke('sessions.attentionEvents', [null])).events
+    assert.equal(Date.parse((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions[0].lastInteractedAt), wait.at)
     // The App sends its language with the host's configuration; the waiting card follows it.
     const waiting = async () => (await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])).settlements[0].options.map((option) => option.name)
     assert.deepEqual(await waiting(), ['允许这一次', '取消'])
@@ -2019,6 +2024,10 @@ test('a cold host preserves running jobs and executing confirmations as interrup
     assert.equal(journal.jobs[oldJobId].status, 'interrupted')
     assert.equal(journal.confirmations[pendingId].status, 'interrupted')
     assert.equal(turns, 0)
+    // Cut off while it ran: the session's time is that of the failure the bell was told of, though no turn ended.
+    const [listed] = (await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions
+    const [failure] = (await fx.host.invoke('sessions.attentionEvents', [null])).events
+    assert.equal(Date.parse(listed.lastInteractedAt), failure.at)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: sessionId, text: '先核对实际结果', clientRequestId: randomUUID() }], randomUUID())
     await until(() => turns === 1 && fx.host.state().sessions[0].lastJobStatus === 'done', fx.events)
   } finally { await fx.close() }

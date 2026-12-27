@@ -21,9 +21,10 @@ extension GuguIOSNativeBackend {
                     result(try call.channel == "appSettings.get" ? settings.get() : settings.getWithMeta())
                 }
             case "sessionTimeline.sessionsList":
-                let project = try project(call.binding), rows = try activeRecords()
+                let project = try project(call.binding), rows = try activeRecords(), state = try store?.snapshot() ?? [:]
                 let summaries = rows.map { row -> [String: Any] in
                     var summary = GuguIOSProvisioner.summary(row, projectId: project["id"] as! String)
+                    if let since = GuguIOSBackendStore.attentionSince(row, in: state) { summary["lastInteractedAt"] = since }
                     do { try schedulerOrThrow().available(agent: row) }
                     catch { summary["supported"] = false; summary["unsupportedReason"] = Self.safe(error).message }
                     return summary

@@ -44,7 +44,7 @@ import { createPhonePreparation, phonePreparationFailureText, phoneRequestFailur
 import { annotationPromptText } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
 import { personalConversationPreview } from '../../../packages/session-core/src/session-record/personal-conversation.ts'
 import { activityPreviewSources } from '../../../packages/session-chat-ui/src/state/activity-preview.ts'
-import { enterAttention } from './phone-attention.mjs'
+import { attentionSince, enterAttention } from './phone-attention.mjs'
 import { createPhoneInstructions } from './phone-agent-instructions.mjs'
 import { phoneText, setPhoneLocale } from './phone-text.mjs'
 
@@ -537,7 +537,7 @@ async function checkPhoneReplyPermissions(host, groups, message, currentTurn) {
 async function summarizePhoneSession(host, agent) {
   const { projectId } = host
   const status = agent.ownershipError ? 'error' : agent.status
-  const row = { conversationId: agent.sessionId, projectId, title: agent.displayName, harness: 'pi', runtime: 'acp', agentStatus: status, status: { status, detail: status === 'working' ? 'running' : status === 'needs_user' ? 'question' : status === 'error' ? null : 'plain' }, lastInteractedAt: agent.lastActiveAt ?? null, supported: false, agent: { userId: agent.agentUserId }, chatId: agent.chatId, isPinned: false, parentConversationId: agent.caller?.sessionId ?? null, spawnedByConversationId: agent.caller?.sessionId ?? null }
+  const row = { conversationId: agent.sessionId, projectId, title: agent.displayName, harness: 'pi', runtime: 'acp', agentStatus: status, status: { status, detail: status === 'working' ? 'running' : status === 'needs_user' ? 'question' : status === 'error' ? null : 'plain' }, lastInteractedAt: attentionSince(host.store.state, agent) ?? agent.lastActiveAt ?? null, supported: false, agent: { userId: agent.agentUserId }, chatId: agent.chatId, isPinned: false, parentConversationId: agent.caller?.sessionId ?? null, spawnedByConversationId: agent.caller?.sessionId ?? null }
   row.unseen = agent.agentStatusSeen !== 1
   try {
     // The list row's words for the owner's own exchange: the desktop host's projection (nativeConversationListActivity), from the newest turn.
