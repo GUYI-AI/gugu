@@ -67,11 +67,18 @@ export const spaces = {
    * the account it would use (the row's own, or the one it is entered through), whose row then says so.
    */
   async switchTo(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
-    const through = snapshot.find(space => space.accountId === accountId)?.through
-    const result = through
-      ? await sessionCoordinator.enterThrough(through.accountId, accessToken => edition.me.enterSpace!(through.key, accessToken))
-      : await sessionCoordinator.switchAccount(accountId)
+    const through = () => snapshot.find(space => space.accountId === accountId)?.through
+    const enter = ({ accountId: via, key }: NonNullable<Space['through']>) =>
+      sessionCoordinator.enterThrough(via, accessToken => edition.me.enterSpace!(key, accessToken))
+    const before = through()
+    let result = before ? await enter(before) : await sessionCoordinator.switchAccount(accountId)
     await spaces.refresh()
+    // Its own sign-in turned out to be over on this very click, and another account kept here can enter it.
+    const after = through()
+    if (result === 'needs-sign-in' && !before && after) {
+      result = await enter(after)
+      await spaces.refresh()
+    }
     return result
   },
   /** The shown account's page says what it is, for its row while another is shown. */

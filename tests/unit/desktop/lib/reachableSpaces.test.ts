@@ -39,6 +39,13 @@ it('enters a signed-out space through the account that reaches it, instead of as
   expect(spaces.getSnapshot().find(space => space.accountId === 'studio')).toMatchObject({ signedOut: false, through: { accountId: 'me', key: 'team-studio' } })
 })
 
+it('enters through that account on the same tap when the sign-in of its own turns out to be over', async () => {
+  await spaces.refresh()
+  test.switchAccount.mockImplementationOnce(async () => { test.listed = [me, { ...studio, signedOut: true }]; return 'needs-sign-in' })
+  await expect(spaces.switchTo('studio')).resolves.toBe('switched')
+  expect(test.enterThrough).toHaveBeenCalledExactlyOnceWith('me', expect.any(Function))
+})
+
 it('reaches nothing through an account that is signed out itself, or in an edition that enters no space', async () => {
   test.listed = [{ ...me, signedOut: true }, studio]
   await spaces.refresh()
