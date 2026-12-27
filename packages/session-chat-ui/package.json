@@ -43,8 +43,6 @@
   "scripts": {
     "storybook": "storybook dev -p 6007",
     "build-storybook": "storybook build",
-    "test": "vitest run --project node --project browser",
-    "test:perf": "vitest run --project perf",
     "test:bench": "vitest bench --project browser"
   },
   "dependencies": {
