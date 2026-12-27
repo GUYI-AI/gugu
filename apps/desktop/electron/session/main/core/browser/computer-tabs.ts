@@ -1,6 +1,4 @@
-import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { anySignal } from '@gugu/core/shared/anySignal'
 import { type WebContents, webContents } from 'electron'
 import { log } from '@main/lib/logger'
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol'
@@ -15,12 +13,14 @@ import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
 import { holdTaskPage } from './held-task-page'
-import { lendTo } from '../lent-to-account'
+import { windowAsker } from '../../../../foundation/server/window-calls'
+import { openInWindow, windowResources, type ResourceRequest } from '../window-resource'
 import { pageDialogsOf } from './browser-page-dialogs'
 import { leavingEnded, mayLeave } from './page-leaving'
 import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
 import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Chats } from './computer-tab-directory'
 import { readLocalComputerPanes } from './computer-pane-read'
+import { screenOf } from '../../../../../shared/device-kind'
 
 type Caller = ComputerTabCaller & { loadChats(signal: AbortSignal): Promise<Chats> }
 
@@ -58,26 +58,23 @@ function isWebPage(url: string): boolean {
 /**
  * @@@computer-tabs-window — accounts in their own processes: the tabs are in this computer's window, and so are their
  * pages. The account's process names the tab; the window borrows its page and works it with the code here, as it does
- * with no account process. Only what a script asks and what it gets back cross the link (server/window-calls.ts).
+ * with no account process. Only what a script asks and what it gets back cross the link (foundation/server/window-calls.ts).
  */
 export type ComputerPageRequest =
   | { op: 'panes'; request: ComputerPaneRequest }
   | { op: 'pages'; rows: ComputerPaneTab[] }
-  | { op: 'open'; id: string; row: ComputerPaneTab; pageKey: string }
-  | { op: 'act'; id: string; call: string; action: ComputerPageAction }
-  | { op: 'ended'; id: string; call: string }
-  | { op: 'closed' | 'release'; id: string }
+  | ResourceRequest<TabPage>
+type TabPage = { row: ComputerPaneTab; pageKey: string }
 type PageWindow = (request: ComputerPageRequest) => Promise<unknown>
 
-/** Set in an account's process of this computer only. */
-let pageWindow: PageWindow | null = null
-export function setComputerPageWindow(call: PageWindow | null): void { pageWindow = call }
+const pageWindow = (): PageWindow | null => windowAsker('computerPage')
 
 /** The tabs in this computer's windows (computer-pane-read.ts); an account's process has no window of its own to ask. */
 async function readPanes(request: ComputerPaneRequest, signal: AbortSignal): Promise<ComputerPaneTab[]> {
-  if (!pageWindow) return readLocalComputerPanes(request, signal)
+  const window = pageWindow()
+  if (!window) return readLocalComputerPanes(request, signal)
   signal.throwIfAborted()
-  const rows = await pageWindow({ op: 'panes', request }) as ComputerPaneTab[]
+  const rows = await window({ op: 'panes', request }) as ComputerPaneTab[]
   signal.throwIfAborted()
   return rows
 }
@@ -107,8 +104,7 @@ const only = (projectId: string, { scope, scopeId }: ComputerPaneTab) => ({ proj
 
 /** The one page a session has on a Gugu server, drawn by the server's own browser. */
 const SERVER_PAGE = 'server-page'
-// An account's process of this computer is built as a server, and has a window all the same.
-const onServer = () => process.env.GUGU_SERVER_MODE === '1' && !pageWindow
+const onServer = () => screenOf() === 'none'
 const serverBrowser = async () => (await import('../apps/session-app-page-host')).accountSessionBrowser()
 
 /** On a Gugu server: its own page, and the tabs beside the session on the desktop that shows it. */
@@ -145,7 +141,8 @@ async function readTabs(caller: ComputerTabCaller, chats: Chats, signal: AbortSi
   const rows = await readPanes({ projectId, sessionId: caller.sessionId, chatIds: [...chats.keys()] }, signal)
   const mine = rows.filter(pane => ['browser', 'app', 'file'].includes(pane.kind) && /^[\w-]{1,128}$/.test(pane.tabId) && typeof pane.title === 'string'
     && (pane.scope === 'session' ? pane.scopeId === caller.sessionId : pane.scope === 'chat' && chats.has(pane.scopeId)))
-  const keys = pageWindow && mine.length ? await pageWindow({ op: 'pages', rows: mine }) as (string | null)[] : mine.map(pageKeyOf)
+  const window = pageWindow()
+  const keys = window && mine.length ? await window({ op: 'pages', rows: mine }) as (string | null)[] : mine.map(pageKeyOf)
   return mine.map((pane, at): LocalTab => ({
     address: addressOf(pane),
     kind: pane.kind as LocalTab['kind'], title: pane.title, phone: pane.phone, ...(pane.kind === 'file' ? { closeOnly: true } : {}), ...(keys[at] ? { pageKey: keys[at] } : {}),
@@ -170,7 +167,8 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
         ? 'That App did not come up here: its window may be minimized, or the App does not load'
         : 'That tab shows no page to work from here; all it can do is close()')) }
   }
-  return { closeTab, ...(pageWindow ? await borrowInWindow(pageWindow, tab as LocalTab, signal) : borrow(tab as LocalTab, signal)) }
+  const window = pageWindow()
+  return { closeTab, ...(window ? await borrowInWindow(window, tab as LocalTab, signal) : borrow(tab as LocalTab, signal)) }
 }
 
 /** A session's own web page is what its people watch while the agent works. */
@@ -241,8 +239,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
 
 /** The same lease, held by the window of this computer: what is asked goes there, and the answer comes back. */
 async function borrowInWindow(window: PageWindow, tab: LocalTab, signal: AbortSignal) {
-  const id = randomUUID()
-  await window({ op: 'open', id, row: tab.pane!, pageKey: tab.pageKey! })
+  const lease = await openInWindow(window, { row: tab.pane!, pageKey: tab.pageKey! })
   // The session's live window is listed by the process that holds the session (live-window-sources.ts).
   const worked = holdIfWatched(tab, signal)
   return {
@@ -250,71 +247,48 @@ async function borrowInWindow(window: PageWindow, tab: LocalTab, signal: AbortSi
       let listening = true
       // Answers when the page is gone; fails when the window is, and its pages with it.
       const gone = () => { if (listening) close() }
-      void window({ op: 'closed', id }).then(gone, gone)
+      void lease.ended().then(gone, gone)
       return () => { listening = false }
     },
     async release() {
-      try { await window({ op: 'release', id }) } finally { await rest(tab) }
+      try { await lease.release() } finally { await rest(tab) }
     },
     async act(action: ComputerPageAction, request: AbortSignal): Promise<unknown> {
       request.throwIfAborted()
-      const call = randomUUID()
+      worked?.()
       // Its signal ends when the call is stopped, and also after it is answered. The window is told either way:
       // what it shows on the page ("Working in the page") lasts until then.
-      request.addEventListener('abort', () => {
-        void window({ op: 'ended', id, call }).catch(error => log.warn('The window was not told a page call ended', { error: String(error) }))
-      }, { once: true })
-      worked?.()
-      return window({ op: 'act', id, call, action })
+      return lease.call('act', action, request)
     },
   }
 }
 
-/** What this window holds for its account's process. */
-const lent = new Map<string, { pageKey: string; lease: ReturnType<typeof borrow>; lifetime: AbortController; gone: PromiseWithResolvers<void>; calls: Map<string, AbortController>; giveBack(): Promise<void> }>()
+/** Gives back what this window has lent of a page. */
+const lentPages = new Map<string, () => Promise<void>>()
+const tabPages = windowResources<TabPage>('That tab is not available', async ({ row, pageKey }, { signal, release }) => {
+  // A process that ended without giving a page back must not keep it from the next one.
+  await lentPages.get(pageKey)?.()
+  // No project: what is drawn for the agent alone is rested by the process that asked (`rest`).
+  const lease = borrow({
+    address: addressOf(row), kind: row.kind as LocalTab['kind'], title: row.title, phone: row.phone, pageKey,
+    pane: row, page: () => resolvePage(row), shut: async () => true,
+  }, signal)
+  lentPages.set(pageKey, release)
+  const off = lease.onClose(() => { void release().catch(error => log.warn('A closed page was not given back', { error: String(error) })) })
+  return {
+    methods: { act: (action: ComputerPageAction, request: AbortSignal) => lease.act(action, request) },
+    async close() {
+      if (lentPages.get(pageKey) === release) lentPages.delete(pageKey)
+      try { await lease.release() } finally { off() }
+    },
+  }
+})
 
 /** In the window: what its account's process asks of one of its tabs. */
 export async function answerComputerPageRequest(request: ComputerPageRequest, account: string): Promise<unknown> {
-  switch (request.op) {
-    case 'panes': return readLocalComputerPanes(request.request, AbortSignal.timeout(10_000))
-    case 'pages': return request.rows.map(pageKeyOf)
-    case 'open': {
-      const { row, pageKey } = request
-      // A process that ended without giving a page back must not keep it from the next one.
-      await Promise.all([...lent.values()].filter(one => one.pageKey === pageKey).map(one => one.giveBack()))
-      const lifetime = new AbortController()
-      // No project: what is drawn for the agent alone is rested by the process that asked (`rest`).
-      const lease = borrow({
-        address: addressOf(row), kind: row.kind as LocalTab['kind'], title: row.title, phone: row.phone, pageKey,
-        pane: row, page: () => resolvePage(row), shut: async () => true,
-      }, lifetime.signal)
-      const gone = Promise.withResolvers<void>()
-      let off = () => {}
-      const giveBack = lendTo(account, async () => {
-        lent.delete(request.id)
-        lifetime.abort(new Error('The page was given back'))
-        try { await lease.release() } finally { off(); gone.resolve() }
-      })
-      off = lease.onClose(() => { void giveBack().catch(error => log.warn('A closed page was not given back', { error: String(error) })) })
-      lent.set(request.id, { pageKey, lease, lifetime, gone, calls: new Map(), giveBack })
-      return null
-    }
-    case 'act': {
-      const one = lent.get(request.id)
-      if (!one) throw new Error('That tab is not available')
-      const call = new AbortController()
-      one.calls.set(request.call, call)
-      return one.lease.act(request.action, anySignal([one.lifetime.signal, call.signal]))
-    }
-    case 'ended': {
-      const calls = lent.get(request.id)?.calls
-      calls?.get(request.call)?.abort(new Error('The call was stopped'))
-      calls?.delete(request.call)
-      return null
-    }
-    case 'closed': await lent.get(request.id)?.gone.promise; return null
-    case 'release': await lent.get(request.id)?.giveBack(); return null
-  }
+  if (request.op === 'panes') return readLocalComputerPanes(request.request, AbortSignal.timeout(10_000))
+  if (request.op === 'pages') return request.rows.map(pageKeyOf)
+  return tabPages(request, account)
 }
 
 const directory = createComputerTabDirectory<ComputerPageAction, unknown>({
@@ -326,7 +300,8 @@ const directory = createComputerTabDirectory<ComputerPageAction, unknown>({
     if (!pane || !projectId) return
     await readPanes({ ...only(projectId, pane), wake: pane.tabId }, signal)
     if (tab.kind !== 'app') return
-    const there = async () => pageWindow ? !!(await pageWindow({ op: 'pages', rows: [pane] }) as (string | null)[])[0] : !!page()
+    const window = pageWindow()
+    const there = async () => window ? !!(await window({ op: 'pages', rows: [pane] }) as (string | null)[])[0] : !!page()
     for (let tries = 0; tries < 80 && !await there(); tries++) await sleep(100, undefined, { signal })
     if (!await there()) await rest(tab as LocalTab)
   },

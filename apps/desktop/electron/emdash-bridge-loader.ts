@@ -15,9 +15,10 @@ import {
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
 import { createLogger } from './lib/logger'
-import { deviceKind } from '../shared/device-kind'
-import { callWindow, onWindowAttached } from './server/window-calls'
+import { screenOf } from '../shared/device-kind'
+import { callWindow, onWindowAttached, windowAsker } from './foundation/server/window-calls'
 import { clearPicturesToScale } from './imagePreview'
+import { raiseForPerson } from './raise-for-person'
 import {
   APP_HOST_ACTION_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
@@ -31,7 +32,7 @@ import { buildProbePlatformCredentials, buildNativeHistoryProbeCredentials } fro
 import { loginShellEnvSnapshot, refreshUserPath } from './shellPath'
 import { heldPlatformModelForSession } from './sessionpage/sessionpage-platform-model'
 import { setGuideLookPicture } from './mcp/gugu-guide-tool'
-import { PAGE_PICTURE_WINDOW_CALL, pagePicturesInWindow } from './page-picture-window'
+import { pagePicturesInWindow } from './page-picture-window'
 import type { CrossMachineSessions } from './cross-machine-sessions'
 import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { createNotificationGate } from './linux-notification-service'
@@ -85,26 +86,16 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     emdashBridge.registerWebviewAttachPolicy()
     // 同理:guide_read apps/ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
     const bridgeForPicture = emdashBridge
-    setGuideLookPicture(deviceKind() === 'server' ? null
-      : process.env.GUGU_SERVER_MODE === '1' ? pagePicturesInWindow(ask => callWindow(PAGE_PICTURE_WINDOW_CALL, ask)).look
-        : () => bridgeForPicture.emdashLookPicture())
+    const askPicture = windowAsker('pagePicture')
+    const screen = screenOf()
+    setGuideLookPicture(askPicture ? pagePicturesInWindow(askPicture).look
+      : screen === 'none' ? null : () => bridgeForPicture.emdashLookPicture())
     // @@@5301 同理,加载即注入:会话页 agent 通知的正文。不注入的后果是所有人收到英文兜底,
     // 而且不报错 —— 与上面那条 webview 策略同一类「失败时静默退化」的坑。
     publishSessionHostLocale()
-    // Electron in Node mode still advertises its version, but only the window owns nativeImage.
-    emdashBridge.setAppIconHost(deviceKind() === 'server' ? 'server'
-      : process.env.GUGU_SERVER_MODE === '1' ? request => callWindow('appIcon', request) : 'window')
-    const desktopAccount = deviceKind() !== 'server' && process.env.GUGU_SERVER_MODE === '1'
+    const desktopAccount = screen === 'window'
     if (desktopAccount) {
       clearPicturesToScale()
-      emdashBridge.setNotificationWindow(input => callWindow('appNotification', input))
-      emdashBridge.setAppWindowCall(request => callWindow('appPage', request))
-      emdashBridge.setPageLink(request => callWindow('appBridge', request))
-      emdashBridge.setAppLinkWindow(input => callWindow('appLink', input))
-      // The window holds the browser tabs and their pages (computer-tabs.ts @@@computer-tabs-window).
-      emdashBridge.setComputerPageWindow(request => callWindow('computerPage', request))
-      emdashBridge.setTaskPageWindow(request => callWindow('taskPage', request))
-      emdashBridge.setAppSurfaceWindow(request => callWindow('appSurface', request))
       onWindowAttached(() => {
         emdashBridge.resumePageLinks()
         emdashBridge.syncAppBackgrounds()
@@ -129,16 +120,16 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         : invokeRendererApps,
       requestExtensionInstallConsent: (request, options) => {
         // An account process has no window to draw the sheet in: the window of this computer asks the person.
-        if (desktopAccount) return callWindow('appInstallConsent', { request, options }) as Promise<AppInstallConsentResult>
+        if (desktopAccount) return callWindow('appInstallConsent', { request, options })
         if (!mainWindow() || mainWindow()!.isDestroyed()) {
           return Promise.reject(new Error('Renderer not ready'))
         }
         // 要人点头,窗口就得看得见 —— agent 替人干活时人多半在别的 app 里,弹窗画在后面
         // 等于没问(owner 实测:最前台是别的程序,他根本没看见)。❌ 别顺手抢焦点做别的事,
         // 只有「需要人当场决定」这一处配得上打断他。
-        // D-31:只在人就在这台电脑前时才提(`raise`,判据见 consent-in-session 的 IN_USE_IDLE_SECONDS)——
+        // D-31:只在人就在这台电脑前时才提(判据 `raiseForPerson`,raise-for-person.ts)——
         // 人在手机上、在另一台电脑上看着这条会话时,同一个问在那边当审批出现,这台不抢焦点。
-        if (options?.raise) {
+        if (options?.raise && raiseForPerson(request.requestId)) {
           if (!mainWindow()!.isVisible()) mainWindow()!.show()
           mainWindow()!.focus()
           // macOS 上光有 `mainWindow.focus()` 不够:它只在**应用内部**切焦点,应用本身还压在别的
@@ -177,19 +168,19 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         )
       },
       drawMemberFaces: (people) => {
-        if (desktopAccount) return callWindow('appMemberFaces', people) as Promise<Record<string, string>>
+        if (desktopAccount) return callWindow('appMemberFaces', people)
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererApps(APP_MEMBER_FACES_METHOD, { people }, mainWindow()!.webContents.id) as Promise<Record<string, string>>
       },
       // A process with no window of its own (an account process, design §16.3) asks the window of this computer over its
-      // link; with none connected that fails as window_absent (server/window-calls.ts).
+      // link; with none connected that fails as window_absent (foundation/server/window-calls.ts).
       listedSession: (sessionId, hint) => {
-        if (process.env.GUGU_SERVER_MODE === '1') return callWindow('listedSession', { sessionId, hint }) as Promise<string | null>
+        if (screen !== 'here') return callWindow('listedSession', { sessionId, hint })
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererApps(APP_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow()!.webContents.id) as Promise<string | null>
       },
       act: async (command) => {
-        if (process.env.GUGU_SERVER_MODE === '1') return await callWindow('act', command) as import('../src/session/shared/extensions/host-actions').AppHostActionResult
+        if (screen !== 'here') return callWindow('act', command)
         if (!mainWindow() || mainWindow()!.isDestroyed()) throw new Error('Renderer not ready')
         const result = await invokeRendererApps(APP_HOST_ACTION_METHOD, command, mainWindow()!.webContents.id) as { opened?: import('../src/session/shared/extensions/host-actions').AppHostActionResult }
         return result.opened
@@ -208,8 +199,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       },
     })
     if (accountProcessModeOn()) emdashBridge.setWindowWorkspaceRequest(deps.callAccountApp)
-    // 同理注入:用户当前 PATH 的重读住在宿主这边(shellPath.ts 有模块级状态 lastLoginShellPath,
-    // 报错时要靠它说明「当时 PATH 补没补上」;会话页 import 只会拿到读不到的复制品)。
+    // 同理注入:用户当前 PATH 的重读住在宿主这边(shellPath.ts)。
     // 每次检测前都重读:咕咕开着时用户在别处装了 CLI / 改了 rc 或用户 PATH,启动时那份已经过期。
     emdashBridge.setUserPathRefresher(async () => {
       const read = await refreshUserPath()

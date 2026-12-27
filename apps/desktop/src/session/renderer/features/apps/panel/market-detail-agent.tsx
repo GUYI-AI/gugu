@@ -14,7 +14,7 @@ import { useManagementAgent } from '@renderer/lib/stores/use-agents';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { agentMarketCategoryOf } from '@shared/extensions/catalog';
 import { InstallSection, type AgentInstallationHeader } from '@renderer/features/settings/agents-page/InstallSection';
-import { useAgentUninstallConfirmation } from '@renderer/features/settings/agents-page/agent-uninstall-confirmation';
+import { useConfirmAgentUninstall } from '@renderer/features/settings/agents-page/agent-uninstall-confirmation';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
 import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-scope-picker';
@@ -31,7 +31,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
   onTabChange: (tab: Tab) => void;
 }) {
   const { translate, locale } = useSessionMessages();
-  const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
+  const confirmUninstall = useConfirmAgentUninstall();
   const reading = useManagementAgent(agentId);
   const host = useLibraryHost();
   const agent = reading.state === 'value' ? reading.value : null;
@@ -64,7 +64,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
               <RotateCcw aria-hidden />{translate('agentsPage.resetToDefaults')}
             </DropdownMenuItem>
             {installation.uninstall && <DropdownMenuItem variant="destructive" data-testid="market-detail-uninstall" onClick={() => {
-              if (agent && installation.uninstall) requestUninstall(agent.name, installation.uninstall);
+              if (agent && installation.uninstall) confirmUninstall(agent.name, installation.uninstall);
             }}><Trash2 aria-hidden />{translate('apps.uninstallAction')}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>}
@@ -87,7 +87,6 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
           reading.state === 'unknown' ? 'apps.loading' : reading.state === 'error' ? 'agentsPage.detailLoadFailed' : 'agentsPage.detailUnavailable'
         )}</p>}
       </div>
-      {confirmation}
     </Tabs.Root>
   );
 

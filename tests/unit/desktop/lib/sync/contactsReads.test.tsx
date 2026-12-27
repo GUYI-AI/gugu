@@ -18,7 +18,7 @@ const answers = vi.hoisted(() => ({ of: <T,>(_name: string, _value: () => T): ((
 const person = (id: string, type: 'human' | 'agent') => ({ id, type, display_name: id, avatar: null, owner_user_id: type === 'agent' ? 'me' : null })
 vi.mock('../../../../../apps/desktop/src/lib/contacts', () => ({ contactsService: {
   getFriendIds: () => answers.of('friend ids', () => ['ann'])(), getContactAliases: () => answers.of('aliases', () => ({ ann: 'Annie' }))(),
-  getContactGroups: () => answers.of('contact groups', () => [])(), getPendingRequests: () => answers.of('pending requests', () => [])(),
+  getPendingRequests: () => answers.of('pending requests', () => [])(),
   getDecidedRequests: () => answers.of('decided requests', () => [])(),
 } }))
 vi.mock('../../../../../apps/desktop/src/lib/groupInvitations', async (original) => ({ ...await original<object>(), listGroupInvitations: () => answers.of('invitations', () => [])() }))
@@ -34,7 +34,7 @@ const { publishRendererSession } = await import('../../../../../apps/desktop/src
 const { createMemoryLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
 const { followConnection } = await import('../../../../../apps/desktop/src/lib/connection')
 const { queryClient, useReplica } = await import('../../../../../apps/desktop/src/lib/replica')
-const { contactAliases, contactGroups } = await import('../../../../../apps/desktop/src/lib/contactsReplicas')
+const { contactAliases } = await import('../../../../../apps/desktop/src/lib/contactsReplicas')
 const { ChatStoreProvider } = await import('../../../../../apps/desktop/src/store/chatContext')
 const { ContactsProvider } = await import('../../../../../apps/desktop/src/store/contacts')
 const { DevicesProvider } = await import('../../../../../apps/desktop/src/store/devices')
@@ -179,25 +179,13 @@ it('an agent changed: that one alone by its id, a new one of mine joins the list
   expect(said.at(-1)).toBe('ready:ann,new-bot')
 })
 
-it('a group of contacts renamed, made and removed, and a name of mine for somebody: each written from its event, and no list read', async () => {
-  const label = (id: string, name: string, member_ids: string[] = []) => ({ change: 'contact_group', group_id: id, group: { id, name, sort_order: 0, member_ids } })
-  const drawn = (): string[] => contactGroups.peekValue()!.map(({ id, name, contactIds }) => `${id}:${name}:${contactIds.join('+')}`)
-  function Labels() { useReplica(contactGroups, []); useReplica(contactAliases, []); return null }
-  await renderWithAppProviders(harness, <Chats groups={[]}><ContactsProvider><DevicesProvider><Labels /></DevicesProvider></ContactsProvider></Chats>, { auth: { id: 'me' } })
+it('a name of mine for somebody is written from its event, and no list is read', async () => {
+  function Names() { useReplica(contactAliases, []); return null }
+  await renderWithAppProviders(harness, <Chats groups={[]}><ContactsProvider><DevicesProvider><Names /></DevicesProvider></ContactsProvider></Chats>, { auth: { id: 'me' } })
   listAnswers()
   await settled(10_000)
-  await act(async () => { logs('friendship_changed', label('work', 'Work', ['ann'])); await wait(5_000) })
-  expect(drawn()).toEqual(['work:Work:ann'])
   counts()
-  await act(async () => {
-    logs('friendship_changed', label('work', 'Job', ['ann', 'bob'])); logs('friendship_changed', label('home', 'Home'))
-    logs('friendship_changed', { change: 'alias', contact_user_id: 'bob', alias: 'Bee' })
-    await wait(5_000)
-  })
-  expect(drawn()).toEqual(['work:Job:ann+bob', 'home:Home:'])
+  await act(async () => { logs('friendship_changed', { change: 'alias', contact_user_id: 'bob', alias: 'Bee' }); await wait(5_000) })
   expect(contactAliases.peekValue()).toEqual({ ann: 'Annie', bob: 'Bee' })
-  expect(contactReads()).toEqual({})
-  await act(async () => { logs('friendship_changed', { change: 'contact_group', group_id: 'work', group: null, tombstone: true }); await wait(5_000) })
-  expect(drawn()).toEqual(['home:Home:'])
   expect(contactReads()).toEqual({})
 })
