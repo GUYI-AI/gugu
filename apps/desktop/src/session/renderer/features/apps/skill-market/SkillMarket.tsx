@@ -30,8 +30,8 @@ import './skill-market.css'
 
 type Translate = SessionTranslate
 
-export const SkillFace = ({ skill, hero }: { skill: Pick<MarketSkill, 'name' | 'source'>; hero?: boolean }) =>
-  <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source)} hero={hero} kept />
+export const SkillFace = ({ skill, hero }: { skill: Pick<MarketSkill, 'name' | 'source' | 'avatar'>; hero?: boolean }) =>
+  <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source, skill.avatar)} hero={hero} kept />
 
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 /** `atLeast`: `n` is the count rounded down. */
