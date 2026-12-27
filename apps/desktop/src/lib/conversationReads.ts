@@ -78,10 +78,23 @@ function openedTail(chatId: string, sent: readonly ImMessageRange[], latest: Cha
  * sending those ranges first and discarding the answer (the server always answers a numeric view version).
  */
 export async function openConversation(viewerId: string, chatId: string, early?: OpeningRead): Promise<OpenedConversation> {
-  const answer = early?.matches(viewerId, chatId)
+  const generation = messageWindowGeneration(viewerId)
+  const checkGeneration = () => {
+    if (generation !== messageWindowGeneration(viewerId)) throw new DOMException('Conversation account changed', 'AbortError')
+  }
+  const { batch, opened, people, sent } = early?.matches(viewerId, chatId)
     ? await early.answer
     : await askFromStore(viewerId, chatId, readMessageCoverage(viewerId, chatId))
-  return land(viewerId, answer)
+  checkGeneration()
+  // Publish identities before their messages. Either await can outlive a logout and reopen of the same account.
+  if (people.length) {
+    const repository = await openedImRepository(viewerId)
+    checkGeneration()
+    await repository.putIdentities(people, sent)
+    checkGeneration()
+  }
+  await ingestMessages(viewerId, batch)
+  return opened
 }
 
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
@@ -139,13 +152,6 @@ async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMess
   const answer = openedBatch(chatId, viewerId, data, stored)
   // Answered from nothing: the stored ranges were not read, so it confirms none of them.
   return { ...viewV !== null && answer.opened.viewV !== viewV ? openedBatch(chatId, viewerId, data, []) : answer, sent }
-}
-
-async function land(viewerId: string, { batch, opened, people, sent }: OpenAnswer): Promise<OpenedConversation> {
-  // The people first, so the rows paint with their names (a first open no longer waits for a second read).
-  if (people.length) await (await openedImRepository(viewerId)).putIdentities(people, sent)
-  await ingestMessages(viewerId, batch)
-  return opened
 }
 
 function roomVersions(value: unknown, what: string): RoomVersions {

@@ -69,9 +69,10 @@ async function commitMessages(accountId: string, batch: ImMessageBatch | 'clear'
   }
   // A page arriving after explicit logout must not recreate the just-cleared local history.
   if (messageAccountClosed(accountId)) throw new DOMException('Local message account is closed', 'AbortError')
-  const accepted = await imMessages.ingest(accountId, batch)
   // Windows rebuilt since (the account opened again) were read from the store; they are not this write's to change.
   const current = () => messageWindowGeneration(accountId) === target.generation
+  if (batch.openedFrom && !current()) throw new DOMException('Conversation account changed', 'AbortError')
+  const accepted = await imMessages.ingest(accountId, batch)
   if (!current()) return accepted
   const { reads, held } = acceptMessageWrites(accountId, accepted)
   const main = [...new Set([...reads.filter(read => !read.root).map(read => read.chatId), ...owedMessageWindows(accountId)])]

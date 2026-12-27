@@ -94,3 +94,21 @@ it('reports an early read failure to the owner instead of silently issuing the r
   expect(mock.rpc).toHaveBeenCalledOnce()
   expect(mock.ingest).not.toHaveBeenCalled()
 })
+
+it.each([true, false])('discards a response claimed before the account reopened (early: %s)', async prepared => {
+  const started = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  mock.rpc.mockImplementationOnce(async () => {
+    started.resolve()
+    await resume.promise
+    return { data: { ...sample, latest: null, changed: [], people: [], latest_seq: 79, view_v: 0 } }
+  })
+  const early = prepared ? prepareUnreadOpen('viewer', chatId)!()! : undefined
+  const pending = openConversation('viewer', chatId, early)
+  await started.promise
+  clearMessageWindows('viewer')
+  initializeMessageWindows('viewer')
+  resume.resolve()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  expect(mock.ingest).not.toHaveBeenCalled()
+})
