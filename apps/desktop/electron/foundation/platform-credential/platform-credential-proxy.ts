@@ -34,6 +34,8 @@ export interface CredentialProxyOptions {
   warn: (event: { kind: 'connection' | 'stream'; status?: number; code?: string; headerNames?: string[] }) => void
   streamTiming?: (timing: PlatformStreamTiming) => void
   httpError?: (diagnostic: PlatformHttpErrorDiagnostic) => void
+  /** The gateway refused this request for credits: its body as it came, awaited before the harness is answered. */
+  creditsRefused?: (body: string) => Promise<void>
   /**
    * Reads the whole body once: a request another connection serves (the Auto mode reviewer the user picked on
    * their own connection) goes there instead — its upstream, key and headers, its body — with no refresh or refusal
@@ -43,6 +45,16 @@ export interface CredentialProxyOptions {
 }
 
 export type CredentialProxyDivert = Pick<CredentialProxyOptions, 'upstream' | 'credential' | 'credentialHeaders' | 'body'>
+
+/** The gateway's `credits_exhausted`: `error.type` in its Anthropic shape, `error.code` in its OpenAI one. */
+function isCreditsRefusal(body: string): boolean {
+  try {
+    const { error } = JSON.parse(body) as { error?: { type?: unknown; code?: unknown } }
+    return error?.type === 'credits_exhausted' || error?.code === 'credits_exhausted'
+  } catch {
+    return false
+  }
+}
 
 /** The deadline bounds the caller, not the shared rotation: a late successful issue remains usable. */
 export async function withinCredentialDeadline<T>(pending: Promise<T>, timeoutMs = 2_000): Promise<T> {
@@ -257,6 +269,10 @@ export async function proxyPlatformCredentialRequest(
         return
       }
       return send(next, true)
+    }
+    if (status === 400 && options.creditsRefused) {
+      const refused = await upstreamResponse.clone().text().catch(() => '')
+      if (isCreditsRefusal(refused)) await options.creditsRefused(refused)
     }
     const headers: Record<string, string | string[]> = {}
     for (const [name, value] of upstreamResponse.headers) {

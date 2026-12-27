@@ -183,6 +183,8 @@ export type AcpAnnounceSessionInput = {
   voiceCallPrompt?: string;
   /** #7103 这一轮取票被咕咕拒了 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
   credentialRefusal?: { code: string; said: string } | null;
+  /** See SessionCell.noteGatewayRefusal. */
+  gatewayRefusal?: string;
 };
 
 /** The private-contract calls both runtime clients carry on top of their public contract. */

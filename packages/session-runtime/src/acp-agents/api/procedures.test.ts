@@ -78,4 +78,18 @@ describe('ACP detached prompt RPC', () => {
       code: 'CANCELLED', message: expect.stringContaining('cancelled by user'),
     });
   });
+
+  it('keeps the runtime\'s credits finding on a later wait RPC, with the words as they were', async () => {
+    const { dispatch, procedures } = promptFixture();
+    dispatch.mockReturnValue(ok({
+      admission: Promise.resolve(ok({ queued: false })),
+      completion: Promise.resolve(fail('prompt_failed', {
+        cause: { name: 'ForegroundError', message: 'the failing side said this', code: 'credits_exhausted' },
+      })),
+    }));
+    const { requestId } = await procedures.promptDetached(prompt);
+    await expect(procedures.waitPromptDetached({ requestId })).rejects.toMatchObject({
+      cause: { code: 'credits_exhausted' }, message: 'the failing side said this',
+    });
+  });
 });

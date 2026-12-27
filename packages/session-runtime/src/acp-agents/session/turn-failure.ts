@@ -34,6 +34,8 @@ type TurnFailureFact =
       closeRequested?: boolean;
       /** 这一轮来要票、咕咕没签出来(宿主递进来的,见 SessionCell.noteCredentialRefusal)。 */
       credentialRefusal?: CredentialRefusal | null;
+      /** The gateway's refusal body for a request of this turn (see `SessionCell.noteGatewayRefusal`). */
+      gatewayRefusal?: string | null;
       /** The page the harness's own record gives for lifting this refusal (antigravity: its log). */
       helpLink?: HelpLink;
     }
@@ -171,6 +173,18 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
 
 type PromptFailure = Extract<TurnFailureFact, { at: 'prompt' }>;
 
+/**
+ * @@@refusal-code-kept - Claude Code prints the gateway's sentence and drops the code beside it, so whether this failure
+ * is that refusal is read off the body the host saw: the failure's words carry its sentence (compared without the request
+ * id, which is per request). A refusal that names its own reason is about an allowance, which topping up would not lift.
+ */
+function creditsRefusal(words: string, body: string | null | undefined): { creditsExhausted?: true } {
+  if (!body) return {};
+  const { error } = JSON.parse(body) as { error: { message?: string; reason_code?: string } };
+  const sentence = error.message?.replace(/\s*\(request id: [^)]*\)$/, '');
+  return !error.reason_code && sentence && words.includes(sentence) ? { creditsExhausted: true } : {};
+}
+
 function explicitPromptFailure(fact: PromptFailure): TranscriptTurnOutcome | null {
   const refused = fact.hostCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
   if (refused) return refused;
@@ -212,6 +226,7 @@ function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
       ...(signInRequired ? { signInRequired: true, ...(isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}) } : {}),
       ...(said ? { said } : {}),
       ...(isReplyCut(fact.cause.message) ? { replyCut: true } : {}),
+      ...creditsRefusal(fact.cause.message, fact.gatewayRefusal),
       ...(fact.helpLink ? { helpLink: fact.helpLink } : {}),
     },
     // A refusal the harness recorded a page for is its own word, so final: a later process exit keeps the page.

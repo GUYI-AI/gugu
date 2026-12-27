@@ -118,6 +118,11 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
     signInRequired: z.boolean().optional(),
     /** The model's reply stopped before its end: the page says so in its own words, `detail` keeps the harness's. Older readers ignore it. */
     replyCut: z.boolean().optional(),
+    /**
+     * The gateway refused this turn for the person's credits, and the harness's words lost the code that says so (claude):
+     * the host saw the refusal. Older readers drop it.
+     */
+    creditsExhausted: z.boolean().optional(),
     /** A refresh token explicitly revoked by the provider; older readers ignore this optional reason. */
     signInReason: z.literal('revoked').optional(),
     /**
