@@ -79,8 +79,12 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     painting = work.then(() => {}, () => {});
     try {
       if (!await work) return;
-      await bridge.send({ watchId, packet: { type: 'ack', generation: packet.generation, frame: packet.frame.sequence } });
-      if (!closed && packet.generation === generation && paintEpoch === epoch) state('live');
+      // @@@live-on-ack-sent - The view is live once this picture is shown and its ACK is on its way: input sent from now
+      // follows it. Not on the ACK's answer: the next picture, sent because of this ACK, often arrives first, and over a
+      // slow link that happens every time, leaving the view "connecting" with input disabled.
+      const answered = bridge.send({ watchId, packet: { type: 'ack', generation: packet.generation, frame: packet.frame.sequence } });
+      if (!closed && packet.generation === generation) state('live');
+      await answered;
     } catch (error) {
       if (closed || packet.generation !== generation || paintEpoch !== epoch) return;
       ready = false;

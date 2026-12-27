@@ -98,6 +98,21 @@ describe('painted frame and reconnect input routing', () => {
     await client.close();
   });
 
+  it('is live once a picture is shown, though the next picture always arrives before that ACK is answered', async () => {
+    const h = host(), state = vi.fn(), answers: Array<() => void> = [];
+    vi.mocked(h.projection.send).mockImplementation(({ packet }) => packet.type === 'ack'
+      ? new Promise<void>(resolve => { answers.push(resolve); }) : Promise.resolve());
+    const client = await projectionClient(h, 'source', { paint: async () => {}, state });
+    h.emit({ type: 'state', generation: 'a', state: 'connecting' });
+    for (let sequence = 1; sequence <= 3; sequence++) {
+      h.emit({ type: 'frame', generation: 'a', frame: { ...frame, sequence } }); await flush();
+      answers[sequence - 2]?.(); await flush();
+    }
+    expect(answers).toHaveLength(3);
+    expect(state).toHaveBeenLastCalledWith('live', undefined);
+    await client.close();
+  });
+
   it('reports an input whose answer never came back as unconfirmed, not applied', async () => {
     const h = host();
     vi.mocked(h.projection.send).mockImplementation(async ({ packet }) => { if (packet.type === 'input') throw new Error('Viewer closed'); });
