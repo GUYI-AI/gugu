@@ -12,7 +12,6 @@ import { warmRowAuthority } from '../useGroupChatSettings'
 import { chatPreviewText } from '../../../lib/systemNoticeText'
 import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { formatCalendarDay } from '@/i18n/format'
-import { TopicMark } from '../TopicMark'
 import { Avatar, AVATAR_PX } from '../../Avatar'
 import { chatLineNews } from '@/lib/chatLineUnread'
 import { AvatarUnread } from '../../AvatarUnread'
@@ -138,7 +137,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           // top-right dot was consolidated into it (#793 follow-up).
           <SelectableLeading picked={picked}>
             <AvatarUnread calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}>
-              {!mobile && chat.kind === 'topic' ? <TopicMark sourceId={chat.source_chat_id} size={faceSize} /> : <Avatar
+              <Avatar
                 name={shownName}
                 avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
                 seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
@@ -146,7 +145,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
                 isAgent={isAgentChat}
                 agentStatus={isAgentChat ? agentStatus : undefined}
                 variant={isRoom ? 'group' : 'default'}
-              />}
+              />
             </AvatarUnread>
           </SelectableLeading>
         }

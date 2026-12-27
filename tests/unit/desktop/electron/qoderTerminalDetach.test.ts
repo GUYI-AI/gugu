@@ -51,7 +51,7 @@ beforeEach(async () => {
     return Response.json({
       session_id: actions.length === 1 ? 'original' : 'replacement', relay_url: 'https://relay.invalid',
       token: 'synthetic-only', model: 'fixture', protocol: 'openai-chat-completions', expires_at,
-      context_window: 65_536, reasoning_efforts: [],
+      context_window: 65_536, reasoning_efforts: [], model_id: 'fixture', switchable_models: [], callable_routes: {},
     })
   })
   await boot()

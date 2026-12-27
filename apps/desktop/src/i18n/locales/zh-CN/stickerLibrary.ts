@@ -16,7 +16,6 @@ export default {
   faults: {
     revoked: '当前账号无权访问图库，请检查登录状态。',
     offline: '无法连接图库，未确认任何新变化。',
-    requiresMigration: '服务器需要安装图库迁移。已有文件未发生更改。',
     invalidResponse: '服务器返回了无法读取的图库数据。',
     uncertain: '更改结果未确认，请刷新图库再试。',
     sourceChanged: '原图已变更或不再允许复制，请重新打开原图。',

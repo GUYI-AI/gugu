@@ -78,17 +78,17 @@ export interface PlatformModelOption {
   reasoningEfforts: readonly string[] | null;
   /**
    * `billing.platform_models.default_reasoning_effort`(gugu-dev#1556):目录给这个模型定的默认档,一定是
-   * `reasoningEfforts` 里的一档。旧服务端不带 / 坏值 ⇒ 没有这一格,客户端照今天的规则走。
+   * `reasoningEfforts` 里的一档。没定默认档 / 坏值 ⇒ 没有这一格,客户端照今天的规则走。
    */
   defaultReasoningEffort?: string;
   /**
    * 目录的 `requires_membership`(#7056):网关在卖这个模型,但这个用户的会员档走不到它(免费档)。
    *
    * 门槛在网关(用户分组 = 会员档),这一格只决定**下拉里列不列它**(见 `offeredInModelPicker`)、
-   * 设置「模型」页把它放进「升级解锁」那一组 —— 判错了也只是列错,不会放行。旧服务端不带这一项 ⇒ false。
+   * 设置「模型」页把它放进「升级解锁」那一组 —— 判错了也只是列错,不会放行。
    */
   requiresMembership: boolean;
-  /** 目录的 `hidden`(#7056):他在设置「模型」页关掉了这一条。旧服务端不带这一项 ⇒ false。 */
+  /** 目录的 `hidden`(#7056):他在设置「模型」页关掉了这一条。 */
   hidden: boolean;
 }
 
@@ -132,7 +132,7 @@ export function platformDefaultReasoningEffort(
 
 /**
  * 目录里的倍率映射(`credit_multipliers`),只留下这台客户端认识的协议和真实的正数。主进程解析服务端响应、渲染层读目录
- * 都用这一份。旧版服务端不带这个字段 → 空表 → UI 只是不显示数字。倍率缺失从来不是错误路径。
+ * 都用这一份。网关问不到倍率 → 空表 → UI 只是不显示数字。倍率缺失从来不是错误路径。
  */
 export function parsePlatformCreditMultipliers(value: unknown): Partial<Record<ModelAccessProtocol, number>> {
   if (!value || typeof value !== 'object') return {};

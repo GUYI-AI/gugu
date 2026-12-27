@@ -39,7 +39,6 @@ import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE,
 import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../../packages/core/src/cloud/recipientsRequired'
 import { accountAttachmentsEndpoint, AttachmentsError, attachmentSizeLimit, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
-import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
 import { saveAgentSticker, manageAgentStickers, prepareAgentStickerImage } from '../../../../packages/core/src/shared/ui/agentStickerWrites'
 import { fileBlob } from '../../../../packages/core/src/shared/fileResolver'
 import { searchAgentStickers, readAgentSticker, stickerNameForSend, withoutUnsetSendOptions } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
@@ -450,18 +449,12 @@ async function recipientRefusal(error, chatId, deps) {
   // sentence is written.
   const namesNoOne = namesNoOneRefusal(error)
   if (namesNoOne) return new Error(namesNoOne)
-  // The direct DB refusal has GW001 and the recipient in DETAIL. Attachments exposes the
-  // same information through its existing recipient_not_member response.
-  const viaAttachments = error instanceof AttachmentsError
-  const notMember = error?.code === 'GW001' || error?.hint === 'recipient_not_member'
-    || (viaAttachments && error.code === 'recipient_not_member')
-  // Mixed-version servers still send the precise old membership message for whispers.
-  const legacyMessage = viaAttachments && error.code === 'invalid' ? error.message
-    : error?.code === '23514' ? error.dbMessage : undefined
-  const oldWhisper = !notMember && typeof legacyMessage === 'string'
-    ? /^A whisper goes to a member of this chat: (\S+) is not a member of \S+$/.exec(legacyMessage) : null
-  if (!notMember && !oldWhisper) return error
-  const ids = oldWhisper ? [oldWhisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
+  // The direct DB refusal has hint recipient_not_member and the recipient in DETAIL. Attachments exposes the
+  // same information through its recipient_not_member response.
+  const notMember = error?.hint === 'recipient_not_member'
+    || (error instanceof AttachmentsError && error.code === 'recipient_not_member')
+  if (!notMember) return error
+  const ids = String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
   return new Error(`Recipients are not members of chat ${chatId}: ${ids.map((id) => `user:${id}`).join(', ')}. ${await addressableMembers(chatId, deps)}`)
 }
 /** Who a refused send can go to instead, so the agent corrects the address from the refusal itself rather than guessing. */
@@ -494,7 +487,7 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
   if (!res.ok) {
     const raw = await res.text().catch(() => '')
     const detail = rpcErrorDetail(raw)
-    throw new RpcHttpError(res.status, { accessToken, detail, expressionRpcFault: expressionRpcFault(profile, name, res.status, raw) })
+    throw new RpcHttpError(res.status, { accessToken, detail })
   }
   // void RPC → PostgREST 回空 body(204)；空 body 上
   // res.json() 会抛 "Unexpected end of JSON input"。容忍空 body 回 null（#1216 secretary 实测抓到）。
@@ -533,7 +526,6 @@ export class RpcHttpError extends Error {
     this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
-    if (options.expressionRpcFault) this.expressionRpcFault = options.expressionRpcFault
     this.authRetryAttempted = options.authRetryAttempted === true
     this.accessToken = options.accessToken
   }
@@ -1879,7 +1871,6 @@ async function handleMessage(given, deps) {
           p_sender_user_id: deps.context.agentId, p_to_user_ids: row.to_user_ids, p_caption: row.content || null }
         const outcome = await commitStickerIntent(async () => {
           const rows = await deps.restRpc('sticker_reshare_as', request)
-            .catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') })
           const sent = Array.isArray(rows) ? rows[0] : rows
           if (sent?.id !== row.id || typeof sent.file_item_id !== 'string') {
             throw new RpcTransportError()

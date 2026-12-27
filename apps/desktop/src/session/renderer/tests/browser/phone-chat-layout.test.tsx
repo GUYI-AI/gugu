@@ -61,6 +61,7 @@ vi.mock('@/lib/chat', async original => ({
   readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
     ? (await topicOriginFixture.arrives, message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' })) : null,
 }))
+vi.mock('@/lib/groups/groupWebhooks', async original => ({ ...await original<object>(), currentGroupWebhooks: async () => ({ list: async () => [] }) }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
@@ -667,7 +668,14 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect(at('.gg-room-levels button'), 'first notification option').toBe(312)
   expect(at('.gg-room-pin > span'), 'pin label').toBe(366)
   expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(367)
-  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(416)
+  // External notifications: the page's own section heading and row, as the other rows are drawn.
+  const webhooks = page.getByTestId('topic-settings-webhooks').element()
+  await expect.element(webhooks).toHaveTextContent(i18n.t('messaging:group.webhooks.navNone'))
+  expect([...details.querySelectorAll('.gg-room-section-heading')].map(heading => heading.getBoundingClientRect().y - pageTop), 'section headings').toEqual([284, 424])
+  const webhookBox = webhooks.getBoundingClientRect()
+  expect([webhookBox.x, webhookBox.y - pageTop, webhookBox.width, webhookBox.height], 'webhook row').toEqual([20, 444, 308, 48])
+  expect(at('[data-testid=topic-settings-webhooks] .gg-room-row-label'), 'webhook label').toBe(458)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(508)
   // The group page's members row: the label on the text line, the + beside the count, the chevron at the row's end.
   expect(row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x).toBe(20)
   const add = page.getByTestId('topic-add-members')

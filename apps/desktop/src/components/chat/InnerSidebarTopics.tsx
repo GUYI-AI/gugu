@@ -4,7 +4,7 @@ import { GrowingList, scrollingAncestor, type GrowingListWindow } from '@gugu/se
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
-import { TopicHash } from './TopicMark'
+import { TopicHash } from './TopicHash'
 import { Archive, Pin, PinOff } from '@/lib/icons'
 import { cn } from '@/session/renderer/utils/utils'
 import {

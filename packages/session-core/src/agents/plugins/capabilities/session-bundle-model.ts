@@ -175,7 +175,7 @@ export interface SessionModelCapability {
   /**
    * The issue response's `callable_routes` (#6921): gateway route, verbatim → the models this session
    * token may call there. Gates tool availability (Codex image generation/standalone search and
-   * host-provided search); never a picker input. Absent = an older server = none.
+   * host-provided search); never a picker input. Absent = none (not a platform session, or the ticket grants none).
    */
   platformCallableRoutes?: PlatformCallableRoutes
   /**

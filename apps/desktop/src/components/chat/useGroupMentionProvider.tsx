@@ -13,7 +13,8 @@ import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { useContactAliases } from '../../hooks/useContactAliases'
 import { useAuth } from '../../store/auth'
 import { useChatStore, useChatStoreSelect } from '../../store/chatContext'
-import { Avatar } from '../Avatar'
+import { Avatar, TopicMark } from '../Avatar'
+import { useTopicSourceId } from '../../hooks/useTopicSourceId'
 import { createLocalSessionMentionProvider } from '../../session/renderer/lib/chat/local-session-mention-provider'
 import { useSessionAgentCreationTools } from '../../session/renderer/lib/chat/use-session-agent-creation-tools'
 import { AgentMentionOptionLabel } from './AgentMentionStatusNotice'
@@ -41,6 +42,8 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
   const aliases = useContactAliases()
   const groupAvatarUrl = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.avatar ?? null)
   const identitiesById = useChatStoreSelect((store) => store.identitiesById)
+  // The composer's conversation is open, so an unjoined topic's record is already read.
+  const topicOf = useTopicSourceId(chatId ?? null, { read: false })
   const agentIds = useMemo(() => groupMembers.filter((member) => member.type === 'agent').map((member) => member.id), [groupMembers])
   const activityMs = useAgentActivityMs(agentIds, identitiesById)
   const members = useMemo<MentionCandidate[]>(() => isGroupChat ? [
@@ -50,9 +53,10 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
   ] : [], [isGroupChat, groupMembers, currentUserId, aliases, identitiesById, t])
   const { byEngine, renderMentionIcon: renderSessionMentionIcon } = useSessionAgentCreationTools()
   const renderMentionIcon = useCallback<NonNullable<Parameters<typeof ChatComposer>[0]['renderMentionIcon']>>((attrs) => {
-    if (attrs.id === MENTION_ALL_USER_ID) return <Avatar name={attrs.name ?? attrs.label} size={attrs.size ?? 14} variant="group" seed={chatId ?? undefined} avatarUrl={groupAvatarUrl} />
+    if (attrs.id === MENTION_ALL_USER_ID) return topicOf ? <TopicMark sourceId={topicOf} size={attrs.size ?? 14} />
+      : <Avatar name={attrs.name ?? attrs.label} size={attrs.size ?? 14} variant="group" seed={chatId ?? undefined} avatarUrl={groupAvatarUrl} />
     return renderSessionMentionIcon(attrs)
-  }, [chatId, groupAvatarUrl, renderSessionMentionIcon])
+  }, [chatId, topicOf, groupAvatarUrl, renderSessionMentionIcon])
   const localProvider = useMemo(() => createLocalSessionMentionProvider({ creationToolsByEngine: byEngine }), [byEngine])
   const decorate = useCallback((item: MentionItem): MentionItem => ({ ...item,
     annotation: isGroupChat && !members.some((member) => `aid:${member.id}` === item.label) ? t('composer.notInGroup') : item.annotation,

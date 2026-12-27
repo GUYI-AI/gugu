@@ -4,7 +4,6 @@
 // returns this function's promise as is, so the steps, their awaits and their log lines run in the same order.
 import type { DesktopGuguMcpHost } from './acp-engine-utils'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
-import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { TunnelEndpoint } from './server/tunnel-endpoint'
 import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import { killAllProgramsSync } from './foundation/run-program'
@@ -21,8 +20,8 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
 /** Shutdown reads live state before and after the asynchronous host and session stops. */
 export interface DesktopOwnedShutdownDeps {
-  /** main.ts `const projectionDeviceRuntime`. */
-  projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
+  /** main.ts `const createPrimaryDeviceRpcHandlers`. */
+  createPrimaryDeviceRpcHandlers: { dispose(): void }
   /** main.ts `const reportShutdownPhase`. */
   reportShutdownPhase: (event: ShutdownPhaseEvent) => void
   /** main.ts `let localSessionActionDispatcher`: cleared when the gugu MCP host phase starts. */
@@ -35,10 +34,10 @@ export interface DesktopOwnedShutdownDeps {
 }
 
 export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): Promise<void> {
-  const { projectionDeviceRuntime, reportShutdownPhase, state } = deps
+  const { createPrimaryDeviceRpcHandlers, reportShutdownPhase, state } = deps
   const phase = (name: string, action: () => Promise<void> | void) => runShutdownPhase(name, action, reportShutdownPhase)
   const hostResults = await Promise.allSettled([
-    phase('projection-device', () => projectionDeviceRuntime.dispose()),
+    phase('device-rpc-handlers', () => createPrimaryDeviceRpcHandlers.dispose()),
     phase('gugu-mcp-host', async () => {
       deps.setLocalSessionActionDispatcher(null)
       const host = state.primaryGuguMcpHost

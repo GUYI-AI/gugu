@@ -16,7 +16,7 @@ afterEach(() => { harness.cleanup() })
 
 const row = () => harness.container.querySelector('[data-testid="topic-settings-webhooks"]')
 const draw = (chatId: string, sourceKind: ChatItem['kind'] = 'group', canManage = true) => renderWithAppProviders(harness,
-  <TopicWebhookEntry chatId={chatId} source={{ kind: sourceKind } as ChatItem} settings={{ can_manage: canManage } as GroupChatSettings} onOpen={() => {}} />)
+  <TopicWebhookEntry chatId={chatId} source={{ kind: sourceKind } as ChatItem} settings={{ can_manage: canManage } as GroupChatSettings} phone={false} onOpen={() => {}} />)
 it('has the row at once, without waiting for the list', async () => {
   stubs.list.mockImplementationOnce(() => new Promise(() => {}))
   await draw('topic-slow')

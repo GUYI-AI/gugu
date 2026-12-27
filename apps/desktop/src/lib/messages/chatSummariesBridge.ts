@@ -75,6 +75,12 @@ export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: stri
     activityAt: chat.created_at ? chatActivityAt({ last_message_at: chat.last_message_at ?? null, created_at: chat.created_at }) : chat.last_message_at ?? null,
   }))
 
+/** The conversation a topic came from, whose face it wears; null for anything that is not a topic. */
+export function topicSourceOf(summaries: Summaries, chatId: string): string | null {
+  const chat = summaries.get(chatId)
+  return chat?.kind === 'topic' ? chat.sourceChatId : null
+}
+
 /** A summary as the chat-list row it was made from, for the list's unread rule (chatLineUnread): the session page draws a line's mark with it. */
 export function summaryLineRow(id: string, summary: ChatSummary): LineRow {
   return { id, kind: summary.kind as LineRow['kind'], source_chat_id: summary.sourceChatId, first_unread: summary.firstUnread, calls: summary.calls, hidden: summary.hidden }

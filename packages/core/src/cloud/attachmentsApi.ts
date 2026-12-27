@@ -100,10 +100,8 @@ export class AttachmentsError extends Error {
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
     readonly currentUpdatedAt?: string, readonly limitBytes?: number) {
     super(`attachments/${route}: ${reason}`)
-    // Older functions also returned not_configured for temporary storage failures. Only the database's
-    // exact missing-row message is unambiguous on those versions. Newer ones preserve its hint.
-    if (status === 503 && code === 'not_configured' &&
-      (details === TRANSFER_NOT_CONFIGURED || (details === undefined && reason === 'File transfer is not configured'))) {
+    // not_configured also covers storage failures; only the database's missing-row hint means transfer is not set up.
+    if (status === 503 && code === 'not_configured' && details === TRANSFER_NOT_CONFIGURED) {
       this.code = TRANSFER_NOT_CONFIGURED
     }
   }

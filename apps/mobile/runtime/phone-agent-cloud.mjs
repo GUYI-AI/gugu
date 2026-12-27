@@ -1,4 +1,3 @@
-import { expressionRpcFault } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
 import { createClient } from '@supabase/supabase-js'
 import { uuid } from './phone-agent-store.mjs'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -157,14 +156,12 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
   const identity = client.schema('identity')
   const chat = client.schema('chat')
   const rpc = async (schema, name, args) => {
-    const { data, error, status } = await (schema === 'identity' ? identity : chat).rpc(name, args)
+    const { data, error } = await (schema === 'identity' ? identity : chat).rpc(name, args)
     if (error) {
       // The database's own refusal stays readable as it said it (hint, message), as the desktop's PostgREST writes keep it.
       const failure = Object.assign(new Error(`${name}: ${error.message}`), { hint: error.hint, dbMessage: error.message })
       if (schema === 'chat' && name === 'publish_native_conversation_message'
         && error.code === '42501' && error.message === 'native_conversation_publication_denied') failure.code = error.message
-      const metadata = expressionRpcFault(schema, name, status, error)
-      if (metadata) failure.expressionRpcFault = metadata
       throw failure
     }
     return data

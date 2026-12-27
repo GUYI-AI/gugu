@@ -6,7 +6,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from '@/lib/cn'
 import { useKeyboardInsetRef, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
-import { useProbedRef } from '@/lib/overlayOcclusion'
+import { useOverlayScrimRef, useProbedRef } from '@/lib/overlayOcclusion'
 import { X } from '@/lib/icons'
 import './ask.css'
 
@@ -33,10 +33,12 @@ function DialogPortal(props: DialogPrimitive.Portal.Props) {
 
 function DialogBackdrop({
   className,
+  ref,
   ...props
 }: Omit<DialogPrimitive.Backdrop.Props, 'className'> & ClassNameProp) {
   return (
     <DialogPrimitive.Backdrop
+      ref={useOverlayScrimRef(ref)}
       data-slot="dialog-backdrop"
       className={cn('gg-dialog-backdrop', className)}
       {...props}

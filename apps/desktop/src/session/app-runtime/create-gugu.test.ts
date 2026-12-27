@@ -218,7 +218,7 @@ describe('the gugu object', () => {
         getContext: vi.fn(async () => ({})), showContextMenu: vi.fn(async () => null), dispatch: vi.fn(async () => undefined),
         onContext: vi.fn<Spy>(), themeColors: { accent: '#000' }, theme: 'dark', framed: true,
         navigationGo: vi.fn<Spy>(), navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(),
-        pages: {}, onTaskPage: vi.fn<Spy>(), surfaces: {}, onSurface: vi.fn<Spy>(), projection: {}, onProjection: vi.fn<Spy>(), projectionMedia: {},
+        pages: {}, onTaskPage: vi.fn<Spy>(), surfaces: {}, onSurface: vi.fn<Spy>(), projection: {}, onProjection: vi.fn<Spy>(),
         modal: {}, onModalFocus: vi.fn<Spy>(),
         clipboard: { writeText: vi.fn<Spy>() }, bindings: { get: vi.fn<Spy>() }, onSchedulesChanged: vi.fn<Spy>(),
         messages: { history: vi.fn<Spy>(), search: vi.fn<Spy>() }, chats: { list: vi.fn<Spy>(), members: vi.fn<Spy>() },
@@ -258,7 +258,7 @@ describe('the gugu object', () => {
     const halves = {
       navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(), framed: true, theme: 'light',
       onDownloadProgress: vi.fn<Spy>(), onCloudHeard: vi.fn<Spy>(), onSchedulesChanged: vi.fn<Spy>(), onModalFocus: vi.fn<Spy>(), onProjection: vi.fn<Spy>(),
-      onProjectionSource: vi.fn<Spy>(), onTaskPage: vi.fn<Spy>(), onSurface: vi.fn<Spy>(), projectionMedia: {},
+      onProjectionSource: vi.fn<Spy>(), onTaskPage: vi.fn<Spy>(), onSurface: vi.fn<Spy>(),
     };
     const { gugu, raw } = build({ host: { getContext: vi.fn(bridgeRefusal('denied', 'not yours')), onContext, ...halves } });
     expect(gugu.apiVersion).toBe(23);

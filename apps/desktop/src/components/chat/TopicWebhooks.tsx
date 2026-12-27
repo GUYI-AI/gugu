@@ -10,16 +10,17 @@ import { WebhookEntry } from './WebhookEntry'
 // source group's owner and admins) and whom a webhook can point at (the topic's members).
 
 /** Nothing for anyone else, nor on a topic of a private or AI chat, which takes no webhooks. */
-export function TopicWebhookEntry({ chatId, source, settings, onOpen }: {
+export function TopicWebhookEntry({ chatId, source, settings, onOpen, phone }: {
   chatId: string
   /** The chat the topic grew out of. */
   source: ChatItem | undefined
   /** The topic's, as the viewer reads them; null until read. */
   settings: GroupChatSettings | null
   onOpen: () => void
+  phone: boolean
 }) {
   if (source?.kind !== 'group' || !settings?.can_manage) return null
-  return <WebhookEntry chatId={chatId} onOpen={onOpen} testId="topic-settings-webhooks" />
+  return <WebhookEntry chatId={chatId} onOpen={onOpen} phone={phone} testId="topic-settings-webhooks" />
 }
 
 export function TopicWebhookPages({ chatId, members, page, push, pop, onClose }: {
