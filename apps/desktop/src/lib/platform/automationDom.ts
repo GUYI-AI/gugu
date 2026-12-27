@@ -46,7 +46,6 @@ export const AUTOMATION_TEST_IDS = {
   contactsSelectModeDoneButton: 'contacts-select-mode-done-button',
   contactsCreateGroupFromSelection: 'contacts-create-group-from-selection',
   contactsArchiveSelection: 'contacts-archive-selection',
-  contactsAgentNav: 'contacts-agent-nav',
   contactsNewFriendsNav: 'contacts-new-friends-nav',
   contactsPendingRequestAcceptButton: 'contacts-pending-request-accept-button',
   contactsCreateAgentDraftAction: 'contacts-create-agent-draft-action',
