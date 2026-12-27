@@ -1,4 +1,4 @@
-import type { Draft } from '@shared/core/editor/draft';
+import { draftStore, type DraftStore } from '@shared/core/editor/draft';
 import type { TabOpenIntent } from '@shared/view-state';
 import { folderOf, placeKey, placeOf, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
@@ -66,6 +66,14 @@ export function filesApi(
       const expectedUpdatedAt = options?.expectedUpdatedAt ?? null;
       return host.appFiles.replace({ ref, file: { name: '', contentType: content.type, bytes: await content.arrayBuffer() }, expectedUpdatedAt });
     });
+  /** One store a file, so what its draft was typed against is sent once (`draftStore`). */
+  const drafts = new Map<string, DraftStore>();
+  const draftOf = (ref: Parameters<typeof host.appFiles.draft>[0]['ref']) => {
+    const key = JSON.stringify(ref);
+    const store = drafts.get(key) ?? draftStore((what) => host.appFiles.draft({ ref, ...what }));
+    drafts.set(key, store);
+    return store;
+  };
   // Every call names where its file is (真源原则 13): an entry or `ctx.file` carries it, a place says it.
   const withTransfer = <T>(options: FileTransferOptions | undefined, run: (transferId?: string) => Promise<T>) => {
     if (!options?.onProgress && !options?.signal) return run();
@@ -131,12 +139,11 @@ export function filesApi(
       withRef(file, (ref) => host.appFiles.copy({ ref, ...(options?.name === undefined ? {} : { name: options.name }), ...(options?.folder === undefined ? {} : { folder: options.folder }) })),
     /** A file's unsaved edits, kept on its machine for after a crash: read (no `text`), kept, dropped (`null`). */
     draft: (file: unknown, text?: string | null, options?: { base?: string }) =>
-      withRef(file, (ref) => host.appFiles.draft({ ref, ...(text === undefined ? {} : { text }), ...(options?.base === undefined ? {} : { base: options.base }) }) as Promise<string | null>),
+      withRef(file, (ref) => (typeof text === 'string' && options?.base !== undefined
+        ? draftOf(ref).put(text, options.base).then(() => null)
+        : host.appFiles.draft({ ref, ...(text === undefined ? {} : { text }) }) as Promise<string | null>)),
     /** The same edits with the file's text they were typed against. A machine older than this answers the text alone. */
-    draftWithBase: (file: unknown) => withRef(file, async (ref) => {
-      const kept = await host.appFiles.draft({ ref, withBase: true });
-      return typeof kept === 'string' ? { text: kept, base: null } : (kept as Draft | null);
-    }),
+    draftWithBase: (file: unknown) => withRef(file, (ref) => draftOf(ref).get()),
     // A working copy's text, where the host has one (`VerbFacts.hosts`): a phone holds none, so these are not on its `gugu`.
     ...(host.appFiles.readText && host.appFiles.exists && host.appFiles.writeText ? workingCopyText(host.appFiles.readText, host.appFiles.exists, host.appFiles.writeText) : {}),
     /** Whether whoever reads may delete each file (an entry, or a list of them), in order — ask as its menu opens. */

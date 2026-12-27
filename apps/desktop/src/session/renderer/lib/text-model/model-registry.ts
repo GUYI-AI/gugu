@@ -7,7 +7,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { observable, runInAction } from 'mobx';
 import { diffHunks, mergeThreeWay } from '@/session/app-runtime/apply-from';
 import { unsavedDraft } from '@/session/app-runtime/unsaved-draft';
-import type { Draft, DraftCall } from '@shared/core/editor/draft';
+import { draftStore, type DraftCall } from '@shared/core/editor/draft';
 import type { DiffViewState, FileViewState } from '@renderer/lib/editor/diff-view-state';
 import { EDITOR_CONFIRM_FILE_BYTES } from '@renderer/lib/editor/file-size-limits';
 import { HEAD_REF, type GitRef } from '@shared/core/git/types';
@@ -509,11 +509,7 @@ export class TextModelRegistry {
   private async restoreDraft(uri: string, entry: BufferModelEntry): Promise<void> {
     const call = (what: DraftCall) => workspaceRpc(entry.projectId).editor.draft(entry.projectId, entry.workspaceId, entry.filePath, what);
     entry.draft = unsavedDraft({
-      store: {
-        get: () => call({ withBase: true }) as Promise<Draft | null>,
-        put: (text, base) => call({ text, base }),
-        clear: () => call({ text: null }),
-      },
+      store: draftStore(call),
       state: () => {
         const disk = this.modelMap.get(this.toDiskUri(uri));
         if (this.modelMap.get(uri) !== entry || disk?.type !== 'disk') return undefined;

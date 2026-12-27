@@ -1,7 +1,7 @@
 import type { PageCall } from './app-page-link';
 import type { AgentSessionContext } from './app-agent-context';
 import { windowAppSelection } from './apps-root';
-import type { Draft, DraftCall } from '@shared/core/editor/draft';
+import type { DraftCall, DraftReply } from '@shared/core/editor/draft';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 
 export type AppAccountRequest =
@@ -52,6 +52,6 @@ export function windowWorkspaceRequest() {
     passwordRun: (run: { requestId: string; sessionId: string; start: boolean }) =>
       ask({ kind: 'passwordRun', accountId, ...run }) as Promise<string | null>,
     draft: (workspace: string, id: string, call: DraftCall) =>
-      ask({ kind: 'draft', accountId, workspace, id, call }) as Promise<Draft | string | null>,
+      ask({ kind: 'draft', accountId, workspace, id, call }) as Promise<DraftReply>,
   };
 }

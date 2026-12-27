@@ -4,15 +4,10 @@
 // text or the file changed. When to write, in what order, when to drop and how kept text comes back are decided here.
 //
 // One file has one draft, whichever editor wrote it. Two editors open on it do not share what is typed: the draft is what
-// was typed last, and a save or a discard in one drops only what that one itself put there.
-import type { Draft } from '@shared/core/editor/draft';
+// was written last (typed, or written again after the file changed under it), and a save or a discard in one drops only
+// what that one itself put there or took from there.
+import type { Draft, DraftStore } from '@shared/core/editor/draft';
 import { mergeThreeWay } from './apply-from';
-
-export type DraftStore = {
-  get(): Promise<Draft | null>;
-  put(text: string, base: string): Promise<unknown>;
-  clear(): Promise<unknown>;
-};
 
 /** How long after a change the draft is written, whatever is typed meanwhile: what a quit can lose. */
 export const DRAFT_KEEP_MS = 500;

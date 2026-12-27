@@ -3,6 +3,7 @@ import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { draftStore, type DraftCall, type DraftReply } from '@shared/core/editor/draft';
 
 const f = vi.hoisted(() => ({
   capabilities: new Set<string>(),
@@ -20,7 +21,7 @@ const f = vi.hoisted(() => ({
   token: vi.fn(async () => null as string | null),
 }));
 const selection = vi.hoisted(() => ({ accountId: 'account' }));
-const editor = vi.hoisted(() => ({ listBuffers: vi.fn(), clearBuffer: vi.fn(), saveBuffer: vi.fn() }));
+const editor = vi.hoisted(() => ({ listBuffers: vi.fn(), clearBuffer: vi.fn(), saveBuffer: vi.fn(), saveBase: vi.fn() }));
 vi.mock('@main/core/editor/editor-buffer-service', () => ({ editorBufferService: editor }));
 // The changes view names its workspace by id; its folder is the one this file works in.
 vi.mock('@main/core/projects/utils', async (original) => ({ ...await original<object>(), persistedWorkspacePath: () => f.root }));
@@ -617,29 +618,82 @@ describe('working-copy drafts from the previous editor', () => {
 
     await draftHere(ref, { text: 'updated' });
     expect(editor.clearBuffer.mock.calls).toEqual([['p', 'w', oldPath], ['p', 'w', name]]);
-    expect(editor.saveBuffer).toHaveBeenCalledExactlyOnceWith('p', 'w', name, 'updated', null);
+    expect(editor.saveBuffer).toHaveBeenCalledExactlyOnceWith('p', 'w', name, 'updated', null, null);
     expect(editor.clearBuffer.mock.invocationCallOrder[1]).toBeLessThan(editor.saveBuffer.mock.invocationCallOrder[0]);
   });
 });
 
 describe('one draft for a file, in the Files tab and in the changes view', () => {
-  it('each reads what the other kept, and drops it for both', async () => {
-    const rows = new Map<string, { filePath: string; content: string; base: string | null }>();
+  type Row = { filePath: string; content: string; baseId: string | null; base: string | null };
+  const rows = new Map<string, Row>();
+  beforeEach(() => {
+    rows.clear();
     editor.listBuffers.mockImplementation(async () => [...rows.values()]);
-    editor.saveBuffer.mockImplementation(async (_p: string, _w: string, filePath: string, content: string, base: string | null) => { rows.set(filePath, { filePath, content, base }); });
+    editor.saveBuffer.mockImplementation(async (_p: string, _w: string, filePath: string, content: string, baseId: string | null, base: string | null) => { rows.set(filePath, { filePath, content, baseId, base }); });
+    editor.saveBase.mockImplementation(async (_p: string, _w: string, filePath: string, baseId: string, base: string) => {
+      const row = rows.get(filePath);
+      if (row?.baseId === baseId) row.base = base;
+    });
     editor.clearBuffer.mockImplementation(async (_p: string, _w: string, filePath: string) => { rows.delete(filePath); });
-    const { editorBufferController } = await import('@main/core/editor/controller');
-    const changes = (call: Parameters<typeof editorBufferController.draft>[3]) => editorBufferController.draft('p', 'w', 'one.md', call);
-    // The Files tab may name it by its whole path.
-    const files = { workspace, id: path.join(f.root, 'one.md') };
+  });
 
-    await draftHere(files, { text: 'from files', base: 'a' });
-    await expect(changes({ withBase: true })).resolves.toEqual({ text: 'from files', base: 'a' });
-    await changes({ text: 'from changes', base: 'b' });
-    await expect(draftHere(files, { withBase: true })).resolves.toEqual({ text: 'from changes', base: 'b' });
-    await expect(draftHere(files, {})).resolves.toBe('from changes');
-    await changes({ text: null });
-    await expect(draftHere(files, {})).resolves.toBeNull();
+  /** Both editors' stores over the keeper, and every call and answer that travelled. */
+  async function editors() {
+    const { editorBufferController } = await import('@main/core/editor/controller');
+    const travelled: unknown[] = [];
+    const over = (keeper: (call: DraftCall) => Promise<DraftReply>) => draftStore(async (call) => {
+      const answer = await keeper(call);
+      travelled.push(call, answer);
+      return answer;
+    });
+    // The Files tab may name the file by its whole path.
+    const ref = { workspace, id: path.join(f.root, 'one.md') };
+    return { ref, travelled, files: over((call) => draftHere(ref, call)), changes: over((call) => editorBufferController.draft('p', 'w', 'one.md', call)) };
+  }
+
+  it('each reads what the other kept, and drops it for both', async () => {
+    const { ref, files, changes } = await editors();
+    await files.put('from files', 'a');
+    await expect(changes.get()).resolves.toEqual({ text: 'from files', base: 'a' });
+    await changes.put('from changes', 'b');
+    await expect(files.get()).resolves.toEqual({ text: 'from changes', base: 'b' });
+    await expect(draftHere(ref, {})).resolves.toBe('from changes');
+    await changes.clear();
+    await expect(files.get()).resolves.toBeNull();
+  });
+
+  it('sends what the text was typed against once, and again after the other editor wrote', async () => {
+    const { travelled, files, changes } = await editors();
+    const bases = () => travelled.filter((sent) => typeof (sent as DraftCall | null)?.base === 'string').length;
+    await files.put('a1', 'a');
+    await files.put('a12', 'a');
+    expect(bases()).toBe(1);
+    await changes.put('b1', 'b');
+    await files.put('a123', 'a');
+    expect(bases()).toBe(3);
+    await expect(changes.get()).resolves.toEqual({ text: 'a123', base: 'a' });
+  });
+
+  it('never hands a text what another text was typed against', async () => {
+    const { ref, files } = await editors();
+    await files.put('a1', 'a');
+    // The other editor's write lands between this one's text and its base.
+    await draftHere(ref, { text: 'b1', baseId: 'theirs' });
+    await draftHere(ref, { base: 'a', baseId: 'mine' });
+    await expect(files.get()).resolves.toEqual({ text: 'b1', base: null });
+  });
+
+  it('keeps a large file\'s draft from another computer: no call or answer holds both texts', async () => {
+    const { overCallLimit } = await import('@shared/extensions/machine-call');
+    const { travelled, files } = await editors();
+    const base = 'x'.repeat(700 * 1024), text = `${base}typed`;
+    await files.put(text, base);
+    await expect(files.get()).resolves.toEqual({ text, base });
+    for (const value of travelled) expect(overCallLimit('call', { method: 'filesDraft', args: {} }, value)).toBeNull();
+  });
+
+  it('reads the text a computer on an older version answers alone', async () => {
+    await expect(draftStore(async () => 'kept there').get()).resolves.toEqual({ text: 'kept there', base: null });
   });
 });
 

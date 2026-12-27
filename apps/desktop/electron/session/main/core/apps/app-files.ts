@@ -19,7 +19,7 @@ import {
   type ChatFileRef,
   type FileSurface,
 } from '@shared/extensions/app-files-core';
-import type { Draft, DraftCall } from '@shared/core/editor/draft';
+import type { DraftCall, DraftReply } from '@shared/core/editor/draft';
 import {
   APP_FILE_MAX_BYTES,
   workspaceAppFileChunk,
@@ -557,27 +557,28 @@ export async function appFileExists(page: DesktopFilePage, args: { ref?: unknown
  * `files.draft`: a file's unsaved edits, on the machine the file is on, under the key its old editor used there too: its own
  * table, project and workspace, and its path in the working copy, so what that editor left is found.
  */
-export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown } & DraftCall): Promise<Draft | string | null> {
+export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown } & DraftCall): Promise<DraftReply> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'draft');
   const window = windowWorkspaceRequest();
   const call = draftCall(args);
   const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...call });
-  if (there.there) return there.value as Draft | string | null;
+  if (there.there) return there.value as DraftReply;
   if (window) return window.draft(ref.workspace, ref.id, call);
   return draftHere(ref, call);
 }
 
 /** What a page or another machine sent, as a `DraftCall`. */
-export function draftCall({ text, base, withBase }: DraftCall | Record<string, unknown>): DraftCall {
+export function draftCall({ text, baseId, base, withBase }: DraftCall | Record<string, unknown>): DraftCall {
   return {
     ...(text === undefined ? {} : { text: text === null ? null : String(text) }),
+    ...(typeof baseId === 'string' ? { baseId } : {}),
     ...(typeof base === 'string' ? { base } : {}),
     ...(withBase === true ? { withBase } : {}),
   };
 }
 
 /** On this machine: the page that named the file was let through where it is. */
-export async function draftHere(ref: WorkspaceFileRef & { id: string }, call: DraftCall): Promise<Draft | string | null> {
+export async function draftHere(ref: WorkspaceFileRef & { id: string }, call: DraftCall): Promise<DraftReply> {
   const { projectId, workspaceId, workspaceRoot } = await localRootOf({ workspace: ref.workspace });
   return (await fileRuntime()).editorDraft(workspaceRoot, projectId, workspaceId ?? ref.workspace, ref.id, call);
 }

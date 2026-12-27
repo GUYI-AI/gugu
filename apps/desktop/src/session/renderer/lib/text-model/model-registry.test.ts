@@ -26,7 +26,7 @@ const fileMocks = vi.hoisted(() => ({
   writeFile: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ success: true, data: { success: true, bytesWritten: 1 } })),
   saveBuffer: vi.fn(async (..._args: unknown[]): Promise<void> => {}),
   clearBuffer: vi.fn(async (..._args: unknown[]): Promise<void> => {}),
-  drafts: new Map<string, { text: string; base: string | null }>(),
+  drafts: new Map<string, { text: string; baseId?: string | null; base: string | null }>(),
   fileExists: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ success: true, data: { exists: true, isDirectory: false } })),
 }));
 
@@ -56,17 +56,28 @@ vi.mock('@renderer/lib/ipc', () => ({
         fileExists: fileMocks.fileExists,
       },
       editor: {
-        // The one draft call, kept by file here; the two spies see what is written and dropped.
-        draft: async (project: string, workspace: string, path: string, { text, base }: { text?: string | null; base?: string }) => {
-          if (text === undefined) return fileMocks.drafts.get(path) ?? null;
+        // The draft calls, kept by file here; the two spies see what is written and dropped.
+        draft: async (project: string, workspace: string, path: string, { text, baseId, base, withBase }: { text?: string | null; baseId?: string; base?: string; withBase?: true }) => {
+          const kept = fileMocks.drafts.get(path);
+          // A draft a test puts there names its base by its file.
+          const named = (row: NonNullable<typeof kept>) => row.baseId ?? (row.base === null ? null : `kept:${path}`);
+          if (text === undefined) {
+            if (!kept) return null;
+            if (baseId === undefined) return withBase ? { text: kept.text, baseId: named(kept) } : kept.text;
+            if (named(kept) !== baseId) return null;
+            if (base === undefined) return kept.base;
+            kept.base = base;
+            return null;
+          }
           if (text === null) {
             await fileMocks.clearBuffer(project, workspace, path);
             fileMocks.drafts.delete(path);
-          } else {
-            await fileMocks.saveBuffer(project, workspace, path, text, base);
-            fileMocks.drafts.set(path, { text, base: base ?? null });
+            return null;
           }
-          return null;
+          await fileMocks.saveBuffer(project, workspace, path, text);
+          const held = kept && named(kept) === baseId ? kept.base : null;
+          fileMocks.drafts.set(path, { text, baseId: baseId ?? null, base: held });
+          return held === null;
         },
       },
     },
@@ -647,7 +658,8 @@ describe('TextModelRegistry', () => {
     fileMocks.saveBuffer.mockClear();
     const { registry, uri } = await openDirty('closing.md', 'old\n', 'last edit\n');
     registry.unregisterModel(uri);
-    await vi.waitFor(() => expect(fileMocks.saveBuffer).toHaveBeenCalledWith('project', 'workspace', 'closing.md', 'last edit\n', 'old\n'));
+    await vi.waitFor(() => expect(fileMocks.saveBuffer).toHaveBeenCalledWith('project', 'workspace', 'closing.md', 'last edit\n'));
+    await vi.waitFor(() => expect(fileMocks.drafts.get('closing.md')?.base).toBe('old\n'));
     expect(registry.isDirty(uri)).toBe(true);
   });
 
@@ -664,7 +676,7 @@ describe('TextModelRegistry', () => {
     registry.unregisterModel(uri);
     finish();
     await vi.advanceTimersByTimeAsync(0);
-    expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'recovery.md', 'latest edit\n', 'old\n');
+    expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'recovery.md', 'latest edit\n');
   });
 
   it('clears an older recovery write only after it completes and the disk save is acknowledged', async () => {
@@ -757,7 +769,8 @@ describe('TextModelRegistry', () => {
     expect(await saving).toBe('saved\n');
     expect(registry.getDiskValue(uri)).toBe('saved\n');
     expect(registry.isDirty(uri)).toBe(true);
-    await vi.waitFor(() => expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'late-edit.md', 'saved\nnew edit\n', 'saved\n'));
+    await vi.waitFor(() => expect(fileMocks.saveBuffer).toHaveBeenLastCalledWith('project', 'workspace', 'late-edit.md', 'saved\nnew edit\n'));
+    await vi.waitFor(() => expect(fileMocks.drafts.get('late-edit.md')?.base).toBe('saved\n'));
   });
 
   it('a disk reload is not an undo step: undo takes back only your own edit', async () => {
