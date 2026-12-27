@@ -10,6 +10,7 @@ import { useAvatarTheme } from '../lib/avatarTheme'
 import { AgentContactStatusMark } from './AgentContactStatusMark'
 import { agentStatusHasMark } from '@/lib/agentStatusMark'
 import { useAvatarIdentity } from '../lib/avatarIdentity'
+import { useCapability } from '../lib/installationCapabilities'
 
 export interface AvatarProps {
   name: string
@@ -45,6 +46,14 @@ function AgentStatusCorner({ status, avatarSize }: { status: AgentDisplayStatus;
       <AgentContactStatusMark tone={status} size={size} className={solid ? undefined : 'av-status__glyph'} />
     </span>
   )
+}
+
+// @@@ai-content-mark - where the installation declares `ai_content_label`, an agent's face says "AI生成" beside what it
+// wrote (《人工智能生成合成内容标识办法》 art. 4; GB 45438-2025 5.6: words naming both AI and generation, shown with the
+// content). Faces smaller than a message's are inline indicators, too small to read it on.
+function AiContentMark() {
+  const { t } = useTranslation('common')
+  return useCapability('ai_content_label') ? <span className="av-ai">{t('aiContentMark')}</span> : null
 }
 
 /** A face by identity. A topic's chat id is no identity of its own: it is drawn as its TopicMark. */
@@ -130,6 +139,7 @@ function Face({
   return (
     <div style={frameStyle} data-agent={agent ? '' : undefined}>
       {renderPortrait()}
+      {agent && px >= AVATAR_PX.sm ? <AiContentMark /> : null}
       {agentStatus ? (
         <AgentStatusCorner status={agentStatus} avatarSize={px} />
       ) : null}
