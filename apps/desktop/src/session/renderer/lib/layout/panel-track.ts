@@ -16,6 +16,10 @@ import { playSpring } from './panel-clock';
  *    and inert.
  *  · Between two open sizes content is its drawn size in every frame; one that does not reflow keeps the wider until it
  *    lands.
+ *  · At rest beside slots the fill's content holds its size, as a slot's box does. A track that got shorter clips it
+ *    until it is placed again (a ResizeObserver: after the layout), ❌ content laid out at what the slots' old sizes leave:
+ *    a sliver no frame draws, which what reads a box then keeps (an App page folded away 17px wide). A fill alone follows
+ *    its box: nothing is written on it as it resizes.
  */
 
 /**
@@ -307,7 +311,7 @@ export class PanelTrack {
     if (role === 'slot') nodes.place.style[size] = `${target.size}px`;
     this.mark(nodes.place);
     if (target.content !== undefined) nodes.content.style[size] = `${target.content}px`;
-    else if (!gone) nodes.content.style[size] = role === 'slot' ? '100%' : '';
+    else if (!gone) nodes.content.style[size] = role === 'slot' ? '100%' : this.slots.length ? `${target.size}px` : '';
     else if (kept > 0) nodes.content.style[size] = `${kept}px`;
     nodes.content.style[near] = nodes.content.style[far] = '';
     nodes.window.style.maskImage = '';
