@@ -128,7 +128,7 @@ export const customModelMetaSchema = z.object({
   disabledModels: modelEntriesSchema.optional(),
   /** Last nonempty provider list, for editing the connection. It does not enable any models. */
   catalogModels: z.array(z.string()).min(1).optional(),
-  /** The context window that list states for each model that has one: what a model with no input limit set runs with. */
+  /** The input window that list gives each model it states one for: what a model with no input limit set runs with. */
   catalogWindows: z.record(z.string(), z.number().int().positive()).optional(),
   routes: z.array(customModelRouteSchema).max(100)
     .refine((routes) => new Set(routes.map(({ id }) => id)).size === routes.length, 'Route IDs must be unique').optional(),

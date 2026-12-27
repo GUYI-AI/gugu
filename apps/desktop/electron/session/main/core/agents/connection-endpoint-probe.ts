@@ -22,14 +22,24 @@ function endpointRequest(input: Endpoint) {
   return { root, headers };
 }
 
-/** What the providers that state a model's window call it: DeepSeek, Kimi, Anthropic, Gemini. */
-const WINDOW_FIELDS = ['context_window', 'context_length', 'max_input_tokens', 'inputTokenLimit'];
+/** How providers name a model's window: Anthropic and Gemini state input alone; DeepSeek and Kimi count output in it too. */
+const INPUT_FIELDS = ['max_input_tokens', 'inputTokenLimit'];
+const TOTAL_FIELDS = ['context_window', 'context_length'];
+/** Left for the answer out of a window that counts it: Claude Code's `max_tokens`; at most a quarter of a small window. */
+const OUTPUT_RESERVE = 32_000;
 
-/** The context windows a model list states, by model id; nothing for a list that states none. */
+const statedTokens = (entry: object, fields: string[]) => fields.map((field) => Reflect.get(entry, field) as unknown)
+  .find((value): value is number => Number.isSafeInteger(value) && (value as number) > 0);
+
+function inputWindow(entry: object): number | undefined {
+  const total = statedTokens(entry, TOTAL_FIELDS);
+  return statedTokens(entry, INPUT_FIELDS) ?? (total && total - Math.min(OUTPUT_RESERVE, Math.floor(total / 4)));
+}
+
+/** The input windows a model list states, by model id; nothing for a list that states none. */
 function listedWindows(entries: readonly { id: string }[], name: (id: string) => string): { windows?: Record<string, number> } {
   const windows = entries.flatMap((entry) => {
-    const window = WINDOW_FIELDS.map((field) => Reflect.get(entry, field) as unknown)
-      .find((value): value is number => Number.isSafeInteger(value) && (value as number) > 0);
+    const window = inputWindow(entry);
     return window ? [[name(entry.id), window] as const] : [];
   });
   return windows.length ? { windows: Object.fromEntries(windows) } : {};

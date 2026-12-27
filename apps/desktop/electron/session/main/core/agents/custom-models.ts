@@ -280,7 +280,7 @@ function savedCatalog(input: SaveCustomModel, apiUrl: string, prior: CustomModel
   return { catalogModels, catalogWindows };
 }
 
-/** A model with no input limit set runs with the window the provider's list states, else what the engine assumes. */
+/** A model with no input limit set runs with the input window from the provider's list, else what the engine assumes. */
 function withListedWindows<Meta extends CustomModelMeta>(meta: Meta): Meta {
   return { ...meta, models: meta.models.map((entry) => {
     const listed = meta.catalogWindows?.[entry.id];

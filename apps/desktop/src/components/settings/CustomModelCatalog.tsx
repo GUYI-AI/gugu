@@ -144,14 +144,13 @@ export function CustomModelCatalog({ list, available, enabled, entries, onChange
 }
 
 /** The same three token fields edit a single model or the selected catalog models. */
-export function ModelTokenLimits({ input, field, choose, settle, adjusted, catalog, hint }: {
+export function ModelTokenLimits({ input, field, choose, settle, adjusted, hint }: {
   input: number | undefined;
-  /** `listed`: the window the provider's list states, which an empty input limit runs with. */
+  /** `listed`: the input window from the provider's list, which an empty input limit runs with. */
   field: (key: LimitKey) => { value: number | undefined; text: string; placeholder?: string; listed?: number };
   choose: (key: LimitKey, text: string, value: number | undefined | null) => void;
   settle: (input?: number) => void;
   adjusted?: string;
-  catalog?: boolean;
   hint?: string;
 }) {
   const { translate } = useSessionMessages();
@@ -171,7 +170,7 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
         aria-invalid={parseTokenLimit(text) === null ? true : undefined} placeholder={placeholder}
         onChange={event => choose(key, event.target.value, parseTokenLimit(event.target.value))}
         onBlur={key === 'maxOutput' ? undefined : event => { if (!leftForSave(event)) settle(); }} />
-      <span className={catalog ? 'gg-model-limit-presets flex-wrap' : 'gg-model-limit-presets'}>
+      <span className="gg-model-limit-presets">
         {presets.map(([label, tokens]) => <Button key={tokens} type="button" size="sm" variant="ghost" aria-pressed={value === tokens}
           onClick={() => { choose(key, label, tokens); if (key === 'contextWindow') settle(tokens); }}>{label}</Button>)}
       </span>
@@ -189,7 +188,7 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
 
 export function CatalogModelFields({ entries, windows, onChange, fastSupported, persistentSupported, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
-  /** The stated window of each of those models, in the same order. */
+  /** The listed input window of each of those models, in the same order. */
   windows: readonly (number | undefined)[];
   /** Fast is a request field of the OpenAI protocols: off and disabled when the address speaks neither (as in one model's form). */
   fastSupported: boolean;
@@ -308,7 +307,7 @@ export function CatalogModelFields({ entries, windows, onChange, fastSupported, 
         </div>
       </fieldset>
     </div>}
-    <ModelTokenLimits catalog input={sameValue(entry => entry?.contextWindow).value}
+    <ModelTokenLimits input={sameValue(entry => entry?.contextWindow).value}
       field={field} choose={choose} settle={settle} adjusted={adjusted.map(formatTokenLimit).join(' / ')} />
   </>;
 }

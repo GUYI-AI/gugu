@@ -421,13 +421,15 @@ it('missing local credentials remain visible and fail on the running device', as
 });
 it('runs a model with no input limit set on the window its provider lists, and a set limit still wins', async () => {
   const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'listed' }, { id: 'declared', contextWindow: 64_000 }, { id: 'unstated' }] });
-  stubTransport(vi.fn(async () => Response.json({ data: [{ id: 'listed', context_window: 1_048_576 }, { id: 'declared', context_length: 256_000 }, { id: 'unstated' }] })));
-  const windows = { listed: 1_048_576, declared: 256_000 };
+  stubTransport(vi.fn(async () => Response.json({ data: [{ id: 'listed', context_window: 1_048_576, max_output_tokens: 393_216 }, { id: 'declared', context_length: 256_000 },
+    { id: 'input-only', max_input_tokens: 200_000, context_window: 232_000 }, { id: 'small', context_length: 8_192 }, { id: 'unstated' }] })));
+  // A window that counts output leaves room for the answer; an input limit is taken as stated.
+  const windows = { listed: 1_016_576, declared: 224_000, 'input-only': 200_000, small: 6_144 };
   expect(await testCustomModel({ connectionId: record.id })).toMatchObject({ kind: 'listed', windows });
   // Kept with the connection for the form's placeholder; the saved models stay as the person set them.
   expect(await storedCustomModel(record.id)).toMatchObject({ catalogWindows: windows, models: [{ id: 'listed' }, { id: 'declared', contextWindow: 64_000 }, { id: 'unstated' }] });
   expect((await storedCustomModel(record.id))?.models[0]).not.toHaveProperty('contextWindow');
-  for (const [id, window] of [['listed', 1_048_576], ['declared', 64_000], ['unstated', undefined]] as const) {
+  for (const [id, window] of [['listed', 1_016_576], ['declared', 64_000], ['unstated', undefined]] as const) {
     session(id, 'codex', customModelOptionId({ connectionId: record.id, modelId: id }));
     expect((await resolveCustomModel('codex', id))?.capabilities?.contextWindow).toBe(window);
   }
