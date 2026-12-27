@@ -540,7 +540,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       deps.signal.throwIfAborted()
       run.setStep('login', { status: 'skipped', skippedBecause: 'alreadySignedIn' })
       run.update(draft => {
-        draft.result = { userId, deviceId, email: verified.email ? sshAccountLabel({ userId, email: verified.email }) : null, others: [], hostname: found.hostname, alreadySignedIn: true }
+        draft.result = { userId, deviceId, email: sshAccountLabel({ userId, email: verified.email }), others: [], hostname: found.hostname, alreadySignedIn: true }
         draft.finished = true
       })
       return run.snapshot()
@@ -566,7 +566,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     const machine = run.snapshot().machine
     run.update((draft) => {
       draft.result = {
-        email: outcome.email ? sshAccountLabel({ userId: outcome.userId, email: outcome.email }) : null,
+        email: sshAccountLabel({ userId: outcome.userId, email: outcome.email }),
         others: outcome.others.map(safeSshText),
         hostname: found.hostname,
         userId: outcome.userId,
