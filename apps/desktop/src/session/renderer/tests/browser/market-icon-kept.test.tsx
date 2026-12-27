@@ -1,8 +1,20 @@
-// A market icon from another site is drawn from its address once; every later draw is from this device's copy.
+// A public market icon is drawn from its address once; every later draw is from this device's copy.
 import { act } from 'react'
+import { page } from 'vitest/browser'
+import '@/i18n/registerMainCatalog'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+import '@renderer/features/apps/panel/app-store.css'
+import '@renderer/features/apps/panel/apps-panel.css'
+import '@renderer/features/apps/skill-market/skill-market.css'
+import { PhoneMarketRow } from '@/mobile/market/PhoneMarketList'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '@/lib/replica'
 import { keepMarketIcon, marketIcon } from '@/lib/files/webImage'
+import { DesktopAppMarket } from '@renderer/features/apps/panel/desktop-app-market'
+import { MarketShell } from '@renderer/features/apps/panel/market-rail'
+import { EXTENSION_API_VERSION, parseExtensionManifest } from '@shared/extensions/manifest'
+import type { MarketListItem } from '@shared/extensions/market'
 import { MarketAppIcon } from '@renderer/features/apps/panel/market-app-icon'
 import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
@@ -12,7 +24,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 const fetched = vi.fn(async (_url: string) => new Blob([Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0))], { type: 'image/png' }))
 vi.mock('@/platform', async original => {
   const real = await original<{ platform: object }>()
-  return { ...real, platform: { ...real.platform, fetchWebImage: (url: string) => fetched(url) } }
+  return { ...real, platform: { ...real.platform, kind: 'electron', fetchWebImage: (url: string) => fetched(url) } }
 })
 
 let harness: ReturnType<typeof createReactHarness> | undefined
@@ -27,7 +39,73 @@ const show = async (address: string, kept: boolean) => {
   return drawn()!.getAttribute('src')!
 }
 
-describe('market icons from other sites', () => {
+describe('market icons', () => {
+  it('keeps the original unframed 32px phone App icon when using the saved image', async () => {
+    const address = `data:image/png;base64,${PNG}#phone`
+    await keepMarketIcon(address)
+    harness = createReactHarness()
+    await harness.render(<PhoneMarketRow testId="phone-market-app" name="Notes"
+      icon={<MarketAppIcon name="Notes" iconUrl={address} kept plain />} />)
+    await expect.poll(() => drawn()?.naturalWidth).toBeGreaterThan(0)
+    const image = drawn()!
+    expect(image.src).toMatch(/^blob:/)
+    expect(image.getBoundingClientRect()).toMatchObject({ width: 32, height: 32 })
+    expect(getComputedStyle(image.parentElement!).boxShadow).toBe('none')
+  })
+
+  it('can keep a desktop icon on a later visit after its first save timed out', async () => {
+    const address = `data:image/png;base64,${PNG}#timeout`
+    fetched.mockRejectedValueOnce(new Error('timeout'))
+    await keepMarketIcon(address)
+    expect(fetched).toHaveBeenCalledTimes(1)
+    await keepMarketIcon(address)
+    expect(fetched).toHaveBeenCalledTimes(2)
+    expect(marketIcon.peekValue(address)).toMatch(/^blob:/)
+  })
+
+  it('shares one saved App icon between the featured card and the list after reopening and restarting', async () => {
+    await page.viewport(1280, 850)
+    const manifest = parseExtensionManifest({
+      id: 'notes', version: '1.0.0', name: 'Notes', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
+      entry: 'index.html', contributes: { tabs: [{ name: 'main', title: 'Notes' }] },
+    })
+    const open = async (iconUrl: string) => {
+      const item: MarketListItem = {
+        manifest,
+        ref: { extensionId: manifest.id, version: manifest.version },
+        cloud: {
+          version: manifest.version, iconUrl, publishedAt: '2026-10-01', firstPublishedAt: '2026-10-01',
+          bundleSha256: 'a'.repeat(64), bundleBytes: 10, apiVersion: manifest.apiVersion, minAppVersion: '0.1.0',
+          releaseNotes: '', deprecated: null, compat: null, newerNeedsApp: null, featured: false, firstRun: false,
+          source: { repo: 'example/notes', path: '.', commit: 'c'.repeat(40) },
+        },
+      }
+      harness = createReactHarness()
+      Object.assign(harness.container.style, { width: '1080px', height: '760px' })
+      await harness.render(<div className="mk"><MarketShell tabs={<span>Apps</span>}>
+        <DesktopAppMarket shelf={{ status: 'ready', items: [item], query: '', invalid: [], total: 1, page: 0, hasMore: false, loadingMore: false }}
+          query="" category="all" onCategoryChange={() => {}} scores={null} statusOf={() => ({})} onOpen={() => {}}
+          resourceOf={extensionId => ({ kind: 'app', target: { kind: 'app-detail', extensionId } })} sentinelRef={null} stale={null} />
+      </MarketShell></div>)
+      const images = () => [...harness!.container.querySelectorAll<HTMLImageElement>('.mk-market-extension-icon img[data-loaded="true"]')]
+      await expect.poll(() => images().length).toBe(2)
+      return images().map(image => image.src)
+    }
+    const address = `data:image/png;base64,${PNG}#notes`
+    await open(address)
+    await expect.poll(() => marketIcon.peekValue(address)).toMatch(/^blob:/)
+    harness!.cleanup({ keepReads: true })
+    harness = undefined
+    expect((await open(address)).every(src => src.startsWith('blob:'))).toBe(true)
+    leave()
+    queryClient.clear()
+    expect((await open(address)).every(src => src.startsWith('blob:'))).toBe(true)
+    expect(fetched).toHaveBeenCalledTimes(1)
+    leave()
+    await open(address + '-next')
+    await expect.poll(() => fetched.mock.calls.length).toBe(2)
+  })
+
   it('reads the address once, then draws the kept copy', async () => {
     const address = `data:image/png;base64,${PNG}`
     expect(await show(address, true)).toBe(address)
@@ -65,7 +143,7 @@ describe('market icons from other sites', () => {
     expect(drawn()!.getAttribute('src')).toMatch(/#avatar$|^blob:/)
   })
 
-  it('leaves our own download site’s icons to the page', async () => {
+  it('leaves icons outside the public cache to the page', async () => {
     const address = `data:image/png;base64,${PNG}#own`
     expect(await show(address, false)).toBe(address)
     leave()
