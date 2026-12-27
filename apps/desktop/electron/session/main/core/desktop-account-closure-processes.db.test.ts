@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -47,7 +47,8 @@ async function database<T>(owner: string, use: (connection: ReturnType<typeof op
 }
 
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'closure-accounts-'))
+  // The erase refuses a folder reached through a link, and macOS' temporary folder is one (/var).
+  root = mkdtempSync(join(realpathSync(tmpdir()), 'closure-accounts-'))
   paths.userData = join(root, 'userData')
   vi.stubEnv('GUGU_HOME', machine())
   agents(machineEnv(), [A, B])
