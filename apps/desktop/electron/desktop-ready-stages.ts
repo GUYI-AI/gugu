@@ -212,8 +212,10 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       await boot.ready
     }
     startHostRuntime()
-    if (SERVER_MODE) await launchServer(sessionHostBoot)
-    else launchDesktop()
+    if (SERVER_MODE) return launchServer(sessionHostBoot)
+    launchDesktop()
+    // @@@boot-smoke scripts/appimage-boot-smoke.sh and windows-boot-smoke.mjs wait for these words.
+    createLogger('window').info('window boot OK')
   }
   return startDesktop
 }
