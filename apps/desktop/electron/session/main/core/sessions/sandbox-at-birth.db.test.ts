@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -145,6 +145,14 @@ describe('what a sandboxed start may write', () => {
     expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
+  });
+
+  it('is refused where the session\'s folder has become a link to somewhere else', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    await mkdir(elsewhere);
+    await rm(cwd, { recursive: true });
+    await symlink(elsewhere, cwd);
+    await expect(start({})).rejects.toThrow('现在指向了别处');
   });
 
   it('reads of what Gugu wrote only what is this start\'s', async () => {
