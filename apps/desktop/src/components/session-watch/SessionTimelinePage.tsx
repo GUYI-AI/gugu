@@ -147,7 +147,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const wakeFailed = cloudAsleep && wakeIssue !== null
   // 叫不醒和积分用完,页头已经带着重试 / 充值;这里补页头说不全的:到期带续费、收回,和两句提醒。
   const cloudTalk = useCloudComputerTalk(local ? null : device.device_id, { wakeFailed: false, wake: retryWake })
-  const shownTalk = cloudTalk && (cloudTalk.kind === 'tip' || (!answering && !wakeCreditPrompt(wakeIssue?.kind, answering))) ? cloudTalk : null
+  const shownTalk = !answering && !wakeCreditPrompt(wakeIssue?.kind, answering) ? cloudTalk : null
   const connection = local && !hostSilent ? 'online' as const : connectionStateOf({
     answering,
     deviceOnline: local || device.is_online,
@@ -156,7 +156,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     cloudWakeFailed: wakeFailed,
   })
   // 买来的那台干不了活时话在对话里说,❌ 再让人「打开咕咕检查网络」。
-  const offlineHelp = connection === 'device_offline' && shownTalk?.kind !== 'trouble'
+  const offlineHelp = connection === 'device_offline' && !shownTalk
   const drawnInputIds = mobile ? [...hostedInputIds(conversation.queuedPrompts, conversation.turns)] : undefined
 
   // 提醒**不在这一页**发:它挂在看管入口的根上(useAgentWatchAlerts),这样在机器列表、
@@ -206,7 +206,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
         state={connection}
         word={connection !== 'device_offline' && (wakeFailed || hostSilent) ? tc('connection.unreachable') : undefined}
         lastSeenAt={device.last_seen_at}
-        detail={shownTalk?.kind === 'trouble' ? null : wakeCredit?.text ?? (wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null)}
+        detail={shownTalk ? null : wakeCredit?.text ?? (wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null)}
         testId="agent-watch-connection-status"
       />
     ) : undefined,

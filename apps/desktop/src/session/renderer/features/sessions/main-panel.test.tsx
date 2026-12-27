@@ -30,7 +30,7 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHos
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => state.deviceId } }));
 vi.mock('@renderer/lib/machine-clients', () => ({ machineLinkState: () => state.link }));
 vi.mock('./workspace-backend/workspace-surface', () => ({ workspaceReachLabel: () => state.reach }));
-const bought = vi.hoisted(() => ({ talk: null as null | { kind: 'trouble' | 'tip'; text: string; action?: { label: string; run: () => void } } }));
+const bought = vi.hoisted(() => ({ talk: null as null | { text: string; action?: { label: string; run: () => void } } }));
 vi.mock('@/components/cloudComputer/talk', () => ({ useCloudComputerTalk: () => bought.talk }));
 vi.mock('@renderer/features/apps/apps-location', () => ({ openAppsLocation: vi.fn() }));
 vi.mock('./use-cloud-computer-gate', () => ({ useCloudComputerGate: () => state.cloud ? { label: 'Cloud', deviceId: 'mac-1', failure: wake.code ? { reason: 'refused', code: wake.code, message: 'private diagnostic' } : null } : null }));
@@ -88,13 +88,13 @@ describe('a session whose machine does not answer', () => {
   // A bought computer that cannot work is not one to go and open: the block says what stops it, with what can be done.
   it('says what stops a bought cloud computer, ahead of the offline words and of waking it', () => {
     const renew = vi.fn();
-    bought.talk = { kind: 'trouble', text: 'expired', action: { label: 'renew', run: renew } };
+    bought.talk = { text: 'expired', action: { label: 'renew', run: renew } };
     state.kind = 'project-mounting'; state.cloud = true;
     render();
     expect(body()).toBe('expiredrenew');
     act(() => container.querySelector('button')!.click());
     expect(renew).toHaveBeenCalledOnce();
-    bought.talk = { kind: 'tip', text: 'ends soon' };
+    bought.talk = null;
     render();
     expect(container.textContent).toBe('remoteHost.status.waking');
   });

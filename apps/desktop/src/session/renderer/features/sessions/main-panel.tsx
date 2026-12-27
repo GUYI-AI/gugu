@@ -171,12 +171,11 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   const cloud = useCloudComputerGate(projectId, sessionId, kind);
   // 买来的那台干不了活(到期、收回、积分用完):说的是这件事。叫醒没成的原因仍由下面的叫醒那一屏说。
   const boughtId = machineRegistry.machineOf(projectId) ?? null;
-  const cloudTalk = useCloudComputerTalk(boughtId, {
+  const cloudTrouble = useCloudComputerTalk(boughtId, {
     wakeFailed: false,
     wake: () => { if (boughtId) void remoteHostsStore.wakeCloudComputer(boughtId); },
     manage: () => openAppsLocation({ tab: 'computer' }),
   });
-  const cloudTrouble = cloudTalk?.kind === 'trouble' ? cloudTalk : null;
   useOwnedAgentEntries();
   // 别的机器上的会话、那台此刻够不着(离线 / 开机恢复时线刚通又断):说它离线,❌ 一直转「正在准备文件」或摆一块
   // 「准备失败」。线通了由 view.tsx 那一处照常准备(准备只有那一个入口)。

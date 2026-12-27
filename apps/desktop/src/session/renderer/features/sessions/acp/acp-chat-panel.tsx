@@ -72,7 +72,6 @@ import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
 import { useCloudComputerTalk } from '@/components/cloudComputer/talk';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
-import { CloudComputerTalkLine } from '@/components/cloudComputer/TalkLine';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
 import { readOpenedImageThumbnail } from '@/components/session-watch/opened-output-open';
@@ -333,12 +332,11 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const syncing = useSelect(sessionStreams, streams => !!machine && !!activeSessionId && !machineLinkLabel
     && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
   const wakeMachine = useCallback(() => { if (machine) void remoteHostsStore.wakeCloudComputer(machine); }, [machine]);
-  const cloudTalk = useCloudComputerTalk(machine, {
+  const cloudTrouble = useCloudComputerTalk(machine, {
     wakeFailed: !!machine && remoteHostsStore.wakeFailure(machine) !== null,
     wake: wakeMachine,
     manage: () => openAppsLocation({ tab: 'computer' }),
   });
-  const cloudTrouble = cloudTalk?.kind === 'trouble' ? cloudTalk : null;
   useEffect(() => {
     if (store?.loadError) log.error('Session condition failure', { sessionId: store.sessionId, error: store.loadError });
   }, [store, store?.loadError]);
@@ -868,7 +866,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             state={store.chatState}
             composer="slot"
             historySyncLabel={syncing ? translate('session.syncingHistory') : undefined}
-            bandNotice={cloudTalk?.kind === 'tip' ? <CloudComputerTalkLine talk={cloudTalk} /> : undefined}
             composerPlacement={store.isEmpty ? 'center' : 'bottom'}
             stickToBottom
             onReady={handleReady}
