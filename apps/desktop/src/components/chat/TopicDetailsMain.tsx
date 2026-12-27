@@ -100,7 +100,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
   const exit = <TopicExitAction confirming={confirmLeave} leaving={leaving} error={error}
     canLeave={Boolean(currentUserId)} phone={Boolean(onClose)} onConfirm={setConfirmLeave} onLeave={leave} />
   const actions = { activeChat: chat, onSetNotificationLevel, onTogglePinned }
-  const webhookEntry = <TopicWebhookEntry chatId={chat.id} source={source} settings={settings} onOpen={() => push('webhooks')} />
+  const webhookEntry = <TopicWebhookEntry chatId={chat.id} source={source} settings={settings} phone={onClose !== undefined} onOpen={() => push('webhooks')} />
   if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={<>{webhookEntry}{exit}</>}>
     <div className="gg-room-identity">
       <div className="gg-room-name gg-phone-topic-name">
