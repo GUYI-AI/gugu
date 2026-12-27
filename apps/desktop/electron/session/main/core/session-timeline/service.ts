@@ -795,11 +795,6 @@ export function unsubscribeSessions(subscriptionId: string): void {
   unwatchSessionsWhenIdle();
 }
 
-export function unsubscribeAllSessions(): void {
-  sessionsSubscriptions.clear();
-  unwatchSessionsWhenIdle();
-}
-
 type InputAdmissionResult = SessionTimelineResult<{ accepted: 'started' | 'queued'; clientMessageId?: string; admission: 'accepted' }>;
 const admittingInputs = new Map<string, { input: InputAdmissionPayload; result: Promise<InputAdmissionResult> }>();
 

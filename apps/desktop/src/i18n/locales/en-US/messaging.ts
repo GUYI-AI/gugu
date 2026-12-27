@@ -4,7 +4,7 @@ export default {
   "save": {
     "running": "Downloading…",
     "done": "Saved",
-    "keepOpen": "keep Gugu open",
+    "keepOpen": "keep {{brand}} open",
     "cancel": "Cancel"
   },
   "composerExpressions": {
@@ -20,7 +20,7 @@ export default {
     "add": "Add {{name}} to draft",
     "loading": "Loading…"
   },
-  "customerSupport": { "solved": "Solved", "unresolved": "Still not working", "newFeedback": "New feedback", "expired": "This question is no longer awaiting confirmation.", "failed": "Could not confirm this question. Please try again." },
+  "customerSupport": { "notice": { "credits": "Credits added", "expired": "Membership ended", "fixed": "Your issue is fixed", "creditsText": "+{{amount}} credits", "expiredText": "Your membership ended on {{date}}.", "fixedText": "The issue you reported on {{date}} is fixed: “{{words}}”", "invite": "Invite reward", "update": "Update to the latest version to get it", "seeCredits": "View credits", "seeMembership": "View membership" }, "solved": "Solved", "unresolved": "Still not working", "newFeedback": "New feedback", "expired": "This question is no longer awaiting confirmation.", "failed": "Could not confirm this question. Please try again." },
   "humanDm": { "notFriends": "This person isn’t in your contacts.", "addFriend": "Add contact" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {
@@ -33,7 +33,7 @@ export default {
     },
     "fallbackName": "Agent",
     "hostStale": {
-      "hint": "This Agent's device runs an older Gugu, so some activity may be missing.",
+      "hint": "This Agent's device runs an older {{brand}}, so some activity may be missing.",
       "label": "Host outdated"
     },
     "offlineWarning": "Currently offline and may not respond promptly",
@@ -86,7 +86,7 @@ export default {
         "openSession": "Open session",
         "sessionUnavailable": "This Agent’s session could not be found."
       },
-      "undelivered": "Not delivered yet: no running Gugu instance holds this Agent. The message will be read once that instance is open."
+      "undelivered": "Not delivered yet: no running {{brand}} instance holds this Agent. The message will be read once that instance is open."
     }
   },
   "announcement": {
@@ -300,9 +300,6 @@ export default {
       "cloudAgentGroupUnsupported": "Cloud Agents cannot join group chats yet",
       "removeMemberFailed": "Could not remove this member. You may not have permission, or the member may have already left.",
       "setListenModeFailed": "Could not change the listen mode. The setting is unchanged."
-    },
-    "runtimeOpen": {
-      "opened": "Agent runtime window opened"
     }
   },
   "common": {
@@ -336,7 +333,7 @@ export default {
 
     "fileUnavailable": "File unavailable right now",
     "fileIntegrity": "This file failed verification: its bytes don't match its checksum, so it wasn't opened",
-    "fileServerOutdated": "The Gugu on this machine is too old. Update it to open files.",
+    "fileServerOutdated": "The {{brand}} on this machine is too old. Update it to open files.",
     "fileNoAccess": "You no longer have access to this file",
     "fileUpdated": "This file was updated; open it again",
     "holderOffline": "{{machine}} is offline. This file opens when it is back online.",
@@ -408,11 +405,11 @@ export default {
     "sessionInput": {
       "composerNotReady": "The agent input is not ready yet. The draft is kept.",
       "accountNotReady": "Agent input for the current account is not ready yet.",
-      "notConfirmed": "The agent has not confirmed receipt of this message. Gugu will retry automatically."
+      "notConfirmed": "The agent has not confirmed receipt of this message. {{brand}} will retry automatically."
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "Gugu on {{machine}} is too old. Update it, then create the agent again."
+        "host_outdated": "{{brand}} on {{machine}} is too old. Update it, then create the agent again."
       }
     },
     "notInGroup": "Not in this group",
@@ -664,7 +661,7 @@ export default {
       "copyInstructions": "Copy connection instructions",
       "instructionsCopied": "Connection instructions copied",
       "tokenPlaceholder": "(the key shown when the bot was created or its key regenerated)",
-      "instructions": "You are joining a Gugu group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nFile downloads: {{root}}/file/bot<key>/<file_path>\nThe key is part of both addresses. If your platform stores the key for you and fills it in only at registered addresses, register both, or their common start {{root}}/. If the download address is missing, file downloads answer 404. Fill the key in as it is, without encoding its colon.\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates(offset) every 30 seconds to fetch messages; set offset to the largest update_id you have seen + 1. Messages not fetched are kept for 24 hours.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. A 429 means too fast: wait parameters.retry_after seconds and call again. Ready-made libraries (grammY and others) poll continuously, so they will see 429s; that is normal, and they wait retry_after themselves.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// On the way out, bot.stop() confirms the offset once more; within 30 seconds that call answers 429, but the offset is already confirmed, so catch it\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "You are joining a {{brand}} group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nFile downloads: {{root}}/file/bot<key>/<file_path>\nThe key is part of both addresses. If your platform stores the key for you and fills it in only at registered addresses, register both, each up to where the key starts, including bot: {{root}}/bot and {{root}}/file/bot . If the download address is missing, file downloads answer 404. Fill the key in as it is, without encoding its colon.\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates in a loop with timeout=50 and an HTTP timeout longer than 50 seconds. It returns as soon as a message arrives, or returns an empty array after 50 seconds. Process each batch, then call again with offset set to the highest update_id you processed plus 1. If the array is empty, call again immediately with the same offset. Unconfirmed messages are kept for 24 hours. Keep one long poll open per key. A second long poll ends the first with HTTP 409.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. Send files and pictures with sendDocument (multipart/form-data, the file in the document field); there is no sendPhoto.\n6. Libraries such as grammY wait for messages automatically. If your platform cannot keep a connection open, omit timeout or set timeout=0 and call getUpdates every 30 seconds. On a 429, wait parameters.retry_after seconds before trying again.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// bot.stop() confirms the offset with a short poll. Within 30 seconds of another short poll, it still confirms the offset, so you can ignore this 429.\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "Profile",
       "lastPoll": "Last connected",
       "neverPolled": "Not connected yet",
@@ -903,7 +900,7 @@ export default {
       "saveSticker": "Save as sticker",
       "copy": "Copy",
       "copyLink": "Copy link",
-      "openLink": "Open in Gugu browser",
+      "openLink": "Open in {{brand}} browser",
       "openLinkSystem": "Open in system browser",
       "selectText": "Select text",
       "delete": "Delete",
@@ -1039,7 +1036,7 @@ export default {
     "noResults": "No matching chats",
     "nothingToSend": "Nothing to send",
     "reason": {
-      "refused": "Gugu's own files cannot be shared here",
+      "refused": "{{brand}}'s own files cannot be shared here",
       "tooLarge": "over 100 MB",
       "unreadable": "could not be read"
     },

@@ -51,9 +51,3 @@ export function useAuiCopy() {
     noteLabel: t('assistantUi.tool.noteLabel'),
   }
 }
-
-/** 工具分组折叠行的「N 次工具调用」。数字进插值，❌ 不用字符串拼 —— 各语言语序不同。 */
-export function useToolGroupLabel(count: number): string {
-  const { t } = useTranslation('main')
-  return t('assistantUi.tool.groupCount', { count })
-}

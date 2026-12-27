@@ -94,7 +94,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     const recipients = Array.isArray(args.to_user_ids) ? await Promise.all(args.to_user_ids.map(userId)) : []
     await chatAccess.beforeWrite(id, recipients)
     const source = await chatAccess.message(sourceAddress, id, 'reuse source')
-    if (source.thread_root_id) throw new Error('message_send: reuse is only available on the main timeline')
+    if (source.thread_root_id || source.is_whisper) throw new Error('message_send: reuse is only available for a public image on this chat’s main timeline')
     const replyToMessageId = source.id
     const caption = typeof args.text === 'string' ? args.text.trim() : ''
     const messageId = stableId('phone-reuse-sticker', agent.agentUserId, job.id, callId)
@@ -123,11 +123,11 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
     const body = text(args.text, 'text')
-    const { replyToMessageId, recipients } = await chatAccess.sendTarget(args, id, userId)
+    const { replyToMessageId, recipients, isWhisper } = await chatAccess.sendTarget(args, id, userId)
     const notice = id === agent.chatId && (!recipients?.length || recipients.includes(store.state.ownerId)) && deviceId
       ? recordPhoneOwnerNotice(store, job, agent, deviceId, callId, body) : null
     const messageId = notice?.publicationId ?? stableId('phone-message', agent.agentUserId, job.id, callId)
-    const message = { id: messageId, chatId: id, agentUserId: agent.agentUserId, sessionId: agent.sessionId, usedGroups: [...(job.usedGroups ?? [])], permissionRequirements: structuredClone(job.permissionRequirements ?? []), toUserIds: recipients, content: body, replyToMessageId, isWhisper: args.whisper === true }
+    const message = { id: messageId, chatId: id, agentUserId: agent.agentUserId, sessionId: agent.sessionId, usedGroups: [...(job.usedGroups ?? [])], permissionRequirements: structuredClone(job.permissionRequirements ?? []), toUserIds: recipients, content: body, replyToMessageId, isWhisper }
     const previous = store.state.outbox[messageId]
     if (previous && ['chatId', 'content', 'toUserIds', 'replyToMessageId', 'isWhisper'].some(key => JSON.stringify(previous[key]) !== JSON.stringify(message[key]))) throw new Error('phone message admission payload changed')
     store.state.outbox[messageId] ??= { ...message, status: 'pending', createdAt: new Date().toISOString() }
@@ -182,7 +182,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     },
     {
       name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. ' + RECIPIENTS_REQUIRED_RULE + ' With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
-      parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
+      parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean', description: 'Only you and one recipient see it. Whisper replies inherit privacy; false explicitly publishes.' },
         sticker_name: { type: 'string', maxLength: 64, description: 'Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.' },
         reuse_sticker_from: { type: 'string', maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
         file_path: { type: 'string', description: 'A file on this phone, as a phone tool or download_file returned it.' },

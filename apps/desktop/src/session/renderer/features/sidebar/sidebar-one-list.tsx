@@ -92,7 +92,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
   return (
     <>
       {pinned.length ? (
-        <div className="-mb-2 pt-2" data-sidebar-one-list-pinned="">
+        <div className="mb-[6px] flex flex-col" data-sidebar-one-list-pinned="">
           {pinned.map((pin) => <OneListSessionRow key={pin.sessionId} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
         </div>
       ) : null}

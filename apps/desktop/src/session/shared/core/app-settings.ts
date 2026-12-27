@@ -14,10 +14,6 @@ import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/envir
 import { COMMANDS } from '@shared/commands';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
 
-const projectSettingsSchema = z.object({
-  tmuxByDefault: z.boolean(),
-});
-
 const localProjectSettingsSchema = z.object({
   defaultProjectsDirectory: z.string(),
   writeAgentConfigToGitIgnore: z.boolean(),
@@ -102,6 +98,8 @@ const keyboardSettingsSchema = z.preprocess(withMergedKeys, z
 export const providerCustomConfigEntrySchema = z.object({
   extraArgs: z.string().optional(),
   env: z.record(z.string(), z.string()).optional(),
+  /** Run this harness's chat sessions inside the sandbox (off unless the person turns it on). */
+  sandbox: z.boolean().optional(),
 });
 
 export const providerConfigDefaults: Record<string, unknown> = {};
@@ -287,7 +285,6 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     autoReviewModel: autoReviewModelSchema,
     contextThresholds: contextThresholdsSchema,
     localProject: localProjectSettingsSchema,
-    project: projectSettingsSchema,
     sessions: sessionSettingsSchema,
     defaultAgent: defaultAgentSchema,
     newSessionMemory: newSessionMemorySchema,

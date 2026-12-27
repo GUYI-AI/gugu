@@ -7,7 +7,7 @@ import { sessionCoordinator } from '@/lib/sessionCoordinator'
 /**
  * @@@spaces - the account switcher's rows (desktop account processes, design §4; the phone, @@@phone-sign-ins): every account
  * signed in on this device (the kept page sign-ins), what each page said it is (personal, or which organization),
- * and the ones a switch found signed out. Personal first, then organizations by name: ⌘⌥1…9 take them in this order.
+ * and whether the server ended its sign-in. Personal first, then organizations by name: ⌘⌥1…9 take them in this order.
  */
 export type Space = {
   accountId: string
@@ -15,14 +15,13 @@ export type Space = {
   /** The organization's name; null for a personal account (and for one whose page has not said yet: its email shows). */
   name: string | null
   email: string | null
-  /** A switch to it found it signed out here: it needs signing in again. */
+  /** The server ended its sign-in (kept with the row): it needs signing in again. */
   signedOut: boolean
 }
 
 const log = rendererLogger('accounts/spaces')
 
 let listed: readonly ListedPageSignIn[] = []
-const signedOut = new Set<string>()
 let snapshot: readonly Space[] = []
 const listeners = new Set<() => void>()
 
@@ -32,7 +31,7 @@ const ordered = (a: Space, b: Space) => (a.kind === b.kind ? 0 : a.kind === 'per
 function publish(): void {
   snapshot = listed.map(row => ({
     accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'organization' ? row.space.name : null,
-    email: row.email, signedOut: signedOut.has(row.accountId),
+    email: row.email, signedOut: row.signedOut,
   })).sort(ordered)
   for (const listener of [...listeners]) listener()
 }
@@ -50,18 +49,15 @@ export const spaces = {
   getSnapshot: (): readonly Space[] => snapshot,
   /**
    * Shows that account (sessionCoordinator.switchAccount): the one shown now stays signed in. 'kept' when the person stays; 'needs-sign-in' when this
-   * device can no longer sign it in; it is marked so until it is shown again.
+   * device can no longer sign it in; its row says so until it is signed in again.
    */
   async switchTo(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
     const result = await sessionCoordinator.switchAccount(accountId)
-    if (result === 'needs-sign-in') signedOut.add(accountId)
-    else signedOut.delete(accountId)
     await spaces.refresh()
     return result
   },
   /** The shown account's page says what it is, for its row while another is shown. */
   describe(accountId: string, space: PageSpace): void {
-    signedOut.delete(accountId)
     void platform.describePageSignIn?.(accountId, space).then(() => spaces.refresh(),
       (error: unknown) => log.error({ error: String(error) }, 'the shown account could not be described for the switcher'))
   },

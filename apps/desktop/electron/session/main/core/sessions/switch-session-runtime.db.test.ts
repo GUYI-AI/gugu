@@ -50,7 +50,11 @@ vi.mock('../projects/resolve-session', () => ({
   resolveSession: () => ({ sessions: { detachSession: mocks.detachSession } }),
 }));
 
+import { setSessionHostCopy } from '@main/core/host-copy';
+import { hostCatalog } from '../../../../../shared/host-localization';
 import { switchSessionRuntime } from './switch-session-runtime';
+
+setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 
 type Fixture = Awaited<ReturnType<typeof openFixture>>;
 
@@ -96,6 +100,14 @@ describe('switchSessionRuntime', () => {
   afterEach(() => {
     fixture.close();
     mocks.db = undefined;
+  });
+
+  it('a chat in the sandbox stays a chat: refused before anything stops', async () => {
+    fixture.sqlite.exec(`UPDATE sessions SET config = json_set(config, '$.sandbox', json('true')) WHERE id = 'chat'`);
+    const before = rowOf(fixture, 'chat');
+    await expect(switchSessionRuntime('project-1', 'chat', 'pty')).rejects.toThrow('终端还不支持沙盒');
+    expect(mocks.stopSession).not.toHaveBeenCalled();
+    expect(rowOf(fixture, 'chat')).toEqual(before);
   });
 
   it('通用 → 编程:停掉适配器、改记录、provider 会话 id 不动', async () => {

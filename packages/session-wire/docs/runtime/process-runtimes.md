@@ -92,9 +92,8 @@ exit, then escalates according to the host's process-kill behavior.
 The returned `client` and `connection` are stable across supervised restarts.
 When a restarted child sends `ready`, `spawnRuntime()` maps that signal to
 `WireTransport.onReconnect`. `connect()` then re-establishes existing live
-attachments, so `ReplicaState`, `LiveModelReplica`, `LiveLogReplica`, and
-`LiveJobReplica` instances can resync from fresh snapshots without rebuilding
-the client.
+attachments, so `ReplicaState` and `ReplicaLog` instances can resync from fresh
+snapshots without rebuilding the client.
 
 ```ts
 const counter = new ReplicaState(runtime.client.counter.state(undefined, 'counter'));

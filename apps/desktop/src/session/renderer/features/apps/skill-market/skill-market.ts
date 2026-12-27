@@ -1,5 +1,5 @@
 // #skill-market The skill market's data (Skills → Market, desktop and phone): the catalog from the official
-// `skill-market` function (gugu-cloud: skills.sh and GitHub behind one shared cache), and the install state of each
+// `skill-market` function (skills.sh and GitHub behind one shared cache), and the install state of each
 // skill on each computer (its skill library, `skillLibrary.installFromMarket` on that computer).
 import { useRef } from 'react'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -40,7 +40,7 @@ async function ask<T>(params: Record<string, string>, server = getSupabaseUrl())
   throw new SkillMarketError(body?.error === 'busy' ? 'busy' : body?.error === 'missing' ? 'missing' : 'offline')
 }
 
-/** The categories the function cuts the ranking into (gugu-cloud `CATEGORIES`, and skills.sh's own official flag). */
+/** The categories the function cuts the ranking into, plus skills.sh's own official flag. */
 export const SKILL_CATEGORIES = ['all', 'official', 'office', 'writing', 'design', 'dev', 'data', 'marketing', 'media', 'research'] as const
 const SKILL_PAGE = 48
 

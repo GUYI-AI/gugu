@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import type { ChatItem, Device } from '@gugu/core/shared/types/chat'
 import { ContactsPanel } from '../../../../apps/desktop/src/components/ContactsPanel'
-import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { DevicesContext } from '../../../../apps/desktop/src/store/devicesContext'
 import type { DisplayIdentity } from '../../../../apps/desktop/src/lib/displayIdentity'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
@@ -34,21 +33,16 @@ const chats = [
 ]
 const device = { device_id: 'mini', label: 'mac-mini', is_current_device: false, is_online: true } as unknown as Device
 
-async function render({ mobile = false, groupChats = chats, onOpenGroupChat = vi.fn() } = {}) {
-  const node = createElement(DevicesContext.Provider, { value: { devices: [device], loading: false, error: null, refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [] } }, createNode(ContactsPanel, { mobile, onOpenGroupChat }))
+async function render() {
+  const node = createElement(DevicesContext.Provider, { value: { devices: [device], loading: false, error: null, refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [] } }, createNode(ContactsPanel, {}))
   unbindRosters()
   unbindRosters = bindMembers('owner-1', rosters)
   await renderWithAppProviders(harness, node, { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
-    contacts: { contacts: [], groupChats: groupChats.map((c) => ({ id: c.id, kind: 'group' as const, name: c.name, avatar_url: null, is_muted: false })) },
-    chat: { chats: groupChats, identitiesById: Object.fromEntries(identities.map((i) => [i.id, i])) },
+    contacts: { contacts: [], groupChats: chats.map((c) => ({ id: c.id, kind: 'group' as const, name: c.name, avatar_url: null, is_muted: false })) },
+    chat: { chats, identitiesById: Object.fromEntries(identities.map((i) => [i.id, i])) },
   })
-  if (mobile) {
-    await clickElement([...harness.container.querySelectorAll('button')]
-      .find((button) => [...button.children].some((child) => child.textContent === '群聊'))!)
-  } else {
-    await clickElement(harness.container.querySelector('[data-testid="contacts-section-nav"][data-section-key="groups"]') as HTMLElement)
-  }
+  await clickElement(harness.container.querySelector('[data-testid="contacts-section-nav"][data-section-key="groups"]') as HTMLElement)
 }
 const row = (id: string) => harness.container.querySelector(`[data-testid="contacts-section-pane"] [data-group-id="${id}"]`) as HTMLElement
 
@@ -75,26 +69,6 @@ describe('contacts Groups page', () => {
     expect(drawer.textContent).toContain('发消息')
   })
 
-  it('on mobile, selects a group only after tapping its row and returns to the list from its profile', async () => {
-    const onOpenGroupChat = vi.fn()
-    await render({ mobile: true, onOpenGroupChat })
-    const listRow = () => harness.container.querySelector<HTMLElement>('[data-common-group-card="desk"]')
-    expect(listRow()?.hasAttribute('data-selected')).toBe(false)
-    await clickElement(listRow()!)
-    expect(listRow()).toBeNull()
-    const send = [...harness.container.querySelectorAll('button')].find((button) => button.textContent === '发消息')
-    await clickElement(send!)
-    expect(onOpenGroupChat).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'desk' }))
-
-    await clickElement(harness.container.querySelector<HTMLElement>('button[aria-label="返回群聊列表"]')!)
-    expect(listRow()?.hasAttribute('data-selected')).toBe(false)
-  })
-
-  it('on mobile, offers group creation when the list is empty', async () => {
-    await render({ mobile: true, groupChats: [] })
-    expect(harness.container.querySelector('[data-common-group-card]')).toBeNull()
-    expect(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.contactsGroupEmptyAction}"]`)).toBeTruthy()
-  })
 })
 
 // @@@roster-cell — a group row (common groups, search) says how many sit in it from the roster cell, not from a count
@@ -102,7 +76,7 @@ describe('contacts Groups page', () => {
 describe('a group row counts its roster cell', () => {
   it('says the length of the cell, and follows it', async () => {
     const group = { id: 'desk', kind: 'group' as const, name: 'Desk', avatar_url: null, is_muted: false }
-    const draw = (seats: string[]) => { unbindRosters(); unbindRosters = bindMembers('user-1', { desk: seats }); return renderWithAppProviders(harness, createNode(GroupChatRow, { group, selected: false, onSelect: () => {} }), {
+    const draw = (seats: string[]) => { unbindRosters(); unbindRosters = bindMembers('user-1', { desk: seats }); return renderWithAppProviders(harness, createNode(GroupChatRow, { group, onSelect: () => {} }), {
       chat: { chats, identitiesById: {} },
     }) }
     await draw(['owner-1', 'coder', 'review'])

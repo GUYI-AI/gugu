@@ -1,6 +1,7 @@
 import { Fragment, type ComponentType, type ReactNode } from 'react'
 import { UnreadMark } from '../AvatarUnread'
 import { useTranslation } from 'react-i18next'
+import { TopicMark } from './TopicMark'
 import { MessageSquare } from '@/lib/icons'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -73,7 +74,8 @@ function TopicMenuRow({ topic, chats, ...row }: TopicRowProps & { chats: ChatIte
 }
 
 function TopicMenuItem({ topic, checked, onOpen, row, mark }: TopicRowProps & { row?: React.HTMLAttributes<HTMLDivElement>; mark?: ReactNode }) {
-  return <MenuItem data-testid="group-menu-topic" icon={<MessageSquare />} checked={checked} onClick={() => onOpen(topic.id)}
+  const mobile = useMobileShell()
+  return <MenuItem data-testid="group-menu-topic" icon={mobile ? <MessageSquare /> : <TopicMark sourceId={topic.chat?.source_chat_id} size={20} />} checked={checked} onClick={() => onOpen(topic.id)}
     render={<div data-pane-opener="" data-topic-id={topic.id} {...row} />} mark={mark}>{topic.name}</MenuItem>
 }
 
@@ -96,7 +98,7 @@ function OwnTopicMenuRow({ chat, chats, ...row }: TopicRowProps & { chat: ChatIt
       run={{ 'mark-read': () => markRead(chat.id), 'mark-unread': () => markChatUnread(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
     <TopicMenuItem {...row}
       row={{ ...(mobile ? longPress : preview.hover), onContextMenu: (event) => { preview.dismiss(); menu.onContextMenu(event) } }}
-      mark={<><TopicAttention calls={chatAttention(chat).askingYou} unread={hasUnreadInRows([chat])} marked={chat.marked_unread} latest={chat.latest_call} />{mobile && pinned && <PinnedMark />}</>} />
+      mark={<><TopicAttention calls={chatAttention(chat).callsYou} unread={hasUnreadInRows([chat])} marked={chat.marked_unread} latest={chat.latest_call} />{mobile && pinned && <PinnedMark />}</>} />
     {preview.card}
   </>
 }

@@ -22,6 +22,10 @@ const mocks = vi.hoisted(() => ({
   host: vi.fn(),
   focus: vi.fn(),
   notice: vi.fn(),
+  steps: [] as unknown[],
+}))
+vi.mock('@renderer/lib/stores/app-state-ref', () => ({
+  appState: { history: { step: (go: () => void) => { const before = mocks.show.mock.calls.length + mocks.showBeside.mock.calls.length; go(); mocks.steps.push(mocks.show.mock.calls.length + mocks.showBeside.mock.calls.length - before) } } },
 }))
 
 vi.mock('@/lib/ownedAgentConversation', async importOriginal => ({
@@ -86,6 +90,7 @@ async function render(ownerId = owner, mobile = false) {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.steps.length = 0
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.retiredId = null
   store = fixtureStore()
@@ -209,6 +214,7 @@ describe('an agent with no conversation to open', () => {
     await vi.waitFor(() => expect(mocks[shown]).toHaveBeenCalledExactlyOnceWith({ kind: 'chat', chatId }))
     expect(onOpen).toHaveBeenCalledOnce()
     expect(mocks.notice).not.toHaveBeenCalled()
+    expect(mocks.steps, 'it went on screen as one step of the back stack').toEqual([1])
   })
 
   it('is told by a notice on a phone, which has no blocks', async () => {

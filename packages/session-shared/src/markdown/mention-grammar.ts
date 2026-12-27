@@ -138,15 +138,6 @@ export function draftWithPills(text: string, pills: string): string {
   return `${text}${/(^|\n)>[^\n]*$/.test(text) ? '\n\n' : '\n'}${pills}`;
 }
 
-/**
- * A cite of working-copy files, as an App's draft names them (`refs`): its words (a note the App wrote, if any), then one
- * @file pill per ref, named by the file and its place (`a.md (Lines 3–4)`). The pill's link is where the cited lines are
- * read; the picked words are not repeated beside it. The Files App's cite and the host's file preview both come here.
- */
-export function fileCiteDraft(words: string, refs: readonly { file: { id: string }; label?: unknown }[]): string {
-  return fileCite(words, refs).draft;
-}
-
 /** The same cite in its parts too, for a host that shows it before sending: the draft, and each pill's label. */
 export function fileCite(words: string, refs: readonly { file: { id: string }; label?: unknown }[]): { draft: string; pills: string[] } {
   return pillCite(words, refs.map(({ file, label }) => {

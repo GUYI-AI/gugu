@@ -11,13 +11,14 @@ import { getPlugin } from '../../agents/plugin-registry';
 import { resolveWorkspace } from '@main/core/projects/utils';
 import { otherMachines, resolveSpawnParent } from '../session-family';
 import { sessionPlatformModel } from '../platform-model-selection';
-import { mapSessionRowToSession } from '../utils';
+import { mapSessionRowToSession, recordedSessionModelOption } from '../utils';
 import type { DeliveryEnvelope, SessionAction, SessionCallerContext, SessionMessageRoute, SessionRow, SessionSnapshot } from './types';
 import { sessionModel, snapshot, transportOf } from './rows';
 import { envelopeOf, localEnvelopeSender, remoteEnvelopeSender } from './envelope';
 import { assertOfferedHarness, assertSpawnableSurface, callerChildHarnessDefault } from './harness-gates';
 import { carriedPlatformModel, newSessionEngine, newSessionMemory, resolveSpawnModelSelection, spawnModelSelection } from './model-choice';
 import { SPAWN_ACTION_BUDGET_MS, createChildSession, directoryPlacement, spawnedBy } from './child-session';
+import { SANDBOX_SAME_FOLDER, sessionSandbox } from '../../../../../foundation/session-sandbox';
 
 type SpawnAction = Extract<SessionAction, { action: 'spawn' }>;
 
@@ -42,8 +43,8 @@ async function modelForLocalSpawn(
   return {
     provider,
     selectionKind: selection.kind,
-    // Keep the caller's native model unless a harness override chooses its own default.
-    model: selection.kind === 'gugu' ? undefined : selection.model ?? (requestedHarness ? undefined : callerSession.model),
+    // Keep the caller's model, with the added connection it comes through, unless a harness override chooses its own default.
+    model: selection.kind === 'gugu' ? undefined : selection.model ?? (requestedHarness ? undefined : recordedSessionModelOption(callerSession)),
     // The gateway token already pins a platform model. A harness model here could contradict it.
     platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel ? null : undefined,
   };
@@ -107,6 +108,8 @@ export async function spawnSession(
   const callerFolder = (await resolveWorkspace(context.projectId, caller.workspaceId))?.path;
   const cwd = await groupFolderOf(chatId, action.cwd, callerFolder);
   const sharesCallerFolder = cwd === callerFolder;
+  // The sandbox opens the folder a session works in, so another one, or a link put in its place, would open that to the child.
+  if (!sharesCallerFolder && sessionSandbox(context.sessionId)) throw new Error(SANDBOX_SAME_FOLDER);
   const { projectId, workspaceId } = sharesCallerFolder
     ? { projectId: context.projectId, workspaceId: caller.workspaceId }
     : await directoryPlacement(cwd);
@@ -119,7 +122,7 @@ export async function spawnSession(
   const relations = spawnedBy({ localSessionId: context.sessionId }, parent);
   const row = await createChildSession({
     ledger, projectId, workspaceId, sharesCallerFolder, provider, transport, prompt,
-    title: action.title, thinking: action.thinking, sourceLink: action.source_link,
+    title: action.title, thinking: action.thinking, sandbox: action.sandbox, sourceLink: action.source_link,
     envelope: envelopeOf(await localEnvelopeSender(caller)),
     birthGroup: { chatId, asTask: true },
     // #4366 A platform session stores no harness model. Inheriting only that column made its child fall back to BYOK.
@@ -249,7 +252,7 @@ export async function spawnForRemoteCaller(
   }, parent);
   const row = await createChildSession({
     ledger, projectId, workspaceId, transport, prompt,
-    title: action.title, thinking: action.thinking, sourceLink: action.source_link,
+    title: action.title, thinking: action.thinking, sandbox: action.sandbox, sourceLink: action.source_link,
     envelope: envelopeOf(remoteEnvelopeSender(caller)),
     birthGroup: { chatId, asTask: true },
     ...model, relations, signal,

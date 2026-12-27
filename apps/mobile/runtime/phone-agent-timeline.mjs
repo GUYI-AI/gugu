@@ -175,7 +175,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     await cached.timeline.catchUp()
     // A question the agent may no longer act on is not asked.
     const pending = confirmations(agent).filter((settlement) => seen || settlement.state !== 'pending')
-    const asRequest = ({ itemId, kind, title, detail, options }) => ({ itemId, kind, title, detail, options })
+    const asRequest = ({ itemId, kind, title, detail, description, options }) => ({ itemId, kind, title, detail, description, options })
     cached.timeline.syncPendingRequests(pending.map(asRequest))
     for (const settlement of pending) if (settlement.state === 'resolved') cached.settle(settlement)
     cached.timeline.syncPendingRequests(pending.filter((settlement) => settlement.state !== 'cancelled').map(asRequest))

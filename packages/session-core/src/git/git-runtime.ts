@@ -202,10 +202,9 @@ export class GitRuntime implements IGitRuntime {
 
   async dispose(): Promise<void> {
     this.disposeRequested = true;
-    const repositoriesDisposed = this.repositories.dispose();
-    const worktreesDisposed = this.worktrees.dispose();
-    await worktreesDisposed;
-    await repositoriesDisposed;
+    // A worktree is torn down first: it gives back its hold on the repository.
+    await this.worktrees.dispose();
+    await this.repositories.dispose();
     await this.disposeIfIdle();
   }
 
@@ -275,7 +274,7 @@ export class GitRuntime implements IGitRuntime {
 
     if (!branch && remoteName) {
       try {
-        const { stdout } = await exec(['remote', 'show', remoteName]);
+        const { stdout } = await this.exec.withCwd(resolvedPath).exec(['remote', 'show', remoteName]);
         const match = /HEAD branch:\s*(\S+)/.exec(stdout);
         branch = match?.[1] ?? undefined;
       } catch {}

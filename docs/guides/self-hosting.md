@@ -131,4 +131,4 @@ A community backend runs none of the official services (cloud hosting, official 
 | [gugu](https://github.com/GUYI-AI/gugu) | Desktop client, Android shell, headless server, and shared session, assistant, memory and task-orchestration code |
 | [gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Identity, messaging, sync, device communication, permissions and basic file services |
 
-See [development tools](development-tools.md) for check commands and the [contributing guide](../../CONTRIBUTING.md) for contribution rules. License conditions are in [LICENSE](../../LICENSE); the complete Apache 2.0 text is in [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0).
+See [development tools](development-tools.md) for check commands and the [contributing guide](../CONTRIBUTING.md) for contribution rules. License conditions are in [LICENSE](../../LICENSE); the complete Apache 2.0 text is in [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0).

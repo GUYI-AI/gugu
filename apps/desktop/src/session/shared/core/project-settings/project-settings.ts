@@ -50,7 +50,6 @@ export const baseProjectSettingsSchema = z.object({
   baseRemote: z.string().optional(),
   pushRemote: z.string().optional(),
   githubAccountId: z.string().trim().min(1).nullable().optional(),
-  tmux: z.boolean().optional(),
   autoRunSetupScriptOnSessionCreation: z.boolean().optional(),
   autoRunRunScriptOnSessionCreation: z.boolean().optional(),
 });

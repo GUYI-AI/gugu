@@ -109,20 +109,6 @@ export interface LiveSettingsCapability {
   fast?: LiveSettingCapability;
 }
 
-const unsupportedLiveSetting: LiveSettingCapability = {
-  channel: 'unsupported',
-  ack: 'none',
-  reloadRequired: false,
-  recovery: 'unsupported',
-};
-
-/** Explicit opt-in value for providers that have measured no safe live channel. */
-export const UNSUPPORTED_LIVE_SETTINGS: LiveSettingsCapability = {
-  model: unsupportedLiveSetting,
-  permission: unsupportedLiveSetting,
-  effort: unsupportedLiveSetting,
-};
-
 const liveSettingSchema = z.object({
   channel: z.enum([
     'acp-config-option',
@@ -155,6 +141,8 @@ export type AcpSpawnContext = {
   env: Record<string, string>;
   /** Absolute path to the resolved host CLI binary (mirrors prompt's CommandContext.cli). */
   cli: string;
+  /** This launch goes inside Gugu's sandbox: the harness must not put its own sandbox inside it. */
+  sandboxed?: true;
   /** Main-process-issued platform credentials. Present only on the private ACP worker path. */
   platform?: AcpPlatformInjection;
   /**

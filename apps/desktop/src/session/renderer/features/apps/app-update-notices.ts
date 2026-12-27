@@ -1,5 +1,6 @@
 import { reaction } from 'mobx';
-import { dismissNotice, notify, persistentNotices } from '@/lib/notices';
+import { dismissNotice, notify, persistentNotices, withdrawNotice } from '@/lib/notices';
+import { onAccountChange } from '@/lib/replica';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import type { AppAutoUpdate, AppsAutoUpdated } from '@shared/extensions/marketEvents';
@@ -15,6 +16,14 @@ const updatedNotice = new Map<string, number>();
 const updatedKey = (hostKey: string) => `apps-auto-updated:${hostKey}#${updatedNotice.get(hostKey) ?? 0}`;
 
 const asksKey = (id: string, version: string) => `app-update-asks:${id}@${version}`;
+
+// The Apps are the account's: its notices leave with it, and its next process says what still waits.
+onAccountChange(() => {
+  for (const hostKey of updatedThisRun.keys()) withdrawNotice(updatedKey(hostKey));
+  for (const [id, version] of asking) withdrawNotice(asksKey(id, version));
+  updatedThisRun.clear();
+  asking.clear();
+});
 // Loaded when pressed: this module is also the phone App store's (phoneApps.ts), which does not take the link router in.
 const openAppPage = async (id: string) => (await import('@/lib/guguLinks')).followLink({ kind: 'app-detail', extensionId: id });
 

@@ -15,7 +15,7 @@ import { releasePhoneHost } from './phoneHostAuth'
  */
 const INDEX = 'gugu.phoneSignIns.v1'
 /** `email` is there once a sign-in is kept; a space can be said before that. */
-type Row = { email?: string | null; space?: PageSpace }
+type Row = { email?: string | null; space?: PageSpace; signedOut?: true }
 const log = rendererLogger('accounts/phone-sign-ins')
 
 const rows = (): Record<string, Row> => JSON.parse(localStorage.getItem(INDEX) ?? '{}') as Record<string, Row>
@@ -25,7 +25,7 @@ async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  next[id] = { ...next[id], email: session.user.email ?? null }
+  next[id] = { space: next[id]?.space, email: session.user.email ?? null }
   save(next)
 }
 
@@ -38,7 +38,15 @@ export const phonePageSignIns = {
     save(next)
   },
   async list(): Promise<ListedPageSignIn[]> {
-    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null }])
+    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null, signedOut: row.signedOut === true }])
+  },
+  /** The server ended this account's sign-in: its tokens go, its row stays and says so (a new `keep` clears that). */
+  async lost(accountId: string): Promise<void> {
+    await phoneSignInSecrets.remove(accountId)
+    const next = rows()
+    if (next[accountId]?.email === undefined) return
+    next[accountId] = { ...next[accountId], signedOut: true }
+    save(next)
   },
   async describe(accountId: string, space: PageSpace): Promise<void> {
     const next = rows()

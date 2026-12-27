@@ -40,6 +40,7 @@ vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: as
 
 import { connectionLaunches } from '../agents/connection-launches';
 import { createPtyLegAdapter } from './session-life-pty';
+import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
 const pending = (text: string): PendingRow => ({
@@ -141,7 +142,9 @@ describe('a first terminal start whose engine ends', () => {
     adapter.onExit({} as never, () => {});
     if (upTo === 'channel') await adapter.run('channel', {} as never, ctx);
     if (endedBy === 'itself') mocks.exit!({ cause: new Error('exit code 3'), code: 3, signal: undefined });
+    expect(sessionLaunchSandboxed('s')).toBe(false);
     await adapter.teardown({ process: { projectId: 'p' } } as never, { gen } as never);
+    expect(sessionLaunchSandboxed('s')).toBeNull();
     Object.assign(mocks.row, { providerSessionId: null });
   }
 

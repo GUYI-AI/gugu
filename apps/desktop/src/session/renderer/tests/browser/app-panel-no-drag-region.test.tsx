@@ -22,6 +22,9 @@ import '@gugu/session-ui/theme/semantic.css';
 import '@gugu/session-ui/styles/base.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+import { followRendererSession } from '@/lib/replica';
+
+followRendererSession('SIGNED_IN', 'me');
 
 const APP = 'notes';
 vi.mock('@renderer/lib/ipc', () => {

@@ -29,6 +29,7 @@ import { spawnOwnedChild } from '../../../../packages/session-core/src/exec/owne
 import { planDirectSpawn } from '../../../../packages/session-core/src/exec/windows-launcher.ts'
 import { codexReasoningText, codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
+import { codexQuestionItem } from '../../../../packages/session-core/src/acp/transport/codex-question-item.ts'
 import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../../../packages/session-core/src/acp/transport/codex-generated-image.ts'
 import { codexViewedImage } from '../../../../packages/session-core/src/acp/transport/codex-viewed-image.ts'
 import { codexMcpCall } from '../../../../packages/session-core/src/acp/transport/codex-mcp-call.ts'
@@ -430,6 +431,16 @@ function developerInstructionsFrom(params) {
 }
 
 /**
+ * @@@outer-sandbox - Gugu already runs this whole process in its sandbox, and Codex's own cannot start inside another one
+ * (macOS refuses it). Codex's is turned off then, and a mode that asks before leaving it asks before every command that
+ * is not known to be safe. The picker keeps showing the mode the person chose.
+ */
+const OUTER_SANDBOX = process.env.GUGU_CODEX_OUTER_SANDBOX === '1'
+const NO_CODEX_SANDBOX = ':danger-full-access'
+/** @param {string} policy */
+const approvalPolicyHere = (policy) => OUTER_SANDBOX && policy === 'on-request' ? 'untrusted' : policy
+
+/**
  * The host's Codex materializer puts native thread permission fields in this namespaced ACP
  * metadata. Args policy masks those settings in Codex 0.147.
  * @param {{_meta?: {guguCodex?: {permissionProfile?: PermissionProfile, threadStart?: Record<string, unknown>}}} | null | undefined} params
@@ -450,7 +461,9 @@ function codexThreadPermissionFrom(params) {
   }
   const approvalsReviewer = threadStart.approvalsReviewer === 'auto_review' ? 'auto_review' : 'user'
   if (approvalsReviewer === 'auto_review' && !autoReviewSupported) throw new Error('This Codex app-server does not expose verified Auto-review support')
-  return { profile, mode: approvalsReviewer === 'auto_review' ? 'auto-review' : profile, threadStart: { approvalPolicy, sandbox, approvalsReviewer } }
+  const mode = approvalsReviewer === 'auto_review' ? 'auto-review' : profile
+  return { profile: OUTER_SANDBOX ? NO_CODEX_SANDBOX : profile, mode,
+    threadStart: { approvalPolicy: approvalPolicyHere(approvalPolicy), sandbox: OUTER_SANDBOX ? 'danger-full-access' : sandbox, approvalsReviewer } }
 }
 
 /** @typedef {string | Record<string, unknown> | null | undefined} PermissionProfile */
@@ -1664,7 +1677,7 @@ function publishNativeSettings(params) {
     )
     return
   }
-  if (profile) selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
+  if (profile && !OUTER_SANDBOX) selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
   void (async () => {
     const modes = await probePermissionModes(null, selectedPermissionProfile)
     sessionUpdate({
@@ -1780,6 +1793,9 @@ function completeNativeItem(params) {
       content: { type: 'text', text: streamed ? '' : String(item.text ?? '') },
     })
   }
+  // Questions asked without waiting. Only live items: a replayed history asks nobody.
+  const ask = codexQuestionItem(item)
+  if (ask) raiseQuestion(ask)
   if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
   const terminal = codexTerminalUpdate(item, item.id, true)
   if (terminal) sessionUpdate(terminal)
@@ -1792,6 +1808,11 @@ function completeNativeItem(params) {
       ...tool,
     })
   }
+}
+/** The host raises the card; its answer comes back as the person's next input, so nothing here waits for it.
+ * @param {import('../../../../packages/session-core/src/acp/harness-ask.ts').HarnessAsk} ask */
+function raiseQuestion(ask) {
+  sessionUpdate({ sessionUpdate: '_gugu_ask', ask })
 }
 /** @param {NativeTurnNotice} params */
 function startNativeTurn(params) {
@@ -1934,17 +1955,36 @@ function activeTurnIdFromThread(value) {
 }
 
 // Codex sets isBlocking for Plan-mode questions and MCP approvals subject to the user's policy.
-// The host can present only blocking, non-secret choices. Leave unsupported questions unanswered.
+// A blocking request can present only non-secret choices. Leave unsupported questions unanswered.
 // Codex accepts empty answers (openai/codex@a25e986323931ec54909b0cd936b612f30c8ce46,
 // tui/src/app/app_server_requests.rs). Secret input also requires removing the host's raw-log capture.
-/** @typedef {{label?: string} | null} UserInputOption */
+/** @typedef {{label?: string, description?: string} | null} UserInputOption */
 /** @typedef {{id?: string, header?: string, question?: string, isSecret?: boolean, options?: UserInputOption[]}} UserInputQuestion */
-/** @param {UserInputQuestion | null | undefined} question @param {boolean} isBlocking */
+/** @param {UserInputQuestion | null | undefined} question */
 // ❌ These are questions for the person. Choosing the first option, or guessing from words such as “approve”, would act without their answer.
-function questionIsRenderable(question, isBlocking) {
-  if (!isBlocking) return false
+function questionIsRenderable(question) {
   if (question?.isSecret === true) return false
   return Array.isArray(question?.options) && question.options.length > 0
+}
+
+/** The card for a request that says it is not blocking. A card takes written answers, so it needs no options.
+ * @param {string} itemId @param {(UserInputQuestion | null)[]} questions */
+function raiseNonBlockingQuestions(itemId, questions) {
+  const rows = questions.flatMap((question) => {
+    const body = String(question?.question ?? '').trim()
+    if (!body || question?.isSecret === true) return []
+    const header = String(question?.header ?? '').trim()
+    const options = new Map()
+    for (const option of question?.options ?? []) {
+      const label = String(option?.label ?? '').trim()
+      if (label && !options.has(label)) {
+        const description = String(option?.description ?? '').trim()
+        options.set(label, description ? { label, description } : { label })
+      }
+    }
+    return [{ question: body, ...(header && header !== body ? { header } : {}), options: [...options.values()] }]
+  })
+  if (rows.length) raiseQuestion({ key: itemId, questions: rows })
 }
 
 /** @param {UserInputQuestion | null | undefined} question */
@@ -2370,12 +2410,15 @@ async function answerUserInput(message) {
   const itemId = String(message.params?.itemId ?? '')
   // Codex defaults to blocking (protocol/src/request_user_input.rs).
   const isBlocking = message.params?.isBlocking !== false
+  // "Ask, then keep working": Codex still holds the tool call until it is replied to, so reply at once with no answers,
+  // and raise the card whose answer arrives later.
+  if (!isBlocking) raiseNonBlockingQuestions(itemId, message.params?.questions ?? [])
   /** @type {Record<string, {answers: Awaited<ReturnType<typeof askHuman>>}>} */
   const answers = {}
   for (const question of message.params?.questions ?? []) {
     const id = String(question?.id ?? '').trim()
     if (!id) continue
-    if (!questionIsRenderable(question, isBlocking)) {
+    if (!isBlocking || !questionIsRenderable(question)) {
       // ❌ If the prompt could not be rendered, the person had no chance to answer. Return no answer rather than inventing one.
       answers[id] = { answers: [] }
       continue
@@ -2895,8 +2938,8 @@ async function setAcpConfigOption(id, params) {
   const autonomy = CODEX_AUTONOMY_BY_MODE[mode]
   await appRequest('thread/settings/update', {
     threadId: sessionId,
-    permissions: mode === 'ai-review' ? CODEX_AI_REVIEW_PROFILE : wanted,
-    ...(autonomy ? { approvalPolicy: autonomy.approvalPolicy, approvalsReviewer: autonomy.approvalsReviewer } : {}),
+    permissions: OUTER_SANDBOX ? NO_CODEX_SANDBOX : mode === 'ai-review' ? CODEX_AI_REVIEW_PROFILE : wanted,
+    ...(autonomy ? { approvalPolicy: approvalPolicyHere(autonomy.approvalPolicy), approvalsReviewer: autonomy.approvalsReviewer } : {}),
   })
   selectedPermissionProfile = wanted || null
   // 切权限档的回包也要带上 model / thought_level 两组 —— 只回 mode 一组,

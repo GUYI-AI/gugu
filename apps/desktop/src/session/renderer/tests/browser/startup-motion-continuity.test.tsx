@@ -79,7 +79,7 @@ afterEach(async () => {
 for (const theme of ['light', 'dark']) it(`retains one real iframe from HTML through loading, login and theme changes: ${theme}`, async () => {
   await page.viewport(1280, 840); await media(false)
   const boot = mountHtml(theme)
-  const handle = startStartupMotion()!, frame = handle.frame, context = frame.contentWindow
+  const handle = startStartupMotion()!, frame = handle.frame!, context = frame.contentWindow
   root!.render(<StartupMotionBoundary><FullScreenLoader /><PageWait /></StartupMotionBoundary>)
   await handle.frameReady
   const first = await snapshot(frame)
@@ -122,18 +122,18 @@ it('holds the actual entrance clock until native reveal, then settles and runs t
   const release = retainStartupMotion()
   const handle = startStartupMotion({initialPhase:'assemble',hold:true,attemptId:'held-browser-proof'})!
   await handle.frameReady
-  const held = await snapshot(handle.frame)
+  const held = await snapshot(handle.frame!)
   const holdStart = performance.now()
   await until('the observed held interval exceeds the 1.2s entrance', () => performance.now() - holdStart > 1400)
-  expect((await snapshot(handle.frame)).hash).toBe(held.hash)
-  expect((await snapshot(handle.frame)).phase).toBe('entering')
+  expect((await snapshot(handle.frame!)).hash).toBe(held.hash)
+  expect((await snapshot(handle.frame!)).phase).toBe('entering')
   handle.reveal()
-  await settledFrame(handle.frame)
-  const settled = await snapshot(handle.frame)
+  await settledFrame(handle.frame!)
+  const settled = await snapshot(handle.frame!)
   handle.reveal()
   const sampleStart = performance.now()
   await until('the real animation observation interval has elapsed', () => performance.now() - sampleStart > 650)
-  const wave = await snapshot(handle.frame)
+  const wave = await snapshot(handle.frame!)
   expect(wave.timeOrigin).toBe(held.timeOrigin)
   expect(wave.phase).toBe('settled')
   expect(wave.hash).not.toBe(settled.hash)
@@ -144,11 +144,11 @@ it('uses the actual reduced-motion media feature for a static wordmark', async (
   await page.viewport(1280, 840); await media(true); mountHtml('dark')
   const handle = startStartupMotion({hold:true,attemptId:'reduced-browser-proof'})!
   await handle.frameReady; handle.reveal()
-  const first = await snapshot(handle.frame)
+  const first = await snapshot(handle.frame!)
   expect(first.phase).toBe('settled')
   const sampleStart = performance.now()
   await until('the real animation observation interval has elapsed', () => performance.now() - sampleStart > 650)
-  expect((await snapshot(handle.frame)).hash).toBe(first.hash)
+  expect((await snapshot(handle.frame!)).hash).toBe(first.hash)
 })
 
 it('waits for real nonzero canvas geometry rather than failing or starting a hidden clock', async () => {
@@ -161,7 +161,7 @@ it('waits for real nonzero canvas geometry rather than failing or starting a hid
   expect(ready).toBe(false)
   boot.style.display = 'grid'
   await handle.frameReady
-  expect((await snapshot(handle.frame)).pixels).toBeGreaterThan(0)
+  expect((await snapshot(handle.frame!)).pixels).toBeGreaterThan(0)
   expect(boot.dataset.startupFailure).toBeUndefined()
 })
 
@@ -176,7 +176,7 @@ it('lets actual content win before an animation frame is ready, without a timed 
 
 it('restores the existing login brand if native OFF discards the claimed login startup', async () => {
   await page.viewport(1280, 840); await media(false); mountHtml('light')
-  const original = startStartupMotion()!.frame
+  const original = startStartupMotion()!.frame!
   root!.render(<StartupMotionBoundary><LoginPage /></StartupMotionBoundary>)
   await until('login has claimed the existing startup brand', () => document.querySelector<HTMLElement>('[data-gugu-boot]')?.style.zIndex === '1')
   discardStartupMotion()
@@ -189,8 +189,8 @@ for (const width of [411, 360]) it(`keeps the approved virtual canvas and limits
   await page.viewport(width, 840); await media(false); mountHtml('light')
   const handle = startStartupMotion({ hold: true })!
   await handle.frameReady
-  const canvas = await snapshot(handle.frame)
-  const scale = handle.frame.getBoundingClientRect().width / handle.frame.clientWidth
+  const canvas = await snapshot(handle.frame!)
+  const scale = handle.frame!.getBoundingClientRect().width / handle.frame!.clientWidth
   expect(canvas.width).toBe(592)
   expect(canvas.width * scale).toBeCloseTo(Math.min(355.2, width - 48))
   expect(canvas.height * scale).toBeCloseTo(160 * Math.min(.6, (width - 48) / 592))
@@ -202,17 +202,17 @@ it('finishes a held frame as the existing wide login brand when content wins bef
   const handle = startStartupMotion({ hold: true, attemptId: 'wide-content-wins' })!
   root!.render(<StartupMotionBoundary><FullScreenLoader /><PageWait /></StartupMotionBoundary>)
   await handle.frameReady
-  const first = await snapshot(handle.frame)
+  const first = await snapshot(handle.frame!)
   expect(first.phase).toBe('entering')
   root!.render(<StartupMotionBoundary><LoginPage /></StartupMotionBoundary>)
   await until('content has claimed the existing wide brand frame', () => document.querySelector<HTMLElement>('[data-gugu-boot]')?.style.zIndex === '1')
-  const brand = await snapshot(handle.frame)
+  const brand = await snapshot(handle.frame!)
   expect(brand.phase).toBe('settled')
   expect(brand.timeOrigin).toBe(first.timeOrigin)
   expect(document.querySelectorAll('iframe[title=gugu]')).toHaveLength(1)
   const sampleStart = performance.now()
   await until('the existing brand wave has advanced', () => performance.now() - sampleStart > 650)
-  expect((await snapshot(handle.frame)).hash).not.toBe(brand.hash)
+  expect((await snapshot(handle.frame!)).hash).not.toBe(brand.hash)
 })
 
 it('restores the ordinary loader after the real sandbox reports a runtime error even after frame readiness', async () => {
@@ -221,7 +221,7 @@ it('restores the ordinary loader after the real sandbox reports a runtime error 
   root!.render(<StartupMotionBoundary><FullScreenLoader /><PageWait /></StartupMotionBoundary>)
   await handle.frameReady
   await session().send('Runtime.evaluate', {
-    contextId: await world(handle.frame),
+    contextId: await world(handle.frame!),
     // A DOM script runs in the animation document's own realm, unlike a direct
     // isolated-world ErrorEvent. Exercise its reporter and the real parent channel.
     expression: `(() => { const script = document.createElement('script'); script.textContent = "window.dispatchEvent(new ErrorEvent('error', { message: 'brand renderer failed after readiness' }))"; document.body.append(script); script.remove(); })()`,
@@ -237,9 +237,9 @@ for (const width of [360, 412, 480, 640, 1280]) for (const theme of ['light', 'd
     await page.viewport(width, 867); await media(reduce); mountHtml(theme)
     const handle = startStartupMotion({ hold: true })!
     await handle.frameReady
-    const canvas = await snapshot(handle.frame)
-    const frame = handle.frame.getBoundingClientRect()
-    const scale = frame.width / handle.frame.clientWidth
+    const canvas = await snapshot(handle.frame!)
+    const frame = handle.frame!.getBoundingClientRect()
+    const scale = frame.width / handle.frame!.clientWidth
     const centerX = frame.left + (canvas.left + canvas.width / 2) * scale
     const centerY = frame.top + (canvas.top + canvas.height / 2) * scale
     expect(canvas.width).toBe(592)

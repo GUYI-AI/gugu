@@ -1,4 +1,3 @@
-import type { PromptInput } from './models/prompt';
 import { z } from 'zod';
 
 /** Kept with a committed cycle so unknown reasons and native usage/error facts survive replay. */
@@ -58,10 +57,6 @@ export type SessionEntityUpsert<T extends object> = {
   [K in keyof T]?: T[K] | null;
 } & { _meta?: Readonly<Record<string, unknown>> | null };
 
-export type SessionMessageUpsert<TContent> = {
-  messageId: string;
-} & SessionEntityUpsert<{ content: readonly TContent[] }>;
-
 /** Snapshot and chunk bytes are independently base64 encoded, not UTF-8 strings. */
 export type SessionTerminalUpdate = {
   terminalId: string;
@@ -76,14 +71,4 @@ export type SessionTerminalUpdate = {
 export interface SessionTerminalChunk {
   terminalId: string;
   data: string;
-}
-
-/**
- * A session-scoped transport boundary. TEvent is the host's domain vocabulary;
- * implementations keep wire versions, RPC correlation and SDK objects private.
- */
-export interface SessionProtocolPort<TEvent> {
-  prompt(request: { requestId: string; input: PromptInput }): Promise<SessionPromptReceipt>;
-  cancel(): Promise<void>;
-  subscribe(listener: (event: TEvent) => void): () => void;
 }

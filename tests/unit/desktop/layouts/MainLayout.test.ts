@@ -522,7 +522,8 @@ describe('MainLayout', () => {
     // square.」),值由 check-ui-visual-spec 的 radiusScaleParity 钉着 ⇒ 断言收到 token 名上。
     expect(mainShell?.style.borderRadius).toBe('var(--radius-page)')
     expect(mainShell?.style.boxShadow).toBe('none')
-    expect(mainShell?.style.background).toBe('var(--shell-bg)')
+    // The shell root alone draws the ground (tokens.css @@@ground); a second one inside would show a seam.
+    expect(mainShell?.style.background).toBe('')
   })
   it('opens user settings as a modal without replacing the current page', async () => {
     // 有聊天页的形态(网页:没有会话页宿主)。桌面上没有单独的聊天页(gugu-dev#181)。

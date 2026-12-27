@@ -19,6 +19,8 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { handFileToSession, sessionSandbox } from './foundation/session-sandbox'
+import { admitSandboxedTool } from './permissions/sandboxed-tools'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, sessionContextOf } from './mcp/gugu-im-server.mjs'
@@ -42,9 +44,8 @@ import type { McpServerOwner } from '@gugu/session-core/mcp'
 import type { FileActor, FileContext, FileRef, ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { GuguMcpRequestTracker } from './gugu-mcp-host'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { deviceKind } from '../shared/device-kind'
-import { PAGE_PICTURE_WINDOW_CALL, pagePicturesInWindow } from './page-picture-window'
-import { callWindow } from './server/window-calls'
+import { pagePicturesInWindow } from './page-picture-window'
+import { windowAsker } from './foundation/server/window-calls'
 import { nodeScaleImage } from '@gugu/core/local/files/nodeImagePreview'
 
 export type AcpMcpServer =
@@ -171,6 +172,10 @@ export type GuguMcpContext = GuguMcpContextBase & (
       anonKey: string
       agentId: string
       guguHome: string
+      /** Where this session's engine can read a file Gugu saved for it. */
+      handFile?: (file: string) => Promise<string>
+      /** It runs in the sandbox now: it reads as itself, never the owner's own conversations. */
+      sandboxed?: () => boolean
       /** The computer's Gugu home, where it is not the account's own (`agentHomesHome`). */
       machineHome?: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
@@ -294,8 +299,9 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   // Electron is loaded only when a page is drawn: this server is also built where there is none (listing, tests).
   registerGuguHtmlPreviewTool(server, async (request, signal) => {
     // An account process of the desktop opens no window: its window draws the picture (page-picture-window.ts).
-    const pictures = process.env.GUGU_SERVER_MODE === '1' && deviceKind() === 'desktop'
-      ? pagePicturesInWindow(ask => callWindow(PAGE_PICTURE_WINDOW_CALL, ask))
+    const askPicture = windowAsker('pagePicture')
+    const pictures = askPicture
+      ? pagePicturesInWindow(askPicture)
       : (await import('./html-render-preview')).pagePictures
     if (!('card' in request)) return pictures.html(request, signal)
     const context = getContext(), catalog = appsFor(context)
@@ -424,6 +430,7 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
     persistence,
     undefined,
     (context) => sessionContextOf(context),
+    (context, tool, args) => admitSandboxedTool(context.nativeSessionId ? sessionSandbox(context.nativeSessionId) : undefined, tool, args),
   )
 }
 
@@ -448,7 +455,8 @@ export interface BuildSocialBridgeDeps {
   getSupabaseAnonKey?: () => string
   host: DesktopGuguMcpHost
   grantKey: string
-  nativeSessionId?: string
+  /** Required: which session this is decides whether its calls are held to the sandbox. */
+  nativeSessionId: string
   readExecution?: () => Promise<unknown>
   ownerReads?: 'session' | 'terminal'
   runHostAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
@@ -505,6 +513,8 @@ export async function buildSocialBridge(
       machineHome: agentHomesHome(context.env),
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,
+      handFile: (file: string) => handFileToSession(deps.nativeSessionId, file),
+      sandboxed: () => sessionSandbox(deps.nativeSessionId) !== undefined,
       ...(deps.readExecution ? { readExecution: deps.readExecution } : {}),
       ...(deps.ownerReads ? { ownerReads: deps.ownerReads } : {}),
       ...(transcription ? { transcribeAudio: {

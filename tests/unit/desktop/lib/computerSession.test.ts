@@ -121,6 +121,14 @@ describe('the js tool’s session', () => {
     expect(said(await js('(await cua.getState()).apps'))).toMatch(/No Computer Use here \(Only this computer's own software needs that\. Web tabs/)
   })
 
+  it('takes a launched app’s process from beside its windows, where Windows names it', async () => {
+    const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'launch_app'
+      ? { pid: 44, windows: [{ window_id: 3, title: 'Untitled - Notepad', layer: 0, is_on_screen: true }] } : { snapshot_id: 's7' } }))
+    const { js } = session(undefined, use)
+    expect((await js('var notepad = await cua.getApp("Notepad"); await notepad.getAXState()')).error).toBeUndefined()
+    expect(use.mock.calls.find(([tool]) => tool === 'get_window_state')?.[1]).toMatchObject({ pid: 44, window_id: 3 })
+  })
+
   it('works this computer’s software with the same words, numbered by its last read', async () => {
     const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's7' }
       : { windows: [{ window_id: 3, pid: 44, app_name: 'Notes', title: 'Shopping', layer: 0, is_on_screen: true }, { window_id: 9, pid: 44, title: 'A menu', layer: 101 }] } }))

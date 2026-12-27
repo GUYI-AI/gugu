@@ -33,6 +33,8 @@ function harness(over: Partial<SessionCoordinatorDeps> = {}) {
     decidedSignOut: { commit: async () => { sequence.push('main-commit'); return { cleanupFailed: null } }, revoke: async () => { sequence.push('server-revoke'); return { error: null } } },
     pageSignIns: {
       open: vi.fn(async (id: string) => id === 'account-b' ? { access_token: b.access_token, refresh_token: b.refresh_token } : null),
+      list: vi.fn(async () => []),
+      lost: vi.fn(async () => {}),
     },
     ...over,
   }
@@ -55,6 +57,8 @@ it('answers needs-sign-in, staying on the account shown, when no sign-in is kept
   await h.login()
   // Nothing kept.
   await expect(h.coordinator.switchAccount('account-c')).resolves.toBe('needs-sign-in')
+  // The row is told, so it still says so after a restart.
+  expect(h.deps.pageSignIns!.lost).toHaveBeenCalledExactlyOnceWith('account-c')
   // The kept one no longer renews.
   vi.mocked(h.deps.restoreSession).mockResolvedValueOnce({ data: { session: null }, error: dead() })
   await expect(h.coordinator.switchAccount('account-b')).resolves.toBe('needs-sign-in')

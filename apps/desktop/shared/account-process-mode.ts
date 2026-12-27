@@ -1,7 +1,7 @@
 /**
  * The desktop window runs the signed-in account's sessions in that account's own process (electron/account-process)
- * when GUGU_ACCOUNT_PROCESS_MODE=1: by default in Beta and dev builds, not yet in production
- * (desktop-startup-environment.ts). A server runs its accounts its own way.
+ * when GUGU_ACCOUNT_PROCESS_MODE=1: the desktop's default (desktop-startup-environment.ts). A server runs its accounts
+ * its own way.
  */
 export function accountProcessModeOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.GUGU_ACCOUNT_PROCESS_MODE === '1' && env.GUGU_SERVER_MODE !== '1'
@@ -24,5 +24,8 @@ export type AccountProcessHome = { accountId: string; deviceId: string | null; d
 
 /** What a signed-in account is, as its page said while it showed it: the switcher's row for it. Not a secret. */
 export type PageSpace = { kind: 'personal' | 'organization'; name: string | null }
-/** An account signed in on this computer (account-process/page-sign-ins.ts list): null `space` until its page has said. */
-export type ListedPageSignIn = { accountId: string; email: string | null; space: PageSpace | null }
+/**
+ * An account kept on this device (account-process/page-sign-ins.ts list): null `space` until its page has said;
+ * `signedOut` once the server ended its sign-in, until it is signed in again.
+ */
+export type ListedPageSignIn = { accountId: string; email: string | null; space: PageSpace | null; signedOut: boolean }

@@ -2,7 +2,6 @@ export { createBoundExec, type CreateBoundExecOptions } from './bound-exec';
 export {
   type ExecContextOptions,
   type IExecutionContext,
-  type IShellRefreshableExecutionContext,
 } from './execution-context';
 export { NodeExecutionContext } from './node-execution-context';
 export { PathLookupIncompleteError } from './path-lookup-error';
@@ -22,6 +21,7 @@ export {
   type WindowsLauncherOverrides,
 } from './windows-launcher';
 export {
+  resolvePosixNodeScriptEntry,
   resolveWindowsNodeScriptEntry,
   resolveWindowsNodeScriptLaunch,
   type WindowsNodeScriptLaunch,

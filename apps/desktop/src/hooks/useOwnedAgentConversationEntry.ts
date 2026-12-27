@@ -36,10 +36,10 @@ function isPlainSidebarOpen(mobile: boolean, place: OwnedAgentPlace | undefined,
 }
 
 async function showBlockOf(chatId: string, place: OwnedAgentPlace | undefined, onOpen: () => void, isCurrent: () => boolean): Promise<void> {
-  const { showBesideOnScreen, showOnScreen } = await import('@renderer/app/screen-layout-actions')
+  const [{ showBesideOnScreen, showOnScreen }, { appState }] = await Promise.all([import('@renderer/app/screen-layout-actions'), import('@renderer/lib/stores/app-state-ref')])
   if (!isCurrent()) return
   onOpen()
-  ;(place === 'beside' ? showBesideOnScreen : showOnScreen)({ kind: 'chat', chatId })
+  appState.history.step(() => (place === 'beside' ? showBesideOnScreen : showOnScreen)({ kind: 'chat', chatId }))
 }
 
 /** 详情 goes beside the conversation that was just opened; a phone draws its own page and asks for none. */

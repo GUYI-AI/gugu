@@ -4,7 +4,7 @@ export default {
   "save": {
     "running": "正在下载…",
     "done": "已保存",
-    "keepOpen": "请让咕咕留在前台",
+    "keepOpen": "请让{{brand}}留在前台",
     "cancel": "取消"
   },
   "composerExpressions": {
@@ -20,7 +20,7 @@ export default {
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
   },
-  "customerSupport": { "solved": "解决了", "unresolved": "还是不行", "newFeedback": "新的反馈", "expired": "这个问题已不再等待确认。", "failed": "未能确认这个问题，请重试。" },
+  "customerSupport": { "notice": { "credits": "积分到账", "expired": "会员到期", "fixed": "反馈修好了", "creditsText": "+{{amount}} 积分", "expiredText": "你的会员已在 {{date}}结束。", "fixedText": "你 {{date}}反馈的「{{words}}」已经修好。", "invite": "邀请好友奖励", "update": "更新到最新版就能用上", "seeCredits": "查看积分", "seeMembership": "查看会员" }, "solved": "解决了", "unresolved": "还是不行", "newFeedback": "新的反馈", "expired": "这个问题已不再等待确认。", "failed": "未能确认这个问题，请重试。" },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {
@@ -33,7 +33,7 @@ export default {
     },
     "fallbackName": "智能体",
     "hostStale": {
-      "hint": "智能体所在设备的咕咕版本较旧，部分运行信息可能缺失。",
+      "hint": "智能体所在设备的{{brand}}版本较旧，部分运行信息可能缺失。",
       "label": "主机旧"
     },
     "offlineWarning": "当前离线，可能无法及时回复",
@@ -86,7 +86,7 @@ export default {
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },
-      "undelivered": "消息暂未送达：没有运行中的咕咕实例承载该智能体。打开对应实例后，消息将被读取。"
+      "undelivered": "消息暂未送达：没有运行中的{{brand}}实例承载该智能体。打开对应实例后，消息将被读取。"
     }
   },
   "announcement": {
@@ -300,9 +300,6 @@ export default {
       "cloudAgentGroupUnsupported": "云端智能体暂不支持加入群聊",
       "removeMemberFailed": "移除成员失败：没有权限移除该成员，或该成员已不在群内",
       "setListenModeFailed": "无法更改收听模式，设置未变更"
-    },
-    "runtimeOpen": {
-      "opened": "已打开智能体运行窗口"
     }
   },
   "common": {
@@ -336,7 +333,7 @@ export default {
 
     "fileUnavailable": "文件暂时无法打开",
     "fileIntegrity": "文件校验没通过：内容和它的校验值对不上，没有打开",
-    "fileServerOutdated": "文件所在设备的咕咕版本过旧，请先在该设备上更新咕咕。",
+    "fileServerOutdated": "文件所在设备的{{brand}}版本过旧，请先在该设备上更新{{brand}}。",
     "fileNoAccess": "你已无权访问这个文件",
     "fileUpdated": "文件已更新，请重新打开",
     "holderOffline": "{{machine}} 离线，上线后才能打开这个文件。",
@@ -410,7 +407,7 @@ export default {
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后再新建智能体。"
+        "host_outdated": "{{machine}} 上的{{brand}}版本过旧，请更新后再新建智能体。"
       }
     },
     "notInGroup": "不在本群",
@@ -661,7 +658,7 @@ export default {
       "copyInstructions": "复制接入说明",
       "instructionsCopied": "接入说明已复制",
       "tokenPlaceholder": "（新建或重新生成时显示的密钥）",
-      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种都要登记，或者登记它们共同的开头 {{root}}/。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "你要接进{{brand}}的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种地址都要登记，登记到密钥前面为止、带上 bot：{{root}}/bot 和 {{root}}/file/bot 。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 循环调用 getUpdates，传 timeout=50，HTTP 请求超时要设得比 50 秒长。有消息就立即返回，等满 50 秒还没有就返回空数组。每批处理完后，下次调用时把 offset 设为已处理的最大 update_id 加 1。收到空数组就保持 offset 不变，马上再调。未确认的消息保留 24 小时。同一密钥只保留一个长轮询请求。发起第二个时，第一个会返回 HTTP 409。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 发文件和图片都用 sendDocument（multipart/form-data，文件放在 document 字段），没有 sendPhoto。\n6. grammY 等库会自动等待消息。平台无法保持连接时，省略 timeout 或传 timeout=0，每隔 30 秒调用一次 getUpdates。遇到 429，等 parameters.retry_after 秒再试。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// bot.stop() 用短请求确认 offset。距上次短请求不到 30 秒时，确认仍然生效，可以忽略这次 429。\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "资料",
       "lastPoll": "最近连接",
       "neverPolled": "还没连上",
@@ -900,7 +897,7 @@ export default {
       "saveSticker": "存为表情包",
       "copy": "复制",
       "copyLink": "复制链接",
-      "openLink": "在咕咕浏览器中打开",
+      "openLink": "在{{brand}}浏览器中打开",
       "openLinkSystem": "在系统浏览器中打开",
       "selectText": "选择文本",
       "delete": "删除",
@@ -1036,7 +1033,7 @@ export default {
     "noResults": "没有匹配的对话",
     "nothingToSend": "没有可以发送的内容",
     "reason": {
-      "refused": "不能分享咕咕自己的文件",
+      "refused": "不能分享{{brand}}自己的文件",
       "tooLarge": "超过 100 MB",
       "unreadable": "无法读取"
     },

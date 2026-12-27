@@ -5,7 +5,7 @@ import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { pickSections } from '@/lib/pick/pickSections';
 import { conversationSections, useOrderAtOpen } from '@/lib/pick/sources';
 import { useSidebarChatView } from '@/lib/sidebarChatsBridge';
-import { refreshFailure, replica, retryOf, useReplica } from '@/lib/replica';
+import { refreshFailure, ofMachine, replica, retryOf, useReplica } from '@/lib/replica';
 import { PickList } from '@/components/pick/PickList';
 import { usePickKeys } from '@/components/pick/usePickKeys';
 import { Unknown } from '@/components/ui/Unknown';
@@ -30,7 +30,7 @@ import { recentSessionIds } from './recent-sessions';
 
 const goToSearch = replica({
   name: 'commandPaletteSearch',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner, query: string): Promise<SearchItem[]> => rpc.search.commandPalette({ query }),
   fresh: 5_000,
   keep: 5_000,

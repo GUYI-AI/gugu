@@ -61,12 +61,14 @@ import {
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract'
 import { createLogger } from '../lib/logger'
 import { getSessions } from '../session/main/core/sessions/getSessions'
+import { openToSandbox } from '../foundation/session-sandbox'
 import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, storedSecret, type EndpointLog } from '../foundation/stable-endpoint'
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
 import { activeIssueBackoff, clearPlatformIssueBackoff, PlatformCredentialUnavailableError, recordIssueFailure } from './platform-issue-backoff'
 import { hostCopy } from '../host-locale-store'
+import { hostText } from '../../shared/host-localization'
 import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
@@ -85,6 +87,7 @@ import { edition } from '@gugu/edition/main'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
 import { dataPath } from '@gugu/core/local/state/localData'
+import type { InboxStartRefusal } from '@gugu/core/local/agent/agentInboxReader'
 
 export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
 
@@ -611,6 +614,7 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
     })
   })
   credentialEndpoint = { server, started, secret }
+  void started.then(({ baseUrl }) => openToSandbox(baseUrl), () => {})
   return started
 }
 
@@ -835,10 +839,10 @@ function credentialUnavailableMessage(error: unknown): string | null {
 
 /**
  * #7103 通用形态的转录是咕咕自己的界面:取票被咕咕拒时,先把原因递进这条会话进行中的那一轮(announceSession),
- * **送到了才回 403** —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
- * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠 403 正文那一句。
+ * **送到了才回拒绝**(取票脚本 403,转发 402) —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
+ * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠回绝正文那一句。
  */
-type CredentialRefusalSink = (sessionId: string, code: string | null) => Promise<unknown>
+type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
 let credentialRefusalSink: CredentialRefusalSink | null = null
 const refusalTold = new Set<string>()
 
@@ -846,19 +850,20 @@ export function configurePlatformCredentialRefusalSink(sink: CredentialRefusalSi
   credentialRefusalSink = sink
 }
 
-/** 递原因最多等这么久:ACP 运行时卡住时取票请求不能跟着挂住(helper 的 curl `--max-time 10`),超时照旧回 403。 */
+/** 递原因最多等这么久:ACP 运行时卡住时取票请求不能跟着挂住(helper 的 curl `--max-time 10`),超时照旧回绝。 */
 const REFUSAL_DELIVERY_TIMEOUT_MS = 2_000
 
 async function tellCredentialRefusal(sessionId: string, error: unknown): Promise<void> {
-  const code = error instanceof PlatformCredentialUnavailableError ? guguCatalogReasonCode(error.reason) : null
-  if (!credentialRefusalSink || (code === null && !refusalTold.delete(sessionId))) return
-  if (code !== null) refusalTold.add(sessionId)
+  const refusal = error instanceof PlatformCredentialUnavailableError
+    ? { code: guguCatalogReasonCode(error.reason), said: credentialUnavailableMessage(error)! } : null
+  if (!credentialRefusalSink || (refusal === null && !refusalTold.delete(sessionId))) return
+  if (refusal) refusalTold.add(sessionId)
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), REFUSAL_DELIVERY_TIMEOUT_MS) })
-  const outcome = await Promise.race([credentialRefusalSink(sessionId, code), timedOut]).catch((err: unknown) => err)
+  const outcome = await Promise.race([credentialRefusalSink(sessionId, refusal), timedOut]).catch((err: unknown) => err)
   clearTimeout(timer)
   if (outcome === 'timeout' || outcome instanceof Error) {
-    log.error({ sessionId, code, err: outcome }, '取票被拒的原因没递进会话;照旧回 403')
+    log.error({ sessionId, code: refusal?.code, err: outcome }, '取票被拒的原因没递进会话;照旧回绝')
   }
 }
 
@@ -1287,6 +1292,8 @@ export interface SessionpagePlatformModel {
    * 发布**路径**而不是文档内容:文档里有这次会话的中转令牌,内联进任何一条命令行都等于写进进程表。
    */
   settingsDocumentPath: string | null
+  /** Everything Gugu wrote for this launch: that document and what its key command reads. */
+  files?: readonly string[]
   /**
    * Relay endpoint and session key, for harnesses that must be told where to send requests
    * as part of their model declaration.
@@ -1511,7 +1518,21 @@ export function platformAccessStartError(error: unknown, context: { sessionId: s
     { ...context, reason: thrown.message, err: error, cause: error instanceof Error ? error.cause : undefined },
     'platform access could not be issued for this session',
   )
-  return thrown
+  const refusal = refusalForPerson(error)
+  return refusal ? Object.assign(thrown, { data: refusal }) : thrown
+}
+
+/**
+ * A refusal only the agent's owner can clear (membership, the model, a team's allowance) also carries what to say to the
+ * chats whose messages wait on this start (life-source-host). A passing one says nothing there: the start is retried.
+ */
+function refusalForPerson(error: unknown): InboxStartRefusal | null {
+  const held = hostCopy().sessionPlatform.startHeld
+  const stop = edition.funding.stop(error)
+  if (stop) return { said: hostText(held.allowance, { said: stop.message() }), reason: 'creditsQuota' }
+  const { kind } = new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error)
+  return kind === 'membership' || kind === 'membershipUnbuyable' || kind === 'modelUnavailable'
+    ? { said: held[kind], reason: 'modelUnavailable' } : null
 }
 
 /** 本机认得出、有话可说的拒绝:界面只拿到原因码,写给开发者的那句挂在 cause 上进日志。 */
@@ -1974,6 +1995,7 @@ async function activatePlatformLaunch(
     ],
     adapterArgs: input.surface === 'tui' ? [] : [...(materialized.extraArgs ?? [])],
     settingsDocumentPath: settingsPath ?? null,
+    files: staged,
     platformProvider,
     contextWindow: launch.access.contextWindow ?? null,
     reasoningEfforts: launch.access.reasoningEfforts,

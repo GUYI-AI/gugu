@@ -5,7 +5,7 @@ import { rendererLogger } from '../lib/log'
 import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf } from '../lib/contactGroupChats'
 import { contactOf, projectContact } from './sharedGroupAgents'
-import { contactAliases, contactGroups, contactRequests, friendIds, friends, groupJoinRequests, placeContactGroup, refreshStrictly } from '../lib/contactsReplicas'
+import { contactAliases, contactRequests, friendIds, friends, groupJoinRequests, refreshStrictly } from '../lib/contactsReplicas'
 import { ownedAgents, placeOwnedAgents, tell } from '../lib/ownedAgents'
 import { useReplica, useReplicaFetching, type Reading } from '../lib/replica'
 import { useAuth } from './auth'
@@ -13,13 +13,13 @@ import { useChatStore, useStoreValueBy } from './chatContext'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { ContactsContext, ContactsHandleContext, type ContactsContextValue, type ContactsLoadStatus } from './contactsContext'
 import { createSelectStore } from '../lib/selectStore'
-import type { ContactGroup, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
+import type { ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
 import { readPeopleInto } from '../lib/account/readPeopleInto'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
 import { friendRequestEntries } from '../lib/requestHistory'
 import { recordContactsRender } from '../lib/perfCounters'
 import type { AccountRevisionOperation } from '@gugu/core/shared/accountLog'
-import { readAliasChange, readContactGroupChange } from '../lib/account/accountEvents'
+import { readAliasChange } from '../lib/account/accountEvents'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 import { useTranslation } from 'react-i18next'
@@ -28,7 +28,6 @@ import { edition } from '@gugu/edition/renderer'
 import { setRequestNotifications } from '../lib/notification-center'
 
 const NO_CONTACTS: ContactUser[] = []
-const NO_GROUPS: ContactGroup[] = []
 const NO_REQUESTS: FriendRequest[] = []
 const NO_INVITATIONS: GroupInvitation[] = []
 const NO_JOIN_REQUESTS: ManagedGroupJoinRequest[] = []
@@ -57,7 +56,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const friendsReading = useReplica(friends, userId ? [] : null, HELD)
   const ownedReading = useReplica(ownedAgents, userId ? [] : null, HELD)
   const aliasesReading = useReplica(contactAliases, userId ? [] : null, HELD)
-  const groupsReading = useReplica(contactGroups, userId ? [] : null, HELD)
   const requestsReading = useReplica(contactRequests, userId ? [] : null)
   // 「我在哪些群」只有一份:会话投影(chat store 的 chats)。从前这里另拉一张整表(探针 + 全部成员 + 分块 chats + 共享 agent),
   // 每来一条消息、每次已读都重拉一遍。
@@ -76,7 +74,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const loadingOwned = useReplicaFetching(ownedAgents, [])
   const loadingAliases = useReplicaFetching(contactAliases, [])
   const loadingContacts = loadingFriends || loadingOwned || loadingAliases
-  const loadingGroups = useReplicaFetching(contactGroups, [])
   // #2118 — contacts / groupChats 各自的加载三态(见 ContactsLoadStatus)。空态 CTA 只在 ready 且为空时出现;一次刷新失败 = error,
   // 旧列表照常画(空列表 + error 显失败与重试,❌ 冒充「没有联系人」)。
   const contactsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([friendsReading, ownedReading, aliasesReading])
@@ -88,7 +85,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const friendRows = friendsReading.state === 'value' ? friendsReading.value : null,
     ownedRows = ownedReading.state === 'value' ? ownedReading.value : null,
     aliases = aliasesReading.state === 'value' ? aliasesReading.value : null,
-    groups = groupsReading.state === 'value' ? groupsReading.value : NO_GROUPS,
     pendingRequests = requestsReading.state === 'value' ? requestsReading.value.pending : NO_REQUESTS,
     answeredRequests = requestsReading.state === 'value' ? requestsReading.value.decided : NO_REQUESTS,
     groupInvitations = requestsReading.state === 'value' ? requestsReading.value.invitations : NO_INVITATIONS,
@@ -96,7 +92,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
 
   const loadFriends = useCallback(async () => { await Promise.all([friendIds.refresh(), friends.refresh()]) }, [])
   const loadContacts = useCallback(async () => { await Promise.all([loadFriends(), ownedAgents.refresh(), contactAliases.refresh()]) }, [loadFriends])
-  const loadGroups = useCallback(() => contactGroups.refresh(), [])
   const loadRequests = useCallback(() => contactRequests.refresh(), [])
   const loadGroupJoinRequests = useCallback(() => groupJoinRequests.refresh(), [])
   const refreshEditionRequests = editionRequests.refresh
@@ -114,8 +109,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
     // A consumed revision rejects when its read fails (refreshStrictly): the coordinator keeps the event and retries it.
     // @@@chat-projection I7 — 会话列表只有一个属主(chat store 的投影):本域只刷**自己拥有**的那几个面。
     // @@@contacts-one-consumer — the contacts domain is one consumer of its four events: a batch
-    // reads each list it needs once, however many events name it, where a surface shows it. Events that carry their value
-    // (an alias, a contact group) write the cell and read nothing; `agent_changed` names one agent, which is read by its id
+    // reads each list it needs once, however many events name it, where a surface shows it. An event that carries its value
+    // (an alias) writes the cell and reads nothing; `agent_changed` names one agent, which is read by its id
     // with the people of the chat list (lib/sync/accountList, `names`).
     // 入群申请也走这一条(gugu-backend 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
     type Read = 'friends' | 'requests'
@@ -125,20 +120,16 @@ export function ContactsProvider({ children, active = true }: { children: React.
     const handleChanges = (operations: readonly AccountRevisionOperation[]) => {
       const reads = new Set<Read>()
       const aliases = new Map<string, string | null>()
-      const groups: Array<{ groupId: string; group: ContactGroup | null }> = []
       for (const { event, payload } of operations) {
         if (event === 'friend_requests_changed' || event === 'group_invitations_changed') { reads.add('requests'); continue }
         // A removal leaves its rooms by their roster events (@@@roster-delta); the identity cell is written from the event.
         if (event === 'agent_changed') continue
-        const group = readContactGroupChange(payload)
-        if (group) { groups.push(group); continue }
         const alias = readAliasChange(payload)
         const contactId = (payload as { contact_user_id?: unknown } | null)?.contact_user_id
         if (alias && typeof contactId === 'string') { aliases.set(contactId, alias.alias); continue }
         // Any other friendship change: a friend added or gone (the request that led to it has its own event).
         reads.add('friends')
       }
-      if (groups.length) tell(contactGroups, (held) => groups.reduce((list, { groupId, group }) => placeContactGroup(list, groupId, group), held))
       if (aliases.size) tell(contactAliases, (held) => ({ ...held, ...Object.fromEntries(aliases) }))
       return readOnce(reads)
     }
@@ -185,29 +176,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
     },
     [loadRequests],
   )
-
-  const createGroup = useCallback(
-    async (name: string) => {
-      if (!userId) return null
-      const entry = contactGroups.at()
-      const group = await contactsService.createContactGroup(userId, name)
-      entry.set((current) => current && [...current, group])
-      return group.id
-    },
-    [userId],
-  )
-
-  const renameGroup = useCallback(async (groupId: string, name: string) => {
-    const entry = contactGroups.at()
-    await contactsService.renameContactGroup(groupId, name)
-    entry.set((current) => current?.map((group) => (group.id === groupId ? { ...group, name: name.trim() } : group)))
-  }, [])
-
-  const deleteGroup = useCallback(async (groupId: string) => {
-    const entry = contactGroups.at()
-    await contactsService.deleteContactGroup(groupId)
-    entry.set((current) => current?.filter((group) => group.id !== groupId))
-  }, [])
 
   const updateContactAlias = useCallback(
     async (contactId: string, alias: string) => {
@@ -260,20 +228,14 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const removeContact = useCallback(
     async (contactId: string) => {
       const held = [friendIds.at(), friends.at()]
-      const groups = contactGroups.at()
       await contactsService.removeContact(contactId)
       for (const entry of held) entry.set((current) => current?.filter((id) => id !== contactId))
-      groups.set((current) => current?.map((group) => ({
-        ...group,
-        contactIds: group.contactIds.filter((id) => id !== contactId),
-      })))
       await Promise.all([
         loadFriends(),
-        loadGroups(),
         loadRequests(),
       ])
     },
-    [loadFriends, loadGroups, loadRequests],
+    [loadFriends, loadRequests],
   )
 
   const removeOwnedAgent = useCallback(
@@ -284,7 +246,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       try {
         const rows = await readPerson(agentId)
         if (userId) placeOwnedAgents(userId, [agentId], rows)
-        await refreshStrictly(contactGroups)
       } catch (error) {
         rendererLogger('contacts/archive').error({ error, agentId }, 'Archived agent; refreshing contacts failed')
       }
@@ -346,7 +307,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
     const sentRequests = pendingRequests.filter((request) => request.sender_id === userId)
     return {
       contacts,
-      groups,
       groupChats,
       requests,
       requestFailures,
@@ -354,16 +314,11 @@ export function ContactsProvider({ children, active = true }: { children: React.
       requestsStatus,
       sentRequests: withPeers(sentRequests),
       loadingContacts,
-      loadingGroups,
       contactsStatus,
       groupChatsStatus,
       sendRequest,
       refreshContacts: loadContacts,
-      refreshGroups: loadGroups,
       refreshRequests: refreshAllRequests,
-      createGroup,
-      renameGroup,
-      deleteGroup,
       updateContactAlias,
       setAgentDesiredStatus,
       updateAgentProfile,
@@ -372,11 +327,11 @@ export function ContactsProvider({ children, active = true }: { children: React.
       removeContact,
     }
   }, [
-    userId, visibleContact, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests,
+    userId, visibleContact, friendRows, ownedRows, aliases, identitiesById, profilesById, groupChats, pendingRequests,
     requests, requestFailures, requestsStatus, loadingContacts,
-    loadingGroups, contactsStatus, groupChatsStatus, sendRequest,
-    loadContacts, loadGroups, refreshAllRequests, createGroup, renameGroup,
-    deleteGroup, updateContactAlias, setAgentDesiredStatus,
+    contactsStatus, groupChatsStatus, sendRequest,
+    loadContacts, refreshAllRequests,
+    updateContactAlias, setAgentDesiredStatus,
     updateAgentProfile, uploadAgentAvatar, removeOwnedAgent, removeContact,
   ])
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))

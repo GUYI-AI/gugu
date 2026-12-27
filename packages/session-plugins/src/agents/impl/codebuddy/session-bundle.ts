@@ -45,6 +45,7 @@ const MCP_CONFIG_FILE = 'gugu-session-mcp.json';
 
 export const codebuddySessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: ['.codebuddy'],
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'CODEBUDDY_CONFIG_DIR',

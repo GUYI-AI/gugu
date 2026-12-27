@@ -60,7 +60,7 @@ it('a group invitation row in the contacts modal shows who invites and to which 
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
   await renderWithAppProviders(harness,
     <div data-desktop-shell="" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-      <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel mobile={false} /></div>
+      <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel /></div>
     </div>, {
       shellTab: 'contacts',
       auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
@@ -489,7 +489,7 @@ it('gives the three kinds of request one row shape on desktop', async () => {
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
   await renderWithAppProviders(harness,
     <div data-desktop-shell="" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-      <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel mobile={false} /></div>
+      <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel /></div>
     </div>, { shellTab: 'contacts', auth: shapeUser, contacts: shapeContacts, requests: shapeRequests, chat: { ...shapeChat, chats: [] } });
   await page.elementLocator(harness.container.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.contactsNewFriendsNav}"]`)!).click();
   await until('four request rows', () => document.querySelectorAll('.nfp-reqrow').length === 4);

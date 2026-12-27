@@ -35,6 +35,7 @@ import {
 } from './acp-engine-utils'
 import type { AgentAppContribution, AppSessionMcp } from './app-session-mcp'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
+import { sessionSandbox } from './foundation/session-sandbox'
 import type { McpServer as CanonicalMcpServer } from '@gugu/session-core/mcp'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { GUGU_PLATFORM_BLOCK, estimatePromptTokens } from './product-platform-prompt'
@@ -1183,6 +1184,14 @@ ${guguToolNamingLine(providerId, surface, carriesGuguMcp)}${SESSION_SPAWN_ROUTIN
 // 在那里 TypeScript 6.0.3 会崩在 packages/session-wire/src/live/replica/replica.ts 上
 // （`Debug Failure. No error for last overload signature`，无任何诊断）。
 // 本文件本来就 import 了 HarnessSessionSurface，也正是 surface 被穷举声明与物化的地方。
+/** Said only to a session in the sandbox: its commands fail there in words of their own. */
+function sandboxBlock(sessionId: string | undefined): string {
+  return sessionId && sessionSandbox(sessionId) ? `<gugu_sandbox>
+You run in Gugu's sandbox. Your commands can use the internet, but no other service on this computer or its local network. They can write only the project folder. The person's home folder is hidden, with the programs, keys and sign-ins in it, so git push to a private place fails: ask the person to do that. The settings agents have in this project (.claude, .codex, .mcp.json, .gugu.json and the like) are read-only. Apps and connected services do not work here. Do not work around this.
+</gugu_sandbox>
+` : ''
+}
+
 /**
  * @@@surface-block (#3577) — L2：surface 自述块接在 platform 常量之后。
  *
@@ -1203,7 +1212,7 @@ function withSurfaceSelfDescription(
   const apps = guguAppsBlock(bundle.apps, nativeSkills ? [] : bundle.appSkills, bundle.guguToolsOff)
   return {
     ...bundle,
-    promptBlocks: { ...bundle.promptBlocks, platform: `${platform}${guguSessionSurfaceBlock(surface, providerId, bundle.mcpServers.some((server) => server.owner === 'gugu'))}${apps}` },
+    promptBlocks: { ...bundle.promptBlocks, platform: `${platform}${guguSessionSurfaceBlock(surface, providerId, bundle.mcpServers.some((server) => server.owner === 'gugu'))}${sandboxBlock(bundle.sessionKey)}${apps}` },
   }
 }
 

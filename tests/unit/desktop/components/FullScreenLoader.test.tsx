@@ -106,8 +106,8 @@ describe('FullScreenLoader', () => {
       await harness.render(<><FullScreenLoader /><PageWait /></>)
       await act(async () => {
         window.dispatchEvent(new MessageEvent('message', {
-          source: handle.frame.contentWindow,
-          data: { type: 'gugu-startup-error', attemptId: handle.frame.name.slice('gugu-startup-'.length), message: 'brand renderer failed' },
+          source: handle.frame!.contentWindow,
+          data: { type: 'gugu-startup-error', attemptId: handle.frame!.name.slice('gugu-startup-'.length), message: 'brand renderer failed' },
         }))
       })
       await failed

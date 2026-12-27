@@ -28,7 +28,6 @@ import { innerSidebarChat } from './inner-sidebar-anchor';
 import { homeRoomOfContent } from './inner-sidebar-scope';
 import { FoldThisColumn, screenColumnFolded, setScreenColumnFolded } from './inner-sidebar-fold';
 import { publishPanelToggle } from '@/lib/panelToggles';
-import { publishInnerSidebarPresent } from '@/lib/innerSidebarBridge';
 import { HomeColumnBody } from './inner-sidebar';
 import { InnerSidebarFoldButton } from './inner-sidebar-parts';
 
@@ -220,17 +219,11 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
 
 /** The View menu and shortcut act on the screen's one column, regardless of the focused message block. */
 export function useHomeColumnSwitch(onScreen: boolean): void {
-  const { translate } = useSessionMessages();
   const folded = screenColumnFolded();
   const present = columnState.present;
-  const label = translate(folded ? 'sidebar.expandInner' : 'sidebar.collapseInner');
   useLayoutEffect(() => publishPanelToggle('column:inner', {
-    open: !folded, label, toggle: () => { if (present && onScreen) setScreenColumnFolded(!folded); },
-  }), [present, onScreen, folded, label]);
-  useEffect(() => {
-    publishInnerSidebarPresent(true);
-    return () => publishInnerSidebarPresent(false);
-  }, []);
+    open: !folded, toggle: () => { if (present && onScreen) setScreenColumnFolded(!folded); },
+  }), [present, onScreen, folded]);
   useEffect(() => {
     if (!onScreen) runInAction(() => innerSidebarChat.set(null));
   }, [onScreen]);

@@ -38,7 +38,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
 import {
   app,
-  session,
   type BrowserWindow,
   ipcMain,
   dialog,
@@ -71,6 +70,7 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
+import { writePageStorage } from './page-storage-on-quit'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { createPageSignIns } from './account-process/page-sign-ins'
 import { serveAccountWindowCalls } from './account-ready'
@@ -82,6 +82,7 @@ import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import './macWebAuthn' // load order only: used by ./mac-webauthn-host
 import { installDeepLinkHost } from './deep-link-host'
+import { linkHandedOver } from './own-server-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import '../shared/update-state' // load order only: used by ./update-host
 import './renderer-protocol' // load order only: used by ./desktop-ready-stages
@@ -328,6 +329,7 @@ import './sessionpage/desktop-project-host' // load order only: used by ./sessio
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { createAccountRestart, scheduleDesktopRelaunch } from './desktop-relaunch'
+import { OWN_SERVER_BUSY_CHANNEL } from '../shared/own-server'
 import { TERMINALS_LEFT_MS } from '../shared/account-switch'
 import { confirmInterrupt, showTerminalStillRunning } from './confirm-interrupt'
 import { interruptCopy } from '../shared/host-localization'
@@ -440,6 +442,7 @@ const state = {
   sessionpageArchival: undefined as ReturnType<typeof startSessionpageAgentArchivalSync> | undefined,
   sessionpageLocalSessionSource: null as HostLocalSessionSource | null,
   hostThemeColors: undefined as Record<string, string> | undefined,
+  hostGround: undefined as string | undefined,
   sshLinks: null as ReturnType<typeof registerSshLinkIpc> | null,
   tunnelMachines: null as TunnelMachines | null,
   closeTunnelMachines: null as (() => void) | null,
@@ -503,7 +506,7 @@ function sessionBridge() {
   return bridge
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
-// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): the signed-in account's sessions in a
+// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (the default): the signed-in account's sessions in a
 // process of its own (account-process/account-processes.ts). That process is the account's device; the window then
 // starts no device runtime of its own, so no two processes write one device row.
 const accountProcessHost = createDesktopAccountProcessHost({
@@ -1013,6 +1016,11 @@ installSshMachines({
   localAccount: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
 })
 
+// The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
+const busyAgents = async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
+  : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null
+ipcMain.handle(OWN_SERVER_BUSY_CHANNEL, busyAgents)
+
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
 const updateHost = createUpdateHost({
   setup: updaterSetup,
@@ -1022,9 +1030,7 @@ const updateHost = createUpdateHost({
   focusMainWindow,
   noteQuitIntent,
   sendUiEvent,
-  // The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
-  busyAgents: async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
-    : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null,
+  busyAgents,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
 
@@ -1068,7 +1074,7 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
   stopOwnedResources: stopDesktopOwnedResources,
   flushDurableStorage: () => {
     saveMainWindowState()
-    return session.defaultSession.flushStorageData()
+    return writePageStorage()
   },
 }))
 
@@ -1153,6 +1159,7 @@ app.on('will-quit', () => {
 const { GUGU_LINK_SCHEME, openedLinks } = installDeepLinkHost({
   state,
   focusMainWindow,
+  handedOver: linkHandedOver(),
 })
 
 // The bundled session-page bridge owns its database, workers, and task runtime lifecycle. Its type is the module itself

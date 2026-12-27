@@ -1,6 +1,7 @@
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { useBrand } from './lib/brand-react'
 import { LoginPage } from './pages/LoginPage'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
@@ -33,6 +34,7 @@ import { ThemeProvider } from './store/theme'
 import { rendererCommandEventName } from '../shared/renderer-command-protocol'
 import { imageCommandHandlers } from './lib/imagePreview'
 import { sessionCoordinator } from './lib/sessionCoordinator'
+import { LostAccountNotice } from './features/accounts/LostAccountNotice'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
@@ -101,6 +103,8 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
             <ShareIntakeHost active={effectsActive} />
             <AndroidChatBackgroundWatch active={effectsActive} />
             <ReleaseNotesOpener />
+            {/* Only once the shell is up: a notice shown while the account still loads is gone before the person sees it. */}
+            {effectsActive && <LostAccountNotice />}
             <AppModalHost />
             {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
           </ImagePreviewProvider>
@@ -135,9 +139,10 @@ function AppScreens() {
     updateUser: sessionCoordinator.updateUser,
     logout,
   }
+  const { wordmark } = useBrand()
   useEffect(() => {
-    document.title = platform.documentTitle
-  }, [])
+    document.title = wordmark + platform.documentTitleSuffix
+  }, [wordmark])
 
   // #5048 会话页投递卡对「自己发的」消息用本地 profile 显示发信人(spec delivery-envelope)。
   useEffect(() => {

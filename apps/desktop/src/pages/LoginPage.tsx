@@ -1,7 +1,6 @@
-import { useEffect, useState, useSyncExternalStore, useRef } from 'react'
+import { useEffect, useState, useSyncExternalStore, useRef, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { Trans, useTranslation } from 'react-i18next'
 import { authService } from '../lib/auth'
 import { AccountKeptError } from '../lib/accountKeptError'
@@ -10,7 +9,6 @@ import { googleLogin } from '../lib/googleLogin'
 import type { GoogleLoginFailure } from '../lib/account/googleLoginFlow'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
-import loginIllustration from '@/assets/illustrations/buddy-48.svg'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
@@ -25,7 +23,10 @@ import { SignupConsentStep } from './login/SignupConsentStep'
 import { signupConsentAdapter } from './login/signupConsentRuntime'
 import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
+import { inLanguage, inTheme } from '@/lib/brand'
+import { brandViews, useBrand } from '@/lib/brand-react'
 import { Fold, OwnServerEntry, OwnServerField, OwnServerLine } from './login/OwnServer'
+import { useOwnServerParts } from './login/useOwnServerParts'
 import { useOwnServerForm } from './login/ownServerStore'
 import { edition } from '@gugu/edition/renderer'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -37,10 +38,23 @@ import { sitePage } from '@gugu/core/shared/siteOrigin'
 const legalTerms = sitePage('zh/terms.html'), legalPrivacy = sitePage('zh/privacy.html')
 const legal = legalTerms && legalPrivacy ? { terms: legalTerms, privacy: legalPrivacy } : null
 
-const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
-  if (mobile) return <img src={loginIllustration} alt="" className="gugu-auth-phone-illustration" draggable={false} />
-  return <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={label} draggable={false} />
+  const { icon, phoneArt } = useBrand()
+  if (mobile && phoneArt) return <img src={phoneArt} alt="" className="gugu-auth-phone-illustration" draggable={false} />
+  return <img className={mobile ? 'gugu-auth-phone-logo' : 'gugu-auth-logo'} src={inTheme(icon)} alt={label} draggable={false} />
+}
+
+/** The brand's lines beside the app's animation, or beside the edition's picture of the organization. */
+function LoginSide() {
+  const { i18n } = useTranslation('main')
+  const { slogan, subtitle } = useBrand(), { LoginSide: Side } = brandViews()
+  const second = inLanguage(subtitle, i18n.language)
+  const copy = <div className="gugu-auth-brand-copy">
+    <p className="gugu-auth-brand-line">{inLanguage(slogan, i18n.language)}</p>
+    {second && <p className="gugu-auth-brand-sub">{second}</p>}
+  </div>
+  const ours = <><AuthBrandMotion />{copy}</>
+  return Side ? <Side copy={copy} fallback={ours} /> : ours
 }
 
 function stepMotion(reduceMotion: boolean, enterFrom: number) {
@@ -74,6 +88,9 @@ function selectField(input: HTMLInputElement | null) {
   input?.select()
 }
 
+/** Only on the page itself, not in the dialog over a signed-in window. */
+function OnPage({ overWindow, children }: { overWindow?: boolean; children: ReactNode }) { return overWindow ? null : children }
+
 /** `overWindow`: the dialog over a signed-in window, which signs in on the server in use and cannot change it. No
  *  Google there: its flow only runs signed out (googleLogin, authCallbacks), so the button would do nothing. */
 export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
@@ -82,6 +99,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   // The login page is outside the product's shell: it reads the keyboard itself (@@@phone-keyboard-inset).
   usePhoneViewport(mobile)
   const { t, i18n } = useTranslation('main')
+  const name = inLanguage(useBrand().name, i18n.language)
   const [step, setStep] = useState<'email' | 'otp'>('email')
   const [email, setEmail] = useState('')
   const [otpCode, setOtpCode] = useState('')
@@ -112,8 +130,9 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const otpBlocked = google.busy || loading
   const loginInProgress = otpBlocked || otpRequestPending
   const googleAvailable = !overWindow && googleLogin.available
-  const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable,
-    brand: mobile ? <LoginBrandMark mobile label={t('brand.name')} /> : undefined })
+  const other = edition.login.useSignIn({ busy: loginInProgress, googleAvailable, personal: overWindow,
+    brand: mobile ? <LoginBrandMark mobile label={name} /> : undefined,
+    ownServer: useOwnServerParts(otpBlocked, overWindow) })
   const showConsent = !other.pane && needsConsent && registering && !confirmedConsent
 
   const clearErrors = () => { setError(''); setSubmitFailed(false) }
@@ -247,11 +266,11 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   </>
   const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
-      <LoginBrandMark mobile={mobile} label={t('brand.name')} />
+      <LoginBrandMark mobile={mobile} label={name} />
       <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
       <OwnServerLine text={t('auth.subtitle')} />
     </header>
-    {!overWindow && <OwnServerField locked={step !== 'email' || otpBlocked} />}
+    <OnPage overWindow={overWindow}><OwnServerField locked={step !== 'email' || otpBlocked} /></OnPage>
     <AnimatePresence initial={false}>{form()}</AnimatePresence>
     {step === 'email' && !own.addressing && (registering || needsConsent) && <div className="gugu-signup-consent-entry">
       <Button type="button" variant="ghost" size="sm" disabled={loading || otpRequestPending || (!registering && google.busy)} onClick={toggleRegistering}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
@@ -268,15 +287,10 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   }
   return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
-      <aside className="gugu-auth-brand" aria-label={t('brand.name')}>
-        <AuthBrandMotion />
-        <div className="gugu-auth-brand-copy">
-          <p className="gugu-auth-brand-line"><Trans i18nKey="auth.headline" ns="main" components={{ break: <br /> }} /></p>
-          <p className="gugu-auth-brand-sub">{t('auth.brandSubtitle')}</p>
-        </div>
-      </aside>
+      <aside className="gugu-auth-brand" aria-label={name}><LoginSide /></aside>
       {loginPane()}
     </section>
     <div className="gugu-auth-window-drag" aria-hidden="true" />
+    <OnPage overWindow={overWindow}>{other.overlay}</OnPage>
   </main>
 }

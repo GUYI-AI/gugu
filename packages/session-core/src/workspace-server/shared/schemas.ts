@@ -11,5 +11,3 @@ export const runtimeUnavailableErrorSchema = z.object({
   type: z.literal('runtime-unavailable'),
   message: z.string(),
 });
-
-export type RuntimeUnavailableError = z.infer<typeof runtimeUnavailableErrorSchema>;

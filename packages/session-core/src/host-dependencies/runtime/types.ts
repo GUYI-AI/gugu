@@ -32,8 +32,6 @@ export interface DependencyState {
   updateAvailable?: boolean;
 }
 
-export type DependencyStatusMap = Record<string, DependencyState>;
-
 export type { InstallPhase, InstallProgressReport } from '../capability';
 
 export type InstallCommandError =

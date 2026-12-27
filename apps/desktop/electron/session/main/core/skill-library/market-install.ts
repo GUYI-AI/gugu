@@ -10,7 +10,7 @@ import { publishImportedSkill } from './publish';
 
 const disk: typeof fs = process.versions.electron ? createRequire(import.meta.url)('original-fs').promises : fs;
 
-/** What the skill-market function hands over for one skill at one commit (gugu-cloud `skill-market?op=files`). */
+/** What the skill-market function hands over for one skill at one commit (`skill-market?op=files`). */
 type MarketFiles = { commit: string; dir: string; files: { path: string; base64: string }[] };
 
 /**

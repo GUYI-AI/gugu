@@ -20,6 +20,7 @@ import * as platform from '../../../../../sessionpage/sessionpage-platform-model
 import { customModelArmedEffort } from '@main/core/agents/custom-models';
 import { LocalSessionProvider } from './local-session';
 
+vi.mock('@main/core/acp/sandbox-plan', () => ({ sessionSandboxed: async () => false }));
 vi.mock('@gugu/session-core/agents/plugins', async (importOriginal) => ({
   ...await importOriginal<typeof import('@gugu/session-core/agents/plugins')>(),
   resolveSessionRuntimeCompatible: vi.fn(),

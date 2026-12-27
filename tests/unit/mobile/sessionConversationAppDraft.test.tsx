@@ -64,7 +64,7 @@ it('puts each App draft in the real task composer once, preserving human edits a
   const timeline = emptyAgentWatchTimeline()
   const render = (draft?: { text: string }) => renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline, deviceId: 'desktop', sessionId: 'task', agentName: 'Test agent', sessionRuntime: 'acp', draft, onDraftApplied: applied,
-    respondingItemId: null, onRespond: vi.fn(), onSend, pendingSends: [], sending: false, agentWorking: false,
+    respondingItemId: null, onRespond: vi.fn(), onSend, agentWorking: false,
     onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
   }))
   const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
@@ -89,7 +89,7 @@ it('keeps the running task Send action until its local outbox commit resolves', 
   const onStop = vi.fn()
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'send-state-1451', agentName: 'Test agent', sessionRuntime: 'acp',
-    respondingItemId: null, onRespond: vi.fn(), onSend, pendingSends: [], sending: false, agentWorking: true,
+    respondingItemId: null, onRespond: vi.fn(), onSend, agentWorking: true,
     onStop, stopping: false, onLoadOlder: async () => undefined,
   }))
   const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
@@ -122,7 +122,7 @@ it('keeps later edits in the composer when the earlier submission commits', asyn
   const onSend = vi.fn(() => commit.promise)
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'late-composer-edit', agentName: 'Test agent', sessionRuntime: 'acp',
-    respondingItemId: null, onRespond: vi.fn(), onSend, pendingSends: [], sending: false, agentWorking: false,
+    respondingItemId: null, onRespond: vi.fn(), onSend, agentWorking: false,
     onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
   }))
   const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
@@ -140,7 +140,7 @@ it('does not republish transcript commands while typing or clearing a phone draf
   const onSend = vi.fn(async () => {})
   const props = {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'stable-commands-1451', agentName: 'Test agent', sessionRuntime: 'acp' as const,
-    respondingItemId: null, onRespond: vi.fn(), onSend, pendingSends: [], sending: false, agentWorking: false,
+    respondingItemId: null, onRespond: vi.fn(), onSend, agentWorking: false,
     onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
   }
   await renderWithAppProviders(harness, createNode(SessionConversation, props))
@@ -175,7 +175,7 @@ it.each([
   lifeRead.mockResolvedValue({ sessionId: 'failure-1451', version: 1, kind: 'ready', pending: { count: 0, items: [] } })
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'failure-1451', agentName: 'Test agent', sessionRuntime: 'acp',
-    respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(), pendingSends: [], sending: false, agentWorking: true,
+    respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(), agentWorking: true,
     onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
     footerNotice: createNode(SessionInputQueue, { sessionId: 'failure-1451', waitingForConnection: false }),
   }))
@@ -200,7 +200,7 @@ it('phone task submission retries replace one failure and success leaves another
   Object.assign(state(), { accountId: 'owner', valid: () => true })
   const sendA = vi.fn().mockRejectedValue(new Error('storage refused')), sendB = vi.fn().mockRejectedValue(new Error('storage refused'))
   const props = { timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', agentName: 'Test agent', sessionRuntime: 'acp' as const,
-    respondingItemId: null, onRespond: vi.fn(), pendingSends: [], sending: false, agentWorking: false,
+    respondingItemId: null, onRespond: vi.fn(), agentWorking: false,
     onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined }
   await renderWithAppProviders(harness, <><SessionConversation {...props} sessionId="notice-task-a" onSend={sendA} />
     <SessionConversation {...props} sessionId="notice-task-b" onSend={sendB} /></>)
@@ -234,7 +234,7 @@ it('the phone pre-send guard and the successful submission share one retained su
   const onSend = vi.fn(async () => {}), before = vi.fn<() => void>(() => { throw new Error('not ready') })
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'notice-guard', agentName: 'Test agent', sessionRuntime: 'acp',
-    respondingItemId: null, onRespond: vi.fn(), onSend, onBeforeSend: before, pendingSends: [], sending: false, agentWorking: false,
+    respondingItemId: null, onRespond: vi.fn(), onSend, onBeforeSend: before, agentWorking: false,
     onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
   }))
   const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
@@ -257,7 +257,7 @@ it('adding a file creates a new submission without settling the earlier text-onl
     .mockRejectedValueOnce(new Error('first refused')).mockResolvedValue(undefined)
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId: 'attachment-intent', agentUserId: 'agent', agentName: 'Test agent', sessionRuntime: 'acp',
-    respondingItemId: null, onRespond: vi.fn(), onSend, pendingSends: [], sending: false, agentWorking: false,
+    respondingItemId: null, onRespond: vi.fn(), onSend, agentWorking: false,
     onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
   }))
   const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
@@ -283,7 +283,7 @@ it('settles only the discarded host input notice when the real life event remove
   // A read timeline (it has a cursor): unknown receipts are resolved against it, then shown.
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     timeline: { ...emptyAgentWatchTimeline(), cursor: { epoch: 'e', seq: 0 } }, deviceId: 'desktop', sessionId, agentName: 'Test agent', sessionRuntime: 'acp',
-    respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(), pendingSends: [], sending: false, agentWorking: false,
+    respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(), agentWorking: false,
     onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
   }))
   await waitForCondition(() => hostActions.listeners.size > 0, 'real host life subscription ready')
@@ -314,7 +314,7 @@ it('does not query ACP-only options for a PTY conversation (#3374)', async () =>
   await renderWithAppProviders(harness, createNode(SessionConversation, {
     deviceId: 'machine', sessionId: 'pty-3374', local: false, mobile: true, sessionRuntime: 'pty',
     agentName: 'Claude Code', machineLabel: 'Test host', respondingItemId: null, onRespond: vi.fn(),
-    onSend: vi.fn(), pendingSends: [], sending: false, agentWorking: false, stopping: false,
+    onSend: vi.fn(), agentWorking: false, stopping: false,
     timeline: emptyAgentWatchTimeline(), onStop: vi.fn(), onLoadOlder: async () => undefined,
   }));
   expect(fetchSessionOptions).not.toHaveBeenCalled();
@@ -334,7 +334,7 @@ it('restores a late denial failure to the original phone task without overwritin
     } }
     return renderWithAppProviders(harness, createNode(SessionConversation, {
       key: sessionId, timeline, deviceId: 'desktop', sessionId, agentName: 'Test agent', sessionRuntime: 'acp',
-      respondingItemId: null, onRespond, onSend: vi.fn(), pendingSends: [], sending: false, agentWorking: true,
+      respondingItemId: null, onRespond, onSend: vi.fn(), agentWorking: true,
       onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
     }), { chat: { drafts, setDraft: (id, update) => { drafts[id] = typeof update === 'function' ? update(drafts[id] ?? '') : update } } })
   }
@@ -411,8 +411,8 @@ it.each(['remote', 'local before rejection', 'local after rejection', 'account c
   const open = async (sessionId: string) => {
     await renderWithAppProviders(harness, createNode(SessionConversation, {
       key: sessionId, timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId, agentName: 'Test agent',
-      sessionRuntime: 'pty', respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(), pendingSends: [],
-      sending: false, agentWorking: true, onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
+      sessionRuntime: 'pty', respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(),
+      agentWorking: true, onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
     }), { chat, auth: { id: 'owner' } })
     const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
     await waitForCondition(() => !!field(), 'terminal timeline composer')

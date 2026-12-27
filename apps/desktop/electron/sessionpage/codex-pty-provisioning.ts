@@ -32,18 +32,15 @@ import {
   type CodexTurnLifecycle,
 } from './codex-app-server-delivery'
 import { registerSessionpageSessionRuntime } from './sessionpage-session-runtime-registry'
-import { backendSessionNameFor, findTmuxBackend, type TmuxBackend, type TmuxBackendDeps } from './tmux-backend'
+import { backendSessionNameFor, findTmuxBackend, type TmuxBackend } from './tmux-backend'
 import { parseCodexAppServerEndpoint, probeCodexAppServerEndpoint } from './codex-app-server-transport'
-
-/** 测试缝:tmux 调用与进程探测。生产用默认那一份。 */
-let tmuxBackendDepsForTest: TmuxBackendDeps | undefined
 
 /**
  * #6264 上一个宿主留在 tmux 里的那台 app-server,还在原地址上应答 ⇒ 交给调用方接回;
  * 在、却不应答(卡死、半死)⇒ 收掉它,调用方照常新起一台。
  */
 async function survivingCodexBackend(name: string): Promise<TmuxBackend | null> {
-  const found = await findTmuxBackend(name, 'codex-app-server', tmuxBackendDepsForTest)
+  const found = await findTmuxBackend(name, 'codex-app-server')
   if (!found) return null
   const endpoint = parseCodexAppServerEndpoint(found.endpoint)
   if (endpoint && await probeCodexAppServerEndpoint(endpoint)) return found
@@ -404,11 +401,18 @@ async function launchCodexPty(
     (lifecycle) => deps.onTurnLifecycle?.(info, lifecycle),
     {
       sessionId: info.sessionId,
-      onThreadIdChanged: info.onProviderSessionId,
       onThreadRecord: ({ providerSessionId, path }) => observeSessionRecordLocation(info.sessionId, 'codex', providerSessionId, path),
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
-      ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onThreadName: info.onHarnessTitle,
+      // The same question card as on the chat leg; the TUI keeps its own panel, and whichever is answered closes the other.
+      onAsked: (ask) => {
+        void import('@main/core/sessions/agent-question').then(({ postHarnessQuestion }) => postHarnessQuestion(info.sessionId, ask))
+          .catch((error: unknown) => createLogger('sessionpage/pty-start').error({ sessionId: info.sessionId, err: String(error) }, 'A question the agent asked could not be shown'))
+      },
+      onTerminalInput: () => {
+        void import('@main/core/asks').then(({ withdrawHarnessQuestions }) => withdrawHarnessQuestions(info.sessionId, Date.now()))
+          .catch((error: unknown) => createLogger('sessionpage/pty-start').error({ sessionId: info.sessionId, err: String(error) }, 'A question answered in the terminal could not be withdrawn'))
+      },
       onThreadModel: ({ model, modelProvider }) => {
         info.onProviderModel?.(model, modelProvider === CODEX_PLATFORM_PROVIDER_ID ? 'gugu' : 'harness')
       },
@@ -451,7 +455,7 @@ async function launchCodexPty(
           { sessionId: info.sessionId, err: String(error) },
           '接回 tmux 里的 codex app-server 失败 —— 收掉它,新起一台',
         )
-        await survivor.terminate().catch(() => undefined)
+        await survivor.terminate()
         session = makeSession()
       }
     }

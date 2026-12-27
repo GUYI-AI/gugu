@@ -59,6 +59,7 @@ import { makePtyId } from '@main/core/pty/ptyId';
 import {
   getTerminalColorEnv,
 } from '@main/core/pty/terminal-color-scheme';
+import { earlierTmuxServerEnded } from '@main/core/pty/tmux-backend-startup-sweep';
 import {
   assertTmuxAvailable,
   killTmuxSession,
@@ -98,6 +99,8 @@ import {
   setPtyStartupGate,
 } from './keystroke-injection';
 import { ptyEngineExited } from '../pty-engine-life';
+import { sessionSandboxed } from '@main/core/acp/sandbox-plan';
+import { sessionHostCopy } from '@main/core/host-copy';
 import { LocalSessionAdmission } from './local-session-admission';
 import { guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV, resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
@@ -250,7 +253,7 @@ export class LocalSessionProvider implements SessionProvider {
   // One hook source per agent process, not per PTY: a tmux-backed agent keeps running (and keeps
   // posting with the token it was started with) after the PTY that attached to it exits.
   private readonly hookSourcesByPtySession = new Map<string, HookSource>();
-  private readonly resolveTmuxSetting: () => Promise<boolean>;
+  private readonly tmux: boolean;
   private readonly shellSetup?: string;
   private readonly shellProfile: ResolvedShellProfile;
   private readonly ctx: IExecutionContext;
@@ -268,7 +271,7 @@ export class LocalSessionProvider implements SessionProvider {
     projectId: string;
     sessionPath: string;
     workspaceId: string;
-    tmux?: boolean | (() => Promise<boolean>);
+    tmux?: boolean;
     shellSetup?: string;
     shellProfile: ResolvedShellProfile;
     ctx: IExecutionContext;
@@ -277,8 +280,7 @@ export class LocalSessionProvider implements SessionProvider {
     this.projectId = projectId;
     this.sessionPath = sessionPath;
     this.workspaceId = workspaceId;
-    const initialTmux = typeof tmux === 'boolean' ? tmux : false;
-    this.resolveTmuxSetting = typeof tmux === 'function' ? tmux : async () => initialTmux;
+    this.tmux = tmux;
     this.shellSetup = shellSetup;
     this.shellProfile = shellProfile;
     this.ctx = ctx;
@@ -476,8 +478,8 @@ export class LocalSessionProvider implements SessionProvider {
 
   private async prepareLocalStart(attempt: LocalStart): Promise<LocalStartPreparation> {
     const { session, plugin, isResuming, mark } = attempt;
-    attempt.tmuxEnabled = await this.resolveTmuxSetting();
-    mark('tmux-setting');
+    attempt.tmuxEnabled = this.tmux;
+    await earlierTmuxServerEnded();
     if (attempt.tmuxEnabled && process.platform !== 'win32') {
       await assertTmuxAvailable(this.ctx, `session ${session.id}`);
     }
@@ -526,6 +528,8 @@ export class LocalSessionProvider implements SessionProvider {
     });
     // 解析器对这一家可执行文件的诊断(没装 / 正在更新):harness 那一侧的事,原话给人看(#7103)。
     if (runContext.cli.kind === 'unresolved') throw new HarnessStartupError(runContext.cli.message);
+    // The sandbox wraps the chat (ACP) leg only; a sandboxed session never becomes a terminal, and starts nothing if it does.
+    if (await sessionSandboxed(session.id)) throw new HarnessStartupError(sessionHostCopy().sandbox.chatOnly);
     const executableCli = runContext.cli.path;
     mark('agent-executable');
     const compatibleRuntime = await this.probeStartupRuntime(attempt, executableCli, runContext);
