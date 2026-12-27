@@ -8,7 +8,7 @@ import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { partitionContactsByDevice, type ContactsDeviceScope } from './contactsByDevice'
 import { useReplica, valueOf } from '../../lib/replica'
 import { myBotList } from '../chat/useGroupBots'
-import { edition } from '@gugu/edition/renderer'
+import { useDirectoryWithAliases } from '@/hooks/useDirectoryAliases'
 
 // #5019 通讯录的分组:本机 → 其他设备(各成一组) → (设备表未到时的)Agent → 外部接入 → 个人 → 群组。只有我自己的 agent(myAgents)。
 // gugu-dev#2745 外部接入:我建的群机器人(别处运行、不在哪台设备上);一个都没有就不出这一组。
@@ -43,7 +43,7 @@ export function useContactsSections(agents: ContactUser[], people: ContactUser[]
   const { contactsStatus, groupChatsStatus } = useContactsStore()
   const rosterIds = useRosters(useMemo(() => groups.map((group) => group.id), [groups]))
   const myBots = valueOf(useReplica(myBotList, []))
-  const { people: members, section: organization } = edition.directory.useMembers()
+  const { people: members, section: organization } = useDirectoryWithAliases()
   return useMemo(() => {
     const botIds = new Set((myBots ?? []).map((bot) => bot.id))
     const bots = agents.filter((agent) => botIds.has(agent.id))
