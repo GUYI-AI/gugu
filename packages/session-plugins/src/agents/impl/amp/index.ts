@@ -32,7 +32,6 @@ import { ampMcpAdapter } from './mcp';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
-  projectSettings: ['.amp'],
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['AMP_API_KEY', 'AMP_TOOLBOX'] },
   surfaces: ['tui'],

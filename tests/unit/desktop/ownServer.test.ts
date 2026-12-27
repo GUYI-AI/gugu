@@ -110,3 +110,24 @@ describe('asking from a phone, whose WebView only says that a request failed', (
     expect(await phoneOwnServerHost.probe('https://a.example')).toEqual({ ok: false, fault: 'silent' })
   })
 })
+
+describe('a phone, whose page storage is one for every server', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it.each([
+    ['going back', () => phoneOwnServerHost.leave()],
+    ['connecting to a server that brought no look', () => phoneOwnServerHost.connect('https://next.example')],
+  ])('takes the last server’s look off when %s', async (_case, move) => {
+    const kept = new Map([['gugu.brand', '{"name":"Last"}'], ['gugu.brand.poster', 'data:,'], ['unrelated', 'stays']])
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => { kept.set(key, value) }, removeItem: (key: string) => { kept.delete(key) } })
+    vi.stubGlobal('location', { reload: vi.fn() })
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ service: 'gugu', anonKey: 'key' })))
+    phoneNative.set.mockResolvedValue(undefined)
+    await move()
+    expect(kept.has('gugu.brand')).toBe(false)
+    expect(kept.has('gugu.brand.poster')).toBe(false)
+    expect(kept.get('unrelated')).toBe('stays')
+  })
+})

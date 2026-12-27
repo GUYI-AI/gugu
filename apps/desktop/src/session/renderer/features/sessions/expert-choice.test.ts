@@ -9,8 +9,8 @@ vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast }));
 const { expertChoices, pickExpert } = await import('./expert-choice');
 
 const expert = (id: string, marketId: string | null, installedVersion: string | null): Expert => ({
-  id, kind: 'expert', name: id, profession: 'Role', category: 'engineering', description: '', tags: [], quickPrompts: [], summary: null, avatar: null,
-  teamLeadId: null, teamMemberIds: [], mine: !marketId, marketId, installedVersion, market: null, localized: {},
+  id, name: id, profession: 'Role', category: 'engineering', description: '', tags: [], quickPrompts: [], summary: null, avatar: null,
+  mine: !marketId, marketId, installedVersion, market: null, localized: {},
 });
 beforeEach(() => { install.mockReset().mockResolvedValue(); toast.mockClear(); expertChoices.clear(); });
 

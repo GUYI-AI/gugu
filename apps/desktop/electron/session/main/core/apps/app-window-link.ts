@@ -4,8 +4,7 @@ import { dirname, join } from 'node:path';
 import { dataPath } from '@gugu/core/local/state/localData';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { isValidExtensionId } from '@shared/extensions/manifest';
-import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
-import { windowAsker } from '../../../../foundation/server/window-calls';
+import { absent, windowAsker } from '../../../../foundation/server/window-calls';
 import { appsRoot } from './apps-root';
 import { log } from '@main/lib/logger';
 import type { MemberChange } from '@shared/extensions/app-files-core';
@@ -30,12 +29,6 @@ export const APP_WINDOW_ABSENT = Symbol('no matching App window');
 
 /** An account's process of this computer: its App background pages are run by the window (app-background.ts). */
 export const windowRunsBackgrounds = (): boolean => appWindow() !== null;
-
-/** No window of this computer to ask, or one that shows another account. */
-export function absent(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return code === 'window_absent' || code === WINDOW_ACCOUNT_NOT_SHOWN;
-}
 
 async function ifShown<T>(work: () => Promise<T>): Promise<T | typeof APP_WINDOW_ABSENT> {
   try { return await work(); }

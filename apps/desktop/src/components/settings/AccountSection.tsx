@@ -30,6 +30,8 @@ import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettin
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
 import { edition } from '@gugu/edition/renderer'
 import { isImeComposing } from '@/lib/ime'
+import { BlockedSettings } from '../safety/BlockedSettings'
+import { useIpRegion } from '../safety/useIpRegion'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const log = rendererLogger('settings/account')
@@ -63,6 +65,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const { t: tMain } = useTranslation('main')
   const managed = edition.account.useManaged()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const region = useIpRegion(user?.id ?? null)
 
   // Edits not saved yet live in the view-state table (memory only): closing Settings and opening it again keeps them;
   // a restart does not (by design). A field equal to the saved value again is no edit (another device may have saved it).
@@ -219,7 +222,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const avatarField = () => <SettingsGroup className="gg-account-profile-photo" presentation="summary">
     <SettingsRow
       title={user?.nickname ?? t('account.avatar')}
-      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : undefined}
+      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span>
+        : region ? <span data-testid="settings-account-ip-region">{region.label} {region.value}</span> : undefined}
       leading={(
         // 头像即按钮:ui/Button 的 ghost(键盘可达、读屏读得出),盒子与侧栏头像按钮同一组数。
         <Button
@@ -292,6 +296,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     </edition.account.SignInSection>
 
     {mobile && !managed && billing && <GuguSubscriptionRow />}
+
+    {user && <BlockedSettings key={user.id} ownerId={user.id} />}
 
 
     {/* Account-wide action stays below the editor and its save feedback. */}

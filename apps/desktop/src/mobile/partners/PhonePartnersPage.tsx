@@ -12,7 +12,7 @@ import { buildAgentForest, useAgentParents } from '@/components/contacts/contact
 import { ContactsSectionRow } from '@/components/contacts/ContactsDeviceSections'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useReadContacts } from '@/hooks/useReadContacts'
-import { edition } from '@gugu/edition/renderer'
+import { useDirectoryWithAliases } from '@/hooks/useDirectoryAliases'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
 import { rowKeyActivate } from '@/components/contacts/contactsPanelStyles'
 import { Button } from '@/components/ui/Button'
@@ -165,7 +165,7 @@ export function PhonePartnersPage({
   const roomsEmpty = rest.length === 0 && devices.every(({ groups }) => groups.length === 0)
   const parents = useAgentParents()
   const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
-  const members = edition.directory.useMembers()
+  const members = useDirectoryWithAliases()
 
   const openAgent = useStableHandler((agent: ContactUser) => push({ kind: 'friend', contactId: agent.id }))
   const noAgentMenu = useStableHandler(() => undefined)

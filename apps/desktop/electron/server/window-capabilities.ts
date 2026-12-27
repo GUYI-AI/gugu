@@ -18,7 +18,7 @@ import type { TaskPageLeaseRequest } from '@main/core/apps/task-page-lease-windo
 import type { TaskPageRequest } from '@main/core/apps/task-page-window'
 import type { ComputerPageRequest } from '@main/core/browser/computer-tabs'
 import type { DeviceActionAsk } from '../device-actions/window-actions'
-import type { ScaledByWindow, ScaleRequest } from '../imagePreview'
+import type { MarkedByWindow, MarkRequest, ScaledByWindow, ScaleRequest } from '../imagePreview'
 import type { PagePictureAsk } from '../page-picture-window'
 
 export type WindowCapabilities = {
@@ -49,6 +49,7 @@ export type WindowCapabilities = {
   appSurface: { ask: AppSurfaceRequest; answer: unknown }
   appIcon: { ask: { base64: string; pixels: number }; answer: AppIconResult }
   scaleImage: { ask: ScaleRequest; answer: ScaledByWindow }
+  markPicture: { ask: MarkRequest; answer: MarkedByWindow }
   /** The vault. Which of its questions this is, its schemas say (password-vault/server-delivery.ts). */
   password: { ask: unknown; answer: { result?: unknown; error?: unknown } }
   /** The clipboard, the screen, the system's permissions. */
@@ -58,7 +59,7 @@ export type WindowCapabilities = {
 }
 export type WindowCapability = keyof WindowCapabilities
 
-export type WindowAnswer<K extends WindowCapability> = {
+type WindowAnswer<K extends WindowCapability> = {
   /** `account` is the one the link names, never one a question says; the link let through only the shown one. */
   answer(ask: WindowCapabilities[K]['ask'], account: string): WindowCapabilities[K]['answer'] | Promise<WindowCapabilities[K]['answer']>
   /** The link to that account's process is lost: what the window holds or does for it ends. `null`: nothing outlives a question. */

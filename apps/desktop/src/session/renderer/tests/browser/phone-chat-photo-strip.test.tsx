@@ -44,8 +44,9 @@ it.each([
   { width: 390, theme: 'light' }, { width: 390, theme: 'dark' },
 ])('keeps ready photos 56px, scrollable and removable at $width/$theme', async ({ width, theme }) => {
   const { api, render, change, strip } = await mount(width, theme)
-  const pops = [...strip().querySelectorAll('[data-slot="composer-attachment"]')].map(chip => chip.getAnimations()[0]?.effect!.getTiming().duration)
-  expect(pops, 'a photo pops in over the signed 180ms').toEqual(Array(7).fill(180))
+  const pops = [...strip().querySelectorAll('[data-slot="composer-attachment"]')].map(chip => getComputedStyle(chip).animationDuration)
+  // The declared pop, not a running one: a slow runner reads this after the 180ms are over.
+  expect(pops, 'a photo pops in over the signed 180ms').toEqual(Array(7).fill('0.18s'))
   const editor = host!.querySelector<HTMLElement>('[contenteditable]')!
   await act(async () => api.current!.setText('保留这句草稿'))
   editor.focus()

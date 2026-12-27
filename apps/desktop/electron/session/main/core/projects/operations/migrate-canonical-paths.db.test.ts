@@ -39,6 +39,7 @@ describe('canonical-path migration', () => {
     mkdirSync(join(base, 'accounts'));
     symlinkSync('../account', join(base, 'accounts', 'u1'));
     alias = join(base, 'accounts', 'u1', 'data', 'task-home');
+    vi.stubEnv('GUGU_SERVER_HOME', base);
     fixture.sqlite.exec(`
       INSERT INTO projects (id, name, path) VALUES ('00000000-0000-4000-8000-000000000001', '任务工作区', '${alias}');
       INSERT INTO workspaces (id, kind, location, type, path, key) VALUES ('ws-home', 'project-root', 'local', 'local', '${alias}', 'old-key');
@@ -47,6 +48,7 @@ describe('canonical-path migration', () => {
     `);
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     fixture.close();
     rmSync(base, { recursive: true, force: true });
   });
@@ -65,6 +67,15 @@ describe('canonical-path migration', () => {
     expect(rows('workspaces')['ws-remote'].path).toBe('/elsewhere/accounts/u1');
     // Recorded before it changed: what each row was.
     expect(JSON.parse(readFileSync(record, 'utf8')).moved.map((m: { from: string }) => m.from)).toEqual([alias, alias]);
+  });
+
+  it('a folder swapped for a link since it was recorded keeps its record', () => {
+    migrateCanonicalPaths(join(base, 'record.json'));
+    mkdirSync(join(base, 'elsewhere'));
+    rmSync(real, { recursive: true });
+    symlinkSync(join(base, 'elsewhere'), real);
+    expect(migrateCanonicalPaths(join(base, 'record.json'))).toEqual({ moved: [], conflicts: [] });
+    expect(rows('workspaces')['ws-home'].path).toBe(real);
   });
 
   it('is idempotent: run again, nothing to do', () => {

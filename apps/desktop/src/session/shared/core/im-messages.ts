@@ -37,9 +37,11 @@ export interface ImMessageRange {
   ev: number
 }
 
-export interface ImMessageCoverage { viewV: number | null; ranges: ImMessageRange[] }
+export interface ImMessageCoverage { viewV: number | null; departed?: true; ranges: ImMessageRange[] }
 
 export interface ImMessageBatch {
+  /** The local visibility of the conversation when this open was requested. Checked inside the write transaction. */
+  openedFrom?: { chatId: string; viewV: number | null; departed?: true }
   writes: ImMessageWrite[]
   ranges?: ImMessageRange[]
   /**

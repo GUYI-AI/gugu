@@ -125,7 +125,7 @@ type PersonalConversationMenuState = {
   canOpenWindow?: boolean
   /** The list the row is in can select several conversations (the chat list; ❌ the topics column). */
   canSelect?: boolean
-  /** The DM's peer is a person who is my friend, and my name for them is read. */
+  /** The DM peer is a friend or colleague and my private alias has been read. */
   canSetAlias?: boolean
 }
 export function personalConversationMenu(state: PersonalConversationMenuState): MenuTableItem<PersonalConversationAction>[] {
@@ -143,7 +143,7 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   // A window of its own: now and then, to keep an eye on a conversation beside the main window — the same row as a task's
   // (session-menu.ts). A topic's only entry to it (design 12-02: a click opens the topic in place, so no double-click).
   if (state.canOpenWindow) items.push({ id: 'open-window', label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true })
-  // 更多 — alias: set once per friend, as the contacts row has it.
+  // 更多 — a private alias for this person.
   if (state.canSetAlias) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true, keepsMenu: true })
   return items
 }

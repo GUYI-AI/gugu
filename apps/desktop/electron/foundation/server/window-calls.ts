@@ -10,7 +10,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { screenOf } from '../../../shared/device-kind';
-import { WINDOW_CALL, windowPieceJoiner, windowPieces } from './attach-protocol';
+import { WINDOW_ACCOUNT_NOT_SHOWN, WINDOW_CALL, windowPieceJoiner, windowPieces } from './attach-protocol';
 import type { WindowAnswers, WindowCapabilities, WindowCapability } from '../../server/window-capabilities';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
@@ -82,6 +82,12 @@ export function callWindow<K extends WindowCapability>(method: K, params: Window
     link.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
     for (const piece of windowPieces({ type: WINDOW_CALL, request_id: id, method, params })) link.send(piece);
   });
+}
+
+/** No window of this computer to ask, or one that shows another account. */
+export function absent(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === 'window_absent' || code === WINDOW_ACCOUNT_NOT_SHOWN;
 }
 
 /** In the window: what `answers` says to one question that came over the link. */

@@ -917,7 +917,8 @@ export default {
       "openFile": "打开",
       "editMessage": "编辑重发",
       "forkTask": "复制这个智能体",
-      "select": "多选"
+      "select": "多选",
+      "report": "举报"
     },
     "attachment": "[附件]",
     "copied": "已复制",

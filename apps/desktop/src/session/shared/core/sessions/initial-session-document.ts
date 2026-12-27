@@ -25,6 +25,7 @@ type InitialSessionInput = {
   model: string | null;
   effort: string | null;
   fastMode?: boolean;
+  sandbox?: boolean;
   contextChoice?: SessionContextChoice;
   /**
    * 三态(口径见 SessionPlatformModel):`undefined` = 这条路径没有 composer 决策(回落 agent 级);
@@ -61,6 +62,7 @@ export function buildInitialSessionDocument(
     effort: input.effort ?? undefined,
     ...(input.fastMode !== undefined ? { fastMode: input.fastMode } : {}),
     ...(input.contextChoice ? { contextChoice: input.contextChoice } : {}),
+    ...(input.sandbox ? { sandbox: true } : {}),
     // 三态:决策过就**一定**带上字段 —— 选 harness 也要显式 null。少了这个 null,主进程分不清
     // 「明确要 BYOK」和「这条路径根本没有 composer」。
     ...(input.platformModel !== undefined ? { platformModel: input.platformModel } : {}),

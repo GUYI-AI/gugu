@@ -100,6 +100,8 @@ export const DATA = {
   'account-keys': 'computer',
   'account-processes': 'computer',
   'account-sign-outs': 'computer',
+  // Closure records of a window whose accounts run in their own processes (desktop-account-closure.ts).
+  'account-closure.json': 'computer',
   accounts: 'computer',
   'accounts-before.json': 'computer',
   'app-state.json': 'computer',
@@ -116,6 +118,7 @@ export const DATA = {
   'last-exit.json': 'computer',
   logs: 'computer',
   'own-server': 'computer',
+  'own-server-look.json': 'computer',
   'own-server.json': 'computer',
   'page-sign-ins': 'computer',
   'pending-app-storage': 'computer',

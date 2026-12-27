@@ -6,12 +6,13 @@ import { ClosureFailure } from '../../../../apps/desktop/electron/account-closur
 
 type Prepare = (sessionId: string, text: string) => Promise<{ text: string; accepted(): Promise<void> }>
 
-function setup(serverMode = false) {
+function setup(serverMode = false, held = false) {
   const accountId = vi.fn<() => string | null>(() => 'account')
   const isPaused = vi.fn(async (_owner: string) => false)
   const setSessionAdmissionPreparation = vi.fn<(prepare: Prepare) => void>()
   const globals = {
     SERVER_MODE: serverMode,
+    ACCOUNT_HELD: held,
     desktopClosureBootReady: false,
     desktopClosureHost: () => ({ isPaused }),
     accountId,
@@ -61,6 +62,11 @@ describe('desktop session admission during account closure', () => {
     expect(f.isPaused.mock.calls).toEqual([['account'], ['next-account']])
     expect(prepared.text).toBe('next prompt')
     await expect(prepared.accepted()).resolves.toBeUndefined()
+  })
+
+  it('admits nothing in the process of an account its closure holds', async () => {
+    const f = setup(true, true)
+    await expect(f.prepare('session', 'prompt')).rejects.toThrow('closure_not_prepared')
   })
 
   it('leaves server admission independent of the renderer account and desktop closure readiness', async () => {

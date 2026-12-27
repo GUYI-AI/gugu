@@ -68,15 +68,15 @@ export function useExpertCatalog(): ExpertCatalog | undefined {
 }
 
 /** The same localized, recently used first list in the desktop menu and phone sheet. */
-export function useExpertPickerList(kind: Expert['kind'], query: string) {
+export function useExpertPickerList(query: string) {
   const reading = useExpertMarket();
   const { catalog } = reading;
   const { translate } = useSessionMessages();
   const categoryLabel = (category: Expert['category']) => translate(`expert.category.${category}` as 'expert.category.engineering');
   const rows = useMemo(() => {
     if (!catalog) return [];
-    return usedFirst(catalog, catalog.experts.filter((expert) => expert.kind === kind && expertMatches(catalog, expert, query, categoryLabel)));
-  }, [catalog, kind, query, translate]);
+    return usedFirst(catalog, catalog.experts.filter((expert) => expertMatches(expert, query, categoryLabel)));
+  }, [catalog, query, translate]);
   return { ...reading, rows };
 }
 

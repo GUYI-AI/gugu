@@ -14,7 +14,6 @@ import {
 } from '@renderer/lib/ui/select';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Input } from '@renderer/lib/ui/input';
-import { Switch } from '@/components/ui/Switch';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { useAgentSettings } from '@renderer/lib/stores/use-agent-settings';
@@ -27,8 +26,6 @@ type EnvEntry = { key: string; value: string };
 
 interface AgentAdvancedSectionProps {
   agentId: string;
-  /** This agent has been tried in the sandbox on this computer. */
-  canSandbox: boolean;
   children?: React.ReactNode;
   render: (content: React.ReactNode, reset: (() => void) | undefined) => React.ReactNode;
   /** 各下载源(含版本读数)。空数组 = 这一家只有一个下载点,那一项就不摆。 */
@@ -50,7 +47,6 @@ function makeDefaultValues(cfg: ProviderCustomConfig | undefined) {
 /** Settings for this agent on the selected host. The details panel includes its source selector. */
 export const AgentAdvancedSection = observer(function AgentAdvancedSection({
   agentId,
-  canSandbox,
   children,
   render,
   registries,
@@ -97,7 +93,6 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
     });
   }, [form, save]);
 
-  // The two fields of this form only: the sandbox is turned off by its own switch.
   const handleResetToDefaults = useCallback(() => {
     save({ extraArgs: undefined, env: undefined }, () => form.reset(makeDefaultValues(undefined)));
   }, [form, save]);
@@ -243,28 +238,12 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
     </form.Field>
   );
 
-  const sandboxRow = (
-    <SettingsRow
-      title={translate('agentsPage.sandbox')}
-      description={translate(canSandbox ? 'agentsPage.sandboxHint' : 'agentsPage.sandboxUntested')}
-      control={
-        <Switch
-          aria-label={translate('agentsPage.sandbox')}
-          checked={storedConfig?.sandbox === true}
-          disabled={isLoading || (!canSandbox && !storedConfig?.sandbox)}
-          onCheckedChange={(on) => save({ sandbox: on || undefined })}
-        />
-      }
-    />
-  );
-
   return render(
     <div className="space-y-2" data-testid="agent-advanced-panel">
       <RefreshFailed error={settingsError} onRetry={retrySettings} />
       <SettingsGroup>
         {argsRow}
         {envRow}
-        {sandboxRow}
         {registryRow}
         {children}
       </SettingsGroup>

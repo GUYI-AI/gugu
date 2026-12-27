@@ -1,5 +1,4 @@
 import { useSelect } from '@/lib/selectStore';
-import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { sessionStreams } from '@/components/session-watch/timeline-cache';
 import { syncingCachedTimeline } from '@/components/session-watch/session-stream';
 import { useCapability } from '@/lib/installationCapabilities';
@@ -856,6 +855,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             context={store.chatContext}
             state={store.chatState}
             composer="slot"
+            historySyncLabel={syncing ? translate('session.syncingHistory') : undefined}
             composerPlacement={store.isEmpty ? 'center' : 'bottom'}
             stickToBottom
             onReady={handleReady}
@@ -891,16 +891,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
-      {/* The existing composer layer follows the bottom edge. Keep the indicator out of scroll measurements. */}
-      {syncing && composerSlot && createPortal(
-        <div data-testid="session-history-sync" role="status" className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-1">
-          <span className="flex items-center gap-2 rounded-full bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
-            <LoadingIndicator size="inline" />
-            {translate('session.syncingHistory')}
-          </span>
-        </div>,
-        composerSlot
-      )}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

@@ -234,10 +234,11 @@ it.each([
     media.confirmDelete.mockReturnValue(new Promise(resolve => { accept = resolve; }));
     await action('more').click();
     await until('更多 shows the folded rows', () => order().includes('delete'));
-    expect(order()).toEqual(['more-back', 'select', 'delete']);
-    const [back, select, deletion] = ['more-back', 'select', 'delete'].map(key => action(key).element() as HTMLElement);
+    expect(order()).toEqual(['more-back', 'select', 'report', 'delete']);
+    const [back, select, report, deletion] = ['more-back', 'select', 'report', 'delete'].map(key => action(key).element() as HTMLElement);
     expect(select!.offsetTop - back!.offsetTop).toBe(44);
-    expect(deletion!.offsetTop - select!.offsetTop).toBe(44);
+    expect(report!.offsetTop - select!.offsetTop).toBe(44);
+    expect(deletion!.offsetTop - report!.offsetTop).toBe(44);
     expect(getComputedStyle(back!, '::after').height).toBe('1px');
     await action('delete').click();
     expect(media.confirmDelete).toHaveBeenCalledOnce();

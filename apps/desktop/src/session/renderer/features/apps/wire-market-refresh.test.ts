@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   listeners: [] as { machine: string | null; name: string; cb: (data: unknown) => void }[],
   marketRefresh: vi.fn(async () => ({ success: true, data: { outcome: 'unchanged', fetchedAt: '2026-10-16T01:00:00.000Z' } })),
   checkUpdates: vi.fn(async () => undefined),
+  changed: vi.fn(),
   noticed: vi.fn(),
 }));
 vi.mock('@renderer/lib/ipc', () => ({
@@ -16,6 +17,7 @@ vi.mock('@renderer/lib/ipc', () => ({
   },
 }));
 vi.mock('./installed-apps', () => ({ LOCAL_HOST: 'local', marketUpdates: { refresh: h.checkUpdates } }));
+vi.mock('./market-replicas', () => ({ marketChanged: h.changed }));
 vi.mock('./app-update-notices', () => ({ noticeAppsAutoUpdated: h.noticed }));
 
 const { wireMarketRefresh } = await import('./wire-market-refresh');
@@ -25,6 +27,7 @@ describe('wireMarketRefresh', () => {
     h.listeners.length = 0;
     h.marketRefresh.mockClear();
     h.checkUpdates.mockClear();
+    h.changed.mockClear();
   });
 
   it('启动:查一次(手上那份),让主进程去下载站取一趟;只听本机推的', () => {
@@ -45,6 +48,9 @@ describe('wireMarketRefresh', () => {
     expect(h.checkUpdates).toHaveBeenCalledTimes(1);
     cb({ outcome: 'changed', fetchedAt: '2026-10-16T01:05:00.000Z' });
     expect(h.checkUpdates).toHaveBeenCalledTimes(2);
+    // A fresh shelf may still be held while no market page is mounted.
+    expect(h.changed).toHaveBeenCalledTimes(1);
+    expect(h.changed).toHaveBeenCalledWith('local', '2026-10-16T01:05:00.000Z');
   });
 
   it('auto-update passes from main go to the bell, as this computer\'s', () => {

@@ -37,6 +37,8 @@ type DeviceRpcSubscriptionOptions = Parameters<typeof createDesktopDeviceRpcSubs
 interface DeviceRuntimeStartDeps {
   /** main.ts `const SERVER_MODE`. */
   SERVER_MODE: boolean
+  /** main.ts `const ACCOUNT_HELD`. */
+  ACCOUNT_HELD: boolean
   /** Account processes are on (@@@account-processes): each account's process is its device, so the window runs none. */
   accountProcessesOwnDevice: boolean
   /** main.ts `let mainWindow`: read on entry and again at the end, as before. */
@@ -89,7 +91,7 @@ interface DeviceRuntimeStartDeps {
 function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   if (deps.accountProcessesOwnDevice) return
   const {
-    SERVER_MODE, mainWindow, signedInProvider, anotherAccount, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
+    SERVER_MODE, ACCOUNT_HELD, mainWindow, signedInProvider, anotherAccount, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, signedInMcpServerFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, followStatusLines, desktopClosureBootReady, desktopClosureHost,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilities, localDeviceId,
@@ -118,7 +120,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
     onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections()?.(); followStatusLines() },
     authProvider: hostAuthProvider,
-    ownerWorkAllowed: async owner => SERVER_MODE || desktopClosureBootReady() && !await desktopClosureHost().isPaused(owner),
+    ownerWorkAllowed: async owner => SERVER_MODE ? !ACCOUNT_HELD : desktopClosureBootReady() && !await desktopClosureHost().isPaused(owner),
     // @@@session-data-dir 每个账号一份会话数据:换成别的账号 ⇒ 重启,进它的目录(owner 已先落盘)。
     anotherAccount: { is: anotherAccount, handOver: restartForAccount },
     makeIdentityClient: (accessToken) =>

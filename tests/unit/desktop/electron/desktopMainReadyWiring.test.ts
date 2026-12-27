@@ -51,7 +51,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     isDevtoolsLocked: () => false, devtoolsLockLogger: {},
     hasSingleInstanceLock: options.ownsLock ?? true,
     accountProcessHost: options.accountProcesses ? {} : null,
-    SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
+    SERVER_MODE: options.serverMode ?? false, ACCOUNT_HELD: false, IS_TEST_MODE: true,
     onElectronCloudResponse: noop, notifyRendererCloudAnswered: noop,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
     remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop, resumeFromNativeSleep: noop,

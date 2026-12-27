@@ -43,6 +43,27 @@ describe('a sandboxed session\'s config folder', () => {
     expect(await readFile(join(config, 'projects/p/a.jsonl'), 'utf8')).toBe('said');
   });
 
+  it('takes away a link put in place of the folder, and touches nothing behind it', async () => {
+    const config = await prepareSandboxHome('one', bring());
+    const outside = join(root, 'outside');
+    await write(join(outside, 'CLAUDE.md'), 'mine');
+    await write(join(outside, 'skills/mine/SKILL.md'), 'mine');
+    await rm(config, { recursive: true });
+    await symlink(outside, config);
+    await prepareSandboxHome('one', bring());
+    expect((await lstat(config)).isDirectory()).toBe(true);
+    expect(await readFile(join(outside, 'CLAUDE.md'), 'utf8')).toBe('mine');
+    expect(await readFile(join(outside, 'skills/mine/SKILL.md'), 'utf8')).toBe('mine');
+  });
+
+  it('has nothing under the name the box may not write, whatever was left there', async () => {
+    const config = await prepareSandboxHome('one', bring());
+    await symlink(shared, join(config, '.kept'));
+    await prepareSandboxHome('one', bring());
+    expect(await readdir(config)).not.toContain('.kept');
+    expect(await readFile(join(shared, 'CLAUDE.md'), 'utf8')).toBe('be kind');
+  });
+
   it('changes nothing behind a link put in its place', async () => {
     const config = await prepareSandboxHome('one', bring());
     const outside = join(root, 'outside');

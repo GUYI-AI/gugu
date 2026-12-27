@@ -51,7 +51,7 @@ function hasKeyboardOwningOverlay(event: KeyboardEvent): boolean {
  * The composer is TipTap, so "empty" is read off the rendered document rather than a value
  * property. The dispatcher leaves composing keys to the input method.
  */
-export function sessionNavContextFor(event: KeyboardEvent, doc = document): SessionNavContext | null {
+function sessionNavContextFor(event: KeyboardEvent, doc = document): SessionNavContext | null {
   if (aModalIsOpen(doc)) return null;
   if (hasKeyboardOwningOverlay(event)) return null;
   // Terminals, editors and the in-app browser keep every key: ⌃R stays reverse-history-search,
