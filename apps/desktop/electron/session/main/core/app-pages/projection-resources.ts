@@ -151,11 +151,16 @@ export class AppProjections {
       }
     };
     let disconnected: Promise<void> = Promise.resolve();
+    // Behind the inputs already admitted: what a viewer sent before letting go is still sent under that name.
+    const release = (driver: string) => {
+      resource.disconnected.add(driver);
+      const released = resource.queue.then(drain);
+      resource.queue = released.catch(() => { void this.close(id, resource).catch(() => undefined); });
+      return released;
+    };
     const viewer = new ProjectionViewer(randomUUID(), resource.sequence, { ...connection, sourceId: id }, (gone) => {
       resource.viewers.delete(gone);
-      resource.disconnected.add(gone.generation);
-      disconnected = resource.queue.then(drain);
-      resource.queue = disconnected.catch(() => { void this.close(id, resource).catch(() => undefined); });
+      disconnected = release(gone.driver);
     });
     if (!viewer.abort.signal.aborted) {
       resource.viewers.add(viewer);
@@ -173,6 +178,7 @@ export class AppProjections {
           resource.source.refresh();
           return;
         }
+        if (packet.type === 'release') return release(viewer.letGo(packet.generation));
         const releasesThisViewer = () => isProjectionRelease(packet.input)
           && packet.generation === viewer.generation && !viewer.abort.signal.aborted;
         const releaseBarrier = async (): Promise<never> => {
@@ -195,6 +201,7 @@ export class AppProjections {
           if (releasesThisViewer()) return releaseBarrier();
           throw error;
         }
+        const driver = viewer.driver;
         const signal = anySignal([viewer.abort.signal, resource.controller.signal]);
         let started = false;
         resource.queued += 1;
@@ -207,10 +214,10 @@ export class AppProjections {
             && (frame.width !== resource.geometry?.width || frame.height !== resource.geometry.height)) {
             throw new Error('Projection geometry changed');
           }
-          if (resource.driver && resource.driver !== viewer.generation) throw new Error('Projection is controlled by another viewer');
-          resource.driver = viewer.generation;
+          if (resource.driver && resource.driver !== driver) throw new Error('Projection is controlled by another viewer');
+          resource.driver = driver;
           started = true;
-          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: viewer.generation }) };
+          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: driver }) };
         });
         const session = dispatched.then(async ({ outcome }) => {
           const result = await outcome;

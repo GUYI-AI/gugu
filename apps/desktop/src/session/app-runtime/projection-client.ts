@@ -1,7 +1,8 @@
 import { projectionInput, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionHostPacket, type ProjectionInput, type ProjectionInputOutcome, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
-import { ProjectionInputNotSent } from './projection-input-queue';
 import type { ProjectionHost } from './projection-source';
 import { ProjectionPresentationState, type ProjectionPresentation, type ProjectionPicture } from '@shared/extensions/projection-presentation';
+
+export class ProjectionInputNotSent extends Error {}
 
 /** Renderers ACK after paint, not after receiving bytes. Input goes out at once, in order. */
 export async function projectionClient(host: ProjectionHost, id: string, options: {
@@ -18,6 +19,8 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   let sequence = 0;
   let closed = false;
   let ready = false;
+  /** Input was sent since the connection or the last release: the source may count this viewer as its driver. */
+  let driving = false;
   let painting = Promise.resolve();
   let paintEpoch = 0;
   let resetting: Promise<void> | null = null;
@@ -34,7 +37,7 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   };
   const state = (value: 'connecting' | 'live' | 'closed', reason?: string) => {
     ready = value === 'live';
-    if (!ready) { paintEpoch++; shown(null); }
+    if (!ready) { paintEpoch++; shown(null); driving = false; }
     options.state?.(value, reason);
   };
   const receive = async (packet: ProjectionHostPacket) => {
@@ -119,9 +122,17 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       let input: ProjectionInput;
       try { input = projectionInput(raw); }
       catch (error) { return Promise.reject(new ProjectionInputNotSent(error instanceof Error ? error.message : String(error))); }
+      driving = true;
       const sending = send({ type: 'input', generation, frame: painted, sequence: ++sequence, input });
       sent?.();
       return sending;
+    },
+    async release() {
+      if (closed || !driving) return;
+      driving = false;
+      const current = generation;
+      try { await bridge.send({ watchId, packet: { type: 'release', generation: current } }); }
+      catch (error) { if (!closed && current === generation) throw error; }
     },
     async close() {
       if (closed) return;

@@ -80,7 +80,7 @@ describe('painted frame and reconnect input routing', () => {
     const sent: string[] = [];
     // Every call is a round trip that has not come back: a slow page, or a busy app.
     vi.mocked(h.projection.send).mockImplementation(({ packet }) => {
-      sent.push(packet.type === 'ack' ? `ack ${packet.frame}` : `input ${packet.sequence}`);
+      if (packet.type !== 'release') sent.push(packet.type === 'ack' ? `ack ${packet.frame}` : `input ${packet.sequence}`);
       return new Promise<void>(() => {});
     });
     const client = await projectionClient(h, 'source', { paint: async () => {} });
