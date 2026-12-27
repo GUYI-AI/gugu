@@ -197,8 +197,8 @@ extension GuguIOSNativeBackend {
     func bareSession(_ id: String) -> String { id.hasPrefix("session:") ? String(id.dropFirst(8)) : id }
     func verify(_ agent: [String: Any], binding: GuguIOSHostBinding, completion: @escaping (Result<Void, Error>) -> Void) {
         guard self.binding == binding, let sources else { completion(.failure(Self.failure("stale_context", "Native source authority changed"))); return }
-        guard let id = agent["agentUserId"] as? String, let session = agent["sessionId"] as? String, let epoch = agent["contextEpoch"] as? String else { completion(.failure(Self.failure("invalid_journal", "Native Agent binding is missing"))); return }
-        sources.authorizeSession(agentId: id, sessionId: session, contextEpoch: epoch, completion: completion)
+        guard let id = agent["agentUserId"] as? String, let session = agent["sessionId"] as? String else { completion(.failure(Self.failure("invalid_journal", "Native Agent binding is missing"))); return }
+        sources.authorizeSession(agentId: id, sessionId: session, completion: completion)
     }
     func schedulerOrThrow() throws -> GuguIOSTaskScheduler { guard let scheduler else { throw Self.failure("host_not_ready", "Native task scheduler is unavailable") }; return scheduler }
 }
