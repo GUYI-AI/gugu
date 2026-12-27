@@ -98,6 +98,9 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     const listed = await call('page-sign-ins:list') as { accountId: string; space: unknown }[]
     expect(listed.find(entry => entry.accountId === B)?.space).toEqual({ kind: 'organization', name: '明川研究院' })
     expect(listed).toHaveLength(2)
+    // The address its page knows the account by is kept with the row.
+    await call('page-sign-ins:describe', B, { kind: 'organization', name: '明川研究院', address: 'b@work.example.com' })
+    expect((await call('page-sign-ins:list') as typeof listed).find(entry => entry.accountId === B)?.space).toEqual({ kind: 'organization', name: '明川研究院', address: 'b@work.example.com' })
     // A row an earlier version wrote reads as an organization's.
     fs.writeFileSync(path.join(userData, 'page-sign-ins', `${B}.space.json`), JSON.stringify({ kind: 'earlier', name: '明川研究院' }))
     expect((await call('page-sign-ins:list') as typeof listed).find(entry => entry.accountId === B)?.space).toEqual({ kind: 'organization', name: '明川研究院' })
