@@ -1,4 +1,4 @@
-import { returnToScreen } from '@renderer/app/screen-layout-actions';
+import { returnToScreen, showRecordedPlace } from '@renderer/app/screen-layout-actions';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { isScreenView } from '@renderer/app/screen-views';
 import { getSessionView } from '@renderer/features/sessions/stores/session-selectors';
@@ -7,8 +7,11 @@ import type { HistoryEntry } from '@renderer/lib/stores/navigation-history-store
 
 export function applyHistoryEntry(entry: HistoryEntry): void {
   if (entry.kind === 'view') {
+    const chatId = entry.viewId === 'chat' ? (entry.params as { chatId?: string }).chatId : undefined;
+    if (chatId) showRecordedPlace({ kind: 'chat', chatId });
     appState.navigation._applyNavigation(entry.viewId, entry.params);
   } else {
+    showRecordedPlace({ kind: 'session', projectId: entry.projectId, sessionId: entry.sessionId });
     appState.navigation._applyNavigation('session', {
       projectId: entry.projectId,
       sessionId: entry.sessionId,

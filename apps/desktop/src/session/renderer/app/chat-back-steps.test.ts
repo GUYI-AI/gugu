@@ -8,7 +8,7 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
 import { screenLayout } from './screen-layout';
 import {
-  closeScreenBlock, ensureScreenLayoutSync, focusScreenBlock, openInWindow, showOnScreen, showSessionBeside, windowFocused,
+  closeScreenBlock, ensureScreenLayoutSync, focusScreenBlock, openInWindow, showOnScreen, showSessionBeside, stayInEntry, windowFocused,
 } from './screen-layout-actions';
 import { setupNavigationGuards } from './view-registry';
 
@@ -182,6 +182,26 @@ describe('the window following what is on screen is no step', () => {
     visit('b');
     stop();
     expect(seen.at(-1)).toBe(true);
+  });
+
+  // A row brings back what was last opened inside it; the step recorded for the row's own page is that page.
+  it.each([
+    ['a group', { kind: 'chat', chatId: 'g' } as const],
+    ['an agent', { kind: 'session', ...session('g') } as const],
+  ])('Back onto %s shows it, not what was last opened inside it', (_what, row) => {
+    const inside = { kind: 'session', ...session('inside') } as const;
+    const shown = () => [...screenLayout.blocks.values()];
+    history.step(() => showOnScreen(row));
+    history.step(() => stayInEntry(() => showOnScreen(inside)));
+    open('elsewhere');
+    back();
+    expect(shown()).toEqual([inside]);
+    back();
+    expect(shown()).toEqual([row]);
+    navigateForward(history.canGoForward);
+    expect(shown()).toEqual([inside]);
+    navigateForward(history.canGoForward);
+    expect(shown()).toEqual([{ kind: 'chat', chatId: 'elsewhere' }]);
   });
 
   it('a session in a window of its own: going to it and back any number of times adds no step', () => {

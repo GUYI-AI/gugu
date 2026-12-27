@@ -269,6 +269,16 @@ function showNavigationBlock(content: ScreenBlockContent | undefined): void {
 }
 
 /**
+ * 后退 / 前进回到一步 = 摆出记下的那一处本身。点它那一行会带回它名下记着的那一屏(群里点开的智能体),
+ * 那一屏里没有它 = 单独摆它(同手机会话页 showChatOnPhone)。
+ */
+export function showRecordedPlace(content: ScreenBlockContent): void {
+  if (raiseWindowOf(content)) return;
+  showUnderEntry(content);
+  if (!screenLayout.blockOf(content)) screenLayout.showRoot(content);
+}
+
+/**
  * 它开在单独的窗里(会话、App、对话):把那扇窗提到前面,返回 true。一样东西只在一处 —— 点它那一行、⌘ 点、导航、
  * 从群里点开它,都去那扇窗,❌ 在主窗再画一份。
  */
