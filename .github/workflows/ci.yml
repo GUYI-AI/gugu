@@ -302,6 +302,7 @@ jobs:
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
           git fetch --no-tags --no-write-fetch-head --depth=1 origin 7b23963e61fc58ce7b7ce19b6308a1fc632e962b
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 82b23b3217d347ae80a150b883739bb91da1de27
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # The frozen source check already fetched the merge commit's first parent.
@@ -454,7 +455,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@82b23b3217d347ae80a150b883739bb91da1de27
     with:
       tests-required: ${{ needs.changes.outputs.db }}
   session-browser:
