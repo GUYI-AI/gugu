@@ -208,7 +208,7 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
         </SidebarMenuAction>
       </SidebarMenuRow>
     )
-  }, [chatId, rows, unjoined, heading, t, focusedChatId, open, openInWindow, pin, canClose, close, setLevel, remove, windowId, split, leaveSplit])
+  }, [rows, unjoined, heading, t, focusedChatId, open, openInWindow, pin, canClose, close, setLevel, remove, windowId, split, leaveSplit])
   const keyOf = useCallback((index: number) => rows[index]?.id ?? (heading && index === rows.length ? 'other-topics' : unjoined[index - rows.length - heading]!.chat_id), [rows, unjoined, heading])
 
   if (needle && rows.length === 0 && unjoined.length === 0) {
