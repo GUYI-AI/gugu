@@ -116,7 +116,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
 
     '@main/core/projects/operations/migrate-project-kind': { migrateProjectKind: () => [] },
     '@main/core/usage/run-interval-recorder': { closeInterruptedRunIntervals: fault('interval'), installRunIntervalRecorder: noop },
-    '@main/core/sessions/session-deferred-messages': { claimInterruptedDeferredMessages: fault('deferred'), installDeferredMessageDelivery: delivery },
+    '@main/core/sessions/session-deferred-messages': { requeueInterruptedDeferredMessages: fault('deferred'), installDeferredMessageDelivery: delivery },
     '@main/core/agent-hooks/presence-interrupt': { reconcileSurvivorsWithPresence: (names: ReadonlySet<string>) => presenceProbe?.reconciliation(names) ?? Promise.resolve() },
     '@main/core/agent-status/agent-status-writer': { agentStatusWriter: {
       initialize: noop, forget: forgetSessionStatus, settleAfterRestart: presenceProbe?.settleAfterRestart ?? fault('status'),
