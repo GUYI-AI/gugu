@@ -124,19 +124,6 @@ function samePathPart(left: string, right: string, root: AbsoluteParts): boolean
   return root.prefix === '/' ? left === right : left.toLowerCase() === right.toLowerCase();
 }
 
-/** 承载文档是否在工作区之外 —— 调用方据此决定走 readFile 还是 readExternalFile。 */
-export function isOutsideWorkspace(
-  workspacePath: string | undefined,
-  filePath: string
-): boolean {
-  const containing = splitAbsolutePath(filePath);
-  if (!containing) return false;
-  const root = workspacePath ? splitAbsolutePath(workspacePath) : null;
-  // 判断不了就按「在圈里」处理,走那条更保守的读取路径。
-  if (!root) return false;
-  return !isUnderRoot(containing, root);
-}
-
 /**
  * `file:///Users/me/a.png` → `/Users/me/a.png`,`file:///C:/x/a.png` → `C:/x/a.png`。
  * 不是 file: URL 返回 null(调用方据此区分「不认识的协议」和「解析失败」)。

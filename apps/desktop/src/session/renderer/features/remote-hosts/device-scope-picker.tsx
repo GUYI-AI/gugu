@@ -3,15 +3,13 @@ import { devicesModel } from '@/store/devicesCache';
 // #6264 分机器的模块(资源库、已安排、设置里的通用 / 仓库 / 存储)那一个机器选择器,以及那台机器此刻给不出东西时的那一句话。
 //
 // 选择器就是全 app 共用的那一个(`MachinePicker`,页标题尺寸):本机在前、在线的、离线的(淡着、写「离线 · X 前」)。
-// 一个模块**一个**选择,挂在模块层(`DeviceScopeProvider`),模块里每一页的标题右边画同一个选择器
-// (`PageHeader` 读它);❌ 挂在左栏列头下、搜索框旁、设置行里,❌ 按页各选各的。
+// 一个模块**一个**选择(`DeviceScopeStore`),❌ 按页各选各的。
 import { metadataSeparator } from '@/i18n/format'
 import { observer } from 'mobx-react-lite';
-import { createContext, useContext, useEffect, useMemo, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '@/i18n/format';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { PageScopeProvider, type PageScope } from '@renderer/lib/components/page-header';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus';
@@ -117,58 +115,24 @@ export const DeviceScopeStatus = observer(function DeviceScopeStatus({
   );
 });
 
-/**
- * 模块层挂这一份机器选择器。
- * `inTitle`(缺省)= 选择器画在页标题右边(已安排:整个模块就一页);
- * 资源库、设置不画在子页上 —— owner:「设备是资源库级别的」「资源库改了,你设置页也改啊」,选择器在左栏列头下只有一个。
- */
-export const DeviceScopeProvider = observer(function DeviceScopeProvider({
-  store,
-  inTitle = true,
-  children,
-}: {
-  store: DeviceScopeStore;
-  inTitle?: boolean;
-  children: ReactNode;
-}) {
-  useSelectedRemoteDevice(store);
-  const scope = useMemo<PageScope>(
-    () => ({
-      control: inTitle ? <DeviceScopePicker store={store} /> : null,
-      status: <DeviceScopeStatus store={store} withName={!inTitle} />,
-    }),
-    [store, inTitle]
-  );
-  return (
-    <DeviceScopeStoreContext.Provider value={store}>
-      <PageScopeProvider value={scope}>{children}</PageScopeProvider>
-    </DeviceScopeStoreContext.Provider>
-  );
-});
-
-/** The module's scope store, for a notice line under its heading (DeviceScopeProvider). */
-const DeviceScopeStoreContext = createContext<DeviceScopeStore | null>(null);
-
 /** 那一句话;能重试的,「再试一次」是句子里的一段强调色文字,❌ 底下另摆一颗按钮。 */
 export function DeviceScopeNoticeLine({
   notice,
   onRetry,
-  store: explicitStore,
+  store,
   noHeading = false,
 }: {
   notice: DeviceScopeNotice;
   onRetry?: () => void | Promise<boolean | void>;
-  /** The scope whose heading shows the machine's state; default: the enclosing DeviceScopeProvider's. */
+  /** The scope whose heading shows the machine's state; absent = no such heading, the line says it all. */
   store?: DeviceScopeStore;
   /** This screen has no scope heading (an App's product page): the line says it all, as before. */
   noHeading?: boolean;
 }) {
   const { translate } = useSessionMessages();
-  const contextStore = useContext(DeviceScopeStoreContext);
-  const store = explicitStore ?? contextStore;
   // #2301 Q5: offline / waking is already said by the heading's state; this page only tells it that it is showing the
   // last copy (「只读缓存」 there). Without a heading in reach the line stays, ❌ the fact goes unsaid.
-  const inHeading = !notice.device && notice.inHeading && store !== null && !noHeading;
+  const inHeading = !notice.device && notice.inHeading && store !== undefined && !noHeading;
   const cached = inHeading && notice.readOnly && notice.cached;
   useEffect(() => (cached ? store.holdCachedView() : undefined), [cached, store]);
   if (notice.device) {

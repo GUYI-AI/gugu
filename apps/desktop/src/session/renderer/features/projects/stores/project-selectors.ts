@@ -1,7 +1,6 @@
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
 import { appState } from '@renderer/lib/stores/app-state-ref';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import type { LocalProject } from '@shared/projects';
 import type { GitRepositoryStore } from './git-repository-store';
 import type { PrSyncStore } from './pr-sync-store';
 import { isUnmountedProject, isUnregisteredProject } from './project-guards';
@@ -61,12 +60,6 @@ export function firstMountedProjectId(machine: string | null = null): string | u
     if (asMounted(store)) return id;
   }
   return undefined;
-}
-
-export function mountedProjectData(
-  store: ProjectStore | undefined
-): LocalProject | null {
-  return store?.mountedProject?.data ?? null;
 }
 
 /** Returns the display name from any project store variant. */

@@ -1,8 +1,8 @@
 {
   "halfStepSpacingUtilities": {
-    "sessionRenderer": 103,
+    "sessionRenderer": 102,
     "mainRenderer": 15,
-    "assistantUi": 1
+    "assistantUi": 0
   },
   "mainRendererGeometryDebt": {
     "inlineFontSizeLiterals": 2,

@@ -1,8 +1,7 @@
 // #2927 Product paths: HTML clicks, CSV preview, and terminal input/context menus.
 import { expect, it } from 'vitest'
 import {
-  resolveWorkspaceResourcePath,
-  isOutsideWorkspace
+  resolveWorkspaceResourcePath
 } from '../../../../apps/desktop/src/session/renderer/lib/editor/workspace-resource-path'
 import { parseCsv } from '../../../../apps/desktop/src/session/renderer/lib/editor/csv-parser'
 import { getTerminalLinkAtBufferCell } from '../../../../apps/desktop/src/session/renderer/lib/pty/terminal-context-link'
@@ -33,7 +32,6 @@ it('decodes local HTML link filenames once', () => {
 
 it('recognizes Windows workspace path casing', () => {
   const args = { workspacePath: 'C:/Work', containingFilePath: 'c:/work/docs/page.html' }
-  expect(isOutsideWorkspace(args.workspacePath, args.containingFilePath)).toBe(false)
   expect(resolveWorkspaceResourcePath({ ...args, resourcePath: 'c:/WORK/image.png' })).toBe(
     'c:/WORK/image.png'
   )
@@ -41,7 +39,6 @@ it('recognizes Windows workspace path casing', () => {
     'C:/work/image.png'
   )
   expect(resolveWorkspaceResourcePath({ ...args, resourcePath: '../../private.png' })).toBeNull()
-  expect(isOutsideWorkspace('/Work', '/work/page.html')).toBe(true)
 })
 
 it('preserves unquoted CSV literal quotes', () => {

@@ -49,7 +49,7 @@ vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog', (
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider', () => ({ createPhoneActionProvider: () => ({}), mergeCallRecord: () => [] }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost', () => ({ createPhoneDeviceRpcHost: test.rpcHost }))
 
-import { disconnectPhoneDevice, startPhoneDevice, stopPhoneAgentHost, restartPhoneAgentHost, refreshPhoneDevice, quiescePhoneForAccountClosure, quiesceClosedPhoneOwner, PHONE_HEARTBEAT_MS, phoneOsState, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
+import { startPhoneDevice, stopPhoneAgentHost, restartPhoneAgentHost, refreshPhoneDevice, quiescePhoneForAccountClosure, quiesceClosedPhoneOwner, PHONE_HEARTBEAT_MS, phoneOsState, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
 import { phoneHostFailed } from '../../../../apps/desktop/src/mobile/local-agent/phoneHostFailed'
 import { phoneDeviceId, phoneInstallId, readPhoneDeviceSettings, setPhoneAgentHostEnabled, setPhoneDeviceEnabled } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 import { getLocaleSnapshot } from '../../../../apps/desktop/src/i18n/runtime'
@@ -380,13 +380,6 @@ describe('one phone endpoint owns registration and RPC', () => {
     expect(test.remove).not.toHaveBeenCalled()
   })
 
-  it('retains the phone address when disconnect cannot read its session snapshot', async () => {
-    test.hostState.mockRejectedValue(new Error('Invalid host snapshot'))
-    await expect(disconnectPhoneDevice(test.ownerId)).resolves.toEqual({ removed: false })
-    expect(test.stopHost).toHaveBeenCalledWith({ ownerId: test.ownerId, clearCredentials: true })
-    expect(test.remove).not.toHaveBeenCalled()
-  })
-
   it('does not register or subscribe the action-only endpoint until the native process actually exited', async () => {
     const exiting = deferred()
     test.stopHost.mockReturnValueOnce(exiting.promise)
@@ -442,13 +435,11 @@ describe('one phone endpoint owns registration and RPC', () => {
     expect(test.readEq).toHaveBeenCalledTimes(2)
     expect(Object.fromEntries(test.updateEq.mock.calls)).toEqual(filters)
     expect(test.updateEq).toHaveBeenCalledTimes(2)
-    await expect(disconnectPhoneDevice(test.ownerId)).resolves.toEqual({ removed: false, retainedForHost: true })
-    expect(test.remove).not.toHaveBeenCalled()
   })
 
   it('still removes an action-only phone without task history', async () => {
     const deviceId = phoneDeviceId(phoneInstallId('owned-install', 'owned-registration'), test.ownerId)
-    await expect(disconnectPhoneDevice(test.ownerId)).resolves.toEqual({ removed: true })
+    await stopPhoneAgentHost(test.ownerId)
     expect(test.remove).toHaveBeenCalledWith(deviceId)
     expect(test.select).not.toHaveBeenCalled()
     expect(test.update).not.toHaveBeenCalled()
