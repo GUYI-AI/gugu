@@ -217,7 +217,8 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
         <Button
           size="lg"
           variant="secondary"
-          className="flex-1"
+          // A failed copy puts its whole sentence here.
+          className="flex-1 min-w-0 whitespace-normal"
           onClick={handleCopy}
           disabled={copyDisabled}
           style={copyState === 'copied' ? { background: 'var(--bg-accent-soft)', color: 'var(--primary)' } : undefined}
