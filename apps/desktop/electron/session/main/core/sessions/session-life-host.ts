@@ -30,6 +30,9 @@ export function setSessionLifeSourceHost(next: SessionLifeSourceHost | null): vo
  */
 export const sessionLifeSources: Omit<SessionLifeSourceHost, 'tellSpawner'> = {
   async markRead(row) {
+    if (row.message.delivery?.origin === 'manual') {
+      (await import('../asks')).withdrawHarnessQuestions(row.sessionId, row.sentAt);
+    }
     if (row.kind === 'session-direct') {
       (await import('./sendMessage')).sessionDirectAccepted(row.sessionId, { id: row.message.id, text: row.message.text });
     }

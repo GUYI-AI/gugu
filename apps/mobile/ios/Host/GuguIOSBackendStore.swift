@@ -106,6 +106,15 @@ final class GuguIOSBackendStore {
                                           "status": status, "detail": status == "needs_user" ? "question" : NSNull(), "unseen": true]]
         }
     }
+    /// When the agent went into the failure or wait it is still in, from that row of the feed: the session's time while it
+    /// stays there, as a computer host reports it. The bell matches its entry by it (an error: the same time; a wait: nothing later).
+    static func attentionSince(_ agent: [String: Any], in state: [String: Any]) -> String? {
+        let row = (state["attention"] as? [[String: Any]])?.last { $0["session_id"] as? String == agent["sessionId"] as? String }
+        guard let row, row["status"] as? String == agent["status"] as? String, let at = row["at"] as? Int else { return nil }
+        let format = ISO8601DateFormatter(); format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        // A tenth of a millisecond over, so that the binary fraction never prints the millisecond before.
+        return format.string(from: Date(timeIntervalSince1970: (Double(at) + 0.1) / 1000))
+    }
     /// `sessions.attentionEvents(after)`: the page after `after` (nil: the last 7 days), with each session's name and agent now.
     func attentionEvents(after: Int?) throws -> [String: Any] {
         let state = try snapshot(), high = state["attentionSeq"] as? Int ?? 0

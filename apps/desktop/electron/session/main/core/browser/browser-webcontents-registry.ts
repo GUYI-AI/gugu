@@ -41,7 +41,12 @@ import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { decideWindowOpen, isExternalHttpUrl } from './browser-window-open';
 import { browserMenuTarget, copyTextThenNotify } from './browser-context-menu';
 
-type BrowserPlacement = { window: () => BrowserWindow | null; origin: () => { x: number; y: number } };
+type BrowserPlacement = {
+  window: () => BrowserWindow | null;
+  origin: () => { x: number; y: number };
+  /** An App is drawing the page inside its own tab. */
+  mountedInApp: () => boolean;
+};
 
 type RegisteredBrowserSession = {
   browserId: string;
@@ -190,7 +195,8 @@ export class BrowserWebContentsRegistry {
         const host = placement.window();
         if (host && !host.isDestroyed()) host.webContents.focus();
       }
-      events.emit(browserFocusedChannel, { browserId: boundBrowserId });
+      // A click on a page inside an App is a click in that App: following it to the page's own tab would take the App away.
+      if (!placement.mountedInApp()) events.emit(browserFocusedChannel, { browserId: boundBrowserId });
     });
 
     webContents.once('destroyed', () => {

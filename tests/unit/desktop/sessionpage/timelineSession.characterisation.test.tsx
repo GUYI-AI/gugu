@@ -42,7 +42,6 @@ function wire() {
       onLink = listener
       return () => { onLink = undefined }
     }),
-    sendSessionText: vi.fn<SessionpageTimelineClient['sendSessionText']>().mockResolvedValue(undefined),
     cancelSessionTurn: vi.fn<SessionpageTimelineClient['cancelSessionTurn']>().mockResolvedValue({ cancelled: true }),
     respondToSettlement: vi.fn<SessionpageTimelineClient['respondToSettlement']>(),
   } satisfies SessionpageTimelineClient
@@ -95,26 +94,19 @@ it('drops a snapshot that arrives after detaching', async () => {
   expect(client.unsubscribeSession).toHaveBeenCalledOnce()
 })
 
-it('keeps a first prompt and removes only the optimistic row for a rejected send', async () => {
-  const { client } = wire()
-  const view = reader(client, 'send-device')
-  const failedSend = deferred<void>()
-  client.sendSessionText.mockReturnValue(failedSend.promise)
-  await view.render('session', { id: 'first-prompt', text: 'First prompt', sentAt: 3 })
+it('shows a new session’s first prompt until its machine reports it, and never brings it back', async () => {
+  const { client, push } = wire()
+  const view = reader(client, 'first-prompt-device')
+  const prompt = { id: 'first-prompt', text: 'First  prompt', sentAt: 3 }
+  const reported = snapshot('b', 'reported')
+  reported.turns[0].items = [{ kind: 'message', id: 'native', role: 'user', text: 'First prompt' }] as TimelineSnapshot['turns'][number]['items']
+  await view.render('session', prompt)
   await vi.waitFor(() => expect(view.read().link).toBe('ok'))
-  let send!: Promise<void>
-  await act(async () => { send = view.read().send('  Next message  ') })
-  expect(client.sendSessionText).toHaveBeenCalledWith('send-device', 'session', 'Next message')
-  expect(view.read().pendingSends.map((pending) => pending.text)).toEqual(['First prompt', 'Next message'])
-  expect(view.read().sending).toBe(true)
-  await act(async () => {
-    failedSend.reject(Object.assign(new Error('Send was rejected'), { code: 'offline' }))
-    await expect(send).rejects.toThrow('Send was rejected')
-  })
-  expect(view.read()).toMatchObject({ sending: false, phase: 'ready', error: null, actionError: 'Send was rejected (offline)' })
-  expect(view.read().pendingSends.map((pending) => pending.id)).toEqual(['first-prompt'])
-  await act(async () => { view.read().dismissActionError() })
-  expect(view.read().actionError).toBeNull()
+  expect(view.read().pendingFirstPrompt).toEqual(prompt)
+  await act(async () => { push({ ok: false, reset: 'epoch_changed', snapshot: reported }) })
+  expect(view.read().pendingFirstPrompt).toBeNull()
+  await act(async () => { push({ ok: false, reset: 'epoch_changed', snapshot: snapshot('c', 'empty') }) })
+  expect(view.read().pendingFirstPrompt).toBeNull()
 })
 
 it('shares an older-page request and prepends the result only once', async () => {
@@ -135,7 +127,7 @@ it('shares an older-page request and prepends the result only once', async () =>
   expect(client.fetchOlder).toHaveBeenCalledTimes(1)
 })
 
-it('reports an older-page failure separately and retires it on retry without clearing a send failure', async () => {
+it('reports an older-page failure separately and retires it on retry without clearing an action failure', async () => {
   const notify = vi.spyOn(notices, 'notify').mockReturnValue('notice')
   const dismiss = vi.spyOn(notices, 'dismissNotice').mockImplementation(() => {})
   const { client } = wire()
@@ -145,10 +137,10 @@ it('reports an older-page failure separately and retires it on retry without cle
   })
   await view.render()
   await vi.waitFor(() => expect(view.read().link).toBe('ok'))
-  client.sendSessionText.mockRejectedValueOnce(new Error('Not sent'))
-  await act(async () => { await expect(view.read().send('Hello')).rejects.toThrow('Not sent') })
+  client.cancelSessionTurn.mockRejectedValueOnce(new Error('Not stopped'))
+  await act(async () => { await view.read().cancel() })
   await act(async () => { await view.read().loadOlder() })
-  expect(view.read().actionError).toBe('Not sent')
+  expect(view.read().actionError).toBe('Not stopped')
   expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tier: 'error', description: 'History interrupted' }))
   const key = notify.mock.calls[0][0].key
   expect(key).toBeTruthy()
@@ -157,7 +149,9 @@ it('reports an older-page failure separately and retires it on retry without cle
   expect(client.fetchOlder).toHaveBeenCalledTimes(2)
   expect(view.read().timeline.turns.map(turn => turn.id)).toEqual(['older', 'tail'])
   expect(dismiss).toHaveBeenCalledWith(key)
-  expect(view.read().actionError).toBe('Not sent')
+  expect(view.read().actionError).toBe('Not stopped')
+  await act(async () => { view.read().dismissActionError() })
+  expect(view.read().actionError).toBeNull()
 })
 
 it('says the history above is missing when the host let it go (olderLost), and keeps saying so', async () => {

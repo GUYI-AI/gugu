@@ -7,6 +7,7 @@ import { placeKey, sessionWorkspace, type AppPlace, type WorkspacePlace } from '
 import { appBackgroundWebContentsId, postAppBackground } from './app-background-registry';
 import { windowAppSelection } from './apps-root';
 import { bindings, type SurfaceBinding } from '../app-pages/bindings';
+import { screenOf } from '../../../../../shared/device-kind';
 
 export function sendEvent(contents: WebContents, event: ExtensionHostEvent): void {
   contents.send(EXTENSION_BRIDGE_EVENT_CHANNEL, event);
@@ -15,7 +16,7 @@ export function sendEvent(contents: WebContents, event: ExtensionHostEvent): voi
 /** Events to a page or the background page: their webContents, while it lives. */
 export function hearOn(webContentsId: number): (event: ExtensionHostEvent) => boolean {
   return (event) => {
-    if (process.env.GUGU_SERVER_MODE === '1' && postAppBackground(webContentsId, event)) return true;
+    if (screenOf() !== 'here' && postAppBackground(webContentsId, event)) return true;
     const contents = webContents.fromId(webContentsId);
     if (!contents || contents.isDestroyed()) return false;
     sendEvent(contents, event);
@@ -134,7 +135,7 @@ export function deliverToAppPages(appId: string, event: ExtensionHostEvent, open
  * of that chat (复核 71c15165 要改 1). Held as a page still opening holds a gugu link's `link` event, handed over when a
  * page of that file binds there (or is moved to it).
  */
-export function deliverToOpeningPage(appId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
+function deliverToOpeningPage(appId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
   queuedSurfaceEvents.push({ selection: windowAppSelection(), extensionId: appId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
 }
 

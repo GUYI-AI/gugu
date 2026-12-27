@@ -61,11 +61,13 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
       ] }),
     },
   }),
-  fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
-  fetchCreateModels: (...args: unknown[]) => fixture.models(...args),
+  fetchCreateOptions: async (_deviceId: string, phoneHost?: boolean) => phoneHost
+    ? { projects: [{ id: 'phone-project', name: 'Phone', path: '/p' }], lastUsed: null, harnesses: [{ id: 'pi', name: 'Pi', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['read-only'] }] }
+    : { projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] },
+  fetchCreateModels: async (deviceId: string, harness: string, sessionView: unknown, model: unknown, phoneHost?: boolean) => phoneHost
+    ? { harness: 'pi', models: [], efforts: [], selected: null, selectedEffort: null }
+    : fixture.models(deviceId, harness, sessionView, model),
   createSession: fixture.create, ensureAgentChatOn: fixture.chat,
-  fetchPhoneCreateOptions: async () => ({ projects: [{ id: 'phone-project', name: 'Phone', path: '/p' }], lastUsed: null, harnesses: [{ id: 'pi', name: 'Pi', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['read-only'] }] }),
-  fetchPhoneCreateModels: async () => ({ harness: 'pi', models: [], efforts: [], selected: null, selectedEffort: null }), createPhoneSession: fixture.create,
 }))
 // A task mount exists in each creation context used by the attachment tests.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
@@ -277,7 +279,7 @@ it.each(voiceSurfaces)('voice entry on the $name dictates the first prompt into 
   await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
   await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)
   expect(stop).toHaveBeenCalled()
-  expect(fixture.create).toHaveBeenCalledExactlyOnceWith(fixture.device.device_id, expect.objectContaining({ prompt: voicePrompt }))
+  expect(fixture.create).toHaveBeenCalledExactlyOnceWith(fixture.device.device_id, expect.objectContaining({ prompt: voicePrompt }), false)
   expect(fixture.created.mock.calls[0]?.[2]).toMatchObject({ text: voicePrompt })
   const request: SessionpageSessionCreateRequest = fixture.create.mock.calls[0]![1]
   expect(request.chatId).toBe(inGroup ? group.chatId : undefined)
@@ -721,7 +723,7 @@ it.each([false, true])('without a folder, sending asks for one; cancel keeps dra
   await until('a request for the new session', () => fixture.create.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({
     prompt: '保留这条草稿', projectId: 'registered-project', cwd: '/work/selected',
-  }))
+  }), false)
   expect(fixture.registerProject).toHaveBeenCalledExactlyOnceWith({
     type: 'local', path: '/work/selected', name: 'selected',
     initGitRepository: false, createDirectory: false, allowNonGit: true,

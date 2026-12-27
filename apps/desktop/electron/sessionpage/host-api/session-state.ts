@@ -2,8 +2,6 @@
 // Re-exports only: root code imports these names from here, never from ../session directly.
 export { sessionEvents } from '../../session/main/core/sessions/session-events'
 export { applyGeneratedTitle, sessionTitleIsFallback } from '../../session/main/core/sessions/renameSession'
-export { readSessionRow } from '../../session/main/core/session-timeline/session-rows'
-export { knownSessionName } from '../../session/main/core/sessions/session-name'
 export { sessionHostLocale } from '../../session/main/core/host-locale'
 export { appSettingsService } from '../../session/main/core/settings/settings-service'
 export { mcpService } from '../../session/main/core/mcp/services/McpService'

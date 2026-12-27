@@ -154,7 +154,7 @@ async function mountRunningSession(id: string, { providerId = 'claude', livePerm
   return current;
 }
 const visibleRows = () => [...document.querySelectorAll('[role=option]')].filter(row => row.getBoundingClientRect().width > 0) as HTMLElement[];
-// The restart confirm is `SessionReloadConfirm` → `ConfirmationDialog`; its confirm button is the one marker it owns.
+// The restart confirm is `SessionReloadConfirm`; its confirm button is the one marker it owns.
 const confirmDialog = () => document.querySelector('[data-testid=confirmation-dialog-confirm]');
 
 it('an idle model switch that needs a restart restarts at once, with no confirm dialog', async () => {

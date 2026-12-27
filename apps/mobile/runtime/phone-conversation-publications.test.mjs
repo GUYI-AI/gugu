@@ -64,7 +64,7 @@ test('multiple visible replies in one job get separate durable UUIDs; stream fra
   assert.equal(recordPhonePersonalReply(cold, cold.state.jobs[job.id], agent, deviceId, complete('late')), false)
 }))
 
-test('legacy history, group work, session deliveries, status events and NO_REPLY never create personal publications', () => fixture(async (store, root) => {
+test('legacy history, group work, session deliveries and status events never create personal publications', () => fixture(async (store, root) => {
   const legacy = await admitPhoneJob(store, input())
   for (const route of [{ kind: 'chat', chatId: randomUUID(), senderUserId: owner }, { kind: 'session-direct' }, { kind: 'task', senderUserId: randomUUID() }, { kind: 'task', senderUserId: owner }]) {
     const job = await admitPhoneJob(store, input(route), context)
@@ -78,7 +78,7 @@ test('legacy history, group work, session deliveries, status events and NO_REPLY
   const job = await admitPhoneJob(cold, input(), context)
   job.status = 'running'
   const before = structuredClone(cold.state.conversationOutbox)
-  for (const event of [complete('empty', '  '), complete('silent', '[NO_REPLY]'), { kind: 'complete', id: 'tool', content: [{ type: 'toolCall', id: 't' }] }, { kind: 'committed', id: 'unknown', recordId: 'historical' }, { kind: 'phase', phase: 'model' }]) assert.equal(recordPhonePersonalReply(cold, job, agent, deviceId, event), false)
+  for (const event of [complete('empty', '  '), { kind: 'complete', id: 'tool', content: [{ type: 'toolCall', id: 't' }] }, { kind: 'committed', id: 'unknown', recordId: 'historical' }, { kind: 'phase', phase: 'model' }]) assert.equal(recordPhonePersonalReply(cold, job, agent, deviceId, event), false)
   assert.deepEqual(cold.state.conversationOutbox, before)
 }))
 

@@ -3,6 +3,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import { readFirstLines } from '@gugu/core/local/agent/transcriptInventory';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { isReceiptTurn } from '@gugu/core/local/agent/transcriptSource';
 
 import { claudeFilePatch } from '../../acp/transport/claude-file-patch';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
@@ -774,18 +775,19 @@ function decodeClaudeRecord(
  * @@@merged-inputs - Claude takes the inputs that queued while it worked in together, as one user line with a text
  * block each (`mergedSendUuids`): a delivery and the words the person typed after it land in one line. Under one
  * message id they would fold into one text, the envelope first, and read as the person's words. Each run of blocks
- * from one source is a message of its own: deliveries side by side stay one batch, as the delivery reader reads them;
- * a later run goes into the same turn (`steering`). `null` at an index = not a user text block.
+ * from one source is a message of its own: deliveries side by side stay one batch, as the delivery reader reads them,
+ * and each block drawn as a receipt is alone, as its reader takes the whole text. A later run goes into the same turn
+ * (`steering`). `null` at an index = not a user text block.
  */
 function inputRuns(items: readonly ClaudeRecordItem[], messageId: string | null): Array<{ messageId: string | null; run: number } | null> {
   let run = -1;
-  let delivered: boolean | null = null;
+  let last: 'delivery' | 'receipt' | 'words' | null = null;
   return items.map((item) => {
     if (item.kind !== 'text' || item.role !== 'user') return null;
-    const delivery = isDeliveryEnvelope(item.text);
-    if (delivery !== delivered) {
+    const source = isDeliveryEnvelope(item.text) ? 'delivery' : isReceiptTurn(item.text) ? 'receipt' : 'words';
+    if (source !== last || source === 'receipt') {
       run += 1;
-      delivered = delivery;
+      last = source;
     }
     return { messageId: run === 0 || messageId === null ? messageId : `${messageId}#${run}`, run };
   });

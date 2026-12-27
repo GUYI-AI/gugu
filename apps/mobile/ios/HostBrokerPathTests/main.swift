@@ -48,6 +48,7 @@ private final class Fixture {
                 if request.httpMethod == "POST" { self.device = body; result = [body] }
                 else if request.httpMethod == "PATCH" { result = [["device_id": self.binding.deviceId]] }
                 else { result = self.device.map { [$0] } ?? [] }
+            case "capabilities": result = ["release": "fixture", "capabilities": ["platform_models"]] as [String: Any]
             case "model-access":
                 let action = body["action"] as! String; self.modelActions.append(action)
                 if action == "catalog" { result = ["models": [["id": self.cloudModel, "display_name": "DeepSeek V4 Pro", "enabled": true, "protocols": ["openai-chat-completions"]]]] }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { screenOf } from '../../../../apps/desktop/shared/device-kind'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { createServerPasswordAgent, type ServerPasswordHost } from '../../../../apps/desktop/electron/password-vault/server-agent'
 
@@ -50,7 +51,7 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
     notifyPasswordVault: vi.fn(),
     emdash, getSessionpageAuth, localDeviceId, bindPasswordBetaAgent, crossMachine,
     crossMachineRequester: { call }, PASSWORD_AGENT_RPC: 'password-agent',
-    deviceKind: () => kind, callWindow, PASSWORD_WINDOW_CALL: 'password-window', passwordVaultOfWindow: 'window-vault', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
+    screenOf: () => screenOf({ ...globals.process.env, GUGU_DEVICE_KIND: kind }), callWindow, passwordVaultOfWindow: 'window-vault', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
     process: { env: { ...(serverMode ? { GUGU_SERVER_MODE: '1' } : {}), ...(accountProcesses ? { GUGU_ACCOUNT_PROCESS_MODE: '1' } : {}) } },
     mainWindow: null, SERVER_MODE: serverMode, desktopClosureBootReady: closureReady,
     desktopClosureHost: () => ({ isSealed }),
@@ -104,7 +105,7 @@ describe('password vault host wiring', () => {
     expect(await host.desktops()).toEqual(['this-device'])
     expect(f.crossMachine).not.toHaveBeenCalled()
     expect(await host.call('this-device', { op: 'list' }, new AbortController().signal)).toEqual({ result: [] })
-    expect(f.callWindow).toHaveBeenCalledExactlyOnceWith('password-window', { op: 'list' })
+    expect(f.callWindow).toHaveBeenCalledExactlyOnceWith('password', { op: 'list' })
     expect(f.call).not.toHaveBeenCalled()
     f.callWindow.mockRejectedValueOnce(Object.assign(new Error('window said no'), { code: 'not-shown' }))
     await expect(host.call('this-device', { op: 'list' }, new AbortController().signal)).rejects.toBeInstanceOf(f.PasswordAccountNotShownError)
@@ -137,7 +138,7 @@ describe('password vault host wiring', () => {
     expect(await agent.request(context, new AbortController().signal, { credentialId: 'saved', url: 'https://site.example/login',
       fill: [{ field: '账号', into: '#user' }, { field: '密码', into: '#pass' }] })).toEqual({ requestId, status: 'filled' })
     expect(await agent.start(context, requestId)).toEqual({ status: 'filled' })
-    expect((f.callWindow.mock.calls as unknown[][]).map(([to, payload]) => [to, (payload as { op: string }).op])).toEqual([['password-window', 'fill'], ['password-window', 'status']])
+    expect((f.callWindow.mock.calls as unknown[][]).map(([to, payload]) => [to, (payload as { op: string }).op])).toEqual([['password', 'fill'], ['password', 'status']])
     expect(f.emdash.serverSessionPrivateLogin).not.toHaveBeenCalled()
   })
 

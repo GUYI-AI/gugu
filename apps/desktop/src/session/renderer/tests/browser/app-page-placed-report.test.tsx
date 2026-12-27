@@ -4,24 +4,32 @@ import { AppPage } from '@renderer/features/apps/app-view-layer'
 import { appViewStore, residentPageKey, residentPlace } from '@renderer/features/apps/app-view-store'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@renderer/index.css'
 
 // The native page is placed where the layer placed its box (@@@place-reads-first): the layout reported to the main process is
 // computed from the boxes the placing has just written, ❌ read back off the elements after those writes (each read laid the
 // whole page out again in a panel's frame). What is reported must still be where the page and its clip are drawn.
+// @@@drawn-as-in-the-app - the report sent on bind reads the elements, a later placing computes the same boxes: they agree only
+// where the layer's classes apply and a <webview> is a box (Electron draws it `display: flex`; here it is an unknown inline
+// element). Without both, the page is 0×0 and the result depends on which report came last.
 vi.mock('@/components/preview/file-content-zoom', async original => ({ ...(await original<object>()), bindAppPageZoom: () => () => {} }))
 vi.mock('@/store/theme', async original => ({ ...(await original<object>()), useTheme: () => ({ theme: 'light' }) }))
 
 type Reported = { x: number; y: number; width: number; height: number; visible: boolean; clip: { x: number; y: number; width: number; height: number } }
-let harness: ReturnType<typeof createReactHarness>, slot: HTMLElement
+let harness: ReturnType<typeof createReactHarness>, slot: HTMLElement, electron: HTMLStyleElement
 afterEach(() => {
   harness?.cleanup()
   act(() => appViewStore.forgetOpened('placed.main'))
-  slot?.remove()
+  slot?.parentElement?.remove()
+  electron?.remove()
   vi.unstubAllGlobals()
 })
 
 it('reports the page and its clip where they are drawn, placed and as the slot moves', async () => {
   harness = createReactHarness()
+  electron = document.createElement('style')
+  electron.textContent = 'webview { display: flex }'
+  harness.container.before(electron)
   // A layer off the viewport origin by a fraction of a pixel, and a slot clipped by its parent on the right.
   Object.assign(harness.container.style, { position: 'fixed', left: '10.5px', top: '7.25px', width: '900px', height: '700px' })
   const frame = document.createElement('div')
@@ -57,7 +65,12 @@ it('reports the page and its clip where they are drawn, placed and as the slot m
       (['x', 'y', 'width', 'height'] as const).every((k) => Math.abs(last.clip[k] - now.clip[k]) < 0.01)
   }
   await until('the first report is where the page is drawn', () => reports.length > 0 && matches())
-  expect(reports.at(-1)!.clip.width, 'clipped by the frame on the right').toBeLessThan(400)
+  expect(reports.at(-1), 'on screen').toMatchObject({ visible: true })
+  expect(reports.at(-1)!.clip.width, 'clipped by the frame on the right').toBe(280)
+  // Any restyle above the slot places the page again: that placing's computed boxes are still where it is drawn.
+  frame.style.outlineStyle = 'none'
+  await new Promise(requestAnimationFrame)
+  expect(matches(), 'after being placed again').toBe(true)
 
   // The slot moves and resizes (a panel's frame): followed, and reported where it is now drawn.
   Object.assign(slot.style, { left: '-30px', top: '25px', width: '360px', height: '280px' })

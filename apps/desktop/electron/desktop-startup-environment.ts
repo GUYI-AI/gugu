@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { existsSync, mkdirSync, renameSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, renameSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { resolveGuguHome } from '@gugu/core'
@@ -33,6 +33,20 @@ export function configureDesktopUserData(
   return ownDirectory ?? userDataDir
 }
 
+// @@@tmux-outside-appimage - An AppImage's files sit in a mount that goes when the app quits. A tmux server run from it
+// outlives the app and dies (SIGBUS, with every session on it) at the next page it has to read back. So Linux runs a copy
+// under the Gugu home; replacing it by rename leaves a running server its own file.
+function copyOfTmux(bundled: string, guguHome: string): string {
+  // Not `bin`: that directory leads every agent's PATH, and this tmux must not hide the person's own.
+  const directory = join(guguHome, 'tmux-bundle')
+  mkdirSync(directory, { recursive: true })
+  const copy = join(directory, 'tmux')
+  const temporary = `${copy}.${process.pid}`
+  copyFileSync(bundled, temporary)
+  renameSync(temporary, copy)
+  return copy
+}
+
 export function configureDesktopRuntimeEnvironment(
   userDataDir: string | undefined,
   tier: string,
@@ -56,20 +70,26 @@ export function configureDesktopRuntimeEnvironment(
   // @@@tmux-socket-isolation Keep Gugu sessions off the user's default tmux socket, with a separate label per tier.
   if (!env.GUGU_TMUX_SOCKET_LABEL) env.GUGU_TMUX_SOCKET_LABEL = `gugu${tierSuffix(tier)}`
   // @@@spawn-tmux-bin Prefer the bundled executable so an app launch works without the shell's PATH.
-  if (!env.GUGU_TMUX_BIN) {
+  // @@@from-the-run-before - "Restart to update" starts the new version with the old one's environment, so the window
+  // is handed paths into the app that just quit (on Linux, into an AppImage mount that is gone; released builds put
+  // tmux's there). The window works out its own; a server-mode process keeps what this run's window handed it.
+  // The question is which process this is, so not `screenOf()`: an account process has a window too but is not it.
+  const window = env.GUGU_SERVER_MODE !== '1'
+  if (window) delete env.GUGU_MCP_STDIO_RELAY_ENTRY // session-plugins' GUGU_MCP_STDIO_RELAY_ENTRY_ENV, set only if empty
+  if (!env.GUGU_TMUX_BIN || (window && env.GUGU_TMUX_BIN.endsWith(join('tmux-bundle', 'tmux')))) {
     const resources = app.isPackaged ? process.resourcesPath : app.getAppPath()
     const bundledTmux = process.platform === 'win32'
       ? join(resources, 'psmux-bundle', 'tmux.exe')
       : join(resources, 'tmux-bundle', 'tmux')
     if (existsSync(bundledTmux)) {
-      env.GUGU_TMUX_BIN = bundledTmux
-      log(`[tmux] using bundled tmux: ${bundledTmux}`)
+      env.GUGU_TMUX_BIN = process.platform === 'linux' ? copyOfTmux(bundledTmux, env.GUGU_HOME) : bundledTmux
+      log(`[tmux] using bundled tmux: ${env.GUGU_TMUX_BIN}`)
     }
   }
-  // @@@account-process-default (shuxue msg:11249262): Beta and dev builds run each signed-in account in a process of its
-  // own (account-process-mode.ts), so the menu switches between accounts; production stays on the window's own session
-  // host until that ships. An explicit GUGU_ACCOUNT_PROCESS_MODE (1 or 0) wins; account processes inherit the value.
-  if (env.GUGU_ACCOUNT_PROCESS_MODE === undefined && tier !== 'production') env.GUGU_ACCOUNT_PROCESS_MODE = '1'
+  // @@@account-process-default (shuxue msg:11249262): every build runs each signed-in account in a process of its own
+  // (account-process-mode.ts), so the menu switches between accounts. An explicit GUGU_ACCOUNT_PROCESS_MODE (1 or 0)
+  // wins; account processes inherit the value.
+  if (env.GUGU_ACCOUNT_PROCESS_MODE === undefined) env.GUGU_ACCOUNT_PROCESS_MODE = '1'
   // @@@tier-device-id #523 Core includes the build tier so live and beta register separately. Production keeps the legacy device id.
   if (!env.GUGU_TIER) env.GUGU_TIER = tier
   // @@@fleet-version #663 Report the actual build in heartbeat capabilities for the devices list and
