@@ -3,7 +3,6 @@ import { log, type Logger } from '@gugu/session-shared/logger';
 import type { z } from 'zod';
 import type { LiveClientHandle } from '../../api/client';
 import type { WireError } from '../../api/protocol';
-import type { WireInstrumentation } from '../../observability';
 import { LiveFollower } from '../follower';
 import type { LiveCursor, LiveSnapshot, LiveSource, LiveUpdate } from '../protocol';
 import type { LiveChangeMeta } from '../state';
@@ -14,7 +13,6 @@ export type ReplicaStateOptions<T> = {
   store?: StateStore<T>;
   schema?: z.ZodType<T>;
   onChange?: (value: T, meta: LiveChangeMeta) => void;
-  instrumentation?: WireInstrumentation;
   logger?: Logger;
 };
 
@@ -56,7 +54,6 @@ export class ReplicaState<T> implements LiveSource {
       },
       createStateMaterializer(this.store, deps.schema),
       {
-        instrumentation: deps.instrumentation,
         logger: deps.logger,
         topic: handle.topic,
         label: 'replica model',

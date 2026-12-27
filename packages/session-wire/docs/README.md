@@ -25,12 +25,7 @@ flowchart TB
     job[LiveJob]
     mutations[Mutations and registries]
   end
-  subgraph observability [Observability]
-    instrumentation[Instrumentation]
-  end
   runtime --> api --> live
-  observability --> api
-  observability --> live
   processHost --> api
 ```
 
@@ -82,8 +77,7 @@ hooks are cross-cutting and can be attached to API, live, and runtime surfaces.
     controllers with ready handshakes, graceful shutdown, and reconnect resync.
   - [Workers](./runtime/workers.md): worker lifecycle helpers, lazy spawning,
     ambient logging, and process-hosted contract examples.
-- [Observability](./observability.md): ambient logger context, instrumentation
-  hooks, and scope loggers.
+- [Observability](./observability.md): ambient logger context and scope loggers.
 
 ## Package Exports
 
@@ -98,7 +92,6 @@ Use narrower subpath exports at app boundaries:
 
 - `@gugu/session-wire/live`: live primitives, replicas, and live model hosts.
 - `@gugu/session-wire/api`: contract definition, controller creation, client creation, and transports.
-- `@gugu/session-wire/observability`: instrumentation hook types.
 - `@gugu/session-wire/util`: dependency-free utilities: `Scope`, `ManagedSource`,
   and `deduplicateRequests`.
 - `@gugu/session-wire/util/mobx`: the MobX-backed replica store

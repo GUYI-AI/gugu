@@ -1,7 +1,6 @@
 import { byteLength } from '../log/utf8';
 import { Emitter, type Unsubscribe } from '@gugu/session-shared';
 import type { LiveLogClientHandle } from '../../api/client';
-import type { WireInstrumentation } from '../../observability';
 import { LiveLog, LiveLogClient, type LiveLogOptions } from '../log';
 import type { LiveLogSnapshotData, LiveSnapshot, LiveSource, LiveUpdate } from '../protocol';
 import { detachSettled, releaseOnFailedReady } from './release';
@@ -16,7 +15,6 @@ export interface LogStore extends LogSink {
 }
 
 export type ReplicaLogOptions = LiveLogOptions & {
-  instrumentation?: WireInstrumentation;
   store?: LogSink;
 };
 
@@ -39,7 +37,6 @@ export class ReplicaLog implements LiveSource {
       refetchSnapshot: () => handle.snapshot(),
       onReset: (data) => this.reset(data),
       onAppend: (chunk) => this.append(chunk),
-      instrumentation: options.instrumentation,
       topic: handle.topic,
     });
     this.ready = releaseOnFailedReady(

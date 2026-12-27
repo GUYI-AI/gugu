@@ -69,8 +69,8 @@ only missing bytes instead of resetting rendered output. Generation changes or
 evicted gaps still reset the sink from the retained snapshot.
 
 The underlying protocol follower resyncs on update-before-seed, generation
-mismatch, sequence gap, or invalid log delta. Resync events use the same `resync`
-instrumentation hook as live models.
+mismatch, sequence gap, or invalid log delta. Resyncs are logged as for live
+models.
 
 ## API Layer Usage
 

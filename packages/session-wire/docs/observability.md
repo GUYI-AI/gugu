@@ -1,8 +1,8 @@
 # Observability
 
 `@gugu/session-wire` exposes observability at the same boundaries that own runtime
-behavior: server calls, client calls, live topic attachment, mutation dedupe,
-live-client resyncs, transport connection events, and scope cleanup.
+behavior: server calls carry a log context, live followers log their resyncs, and
+scopes report cleanup errors.
 
 ## Ambient Logger
 
@@ -29,33 +29,6 @@ installAsyncLogContext();
 Browser and renderer code use a synchronous fallback. It still supports a root
 logger and scoped synchronous blocks, but it does not preserve context across
 `await`.
-
-## Instrumentation Hooks
-
-Use `WireInstrumentation` for typed events that can be adapted to logs, metrics,
-or tracing:
-
-```ts
-const instrumentation: WireInstrumentation = {
-  callEnd: (event) => logger.debug('wire call', { path: event.path, ok: event.ok }),
-};
-
-serve(transport, controller, { logger, instrumentation });
-const connection = connect(clientTransport, { instrumentation });
-const contractClient = client(api, connection);
-```
-
-Hooks currently cover:
-
-- procedure start/end, cancellation, and duration.
-- snapshot timing and errors.
-- live topic attach/detach.
-- live model/log resync reasons.
-- mutation dedupe hits.
-- scope cleanup errors.
-- transport connect/disconnect events.
-
-Serving and client options are documented in [API serving](./api/serving.md).
 
 ## Scope Logging
 

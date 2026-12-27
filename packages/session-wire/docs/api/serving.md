@@ -49,7 +49,7 @@ sessions, or windows create and dispose keyed host instances over time.
 
 ```ts
 const pair = memoryTransportPair();
-const stop = serve(pair.right, controller, { logger, instrumentation });
+const stop = serve(pair.right, controller, { logger });
 ```
 
 `serve()` returns an unsubscribe. Call it when the transport or server session
@@ -94,7 +94,7 @@ later as live updates and are not intercepted by the middleware.
 `connect(transport, options?)` creates a low-level `Connection`:
 
 ```ts
-const connection = connect(pair.left, { instrumentation });
+const connection = connect(pair.left);
 ```
 
 `Connection` supports:
