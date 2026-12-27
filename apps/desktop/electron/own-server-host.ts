@@ -7,9 +7,10 @@ import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electr
 import { causeCode, egress } from '@gugu/core/shared/egress'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import {
-  OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
+  OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_LOOK_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
   probeServer, type ProbeFetch,
 } from '../shared/own-server'
+import type { StoredLook } from '../shared/brand-storage'
 import { edition } from '@gugu/edition/shared'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
@@ -50,7 +51,8 @@ export function configureOwnServer(): string | undefined {
     process.env.GUGU_TMUX_SOCKET_LABEL = `gugu-own-${basename(directory)}`
     delete process.env.GUGU_CLOUD_COMPUTER_URL
   }
-  registerOwnServerIpc(server, file, link => {
+  const lookFile = dataPath(root, 'own-server-look.json')
+  registerOwnServerIpc(server, { file, lookFile }, takeLook(lookFile, server), link => {
     void scheduleDesktopRelaunch(createLogger('own-server'), {
       [OWN_SERVER_ENV]: undefined, GUGU_OWN_SERVER_LAUNCH_HOME: undefined, GUGU_HOME: launchHome || undefined,
       ...(server ? { GUGU_TMUX_SOCKET_LABEL: undefined } : {}),
@@ -60,7 +62,18 @@ export function configureOwnServer(): string | undefined {
   return directory
 }
 
-function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch: (link?: string) => void): void {
+/** What the connect that led to this launch brought along. Read once: later launches wear what the page stored. */
+function takeLook(lookFile: string, server: OwnServer | null): StoredLook | undefined {
+  if (!existsSync(lookFile)) return undefined
+  const saved = JSON.parse(readFileSync(lookFile, 'utf8')) as { url: string; look: StoredLook }
+  rmSync(lookFile)
+  return saved.url === server?.url ? saved.look : undefined
+}
+
+function registerOwnServerIpc(
+  current: OwnServer | null, { file, lookFile }: { file: string; lookFile: string }, look: StoredLook | undefined,
+  relaunch: (link?: string) => void,
+): void {
   // Only the app's own page may ask: a web tab or a link can never set the server.
   const appOrigin = process.env.VITE_DEV_SERVER_URL || 'gugu-app://app/'
   const fromApp = (event: IpcMainInvokeEvent) => {
@@ -70,14 +83,19 @@ function registerOwnServerIpc(current: OwnServer | null, file: string, relaunch:
   }
   const probe = (url: string) => probeOwnServer(url, (input, init) => egress.fetch(input, init))
   ipcMain.on(OWN_SERVER_CURRENT_CHANNEL, (event: IpcMainEvent) => { event.returnValue = current })
+  // The first page to ask gets it; every window of this launch shares the storage it goes into.
+  let handed = look
+  ipcMain.on(OWN_SERVER_LOOK_CHANNEL, (event: IpcMainEvent) => { event.returnValue = handed ?? null; handed = undefined })
   ipcMain.handle(OWN_SERVER_PROBE_CHANNEL, (event, url: string) => { fromApp(event); return probe(url) })
-  ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string, link?: string) => {
+  ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string, link?: string, look?: StoredLook) => {
     fromApp(event)
     if (link !== undefined && !edition.isAccountLink(link)) throw new Error('Only an account link goes along to another server')
     // Ask again here: the key saved is the one the server answered, never one a page supplied.
     const answer = await probe(url)
     if (answer.ok) {
       writeFileSync(file, JSON.stringify(answer.server), { mode: 0o600 })
+      if (look) writeFileSync(lookFile, JSON.stringify({ url: answer.server.url, look }), { mode: 0o600 })
+      else rmSync(lookFile, { force: true })
       relaunch(link)
     }
     return answer
