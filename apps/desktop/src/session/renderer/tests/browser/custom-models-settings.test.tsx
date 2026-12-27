@@ -822,6 +822,24 @@ it('keeps the max context within the input limit, and says so when it lowers it'
   expect(state.saved?.models[0]).toMatchObject({ contextWindow: 262_144, maxOutput: 128_000, contextLengths: [262_144], defaultContextLength: 262_144 });
 });
 
+// A 1M model (DeepSeek: 1M context, 384K output): the input buttons stopped at 256K, so pressing any of them took every
+// context tier away and lowered a typed 900K to 256K.
+it('the presets reach a 1M model: every context tier stays, and a typed one is not lowered', async () => {
+  const connection: CustomModelConnection = { ...record(), keySaved: true, models: [{ id: 'm' }] };
+  state.probe = { endpoints: connection.endpoints, models: [], failures: [] };
+  render(<CustomModelDialog machine={null} connection={connection} modelId="m" onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-maxContext'), '900K');
+  await userEvent.click(page.getByRole('button', { name: '1M', exact: true }));
+  await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('900K');
+  expect(document.querySelector('[data-testid=custom-model-maxContext-adjusted]')).toBeNull();
+  const presets = [...document.querySelector('[data-testid=custom-model-maxContext]')!.closest('label')!.querySelectorAll('.gg-model-limit-presets button')].map(button => button.textContent);
+  expect(presets).toEqual(['300K', '600K', '900K', '1M']);
+  await userEvent.click(page.getByRole('button', { name: '384K', exact: true }));
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.models[0]).toMatchObject({ contextWindow: 1_000_000, maxOutput: 393_216, contextLengths: [300_000, 600_000, 900_000], defaultContextLength: 300_000 });
+});
+
 it('a max context over the input limit submitted from the field or with Save names the limit', async () => {
   const connection: CustomModelConnection = { ...record(), keySaved: true, models: [{ id: 'm', contextWindow: 983_000 }] };
   state.probe = { endpoints: connection.endpoints, models: [], failures: [] };
