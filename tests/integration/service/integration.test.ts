@@ -11,12 +11,13 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { authService, hydrateIdentityAuthUser } from '../../../apps/desktop/src/lib/auth'
-import { chatDb, supabase } from '../../../apps/desktop/src/lib/supabase'
+import { chatDb, identityDb, supabase } from '../../../apps/desktop/src/lib/supabase'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { chatService } from '../../../apps/desktop/src/lib/chat'
 import { readMyList, readRosters, type Roster } from '../../../apps/desktop/src/lib/sync/listAnswers'
 import { rosterSnapshot } from '../../../apps/desktop/src/lib/rosterSnapshot'
 import { contactsService } from '../../../apps/desktop/src/lib/contacts'
+import { DEFAULT_AGENT_TYPE } from '@gugu/core/agentTypes'
 import type { ChatKind } from '@gugu/core/shared/types/chat'
 import { activateDbEnv } from '../../../scripts/build/build-env-preflight.mts'
 
@@ -28,6 +29,23 @@ async function rosterOf(chatId: string): Promise<Roster> {
   const room = readRosters(data).rooms.find((answered) => answered.chat_id === chatId)
   if (!room) throw new Error(`list_rosters did not answer ${chatId}`)
   return room
+}
+
+// The group flows need agents of the signed-in user, made straight through the database RPC.
+async function createOwnedAgent(displayName: string, deviceId: string): Promise<{ id: string }> {
+  const { data, error } = await identityDb.rpc('create_owned_agent', {
+    p_display_name: displayName,
+    p_avatar: null,
+    p_agent_type: DEFAULT_AGENT_TYPE,
+    p_device_id: deviceId,
+    p_local_path: null,
+    p_prompt_path: null,
+    p_inherit_memory: true,
+  })
+  if (error) throw new Error(error.message)
+  const row = (data as { id: string }[] | null)?.[0]
+  if (!row) throw new Error('Agent was not created')
+  return { id: row.id }
 }
 
 // @@@1170-P3a 产品登录改 OTP-only(authService.login 已删),但测试账号(admin:create-account 建)仍带
@@ -156,9 +174,9 @@ describe('Chat Service', () => {
       return
     }
     const deviceId = devices[0].device_id
-    const agent = await chatService.createOwnedAgent(agentName, { deviceId })
-    const peerAgent = await chatService.createOwnedAgent(peerAgentName, { deviceId })
-    const reserveAgent = await chatService.createOwnedAgent(reserveAgentName, { deviceId })
+    const agent = await createOwnedAgent(agentName, deviceId)
+    const peerAgent = await createOwnedAgent(peerAgentName, deviceId)
+    const reserveAgent = await createOwnedAgent(reserveAgentName, deviceId)
     expect(agent.id, 'created agent id is missing').toBeTruthy()
     expect(peerAgent.id, 'created peer agent id is missing').toBeTruthy()
     expect(reserveAgent.id, 'created reserve agent id is missing').toBeTruthy()
@@ -202,7 +220,7 @@ describe('Chat Service', () => {
       return
     }
 
-    const agent = await chatService.createOwnedAgent(agentName, { deviceId: devices[0].device_id })
+    const agent = await createOwnedAgent(agentName, devices[0].device_id)
     const { chat_id: chatId } = await chatService.createGroupChat(groupName, aliceId, [agent.id])
 
     const snapshot = rosterSnapshot((await rosterOf(chatId)).seats)

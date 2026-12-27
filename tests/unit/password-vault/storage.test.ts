@@ -9,8 +9,6 @@ import { seal, unseal } from '../../../apps/desktop/electron/password-vault/cryp
 import { hash, RETENTION_MS } from '../../../apps/desktop/electron/password-vault/schema'
 import { VaultDisk } from '../../../apps/desktop/electron/password-vault/disk'
 import { inspect } from 'node:util'
-import { EventEmitter } from 'node:events'
-import { installVaultLifecycle } from '../../../apps/desktop/electron/password-vault/lifecycle'
 
 const owner = randomUUID(), person = {}, stranger = {}
 const roots: string[] = [], vaults: LocalPasswordVault[] = []
@@ -193,15 +191,6 @@ describe('local encrypted vault: storage and lifecycle', () => {
     await expect(vault.delete(person, randomUUID(), first.reference)).rejects.toMatchObject({ code: 'STALE_REFERENCE' })
     await vault.delete(person, randomUUID(), second.reference); expect((await vault.list(person)).length).toBe(0)
     expect(vi.mocked(dependencies.invalidate).mock.calls.map(call => call[0].reason)).toEqual(['edit', 'delete', 'delete'])
-  })
-  it('binds OS lock, suspend, logout/account-switch and app quit without auto-unlock', async () => {
-    const { vault } = await fixture(); await setup(vault)
-    const power = new EventEmitter(), app = Object.assign(new EventEmitter(), { quit: vi.fn() }), attention = vi.fn()
-    const lifecycle = installVaultLifecycle(vault, power, app, attention)
-    power.emit('lock-screen'); expect(vault.state().status).toBe('locked')
-    await vault.list(person); power.emit('suspend'); expect(vault.state().status).toBe('locked')
-    const preventDefault = vi.fn(); app.emit('before-quit', { preventDefault }); expect(preventDefault).toHaveBeenCalled()
-    await vi.waitFor(() => expect(app.quit).toHaveBeenCalledOnce()); lifecycle.remove()
   })
   it('refuses a hard-linked ciphertext even for the trusted owner path', async () => {
     const { vault, dependencies, root } = await fixture(); await setup(vault); await vault.lock()

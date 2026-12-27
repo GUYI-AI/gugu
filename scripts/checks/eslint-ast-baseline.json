@@ -176,11 +176,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/permissions/password-execution.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/permissions/rules.ts",
     "count": 1
   },

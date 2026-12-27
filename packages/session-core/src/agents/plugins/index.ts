@@ -150,7 +150,6 @@ export type {
   IAgentAuthBehavior,
 } from './capabilities/auth';
 
-export { apiKeyConnectionEndpoint } from './capabilities/api-key-connection';
 export type { HarnessPresence, HarnessPresenceFile, HarnessPresenceStatus, HooksDescriptor, IHooksBehavior } from './capabilities/hooks';
 export type {
   ISubscriptionBehavior,
@@ -182,8 +181,6 @@ export type {
 } from './capabilities/memory';
 export {
   memoryEntriesForScope,
-  memorySourceToProviderId,
-  PERSISTED_MEMORY_SOURCE_IDS,
   readAgentMemoryDocuments,
 } from './capabilities/memory';
 export type {
