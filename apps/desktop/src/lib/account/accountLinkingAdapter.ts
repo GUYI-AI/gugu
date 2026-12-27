@@ -195,9 +195,11 @@ export function createAccountLinking(userId: string): AccountLinking {
       const { data, error } = await accountAuth().verifyOtp({ phone, token, type: 'phone_change' })
       if (error) throw accountError(error)
       if (!data.user?.id) throw new AccountLinkingError('verifyRequired')
+      // Auth opens another session for the texted code. This device stays on the one it signed in with.
       try { sameOwner(userId, data.user) }
-      catch (reason) { if (data.session) await revokeTemporary(data.session); throw reason }
-      if (data.session) await sessionCoordinator.acceptInteractiveSession(sessionCoordinator.beginInteractiveLogin(), data.session)
+      finally { if (data.session) await revokeTemporary(data.session) }
+      // Renewed, so that it carries the number.
+      await sessionCoordinator.refresh()
       return data.user
     }),
     reverifyGoogle: () => googleAccountFlow(userId, false),
