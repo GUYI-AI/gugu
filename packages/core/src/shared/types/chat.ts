@@ -413,19 +413,6 @@ export interface CreateAgentOnDeviceResult {
   chatId: string
 }
 
-type AgentRuntimeType = 'terminal' | 'powershell'
-
-export interface CreateAgentOptions {
-  /** Death-bind: every agent is created on exactly one device. */
-  deviceId: string
-  agentType?: AgentType
-  projectPath?: string
-  avatar?: string
-  runtimeType?: AgentRuntimeType
-  // @@@1390 继承记忆开关（DB 落库；runtime 真用待记忆机制，见迁移注释）。缺省 true。
-  inheritMemory?: boolean
-}
-
 export interface AgentConversationActivity {
   agentId: string
   chatId: string
