@@ -1,5 +1,4 @@
 import type { ComponentType } from 'react'
-import { useTranslation } from 'react-i18next'
 import type { InstallationCapability } from '@gugu/core/cloud/optionalServices'
 import { authService, type AuthResult, type LoginOtpResult } from '../../lib/auth'
 import { requestPhoneOtp, verifyPhoneOtp } from '../../lib/phoneAuth'
@@ -27,15 +26,6 @@ export interface SignInMethod {
   checkDigits: 'auth.otpCheckDigits' | 'auth.phone.checkDigits'
 }
 
-function PhoneField(props: { value: string; onChange: (value: string) => void }) {
-  const { t } = useTranslation('main')
-  return <>
-    <AuthPhoneField {...props} />
-    {/* Signing in by phone first would open a second, empty account for someone who has one by email. */}
-    <p className="gugu-auth-hint">{t('auth.phone.linkHint')}</p>
-  </>
-}
-
 export const SIGN_IN_METHODS: readonly SignInMethod[] = [
   {
     id: 'email',
@@ -59,7 +49,7 @@ export const SIGN_IN_METHODS: readonly SignInMethod[] = [
     id: 'phone',
     requires: 'phone_sign_in',
     fieldId: 'gugu-auth-phone',
-    Field: PhoneField,
+    Field: AuthPhoneField,
     read: to => isMainlandMobile(to) ? { to } : { problem: 'auth.phone.invalid' },
     send: to => requestPhoneOtp(to),
     verify: verifyPhoneOtp,

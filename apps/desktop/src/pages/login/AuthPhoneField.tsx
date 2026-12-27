@@ -21,5 +21,7 @@ export function AuthPhoneField({ value, onChange }: { value: string; onChange: (
       <input id="gugu-auth-phone" className="gugu-auth-input" type="tel" inputMode="numeric" autoComplete="tel-national"
         value={spacedPhone(value)} placeholder={t('auth.phone.placeholder')} onChange={edit} />
     </div>
+    {/* Signing in by phone first would open a second, empty account for someone who has one by email. */}
+    <p className="gugu-auth-hint">{t('auth.phone.linkHint')}</p>
   </>
 }

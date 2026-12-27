@@ -52,7 +52,7 @@ for (const width of [1080, 390]) it(`signs in with a number and its code, ${widt
   expect(input.value).toBe('138 0013 8000')
   await userEvent.click(button('继续')!)
   await until('the code step', () => !!host.querySelector('#gugu-auth-otp') && host.textContent!.includes('验证码已发送至 138 0013 8000'))
-  expect(state.request).toHaveBeenCalledWith('13800138000', undefined)
+  expect(state.request).toHaveBeenCalledWith('13800138000')
   await userEvent.fill(host.querySelector<HTMLInputElement>('#gugu-auth-otp')!, '111111')
   await userEvent.click(button('登录')!)
   await until('the session is taken', () => state.accept.mock.calls.length === 1)
