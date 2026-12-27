@@ -117,6 +117,15 @@ it.each(['desktop', 'phone'] as const)('%s: a refresh that failed and then worke
   await until('the next page is listed', () => rows(row) === 96)
 })
 
+it('names the skill while it is still being read', async () => {
+  await renderWithAppProviders(harness, <SkillPage id="o/r/skill-7" hostKey="local" onBack={() => {}} />)
+  await until('it says what it is reading', () => !!document.body.textContent?.includes('Reading the skill'))
+  const header = document.querySelector('[data-testid="skill-page"] header')!
+  expect(header.textContent).toContain('skill-7')
+  expect(header.textContent).toContain('o/r')
+  expect([...header.querySelectorAll('button[title]')].map(link => link.getAttribute('title'))).toEqual(['https://github.com/o/r', 'https://skills.sh/o/r/skill-7'])
+})
+
 it('says so when the desktop page cannot uninstall a skill', async () => {
   await renderWithAppProviders(harness, <SkillPage id="o/r/skill-0" hostKey="local" onBack={() => {}} />)
   await until('the skill is installed', () => !!document.querySelector('[data-testid="skill-uninstall"]'))
