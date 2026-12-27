@@ -7,7 +7,7 @@ import { Avatar, TopicMark } from '../Avatar'
 import { groupInviteAccess } from '@/lib/groupMemberPermissions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
-import { TopicAddButton } from './RoomCardActions'
+import { TopicAddButton } from './GroupAddMenu'
 import { chatService } from '@/lib/chat'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -112,7 +112,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
       <div className="gg-phone-topic-members-head">
         <SettingsNavRow title={t('group.memberList.titleTopic')} testId="group-settings-members" onClick={members.onOpen} value={<>
           <span className="me-2 inline-flex" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-            <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess('topic', settings).showInvite} size="sm" />
+            <TopicAddButton chat={chat} canAdd={chat.status === 'active' && groupInviteAccess(settings).showInvite} size="sm" />
           </span>
           {total ?? <Unknown className="w-[2ch]" />}
         </>} />
