@@ -659,8 +659,10 @@ const CreateOnMachine = observer(function CreateOnMachine({
     {expertNotice && <p role="status" className="gg-aw-create-blocker">{expertNotice}</p>}
     {/* Keep the optional expert in the same column as the folder and model. Its portrait shares their icon axis. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
-      {draftKey && <PhoneExpertPicker key={draftKey} choice={expert} onPick={next => pickExpert(draftKey, next)}
-        disabled={targetBusy} clearDisabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)} />}
+      {draftKey && <PhoneExpertPicker key={draftKey} choice={expert} onPick={(next, prompt) => {
+        pickExpert(draftKey, next)
+        if (prompt) composer.setText([composer.getState().text, prompt].filter(Boolean).join('\n'))
+      }} disabled={targetBusy} clearDisabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)} />}
       <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
         aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
