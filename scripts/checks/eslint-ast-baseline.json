@@ -176,11 +176,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/permissions/password-execution.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/permissions/rules.ts",
     "count": 1
   },
@@ -1618,11 +1613,6 @@
     "rule": "explicit-any",
     "file": "packages/session-chat-ui/src/tests/markdown-rows.contract.test.tsx",
     "count": 1
-  },
-  {
-    "rule": "explicit-any",
-    "file": "packages/session-shared/src/result/index.ts",
-    "count": 6
   },
   {
     "rule": "renderer-main-import",

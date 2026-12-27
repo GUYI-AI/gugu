@@ -17,7 +17,6 @@ export const planEntrySchema = z.object({
   status: planEntryStatusSchema,
   priority: planEntryPrioritySchema,
 });
-export type PlanEntry = z.infer<typeof planEntrySchema>;
 
 /** Raw provider plan entry before the reducer assigns a stable session-local id. */
 export const planEntryInputSchema = planEntrySchema.omit({ id: true });

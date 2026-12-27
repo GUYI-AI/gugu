@@ -255,14 +255,6 @@ function permissionModeRung(mode: GuguPermissionMode): number {
 }
 
 /**
- * 「用 agent 自己的设置」(Orca 的 `own`):咕咕不下发任何档位,harness 按它自己的配置跑。
- * 它不在阶梯上 —— 没有「比它更松 / 更严」,也不参与降档;agent 自报的档照常显示。
- */
-export function isOwnPermissionMode(mode: GuguPermissionMode | undefined): mode is 'own' {
-  return mode === 'own';
-}
-
-/**
  * 用户选的是不是**阶梯顶端**(完全访问)。
  *
  * 这一格单独成判据,是因为它的后果是**可证的**而不是碰巧的:顶端之上没有更松的档,

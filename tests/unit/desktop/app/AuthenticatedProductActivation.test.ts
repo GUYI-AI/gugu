@@ -50,7 +50,7 @@ vi.mock('../../../../apps/desktop/src/lib/sessionCoordinator', () => ({
 vi.mock('../../../../apps/desktop/src/platform', () => ({
   platform: {
     capabilities: { appUpdates: false, notifications: false, rendererCommandBridge: false },
-    documentTitle: 'Gugu',
+    documentTitleSuffix: '',
     installUpdate: vi.fn(),
     kind: 'electron',
     sendRendererCommandReady: vi.fn(),

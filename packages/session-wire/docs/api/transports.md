@@ -104,21 +104,6 @@ Opening a new port for the same `webContents.id` closes the old one. Naturally
 closed ports are removed from the session map. Internally, the helper uses
 `createWireSessionHub(controller)`, so session teardown also closes the transport.
 
-## Node Streams
-
-`streamTransport(input, output)` frames messages as newline-delimited JSON. It is
-useful for subprocess, stdio, and SSH-style boundaries:
-
-```ts
-const transport = streamTransport(child.stdout, child.stdin);
-const contractClient = client(api, connect(transport));
-```
-
-Malformed frames are ignored. `close`, `end`, and `error` on the readable side
-trigger disconnect listeners. `close()` stops parsing and clears local listeners;
-it does not close the readable or writable streams because those streams are owned
-by the caller.
-
 ## Reconnecting
 
 `reconnectingTransport(connectOnce, options?)` wraps an async transport factory:
@@ -142,56 +127,3 @@ messages are flushed. `Connection` listens for that signal and re-issues active
 `attach` requests; replicas refresh their snapshots after reattach.
 `close()` stops the retry loop, closes the current inner
 transport if present, and clears queued messages and listeners.
-
-## Process Transport
-
-`processTransport(process)` adapts a supervised `ManagedProcess` to
-`WireTransport`:
-
-```ts
-const runtime = await host.spawn({ entry: '/path/to/runtime.js' }, scope);
-const contractClient = client(api, connect(processTransport(runtime)));
-```
-
-See [process host](../runtime/process-host.md).
-
-`close()` releases `ManagedProcess` message and exit subscriptions. It does not
-kill the process; process lifetime remains owned by the `ProcessHost`/`Scope`.
-
-## Logging Transport
-
-`loggingTransport(transport, logger, options?)` wraps any transport and debug
-logs every sent and received protocol message:
-
-```ts
-const transport = loggingTransport(pair.right, logger.child({ side: 'server' }), {
-  payloads: true,
-  maxPayloadLength: 4096,
-});
-```
-
-Use it for local debugging and integration diagnostics. For semantic request
-events, prefer instrumentation and `withLogging()`; see
-[observability](../observability.md).
-
-`loggingTransport.close()` delegates to the wrapped transport, and
-`onReconnect()` is forwarded when the wrapped transport supports it.
-
-Transport composition is ordinary function wrapping, so order matters:
-
-```ts
-// Logs the stable outer endpoint, including queued frames and reconnect events.
-const outerLogged = loggingTransport(reconnectingTransport(openTransport), logger);
-
-// Logs each concrete inner connection separately.
-const innerLogged = reconnectingTransport(async () =>
-  loggingTransport(await openTransport(), logger)
-);
-```
-
-Use transport-level logging when you need frame-level evidence: raw `call`,
-`result`, `attach`, `update`, and reconnect traffic. Use controller/client
-instrumentation for semantic telemetry: one event per logical call, snapshot,
-attachment, cancellation, resync, or mutation dedupe. In practice, apps should
-enable instrumentation by default and turn on transport logging only while
-debugging a boundary.

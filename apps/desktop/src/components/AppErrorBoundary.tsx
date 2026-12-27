@@ -1,16 +1,12 @@
 import React from 'react'
-import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { i18n } from '../i18n/runtime'
-
-// @@@packaged-file-assets - Packaged Electron loads dist/index.html via file://, so public assets must not start at filesystem root.
-const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-small.png')
+import { brand, inLanguage, inTheme } from '../lib/brand'
 
 interface AppErrorBoundaryState {
   error: Error | null
 }
 
 interface AppErrorBoundaryCopy {
-  brandName: string
   title: string
   description: string
   reload: string
@@ -20,7 +16,6 @@ interface AppErrorBoundaryCopy {
 // 词表拿不到时的最后一层文案。只在「i18n 本身坏了 + 树已经崩了」同时成立时出现 —— 那一刻没有任何
 // 更好的来源,英文硬编码好过空白屏(#5610 §2.5)。
 const LAST_RESORT_COPY: AppErrorBoundaryCopy = {
-  brandName: 'Gugu',
   title: 'Something went wrong',
   description: 'The app hit an error and stopped rendering this screen. Reload to recover. Restart the app if the problem continues.',
   reload: 'Reload',
@@ -34,7 +29,6 @@ function boundaryCopy(): AppErrorBoundaryCopy {
   try {
     const t = (key: string) => i18n.t(key, { ns: 'main' })
     return {
-      brandName: t('brand.name'),
       title: t('errorBoundary.title'),
       description: t('errorBoundary.description'),
       reload: t('errorBoundary.reload'),
@@ -101,12 +95,12 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
             {/* 装饰图：紧邻文本已给出品牌名，alt 留空避免读屏重复 */}
             <img
-              src={APP_LOGO_URL}
+              src={inTheme(brand().iconSmall)}
               alt=""
               draggable={false}
               style={{ width: 28, height: 28, objectFit: 'contain', display: 'block' }}
             />
-            <span style={{ fontSize: 'var(--font-heading)', lineHeight: 'var(--lh-heading)', fontWeight: 600 }}>{copy.brandName}</span>
+            <span style={{ fontSize: 'var(--font-heading)', lineHeight: 'var(--lh-heading)', fontWeight: 600 }}>{inLanguage(brand().name, i18n.language)}</span>
           </div>
           <div style={{ fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, marginBottom: 8 }}>{copy.title}</div>
           <div style={{ fontSize: 'var(--font-body)', color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 'var(--lh-body)' }}>

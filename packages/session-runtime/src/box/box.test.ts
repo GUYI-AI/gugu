@@ -94,7 +94,7 @@ describe('boxed', () => {
     expect(result.env).toBe(spawn.env);
     // What a system leaves open is closed in the command that is launched.
     expect(result.args.join(' ').includes('(deny process-info*)')).toBe(process.platform === 'darwin');
-    expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.handed}/gitconfig' `
+    expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
       + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;
@@ -121,7 +121,7 @@ describe('boxed', () => {
     await expect(stat(plan.handed)).rejects.toThrow('ENOENT');
   });
 
-  it('git inside knows the person\'s name', async () => {
+  it('git inside knows the person\'s name, and has settings of its own to write', async () => {
     const plan = await sandboxPlan();
     const project = join(root, 'project');
     execFileSync('git', ['init', '-q', project]);
@@ -130,7 +130,9 @@ describe('boxed', () => {
     const { boxed } = await import('./box');
     await boxed(launch(), plan, createScope(), fakeSrt().load);
     execFileSync('git', ['-C', project, 'config', '--unset', 'user.name']);
-    expect(execFileSync('git', ['-C', project, 'config', 'user.name'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: join(plan.handed, 'gitconfig') } }).trim()).toBe('Zoë "Z" O\\Neil');
+    expect(execFileSync('git', ['-C', project, 'config', 'user.name'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: join(plan.tmp, 'gitconfig') } }).trim()).toBe('Zoë "Z" O\\Neil');
+    // `git config --global` replaces the file, so its folder is one the session writes.
+    expect(plan.write).toContain(plan.tmp);
   });
 
   it('the tools of a project can be read where nvm keeps them, and nothing else there', async () => {

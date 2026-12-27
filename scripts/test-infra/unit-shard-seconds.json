@@ -331,7 +331,6 @@
     "session-main:apps/desktop/src/session/app-runtime/codemirror-pictures.test.ts": 1.4,
     "session-main:apps/desktop/src/session/app-runtime/compaction-71.test.ts": 5.5,
     "session-main:apps/desktop/src/session/app-runtime/markdown-entry.test.ts": 2.1,
-    "session-main:apps/desktop/src/session/renderer/app/floating-card-keys.test.tsx": 3.1,
     "session-main:apps/desktop/src/session/renderer/app/group-root-leaves-agent-creation.test.ts": 2.8,
     "session-main:apps/desktop/src/session/renderer/app/phone-screen.test.ts": 2.8,
     "session-main:apps/desktop/src/session/renderer/features/apps/app-conversation-frame.test.tsx": 3.1,

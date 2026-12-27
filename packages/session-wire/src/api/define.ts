@@ -161,9 +161,6 @@ export type MutationData<Def> =
 export type MutationError<Def> =
   Def extends MutationDef<z.ZodTypeAny, z.ZodTypeAny, infer Error> ? z.infer<Error> : never;
 
-export type LiveStateKey<Def> =
-  Def extends LiveStateDef<string, infer Key, z.ZodTypeAny> ? z.infer<Key> : never;
-
 export type LiveStateData<Def> =
   Def extends LiveStateDef<string, z.ZodTypeAny, infer Data> ? z.infer<Data> : never;
 
@@ -333,8 +330,7 @@ export function uploadFile<
 
 /**
  * Defines a live model contract member mutation. Handlers should be pure functions
- * of the member drafts and input. The optimistic group utility may run the same
- * handler client-side to derive previews before the server confirms them.
+ * of the member drafts and input.
  */
 export function mutation<
   InputSchema extends z.ZodTypeAny,

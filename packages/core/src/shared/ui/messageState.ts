@@ -87,21 +87,6 @@ export function advanceMemberReadSeq(
   return { ...prev, [userId]: lastReadSeq }
 }
 
-export function applyDeliveryReceipt(
-  message: MessageItem,
-  receipt: { status?: DeliveryStatus | null; device_id?: string | null },
-  currentUserId: string,
-): MessageItem {
-  const isCurrentUserDevice = receipt.device_id === `gugu-agent:${currentUserId}`
-  return {
-    ...message,
-    delivered: true,
-    delivery_status: isCurrentUserDevice
-      ? maxDeliveryStatus(message.delivery_status, receipt.status ?? null)
-      : message.delivery_status,
-  }
-}
-
 // @@@recipient-read (#521) - last_read_seq per OTHER member of the chat (the viewer is excluded
 // upstream, where the map is built with `.neq('user_id', self)`).
 type MemberReadSeqs = Record<string, number>
