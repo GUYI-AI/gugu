@@ -59,10 +59,8 @@ vi.mock('@/lib/accountLinkingAdapter', async original => ({
 // File storage is a key of the account's own settings row (lib/ownSettings): an empty row = the defaults.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }));
 vi.mock('@/lib/fileStorage', async (original) => {
-  const { DEFAULT_FILE_STORAGE } = await import('@gugu/core/shared/fileStorage');
   return {
     ...await original<object>(),
-    readFileStorage: async () => ({ ...DEFAULT_FILE_STORAGE }),
     readFileStorageOverview: async () => tourFixture.storage ?? ({
       total_bytes: 0, count: 0, expiring_7d_bytes: 0,
       classes: { temporary: { bytes: 0, count: 0 }, image: { bytes: 0, count: 0 }, kept: { bytes: 0, count: 0 } },

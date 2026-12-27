@@ -17,16 +17,18 @@ vi.mock('react-i18next', async (original) => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+const closeSheet = vi.fn();
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(async () => {
   queryClient.clear();
   followRendererSession('SIGNED_IN', 'tester');
   listDirectory.mockClear();
+  closeSheet.mockClear();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  root.render(<Sheet onClose={() => {}} ariaLabel="Choose remote folder" testId="agent-create-project-sheet">
+  root.render(<Sheet onClose={closeSheet} ariaLabel="Choose remote folder" testId="agent-create-project-sheet">
     <RemoteFolderPicker deviceId="remote-device" initialPath="~" onSelect={() => {}} />
   </Sheet>);
   await until('the remote directory loads', () => document.body.textContent?.includes('/home/work') ?? false);
@@ -113,4 +115,14 @@ it('does not handle IME candidate keys or the composition-ending 229 Enter as pi
   await userEvent.keyboard('{Enter}');
   await until('a normal Enter navigates to the completed path', () => listDirectory.mock.calls.some(call =>
     call[1].path === '/srv/中文' && call[1].show_hidden === false));
+});
+
+it('lets Escape in the new-folder name box close only the box, not the Sheet around it', async () => {
+  await userEvent.click(page.getByTestId('remote-folder-new'));
+  await until('the name box receives focus', () => document.activeElement?.getAttribute('data-testid') === 'remote-folder-new-name');
+  await userEvent.keyboard('{Escape}');
+  await until('the name box is gone', () => !document.querySelector('[data-testid="remote-folder-new-name"]'));
+  await frames();
+  expect(closeSheet).not.toHaveBeenCalled();
+  await expect.element(page.getByRole('dialog', { name: 'Choose remote folder', exact: true })).toBeVisible();
 });
