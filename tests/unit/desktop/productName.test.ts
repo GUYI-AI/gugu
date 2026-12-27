@@ -5,7 +5,7 @@ import { setBrand, setBrandAside, type OrganizationBrand } from '@/lib/brand'
 import { registerSessionLocaleResources, translateSessionMessage } from '@/session/renderer/localization/locale-store'
 
 const tables = import.meta.glob('../../../apps/desktop/src/i18n/locales/*/*.ts', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>
-const own: OrganizationBrand = { name: '青澜 $& Gugu', slogan: '', word: '', logo: null, logoDark: null, accent: null, emptyBare: false }
+const own: OrganizationBrand = { name: '青澜 $& Gugu', slogan: '', sloganEn: '', word: '', logo: null, logoDark: null, accent: null, emptyBare: false }
 
 registerLocaleNamespace('productName', {
   'zh-CN': { open: '打开{{brand}}', by: '{{who}} 用{{brand}}', kept: '咕咕积分' },
