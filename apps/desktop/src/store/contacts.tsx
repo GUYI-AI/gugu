@@ -50,7 +50,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const visibleContact = useContactVisibility()
   const userId = active ? authenticatedUser?.id ?? null : null
   const { t: requestCopy } = useTranslation('contacts')
-  const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed, chatsRead } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed', 'chatsRead')
+  const { identitiesById, identitiesRead, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed, chatsRead } = useChatStore('identitiesById', 'identitiesRead', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed', 'chatsRead')
   // The lists are replicas (lib/contactsReplicas.ts): a reading each; the account boundary is theirs.
   // @@@contacts-read-on-show - read here: what waits for an answer, which the badge counts. The rest is what is held: a
   // surface that lists the contacts reads them (`useReadContacts`), and they stay for the run.
@@ -77,7 +77,10 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const loadingContacts = loadingFriends || loadingOwned || loadingAliases
   // #2118 — contacts / groupChats 各自的加载三态(见 ContactsLoadStatus)。空态 CTA 只在 ready 且为空时出现;一次刷新失败 = error,
   // 旧列表照常画(空列表 + error 显失败与重试,❌ 冒充「没有联系人」)。
-  const contactsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([friendsReading, ownedReading, aliasesReading])
+  // @@@names-before-rows - the lists are held for the account, the names by the chat store of this mount. Signing in
+  // again after a lapsed session brings the lists back first: no contact is drawn until the identity library is read.
+  const listsRead: ContactsLoadStatus = !userId ? 'idle' : statusOf([friendsReading, ownedReading, aliasesReading])
+  const contactsStatus: ContactsLoadStatus = listsRead === 'ready' && !identitiesRead ? 'loading' : listsRead
   // #2118 投影读失败 = error(旧行照常画,空着不冒充「没有群」);冷启还没有一行 = loading。
   const groupChatsStatus: ContactsLoadStatus = !userId ? 'idle' : chatsLoadFailed ? 'error' : loadingChats && groupChats.length === 0 ? 'loading' : 'ready'
   const editionRequests = edition.requests.useRequests()
@@ -307,7 +310,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     const requireIdentity = (id: string) => { const identity = identitiesById[id]; if (!identity) throw new Error(`Missing committed identity ${id}`); return identity }
     const withPeers = (rows: FriendRequest[]) => rows.map((request) => ({ ...request, sender: identitiesById[request.sender_id], receiver: identitiesById[request.receiver_id] }))
     // My own agent may be among the friends of a legacy row: once.
-    const contacts = friendRows && ownedRows && aliases ? [...new Set([...friendRows, ...ownedRows])].filter(visibleContact).map((id) => projectContact(contactOf(requireIdentity(id), profilesById[id], aliases[id] ?? null, userId))) : NO_CONTACTS
+    const contacts = identitiesRead && friendRows && ownedRows && aliases ? [...new Set([...friendRows, ...ownedRows])].filter(visibleContact).map((id) => projectContact(contactOf(requireIdentity(id), profilesById[id], aliases[id] ?? null, userId))) : NO_CONTACTS
     const sentRequests = pendingRequests.filter((request) => request.sender_id === userId)
     return {
       contacts,
@@ -331,7 +334,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       removeContact,
     }
   }, [
-    userId, visibleContact, friendRows, ownedRows, aliases, identitiesById, profilesById, groupChats, pendingRequests,
+    userId, visibleContact, friendRows, ownedRows, aliases, identitiesById, identitiesRead, profilesById, groupChats, pendingRequests,
     requests, requestFailures, requestsStatus, loadingContacts,
     contactsStatus, groupChatsStatus, sendRequest,
     loadContacts, refreshAllRequests,
