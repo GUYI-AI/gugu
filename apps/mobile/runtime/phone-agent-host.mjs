@@ -99,11 +99,11 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     startupComplete: false,
     inboxGap: 0,
     closing: null,
-    deliveringFailures: null,
+    deliveringNotices: null,
     authQueue: Promise.resolve(),
   }
   host.runJob = runPhoneJob.bind(null, host)
-  host.flushFailureNotices = flushPhoneFailureNotices.bind(null, host)
+  host.flushAskerNotices = flushPhoneAskerNotices.bind(null, host)
   host.drain = drainPhoneJobs.bind(null, host)
   host.lastJob = lastJobOfAgent.bind(null, host)
   host.execution = readCurrentExecution.bind(null, host)
@@ -325,7 +325,7 @@ function startPhoneHostTimers(host, tick, reconcileInboxes) {
     // Broadcasts are an optimization; the DB queue and unread cursor remain authoritative.
     void host.drain().catch((error) => host.warn(error.message)) // Also settles expired waits while offline.
     void tick().then(async () => {
-      void host.flushFailureNotices().catch(() => host.warn('手机任务失败交代恢复失败'))
+      void host.flushAskerNotices().catch(() => host.warn('给发起方的交代恢复失败'))
       await reconcileInboxes()
       for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply)
     }).catch((error) => host.warn(error.message))
@@ -377,7 +377,7 @@ async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick,
   try {
     await host.cloud.start()
     host.authenticated = true
-    host.actions = await actionFactory({ ownerId, store, cloud: host.cloud, nativeCall, sendSession: host.sendSession, emit, getManifest: provider.manifest })
+    host.actions = await actionFactory({ ownerId, store, cloud: host.cloud, nativeCall, deliverAskerNotices: () => { void host.flushAskerNotices().catch(() => host.warn('给发起方的交代暂未送达，已保留待交付记录')) }, emit, getManifest: provider.manifest })
     await host.heartbeat()
     await host.models.recover()
     await restorePhoneHostAgents(host)
@@ -388,7 +388,7 @@ async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick,
     await recoverPhoneHostAdmissions(host)
     host.startupComplete = true
     await host.heartbeat()
-    void host.flushFailureNotices().catch(() => host.warn('手机任务失败交代恢复失败'))
+    void host.flushAskerNotices().catch(() => host.warn('给发起方的交代恢复失败'))
     startPhoneHostTimers(host, tick, reconcileInboxes)
     setRecordingStream(host, host.config.recordingSyncEnabled === true)
     void host.drain().catch((error) => host.warn(error.message))
@@ -978,19 +978,24 @@ async function finishPhoneJob(host, agent, job, controller, stopTurn, lease, per
   if (host.activeController === controller) host.activeController = null
   await store.save(); host.publish(); await host.report(agent).catch((error) => host.warn(error.message))
   await lease?.close().catch((error) => host.warn(error.message))
-  void host.flushFailureNotices().catch(() => host.warn('手机任务失败交代暂未送达，已保留待交付记录'))
+  void host.flushAskerNotices().catch(() => host.warn('给发起方的交代暂未送达，已保留待交付记录'))
 }
 
-async function flushPhoneFailureNotices(host) {
+/** What is owed to the agents that asked: how a task failed, and what the owner answered a confirmation. */
+async function flushPhoneAskerNotices(host) {
   const { store } = host
-  if (host.deliveringFailures || host.stopped || host.signingOut || !host.rpcHost) return host.deliveringFailures
-  host.deliveringFailures = (async () => {
-    for (const job of Object.values(store.state.jobs)) {
-      const notice = job.failureNotice
-      const agent = host.agents().find((row) => row.agentUserId === job.agentUserId)
+  if (host.deliveringNotices || host.stopped || host.signingOut || !host.rpcHost) return host.deliveringNotices
+  host.deliveringNotices = (async () => {
+    const owed = [
+      ...Object.values(store.state.jobs).map((job) => ({ agentUserId: job.agentUserId, route: job.route, notice: job.failureNotice })),
+      ...Object.values(store.state.confirmations ?? {}).map((asked) => ({ agentUserId: asked.agentUserId, route: asked.originRoute, notice: asked.askerNotice })),
+    ]
+    for (const { agentUserId, route, notice } of owed) {
+      const agent = host.agents().find((row) => row.agentUserId === agentUserId)
       if (!agent || notice?.status !== 'pending' || host.stopped || host.signingOut || Date.parse(notice.nextAttemptAt ?? '') > Date.now()) continue
       try {
-        await host.sendSession(agent, [job.route.caller.sessionId], notice.text, { reply_to_message_id: `msg:${job.route.sourceMessageId}`, delivery_id: notice.id, delivery_at: notice.createdAt }, notice.id)
+        if (notice.groups) await host.authorizeReply(notice.groups, { sessionId: agent.sessionId, permissionRequirements: notice.permissionRequirements })
+        await host.sendSession(agent, [route.caller.sessionId], notice.text, { reply_to_message_id: `msg:${route.sourceMessageId}`, context: notice.context, delivery_id: notice.id, delivery_at: notice.createdAt }, notice.id)
         notice.status = 'sent'; notice.sentAt = new Date().toISOString(); delete notice.error
       } catch (error) {
         notice.error = phoneRequestFailure(error).category
@@ -998,8 +1003,8 @@ async function flushPhoneFailureNotices(host) {
       }
       await store.save()
     }
-  })().finally(() => { host.deliveringFailures = null })
-  return host.deliveringFailures
+  })().finally(() => { host.deliveringNotices = null })
+  return host.deliveringNotices
 }
 
 async function drainPhoneJobs(host) {
@@ -1141,7 +1146,7 @@ async function publishPhoneHeartbeat(host) {
   await publishDeviceRow(host.cloud.identity, host.publishedDeviceRows, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, attention_events: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { nowIso: new Date().toISOString(), expectedDeviceId: deviceId, signal: abort.signal })
   if (host.stopped || host.signingOut) return
   host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
-  void host.flushFailureNotices().catch(()=>host.warn('failure notice recovery unavailable'))
+  void host.flushAskerNotices().catch(()=>host.warn('asker notice recovery unavailable'))
   for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
 }
 
@@ -1168,7 +1173,7 @@ function closePhoneHost(host) {
   // host_stop and native pipe EOF can arrive while the first cleanup is awaiting I/O.
   // Every caller must join it; EOF may terminate the process as soon as close resolves.
   host.closing = (async () => {
-    await Promise.allSettled([host.draining, host.commandTick, host.heartbeating, host.deliveringFailures, host.conversationPublisher?.close(), host.rpcHost?.close()])
+    await Promise.allSettled([host.draining, host.commandTick, host.heartbeating, host.deliveringNotices, host.conversationPublisher?.close(), host.rpcHost?.close()])
     await host.withdrawHostCapability().catch((error) => host.warn(`撤销手机宿主运行能力失败: ${error.message}`))
     for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
     await host.timelines.close(); await host.cloud.close(); await store.flush(); host.restoreLogger(); host.publish()
