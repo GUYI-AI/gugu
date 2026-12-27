@@ -2,8 +2,7 @@ import { app, clipboard, shell } from 'electron'
 import type { DeviceRuntimeHost } from '@gugu/core'
 import { deviceKind, screenOf } from '../shared/device-kind'
 import { createAccountDeviceActionsRuntime, createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime, type WindowDeviceActionsRuntime } from './device-actions/runtime'
-import { DEVICE_ACTIONS_WINDOW_CALL } from './device-actions/window-actions'
-import { callWindow, onWindowAttached } from './server/window-calls'
+import { callWindow, onWindowAttached } from './foundation/server/window-calls'
 import { createLogger } from './lib/logger'
 import { loadAppNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
@@ -47,7 +46,7 @@ const common = ({ localDeviceId }: DeviceActionsRuntimeHostDeps) => ({
 function buildAccountRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceActionsRuntime {
   return createAccountDeviceActionsRuntime({
     ...common(deps),
-    call: (question) => callWindow(DEVICE_ACTIONS_WINDOW_CALL, question),
+    call: (question) => callWindow('deviceActions', question),
     onAttached: onWindowAttached,
   })
 }

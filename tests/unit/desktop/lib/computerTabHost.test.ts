@@ -26,7 +26,8 @@ import { liveWindowActivity } from '@main/core/apps/live-window-activity'
 import { observeLiveWindowSources } from '@main/core/app-pages/live-window-source-changes'
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
 import { takeBack } from '@main/core/lent-to-account'
-import { answerComputerPageRequest, browserOfTab, setComputerPageWindow, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { windowOverLink } from '../../../support/windowOverLink'
+import { answerComputerPageRequest, browserOfTab } from '@main/core/browser/computer-tabs'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 
 const request = () => new AbortController().signal
@@ -110,17 +111,10 @@ describe('computer tabs on this computer', () => {
   })
 
   it('in an account’s own process, opens and works a web tab whose page only the window holds', async () => {
-    vi.stubEnv('GUGU_SERVER_MODE', '1')
-    vi.stubEnv('GUGU_DEVICE_KIND', 'desktop')
     const dispose = vi.fn(), setActive = vi.fn()
     vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), capture: vi.fn(), setActive, dispose } as never)
     const sent: string[] = []
-    // The two processes in one: every request crosses as the link would carry it.
-    setComputerPageWindow(async request => {
-      sent.push(request.op === 'call' ? request.method : request.op)
-      const answer = await answerComputerPageRequest(JSON.parse(JSON.stringify(request)) as ComputerPageRequest, 'account-a')
-      return answer === undefined ? undefined : JSON.parse(JSON.stringify(answer))
-    })
+    windowOverLink({ computerPage: request => { sent.push(request.op === 'call' ? request.method : request.op); return answerComputerPageRequest(request, 'account-a') } })
     try {
       const web = { ...page(301), getURL: () => 'https://shop.example/' }
       f.browser.mockReturnValue(web)
@@ -166,7 +160,7 @@ describe('computer tabs on this computer', () => {
       expect(f.giveBack).toHaveBeenCalledTimes(2)
       takeBack('account-a')
       await vi.waitFor(() => expect(f.giveBack).toHaveBeenCalledTimes(3))
-    } finally { setComputerPageWindow(null); vi.unstubAllEnvs() }
+    } finally { windowOverLink(null) }
   })
 
   it('finds the browser of a session\'s own web tab by its link, and of nothing else', async () => {

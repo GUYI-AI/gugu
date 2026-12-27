@@ -10,6 +10,7 @@ import { log } from '@main/lib/logger';
 import { sessionAppPageForScreen, sessionTaskPage } from './session-app-page-host';
 import { absent } from './app-window-link';
 import { openInWindow, windowResources, RESOURCE_GONE, type ResourceRequest } from '../window-resource';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { ProjectionInputFailure } from '../app-pages/projection-input';
 
 type Watch = { sessionId: string; elsewhere?: { presentation: boolean } };
@@ -21,12 +22,8 @@ type TaskPageWindow = (request: TaskPageRequest) => Promise<unknown>;
 /** An input the page did not take. Answered as a value: of a thrown error the link keeps only the code and the message. */
 type Failed = Pick<ProjectionInputFailure, 'message' | 'uncertain' | 'outcome'>;
 
-/** Set in an account's process of this computer only. */
-let taskPageWindow: TaskPageWindow | null = null;
-export function setTaskPageWindow(call: TaskPageWindow | null): void { taskPageWindow = call; }
-
 /** The window, where it holds the session's page. */
-const windowHolding = (sessionId: string): TaskPageWindow | null => sessionTaskPage(sessionId) ? taskPageWindow : null;
+const windowHolding = (sessionId: string): TaskPageWindow | null => sessionTaskPage(sessionId) ? windowAsker('taskPage') : null;
 
 /** The title of the session's page; null while it has none to show. */
 export async function taskPageTitle(sessionId: string): Promise<string | null> {

@@ -169,7 +169,7 @@ export function parseCall(payload: Buffer): AttachCall | AttachError {
 
 /**
  * `window`: the link is from the window of this computer that started the account process (design §16.3): the account
- * process asks it what only the screen in front of the person answers (`window.call`, server/window-calls.ts). A link a
+ * process asks it what only the screen in front of the person answers (`window.call`, foundation/server/window-calls.ts). A link a
  * desktop opens from another computer (`gugu-server link` over SSH) never says it.
  */
 export type LinkHello = { v: number; window?: true };
