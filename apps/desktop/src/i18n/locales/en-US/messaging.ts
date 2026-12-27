@@ -920,7 +920,8 @@ export default {
       "openFile": "Open",
       "editMessage": "Edit and resend",
       "forkTask": "Fork this agent",
-      "select": "Select"
+      "select": "Select",
+      "report": "Report"
     },
     "attachment": "[Attachment]",
     "copied": "Copied",

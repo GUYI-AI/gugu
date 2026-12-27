@@ -6,6 +6,7 @@ import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf } from '../lib/contactGroupChats'
 import { contactOf, projectContact } from './sharedGroupAgents'
 import { contactAliases, contactRequests, friendIds, friends, groupJoinRequests, refreshStrictly } from '../lib/contactsReplicas'
+import { holdBlocks, myBlocks } from '../lib/safety/safety'
 import { ownedAgents, placeOwnedAgents, tell } from '../lib/ownedAgents'
 import { useReplica, useReplicaFetching, type Reading } from '../lib/replica'
 import { useAuth } from './auth'
@@ -102,6 +103,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
   /** One person's row, read now. */
   const readPerson = useCallback(async (id: string) => readPeopleInto(await getImRepository(), [id]), [getImRepository])
 
+  useEffect(() => userId ? holdBlocks() : undefined, [userId])
+
   // ── Durable account revision consumers ─────────────────────────────────────
   useEffect(() => {
     if (!userId) return
@@ -115,7 +118,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
     // 入群申请也走这一条(gugu-backend 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
     type Read = 'friends' | 'requests'
     const readOnce = (reads: ReadonlySet<Read>) => Promise.all([...reads].flatMap((read) => read === 'friends'
-      ? [refreshStrictly(friendIds), refreshStrictly(friends)]
+      // Blocking and unblocking are said as friendship changes too.
+      ? [refreshStrictly(friendIds), refreshStrictly(friends), refreshStrictly(myBlocks)]
       : [refreshStrictly(contactRequests), refreshStrictly(groupJoinRequests, managedGroupKeyRef.current)])).then(() => undefined)
     const handleChanges = (operations: readonly AccountRevisionOperation[]) => {
       const reads = new Set<Read>()
