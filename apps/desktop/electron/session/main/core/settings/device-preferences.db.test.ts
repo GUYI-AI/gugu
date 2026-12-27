@@ -99,6 +99,7 @@ describe('the first-frame answer moves the old localStorage keys into main once'
     await open();
     fixture.sqlite.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run('devicePreferences', JSON.stringify({ theme: 'dark' }));
     vi.stubEnv('GUGU_SERVER_MODE', '1');
+    vi.stubEnv('GUGU_DEVICE_KIND', 'server');
     try {
       expect(devicePreferencesNow()).toEqual(DEVICE_PREFERENCES_FACTORY);
       expect(() => writeDevicePreferences({ ...DEVICE_PREFERENCES_FACTORY, theme: 'dark' })).toThrow('no device preferences');

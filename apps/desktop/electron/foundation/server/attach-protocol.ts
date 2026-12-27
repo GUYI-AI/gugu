@@ -180,6 +180,37 @@ export const WINDOW_REPLY = 'window.reply';
 /** The window's answer to a call from an account it does not show (any method): refused at once, never queued. */
 export const WINDOW_ACCOUNT_NOT_SHOWN = 'account_not_shown';
 
+// @@@window-pieces - A frame has a limit; what an account process asks its window and what it is answered have none (a
+// page's screenshot, a response's body). A long one crosses as slices of its JSON under the same type and request_id.
+/** Small enough that a slice of JSON fits a frame once it is escaped again. */
+const PIECE_CHARS = MAX_FRAME_BYTES / 8;
+
+export function windowPieces(payload: { type: string; request_id?: unknown; [key: string]: unknown }): object[] {
+  const text = JSON.stringify(payload);
+  if (text.length <= PIECE_CHARS) return [payload];
+  const { type, request_id } = payload;
+  return Array.from({ length: Math.ceil(text.length / PIECE_CHARS) }, (_, at) => ({
+    type, request_id, piece: text.slice(at * PIECE_CHARS, (at + 1) * PIECE_CHARS), last: (at + 1) * PIECE_CHARS >= text.length,
+  }));
+}
+
+/** The receiving end of one link: the whole payload once its last slice is here, null before. */
+export function windowPieceJoiner(): <Payload extends object>(payload: Payload) => Payload | null {
+  const held = new Map<unknown, string[]>();
+  return <Payload extends object>(payload: Payload): Payload | null => {
+    const { request_id: id, piece, last } = payload as { request_id?: unknown; piece?: unknown; last?: unknown };
+    if (typeof piece !== 'string') return payload;
+    const slices = held.get(id) ?? [];
+    slices.push(piece);
+    if (!last) {
+      held.set(id, slices);
+      return null;
+    }
+    held.delete(id);
+    return JSON.parse(slices.join('')) as Payload;
+  };
+}
+
 export function parseLinkHello(payload: Buffer): LinkHello | AttachError {
   const value = parseJson<Partial<LinkHello>>(payload);
   if (!value || typeof value !== 'object') return { code: 'bad_request', message: 'link hello is not JSON' };

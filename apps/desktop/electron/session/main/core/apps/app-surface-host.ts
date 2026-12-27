@@ -8,6 +8,7 @@ import { appsService, pageStorageAccount } from './apps-root';
 import { configureAppSession } from './app-session';
 import { hardenAppWebviewPreferences, isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
 import { presentAppSurface } from './app-surface-presentation';
+import { screenOf } from '../../../../../shared/device-kind';
 type AppSurfaceBindings = Pick<typeof import('./app-bridge'),
   'bindAppSurface' | 'unbindAppSurface' | 'updateAppSurfaceLayout' | 'updateAppSurfaceData'>;
 
@@ -20,7 +21,7 @@ function displayBounds(bounds: AppSurfaceBounds): AppSurfaceBounds {
 
 /** Native display mechanics only. The App selects its target and computes its own content placement. */
 export function appSurfaceScreen(args: unknown): AppSurfaceScreen {
-  if (process.env.GUGU_SERVER_MODE === '1') throw new Error('This host has no desktop screen');
+  if (screenOf() !== 'here') throw new Error('This host has no desktop screen');
   const options = surfaceScreenSchema.parse(args);
   if (options.space === 'windows-screen-pixels' && process.platform !== 'win32') throw new Error('Windows screen pixels are only available on Windows');
   const bounds = options.space === 'windows-screen-pixels' ? screen.screenToDipRect(null, options.bounds) : options.bounds;
@@ -31,7 +32,7 @@ export function appSurfaceScreen(args: unknown): AppSurfaceScreen {
 /** A sandboxed App document; no target, pause/stop logic, driver, or authorization decision in this container. */
 export async function openAppSurface(bridge: AppSurfaceBindings,
   { id, extensionId: appId, sessionId, options, signal, closed }: Parameters<OpenAppSurface>[0]): Promise<AppSurfaceNative> {
-  if (process.env.GUGU_SERVER_MODE === '1') throw new Error('This host has no desktop surface');
+  if (screenOf() !== 'here') throw new Error('This host has no desktop surface');
   const installed = appsService().get(appId), service = appsService();
   const preload = resolveAppBridgePreload(__dirname);
   if (!preload) throw new Error('App bridge preload is missing from this build');
