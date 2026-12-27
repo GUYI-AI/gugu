@@ -1,7 +1,4 @@
 export default {
-  "startup": {
-    "slogan": "Don't do it yourself. Let AI."
-  },
   "staleRead": {
     "failed": "Could not load the latest content. Showing the last loaded version.",
     "retry": "Retry",

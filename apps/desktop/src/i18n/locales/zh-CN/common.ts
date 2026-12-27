@@ -1,7 +1,4 @@
 export default {
-  "startup": {
-    "slogan": "别自己做，让 AI 来。"
-  },
   "staleRead": {
     "failed": "无法获取最新内容，当前显示上次读取的结果。",
     "retry": "重试",
