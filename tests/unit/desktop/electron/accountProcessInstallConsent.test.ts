@@ -17,7 +17,6 @@ vi.mock('../../../../apps/desktop/electron/ipc-bridge', () => ({
   onHostWindowFocusChange: vi.fn(), onHostWindowFullScreenChange: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ error: vi.fn() }) }))
-vi.mock('../../../../apps/desktop/electron/imagePreview', () => ({ clearPicturesToScale: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/harness-catalog-probe-env', () => ({
   buildProbePlatformCredentials: vi.fn(), buildNativeHistoryProbeCredentials: vi.fn(),
 }))

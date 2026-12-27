@@ -17,7 +17,6 @@ import {
 import { createLogger } from './lib/logger'
 import { screenOf } from '../shared/device-kind'
 import { callWindow, onWindowAttached, windowAsker } from './foundation/server/window-calls'
-import { clearPicturesToScale } from './imagePreview'
 import { raiseForPerson } from './raise-for-person'
 import {
   APP_HOST_ACTION_METHOD,
@@ -92,7 +91,6 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     publishSessionHostLocale()
     const desktopAccount = screen === 'window'
     if (desktopAccount) {
-      clearPicturesToScale()
       onWindowAttached(() => {
         emdashBridge.resumePageLinks()
         emdashBridge.syncAppBackgrounds()
