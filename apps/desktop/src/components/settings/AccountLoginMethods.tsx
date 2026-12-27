@@ -165,15 +165,15 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   // An account made by phone has no email, so its number is the one way it signs in.
   const byPhoneOnly = (current: LoginMethodsView) => Boolean(current.phone) && !current.email
   const cancelRow = <SettingsRow control={button(t('loginMethods.cancel'), () => { setStage('idle'); setCode(''); setPhone(''); setError('') })} />
+  const phoneAccountMethods = (current: LoginMethodsView) => <>
+    {phoneMethod(current)}
+    {stage === 'verify' && verificationRow(current)}
+    {phoneStages(current)}
+    {stage !== 'idle' && stage !== 'signout' && cancelRow}
+  </>
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
     const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
-    if (byPhoneOnly(current)) return <>
-      {phoneMethod(current)}
-      {stage === 'verify' && verificationRow(current)}
-      {phoneStages(current)}
-      {stage !== 'idle' && stage !== 'signout' && cancelRow}
-    </>
     return <>
       {emailMethod(current)}
       {phoneOffered && phoneMethod(current)}
@@ -230,7 +230,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     {!methods ? (reading.state === 'error'
       ? <SettingsRow title={t('loginMethods.email')} control={<ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />: ['email', 'google'].map(method => (
           <SettingsRow key={method} title={method === 'email' ? t('loginMethods.email') : 'Google'} description={<Unknown className="w-40" />} />
-        ))) : linkedMethods(methods)}
+        ))) : byPhoneOnly(methods) ? phoneAccountMethods(methods) : linkedMethods(methods)}
     {stage === 'signout' && <SettingsRow description={t('loginMethods.unlinkNote')} control={button(t('loginMethods.retrySignOut'), () => { void run(controller => controller.finishUnlink()) })} />}
   </SettingsGroup>
 }

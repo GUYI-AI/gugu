@@ -15,10 +15,8 @@ import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
 import { GoogleMark } from './login/GoogleMark'
 import { AuthDivider } from './login/AuthDivider'
-import { AuthEmailField } from './login/AuthEmailField'
-import { AuthPhoneField } from './login/AuthPhoneField'
-import { requestPhoneOtp, verifyPhoneOtp } from '../lib/phoneAuth'
-import { isMainlandMobile, spacedPhone } from '../lib/phoneNumber'
+import { AuthAddressField } from './login/AuthAddressField'
+import { useSignInAddress } from './login/useSignInAddress'
 import { useCapability } from '../lib/installationCapabilities'
 import { HelpImproveCheck } from '@/components/HelpImprove'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
@@ -106,9 +104,6 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const { t, i18n } = useTranslation('main')
   const name = inLanguage(useBrand().name, i18n.language)
   const [step, setStep] = useState<'email' | 'otp'>('email')
-  const [email, setEmail] = useState('')
-  const [method, setMethod] = useState<'email' | 'phone'>('email')
-  const [phone, setPhone] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [error, setError] = useState('')
   const [submitFailed, setSubmitFailed] = useState(false)
@@ -120,13 +115,12 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const needsConsent = signupConsentAdapter.enabled
   const own = useOwnServerForm()
   // A phone account is made by its first code, so where signing up asks for consent there is no phone way yet.
-  const phoneOffered = useCapability('phone_sign_in') && !needsConsent && !own.server
-  const byPhone = phoneOffered && method === 'phone'
-  const otpSend = useLoginOtpSend(byPhone ? requestPhoneOtp : undefined)
-  const sendOtp = (address: string) => {
+  const address = useSignInAddress(useCapability('phone_sign_in') && !needsConsent && !own.server)
+  const otpSend = useLoginOtpSend(address.request)
+  const sendOtp = (to: string) => {
     const intent: LoginOtpIntent | undefined = !needsConsent ? undefined
       : registering && confirmedConsent ? { kind: 'signup', consent: confirmedConsent } : { kind: 'login' }
-    return otpSend.send(address, intent)
+    return otpSend.send(to, intent)
   }
   const otpRequestPending = useSyncExternalStore(subscribeLoginOtpRequests, loginOtpRequestPending)
   const otpInput = useRef<HTMLInputElement>(null)
@@ -149,18 +143,13 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const handleRequestOtp = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (otpBlocked) return
-    const address = byPhone ? phone : email.trim()
-    if (byPhone) {
-      if (!isMainlandMobile(address)) { setError(t('auth.phone.invalid')); return }
-    } else {
-      if (!address) { setError(t('auth.emailRequired')); return }
-      // Keep the validation error in the app language and out of the browser's popup.
-      if (!e.currentTarget.checkValidity()) { setError(t(address.includes('@') ? 'auth.invalidEmail' : 'auth.emailMissingAt')); return }
-      setEmail(address)
-    }
+    const problem = address.problem(e.currentTarget)
+    if (problem) { setError(t(problem)); return }
+    const to = address.value.trim()
+    if (!address.byPhone) address.setEmail(to)
     setStep('otp')
     clearErrors()
-    void sendOtp(address).then(showRefusal)
+    void sendOtp(to).then(showRefusal)
   }
   // A server that takes no new account sent no code: there is nothing to type, so stay on the address.
   const showRefusal = (settled: { refused?: boolean; error?: string } | undefined) => {
@@ -178,11 +167,11 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     setSubmitFailed(false)
     try {
       const attempt = sessionCoordinator.beginInteractiveLogin()
-      const result = byPhone ? await verifyPhoneOtp(phone, otpCode) : await authService.verifyLoginOtp(email, otpCode)
+      const result = await address.verify(otpCode)
       let failure: string | undefined
       if (!result.success) {
         // While resend is disabled, ask the user to check the digits.
-        failure = result.otpRejected && otpSend.countdown > 0 ? t(byPhone ? 'auth.phone.checkDigits' : 'auth.otpCheckDigits')
+        failure = result.otpRejected && otpSend.countdown > 0 ? t(address.byPhone ? 'auth.phone.checkDigits' : 'auth.otpCheckDigits')
           : result.error ?? t('auth.verifyFailed')
       } else if (result.session) {
         await sessionCoordinator.acceptInteractiveSession(attempt, result.session).catch((error: unknown) => {
@@ -201,23 +190,18 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
 
   const resetCode = () => { otpSend.reset(); setStep('email'); setOtpCode('') }
   // The address is there to be corrected. It takes the caret inside this click, so the phone keyboard stays up.
-  const focusAddress = (change: () => void) => {
-    flushSync(change)
-    document.getElementById(byPhone ? 'gugu-auth-email' : 'gugu-auth-phone')?.focus()
+  const takeAddress = (fieldId: string, change: () => void) => {
+    flushSync(() => { resetCode(); clearErrors(); change() })
+    document.getElementById(fieldId)?.focus()
   }
-  const changeAddress = () => {
-    flushSync(() => { resetCode(); clearErrors() })
-    document.getElementById(byPhone ? 'gugu-auth-phone' : 'gugu-auth-email')?.focus()
-  }
-  const switchMethod = () => focusAddress(() => { resetCode(); clearErrors(); setMethod(byPhone ? 'email' : 'phone') })
-  const toggleRegistering = () => { otpSend.reset(); setRegistering(!registering); setConsent(undefined); setEmail(''); setOtpCode(''); setError('') }
+  const toggleRegistering = () => { otpSend.reset(); setRegistering(!registering); setConsent(undefined); address.clear(); setOtpCode(''); setError('') }
   // Android Back = the 返回登录 button under the card, only while it is drawn (the consent page registers its own).
   useBackLayer(toggleRegistering, mobile && registering && step === 'email' && !other.pane && !showConsent)
   const resendBlocked = () => otpBlocked || otpSend.phase === 'sending' || otpSend.countdown > 0
   const handleResendOtp = () => {
     if (resendBlocked()) return
     clearErrors()
-    sendOtp(byPhone ? phone : email)
+    sendOtp(address.value)
   }
 
   const addressFields = () => {
@@ -233,18 +217,15 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
           onClick={() => { setError(''); void (google.busy ? googleLogin.cancel() : googleLogin.start()) }}>
           <GoogleMark />{t(googleRunning && !googleFinishing ? 'auth.google.cancel' : 'auth.google.signIn')}
       </Button>}
-      {phoneOffered && <Button type="button" variant="secondary" size="xl" className="gugu-auth-method"
-          disabled={loginInProgress} onClick={switchMethod}>{t(byPhone ? 'auth.phone.useEmail' : 'auth.phone.usePhone')}</Button>}
+      {address.offersPhone && <Button type="button" variant="secondary" size="xl" className="gugu-auth-method" disabled={loginInProgress}
+          onClick={() => takeAddress(address.otherFieldId, address.toggle)}>{t(address.byPhone ? 'auth.phone.useEmail' : 'auth.phone.usePhone')}</Button>}
       {googleRunning && <p role="status" className="gugu-auth-status">{t(google.phase === 'authorizing' ? 'auth.google.waiting' : 'auth.google.exchanging')}</p>}
       {google.failure && google.failure !== 'cancelled' && <LoginError message={t(googleFailureCopy(google.failure))} />}
       {google.notice && <LoginError message={t('auth.google.staleCallback')} />}
-      {(offersGoogle || phoneOffered) && <AuthDivider />}
+      {(offersGoogle || address.offersPhone) && <AuthDivider />}
       </Fold>
       <Fold open={!own.addressing} className={own.addressing || own.server ? 'gg-own-gap' : ''}>
-        {byPhone ? <>
-          <AuthPhoneField value={phone} onChange={value => { setPhone(value); clearErrors() }} />
-          <p className="gugu-auth-hint">{t('auth.phone.linkHint')}</p>
-        </> : <AuthEmailField value={email} onChange={value => { setEmail(value); clearErrors() }} />}
+        <AuthAddressField address={address} onEdit={clearErrors} />
       </Fold>
     </>
   }
@@ -257,17 +238,16 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   // AnimatePresence needs the keyed step forms as direct children so it can animate the outgoing form.
   const form = () => {
     const askingEmail = step === 'email'
-    const address = byPhone ? phone : email
     const formError = loginFormError({
       askingEmail, showExpiry: showLoginExpiry(authStatus, registering),
       error, sendError: otpSend.error, expiryMessage: t('auth.sessionExpired'),
     })
-    const disabled = unsent ? resendBlocked() : otpBlocked || (askingEmail ? !address : otpSend.phase !== 'sent' || otpCode.length !== 6)
+    const disabled = unsent ? resendBlocked() : otpBlocked || (askingEmail ? !address.value : otpSend.phase !== 'sent' || otpCode.length !== 6)
     // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.
     return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={own.addressing ? event => { event.preventDefault(); own.submit() } : askingEmail ? handleRequestOtp : unsent ? event => { event.preventDefault(); handleResendOtp() } : handleVerifyOtp} noValidate={askingEmail} data-step={step} data-own={own.server ? '' : undefined} className="gugu-auth-form">
       {askingEmail ? addressFields() : <>
         <p role="status" aria-live="polite" className="gugu-auth-instructions">
-          {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: byPhone ? spacedPhone(otpSend.email) : otpSend.email })}
+          {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: address.shown(otpSend.email) })}
         </p>
         <label htmlFor="gugu-auth-otp" className="gugu-auth-label">{t('auth.otpLabel')}</label>
         <input ref={otpInput} id="gugu-auth-otp" className="gugu-auth-input gugu-auth-otp" type="text" inputMode="numeric" maxLength={6}
@@ -277,7 +257,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       {formError && !own.addressing && <LoginError message={formError} />}
       {primaryButton(askingEmail, disabled)}
       {!askingEmail && <div className="gugu-auth-actions">
-        <Button type="button" variant="ghost" size="md" disabled={loading} onClick={changeAddress}>{t(byPhone ? 'auth.phone.change' : 'auth.changeEmail')}</Button>
+        <Button type="button" variant="ghost" size="md" disabled={loading} onClick={() => takeAddress(address.fieldId, () => {})}>{t(address.byPhone ? 'auth.phone.change' : 'auth.changeEmail')}</Button>
         {!unsent && <Button type="button" variant="ghost" size="md" disabled={resendBlocked()} onClick={handleResendOtp}>{resendLabel}</Button>}
       </div>}
     </motion.form>
@@ -308,8 +288,8 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
     return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{other.pane ?? (showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
-        onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
-        onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard())}</div>
+        onAccepted={confirmed => { setConsent(confirmed); address.clear(); resetCode() }}
+        onBack={() => { setRegistering(false); setConsent(undefined); address.clear(); setError(''); resetCode() }} /> : loginCard())}</div>
   }
   return <main ref={readsKeyboardInset} className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
