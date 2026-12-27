@@ -31,7 +31,11 @@ vi.mock('@/store/chatContext', async (original) => ({
 }))
 vi.mock('@/store/auth', async (original) => ({ ...await original<typeof import('@/store/auth')>(), useAuth: () => ({ user: { id: ME } }) }))
 vi.mock('@/lib/chat', async (original) => ({ ...await original<typeof import('@/lib/chat')>(), chatService: { inviteGroupMember: store.inviteGroupMember } }))
-vi.mock('@/lib/replica', async (original) => ({ ...await original<typeof import('@/lib/replica')>(), useReplica: () => ({ state: 'value', value: new Map() }) }))
+// Every read is in: the viewer's join requests (a map) and no group bots (the two bot lists).
+vi.mock('@/lib/replica', async (original) => ({
+  ...await original<typeof import('@/lib/replica')>(),
+  useReplica: (list: { name: string }) => ({ state: 'value', value: list.name === 'myAgentJoinRequests' ? new Map() : [] }),
+}))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (original) => ({
   ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(),
