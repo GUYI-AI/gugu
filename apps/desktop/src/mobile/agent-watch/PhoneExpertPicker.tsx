@@ -79,7 +79,7 @@ function ExpertSheet({ choice, onPick, onClose }: PickerProps & { onClose: () =>
       <PhoneBottomSheetHeader title={heading} onClose={onClose} leading={marketOpen &&
         <IconButton size="lg" aria-label={title} data-testid="phone-expert-market-back" onClick={back}><ChevronLeft /></IconButton>
       } />
-      {marketOpen ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-4">
+      {marketOpen ? <div className="phone-market min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-4">
         <Suspense fallback={<p role="status">{translate('apps.loading')}</p>}>
           <PhoneExpertShelf installedOnly={false} onUse={onPick} />
         </Suspense>

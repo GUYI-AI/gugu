@@ -18,7 +18,7 @@ import { pickExpert } from '@renderer/features/sessions/expert-choice'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { mobileCreationDraftKey } from '../agent-watch/create-session-draft'
 import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from './PhoneMarketList'
-import './phone-market.css'
+import '@/session/renderer/index.css'
 
 /** Experts follow the account, including when no computer is connected. */
 export function PhoneExpertMarket({ installedOnly, onCreateAgent }: {
