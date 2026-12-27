@@ -18,6 +18,7 @@ import { createLogger } from './lib/logger'
 import { deviceKind } from '../shared/device-kind'
 import { callWindow, onWindowAttached } from './server/window-calls'
 import { clearPicturesToScale } from './imagePreview'
+import { raiseForPerson } from './raise-for-person'
 import {
   APP_HOST_ACTION_METHOD,
   APP_INSTALL_CONSENT_CLOSE_METHOD,
@@ -136,9 +137,9 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
         // 要人点头,窗口就得看得见 —— agent 替人干活时人多半在别的 app 里,弹窗画在后面
         // 等于没问(owner 实测:最前台是别的程序,他根本没看见)。❌ 别顺手抢焦点做别的事,
         // 只有「需要人当场决定」这一处配得上打断他。
-        // D-31:只在人就在这台电脑前时才提(`raise`,判据见 consent-in-session 的 IN_USE_IDLE_SECONDS)——
+        // D-31:只在人就在这台电脑前时才提(判据 `raiseForPerson`,raise-for-person.ts)——
         // 人在手机上、在另一台电脑上看着这条会话时,同一个问在那边当审批出现,这台不抢焦点。
-        if (options?.raise) {
+        if (options?.raise && raiseForPerson(request.requestId)) {
           if (!mainWindow()!.isVisible()) mainWindow()!.show()
           mainWindow()!.focus()
           // macOS 上光有 `mainWindow.focus()` 不够:它只在**应用内部**切焦点,应用本身还压在别的
