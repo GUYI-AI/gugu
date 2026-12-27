@@ -64,7 +64,7 @@ const state = vi.hoisted(() => ({
   navigateToGroupRoot: vi.fn(),
   /** Inside `history.step`: the back stack records what moves the window there as the person's own step. */
   inStep: false,
-  showGroupOnScreen: vi.fn(() => state.inStep),
+  showGroupOnScreen: vi.fn((..._args: unknown[]) => state.inStep),
   openInfoTab: vi.fn(),
   closeInfoTab: vi.fn(),
   infoShown: false,
