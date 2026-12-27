@@ -104,7 +104,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     signupConsentAdapter.documentVersion(consent.document_version.endsWith('-en') ? 'en' : 'zh') ? consent : undefined
   const needsConsent = signupConsentAdapter.enabled
   const own = useOwnServerForm()
-  const { method, others, value, setValue, clear, choose } = useSignInMethod({ needsConsent, ownServer: Boolean(own.server) })
+  const { method, others, value, setValue, clear, choose } = useSignInMethod({ needsConsent, addressing: own.addressing })
   const otpSend = useLoginOtpSend(method.send)
   const sendOtp = (to: string) => {
     const intent: LoginOtpIntent | undefined = !needsConsent ? undefined
@@ -193,11 +193,11 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   }
 
   const addressFields = () => <>
-    <Fold open={!own.addressing && !own.server}>
-      <SignInChoices offersGoogle={!registering && googleAvailable} others={others} busy={loading || otpRequestPending}
+    <Fold open={!own.addressing && (!own.server || others.length > 0)} className={own.server ? 'gg-own-gap' : ''}>
+      <SignInChoices offersGoogle={!own.server && !registering && googleAvailable} others={others} busy={loading || otpRequestPending}
         disabled={loginInProgress} onGoogle={() => setError('')} onChoose={other => takeAddress(other.fieldId, () => choose(other.id))} />
     </Fold>
-    <Fold open={!own.addressing} className={own.addressing || own.server ? 'gg-own-gap' : ''}>
+    <Fold open={!own.addressing} className={own.addressing || own.server && others.length === 0 ? 'gg-own-gap' : ''}>
       <method.Field value={value} onChange={typed => { setValue(typed); clearErrors() }} />
     </Fold>
   </>
