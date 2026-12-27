@@ -26,7 +26,7 @@ export async function rendererScaleImage(bytes: Uint8Array, contentType: string,
 }
 
 /**
- * @@@picture-to-window - A photo can be more than the link to the window takes (8 MB), so an account's process leaves it
+ * @@@picture-to-window - A photo is large to send to the window as text over the link, so an account's process leaves it
  * in a folder of the account's own directory and names the file; only the small picture comes back over the link. The
  * process that wrote the file removes it, whatever the answer; what a process that died left goes when the next one
  * starts. The window works out the folder from the account at the other end of the link, and reads nothing but a file of
