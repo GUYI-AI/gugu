@@ -101,6 +101,12 @@ export function spell({ word, name }: Pick<OrganizationBrand, "word" | "name">):
 
 const everywhere = (text: string): Localized => ({ "zh-CN": text, "en-US": text })
 
+/** The organization's slogan; one written in one language only is shown in both, and null leaves the app's own. */
+function sloganOf({ slogan, sloganEn }: OrganizationBrand): Localized | null {
+  const first = slogan || sloganEn
+  return first ? { "zh-CN": first, "en-US": sloganEn || first } : null
+}
+
 /** The whole brand an organization's choices make, stored or still a draft: what is left empty stays the app's own. */
 export function dressBrand(own: OrganizationBrand | null): Brand {
   if (!own) return DEFAULT_BRAND
@@ -109,9 +115,7 @@ export function dressBrand(own: OrganizationBrand | null): Brand {
   // One uploaded mark serves both themes.
   const light = own.logo ?? own.logoDark, dark = own.logoDark ?? own.logo
   const mark = light && dark ? { light, dark } : null
-  // A line written in one language only is shown in both.
-  const line = own.slogan || own.sloganEn
-    ? { "zh-CN": own.slogan || own.sloganEn, "en-US": own.sloganEn || own.slogan } : null
+  const line = sloganOf(own)
   return {
     name,
     wordmark: own.name || base.wordmark,
