@@ -167,15 +167,20 @@ it('signs out to switch where only one account can be signed in', async () => {
 
 it('lists the accounts signed in here to switch, and signs no one out', async () => {
   const row = (accountId: string, email: string) => ({ accountId, email, space: null, signedOut: false })
+  const team = { ...row('account-team', 'seat@organization.invalid'), space: { kind: 'organization', name: 'Lab' } }
   Object.assign(platform, {
-    listPageSignIns: async () => [row(owner.id, owner.email), row('account-other', 'other@example.test')],
+    listPageSignIns: async () => [row(owner.id, owner.email), row('account-other', 'other@example.test'), team],
     openPageSignIn: async () => null,
   })
   try {
     await harness.render(<Editor />)
     await clickElement(button('account.switch'))
     const rows = () => [...document.querySelectorAll('[data-testid="switch-account-row"]')]
-    await vi.waitFor(() => expect(rows().map(node => node.getAttribute('data-account'))).toEqual(['account-other', owner.id, 'another']))
+    await vi.waitFor(() => expect(rows().map(node => node.getAttribute('data-account'))).toEqual(['account-other', owner.id, 'account-team', 'another']))
+    // A personal row says which one by its email; an organization's row is its name alone.
+    expect(rows()[0].textContent).toContain('other@example.test')
+    expect(rows()[2].textContent).toContain('Lab')
+    expect(rows()[2].textContent).not.toContain('@')
     expect(rows().filter(node => node.getAttribute('aria-current') === 'true').map(node => node.getAttribute('data-account'))).toEqual([owner.id])
     expect(fixtures.logout).not.toHaveBeenCalled()
   } finally { Object.assign(platform, { listPageSignIns: undefined, openPageSignIn: undefined }) }

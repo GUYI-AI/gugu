@@ -30,9 +30,13 @@ export function SwitchAccountSheet({ shownId, onClose }: { shownId: string; onCl
   return <Sheet mobileFitContent onClose={onClose} ariaLabel={t('shell.spaceSwitch')} zIndex="var(--z-settings-modal)">
     <PhoneBottomSheetHeader title={t('shell.spaceSwitch')} onClose={onClose} />
     <div className="px-2 pb-6">
-      {rows.map(({ space, title }) => row(space.accountId, <SpaceMark space={space} />,
-        <span className="gg-me-two-lines"><span>{title}</span><span className="gg-me-hint">{space.signedOut ? t('shell.spaceSignInAgain') : space.email}</span></span>,
-        () => { if (space.accountId === shownId) onClose(); else switchTo(space) }, space.accountId === shownId))}
+      {rows.map(({ space, title }) => {
+        // A personal row says which account by its email; an organization's row is its name, not the address it signs in with.
+        const hint = space.signedOut ? t('shell.spaceSignInAgain') : space.kind === 'personal' ? space.email : null
+        return row(space.accountId, <SpaceMark space={space} />,
+          <span className="gg-me-two-lines"><span>{title}</span>{hint && <span className="gg-me-hint">{hint}</span>}</span>,
+          () => { if (space.accountId === shownId) onClose(); else switchTo(space) }, space.accountId === shownId)
+      })}
       {row('another', <Plus size={22} />, t('shell.spaceSignInAnother'), () => setDialog({ kind: 'another' }))}
     </div>
   </Sheet>
