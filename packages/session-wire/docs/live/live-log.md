@@ -56,7 +56,7 @@ const detach = await output.attach((update) => {
 });
 ```
 
-Use `createLiveLogReplica()` when a process wants a retained local buffer that can
+Use `ReplicaLog` when a process wants a retained local buffer that can
 also be served downstream. Without a custom sink, the replica keeps an eager
 bounded `LiveLog` buffer and `text()` remains readable. With a custom `LogSink`,
 the sink owns storage; readable `LogStore`s add `text()`, while write-only sinks

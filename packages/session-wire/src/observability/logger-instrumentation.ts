@@ -77,9 +77,6 @@ export function loggerInstrumentation(
         path: event.path,
       });
     },
-    batchDropped(event) {
-      logger.warn('wire live model batch dropped', { error: event.error });
-    },
     scopeCleanupError(event) {
       logger.warn('wire scope cleanup failed', { label: event.label, error: event.error });
     },

@@ -99,42 +99,6 @@ export const serializedErrorSchema = z.object({
   code: z.union([z.number(), z.string()]).optional(),
 });
 
-export function liveJobStateSchema<
-  P extends z.ZodTypeAny,
-  R extends z.ZodTypeAny,
-  E extends z.ZodTypeAny,
->(progress: P, result: R, error: E) {
-  return z.discriminatedUnion('status', [
-    z.object({
-      status: z.literal('running'),
-      startedAt: z.number().int().nonnegative(),
-      progress: z.array(progress),
-      progressCount: z.number().int().nonnegative(),
-    }),
-    z.object({
-      status: z.literal('succeeded'),
-      startedAt: z.number().int().nonnegative(),
-      finishedAt: z.number().int().nonnegative(),
-      progress: z.array(progress),
-      result,
-    }),
-    z.object({
-      status: z.literal('failed'),
-      startedAt: z.number().int().nonnegative(),
-      finishedAt: z.number().int().nonnegative(),
-      progress: z.array(progress),
-      error: error.optional(),
-      cause: serializedErrorSchema.optional(),
-    }),
-    z.object({
-      status: z.literal('cancelled'),
-      startedAt: z.number().int().nonnegative(),
-      finishedAt: z.number().int().nonnegative(),
-      progress: z.array(progress),
-    }),
-  ]);
-}
-
 export type LiveJobState<P, R, E> =
   | {
       status: 'running';

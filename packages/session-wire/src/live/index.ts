@@ -2,12 +2,7 @@ export * from './protocol';
 export * from './mutations';
 export * from './replica';
 export {
-  BatchedLiveState,
   LiveState,
-  microtaskScheduler,
-  timerScheduler,
-  type BatchedLiveStateOptions,
-  type FlushScheduler,
   type LiveChangeMeta,
   type LiveStateProduceOptions,
   type Mutator,
@@ -25,8 +20,6 @@ export {
 export {
   LIVE_JOB_TERMINAL_RETAIN_MS,
   LiveJob,
-  LiveJobCancelledError,
-  LiveJobFailedError,
   type LiveJobContext,
   type LiveJobHandler,
   type LiveJobListEntry,

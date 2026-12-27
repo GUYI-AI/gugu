@@ -65,9 +65,8 @@ disconnects, unknown paths, and uncaught handler exceptions. See
 ### `mutation`
 
 `mutation({ input, data, error }, handler?)` defines a live-state mutation shape.
-Mutations are members of `liveModel()` definitions. They usually provide the
-inline handler in the contract because
-`OptimisticLiveModel` can run the same pure handler on the client.
+Mutations are members of `liveModel()` definitions. The live model host runs the
+inline handler, or one passed to `createLiveModelHost()`.
 
 `mutation()` is for operations that must settle live model cursors. Use
 `procedure()` for calls that do not update live models and `liveJob()` for
@@ -76,8 +75,7 @@ long-running work.
 ### `liveLog`
 
 `liveLog({ key })` declares a keyed text log endpoint. It is served by a
-`LiveLog` resolver and consumed through a `LiveLogClientHandle` or a
-`LiveLogReplica`.
+`LiveLog` resolver and consumed through a `LiveLogClientHandle`.
 
 ### `eventStream`
 
@@ -233,6 +231,5 @@ const controller = createController(api, { session: conversations });
 ```
 
 The live model client handle exposes `state(key, name)` for member handles and
-`mutate(name, envelope)` for mutation calls. Wrap it in `createLiveModelReplica()`
-when a process wants local state, ref counting, and mutation settling. See
-[serving](./serving.md#typed-clients).
+`mutate(name, envelope)` for mutation calls. Wrap a member handle in `ReplicaState`
+when a process wants local state. See [serving](./serving.md#typed-clients).

@@ -50,13 +50,11 @@ Hooks currently cover:
 - live topic attach/detach.
 - live model/log resync reasons.
 - mutation dedupe hits.
-- dropped `BatchedLiveState` batches.
 - scope cleanup errors.
 - transport connect/disconnect events.
 
 Helpers:
 
-- `noopInstrumentation`: empty hooks object.
 - `loggerInstrumentation(logger, options?)`: map hooks to structured log lines.
 - `summarizePayload(value, options?)`: prepare, redact, stringify, and truncate a
   payload summary for debug logs.
@@ -114,9 +112,7 @@ const sessionScope = runtimeScope.child('session:abc');
 sessionScope.log.info('session started');
 ```
 
-Cleanup errors are reported through the scope logger by default. Use
-`describeScope(scope)` for a lightweight label tree when debugging retained
-resources.
+Cleanup errors are reported through the scope logger by default.
 
 Scope lifecycle behavior is documented in [runtime lifecycle](./runtime/lifecycle.md).
 

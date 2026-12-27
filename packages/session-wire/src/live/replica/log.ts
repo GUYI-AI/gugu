@@ -1,14 +1,10 @@
 import { byteLength } from '../log/utf8';
-import { Emitter, type PendingLease, type Unsubscribe } from '@gugu/session-shared';
+import { Emitter, type Unsubscribe } from '@gugu/session-shared';
 import type { LiveLogClientHandle } from '../../api/client';
-import type { LiveLogEndpointDef, LiveLogKey } from '../../api/define';
 import type { WireInstrumentation } from '../../observability';
-import { createManagedSource } from '../../util/managed-source';
 import { LiveLog, LiveLogClient, type LiveLogOptions } from '../log';
-import { stableStringify } from '../mutations';
 import type { LiveLogSnapshotData, LiveSnapshot, LiveSource, LiveUpdate } from '../protocol';
 import { detachSettled, releaseOnFailedReady } from './release';
-import { managedLiveSource } from './source';
 
 export interface LogSink {
   reset(data: LiveLogSnapshotData): void;
@@ -112,66 +108,8 @@ export class ReplicaLog implements LiveSource {
   }
 }
 
-export type LiveLogReplicaOptions = Omit<ReplicaLogOptions, 'store'> & {
-  retentionMs?: number;
-  store?: () => LogSink;
-};
-
-export type LiveLogReplica<Def extends LiveLogEndpointDef = LiveLogEndpointDef> = {
-  readonly kind: 'liveLogReplica';
-  readonly def: Def;
-  acquire(key: LiveLogKey<Def>): PendingLease<ReplicaLog>;
-  peek(key: LiveLogKey<Def>): ReplicaLog | undefined;
-  resolve(key: LiveLogKey<Def>): LiveSource;
-  dispose(): Promise<void>;
-};
-
-export function createLiveLogReplica<Def extends LiveLogEndpointDef>(
-  def: Def,
-  log: LiveLogClientHandle<Def>,
-  options: LiveLogReplicaOptions = {}
-): LiveLogReplica<Def> {
-  const source = createManagedSource<LiveLogKey<Def>, ReplicaLog>({
-    key: stableStringify,
-    graceMs: options.retentionMs,
-    async create(key, scope) {
-      const { store, ...replicaOptions } = options;
-      const replica = new ReplicaLog(log.handle(key), { ...replicaOptions, store: store?.() });
-      scope.add(() => replica.dispose());
-      await replica.ready;
-      return replica;
-    },
-  });
-
-  return {
-    kind: 'liveLogReplica',
-    def,
-    acquire(key) {
-      return source.acquire(key);
-    },
-    peek(key) {
-      return source.peek(key);
-    },
-    resolve(key) {
-      return managedLiveSource(source, key, (replica) => replica);
-    },
-    dispose() {
-      return source.dispose();
-    },
-  };
-}
-
 function asReadableLogStore(store: LogSink | undefined): LogStore | undefined {
   if (!store) return undefined;
   const candidate = store as Partial<LogStore>;
   return typeof candidate.text === 'function' ? (store as LogStore) : undefined;
-}
-
-
-export function isLiveLogReplica(value: unknown): value is LiveLogReplica {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { kind?: unknown }).kind === 'liveLogReplica'
-  );
 }

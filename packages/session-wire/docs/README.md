@@ -16,7 +16,7 @@ flowchart TB
     contracts[defineContract endpoint kinds]
     controller[createController]
     client[contract client]
-    transports[Transports: memory, port, dom-port, electron, stream, reconnecting]
+    transports[Transports: memory, port, dom-port, electron, reconnecting]
   end
   subgraph live [Live primitives]
     model[LiveState and replicas]
@@ -37,7 +37,7 @@ flowchart TB
 The live layer owns the stateful primitives: `LiveState`, `LiveLog`,
 `EventStreamSource`, `LiveJob`, `LiveModelHost`, and consumer-instantiated
 replicas. Low-level `*Client` followers track cursors and resync, while
-materializers (`StateStore`, `LogSink`, `JobStore`) own values. Most consumers use
+materializers (`StateStore`, `LogSink`) own values. Most consumers use
 client handles directly or wrap them in replicas. The API layer turns those
 primitives into a contract with typed procedure calls and live topic client
 handles.
@@ -55,14 +55,14 @@ hooks are cross-cutting and can be attached to API, live, and runtime surfaces.
   - [Typed clients](./api/clients.md): `ContractClient` handles,
     `forwardController()`, and selective forwarding through `createController()`.
   - [File endpoints](./api/files.md): `downloadFile()`, `uploadFile()`, blob
-    channels, and binary stream transport framing.
+    and blob channels.
   - [Wire errors](./api/errors.md): error planes, `WireErrorCode` meanings,
     origins, and retry guidance.
-  - [Transports](./api/transports.md): memory, ports, Electron, streams,
-    reconnecting, process, and logging transports.
+  - [Transports](./api/transports.md): memory, ports, Electron, reconnecting, and
+    logging transports.
 - Live:
   - [Live states and protocol](./live/live-model.md): snapshots, updates,
-    cursors, `LiveState`, replicas, and `BatchedLiveState`.
+    cursors, `LiveState`, and replicas.
   - [Live logs](./live/live-log.md): retained terminal-style logs and client
     callbacks.
   - [Event streams](./live/event-stream.md): keyed fire-and-forget events with
@@ -71,15 +71,13 @@ hooks are cross-cutting and can be attached to API, live, and runtime surfaces.
     retention, and contract job handles.
   - [Mutations](./live/mutations.md): mutation ids, host contexts, cursor settling,
     idempotency cache, and retry behavior.
-  - [Replicas](./live/replicas.md): `LiveModelReplica`, `LiveLogReplica`,
-    `LiveJobReplica`, pluggable stores, ref counting, and serving cached state.
-  - [Optimistic live model groups](./live/optimistic-group.md): MobX-backed
-    optimistic previews for live model contract mutations.
+  - [Replicas](./live/replicas.md): `ReplicaState`, `ReplicaLog`, pluggable
+    stores, and serving cached state.
 - Runtime:
-  - [Lifecycle utilities](./runtime/lifecycle.md): `Scope`, scope loggers,
-    `describeScope()`, and `ManagedSource`.
+  - [Lifecycle utilities](./runtime/lifecycle.md): `Scope`, scope loggers, and
+    `ManagedSource`.
   - [ProcessHost](./runtime/process-host.md): supervised child/utility processes
-    and process-backed wire transports.
+    with restarts.
   - [Process runtimes](./runtime/process-runtimes.md): subprocess-hosted
     controllers with ready handshakes, graceful shutdown, and reconnect resync.
   - [Workers](./runtime/workers.md): worker lifecycle helpers, lazy spawning,
@@ -104,15 +102,13 @@ Use narrower subpath exports at app boundaries:
   controller logging middleware.
 - `@gugu/session-wire/util`: dependency-free utilities: `Scope`, `ManagedSource`,
   and `deduplicateRequests`.
-- `@gugu/session-wire/util/mobx`: MobX-backed replica stores
-  (`createImmutableMobxStore`, `createReactiveMobxStore`, `createMobxLogStore`)
-  and optimistic group utilities.
+- `@gugu/session-wire/util/mobx`: the MobX-backed replica store
+  (`createImmutableMobxStore`).
 - `@gugu/session-wire/util/process-runtime`: helpers for serving and consuming
   process-hosted wire controllers.
 - `@gugu/session-wire/worker`: worker helpers for resolving runtime entries,
   supervised spawning, and lazy process lifecycle.
-- `@gugu/session-wire/process`: process supervision types, `utilityProcessHost()`,
-  and `processTransport()`.
+- `@gugu/session-wire/process`: process supervision types and `utilityProcessHost()`.
 - `@gugu/session-wire/process/node`: Node `childProcessHost()`.
 
 MobX-backed utilities intentionally live in their own export because they have a
@@ -129,5 +125,5 @@ MobX-backed utilities intentionally live in their own export because they have a
 5. Optionally wrap the controller with `withValidation(contract, controller, policy)`.
 6. Serve the controller over a `WireTransport`.
 7. Connect from the client and create a typed `client()`.
-8. Use client handles directly for streaming, or create replicas when local state,
-   ref counting, or downstream serving is needed.
+8. Use client handles directly for streaming, or create replicas when local state
+   or downstream serving is needed.

@@ -64,9 +64,8 @@ const detach = await model.attach((update) => {
 });
 ```
 
-Wrap that live state client handle in `createLiveModelReplica()` when a process wants local
-state, mutation settling, ref counting, or a downstream `LiveSource`; see
-[replicas](./replicas.md#model-replicas).
+Wrap that live state client handle in `ReplicaState` when a process wants local
+state or a downstream `LiveSource`; see [replicas](./replicas.md#state-replicas).
 
 The package also has low-level protocol followers internally. They consume
 snapshots and ordered updates, then resync when:
@@ -88,28 +87,4 @@ cursor. `waitForMutation(mutationId, timeoutMs?)` resolves when an applied updat
 contains the mutation id, or when a seed/resync lands because the snapshot is
 authoritative.
 
-These waiters are used by mutation settling; see [mutations](./mutations.md).
-
-## BatchedLiveState
-
-`BatchedLiveState<T>` wraps a `LiveState<T>` and coalesces queued mutators
-into one `produce()` call:
-
-```ts
-const batched = new BatchedLiveState(server, microtaskScheduler, {
-  instrumentation,
-  logger,
-});
-
-batched.enqueue((draft) => {
-  draft.count += 1;
-});
-batched.enqueue((draft) => {
-  draft.updatedAt = Date.now();
-});
-```
-
-The default scheduler is `microtaskScheduler`. Use `timerScheduler(ms)` for a
-time-windowed trailing debounce. If the combined batch throws, server state is
-unchanged, the batch is dropped, and `batchDropped` instrumentation/logging is
-emitted.
+Use them to settle mutations; see [mutations](./mutations.md).

@@ -52,10 +52,6 @@ export type WireMutationDedupedEvent = {
   path: string;
 };
 
-export type WireBatchDroppedEvent = {
-  error: unknown;
-};
-
 export type WireScopeCleanupErrorEvent = {
   label?: string;
   error: unknown;
@@ -74,10 +70,6 @@ export type WireInstrumentation = {
   cancel?(event: WireCancelEvent): void;
   resync?(event: WireResyncEvent): void;
   mutationDeduped?(event: WireMutationDedupedEvent): void;
-  batchDropped?(event: WireBatchDroppedEvent): void;
   scopeCleanupError?(event: WireScopeCleanupErrorEvent): void;
   transport?(event: WireTransportEvent): void;
 };
-
-export const noopInstrumentation: WireInstrumentation = {};
-

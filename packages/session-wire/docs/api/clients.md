@@ -117,12 +117,8 @@ const controller = createController(workspaceApi, {
   // Forwarded subtree.
   git: upstream.git,
 
-  // Cached group; see Replicas.
-  session: createLiveModelReplica(
-    workspaceApi.conversation,
-    upstream.conversation,
-    { retentionMs: 10 * 60_000 }
-  ),
+  // Forwarded live model.
+  session: upstream.conversation,
 });
 ```
 
@@ -138,11 +134,10 @@ Common examples:
 
 - A renderer window wants observable UI state.
 - Electron main wants state that survives renderer reloads.
-- A process wants a local cache before serving the same live model contract to
-  downstream clients.
+- A process wants a local cache before serving a live log to downstream clients.
 
 For Electron main and other middle tiers that both serve and inspect live state, use
 the replica local access pattern in
-[Replicas](../live/replicas.md#model-replicas).
+[Replicas](../live/replicas.md#state-replicas).
 
 Do not materialize just to forward. Forward the client handle or subtree directly.

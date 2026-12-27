@@ -24,11 +24,10 @@ const controller = createController(
 ```
 
 The `impl` object is keyed by the contract shape. Procedures receive
-`(input, meta)`. Jobs use `{ run, toError? }`, a `LiveJobClientHandle`, or a
-`LiveJobReplica`. Live logs use resolver functions, `LiveLogClientHandle`s, or
-`LiveLogReplica`. Event streams use `createEventStreamHost()`, resolver functions,
-or `EventStreamClientHandle`s. Live model contracts use a `createLiveModelHost()`,
-`LiveModelClientHandle`, or `LiveModelReplica`.
+`(input, meta)`. Jobs use `{ run, toError? }` or a `LiveJobClientHandle`. Live logs
+use resolver functions or `LiveLogClientHandle`s. Event streams use
+`createEventStreamHost()`, resolver functions, or `EventStreamClientHandle`s. Live
+model contracts use a `createLiveModelHost()` or a `LiveModelClientHandle`.
 
 Mutation idempotency is configured on `createLiveModelHost()`, not on the
 controller. The controller only routes calls, snapshots, attachments, and live
@@ -113,7 +112,7 @@ Existing attachments are retained locally. If the transport exposes
 `onReconnect`, `connect()` re-issues active `attach` requests after the replacement
 link is live and then calls each attachment's `onReattach` callback.
 
-Replicas use `onReattach` for live models, logs, and jobs to force a fresh
+Replicas use `onReattach` for live models and logs to force a fresh
 snapshot after reattach. Direct client-handle consumers can use the same callback when
 they need to reseed UI state after reconnect.
 
@@ -129,42 +128,32 @@ shape as the contract:
 ```ts
 const contractClient = client(notesApi, connection);
 
-const sessions = createLiveModelReplica(notesApi.session, contractClient.session, {
-  onChange: {
-    notes: (state, meta) => {
-      console.log('notes model:', state, meta.kind);
-    },
+const notes = new ReplicaState(contractClient.session.state({ sessionId: 'demo' }, 'notes'), {
+  onChange: (state, meta) => {
+    console.log('notes model:', state, meta.kind);
   },
 });
-const lease = sessions.acquire({ sessionId: 'demo' });
-const session = await lease.ready();
+await notes.ready;
 
-const added = await session.mutations.addNote({ text: 'Typed client mutation' });
-await added.settled;
-await lease.release();
-await sessions.dispose();
+await contractClient.session.mutate('addNote', {
+  key: { sessionId: 'demo' },
+  input: { text: 'Typed client mutation' },
+});
+await notes.dispose();
 ```
 
 Live model and live log accessors are client handles. Use `state(key, name)` or
 `handle(key)` to snapshot/attach without local state, or pass the client handle
 to a replica wrapper.
 
-Mutations return `ContractMutationInvocation`:
-
-```ts
-type ContractMutationInvocation<D, E> = {
-  result: LiveMutationResult<D, E>;
-  settled: Promise<void>;
-};
-```
-
 `MutationCallOptions` lets callers provide a `mutationId` and retry policy:
 
 ```ts
-await session.mutations.addNote({ text: 'Optimistic title' }, {
-  mutationId: 'custom-mutation',
-  retry: { maxRetries: 1 },
-});
+await contractClient.session.mutate(
+  'addNote',
+  { key: { sessionId: 'demo' }, input: { text: 'Optimistic title' } },
+  { mutationId: 'custom-mutation', retry: { maxRetries: 1 } }
+);
 ```
 
 ## Cancellation
@@ -229,10 +218,6 @@ Use explicit `createController()` composition when the hop needs local behavior:
 const upstreamConnection = connect(upstreamTransport);
 const upstream = client(workspaceApi, upstreamConnection);
 
-const conversations = createLiveModelReplica(workspaceApi.conversation, upstream.conversation, {
-  retentionMs: 10 * 60_000,
-});
-
 const controller = createController(workspaceApi, {
   // Local override.
   ping: async () => 'desktop-main',
@@ -240,8 +225,7 @@ const controller = createController(workspaceApi, {
   // Stateless forwarding.
   git: upstream.git,
 
-  // Stateful interception/cache before serving downstream clients.
-  session: conversations,
+  session: upstream.conversation,
 });
 ```
 
