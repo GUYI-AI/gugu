@@ -56,8 +56,8 @@ export type WindowObserver = {
 }
 
 /**
- * Open a conversation's window (topics and blocks too): paint what is stored at once, then one open_chat, which
- * answers only what changed since the stored ranges' numbers and the newest messages if the stored tail is behind.
+ * Open a conversation's window (topics and blocks too): paint what is stored at once. The one open_chat
+ * (already started on an unread selection) answers changes to the stored ranges and any missing tail.
  * The rows reach the window through the store; `commit` shows the stored window as of that answer.
  */
 export async function openConversationWindow(options: {

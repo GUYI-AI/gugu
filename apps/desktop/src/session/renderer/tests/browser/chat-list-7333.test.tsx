@@ -5,6 +5,7 @@
  * 渲染的是真 ChatListPanel(共享 testHarness 的会话 store);只换掉设备、agent 在线态与加人搜索体这三处外部依赖。
  */
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
+import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub';
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { commandRegistry } from '@renderer/lib/commands/registry';
@@ -58,6 +59,35 @@ beforeAll(async () => {
   await i18n.changeLanguage('zh-CN');
 });
 afterEach(() => { harness?.cleanup(); publishSidebarChatView({ focusedChatId: null, groups: [] }); });
+
+it('prepares only visible unread groups locally and starts the read on selection, before opening the phone page', async () => {
+  const actions: string[] = [];
+  const { conversations } = chatWindowStub();
+  harness = createReactHarness();
+  harness.container.style.cssText = 'position: fixed; top: 150vh; left: 10px; width: 320px; height: 320px; display: flex;';
+  await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: true, placement: 'page', onChatSelected: vi.fn() }), {
+    chat: {
+      chats: [
+        chat({ id: 'missing', name: 'Unread', kind: 'group', avatar: null, ...unread(1, 0) }),
+        chat({ id: 'seen', name: 'Read', kind: 'group', avatar: null, ...unread(0) }),
+      ],
+      conversations: { ...conversations, prepareUnread: id => {
+        actions.push('prepare ' + id);
+        return () => { actions.push('start ' + id); };
+      } },
+      openUnreadChat: async id => { actions.push('open ' + id); },
+    },
+  });
+  const target = () => harness.container.querySelector<HTMLElement>('[data-chat-row="missing"]');
+  await until('unread group mounted outside the viewport', () => !!target() && target()!.getBoundingClientRect().top > innerHeight);
+  await untilStable('offscreen rows stayed idle', () => actions.length);
+  expect(actions).toEqual([]);
+  harness.container.style.top = '10px';
+  await until('unread group entered the viewport', () => actions.length > 0);
+  expect(actions).toEqual(['prepare missing']);
+  await userEvent.click(target()!);
+  expect(actions).toEqual(['prepare missing', 'start missing', 'open missing']);
+});
 
 async function renderList(activeChatId = 'grp-1', onChatSelected = vi.fn(), mobile = false, peerAvatar: string | null = null, placement: 'page' | 'sidebar' = 'page') {
   harness = createReactHarness();

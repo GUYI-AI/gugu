@@ -389,8 +389,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     return run
   }
   const reopen = () => { anew = true; return read() }
-  // @@@behind - its list knows a newer message than it landed. A current line waits BEHIND_GRACE_MS for it on its own
-  // channel, then reads from the number it holds. A newer hint does not move the deadline (a silent channel is still
+  // @@@behind - its list knows a newer message than it landed. A current line waits up to BEHIND_GRACE_MS for it on its
+  // channel. Showing that line ends the wait early. A newer hint does not move the deadline (a silent channel is still
   // asked); landing the seq that started the wait retires it, and one still missing starts the next. One not current
   // keeps the newest hint and compares it once it is current. Whatever the read brings, the seq asked about counts as
   // answered: a message the list counts and this channel never carries is not asked again.
