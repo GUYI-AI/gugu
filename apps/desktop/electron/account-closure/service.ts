@@ -1,7 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import type { AccountClosureScope } from '../../shared/account-closure'
 import { createClosureAuthBarrier } from './auth-barrier'
 import { ClosureFailure, createDesktopClosureReceipts, scopeOf, type DesktopClosureReceiptPorts } from './receipts'
+
+/** A window whose accounts run in their own processes (account-process-host.ts) holds none of an account's data itself. */
+export interface ClosureAccounts {
+  /** The account's folder (`accounts/<id>`): its sessions database, its logs and, under `home`, its agents. */
+  directory(ownerId: string): string
+  /** Ends its process, with its sessions, terminals and device runtime; it is not started again until `restart`. */
+  stop(ownerId: string): Promise<void>
+  restart(ownerId: string): void
+  /** Forgets the account's sign-ins on this computer. */
+  signOut(ownerId: string): Promise<void>
+}
+/** The Gugu home an account's process works in (server-layout.ts applyAccountEnv). */
+export const accountHomeEnv = (accountDirectory: string): NodeJS.ProcessEnv => ({ ...process.env, GUGU_HOME: join(accountDirectory, 'home') })
 
 interface Fence { version: 1; operation: string; epoch: string; active: boolean; ready: boolean; paused: boolean; erasing: boolean }
 interface DesktopClosureServicePorts extends Omit<DesktopClosureReceiptPorts, 'underAuth' | 'installation' | 'preparation' | 'beforeErase'> {
@@ -11,12 +25,15 @@ interface DesktopClosureServicePorts extends Omit<DesktopClosureReceiptPorts, 'u
   stopOwner(ownerId: string): Promise<void>
   /** Re-read native ownership proof immediately before any destructive effect. */
   recheckStopped?(ownerId: string): Promise<void>
+  /** Where cancelling starts the account's work again (its own process): nothing is then left paused to resume by hand. */
+  restart?(ownerId: string): void
 }
 const unavailable = (): never => { throw new ClosureFailure('closure_storage_unavailable') }
 const conflict = (): never => { throw new ClosureFailure('scope_conflict') }
 
 /** Main-process only preparation and protected receipt store. Cancelling a
- * failed operation removes its seal but deliberately does not resume Agents.
+ * failed operation removes its seal; a window that runs the sessions itself
+ * deliberately does not resume Agents.
  */
 export function createDesktopClosureService(ports: DesktopClosureServicePorts) {
   const underAuth = createClosureAuthBarrier()
@@ -163,7 +180,8 @@ export function createDesktopClosureService(ports: DesktopClosureServicePorts) {
         if (fence && (fence.erasing || fence.active && !matching)) return conflict()
         try { await native.receipt.remove(scope) }
         catch (error) { if (!(error instanceof ClosureFailure) || error.code !== 'closure_context_missing') throw error }
-        if (fence && matching) await writeFence(scope.ownerId, { ...fence, active: false, ready: false })
+        if (fence && matching) await writeFence(scope.ownerId, { ...fence, active: false, ready: false, paused: !ports.restart })
+        ports.restart?.(scope.ownerId)
       })
     },
     /** Used by main's runtime and session admission, including after restart. */

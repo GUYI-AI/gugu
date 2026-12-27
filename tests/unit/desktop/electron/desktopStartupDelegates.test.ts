@@ -194,7 +194,7 @@ describe('desktop startup delegates', () => {
     const globals = {
       createDesktopClosureV2Host, desktopClosureReady: boot, loadEmdashBridge,
       desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, signedIn: { accountId },
-      state: { pushedHumanAuth: pending },
+      closureAccounts: null, state: { pushedHumanAuth: pending },
     }
     const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)
     const [readDeps] = createDesktopClosureV2Host.mock.calls[0]

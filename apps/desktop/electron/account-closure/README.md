@@ -4,7 +4,17 @@ Refs #2776 and #2777. This module adds no Settings entry. The independent V2 nat
 
 The renderer uses the existing `AccountClosureNative` interface. A dedicated main-frame-only IPC accepts a bounded account/opaque-operation scope, not a path, a secret-store key, or a claim that native preparation succeeded. Native receipt capture requires the current main-process account. Subsequent access requires that captured context and the same account or a signed-out main. An unknown native identity and another account both reject access.
 
-The existing backend bundle supplies its one `EncryptedAppSecretsStore` and message database. There is no plaintext or browser-storage fallback. A missing or insecure system key store rejects custody. The protected installation binding also binds the operation to the native profile and runtime home.
+Where the window runs the sessions, the existing backend bundle supplies its one `EncryptedAppSecretsStore` and message database: there is no plaintext or browser-storage fallback, and a missing or insecure system key store rejects custody. The protected installation binding also binds the operation to the native profile and runtime home.
+
+## Accounts in their own processes
+
+By default each account runs in its own process (`account-process/`), and the window holds none of its data. Closure stays in the window, which outlives the account:
+
+- Records are in `<userData>/account-closure.json` (0600, written whole, no system keychain), as page sign-ins are.
+- Preparation ends the account's process (its Claude terminals first). The window then writes the device row's `last_seen_at` once, so that the server, which seals a device only for the sign-in that last wrote its row, sees the window's: one closure is one sign-in throughout.
+- Cleanup runs the same steps over the account's folder (`accounts/<id>`, whose database the window opens then) and over the machine's home, which still holds the originals of what was carried into the folder. The folder itself stays. The account's stored sign-ins are forgotten.
+- A cancel starts the account's process again, so nothing is left paused. An app restarted between preparation and confirmation starts it as usual (the server refuses that device's writes), and it is ended again before confirming or erasing.
+- The server ends the sign-in of an account it deletes. The window then shows the sign-in page, not another account kept here: a signed-in account resumes only its own closure, so the deleted one's cleanup waits while any other is signed in. (Switching to another account by hand during that time defers it the same way, until nobody is signed in.)
 
 ## Preparation and interruption
 
@@ -12,7 +22,7 @@ Preparation persists an operation-bound native fence, pauses account work and dr
 
 Account changes are serialized only during the short credential mutation. Waiting for old native work does not hold that barrier or the lifecycle identity-transition queue. A stale A stop refuses to sign out B. Native preparation also checks the runtime ledger without killing a process or removing a ledger entry: another live or unverified owner and an unreleased A/unknown engine keep preparation unconfirmed. Known B records remain untouched.
 
-After a failed or expired operation, composition explicitly removes its receipt and then cancels preparation. Cancellation keeps Agents paused; it never silently resumes them. The common UI/wiring change must supply the approved explicit restart action. Pending/deleted cleanup cannot cancel an erase fence.
+After a failed or expired operation, composition explicitly removes its receipt and then cancels preparation. Where the window runs the sessions, cancellation keeps Agents paused; it never silently resumes them. The common UI/wiring change must supply the approved explicit restart action. Pending/deleted cleanup cannot cancel an erase fence.
 
 ## Local cleanup
 

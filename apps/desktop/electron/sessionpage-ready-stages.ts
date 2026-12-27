@@ -162,6 +162,10 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     installOtherMachines({ emdash, readAuth, crossMachine })
     installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
     installPasswordVault(emdash)
+    // Closing an account needs no session host here: the accounts' own processes hold the sessions.
+    state.desktopClosureBootReady = true
+    desktopClosureReady.resolve()
+    resumeAccountClosureV2()
   }
 
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {

@@ -644,6 +644,47 @@ describe('the window following its sign-in', () => {
     expect(failures).toEqual([])
   })
 
+  // Closing the account on screen (account-closure-host.ts): its process ends and stays ended, its sign-in kept, until the
+  // closure is cancelled (it runs again) or done (it signs out). Another account is never touched by either.
+  it('ends the account\'s process for a closure, runs it again when cancelled, and signs it out once closed', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    let signedIn: string | null = A
+    let host: ReturnType<typeof createAccountProcessHost> | null = null
+    const following = createAccountProcesses({ ...deps, deviceReported: () => host?.deviceReported() })
+    host = createAccountProcessHost(following, () => signedIn, () => mint, () => undefined)
+    try {
+      await host.accountChanged()
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toBeTruthy())
+      await host.stopAccount(A)
+      expect(following.running()).toEqual([])
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: true })
+      await host.accountChanged()
+      await host.stopAccount(A)
+      expect(following.running()).toEqual([])
+      expect(existsSync(session(A))).toBe(true)
+
+      // Another account's closure changes nothing here.
+      host.restartAccount(B)
+      await host.stopAccount(B)
+      expect(following.running()).toEqual([])
+      host.restartAccount(A)
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: false })
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toBeTruthy())
+      host.restartAccount(A)
+      expect(following.running()).toEqual([A])
+
+      await host.stopAccount(A)
+      await host.signOutAccount(A)
+      await vi.waitFor(() => expect(existsSync(session(A))).toBe(false))
+      expect(host.home()).toBeNull()
+      signedIn = null
+      await host.accountChanged()
+      expect(following.running()).toEqual([])
+    } finally {
+      await following.stopAll()
+    }
+  })
+
   // The account before could not be killed at first: it runs still, so nothing else starts; the person is told once.
   it('starts the next account only once the one before has ended, however long that takes, and says so', async () => {
     const { createAccountProcessHost, PreviousAccountRunningError } = await hostModule()

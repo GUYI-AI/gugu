@@ -12,7 +12,6 @@ import { registerDesktopClosureIpc } from './account-closure/ipc'
 import './account-closure/v2-auth' // load order only: used by ./account-closure-host
 import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
 import { createClosureAuthChange } from './account-closure/auth-change'
-import type { createDesktopClosureService } from './account-closure/service'
 import './browser-user-agent-bootstrap'
 import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
@@ -72,6 +71,7 @@ import './main-window-size' // load order only: used by ./main-window
 import { saveMainWindowState } from './main-window-state'
 import { writePageStorage } from './page-storage-on-quit'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
+import { accountDirectory } from './account-process/account-processes'
 import { createPageSignIns } from './account-process/page-sign-ins'
 import { serveAccountWindowCalls } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
@@ -420,7 +420,7 @@ const state = {
   humanAuthRevision: 0,
   sessionLifeBooted: false,
   desktopClosureBootReady: false,
-  desktopClosureService: undefined as ReturnType<typeof createDesktopClosureService> | undefined,
+  desktopClosureService: undefined as ReturnType<EmdashBridgeModule['createDesktopAccountClosureHost']> | undefined,
   emdashBridge: null as EmdashBridgeModule | null,
   // @@@4865 This chunk is imported at readiness. Adoption and hook registration follow synchronously.
   emdashBridgeModule: null as EmdashBridgeModule | null,
@@ -871,8 +871,16 @@ const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentials
 // awaited before they are replaced or cleared (contract v3.1 #10); a renewal of the same account changes nothing.
 const desktopClosureReady = Promise.withResolvers<void>()
 void desktopClosureReady.promise.catch(() => undefined)
-// No session host boots here when the accounts run in their own processes: closing an account from here fails, said.
-if (accountProcessHost) desktopClosureReady.reject(new Error('Account closure is not available while accounts run in their own processes'))
+// Where accounts run in their own processes, closing one reaches its sessions and data through this.
+const closureAccounts = accountProcessHost && {
+  directory: (ownerId: string) => accountDirectory(app.getPath('userData'), ownerId),
+  stop: (ownerId: string) => accountProcessHost.stopAccount(ownerId),
+  restart: (ownerId: string) => accountProcessHost.restartAccount(ownerId),
+  signOut: async (ownerId: string) => {
+    pageSignIns?.forget(ownerId)
+    await accountProcessHost.signOutAccount(ownerId)
+  },
+}
 function desktopClosureHost() {
   return getDesktopClosureHost({
     serverMode: SERVER_MODE,
@@ -884,6 +892,7 @@ function desktopClosureHost() {
     projectionDeviceRuntime,
     nativeFiles,
     onHumanAuthSessionChanged,
+    accounts: closureAccounts,
   })
 }
 if (!SERVER_MODE) registerDesktopClosureIpc(ipcMain, () => state.mainWindow, desktopClosureHost)
@@ -895,6 +904,7 @@ const desktopClosureV2Host = createDesktopClosureV2Host(() => ({
   localDeviceId,
   bootedSessionLife,
   humanAuthUserId: signedIn.accountId,
+  accounts: closureAccounts,
 }))
 if (!SERVER_MODE) registerDesktopClosureV2Ipc(ipcMain, () => state.mainWindow, desktopClosureV2Host)
 if (!SERVER_MODE) registerDesktopClosureAgentResumeIpc(ipcMain, () => state.mainWindow, desktopClosureV2Host)

@@ -256,6 +256,33 @@ export function createAccountProcessHost(
     hostResumed: (): void => { if (current !== null) processes.hostResumed(current) },
     /** What the window is drawn in changed: the account's process is told. */
     appearanceChanged: () => { if (current !== null) processes.appearanceChanged(current) },
+    /**
+     * Closing the account (account-closure-host.ts): its process ends, with its sessions, terminals and device runtime,
+     * and is not started again until `restartAccount` or a new sign-in of the window.
+     */
+    async stopAccount(accountId: string): Promise<void> {
+      if (current === accountId) {
+        const running = await processes.stopTerminals(accountId)
+        if (running !== null) throw new Error(`Claude in ${running} would not stop`)
+        forget()
+        serving = null
+        calls.clear()
+        stopComingUp()
+        publish()
+      }
+      await processes.stop(accountId)
+    },
+    /** A closure was cancelled: the account on screen runs again, if `stopAccount` had stopped it. */
+    restartAccount(accountId: string): void {
+      if (current !== accountId || run) return
+      comingUp = accountId
+      publish()
+      void startAfterEnding(accountId)
+    },
+    /** The account was closed: it signs out here, on screen or not. */
+    signOutAccount(accountId: string): Promise<void> {
+      return current === accountId ? this.leave(null) : processes.signOut(accountId)
+    },
     stopAll: () => {
       forget()
       stopComingUp()

@@ -52,6 +52,8 @@ export interface SessionCoordinatorDeps {
     lost: (accountId: string) => Promise<void>
     forget?: (accountId: string) => Promise<void>
     leave?: (shown: Session, next: Session) => Promise<boolean>
+    /** Desktop: whether this account's deletion has been confirmed and is not finished on this computer. */
+    deleting?: (accountId: string) => Promise<boolean>
   }
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
   hydrateUser: (user: User, signal: AbortSignal) => Promise<AuthUser | null>
@@ -343,8 +345,6 @@ export class SessionCoordinator {
       requireCurrent()
       if (original) await this.deps.clearPersistedSession(original, this.generationAbort.signal)
       await this.deps.pageSignIns?.forget?.(ownerId)
-      requireCurrent()
-      await ingestMessages(ownerId, 'clear')
       requireCurrent()
       const warning = this.deps.getPersistedSessionState().warning
       if (warning) throw Object.assign(new Error('Account closure storage cleanup is pending', { cause: warning }), { code: 'closure_storage_unavailable' })
@@ -846,6 +846,9 @@ export class SessionCoordinator {
   /** The other accounts kept here that may still sign in, personal ones first. */
   private async otherSignIns(): Promise<string[]> {
     try {
+      // @@@deleted-account-shows-no-other A sign-in the server ended by deleting the account: what it left here is
+      // cleared only while no other account is signed in (operation-record.ts discover), so none takes its place.
+      if (this.lostAccount && await this.deps.pageSignIns?.deleting?.(this.lostAccount)) return []
       const kept = await this.deps.pageSignIns?.list() ?? []
       return kept.filter(row => !row.signedOut && row.accountId !== this.lostAccount)
         .sort((a, b) => Number(a.space?.kind === 'organization') - Number(b.space?.kind === 'organization'))
@@ -972,6 +975,10 @@ async function clearHostMirror(reason: 'signed-out' | 'lost'): Promise<void> {
   await platform.clearHumanAuthSession(reason)
   await refreshSshMachines().catch(() => undefined)
 }
+async function deletionUnderWay(accountId: string): Promise<boolean> {
+  const found = await platform.accountClosureV2?.discover()
+  return found?.ownerId === accountId && ['confirming', 'processing', 'deleted', 'local-complete'].includes(found.phase)
+}
 export const sessionCoordinator = new SessionCoordinator({
   // The coordinator's own refresh: the one place a bare getSession is the point (@@@single-refresher, .eslintrc.cjs).
   // eslint-disable-next-line no-restricted-syntax
@@ -1002,6 +1009,7 @@ export const sessionCoordinator = new SessionCoordinator({
   ...(platform.openPageSignIn && platform.listPageSignIns && platform.lostPageSignIn ? { pageSignIns: {
     open: platform.openPageSignIn, list: platform.listPageSignIns, lost: platform.lostPageSignIn,
     forget: platform.forgetPageSignIn,
+    deleting: platform.kind === 'electron' ? deletionUnderWay : undefined,
     leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))) } } : {}),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
