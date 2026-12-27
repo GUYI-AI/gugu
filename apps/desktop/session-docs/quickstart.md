@@ -23,7 +23,7 @@ For a local desktop build, run `GUGU_DB_TARGET=local pnpm build:app`.
 
 ## Validation
 
-Follow the [contribution checks](../../../CONTRIBUTING.md). Use
+Follow the [contribution checks](../../../docs/CONTRIBUTING.md). Use
 [Testing and validation](workflows/testing.md) to choose the session database,
 migration or browser projects. The root `pnpm test` runs the integration
 project. Use `pnpm test:unit` for unit tests.

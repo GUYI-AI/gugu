@@ -85,7 +85,7 @@ const Conversation = observer((props: {sessionId: string; entry: string | null})
   {actions.offline && <DeviceOfflineHelp name="测试设备" />}
   <SessionConversation
   timeline={emptyAgentWatchTimeline()} deviceId="qa-device" sessionId={props.sessionId} agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp" hostReachable={!actions.offline} draft={actions.sourceDraft}
-  respondingItemId={null} onRespond={vi.fn()} onSend={actions.send} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
+  respondingItemId={null} onRespond={vi.fn()} onSend={actions.send} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
   composerControls={(modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} />}
  /></AgentWatchScreen>
 })

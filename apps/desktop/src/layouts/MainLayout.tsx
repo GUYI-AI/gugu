@@ -18,7 +18,6 @@ import '@/session/renderer/features/apps/app-conversation.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
-import { useMobileShellDiagnostics } from '@/mobile/useMobileListDiagnostics'
 import { PhoneTabBar as MobileTabBar } from '@/mobile/PhoneTabBar'
 import { MeHost } from '../components/me/MeMenu'
 import { NoticeDeckSlot } from '../components/NoticeHost'
@@ -1067,7 +1066,7 @@ function renderContactsDialog({
         {/* The ✕ takes the modal's top-right corner (--pane-corner-reserve): headers at the edge and the drawer's close leave
             it that room (tokens.css, ContactsPageFrame). */}
         <div data-contacts-modal="" className="relative flex min-h-0 flex-1 flex-col [--pane-corner-reserve:calc(var(--control-h-lg)+var(--spacing-lg)+4px-var(--pane-pad-x))]">
-          <ContactsPanel externalContactId={externalContact?.id} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
+          <ContactsPanel externalContactId={externalContact?.id} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
           <ModalClose floating onClose={() => selectTab(pageUnderContacts.current)} />
         </div>
       </Sheet>
@@ -1279,13 +1278,10 @@ function useSessionCreateSurface(
 }
 
 function usePhoneShellVisibility({
-  mobile, user, shellRootRef, activeTab, pagerTab, settingsPane, phoneChatShown, phoneLayerOpen, partnersPushed, teamPushed, showCreateSurface,
+  mobile, activeTab, settingsPane, phoneChatShown, phoneLayerOpen, partnersPushed, teamPushed, showCreateSurface,
 }: {
   mobile: boolean
-  user: Pick<AuthUser, 'id'>
-  shellRootRef: RefObject<HTMLDivElement | null>
   activeTab: SidebarTab
-  pagerTab: SidebarTab
   phoneChatShown: boolean
   phoneLayerOpen: boolean
   partnersPushed: boolean
@@ -1305,7 +1301,6 @@ function usePhoneShellVisibility({
     && !(activeTab === 'settings' && settingsPane === 'detail')
     && !(activeTab === 'team' && teamPushed)
   const tabBarVisible = tabBarMounted && !phoneChatShown
-  useMobileShellDiagnostics(mobile, user.id, shellRootRef, { activeTab, pagerTab, mobilePane: phoneChatShown ? 'chat' : 'list', phoneLayerOpen, chatListHidden, tabBarVisible })
   return { chatListHidden, tabBarVisible, tabBarMounted }
 }
 
@@ -1496,7 +1491,7 @@ function InnerLayout({
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({
-    mobile, user, shellRootRef, activeTab, pagerTab, settingsPane, phoneChatShown, phoneLayerOpen, partnersPushed, teamPushed, showCreateSurface,
+    mobile, activeTab, settingsPane, phoneChatShown, phoneLayerOpen, partnersPushed, teamPushed, showCreateSurface,
   })
   // 手机上三个 tab 页常驻在分页器里,横滑时相邻页整页可见 ⇒ 离开的 tab 回到它的根上(与从前「切走即卸载、
   // 回来是根」同一个结果),拖过去看到的总是那个 tab 的浏览层。会话页随根 tab 收起(lib/shellTab),联系人页按 activeTab 复位。

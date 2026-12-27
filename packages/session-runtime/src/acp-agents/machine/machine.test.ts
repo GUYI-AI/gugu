@@ -19,6 +19,22 @@ it('holds a prompt after replay is abandoned until the replacement session is re
   ]);
 });
 
+it('takes nothing out of a held queue, whichever event would drain it', () => {
+  const machine = new SessionMachine('session', () => true);
+  const waiting = prompt('waiting');
+  machine.apply({ type: 'PromptQueued', prompt: waiting });
+  const effects = machine.apply(
+    { type: 'ReplayStarted' }, { type: 'ReplayEnded', status: 'complete' },
+    { type: 'AdmissionReady' }, { type: 'AgentsChanged', runningCount: 0 },
+    { type: 'WorkStarted' }, { type: 'WorkEnded', outcome: { kind: 'stopped', stopReason: 'end_turn' } },
+  );
+  const fresh = new SessionMachine('session', () => true);
+  fresh.apply({ type: 'PromptQueued', prompt: waiting });
+  expect(fresh.apply({ type: 'SessionReady' })).toEqual([{ type: 'state' }]);
+  expect(effects.filter(effect => effect.type === 'sendPrompt' || effect.type === 'warn')).toEqual([]);
+  expect(machine.queuedPrompts).toEqual([waiting]);
+});
+
 it('steers a busy session but queues steering while cancellation is in flight', () => {
   const machine = new SessionMachine('session');
   const steering = prompt('steering');

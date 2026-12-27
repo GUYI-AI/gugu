@@ -75,7 +75,7 @@ function GroupTaskComposer() {
 function Composer({ surface }: { surface: Surface }) {
   if (surface === 'agent') return <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="machine"
     sessionId="position-session" agentName="Codex" agentUserId="agent" harness="codex" sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()}
     agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   if (surface === 'new-task') return <GroupTaskComposer />
   return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} onSend={vi.fn()} />

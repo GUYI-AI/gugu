@@ -318,7 +318,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     if (!survivor) return null
     const port = loopbackPort(survivor.endpoint)
     if (port === null || !resumeProviderSessionId) {
-      await survivor.terminate().catch(() => undefined)
+      await survivor.terminate()
       return null
     }
     const serve = new OpencodeServeSession(port, options)
@@ -330,7 +330,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       serveLogger().warn({ sessionId: binding.sessionId, err: String(error) }, '接回 tmux 里的 opencode serve 失败 —— 收掉它,新起一台')
       if (this.serves.get(binding.sessionId) === serve) this.serves.delete(binding.sessionId)
       serve.detach()
-      await survivor.terminate().catch(() => undefined)
+      await survivor.terminate()
       return null
     }
   }

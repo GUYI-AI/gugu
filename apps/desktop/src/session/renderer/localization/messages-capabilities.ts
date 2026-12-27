@@ -44,9 +44,6 @@ export const enUSCapabilityMessages = {
   'sessionDefaults.idleCompaction': 'Compact long conversations while you are away',
   'sessionDefaults.idleCompactionDescription':
     'Claude Code conversations are summarized before the prompt cache expires, so your next message costs less and replies sooner.',
-  'sessionDefaults.enableTmux': 'Enable tmux',
-  'sessionDefaults.enableTmuxDescription':
-    'Use tmux for agents and terminals unless the folder has its own setting.',
 
   // ── settings · theme ───────────────────────────────────────────────────────
   'theme.sidebarTint': 'Tinted list column',
@@ -789,7 +786,6 @@ export const enUSCapabilityMessages = {
   'mcpSession.empty': 'No MCP servers to turn off',
   'mcpSession.apply': 'Apply',
   'mcpSession.commandDescription': 'Turn MCP servers on or off for this agent',
-  'mcpSession.applyTarget': 'turning off {count}',
   'mcpSession.groupLabel': '{harness} config ({count})',
   'mcpSession.builtIn': 'built-in, always connected',
   'mcpSession.notInThisTask': 'Off',
@@ -1016,8 +1012,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
     '在生成和手动输入的智能体名称中保留大写字母，默认转小写。',
   'sessionDefaults.idleCompaction': '离开时压缩长对话',
   'sessionDefaults.idleCompactionDescription': 'Claude Code 的长对话在提示缓存过期前压缩为摘要，下次发送消息时费用更低、响应更快。',
-  'sessionDefaults.enableTmux': '启用 tmux',
-  'sessionDefaults.enableTmuxDescription': '除非该文件夹有单独设置，否则在 tmux 会话中运行智能体和终端。',
 
   // ── 设置 · 主题 ─────────────────────────────────────────────────────────────
   'theme.sidebarTint': '侧栏渐进底色',
@@ -1733,7 +1727,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'mcpSession.skillsTitle': '技能',
   'mcpSession.apply': '应用',
   'mcpSession.commandDescription': '为此智能体开启或关闭 MCP server',
-  'mcpSession.applyTarget': '关闭 {count} 台',
   'mcpSession.unsupported': '{harness} 暂不支持关闭 MCP server',
 
   // ── 提示词库 ────────────────────────────────────────────────────────────────

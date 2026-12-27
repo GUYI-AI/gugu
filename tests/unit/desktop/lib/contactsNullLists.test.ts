@@ -27,19 +27,14 @@ const agent = {
   bio: null, owner_user_id: ownerId, desired_status: null, device_id: null,
   category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
 }
-const group = {
-  id: 'group', owner_user_id: ownerId, name: 'Contacts', sort_order: 0,
-  created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
-}
-
-function respondWithNull(table: string, otherRows: Record<string, unknown[]> = {}) {
+function respondWithNull(table: string) {
   fetchLists.mockImplementation(async input => {
     const url = new URL(String(input))
     const resource = url.pathname.split('/').at(-1)!
-    if (resource !== table && !Object.hasOwn(otherRows, resource)) {
+    if (resource !== table) {
       throw new Error(`Unexpected contacts read: ${resource}`)
     }
-    return Response.json(resource === table ? null : otherRows[resource])
+    return Response.json(null)
   })
 }
 
@@ -88,18 +83,6 @@ it('uses empty user search results when the RPC returns a null JSON body', async
   respondWithNull('search_users')
   await expect(contactsService.searchUsers('user')).resolves.toEqual([])
   expect(fetchLists).toHaveBeenCalledTimes(1)
-})
-
-it('keeps groups without members when the membership query returns a null JSON body', async () => {
-  respondWithNull('contact_group_members', { contact_groups: [group] })
-  await expect(contactsService.getContactGroups(ownerId, new AbortController().signal)).resolves.toEqual([{ id: group.id, name: group.name, sort_order: group.sort_order, contactIds: [] }])
-  expect(fetchLists).toHaveBeenCalledTimes(2)
-})
-
-it('uses an empty contacts group list when the groups query returns a null JSON body', async () => {
-  respondWithNull('contact_groups', { contact_group_members: [] })
-  await expect(contactsService.getContactGroups(ownerId, new AbortController().signal)).resolves.toEqual([])
-  expect(fetchLists).toHaveBeenCalledTimes(2)
 })
 
 // Accepting a request that makes a group reads no members: the group's seats are its roster cell's, read by the chat

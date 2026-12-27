@@ -148,8 +148,7 @@ export class ProjectProvider implements IReleasable, IDisposable {
 
   async dispose(): Promise<void> {
     try {
-      // 与 spawn 同一个答案(resolveTmuxEnabled):跑进 tmux 的会话退出时 detach,❌ 按项目存的种子判成 terminate。
-      const mode = (await resolveTmuxEnabled(this.settings, this.projectId)) ? 'detach' : 'terminate';
+      const mode = resolveTmuxEnabled() ? 'detach' : 'terminate';
       await sessionWorkspaceManager.teardownAllForProject(this.projectId, mode);
       await workspaceRegistry.teardownAllForProject(this.projectId, mode);
       await previewServerService.stopForProject(this.projectId);

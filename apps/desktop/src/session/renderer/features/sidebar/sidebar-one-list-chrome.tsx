@@ -27,7 +27,8 @@ import { SidebarSpace } from './sidebar-space';
  * GUYI-AI/gugu#2548 the head and the top of the sidebar as one list.
  * Composition only: every control is an existing one (Button, IconButton, DropdownMenu + MenuItem, Hint, the bell's slot, the
  * search button) running an existing action. Collapsed, the sidebar is a rail of the list's avatars (SIDEBAR_RAIL_PX wide,
- * every avatar where it was): what has text fades, as do search, 已安排 and 会话历史. The 「+」 sits at the top and the bell at the foot, aligned with the avatars.
+ * every avatar where it was): what has text fades, as do search, 已安排 and 会话历史. The 「+」 sits at the top; the bell and
+ * the foot's other controls above my avatar, aligned with the avatars.
  */
 
 /** The 「+」 menu, in order. Each runs the action of the same name that exists today. */
@@ -43,7 +44,7 @@ const CREATE_MENU_LABEL = { 'create-group': 'sidebar.newGroupChat', 'add-contact
 const CREATE_MENU_COMMAND = { 'create-group': 'app.newGroupChat', 'add-contact': 'app.addContact' } as const;
 
 /**
- * @@@onto-rail - the plus and the bell ride the sidebar's edge through both layouts.
+ * @@@onto-rail - the plus and the foot's rail controls ride the sidebar's edge through both layouts.
  *
  * The way is read once per fold, from the row's width and the two layouts' sizes (constants), ❌ from where the control is
  * drawn: an unfold's first write comes before its rows are laid out expanded, and a read in every frame, after the track
@@ -51,13 +52,14 @@ const CREATE_MENU_COMMAND = { 'create-group': 'app.newGroupChat', 'add-contact':
  */
 const railWays = new WeakMap<HTMLElement, { x: number; y: number }>();
 function rideOntoRail(control: HTMLElement | null, passed: HTMLElement | null, progress: number, railLayout: boolean, way: (control: HTMLElement) => { x: number; y: number }) {
-  if (!control) return;
+  if (!control) return 0;
   const rest = railLayout ? 0 : 1 - progress;
   if (rest <= 0) railWays.delete(control);
   else if (!railWays.has(control)) railWays.set(control, way(control));
   const { x, y } = railWays.get(control) ?? { x: 0, y: 0 };
   control.style.transform = rest > 0 ? `translate(${x * rest}px, ${y * rest}px)` : '';
   if (passed) passed.style.clipPath = rest > 0 && x < 0 ? `inset(0 ${-x * rest}px 0 0)` : '';
+  return x;
 }
 
 const PLUS_PX = 34;
@@ -272,36 +274,67 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
  * move or resize where the layout flips; ❌ a size per layout (it jumped there).
  */
 const ME_TRIGGER_PX = 44;
-/** The foot's padding, gap and md bell height, in pixels. */
+/** The foot's paddings and gaps, its md bell and its other buttons (size-7), in pixels. */
 const FOOT_TOP_PX = 8;
-const FOOT_BELL_PX = 32;
-const FOOT_BOTTOM_PX = 12;
+const FOOT_SIDE_PX = 12;
+const FOOT_ROW_GAP_PX = 4;
 const FOOT_RAIL_GAP_PX = 8;
+const FOOT_BELL_PX = 32;
+const FOOT_BUTTON_PX = 28;
+/** How far the bell stands into the foot's side padding in the row (its -mr). */
+const FOOT_BELL_OUTSET_PX = 6;
+/** Where my name starts: past the foot's padding and, in my avatar's button, its padding, my face and the gap (MeMenu.css). */
+const ME_NAME_LEFT_PX = FOOT_SIDE_PX + 2 + 40 + 10;
+/** 已安排 and 会话历史 together. */
+const FOOT_PAGES_PX = 2 * FOOT_BUTTON_PX + FOOT_ROW_GAP_PX;
 
 /**
- * The bell rides from the foot row's right end to its place on the rail, above my avatar on the avatars' axis
- * (@@@onto-rail), cutting 已安排 and 会话历史 as they fade. My name fades with the names (followNames, on its own element):
- * the shell draws it into MeSlot from its own tree, so it is found here, ❌ left opaque until the flip drops it, and ❌ a
- * custom property on the foot (inherited by everything under it: a restyle of the subtree each frame).
+ * Every control the rail keeps above my avatar rides from its place in the foot row to its place in that column, on the
+ * avatars' axis (@@@onto-rail): what the shell draws into MeSlot and marks data-sidebar-foot-rider (the organization's
+ * entry, the update button), then the bell, bottom to top. A rider cuts what it passes as that fades: the bell 已安排 and
+ * 会话历史, the leftmost of MeSlot's my name, from where it has come to. ❌ A control the
+ * rail keeps left out of this: it stands in the row for the whole fold and jumps when the rows take the other layout.
+ * My name fades with the names (followNames, on its own element): the shell draws it into MeSlot from its own tree, so it
+ * is found here, ❌ left opaque until the flip drops it, and ❌ a custom property on the foot (inherited by everything
+ * under it: a restyle of the subtree each frame).
  */
 function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
   const name = foot.querySelector<HTMLElement>('.gg-me-trigger-name');
   if (name) followNames(name, progress);
-  // Reserve the bell's rail row as it rises, keeping the scrolling avatars out of its way.
-  const reserved = railLayout ? 0 : (FOOT_BELL_PX + FOOT_RAIL_GAP_PX) * (1 - progress);
-  foot.style.paddingTop = `${FOOT_TOP_PX + reserved}px`;
-  const bell = foot.lastElementChild as HTMLElement | null;
-  const controls = bell?.previousElementSibling as HTMLElement | null;
-  rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
-    x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (foot.clientWidth - 12 - control.offsetWidth),
-    y: -(FOOT_BOTTOM_PX + railSlotPx(foot) + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_PX - control.offsetHeight) / 2)),
-  }));
-}
+  const slotted = [...foot.querySelectorAll<HTMLElement>('[data-me-slot] > [data-sidebar-foot-rider]')];
+  const bell = foot.querySelector<HTMLElement>('[data-notification-slot]');
+  const riders = [...slotted.map((control) => ({ control, size: FOOT_BUTTON_PX })), ...(bell ? [{ control: bell, size: FOOT_BELL_PX }] : [])];
+  // Reserve the riders' rail rows as they rise, keeping the scrolling avatars out of their way.
+  const column = riders.reduce((sum, { size }) => sum + size + FOOT_RAIL_GAP_PX, 0);
+  foot.style.paddingTop = `${FOOT_TOP_PX + (railLayout ? 0 : column * (1 - progress))}px`;
 
-/** How tall MeSlot stands as the rail's column: what the shell draws into it (my avatar and what sits above it), one gap apart. */
-function railSlotPx(foot: HTMLElement) {
-  const drawn = [...(foot.querySelector('[data-me-slot]')?.children ?? [])].map((child) => (child as HTMLElement).offsetHeight).filter((height) => height > 1);
-  return drawn.length ? drawn.reduce((sum, height) => sum + FOOT_RAIL_GAP_PX + height) : ME_TRIGGER_PX;
+  // The row's places, from its right end: the bell, 已安排 and 会话历史, then MeSlot's controls behind my avatar's button.
+  const bellRight = () => foot.clientWidth - FOOT_SIDE_PX + FOOT_BELL_OUTSET_PX;
+  const slotRight = () => bellRight() - FOOT_BELL_PX - FOOT_ROW_GAP_PX - FOOT_PAGES_PX - FOOT_ROW_GAP_PX;
+  // Where the next rail row starts, above the foot's bottom.
+  let below = ME_TRIGGER_PX + FOOT_RAIL_GAP_PX;
+  riders.forEach(({ control, size }, index) => {
+    const under = below;
+    below += size + FOOT_RAIL_GAP_PX;
+    const pages = control === bell ? bell.previousElementSibling : null;
+    const passed = pages && !pages.hasAttribute('data-me-slot') ? (pages as HTMLElement) : null;
+    const way = rideOntoRail(control, passed, progress, railLayout, () => {
+      const after = slotted.length - 1 - index;
+      const right = control === bell ? bellRight() : slotRight() - after * (FOOT_BUTTON_PX + FOOT_ROW_GAP_PX);
+      return {
+        x: SIDEBAR_RAIL_PX / 2 - (right - size / 2),
+        // In the row every control is centred on my avatar's button.
+        y: -(under + size / 2 - ME_TRIGGER_PX / 2),
+      };
+    });
+    // The leftmost rider in the row comes over my name's end.
+    if (index === 0 && control !== bell && name) {
+      // Its left edge now: from its rail place, back along the part of the way it has not gone.
+      const left = SIDEBAR_RAIL_PX / 2 - size / 2 - way * progress;
+      const room = left - FOOT_ROW_GAP_PX - ME_NAME_LEFT_PX;
+      name.style.clipPath = !railLayout && progress < 1 ? `inset(0 max(0px, calc(100% - ${room}px)) 0 0)` : '';
+    }
+  });
 }
 
 /** A page opened over the one you are on: lit while it shows, pressed again it returns to that one (togglePage). */
@@ -319,8 +352,8 @@ function PageToggle({ viewId, label, testId, children }: { viewId: 'automations'
 
 /**
  * The foot (界面减法 #46 #51): expanded, one row — my own avatar and name (the shell draws it, with its menu, into
- * MeSlot), then 已安排, 会话历史 and the bell; on the rail the bell above my avatar, on the avatars' axis. 已安排 and
- * 会话历史 are not on the rail. The layout changes where the rows take the rail's (@@@panel-track).
+ * MeSlot, along with the organization's entry and the update button), then 已安排, 会话历史 and the bell; on the rail all
+ * but 已安排 and 会话历史 stack above my avatar, on the avatars' axis. The layout changes where the rows take the rail's (@@@panel-track).
  */
 export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   const { translate } = useSessionMessages();
@@ -329,7 +362,7 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   const footRef = useSidebarProgressFollow<HTMLDivElement>(followFoot);
   return (
     <>
-    {/* @@@own-server - the rail has no room at the head's end, so the mark sits above the bell. */}
+    {/* @@@own-server - the rail has no room at the head's end, so the mark sits above the foot. */}
     {railLayout && <div className="gg-own-rail"><OwnServerButton size="md" /></div>}
     <div
       ref={footRef}

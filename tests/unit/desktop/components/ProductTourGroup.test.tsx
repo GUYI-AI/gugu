@@ -124,7 +124,7 @@ describe('first agent birth card', () => {
     host.turns = [quotaTurn(unrelatedId)]
     const h = await mount(sole, ['owner'], [card()])
     try {
-      expect(host.watch).toHaveBeenCalledWith('local', launch.sessionId, true, undefined, false, true)
+      expect(host.watch).toHaveBeenCalledWith('local', launch.sessionId, true, undefined, true)
       expect(h.container.textContent).toBe('waiting')
       host.turns = [quotaTurn(unrelatedId), quotaTurn(cardId)]
       await h.draw([card()])
@@ -145,7 +145,7 @@ describe('first agent birth card', () => {
       host.devices = [{ device_id: 'remote', is_online: false }]
       await h.draw([card('remote')])
       expect(readProductTourTask(chatId)?.run?.result).toMatchObject({ offline: true })
-      expect(host.watch).toHaveBeenLastCalledWith(null, null, false, undefined, false, false)
+      expect(host.watch).toHaveBeenLastCalledWith(null, null, false, undefined, false)
     } finally { h.cleanup() }
   })
 })

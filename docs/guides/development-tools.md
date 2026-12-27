@@ -59,3 +59,11 @@ env -u ELECTRON_RUN_AS_NODE -u VITE_DEV_SERVER_URL \
 生产构建仍会打包这些依赖。
 依赖是否完整入包、动态 `require`、ESM/CJS 互操作及资源路径，需要用生产构建产物验证；
 开发版运行成功不能替代这一步。原生模块在两种模式下都必须通过 Electron ABI 加载检查。
+
+改了 Windows 安装器（`build-resources/nsis/`），在 Windows 上手动跑一遍安装事务检查，CI 不跑它：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build\test-windows-install-transaction.ps1
+```
+
+它只用自己新建的临时目录和注册表键，结束后删掉，不碰已装的咕咕。
