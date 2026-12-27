@@ -6,7 +6,6 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { useAuth } from '@/store/auth'
 import { useChatStore } from '@/store/chatContext'
 import { chatService } from '../../lib/chat'
 import { groupJoinError } from '../../lib/groupAgentJoinService'
@@ -43,7 +42,6 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   const { identitiesById, sendMessageToChat } = useChatStore('identitiesById', 'sendMessageToChat')
-  const me = useAuth().user?.id
   const members = useMemo(() => new Set([...snapshot.humans.map((h) => h.id), ...snapshot.agents.map((a) => a.id)]), [snapshot.agents, snapshot.humans])
   const requests = useReplica(myAgentJoinRequests, [chatId])
   const [busy, setBusy] = useState(false)
@@ -115,9 +113,9 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
     : requests.state !== 'value' ? undefined
     : requests.value.get(id) === 'pending' ? t('group.picker.agentRequestPending')
     : requests.value.get(id) === 'rejected' ? t('group.picker.agentRequestRejected') : undefined
-  // Into a topic, someone outside the group joins it first; one's own agent just goes in (add_group_agent), so no note.
-  const note = (contact: ContactUser) => botNote(contact.id) ?? (contact.type === 'agent' ? requestNote(contact.id) : undefined)
-    ?? (topic && !members.has(contact.id) && !(contact.type === 'agent' && contact.owner_user_id === me) ? t('topic.joinsGroupFirst') : undefined)
+  // Into a topic, a person outside the group joins it first. Agents on offer are one's own: they just go in (add_group_agent).
+  const note = (contact: ContactUser) => contact.type === 'agent' ? botNote(contact.id) ?? requestNote(contact.id)
+    : topic && !members.has(contact.id) ? t('topic.joinsGroupFirst') : undefined
   const title = topic ? t('topic.inviteTitle') : t('group.picker.title')
   const requestsError = requests.state === 'error' ? groupPanelError(requests.error) : null
 

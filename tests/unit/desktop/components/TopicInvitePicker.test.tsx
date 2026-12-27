@@ -48,8 +48,7 @@ const { i18n } = await import('@/i18n')
 const joinsFirst = () => i18n.t('messaging:topic.joinsGroupFirst')
 const { pickerModel } = await import('@/components/member-picker/memberPickerModel')
 
-const agent = (id: string, owner: string, extra: Partial<ContactUser> = {}) =>
-  ({ id, display_name: id, avatar: null, type: 'agent', owner_user_id: owner, agent_public: owner === ME ? null : true, bio: null, desired_status: null, ...extra }) as ContactUser
+const ownAgent = (id: string) => ({ id, display_name: id, avatar: null, type: 'agent', owner_user_id: ME, bio: null, desired_status: null }) as ContactUser
 const human = (id: string): ContactUser => ({ id, display_name: id, avatar: null, type: 'human' })
 const snapshot: GroupCollabSnapshot = {
   humans: [ME, 'teammate', 'seated'].map((id) => ({ id, role: 'member', type: 'human', account_status: null })),
@@ -58,7 +57,7 @@ const snapshot: GroupCollabSnapshot = {
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
-  store.contacts = [agent('mine', ME), agent('public-agent', 'stranger'), human('teammate')]
+  store.contacts = [ownAgent('mine'), human('friend'), human('teammate')]
   vi.clearAllMocks()
   harness = createReactHarness()
 })
@@ -105,17 +104,17 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
 
   await clickElement(await source('people'))
   expect((await row('teammate')).textContent).not.toContain(joinsFirst())
-  // Agents from anywhere else: an outsider's public agent joins the group first; one's own just goes in.
-  for (const [id, note] of [['public-agent', true], ['mine', false]] as const) {
+  // Someone from outside the group joins it first; one's own agent just goes in.
+  for (const [id, note] of [['friend', true], ['mine', false]] as const) {
     await typeInto(field(), id)
     expect((await row(id)).textContent?.includes(joinsFirst())).toBe(note)
     await clickElement(await row(id))
   }
   await confirm()
 
-  // Outside the group: its invitation first. Mine joins at once (add_group_agent); the public agent waits for its owner.
+  // Outside the group: its invitation first. Mine joins at once (add_group_agent); the contact has yet to accept.
   await vi.waitFor(() => expect(store.sendMessageToChat).toHaveBeenCalledTimes(1))
-  expect(store.inviteGroupMember.mock.calls.map(([, id]) => id).sort()).toEqual(['mine', 'public-agent'])
+  expect(store.inviteGroupMember.mock.calls.map(([, id]) => id).sort()).toEqual(['friend', 'mine'])
   const [topicId, , options] = store.sendMessageToChat.mock.calls[0] as [string, string, { toUserIds: string[] }]
   expect(topicId).toBe('topic')
   expect(options.toUserIds.sort()).toEqual(['mine', 'teammate', 'their-agent-in-group'])
