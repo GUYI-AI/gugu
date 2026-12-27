@@ -23,9 +23,10 @@ beforeEach(() => {
 })
 afterEach(() => { harness.cleanup(); vi.unstubAllGlobals() })
 
-async function draw({ readSeq, hoursAgo = 0, wakes = ['bot-1'], mobile = false }: { readSeq: number; hoursAgo?: number; wakes?: string[]; mobile?: boolean }) {
+async function draw({ readSeq, hoursAgo = 0, wakes = ['bot-1'], mobile = false, archived = [] }: { readSeq: number; hoursAgo?: number; wakes?: string[]; mobile?: boolean; archived?: string[] }) {
   // The server's answer of who it still waits on: an agent no instance holds, never a bot (no host is asked to deliver to it).
   const sent = message({ id: 'sent', seq: 10, is_mine: true, sender_user_id: 'me', content: 'hello', wakes, waiting_agents: wakes.filter((id) => id !== 'bot-1'),
+    delivery_blocks: archived.map((agent_user_id) => ({ agent_user_id, reason: 'agent_archived' as const })),
     created_at: new Date(Date.now() - hoursAgo * HOUR).toISOString() })
   const seqs = { 'bot-1': readSeq, 'agent-1': 0 }
   let receipt: ReturnType<ReturnType<typeof useReadReceiptPanel>['receiptOf']> = null
@@ -71,4 +72,10 @@ it('a bot and an agent count together; only the agent can be undelivered', async
   expect(await draw({ readSeq: 10, wakes: ['bot-1', 'agent-1'] })).toEqual({
     ring: 'Read by 1, unread by 1', notice: ['Planner: instance not running, not delivered'], readers: ['Juice'], unreaders: [['Planner', true]],
   })
+})
+
+it('an agent archived after the server recorded the wait is said once, as archived', async () => {
+  const drawn = await draw({ readSeq: 9, wakes: ['agent-1'], archived: ['agent-1'] })
+  expect(drawn.notice).toEqual(['Planner: archived, not delivered'])
+  expect(drawn.unreaders).toEqual([['Planner', false]])
 })

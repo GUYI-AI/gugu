@@ -10,7 +10,7 @@ import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEven
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
-import { deriveMessageSendState, deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
+import { deriveMessageSendState, deriveReadReceipt, stillWaitingAgents, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { TopicAttention } from './GroupTopicsRows'
@@ -222,7 +222,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
       groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: !!nextRow.newFeedback || shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
-      undeliveredTo: msg.waiting_agents?.filter((agentId) => props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
+      undeliveredTo: stillWaitingAgents(msg).filter((agentId) => props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent

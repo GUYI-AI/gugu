@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
+import { deriveReadReceipt, stillWaitingAgents, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { memberShownName } from '@/components/memberProfileModels'
 import type { ReadReceiptMember } from '@/components/ReadReceiptPopover'
@@ -27,7 +27,7 @@ export function useReadReceiptPanel({ chatId, messages, memberReadSeqs, memberPr
       messageReaders: message.readers?.length ? { [message.id]: new Set(message.readers) } : {},
     })
     if (!receipt) return null
-    const undelivered = new Set(message.waiting_agents)
+    const undelivered = new Set(stillWaitingAgents(message))
     const toMember = (id: string): ReadReceiptMember => {
       const profile = memberProfiles[id]
       return { id, displayName: profile ? memberShownName(profile) : id, avatar: profile?.avatar ?? null, isAgent: profile?.type === 'agent', agentStatus: profile?.agentStatus, undelivered: undelivered.has(id) }

@@ -110,6 +110,12 @@ export interface MessageRecipientFacts {
   joins?: Readonly<Record<string, number>>
 }
 
+/** The agents a message still waits for: the server's `waiting_agents` without those that refused it. The server leaves a
+ * wait in place when the refusal arrives after it (a session archived while its host was offline). */
+export function stillWaitingAgents({ waiting_agents, delivery_blocks }: Pick<MessageItem, 'waiting_agents' | 'delivery_blocks'>): string[] {
+  return (waiting_agents ?? []).filter((id) => !delivery_blocks?.some((block) => block.agent_user_id === id))
+}
+
 function messageRecipientIds(message: MessageItem, memberIds: readonly string[], facts: MessageRecipientFacts): string[] | null {
   const woken = facts.wakes.get(message.id)
   if (!woken && memberIds.some((id) => facts.agentIds.has(id))) return null
