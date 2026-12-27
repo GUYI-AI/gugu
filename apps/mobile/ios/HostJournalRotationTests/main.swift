@@ -52,7 +52,7 @@ import Foundation
             try require((disk["jobs"] as? [String: Any])?[next.jobId] != nil, "Late receipt deleted replacement job")
             try require(try replacement.calls(jobId: oldContext.jobId).first?["status"] as? String == "completed", "Replacement did not read late receipt")
             if scenario == "replacement_write_preserves_late_receipt" {
-                try replacement.record(next, event: ["type": "rotation_followup"], messages: nil)
+                try replacement.record(next, event: ["type": "message_end"], messages: nil)
                 disk = try snapshot(root, owner)
             }
             let saved = (disk["calls"] as? [String: [String: Any]])?[write.requestId]

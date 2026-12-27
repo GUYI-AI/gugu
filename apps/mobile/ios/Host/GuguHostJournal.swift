@@ -176,29 +176,50 @@ final class GuguHostJournal {
     func record(_ context: GuguHostContext, event: [String: Any], messages: [[String: Any]]?) throws {
         try lock.lock(); defer { lock.unlock() }
         try checkActive(context)
-        try updateJob(context.jobId) { job in
-            var events = job["events"] as? [[String: Any]] ?? []
-            events.append(event)
-            job["events"] = events
-            if event["type"] as? String == "tool_execution_end", job["status"] as? String == "needs_user" {
-                job["status"] = "running"
-            }
-            if let messages { job["messages"] = messages }
+        let drawn = event["type"] as? String == "message_end"
+        let answered = try event["type"] as? String == "tool_execution_end" && job(context.jobId)["status"] as? String == "needs_user"
+        // Nothing else is read back.
+        guard drawn || answered || messages != nil else { return }
+        try update { next in
+            var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
+            guard var job = jobs[context.jobId] else { throw Self.failure("invalid_args", "Unknown task") }
+            if drawn { job["events"] = (job["events"] as? [[String: Any]] ?? []) + [event] }
+            if answered { job["status"] = "running" }
+            jobs[context.jobId] = job
+            if let messages { Self.hold(messages, on: context.jobId, in: &jobs) }
+            next["jobs"] = jobs
+        }
+    }
+
+    /// @@@one-transcript - A turn's transcript begins with the one it continued from, so the newest holds the earlier
+    /// ones: a copy it begins with is dropped in the same write. One it does not begin with is nowhere else, and stays.
+    private static func hold(_ messages: [[String: Any]], on id: String, in jobs: inout [String: [String: Any]]) {
+        jobs[id]?["messages"] = messages
+        guard let binding = jobs[id]?["context"] as? [String: Any], let order = jobs[id]?["admissionSequence"] as? Int else { return }
+        for (earlier, job) in jobs where earlier != id && (job["admissionSequence"] as? Int ?? .max) < order {
+            guard let other = job["context"] as? [String: Any], other["sessionId"] as? String == binding["sessionId"] as? String,
+                  other["contextEpoch"] as? String == binding["contextEpoch"] as? String,
+                  let copy = job["messages"] as? [[String: Any]], copy.count <= messages.count,
+                  (copy as NSArray).isEqual(to: Array(messages.prefix(copy.count))) else { continue }
+            jobs[earlier]?["messages"] = nil
         }
     }
 
     func finish(_ context: GuguHostContext, result: [String: Any]) throws {
         try validate(context)
-        try updateJob(context.jobId) { job in
+        try update { next in
+            var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
+            guard var job = jobs[context.jobId] else { throw Self.failure("invalid_args", "Unknown task") }
             guard let binding = job["context"] as? [String: Any], try Self.context(binding) == context else {
                 throw Self.failure("stale_context", "Cannot finish a different task turn")
             }
-            if job["status"] as? String != "cancelled" {
-                job["status"] = result["status"]
-                job["text"] = result["text"] ?? ""
-                job["error"] = result["error"]
-                job["messages"] = result["messages"] ?? job["messages"]
-            }
+            guard job["status"] as? String != "cancelled" else { return }
+            job["status"] = result["status"]
+            job["text"] = result["text"] ?? ""
+            job["error"] = result["error"]
+            jobs[context.jobId] = job
+            if let messages = result["messages"] as? [[String: Any]] { Self.hold(messages, on: context.jobId, in: &jobs) }
+            next["jobs"] = jobs
         }
     }
 
@@ -417,8 +438,11 @@ final class GuguHostJournal {
         let job = try self.job(jobId)
         let messages = job["messages"] as? [[String: Any]] ?? []
         let calls = (state["calls"] as? [String: [String: Any]] ?? [:]).values.filter { $0["jobId"] as? String == jobId }
-        var result: [[String: Any]] = []
+        // Tools run one after another, so a result that is missing belongs to a later call than every saved one: recovered
+        // results go after them, and what was saved stays the beginning of what continues.
+        var result: [[String: Any]] = [], recoveries: [[String: Any]] = []
         for (index, message) in messages.enumerated() {
+            if message["role"] as? String != "toolResult" { result += recoveries; recoveries = [] }
             result.append(message)
             guard message["role"] as? String == "assistant" else { continue }
             let toolCalls = (message["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "toolCall" }
@@ -430,12 +454,13 @@ final class GuguHostJournal {
                 let receipt = call?["receipt"] as? [String: Any]
                 let recovered = receipt ?? Self.failure(call?["mutationClaimed"] as? Bool == true ? "execution_unknown" : "interrupted",
                     "Previous process stopped before a confirmed result. Do not automatically repeat a device write.").envelope
-                result.append(["role": "toolResult", "toolCallId": callId, "toolName": name,
+                recoveries.append(["role": "toolResult", "toolCallId": callId, "toolName": name,
                     "content": [["type": "text", "text": try GuguJavaScriptRuntime.json(recovered)]],
                     "isError": recovered["ok"] as? Bool != true, "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
                     "details": ["source": "native_journal_recovery", "requestId": call?["requestId"] ?? NSNull()]])
             }
         }
+        result += recoveries
         // Nothing is saved after a stop, so the reply it cut off is missing here. The runtime tells the model what this record means.
         if job["status"] as? String == "cancelled", let last = result.last, last["role"] as? String != "assistant" {
             result.append(["role": "assistant", "content": [[String: Any]](), "stopReason": "aborted", "timestamp": Int64(Date().timeIntervalSince1970 * 1000)])
