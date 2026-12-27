@@ -191,16 +191,19 @@ describe('shared projection surface in Chromium', () => {
     expect(s.input.value).toBe('');
   });
 
-  it('focus loss replaces the input generation and requires a fresh picture', async () => {
+  it('focus loss hands the source back once and keeps the picture', async () => {
     const s = await setup();
     await s.paint();
     s.input.focus();
     s.input.blur();
-    expect(s.watches()).toBe(2);
-    expect(s.input.disabled).toBe(true);
-    s.emit({ type: 'frame', generation: 'a', frame: { sequence: 2, width: 1, height: 1, mime: 'image/png', data: 'YQ==' } });
-    expect(s.input.disabled).toBe(true);
-    await s.paint();
+    // Nothing was sent from here, so there is nothing to hand back.
+    expect(s.packets.filter(packet => packet.type === 'release')).toEqual([]);
+    s.input.focus();
+    s.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    s.input.blur();
+    window.dispatchEvent(new FocusEvent('blur'));
+    expect(s.packets.filter(packet => packet.type === 'release')).toEqual([{ type: 'release', generation: 'a' }]);
+    expect(s.watches()).toBe(1);
     expect(s.input.disabled).toBe(false);
   });
 

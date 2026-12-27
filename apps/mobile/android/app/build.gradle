@@ -60,7 +60,8 @@ def guguVersionCode = ((guguVersionNumbers[0] ?: '0') as int) * 10000 \
 def guguUpdateFeeds = new JsonSlurper().parseText(rootProject.file("../../desktop/electron/updateFeeds.json").text)
 def guguUpdateChannel = guguIsBeta ? "beta" : "stable"
 def guguUpdateManifestUrl = (guguIsBeta ? guguUpdateFeeds.androidBeta : guguUpdateFeeds.androidStable) as String
-if (!guguUpdateManifestUrl?.startsWith("https://")) {
+def guguReleaseManifestUrl = guguUpdateFeeds.androidStableRelease as String
+if (!guguUpdateManifestUrl?.startsWith("https://") || !guguReleaseManifestUrl?.startsWith("https://")) {
     throw new GradleException("updateFeeds.json 里没有 ${guguUpdateChannel} 线的安卓清单地址(androidStable / androidBeta)")
 }
 def guguBuildDistribution = (System.getenv("GUGU_BUILD_DISTRIBUTION")?.trim()) ?: "local"
@@ -130,6 +131,8 @@ android {
         manifestPlaceholders.guguDbHost = guguDbHost.replaceFirst(/:\d+$/, "")
         buildConfigField "String", "GUGU_UPDATE_CHANNEL", "\"${guguUpdateChannel}\""
         buildConfigField "String", "GUGU_UPDATE_MANIFEST_URL", "\"${guguUpdateManifestUrl}\""
+        // One stable release's own manifest, {version} filled in (capacitorAppUpdate.ts @@@client-limit).
+        buildConfigField "String", "GUGU_RELEASE_MANIFEST_URL", "\"${guguReleaseManifestUrl}\""
         buildConfigField "String", "GUGU_BUILD_DISTRIBUTION", "\"${guguBuildDistribution}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

@@ -177,7 +177,7 @@ export async function createOptions(): Promise<CreateSessionResult<SessionpageSe
     projects.sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? ''));
     return {
       ok: true,
-      value: { projects, harnesses: await harnessOptions(), lastUsed: await lastUsedCreateSelection() },
+      value: { projects, harnesses: await harnessOptions(), supportsExpert: true, lastUsed: await lastUsedCreateSelection() },
     };
   } catch (error) {
     return fail('create_options_failed', (error as Error)?.message ?? String(error));
@@ -530,6 +530,9 @@ async function createSessionSteps(
   request: SessionpageSessionCreateRequest,
   deps: CreateSessionDeps
 ): Promise<CreateSessionResult<CreatedSession>> {
+  if (request.expertId !== undefined && (typeof request.expertId !== 'string' || !request.expertId.trim() || request.expertId.startsWith('market:'))) {
+    return fail('invalid_request', 'An expert must be installed on the account before creating an agent');
+  }
   const firstTurn = requestedFirstTurn(request);
   if (!firstTurn.ok) return firstTurn;
   const { prompt, words, fileNames, titleSource } = firstTurn.value;
@@ -640,6 +643,7 @@ async function createSessionSteps(
         projectId,
         sessionConfig: { version: '1', name: randomSessionName(), initialSession },
         workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId } },
+        ...(request.expertId ? { birthExpert: { expertId: request.expertId } } : {}),
         // 派的任务进群坐任务座位(不发入群提示),与桌面派任务同一口径。
         ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(agentCardChatId) } } : {}),
       };

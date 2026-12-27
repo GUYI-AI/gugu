@@ -550,6 +550,20 @@ export default {
     "welcome": "欢迎来到{{brand}}",
     "subtitle": "登录你的账号，开始与 AI 协作",
     "emailLabel": "邮箱",
+    "phone": {
+      "label": "手机号",
+      "placeholder": "手机号",
+      "usePhone": "用手机号登录",
+      "useEmail": "用邮箱登录",
+      "invalid": "请填写中国大陆手机号",
+      "linkHint": "已有邮箱账号？请先用邮箱登录，再到账号页绑定手机号。",
+      "change": "换手机号",
+      "checkDigits": "验证码不正确，请检查短信中的 6 位数字后重试",
+      "tooSoon": "请 {{seconds}} 秒后再试",
+      "limitMinutes": "发送太频繁，请 {{minutes}} 分钟后再试",
+      "limitHours": "发送太频繁，请 {{hours}} 小时后再试",
+      "smsUnavailable": "短信暂时发不出去，请稍后重试"
+    },
     "signup": {
       "start": "新用户注册",
       "back": "返回登录",
@@ -629,6 +643,10 @@ export default {
       "unconfirmed": "结果未确认"
     },
     "agents": "智能体",
+    "experts": "专家",
+    "expertComputer": "请选一台已支持专家功能的电脑。",
+    "expertRemoved": "这位专家已移除。请重新安装，或点 × 取消选择。",
+    "expertPending": "这份草稿有未完成的创建请求，处理后再使用专家。",
     "apps": "应用",
     "connectors": "连接器",
     "skills": "技能",

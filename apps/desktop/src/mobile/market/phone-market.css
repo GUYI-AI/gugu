@@ -5,7 +5,13 @@
   gap: 12px;
 }
 
+.phone-market-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 .phone-market-tabs [role="tablist"] {
+  min-width: max-content;
   justify-content: space-between;
   background: var(--muted);
   border-radius: var(--radius-surface);
@@ -13,7 +19,8 @@
 }
 
 .phone-market-tabs [role="tab"] {
-  flex: 1 1 0;
+  flex: 1 0 auto;
+  white-space: nowrap;
   justify-content: center;
   min-height: 36px;
 }

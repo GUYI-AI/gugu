@@ -4,8 +4,8 @@ import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
 import { messageForUser } from '../../lib/userFacingError'
 
 /**
- * #3934 A group's webhooks, for its owner or admins (the database refuses anyone else). The manage page, the list and a
- * webhook's page read this one entry. Memory only (no `persist`): every row carries its token.
+ * #3934 A group's or group topic's webhooks, for the group's owner or admins (the database refuses anyone else). The entry
+ * row, the list and a webhook's page read this one entry. Memory only (no `persist`): every row carries its token.
  */
 const groupWebhookList = replica({
   name: 'groupWebhooks',
@@ -41,6 +41,8 @@ export function useGroupWebhooks(chatId: string) {
 
   return {
     hooks: valueOf(reading) ?? null,
+    /** The server does not take this chat as a webhook destination of mine (a topic, on one without topic webhooks). */
+    refused: readError?.message === 'group_manager_required',
     error: changeError ?? (readError ? messageForUser(readError) : null),
     create: (name: string, targetUserIds: readonly string[]) => change((hooks) => hooks.create(chatId, name, targetUserIds)),
     update: (hook: GroupWebhook, next: { name?: string; targetUserIds?: readonly string[] }) => change((hooks) => hooks.update(hook.id, next)),

@@ -3,16 +3,25 @@ import path from 'node:path'
 import { createLogger } from '../lib/logger'
 import { ifPresent, removeStoredFile } from '../server/stored-path'
 import { checkedAccountId } from './account-processes'
-import type { ListedPageSignIn, PageSpace } from '../../shared/account-process-mode'
+import type { ListedPageSignIn, PageSpace, ReachableSpace } from '../../shared/account-process-mode'
 import { dataPath } from '@gugu/core/local/state/localData'
 
 /** One signed-in account's page sign-in, as the window keeps it. */
 export type PageSignIn = { accountId: string; email: string | null; accessToken: string; refreshToken: string }
 
+function readReach(value: unknown): ReachableSpace[] {
+  if (!Array.isArray(value)) throw new Error('The spaces an account can enter are a list')
+  return value.slice(0, 100).map((entry: unknown) => {
+    const { accountId, name, key } = (entry ?? {}) as Partial<Record<'accountId' | 'name' | 'key', unknown>>
+    if (typeof accountId !== 'string' || typeof name !== 'string' || typeof key !== 'string') throw new Error('A space an account can enter is an account, a name and a key')
+    return { accountId: accountId.slice(0, 64), name: name.slice(0, 200), key: key.slice(0, 200) }
+  })
+}
+
 export function readPageSpace(value: unknown): PageSpace {
-  const raw = value as { kind?: unknown; name?: unknown } | null
+  const raw = value as { kind?: unknown; name?: unknown; reach?: unknown } | null
   if (!raw || (raw.kind !== 'personal' && raw.kind !== 'organization') || (raw.name !== null && typeof raw.name !== 'string')) throw new Error('A space is a kind (personal or organization) and a name')
-  return { kind: raw.kind, name: raw.name === null ? null : raw.name.slice(0, 200) }
+  return { kind: raw.kind, name: raw.name === null ? null : raw.name.slice(0, 200), ...(raw.reach === undefined ? {} : { reach: readReach(raw.reach) }) }
 }
 
 /**
@@ -73,6 +82,12 @@ export function createPageSignIns(userData: string) {
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
       writeFile(fileOf(signIn.accountId), JSON.stringify({ accessToken: signIn.accessToken, refreshToken: signIn.refreshToken }))
       writeFile(rowFileOf(signIn.accountId), JSON.stringify({ email: signIn.email }))
+    },
+    /** The page renewed the sign-in of a kept account it does not show (sessionCoordinator.enterThrough). */
+    renewed(accountId: string, tokens: { accessToken: string; refreshToken: string }): void {
+      // One signed out or forgotten meanwhile stays so.
+      if (!ifPresent(() => fs.statSync(fileOf(accountId)))) return
+      writeFile(fileOf(accountId), JSON.stringify({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken }))
     },
     open(accountId: string): PageSignIn | null {
       const kept = ifPresent(() => fs.readFileSync(fileOf(accountId), 'utf8'))

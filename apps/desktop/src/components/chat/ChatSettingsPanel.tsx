@@ -25,7 +25,7 @@ import { useCloseTopic } from './useCloseTopic'
 import { useFocusedFieldAboveKeyboard } from './useFocusedFieldAboveKeyboard'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { AgentDmWebhookPages } from './AgentDmWebhookPages'
-import { DmWebhookEntry } from './DmWebhookEntry'
+import { WebhookEntry } from './WebhookEntry'
 import { ownAgentPeer } from './dmWebhookPeer'
 import { DetailsGroupTitle, DetailsPage } from '../details/DetailsParts'
 import { TopicDetailsMain } from './TopicDetailsMain'
@@ -50,7 +50,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, peerControls
       <AgentDmWebhookPages key={activeChat.id} chatId={activeChat.id} agentName={ownAgent.displayName} onBack={() => setWebhooksFor(null)} />
     </DetailsPage>
   )
-  const webhookEntry = ownAgent && <DmWebhookEntry chatId={activeChat.id} onOpen={() => setWebhooksFor(activeChat.id)} />
+  const webhookEntry = ownAgent && <WebhookEntry chatId={activeChat.id} onOpen={() => setWebhooksFor(activeChat.id)} testId="dm-settings-webhooks" />
   // Topics open on details unless the phone explicitly requested the roster.
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {
     const sourceChatId = activeChat.source_chat_id

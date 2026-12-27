@@ -2,7 +2,7 @@ import type { GroupAdminRpcClient } from './groupAdmin'
 
 // #3934 群 Webhook:外部系统拿地址往群里发消息,不占账号、不算成员(设计 gugu-dev#1529,后端 gugu-supabase #420)。
 // 人和 agent 共用这一份:actor 是「以谁的身份」,由已登录的 App 或可信的 MCP 会话给(❌ 模型参数),数据库只放行
-// 该群的群主或管理员(owner 11-26 21:39:管理员 agent 跟人一样能建)。owner 11-26 定「随时复制」:口令随行返回。
+// 该群的群主或管理员(owner 11-26 21:39:管理员 agent 跟人一样能建)。群里的话题有自己的 Webhook(gugu-backend#66):chatId 给话题,权限仍看来源群。owner 11-26 定「随时复制」:口令随行返回。
 // 指向存在 Webhook 上(owner 11-26 21:28):调地址的一方改不了;不指向就按收听规则,谁开着主动收听谁收到。
 
 export const GROUP_WEBHOOK_NAME_MAX = 32

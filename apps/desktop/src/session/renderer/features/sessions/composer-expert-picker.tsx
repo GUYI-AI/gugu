@@ -5,8 +5,8 @@ import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { RowHoverCard } from '@/components/ui/RowHoverCard';
 import { RowHoverCardController, useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
-import { expertMatches, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
-import { useExpertCatalog } from '@renderer/features/apps/market-experts';
+import type { Expert, ExpertCatalog } from '@/lib/experts';
+import { useExpertPickerList } from '@renderer/features/apps/market-experts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 
@@ -64,14 +64,9 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
   disabled?: boolean;
 }) {
   const { translate } = useSessionMessages();
-  const catalog = useExpertCatalog();
   const [kind, setKind] = useState<'expert' | 'team'>('expert');
   const [query, setQuery] = useState('');
-  const categoryLabel = (category: Expert['category']) => translate(`expert.category.${category}` as 'expert.category.engineering');
-  const rows = useMemo(() => {
-    if (!catalog) return [];
-    return usedFirst(catalog, catalog.experts.filter((expert) => expert.kind === kind && expertMatches(catalog, expert, query, categoryLabel)));
-  }, [catalog, kind, query]);
+  const { catalog, rows } = useExpertPickerList(kind, query);
   const counts = useMemo(() => ({
     expert: catalog?.experts.filter((expert) => expert.kind === 'expert').length ?? 0,
     team: catalog?.experts.filter((expert) => expert.kind === 'team').length ?? 0,

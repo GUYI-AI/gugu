@@ -6,6 +6,11 @@ import { isOAuthCallback, parseOAuthCallback } from '../../../../apps/desktop/sh
 import { OpenedLinkInbox } from '../../../../apps/desktop/shared/opened-link-inbox'
 import { OpenedLinkMailbox } from '../../../../apps/desktop/electron/opened-link-mailbox'
 
+vi.mock('@gugu/edition/shared', async original => {
+  const actual = await original<typeof import('@gugu/edition/shared')>()
+  return { ...actual, edition: { ...actual.edition, isAccountLink: (link: string) => link.includes('invitation_token') } }
+})
+
 const redirectTo = 'gugu-beta://auth/callback'
 const verifierKey = 'sb-main-code-verifier'
 const existingUserId = '92967f1c-6d19-4d92-a2d0-e38caf7377b7'
@@ -65,6 +70,17 @@ describe('OAuth callback boundary', () => {
     expect(navigation).not.toHaveBeenCalled()
     inbox.subscribe('navigation', navigation)
     expect(navigation).toHaveBeenCalledExactlyOnceWith('gugu-beta://ext/notes/main')
+  })
+  it('gives an account link to the watchers only, so signing in does not open it again', () => {
+    const inbox = new OpenedLinkInbox()
+    const watched = vi.fn(), navigation = vi.fn()
+    inbox.push('gugu-beta://team/invite#invitation_token=cold')
+    inbox.watch(watched)
+    inbox.push('gugu-beta://team/invite#invitation_token=running')
+    inbox.subscribe('navigation', navigation)
+    inbox.push('gugu-beta://team/invite#invitation_token=signed-in')
+    expect(watched.mock.calls.flat()).toEqual(['cold', 'running', 'signed-in'].map(token => `gugu-beta://team/invite#invitation_token=${token}`))
+    expect(navigation).not.toHaveBeenCalled()
   })
   it('retains desktop callbacks until the renderer takes them, across cold/window reload boundaries', () => {
     const notify = vi.fn(), inbox = new OpenedLinkMailbox(notify)
