@@ -31,11 +31,6 @@
   },
   {
     "rule": "cast-any",
-    "file": "packages/session-chat-ui/src/tests/perf/harness.tsx",
-    "count": 4
-  },
-  {
-    "rule": "cast-any",
     "file": "packages/session-chat-ui/src/tests/row-slot-after-commit.contract.test.tsx",
     "count": 2
   },
