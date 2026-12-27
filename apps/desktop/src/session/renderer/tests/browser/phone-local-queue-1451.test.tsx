@@ -98,6 +98,25 @@ it('lists only the person\'s own words for a phone host without a view, and draw
   expect(harness.container.textContent).not.toContain('gugu_delivery')
 })
 
+// A stop holds what others sent too: a host that gives its view lists it above the composer, as a computer does.
+it('lists a delivery a phone host holds after a stop in the queue above the composer', async () => {
+  await page.viewport(390, 844)
+  const delivery = renderDeliveryEnvelope({ route: 'session-direct', from: 'Remote sender', fromType: 'agent', fromId: 'session:sender', messageId: 'msg:incoming', at: 'now', content: 'Instruction from another agent' })
+  const timeline = { ...emptyAgentWatchTimeline(), queuedPrompts: [{ id: 'other', text: delivery }] }
+  life.view = { sessionId: 'session', version: 1, kind: 'ready', stage: null, hold: 'user-stop', failure: null, lastExit: null, nativeSession: null,
+    pending: { count: 1, items: [{ seq: 0, messageId: 'other', text: delivery, preview: delivery, kind: 'session-direct', sentAt: 1, held: true, state: 'queued', failure: null }] } }
+  const own = state()
+  own.accountId = 'owner'; own.rows = EMPTY; own.valid = () => true
+  harness = createReactHarness()
+  harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
+  await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" phoneHost
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
+  await until('the held delivery waits in the queue', () => !!harness.container.querySelector('[data-queued-prompt-id="other"]'))
+  // A row the page only knows from the view is locked: nothing on it lets the person send it or take it back.
+  expect(harness.container.querySelector('[data-queued-prompt-id="other"] [data-locked]')).toBeNull()
+})
+
 // A read taken before Save can arrive after it, still saying the message is being edited. The composer then has the draft put
 // into it again, which is not the person typing.
 it('writes nothing when a late read reopens a queued edit that was just saved', async () => {

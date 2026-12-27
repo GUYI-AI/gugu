@@ -13,6 +13,7 @@ import type { Readable } from '@/lib/selectStore';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { resendNativeInputByPerson } from '@/lib/nativeInputResend';
+import { hostHasNoLifeView } from '@renderer/features/sessions/old-phone-host';
 
 // Versions only compare within one machine and one link epoch (a restarted host counts from 1 again), so a link coming
 // back drops that machine's views.
@@ -96,8 +97,7 @@ export function watchLife(route: LifeRoute, sessionId: string | null, wanted: ()
   };
 }
 
-/** A failure in this epoch is said next to the view mirrored so far (❌ dropped). `unknown_method` is none: a host without
- * this read (a phone that has not updated) has no view to give. */
+/** A failure in this epoch is said next to the view mirrored so far (❌ dropped). */
 export async function readLifeVia(route: LifeRoute, sessionId: string): Promise<LifeView> {
   const epoch = machines.get(route.key)?.epoch;
   const key = viewKey(route.key, sessionId);
@@ -106,7 +106,7 @@ export async function readLifeVia(route: LifeRoute, sessionId: string): Promise<
     if (machines.get(route.key)?.epoch === epoch) accept(route.key, view);
     return views.get(key) ?? view;
   } catch (error) {
-    const unread = (error as { code?: unknown }).code !== 'unknown_method' && machines.get(route.key)?.epoch === epoch;
+    const unread = !hostHasNoLifeView(error) && machines.get(route.key)?.epoch === epoch;
     if (unread) runInAction(() => { failures.set(key, error instanceof Error ? error.message : String(error)); });
     throw error;
   }
