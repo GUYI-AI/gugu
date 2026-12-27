@@ -69,6 +69,8 @@ type RawRunnerCommand = Pick<RunnerCommand, 'runner' | 'args'>
 type ParsedSource = ts.SourceFile & { parseDiagnostics: ts.DiagnosticWithLocation[] }
 
 const TEST_ROOTS = ['tests/e2e', 'tests/integration']
+// The iOS runner (scripts/test/ios.mts) runs every suite here except the ones the manifest exempts.
+const SWIFT_SUITE_ROOT = 'apps/mobile/ios/HostValidation/'
 export const NO_NEW_E2E: string = '❌ 不再新增 e2e 用例;验收证据写成单元测试(必要时把被测逻辑重构成可注入依赖的纯函数)。'
   + 'tests/e2e/ 只留 workflow_dispatch 全套 CI 真跑的那几条,且不接受豁免(#6270)'
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/
@@ -978,7 +980,7 @@ export function auditCoverage({
       || path.posix.isAbsolute(spec)
       || path.posix.normalize(spec) !== spec
       || spec.includes('\\')
-      || !TEST_ROOTS.some((testRoot) => spec.startsWith(`${testRoot}/`))) {
+      || ![...TEST_ROOTS.map((testRoot) => `${testRoot}/`), SWIFT_SUITE_ROOT].some((prefix) => spec.startsWith(prefix))) {
       errors.push(`${label} contains invalid repo-relative spec path ${JSON.stringify(spec)}`)
       return false
     }
@@ -1052,7 +1054,8 @@ export function auditCoverage({
     }
   }
   for (const [spec, registration] of registrations) {
-    if (!discoveredSet.has(spec)) errors.push(`stale ${registration}: ${spec} is not a discovered test declaration`)
+    const declared = spec.startsWith(SWIFT_SUITE_ROOT) ? existsSync(path.join(root, spec)) : discoveredSet.has(spec)
+    if (!declared) errors.push(`stale ${registration}: ${spec} is not a discovered test declaration`)
   }
 
   return { discovered, errors, groupCounts }
