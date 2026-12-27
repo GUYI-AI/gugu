@@ -19,10 +19,18 @@ export function editionDir(env = process.env) {
   return dir
 }
 
+/** Entries an edition may leave out; the personal one stands in, so the product can add a seam before an edition uses it. */
+const OPTIONAL_ENTRIES = ['boot']
+
 export function editionAliases(env = process.env) {
+  const dir = editionDir(env)
+  const optional = OPTIONAL_ENTRIES.map((name) => [`@gugu/edition/${name}`,
+    [join(dir, `${name}.ts`), join(PERSONAL_EDITION_DIR, `${name}.ts`)].find((file) => existsSync(file))])
+  // A longer alias comes first: the plain `@gugu/edition` one would claim its sub-paths.
   return {
+    ...Object.fromEntries(optional),
     '@gugu/edition-api': resolve(ROOT, 'apps/desktop/edition-api'),
-    '@gugu/edition': editionDir(env),
+    '@gugu/edition': dir,
   }
 }
 

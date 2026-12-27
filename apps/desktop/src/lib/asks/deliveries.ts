@@ -4,6 +4,7 @@ import { support } from '@/features/support/supportApi'
 import { rendererLogger } from '../log'
 import { replicaAccount } from '../replica'
 import { showGithubStarCard } from './githubStarCard'
+import { brand } from '../brand'
 import { busyReason } from './quiet'
 import { localDay, starDue, withDeliveryDay } from './rules'
 import { readRecord, saveDeliveryDays, saveStarOpened, saveStarShown } from './state'
@@ -33,6 +34,8 @@ export async function countDelivery(chatId: string): Promise<void> {
 
 /** A bad moment drops this chance; the next delivery opened brings another. */
 async function offerStar(userId: string): Promise<void> {
+  // An organization that set its own look does not send its members to this project.
+  if (!brand().repo) return
   // Read again: another device may have shown it during the pause.
   const { star, days } = await readRecord(true)
   if (replicaAccount().id !== userId || !starDue(star, days, localDay(Date.now()))) return
