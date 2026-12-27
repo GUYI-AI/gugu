@@ -725,6 +725,8 @@ describe('App-native presentation lease', () => {
     lease.layout(appRect);
     expect(appHost.children).toContain(view); expect(mainWindow.children).not.toContain(view);
     expect(view.bounds).toEqual(toDip(appRect, 1.5));
+    const drawnAt = toDip(appRect, 1.5);
+    expect(placement.origin()).toEqual({ x: drawnAt.x, y: drawnAt.y });
     const updated = { ...RECT, x: 99 };
     layoutBrowserPage({ browserId: 'b1', windowName: '', rect: updated, mode: 'shown' });
     expect(view.bounds).toEqual(toDip(appRect, 1.5));
@@ -734,6 +736,7 @@ describe('App-native presentation lease', () => {
     expect(placement.mountedInApp()).toBe(false);
     expect(mainWindow.children).toContain(view); expect(appHost.children).not.toContain(view);
     expect(view.bounds).toEqual(toDip(updated, 1)); expect(view.visible).toBe(true);
+    expect(placement.origin()).toEqual({ x: updated.x, y: updated.y });
     expect(view.webContents.loaded).toHaveLength(1);
   });
 });
