@@ -25,7 +25,7 @@ export function messagePreviewTopic(chatId: string, agentId: string): string {
   return `gugu:preview:${chatId}:${agentId}`;
 }
 
-/** working 栏的状态键(`agentRunningVerb.ts`)+ `messaging`(咕咕发消息工具)。 */
+/** 卡片上「此刻在做什么」的状态键;`messaging` 是咕咕发消息工具。 */
 export type MessagePreviewStateKey =
   | 'reading'
   | 'searching'

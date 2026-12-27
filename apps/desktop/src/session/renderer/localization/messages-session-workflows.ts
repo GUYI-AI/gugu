@@ -182,8 +182,6 @@ export const enUSSessionWorkflowMessages = {
   'session.remoteDeviceDraftKept': 'Your draft is kept.',
   'session.remoteDeviceTooOld': '{brand} on {device} needs an update. Open Settings → Devices to update it.',
 
-  'session.expandSidebar': 'Expand sidebar',
-  'session.collapseSidebar': 'Collapse sidebar',
   // 分隔条的无障碍名(PanelResizeHandle 的 aria-label)。从前两处都写死中文,英文界面读屏也念中文。
   'session.resizeSidebar': 'Resize sidebar',
   // #2642 内层栏(群 / 项目里「智能体 / 话题」那一列)右边缘的分隔条;叫法同它的收起钮(sidebar.collapseInner)。
@@ -217,7 +215,6 @@ export const enUSSessionWorkflowMessages = {
   'session.backToProject': 'Back to the group',
   'session.settingUpWorkspace': 'Preparing files…',
   'session.setUpWorkspaceFailed': 'Failed to prepare files',
-  'session.openProjectFailed': 'Failed to open folder',
   'session.newSessionMemoryNotSaved': 'Could not save defaults',
   'session.permissionNotApplied': 'The agent was already made, but could not be switched to “{mode}”: it still has “{kept}”, so it was not opened. Send again to create another one.',
   'session.manualReload': 'Restart this agent',
@@ -924,8 +921,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'session.remoteDeviceDraftKept': '草稿已保留。',
   'session.remoteDeviceTooOld': '{device} 上的{brand}需要更新，请在 设置 → 设备 中更新。',
 
-  'session.expandSidebar': '展开左侧栏',
-  'session.collapseSidebar': '收起左侧栏',
   'session.resizeSidebar': '调整侧栏宽度',
   'session.resizeInnerSidebar': '调整内层栏宽度',
 
@@ -956,7 +951,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'session.backToProject': '回到群',
   'session.settingUpWorkspace': '正在准备文件…',
   'session.setUpWorkspaceFailed': '准备文件失败',
-  'session.openProjectFailed': '打开文件夹失败',
   'session.newSessionMemoryNotSaved': '无法保存默认选项',
   'session.permissionNotApplied': '上次的智能体其实已经建好，但没能换成「{mode}」，还是「{kept}」，所以没有打开。再发会另建一个。',
   'session.manualReload': '重启此智能体',

@@ -19,7 +19,7 @@ import type { ComposerFolder } from './composer-device-folder-pickers';
 export type UnsentAgent = { projectId: string; sessionId: string };
 
 /** One try of a creation whose computer never answered: its agent may exist, made with these `words` and `files`. `queued`: they went with it. */
-export type UnansweredCreation = UnsentAgent & { cardId?: string; words: string | undefined; queued: boolean; files: readonly File[]; createMembers: () => void };
+export type UnansweredCreation = UnsentAgent & { cardId?: string; words: string | undefined; queued: boolean; files: readonly File[] };
 
 /** What was picked in the box for the task being written. */
 type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'sandbox' | 'folderSelection'>;
@@ -27,22 +27,10 @@ export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string;
 export type DraftContextSelection = { provider: AgentProviderId | null; choice: SessionContextChoice };
 
 /**
- * #2569 A first turn handed over from another box: the person already pressed send there (the expert team box, before
- * its new group existed). It carries context the agent gets and the person does not see, and what was picked in that box.
- * Kept until the task exists, so a retry carries it too.
+ * #2569 A first turn a first-screen card puts in this box: pressing the card was pressing send. Kept until the task
+ * exists, so a retry carries it too.
  */
 type ComposerHandoff = {
-  hiddenContext: string;
-  /** What that box had picked, so this one opens with the same (its provider is remembered the usual way). Absent: a press on this box's own page (a first-screen example). */
-  picked?: {
-    provider: AgentProviderId;
-    model: string | null;
-    platformModel: string | null;
-    effort: string | null;
-    permissionMode: GuguPermissionMode;
-    sessionView: SessionView;
-    sandbox?: boolean;
-  };
   /** Send it as soon as this box can. Cleared on the first attempt and when the person edits the words. */
   sendWhenReady: boolean;
   /** What a first-screen card put in the box: these words are not the person's typing. */
@@ -95,7 +83,7 @@ export class ComposerDraft {
   }
   /** The person is putting a file in: what a first-screen press has on its way is now theirs to send. */
   holdCardSend(): void {
-    if (this.handoff && !this.handoff.picked) this.handoff = { ...this.handoff, sendWhenReady: false };
+    if (this.handoff) this.handoff = { ...this.handoff, sendWhenReady: false };
   }
   setPrompt(text: string): void {
     const next = text.trim() ? text : '';
@@ -225,13 +213,4 @@ export const composerDrafts = {
   /** Whether the draft under this key is being sent; reading it never makes one. */
   creating: (key: string): boolean => drafts.get(key)?.creating ?? false,
   set(key: string, text: string): void { forKey(key).setPrompt(text); },
-  /** Move the object itself: a running request keeps the same lock, retry and error destination. */
-  moveToEmpty: action((from: string, to: string): void => {
-    if (from === to) return;
-    const source = drafts.get(from);
-    const destination = drafts.get(to);
-    if (!source || destination && (destination.prompt || destination.pending.length || destination.creating || destination.unsent.length || destination.unanswered.length)) return;
-    drafts.set(to, source);
-    drafts.delete(from);
-  }),
 };
