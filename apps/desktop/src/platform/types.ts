@@ -116,6 +116,18 @@ export type ChatNotificationPresentation = (
   update?: true
 }
 
+/** What Gugu stays in the background for. The host words its ongoing notification from these. */
+export interface BackgroundWatch {
+  /** Computers whose sessions are being watched. */
+  computers: number
+  /** New chat messages are being received. */
+  messages: boolean
+  /** An agent may use this phone. */
+  phone: boolean
+  /** The phone action running right now, by its name; null when none. */
+  action: string | null
+}
+
 export interface AppPlatform {
   accountClosure: AccountClosureNative
   accountClosureV2?: AccountClosureV2Native
@@ -225,19 +237,18 @@ export interface AppPlatform {
   requestSystemPermission: (permission: SystemPermission) => Promise<SystemPermissionState>
   openSystemPermissionSettings: (permission: SystemPermission) => Promise<boolean>
   /**
-   * 「后台守着」的开关:传一句话 = 开着并把这句话显示在常驻通知上;传 null = 关掉。
+   * 「后台守着」的开关:传一份事实 = 开着,常驻通知照它写;传 null = 关掉。
    *
    * 为什么需要它:实测(安卓 16)App 一切到后台,系统 5 秒内就把它的网断了 —— 每一次请求都在
    * 20 毫秒内被当场拒掉,不是超时;再过约一分钟连页面里的定时器都冻住。于是 agent 干完那一刻
    * 的推送根本到不了手机。安卓给的唯一交换条件是前台服务:挂一条用户看得见的常驻通知,
-   * 换一条不被掐的连接 —— 所以这个开关的参数就是那条通知上的话。
+   * 换一条不被掐的连接。
    *
    * 由 backgroundWatch 能力位把门;没有这个能力的宿主抛错,❌ 不静默 no-op
    * (静默 no-op 会让调用方以为守住了,而人收不到提醒时没有任何地方显形)。
    * 谁开谁负责关:它不记忆状态,页面卸载就该关掉。
    */
-  /** label = 常驻通知的标题;text = 正文(不给 = 看管机器那一句)。 */
-  setBackgroundWatch: (label: string | null, text?: string) => Promise<void>
+  setBackgroundWatch: (watch: BackgroundWatch | null) => Promise<void>
   /** 弹出系统分享面板即 resolve;取附件失败、面板打不开都抛,调用方当面说「没能分享」。由 shareToApps 能力位把门。 */
   shareToApps: (payload: ShareToAppsPayload) => Promise<void>
   /** 别的 App 分享进来的内容;订阅前收到的那一份在订阅时补发。只有安卓壳有这个口。 */

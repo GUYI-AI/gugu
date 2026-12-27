@@ -10,6 +10,7 @@ import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
 import { mapWithConcurrency } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
+import { phoneReadTools } from './phone-table.mjs'
 import { phoneArtifactListTool, phoneTextFileTool } from './phone-agent-file-read.mjs'
 import { phoneTextWriteTool } from './phone-agent-file-write.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
@@ -54,11 +55,20 @@ async function authorizedPhoneArtifact({ agent, job, store, authorize }, path) {
     return { file, bytes }
 }
 
+const NO_WHISPER_FILE = 'message_send: a file goes to the chat\'s folder, which every member sees; send it openly'
+
 /** What the phone's file send refuses before anything is read: the arguments it does not take. */
 function refuseFileSendArgs(args) {
   if (args.file !== undefined || args.stamp !== undefined) throw new Error('message_send on the phone sends a file_path only; a chat file is sent from a computer')
-  if (args.whisper === true) throw new Error('message_send: a file goes to the chat\'s folder, which every member sees; send it openly')
+  if (args.whisper === true) throw new Error(NO_WHISPER_FILE)
   if (args.folder !== undefined && typeof args.folder !== 'string') throw new Error('folder is a path from the top (合同/2026); "" the top')
+}
+
+/** Where a file send goes. A whisper is refused: its file would sit in the folder for every member to see. */
+async function openFileTarget(access, args, id) {
+  const target = await access.sendTarget(args, id)
+  if (target.isWhisper) throw new Error(NO_WHISPER_FILE)
+  return target
 }
 
 /** The outbox entry's file into the chat's folder (its folder, read-only when asked), kept on the entry once placed. */
@@ -98,7 +108,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
   const place = async (args, saved) => {
     refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
-    const { replyToMessageId: replyTo, recipients: targets } = await access.sendTarget(args, id)
+    const { replyToMessageId: replyTo, recipients: targets } = await openFileTarget(access, args, id)
     const recipients = targets ?? []
     const { file, bytes } = saved ? await readSavedPicture(access, id, saved) : await artifact(args.file_path)
     const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
@@ -202,7 +212,7 @@ export function phoneFileTools({ agent, job, cloud, store, authorize }) {
   const download = phoneDownloadFileTool({ agent, store, files, folderItem })
   return [
     phoneArtifactListTool({ agent, job, store, authorize }),
-    phoneTextFileTool({ agent, job, store, authorize, download }),
+    ...phoneReadTools(phoneTextFileTool({ agent, job, store, authorize, download })),
     phoneTextWriteTool({ agent, job, store, authorize, registerArtifact }),
     download,
   ]

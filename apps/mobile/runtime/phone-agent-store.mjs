@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { upgradeStoredTurnFiles } from '../../../packages/core/src/shared/ui/fileLinkLines.ts'
 import { admitPhonePersonalInput } from './phone-conversation-publications.mjs'
 import { enterAttention } from './phone-attention.mjs'
-import { phoneText } from './phone-text.mjs'
+import { confirmationWords, phoneText } from './phone-text.mjs'
 
 export function uuid(value, label = 'id') {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new Error(`${label} must be a UUID`)
@@ -14,6 +14,20 @@ export function uuid(value, label = 'id') {
 export function stableId(...parts) {
   const hex = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+/**
+ * A confirmation job used to keep the model's instruction as the person's words, and its record shows it with the
+ * result. Its words are what the person answered; the record shows those in its place.
+ */
+function upgradeStoredConfirmations(state) {
+  for (const job of Object.values(state.jobs)) {
+    const asked = job.kind === 'confirmation' ? /^The owner (?:approved|cancelled) this phone action on the task page: /.exec(job.prompt) : null
+    if (!asked) continue
+    job.prompt = confirmationWords(job.confirmationDecision, job.prompt.slice(asked[0].length))
+    const agent = state.agents[job.agentUserId]
+    if (agent && job.inputRecordId) (agent.fileInputs ??= {})[job.inputRecordId] = { text: job.prompt }
+  }
 }
 
 /** One owner-scoped journal. Admission is durable before the cloud read receipt advances. */
@@ -73,6 +87,7 @@ export async function openPhoneAgentStore(root, ownerId) {
   }
   for (const job of Object.values(state.jobs)) if (job.status === 'interrupted' && !job.finishedAt) job.finishedAt = new Date().toISOString()
   upgradeStoredFiles(state)
+  upgradeStoredConfirmations(state)
   await save()
   return { directory, state, save, flush: () => writing }
 }

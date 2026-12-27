@@ -15,7 +15,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { Buildings, ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, Plus, Settings, UserRound } from '@/lib/icons'
+import { Buildings, ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, MessageSquare, Plus, Settings, UserRound } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuRowName, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
@@ -344,7 +344,7 @@ function keepClearOfHead(head: HTMLDivElement) {
 
 /**
  * The rows of my menu (shuxue 12-26 msg:79c7f584, the short list): one line each, what is opened most nearest my avatar.
- * My credits and 设置 stay in sight while the rest scrolls; 反馈 is a button of its own at the end of 设置's line.
+ * Only credits and settings stay pinned so the other rows have room to scroll in short windows.
  */
 function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, managed, balance, low, joinOptions, switcher, others, close, onCreateOrJoin, onSwitch, onSignInAgain }: MeMenuProps & {
   billing: boolean; feedback: boolean; managed: ManagedMenu | null; balance: string | null | undefined; low: boolean; joinOptions: JoinOptions | null
@@ -359,13 +359,11 @@ function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, mana
     <div ref={keepClearOfHead} className="gg-me-head">
       {billing && <MeUsage signedIn={!!user} balance={balance} low={low} managed={managed}
         onClick={() => { close(); if (managed) managed.openUsage(); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />}
-      <div className="gg-me-settings">
-        <MeRow icon={<Settings size={22} />} label={t('shell.settings')}
-          data-testid={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
-        {feedback && <ButtonPrimitive type="button" className={cn('gg-me-feedback', menuButtonRowClassName)} aria-label={t('shell.feedback')} data-testid="me-feedback"
-          onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }}>{t('shell.feedbackShort')}</ButtonPrimitive>}
-      </div>
+      <MeRow icon={<Settings size={22} />} label={t('shell.settings')}
+        data-testid={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
     </div>
+    {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedbackShort')} aria-label={t('shell.feedback')} data-testid="me-feedback"
+      onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
     {switcher && !others && joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} trailing={<ChevronRight size={14} />} data-testid="me-space-create-or-join" onClick={onCreateOrJoin} />}
     <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} trailing={hotkeyText('app.goContacts')} badge={pendingContactsCount}
       data-testid={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />

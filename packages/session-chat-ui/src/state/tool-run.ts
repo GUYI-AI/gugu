@@ -89,8 +89,8 @@ const toolCategoryByKind = new Map<ChatItem['kind'], ToolRunCategory>([
   ['tool-group', 'tool'],
 ]);
 
-/** Gugu's own tools that a person knows by what they do, not as an MCP tool: opening a file of the message, reading a how-to guide. */
-const guguSteps = new Map<string, 'read' | 'guide'>([['phone_file_read', 'read'], ['guide_read', 'guide']]);
+/** Gugu's own tools that a person knows by what they do, not as an MCP tool: opening a file of the message, working out its table, reading a how-to guide. */
+const guguSteps = new Map<string, 'read' | 'guide'>([['phone_file_read', 'read'], ['phone_table', 'read'], ['guide_read', 'guide']]);
 export function guguStep(item: McpToolCall): 'read' | 'guide' | undefined {
   return isGuguServer(item.server) ? guguSteps.get(item.tool) : undefined;
 }
