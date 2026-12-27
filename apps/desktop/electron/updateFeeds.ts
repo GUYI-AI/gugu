@@ -68,6 +68,23 @@ export function updateFeedOptions(
   return { provider: 'generic', url, channel: name, useMultipleRangeRequest: false }
 }
 
+type FeedOptions = NonNullable<ReturnType<typeof updateFeedOptions>>
+
+/**
+ * One stable release's own directory, which holds the same manifests as the channel's: where a client goes that may not
+ * pass `version` (shared/update-policy.ts @@@client-limit).
+ */
+export function releaseFeedOptions(platform: NodeJS.Platform, version: string): FeedOptions {
+  const url = feeds.stableRelease.replace('{platform}', platform === 'darwin' ? 'mac' : platform === 'win32' ? 'windows' : 'linux')
+    .replace('{version}', version)
+  return { ...updateFeedOptions('stable', platform)!, url }
+}
+
+/** The manifest electron-updater reads under a feed: its generic provider adds the platform to the channel name. */
+export function updateManifestUrl(feed: FeedOptions, platform: NodeJS.Platform): string {
+  return `${feed.url}${feed.channel}${platform === 'darwin' ? '-mac' : platform === 'linux' ? '-linux' : ''}.yml`
+}
+
 /** @deprecated 保留给仍然直指正式源的调用点(dmg 下载的 base)。新代码用 updateFeedUrl(channel)。 */
 export const STABLE_UPDATE_FEED_URL: string = feeds.stable
 
