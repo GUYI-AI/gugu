@@ -34,6 +34,8 @@ type TurnFailureFact =
       closeRequested?: boolean;
       /** 这一轮来要票、咕咕没签出来(宿主递进来的,见 SessionCell.noteCredentialRefusal)。 */
       credentialRefusal?: CredentialRefusal | null;
+      /** The gateway's refusal body for a request of this turn (see `SessionCell.noteGatewayRefusal`). */
+      gatewayRefusal?: string | null;
       /** The page the harness's own record gives for lifting this refusal (antigravity: its log). */
       helpLink?: HelpLink;
     }
@@ -171,6 +173,18 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
 
 type PromptFailure = Extract<TurnFailureFact, { at: 'prompt' }>;
 
+/**
+ * @@@refusal-code-kept - Claude Code prints the gateway's sentence and drops the code beside it. When this failure says
+ * that sentence, the code is added to what the failing side said. Only the code: a chat shows `detail` as it is, and the
+ * sentence is already there. The request id is per request, so the sentence is compared without it.
+ */
+function withGatewayRefusal(detail: string, words: string, body: string | null | undefined): string {
+  if (!body || detail.includes('credits_exhausted')) return detail;
+  const { error: { message, ...code } } = JSON.parse(body) as { error: { message?: string } };
+  const sentence = message?.replace(/\s*\(request id: [^)]*\)$/, '');
+  return sentence && words.includes(sentence) ? `${detail}\n${redactSecrets(JSON.stringify(code))}` : detail;
+}
+
 function explicitPromptFailure(fact: PromptFailure): TranscriptTurnOutcome | null {
   const refused = fact.hostCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
   if (refused) return refused;
@@ -193,7 +207,7 @@ function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
   // ⚠️ 过一道去敏,**与适配器 stderr 尾巴走的是同一道闸**(`boundedRedactedLine`)。
   // 这一段会上屏、也会随转录落盘,而 provider 完全可能把 auth 头或 key 回显在
   // `message` / `data` 里(评审抓到:那一侧有闸,这一侧当时没有)。
-  const detail = redactSecrets(errorDetail(fact.cause) || fact.cause.name.trim());
+  const detail = withGatewayRefusal(redactSecrets(errorDetail(fact.cause) || fact.cause.name.trim()), fact.cause.message, fact.gatewayRefusal);
   // #3939 The address refused the key the person typed: Gugu says so and offers the place to change it. The provider's
   // sentence stays in the detail. A refusal is final; a later process exit does not reword it.
   if (fact.customModelKey && isKeyRefusal(fact.cause)) {

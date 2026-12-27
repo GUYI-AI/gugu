@@ -17,6 +17,6 @@ export function isCreditExhaustion(outcome: import('../acp/models/turns/turn').T
   const text = outcome.said ?? '';
   if (/^咕咕积分用完了[。！]/.test(text)) return true;
   const detail = outcome.detail ?? '';
-  return /["']code["']\s*:\s*["']credits_exhausted["']/.test(detail)
+  return /["'](?:code|type)["']\s*:\s*["']credits_exhausted["']/.test(detail)
     && /咕咕积分|Gugu credits/i.test(detail);
 }
