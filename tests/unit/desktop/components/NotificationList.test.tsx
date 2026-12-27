@@ -64,7 +64,13 @@ const attentionEvents = vi.hoisted(() => vi.fn(async (after: number | null) => {
   record()
   return { events: journal.events.filter(event => event.seq > (after ?? 0)), cursor: journal.events.length, more: false }
 }))
-vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: { markSessionSeen: markSeen, attentionEvents } }) }))
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => {
+  const real = await original<typeof import('@/components/session-watch/sessionpage-rpc')>()
+  // A phone's line stays real (down to `invokePhoneHost`, faked above); every other machine answers from here.
+  const machineRpc: typeof real.machineRpc = (deviceId, local, phoneHost) => phoneHost ? real.machineRpc(deviceId, local, phoneHost)
+    : { sessions: { markSessionSeen: markSeen, attentionEvents } } as unknown as ReturnType<typeof real.machineRpc>
+  return { ...real, machineRpc }
+})
 vi.mock('@/lib/agentPresenceMobx', () => ({ observedAgentPresence: (id: string) => ({ presentation: presentAgentStatus({ reading: state.sessions.find(session => session.agent?.userId === id)?.status as never ?? null }) }) }))
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { start: () => {} } }))
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => {} } }))
