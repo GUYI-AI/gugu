@@ -41,8 +41,6 @@ export function useGroupWebhooks(chatId: string) {
 
   return {
     hooks: valueOf(reading) ?? null,
-    /** The server does not take this chat as a webhook destination of mine (a topic, on one without topic webhooks). */
-    refused: readError?.message === 'group_manager_required',
     error: changeError ?? (readError ? messageForUser(readError) : null),
     create: (name: string, targetUserIds: readonly string[]) => change((hooks) => hooks.create(chatId, name, targetUserIds)),
     update: (hook: GroupWebhook, next: { name?: string; targetUserIds?: readonly string[] }) => change((hooks) => hooks.update(hook.id, next)),
