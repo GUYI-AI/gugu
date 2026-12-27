@@ -700,6 +700,7 @@
   background: var(--screen-ground, var(--background));
 }
 .mk-shell-search { width: 320px; flex: none; margin-inline-end: auto; }
+.mk-shell-back:not(:empty) + .mk-shell-search { min-width: 0; flex-shrink: 1; }
 .mk-shell-tools { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); }
 .mk-shell-add { display: flex; flex: none; }
 .mk-shell-tools:empty, .mk-shell-add:empty { display: none; }

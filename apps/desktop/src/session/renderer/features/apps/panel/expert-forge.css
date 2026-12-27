@@ -1,7 +1,6 @@
 /* The forge: the market's list-and-page columns (@@@browse-columns) with materials to pick on the left. The rail has
    nothing to narrow here, so it is folded and its button is not drawn. */
 .mk-shell:has([data-forging]) { --mk-rail-folded: 1; --mk-rail-button: none; }
-.mk-shell:has([data-forging]) .mk-shell-search { min-width: 0; flex-shrink: 1; }
 /* Both panes own their scroll. Neither pane scrolls the surrounding marketplace. */
 .mk-browse-pair[data-forging] {
   height: var(--fit-height);

@@ -101,7 +101,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
                   <span className="mk-rail-button-value">{railLabel}</span>
                   <ChevronDown className="size-4 flex-none" aria-hidden />
                 </button>
-                <div className="contents" ref={setBack} />
+                <div className="mk-shell-back contents" ref={setBack} />
                 <div className="mk-shell-search" ref={setSearchPlace}>{search}</div>
                 <div className="mk-shell-tools" ref={setTools} />
                 <div className="mk-shell-add" ref={setAddPlace}>{add}</div>
