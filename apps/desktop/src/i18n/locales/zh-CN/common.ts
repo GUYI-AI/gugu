@@ -83,6 +83,7 @@ export default {
     "lastSeen": "最后在线 {{time}}",
     "retry": "重新连接"
   },
+  "aiContentMark": "AI生成",
   "agentStatus": {
     "running": "运行中",
     "parked": "后台运行中",
