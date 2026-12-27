@@ -589,7 +589,7 @@ module.exports = {
   // cross-built from macOS: the vendored tmux (@@@bundle-tmux) is platform-specific, so a macOS host
   // would bundle the macOS tmux into the Linux artifact. Linux needs a PNG icon (icns is rejected).
   linux: {
-    icon: 'public/assets/app/gugu-icon-512.png',
+    icon: 'apps/desktop/public/assets/app/gugu-icon-512.png',
     syncDesktopName: true,
     category: 'Network',
     target: [{ target: 'AppImage', arch: ['x64'] }]

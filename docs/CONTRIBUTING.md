@@ -25,6 +25,6 @@ You can help without writing code. Check a guide against the current app, compar
    CI also runs `node scripts/checks/frozen-file-statements.mts`, which `pnpm lint` does not include: the files listed in `scripts/checks/frozen-file-statements-baseline.json` may not grow (counted in statements and JSX elements, not lines).
 4. Open a pull request targeting `dev`. Describe the change and how you tested it.
 
-By submitting a contribution you agree to the contributor terms (clause 2) in [LICENSE](LICENSE).
+By submitting a contribution you agree to the contributor terms (clause 2) in [LICENSE](../LICENSE).
 
 To publish an App, follow the [market submission guide](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app).

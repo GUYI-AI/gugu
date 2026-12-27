@@ -59,6 +59,11 @@ it('shows what was answered on a question card, not the wrapping the agent reads
   expect(preview(typed('gugu', '<gugu_question_answer>\n{"state":"answered","answers":[{"selected":["noodles"]}]}\n</gugu_question_answer>\nThe owner submitted.')))
     .toBe('noodles');
   expect(preview(typed('before', 'My last question'), codex('dismissed'))).toBe('My last question');
+  // A skip or a put-off is nobody's words, and this side has no language to say it in.
+  expect(preview(codex([{ selected: ['noodles'] }, { selected: [], skipped: true }]))).toBe('noodles');
+  expect(preview(typed('before', 'My last question'), codex('discuss'))).toBe('My last question');
+  expect(preview(typed('before', 'My last question'), codex([{ selected: [], skipped: true }, { selected: [], skipped: true }])))
+    .toBe('My last question');
 });
 
 it('keeps the line breaks of a reply, so a code fence still opens on its own line', () => {

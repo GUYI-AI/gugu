@@ -120,7 +120,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   useEffect(() => { if (draft) setAppKind(null) }, [draft])
   const apps = useSessionApps()
   const browserApp = { kind: PHONE_SESSION_BROWSER, name: translateSessionMessage('workspace.browser') }
-  const native = !phoneHost && session.runtime === 'acp' && (session.nativeInputVersion === 1 || session.nativeInputVersion === 2)
+  const native = !phoneHost && session.runtime === 'acp' && !!session.nativeInputVersion
   const {
     timeline, phase, error, actionError, dismissActionError, waitingForRecord,
     reload, loadOlder, fillHeld, pendingFirstPrompt, respond, respondingItemId, cancel, cancelling, link, errorCode,

@@ -49,7 +49,7 @@ playwright-report/
 *.png
 # Built-in pigeon sticker originals ship as attachment assets.
 !apps/desktop/src/components/chat/sticker-library/pigeon/*.png
-!public/assets/**/*.png
+!apps/desktop/public/assets/**/*.png
 # 打包输入要入库:托盘/菜单栏图标与 macOS 三态包图层(scripts/build/gen-tray-icons.py、gen-app-icons.py 生成,打包清单直接引用)和它们的源图
 !build-resources/**/*.png
 # 安卓通知小图标,同一脚本同源生成(capacitor.config.ts 的 LocalNotifications.smallIcon 引用)
