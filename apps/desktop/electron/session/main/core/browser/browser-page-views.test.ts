@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   windows: [] as any[],
   emitted: [] as any[],
   registered: new Map<string, string>(),
-  adopted: [] as Array<{ browserId: string; placement: { window: () => unknown; origin: () => { x: number; y: number } } }>,
+  adopted: [] as Array<{ browserId: string; placement: { window: () => unknown; origin: () => { x: number; y: number }; mountedInApp: () => boolean } }>,
   boxes: [] as Array<{ parent: unknown; options: any }>,
   nativeApp: undefined as unknown as EventEmitter,
   nativeSessions: new Map<string, object>(),
@@ -718,7 +718,10 @@ describe('App-native presentation lease', () => {
     layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
     const appHost = fakeWindow('gugu-aux:app', 1.5); state.windows.push(appHost);
     const appRect = { x: 30, y: 40, width: 300, height: 200 };
+    const { placement } = state.adopted.at(-1)!;
+    expect(placement.mountedInApp()).toBe(false);
     const lease = leaseBrowserPagePresentation('b1', appHost as any);
+    expect(placement.mountedInApp()).toBe(true);
     lease.layout(appRect);
     expect(appHost.children).toContain(view); expect(mainWindow.children).not.toContain(view);
     expect(view.bounds).toEqual(toDip(appRect, 1.5));
@@ -728,6 +731,7 @@ describe('App-native presentation lease', () => {
     expect(() => leaseBrowserPagePresentation('b1', mainWindow as any)).toThrow('already mounted');
     lease.layout(null); expect(view.visible).toBe(false);
     lease.close(); lease.close();
+    expect(placement.mountedInApp()).toBe(false);
     expect(mainWindow.children).toContain(view); expect(appHost.children).not.toContain(view);
     expect(view.bounds).toEqual(toDip(updated, 1)); expect(view.visible).toBe(true);
     expect(view.webContents.loaded).toHaveLength(1);
