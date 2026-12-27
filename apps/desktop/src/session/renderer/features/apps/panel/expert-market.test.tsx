@@ -389,7 +389,10 @@ it('one of the account\'s own experts is updated; a market expert is a reference
   await until('the dialog is closed', () => !dialog());
   expect(prompt()).toMatch(/^帮我更新专家「发版文案」（expert_id: own）。/);
   expect(prompt()).not.toContain('参考这些专家');
-  await click(host.querySelector('[data-testid=expert-forge-page] button'));
+  const back = host.querySelector('[data-testid=expert-forge-back]')!;
+  expect(back.textContent).toBe('返回专家列表');
+  expect(back.closest('[data-testid=expert-forge-page]')).toBeNull();
+  await click(back);
   expect(cards()).toEqual(['own', 'reviewer']);
   expect(dialog()).toBeNull();
 });

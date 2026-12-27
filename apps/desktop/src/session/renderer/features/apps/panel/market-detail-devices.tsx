@@ -201,7 +201,7 @@ export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install
           <MenuSearch className="static shrink-0" value={search} onChange={setSearch} placeholder={translate('marketDetail.searchDevices')}
             empty={matched.length === 0} noResults={translate('marketDetail.noMatchingDevices')} />
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
           {matched.length > 0 && <ul>{matched.map((row) => (
             <li key={row.id} data-device-id={row.id} data-state={row.state}>
               <CheckMenuRow name={row.name} disabled={row.state !== 'available'}

@@ -78,7 +78,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
         </Tabs.List>
         {devices}
       </div>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-6">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-y-contain px-6 pb-6">
         {notice && <DeviceScopeNoticeLine notice={{ ...notice, inHeading: false }} onRetry={async () => { await managementAgent.reread(host.remote?.deviceId ?? null, agentId); }} />}
         {installation ? <fieldset disabled={readOnly} className="contents" data-read-only={readOnly || undefined}>
           <Tabs.Panel value="program" className="space-y-2">{installation.program}</Tabs.Panel>

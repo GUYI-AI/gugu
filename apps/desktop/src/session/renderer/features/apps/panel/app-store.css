@@ -653,6 +653,7 @@
   align-self: start;
   gap: var(--spacing-md);
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-inline-end: 1px solid var(--border);
   padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
 }
@@ -734,7 +735,6 @@
     width: var(--mk-rail-width);
     height: auto;
     max-height: min(60vh, calc(var(--fit-height) - var(--mk-rail-offset) - var(--spacing-sm)));
-    overscroll-behavior: contain;
     border: 1px solid var(--border);
     border-radius: var(--radius-surface);
     background: var(--popover);
