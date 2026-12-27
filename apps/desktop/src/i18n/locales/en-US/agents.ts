@@ -94,7 +94,6 @@ export default {
   "runtime": {
     "groupMine": "Mine",
     "groupOthers": "Others",
-    "justNow": "just now",
     "messagePreview": {
       "connecting": "Connecting…",
       "done": "Done",

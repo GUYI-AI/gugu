@@ -34,7 +34,6 @@ import {
   extensionPreloadEntry,
 } from './scripts/build/product-build-entries.mts'
 import { editionAliases, editionGuard } from './scripts/edition/edition.mjs'
-import { regionAliases, regionGuard } from './scripts/region/region.mjs'
 import {
   EMDASH_EXTERNAL,
   SESSIONPAGE_NODE18_BANNER,
@@ -132,7 +131,6 @@ const changelogUrls = {
 
 const workspaceAliases = {
   ...editionAliases(),
-  ...regionAliases(),
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/desktop/src', import.meta.url)),
 }
@@ -208,7 +206,6 @@ const sessionMainVite: ElectronOptions['vite'] = {
     },
   },
   plugins: [
-    regionGuard(),
     {
       name: 'gugu-server-boot-preload',
       generateBundle() {
@@ -406,7 +403,7 @@ export const electronBuildEntries: ElectronOptions[] = [
       // The preload decides which trusted bridges exist (e.g. Settings → 密码 in Beta). Without the tier it reads
       // `typeof __GUGU_TIER__` at runtime, gets undefined, and silently withholds every Beta-only bridge.
       define: { __GUGU_TIER__: JSON.stringify(guguTier) },
-      plugins: [regionGuard(), deterministicModuleSideEffects()],
+      plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
       if (!viteOwnsElectronProcess) return
@@ -425,7 +422,7 @@ export const electronBuildEntries: ElectronOptions[] = [
         alias: workspaceAliases,
       },
       define: { __GUGU_TIER__: JSON.stringify(guguTier) },
-      plugins: [regionGuard(), deterministicModuleSideEffects()],
+      plugins: [deterministicModuleSideEffects()],
     },
     onstart(options) {
       if (!viteOwnsElectronProcess) return
@@ -618,7 +615,6 @@ function phoneAppsPlugin(outDir: string) {
 export default defineConfig(({ command }) => ({
   root: 'apps/desktop',
   envDir: '../..',
-  publicDir: '../../public',
   // vite-plugin-electron 在 build 模式的 config 钩子里把 base 钉成 './'(file:// 加载要相对路径);
   // 分进程构建时它不在插件表里,这里显式给,dev 不动(dev 下相对 base 无意义,vite 会告警)。
   ...(isElectronTarget && command === 'build' ? { base: './' } : {}),
@@ -731,7 +727,6 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     editionGuard(),
-    regionGuard(),
     startupFirstFrame(isElectronTarget),
     pdfjsResources(),
     colorMixFallback(),

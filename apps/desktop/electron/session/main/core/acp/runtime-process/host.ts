@@ -1,4 +1,3 @@
-import { modelRoute } from '@gugu/core/region';
 import { acpFailureReason } from '@gugu/session-core/acp';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import {
@@ -69,6 +68,7 @@ import { desktopWorkerPath, guguMcpStdioRelayEntryPath } from '@main/worker-mani
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
+import { planSandbox, sessionSandboxed } from '../sandbox-plan';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
 import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
@@ -181,8 +181,8 @@ export type AcpAnnounceSessionInput = {
   voiceCallId?: string;
   voiceCallActive?: boolean;
   voiceCallPrompt?: string;
-  /** #7103 这一轮取票被咕咕拒的原因码 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
-  credentialRefusal?: string | null;
+  /** #7103 这一轮取票被咕咕拒了 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
+  credentialRefusal?: { code: string; said: string } | null;
 };
 
 /** The private-contract calls both runtime clients carry on top of their public contract. */
@@ -251,6 +251,14 @@ const acpWorker = lazyWorker(
           onEvent: ({ sessionId }) => {
             void import('../../asks/human-tool-wait').then(({ yieldHumanToolWaits }) => yieldHumanToolWaits(sessionId))
               .catch((error: unknown) => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
+          },
+        })
+      );
+      handle.scope.add(
+        await handle.client.agentAsked.subscribe(undefined, {
+          onEvent: ({ sessionId, ask }) => {
+            void import('../../sessions/agent-question').then(({ postHarnessQuestion }) => postHarnessQuestion(sessionId, ask))
+              .catch((error: unknown) => log.error('A question the agent asked could not be shown', { sessionId, error: String(error) }));
           },
         })
       );
@@ -574,9 +582,8 @@ function trustedSessionStartFacts(
   input: { forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
   facts: SessionInjectionFacts,
 ) {
-  const route = modelRoute.of(facts.platformModel);
   return {
-    billingRoute: route === 'agent-default' ? 'unknown' : route,
+    billingRoute: facts.platformModel === null ? 'own' : facts.platformModel ? 'platform' : 'unknown',
     // Renderer start payloads can be an older snapshot than the row created by the composer.
     // The conversation facts read above are the shared persisted source for every ACP injection
     // leg, so the provider receives the same effort that platformModelForSession materializes.
@@ -608,7 +615,7 @@ export async function withEmdashPlatformInjection<T extends { input: { sessionId
   capabilityPlatformConfigured = false,
   capabilityPlatformAccessSessionId?: string,
   capabilityPlatformModel?: string,
-): Promise<{ command: T; injected: boolean; autoReview?: ClaudeReviewRunContext }> {
+): Promise<{ command: T; injected: boolean; files?: readonly string[]; autoReview?: ClaudeReviewRunContext }> {
   // 无条件先剥掉入参里的 `sessionMeta` / `platform` / `mcpServers`。这些字段是**宿主签发**的注入信封:
   // `sessionMeta` 会被适配器摊成 claude 的 options.env 与 options.settings —— 也就是任意环境变量
   // 和任意 settings 文件路径。而 `sessionMeta` 就挂在 renderer 面向的 acpStartInputSchema 上,
@@ -671,9 +678,9 @@ export async function withEmdashPlatformInjection<T extends { input: { sessionId
       }),
     },
   };
-  const autoReview = injection.kind === 'session-meta' ? injection.autoReview : undefined;
+  const { autoReview, files } = injection.kind === 'session-meta' ? injection : {};
   return injection.platformAccessSessionId
-    ? { command: reportUnpinnedPlatformModel(command) as T, injected: true, ...(autoReview ? { autoReview } : {}) }
+    ? { command: reportUnpinnedPlatformModel(command) as T, injected: true, ...(files ? { files } : {}), ...(autoReview ? { autoReview } : {}) }
     : { command: command as T, injected: false };
 }
 
@@ -800,13 +807,16 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
  * 解析失败不在这里抛:它作为 `unresolved` 带着解析器的诊断原文进 worker,由会话边界照常报成
  * 「起不来」—— 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; cwd?: string } }>(
+export async function withHostResolvedCli<T extends { input: { providerId: string; sessionId: string; sourceSessionId?: string; providerSessionId?: string | null; forkFromProviderSessionId?: string; cwd: string; sessionMeta?: unknown; capabilitySpawnEnv?: Record<string, string> } }>(
   command: T,
   /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
   launchedReview?: ClaudeReviewRunContext,
   signal?: AbortSignal,
+  /** The files Gugu wrote for this start's platform model; null = it is on none. */
+  platformFiles: readonly string[] | null = null,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
+  const sandboxed = await sessionSandboxed(sessionId, command.input.sourceSessionId);
   // 这一家配对的桥接还在下载(#6394,只在用户的 CLI 升级后第一次)就等它 —— 这时 worker 还没开始起会话,
   // 启动进度里没有这一步,所以由这里经宿主的启动步骤事件报出去;命中随包 / 缓存时一条都不发。
   const runContext = await resolveLocalAgentRunContext(command.input.providerId, {
@@ -815,6 +825,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
     sessionId,
     sourceSessionId: command.input.sourceSessionId,
     cwd: command.input.cwd,
+    ...(sandboxed ? { sandboxed } : {}),
     startRuntime: { signal },
     bridgeWait: {
       onWaiting: (bridge) =>
@@ -827,6 +838,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
       onSettled: () => events.emit(sessionStartStageChannel, { sessionId, stage: null }),
     },
   });
+  if (sandboxed) Object.assign(runContext, await planSandbox(command.input, runContext, platformFiles));
   return { ...command, input: { ...command.input,
     runContext: launchedReview && command.input.providerId === 'claude' ? withLaunchedReview(runContext, launchedReview) : runContext } };
 }

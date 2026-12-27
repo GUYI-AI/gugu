@@ -20,6 +20,7 @@ import * as platform from '../../../../../sessionpage/sessionpage-platform-model
 import { customModelArmedEffort } from '@main/core/agents/custom-models';
 import { LocalSessionProvider } from './local-session';
 
+vi.mock('@main/core/acp/sandbox-plan', () => ({ sessionSandboxed: async () => false }));
 vi.mock('@gugu/session-core/agents/plugins', async (importOriginal) => ({
   ...await importOriginal<typeof import('@gugu/session-core/agents/plugins')>(),
   resolveSessionRuntimeCompatible: vi.fn(),
@@ -41,13 +42,6 @@ vi.mock('@main/worker-manifest', async (importOriginal) => ({
   ...await importOriginal<typeof import('@main/worker-manifest')>(),
   guguMcpStdioRelayEntryPath: () => '/fixtures/mcp-relay.cjs',
 }));
-
-const region = vi.hoisted(() => ({ china: false }));
-vi.mock('@gugu/core/region', async () => {
-  const overseas = await import('../../../../../../../../packages/core/src/region-global');
-  const china = await import('../../../../../../../../packages/core/src/region-cn');
-  return { ...overseas, get modelRoute() { return region.china ? china.modelRoute : overseas.modelRoute; } };
-});
 
 const executable = '/fixtures/kimi';
 const session: Session = {
@@ -101,7 +95,6 @@ function provider(tmux = false) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  region.china = false;
   vi.stubEnv('GUGU_MCP_STDIO_RELAY_ENTRY', '/fixtures/mcp-relay.cjs');
   vi.mocked(resolveLocalAgentRunContext).mockResolvedValue({
     cli: { kind: 'resolved', path: executable },
@@ -133,17 +126,6 @@ describe('local session startup through the terminal provider', () => {
     ]);
     expect(spawnLocalPty).not.toHaveBeenCalled();
   });
-
-  it.each([[false, true], [true, false]])(
-    'China edition %s: a terminal session left on the harness model runs on the person’s own account %s',
-    async (china, ownAccount) => {
-      region.china = china;
-      const boundary = new Error('Stop before fixture PTY spawn');
-      setEmdashPtySessionpageHook(async () => { throw boundary; });
-      const build = vi.spyOn(pluginRegistry.get('claude')!.behavior.prompt!, 'buildCommand');
-      await expect(provider().startSession({ ...session, providerId: 'claude' })).rejects.toBe(boundary);
-      expect(build).toHaveBeenCalledWith(expect.objectContaining({ ownAccount }));
-    });
 
   it.each([['persistent', 'persistent', 'persistent'], [null, '', undefined]])(
     'a custom model that answers %s starts the terminal command with %j and its session host with %s',

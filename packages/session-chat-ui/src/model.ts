@@ -179,6 +179,8 @@ export type ChatMessage = {
     kind: 'question-answer' | 'human-tool-result';
     key: import('./localization').ChatTranslationKey;
     values?: import('./localization').ChatTranslationValues;
+    /** A question's answers, `null` where skipped: worded when drawn. */
+    answers?: import('@gugu/session-core/session-record/question-answer').QuestionAnswerWords;
   };
 };
 
@@ -202,6 +204,8 @@ export type ChatToolCall = {
   error?: string;
   /** Short one-line synopsis shown alongside the tool name. */
   inputSummary?: string;
+  /** The chat file (`gugu-file://…`) the call opened: the row shows its name in place of a synopsis. */
+  file?: string;
   /**
    * The arguments the agent handed the tool, shown in the expanded request
    * panel. Absent when the provider reported none — the row then has nothing to
@@ -543,10 +547,6 @@ export type TurnProcessItem = {
   /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
   toggleId?: string;
   turnId: string;
-  /** This segment explicitly chose silence; a status label, never an assistant reply. */
-  silent?: boolean;
-  /** Existing completion copy content, shown inline only for explicit silence. */
-  silentCopyText?: string;
   /** A retained acknowledgement with no expandable agent activity. */
   empty?: boolean;
   /**

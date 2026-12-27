@@ -44,9 +44,6 @@ export const enUSCapabilityMessages = {
   'sessionDefaults.idleCompaction': 'Compact long conversations while you are away',
   'sessionDefaults.idleCompactionDescription':
     'Claude Code conversations are summarized before the prompt cache expires, so your next message costs less and replies sooner.',
-  'sessionDefaults.enableTmux': 'Enable tmux',
-  'sessionDefaults.enableTmuxDescription':
-    'Use tmux for agents and terminals unless the folder has its own setting.',
 
   // ── settings · theme ───────────────────────────────────────────────────────
   'theme.sidebarTint': 'Tinted list column',
@@ -454,6 +451,9 @@ export const enUSCapabilityMessages = {
   'agentsPage.emptyAll': 'No agents',
   'agentsPage.noMatch': 'Nothing matches “{query}”',
   'agentsPage.advanced': 'Advanced',
+  'agentsPage.sandbox': 'Sandbox',
+  'agentsPage.sandboxHint': 'For new chats. Commands can use the internet but change only the project folder, and cannot see your other files, saved passwords or sign-ins. Apps, connected services and controlling your computer are off. Not yet for terminals or agents signed in with an account.',
+  'agentsPage.sandboxUntested': 'Not tested in the sandbox yet',
   'agentsPage.program': 'Program',
   'agentsPage.programUpgrade': 'Upgrade',
   'agentsPage.installAndSwitch': 'Install and switch',
@@ -786,7 +786,6 @@ export const enUSCapabilityMessages = {
   'mcpSession.empty': 'No MCP servers to turn off',
   'mcpSession.apply': 'Apply',
   'mcpSession.commandDescription': 'Turn MCP servers on or off for this agent',
-  'mcpSession.applyTarget': 'turning off {count}',
   'mcpSession.groupLabel': '{harness} config ({count})',
   'mcpSession.builtIn': 'built-in, always connected',
   'mcpSession.notInThisTask': 'Off',
@@ -947,6 +946,11 @@ export const enUSCapabilityMessages = {
   'guguCatalog.reason.unreachable': 'Could not reach the Gugu model service; check the network',
   'guguCatalog.reason.membership-required': 'This Gugu model requires a membership. Switch models or get a membership, then resend.',
   'guguCatalog.reason.membership-required-readonly': 'This Gugu model is unavailable to the current account. Choose another available model.',
+  'cannotBuy.guguModel': 'This Gugu model is unavailable to the current account. Choose another available model. Contact your administrator if you need this.',
+  'cannotBuy.namedGuguModel': '{model} is unavailable to the current account. Choose another available model. Contact your administrator if you need this.',
+  'cannotBuy.creditsExhausted': 'Your Gugu credits are used up. Contact your administrator if you need this.',
+  'cannotBuy.feature': 'This account can’t use this yet. Contact your administrator if you need it.',
+  'cannotBuy.contactAdmin': 'Contact your administrator if you need this.',
   'guguCatalog.reason.model-unavailable': 'This Gugu model is unavailable now. Switch to another model, then resend.',
   'guguCatalog.reason.unknown': 'The Gugu service returned an error.',
   'guguCatalog.reason.key-rejected': 'This key was refused.',
@@ -1008,8 +1012,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
     '在生成和手动输入的智能体名称中保留大写字母，默认转小写。',
   'sessionDefaults.idleCompaction': '离开时压缩长对话',
   'sessionDefaults.idleCompactionDescription': 'Claude Code 的长对话在提示缓存过期前压缩为摘要，下次发送消息时费用更低、响应更快。',
-  'sessionDefaults.enableTmux': '启用 tmux',
-  'sessionDefaults.enableTmuxDescription': '除非该文件夹有单独设置，否则在 tmux 会话中运行智能体和终端。',
 
   // ── 设置 · 主题 ─────────────────────────────────────────────────────────────
   'theme.sidebarTint': '侧栏渐进底色',
@@ -1407,6 +1409,9 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.emptyAll': '暂无智能体',
   'agentsPage.noMatch': '没有匹配「{query}」的智能体',
   'agentsPage.advanced': '高级',
+  'agentsPage.sandbox': '沙盒',
+  'agentsPage.sandboxHint': '对新建的聊天生效。命令能上网，但只能改项目文件夹，看不到你的其他文件、保存的密码和登录。用不了 App 和已连接的服务，也不能操作电脑。暂不支持终端和用账号登录的智能体。',
+  'agentsPage.sandboxUntested': '还没在沙盒里测过',
   'agentsPage.program': '程序',
   'agentsPage.programUpgrade': '升级',
   'agentsPage.installAndSwitch': '安装并切换',
@@ -1722,7 +1727,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'mcpSession.skillsTitle': '技能',
   'mcpSession.apply': '应用',
   'mcpSession.commandDescription': '为此智能体开启或关闭 MCP server',
-  'mcpSession.applyTarget': '关闭 {count} 台',
   'mcpSession.unsupported': '{harness} 暂不支持关闭 MCP server',
 
   // ── 提示词库 ────────────────────────────────────────────────────────────────
@@ -1864,6 +1868,11 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'guguCatalog.reason.unreachable': '无法连接咕咕模型服务，请检查网络',
   'guguCatalog.reason.membership-required': '此咕咕模型需要会员。请切换模型，或开通会员后重新发送。',
   'guguCatalog.reason.membership-required-readonly': '当前账号无法使用此咕咕模型，请选择其他可用模型。',
+  'cannotBuy.guguModel': '当前账号无法使用此咕咕模型，请选择其他可用模型。如有需要，请联系管理员。',
+  'cannotBuy.namedGuguModel': '当前账号无法使用 {model}，请选择其他可用模型。如有需要，请联系管理员。',
+  'cannotBuy.creditsExhausted': '咕咕积分已用完。如有需要，请联系管理员。',
+  'cannotBuy.feature': '这个账号暂时不能使用此功能。如有需要，请联系管理员。',
+  'cannotBuy.contactAdmin': '如有需要，请联系管理员。',
   'guguCatalog.reason.model-unavailable': '此咕咕模型当前不可用。请切换到其他模型后重新发送。',
   'guguCatalog.reason.unknown': '咕咕服务出错。',
   'guguCatalog.reason.key-rejected': '这把 Key 被拒绝了。',

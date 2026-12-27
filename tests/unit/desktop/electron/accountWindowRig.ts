@@ -39,7 +39,7 @@ export async function accountProcess(handlers: DeviceRpcHandlers = {}, answerApp
 
 export const ACCOUNT = 'account-a'
 
-/** `shown`: the window shows this account process's account; `account`: which account process of this computer the link is. */
+/** `shown`: the window shows this account process's account; `account`: that account. */
 export function windowOf(socketPath: string, answerWindowCall?: (method: string, params: unknown, account: string) => Promise<unknown>,
   shown = () => true, account: () => string | null = () => ACCOUNT, accountLinkLost?: (account: string) => void) {
   const forwarded: unknown[] = []
@@ -48,8 +48,10 @@ export function windowOf(socketPath: string, answerWindowCall?: (method: string,
     getWindow: () => ({ isDestroyed: () => false, webContents: { send: (_channel: string, payload: unknown) => forwarded.push(payload) } }) as never,
     store: { list: () => [], onChange: () => () => undefined } as never,
     currentUserId: async () => 'owner',
-    localAccountSocket: (deviceId) => (deviceId === DEVICE && shown() ? socketPath : null),
-    localAccountOf: (deviceId) => (deviceId === DEVICE ? account() : null),
+    localAccount: (deviceId) => {
+      const accountId = deviceId === DEVICE && shown() ? account() : null
+      return accountId === null ? null : { accountId, socket: socketPath }
+    },
     ...(answerWindowCall ? { answerWindowCall } : {}),
     ...(accountLinkLost ? { accountLinkLost } : {}),
   })

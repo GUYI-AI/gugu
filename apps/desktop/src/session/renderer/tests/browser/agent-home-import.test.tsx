@@ -14,6 +14,9 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { persistentNotices } from '@/lib/notices'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
+import { followRendererSession } from '@/lib/replica'
+
+followRendererSession('SIGNED_IN', 'me')
 
 const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffHome: vi.fn(), reimportHome: vi.fn(), notice: vi.fn(), dismiss: vi.fn(), withdraw: vi.fn(), machines: [] as (string | null)[], links: new Map<string, () => void>(), linkState: new Map<string, string>(), each: null as null | ((machine: string) => () => void), remoteIcons: [] as string[], status: null as null | ((change: unknown) => void) }))
 vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss, withdrawNotice: calls.withdraw }))

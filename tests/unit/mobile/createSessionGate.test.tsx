@@ -68,11 +68,8 @@ vi.mock('../../../apps/desktop/src/components/session-watch/ModelChoices', async
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class SessionpageRpcError extends Error { readonly code = 'test' },
   fetchCreateOptions: rpc.options,
-  fetchPhoneCreateOptions: rpc.options,
   fetchCreateModels: rpc.models,
-  fetchPhoneCreateModels: rpc.models,
   createSession: rpc.create,
-  createPhoneSession: rpc.create,
   machineRpc: () => ({ projects: {
     inspectProjectPath: async ({ path }: { path: string }) => ({
       isDirectory: true, existingProject: { id: 'desktop-project' }, existingFolderPath: path,
@@ -201,7 +198,7 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="browse-pick-folder"]')!.click() })
     await until('created', () => rpc.create.mock.calls.length > 0)
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }), false)
     expect(document.querySelector('[data-testid="phone-task-folder-card"]')).toBeNull()
   })
 
@@ -223,7 +220,7 @@ describe('phone first-send host readiness', () => {
     await until('its folders are listed again', () => !!document.querySelector('[data-testid="browse-pick-folder"]'))
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="browse-pick-folder"]')!.click() })
     await until('created', () => rpc.create.mock.calls.length > 0)
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }), false)
   })
 
   // The desktop's rule for a remembered folder that could not be read: said, with a retry; ❌ read as "nothing
@@ -257,7 +254,7 @@ describe('phone first-send host readiness', () => {
     await until('send ready', () => !send().disabled)
     await act(async () => { send().click() })
     await until('created', () => rpc.create.mock.calls.length > 0)
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }), false)
   })
 
   // A place still being read is not guessed (the desktop's rule): the trigger holds the unknown slot and no computer's
@@ -311,7 +308,7 @@ describe('phone first-send host readiness', () => {
     await act(async () => { document.querySelector<HTMLElement>('[data-testid="phone-task-folder"]')!.click() })
     await write('Look at the build')
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }), false)
   })
 
   it('keeps the draft editable but waits for the existing catalogue before sending an automatic default', async () => {
@@ -334,7 +331,7 @@ describe('phone first-send host readiness', () => {
     expect(readComposer(input())).toBe('Do not silently start an unsigned-in default')
     expect(send().disabled).toBe(false)
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ model: 'platform:available-model' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ model: 'platform:available-model' }), false)
   })
 
   // The model's words open the sheet while the default is still read, so the engine can be switched; no model can be
@@ -361,7 +358,7 @@ describe('phone first-send host readiness', () => {
     })
     await write('Start the one I picked')
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }), false)
   })
 
   it('sends the shared available default after switching to an unsigned-in Codex', async () => {
@@ -370,7 +367,7 @@ describe('phone first-send host readiness', () => {
     await pickCodex()
     await write('Run with an available model')
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }), false)
   })
 
   it('gives the first prompt one client id: the create request carries it and the new page draws the first bubble under it (#2296)', async () => {
@@ -395,7 +392,7 @@ describe('phone first-send host readiness', () => {
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
       harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build', cwd: '/work/build',
-    }))
+    }), false)
   })
 
   describe('a group task card with files', () => {
@@ -441,7 +438,7 @@ describe('phone first-send host readiness', () => {
       expect(placedInto()).toEqual([['first.txt', 'group-1'], ['second.txt', 'group-1'], ['second.txt', 'group-1']])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
         taskChatId: 'group-1', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
-      }))
+      }), false)
     })
 
     it('the same files sent as a card in another chat go into that chat, each of them', async () => {
@@ -459,7 +456,7 @@ describe('phone first-send host readiness', () => {
       ])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
         taskChatId: 'group-2', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
-      }))
+      }), false)
     })
   })
 
@@ -527,7 +524,7 @@ describe('phone first-send host readiness', () => {
     await act(async () => { input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
     expect(rpc.create).not.toHaveBeenCalled()
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(device.device_id, expect.objectContaining({ prompt: '请检查\n明天的日程', projectId: 'phone-project', harness: 'pi' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(device.device_id, expect.objectContaining({ prompt: '请检查\n明天的日程', projectId: 'phone-project', harness: 'pi' }), true)
     expect(onCreated).toHaveBeenCalledOnce()
   })
 

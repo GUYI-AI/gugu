@@ -9,7 +9,7 @@ import type {
 } from '@shared/core/project-settings/project-settings';
 import type { ProjectProvider } from '../../project-provider';
 import { resolveWorkspace } from '../../utils';
-import { listedSessionRows } from '@main/core/sessions/session-row-readers';
+import { sessionName } from '@main/core/sessions/session-name';
 
 export type ProjectSettingsResolvedTarget = ProjectSettingsWriteTargetOption & {
   fileSystem: IFileSystem;
@@ -78,11 +78,10 @@ export async function resolveAllProjectSettingsTargets(
 
   // 多条会话共享一个工作区时只列一次。
   const byWorkspace = new Map<string, ProjectSettingsResolvedTarget>();
-  // Through the one listing source: a session this home cannot name is in no list (@@@session-outside-home).
-  for (const { row: session, name } of listedSessionRows(sessionRows)) {
+  for (const session of sessionRows) {
     // The project target already covers the root. Resolving it would mount even an archived session's directory.
     if (!session.workspaceId || session.workspaceId === projectRow.root || byWorkspace.has(session.workspaceId)) continue;
-    const target = await resolveSessionWorkspaceTarget(project, { title: name, workspaceId: session.workspaceId });
+    const target = await resolveSessionWorkspaceTarget(project, { title: sessionName(session), workspaceId: session.workspaceId });
     if (target?.type === 'workspace') {
       byWorkspace.set(target.workspaceId, target);
     }

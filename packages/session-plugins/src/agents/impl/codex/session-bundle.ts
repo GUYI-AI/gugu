@@ -1,4 +1,3 @@
-import { ownAccounts } from '@gugu/core/region';
 import { tomlString } from './toml-string';
 import { mcpConfigKey } from './mcp-config-key';
 import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
@@ -184,17 +183,18 @@ const CODEX_SKILLS = {
 
 export const codexSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  projectSettings: ['.codex', '.agents'],
   skills: CODEX_SKILLS,
   nativeHome: CODEX_NATIVE_HOME,
   configRoot: {
     ...CODEX_NATIVE_HOME,
     credentialPaths: [{ path: 'auth.json', evidence: 'Codex file credential store; OAuth refresh tokens must not be duplicated.' }],
-    importGroups: ownAccounts.importGroups([
+    importGroups: [
       { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
       { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
-    ]),
+    ],
     historySession: (path: string) => {
       if (!/\.jsonl(?:\.(?:zst|gz))?$/.test(path)) return null;
       const id = path.split('/').at(-1)!.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)?.[0]?.toLowerCase() ?? path;
@@ -229,6 +229,12 @@ export const codexSessionBundleDescriptor = {
     } }],
   },
   platform: harnessPlatform,
+  sandbox: {
+    // Its `rules/` are not instructions but the commands the person let it run without asking: a setting.
+    bring: ['AGENTS.md', 'AGENTS.override.md', 'prompts', 'skills'],
+    given: ({ capabilitySpawnEnv }) => JSON.parse(capabilitySpawnEnv?.[GUGU_CODEX_SKILL_ROOTS_ENV] ?? '[]') as string[],
+    evidence: 'Codex 0.179.0 inside sandbox-runtime 0.0.84 on Linux and macOS, 2026-12-20, with its own sandbox off: it answers and runs commands, and reads, writes and connections outside the lists fail.',
+  },
   customModel: {
     modelOptional: true,
     convertFrom: ['openai-chat-completions'],

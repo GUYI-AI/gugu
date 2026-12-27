@@ -32,7 +32,8 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./app-bridge', () => ({ openAppSurfaceHere: async (input: never) => (await import('./app-surface-host')).openAppSurface(f.bridge, input) }));
 
 const { createInstalledAppSurfaces } = await import('./app-surface-host');
-const { answerAppSurfaceRequest, appSurfaceWindow, otherWindowsInUse, setAppSurfaceWindow } = await import('./app-surface-window');
+const { answerAppSurfaceRequest } = await import('./app-link-answers');
+const { appSurfaceWindow, otherWindowsInUse, setAppSurfaceWindow } = await import('./app-surface-window');
 const { takeBack } = await import('../lent-to-account');
 type Window = EventEmitter & { visible: boolean; destroyed: boolean; above: string[]; bounds: unknown; webContents: EventEmitter & { id: number }; destroy(): void };
 const surfaces = createInstalledAppSurfaces(f.bridge), bounds = { x: 0, y: 40, width: 236, height: 44 };

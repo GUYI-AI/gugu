@@ -18,7 +18,7 @@ const target = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tab'), sessionId: id, projectId: id, tab: id }),
   z.object({ kind: z.literal('sessionFile'), sessionId: id, projectId: id, path: id }),
 ]);
-export type NotificationTarget = z.infer<typeof target>;
+type NotificationTarget = z.infer<typeof target>;
 const banner = z.object({
   appId: id.refine(isValidExtensionId), title: id, body: z.string(), silent: z.boolean(), target,
   event: z.object({ type: z.literal('notificationClicked'), tag: id.optional(), data: z.unknown().optional() }),
@@ -140,7 +140,7 @@ export async function answerNotificationWindow(input: unknown, account: string):
   return { shown: true, id: key };
 }
 
-export async function notifyInWindow(input: Banner, deliver: Deliver) {
+async function notifyInWindow(input: Banner, deliver: Deliver) {
   const call = remote;
   if (!call) {
     if (process.env.GUGU_SERVER_MODE === '1' || accountProcessModeOn()) throw new Error('No window is serving App notifications');

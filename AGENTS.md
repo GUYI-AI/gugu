@@ -13,7 +13,7 @@ Product specifications are maintained privately by the maintainers; when a chang
 
 Do not replace authorization failures with successful empty responses.
 
-Use the Node version in .node-version and the pnpm version in package.json. Follow CONTRIBUTING.md for installation and validation. Keep credentials and personal environment files outside Git.
+Use the Node version in .node-version and the pnpm version in package.json. Follow docs/CONTRIBUTING.md for installation and validation. Keep credentials and personal environment files outside Git.
 
 Use a dedicated branch/worktree for substantive work. Confirm Git identity before committing; do not add Co-Authored-By trailers or tool signatures (such as "Generated with ..."); a PR body may open with the agent stamp line returned by the GitHub App's pr_stamp. Report actual validation and remaining limits.
 

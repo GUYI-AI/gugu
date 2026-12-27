@@ -21,7 +21,6 @@ import {
 import type { DeliveryEnvelope, SessionAction, SessionRow } from './types';
 import { allSessionRows, resolveSessionRow, sessionStatus, transportOf } from './rows';
 import { rememberActivitySource, withActivitySource } from './activity-link';
-import { assertSessionInHome, SessionOutsideHomeError } from '../session-name';
 
 // session_* 工具够得着这台机器上的任一会话,不看是谁 spawn 的。
 // 只拒两件:给自己发消息,以及停掉/归档自己(调用方的进程会先于回执结束)。
@@ -178,7 +177,7 @@ function directDeliveryFailure(
   // 本工具的合同是「每个收件人各自有一句判决」。所以**一旦有人已经收到,这个调用就不许再抛** ——
   // 抛出去会把已投递的那几个连同它们的 message_id 一起丢掉,调用方无从知道谁收到了。
   // 还没有人收到时照旧抛:那时没有要保护的部分结果,响亮失败更清楚。
-  if (error instanceof SessionDirectDeliveryError || error instanceof SessionArchivedError || error instanceof SessionOutsideHomeError) {
+  if (error instanceof SessionDirectDeliveryError || error instanceof SessionArchivedError) {
     return {
       to: encodeTypedId('session', targetId),
       status: 'failed',
@@ -216,8 +215,6 @@ export async function sendSessionMessage(
     signal?.throwIfAborted();
     const messageId = action.client_message_id ?? sessionDirectMessageId(keyScope, target.id, action);
     try {
-      // Refused once, before anything is kept or queued, when this home cannot name it (@@@session-outside-home).
-      assertSessionInHome(target.id);
       if (action.source_link) await rememberActivitySource(target.id, action.source_link);
       const note = currentRecipientNote(target);
       // 附带:目标已经在运行中就当场按普通发送投出;否则存下来(不叫醒),等它进入运行中那一刻再投(session-deferred-messages.ts)。

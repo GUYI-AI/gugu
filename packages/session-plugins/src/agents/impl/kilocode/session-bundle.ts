@@ -40,6 +40,7 @@ const KILO_NATIVE_CONFIG = { kind: 'native', channel: 'process-config' } as cons
  */
 export const kilocodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: ['.kilo'],
   platform: harnessPlatform,
   // Kilo-Org/kilocode@03a6f07d053cd7e6aa88fa1e258e93510335259f packages/core/src/flag/flag.ts:131
   projectConfigDisableEnv: 'KILO_DISABLE_PROJECT_CONFIG',

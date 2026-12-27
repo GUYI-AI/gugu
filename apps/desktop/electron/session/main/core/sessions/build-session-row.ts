@@ -69,8 +69,10 @@ type BuildSessionRowInput = {
   birthGroup?: BirthGroup;
   /** The expert its agent is born carrying, put on at its identity's first mint. */
   birthExpert?: BirthExpert;
-  /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
+  /** Required: the task's one name (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
+  /** The identity bound before this row was written (a creation in a chat). */
+  agentUserId?: string;
   parentSessionId?: string | null;
   /** 父会话在别的机器上(config `parentRemote`);与 parentConversationId 一起由 `storedParent` 给出。 */
   parentRemote?: { deviceId: string; sessionId: string };
@@ -85,6 +87,8 @@ type BuildSessionRowInput = {
   spawnedByRemote?: { deviceId: string; sessionId: string; agentUserId?: string; name?: string };
   /** The chat messages this session's work answers (`source_link`). */
   activitySourceLinks?: string[];
+  /** It runs in the sandbox: decided once, when it is created (`sandboxAtBirth`). */
+  sandbox?: true;
   /**
    * 这一行落库时是否**已经认领了首次启动**。
    * 落库后立刻自己 spawn 的路径(attachAgentToSession)认领 = 写下 session_id;
@@ -188,7 +192,9 @@ function configAtBirth(
     ...birthGroupConfig(input.birthGroup),
     ...birthExpertConfig(input.birthExpert),
     agentDisplayName,
+    ...(input.agentUserId && { agentUserId: input.agentUserId }),
     ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
+    sandbox: input.sandbox,
     ...(input.parentRemote && { parentRemote: input.parentRemote }),
     ...(input.activitySourceLinks && { activitySourceLinks: input.activitySourceLinks }),
     ...forkConfigAtBirth(input),

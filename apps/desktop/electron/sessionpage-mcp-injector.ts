@@ -75,6 +75,7 @@ export interface SessionpageMcpInjectorDeps {
     text: string
     taskChatId?: string
     projectId: string
+    cwd: string
   }) => Promise<{ chatId: string; render: FirstTurnRender }>
   openedProviderSession: (info: { forkFromProviderSessionId?: string; providerSessionId?: string | null }) => string | undefined
   sessionToolsListed: (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string) => (() => Promise<void>)
@@ -345,6 +346,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         text: chatPageFirstTurnText,
         taskChatId: info.taskChatId,
         projectId: info.projectId,
+        cwd: info.cwd,
       })
       provisionedChatId = delivered.chatId
       firstTurn = delivered.render

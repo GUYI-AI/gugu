@@ -19,3 +19,7 @@
   .gg-first-screen-line > .gg-first-screen-name { max-width: calc(100% - 24px); }
   .gg-first-screen-time { flex-basis: calc(100% - 24px); margin-left: 24px; }
 }
+/* The phone's empty list: title, pictures and icons start at the same 16px. */
+.gg-phone-first-screen { padding: 24px 16px; }
+.gg-phone-first-screen .gg-first-screen { flex-direction: column; width: 100%; gap: 28px; }
+.gg-phone-first-screen .gg-first-screen-line { padding-inline: 0; }

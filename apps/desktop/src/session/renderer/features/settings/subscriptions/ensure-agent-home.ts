@@ -2,7 +2,7 @@ import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { errorText } from './subscription-queries'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
-import { replica } from '@/lib/replica'
+import { ofMachine, replica } from '@/lib/replica'
 
 export function openAgentHomeImportPage(machine: string | null) {
   settingsDeviceStore.select(machine ?? 'local')
@@ -11,7 +11,7 @@ export function openAgentHomeImportPage(machine: string | null) {
 
 /** Persistent inventory, including imported homes whose CLI may no longer be installed. */
 export const agentConfigImportHomes = replica({
-  name: 'agentConfigImportHomes', scope: 'device',
+  name: 'agentConfigImportHomes', ...ofMachine,
   read: async (_device: string, machine: string | null = null) => {
     // Every provider this app registers, regardless of installation or availability in the new-task picker: an imported
     // home is not lost when its CLI is removed. The ids come from this computer's table (`agentIcons`, read once over
@@ -43,7 +43,7 @@ async function readAgentHome(providerId: string, machine: string | null) {
 /** A provider's configuration home on a machine (null = this one): read by the data-import page. */
 export const agentHome = replica({
   name: 'agentHome',
-  scope: 'device',
+  ...ofMachine,
   read: (_device: string, machine: string | null, providerId: string) => readAgentHome(providerId, machine),
   // While the home is being prepared for a move, it is read every second until it says it is done.
   refreshEvery: (home) => (home?.migrationPreparation ? 1000 : false),

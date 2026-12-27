@@ -16,6 +16,7 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  projectSettings: ['.junie'],
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {

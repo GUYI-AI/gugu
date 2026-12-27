@@ -181,6 +181,30 @@ private final class Fixture {
         let historyQuery = refs.requestBodies.last { $0["p_limit"] as? Int == 20 }
         try require(historyRead["ok"] as? Bool == true && historyQuery?["p_thread_root_id"] is NSNull, "History did not read the chat's main timeline")
         cases.append("message_references_take_full_id_prefix_or_seq_on_any_timeline")
+        // A reply keeps the whisper setting of the message it replies to (the desktop's resolveReplyDelivery).
+        let hush = try Fixture(root.appendingPathComponent("whisper-reply")); hush.loseACK = false
+        let toAgent = UUID().uuidString.lowercased(), ownWhisper = UUID().uuidString.lowercased(), betweenOthers = UUID().uuidString.lowercased()
+        hush.visible = [["id": toAgent, "seq": 1, "is_whisper": true, "sender_user_id": hush.recipient, "to_user_ids": [hush.context.agentUserId]],
+                        ["id": ownWhisper, "seq": 2, "is_whisper": true, "sender_user_id": hush.context.agentUserId, "to_user_ids": [hush.recipient]],
+                        ["id": betweenOthers, "seq": 3, "is_whisper": true, "sender_user_id": hush.recipient, "to_user_ids": [UUID().uuidString.lowercased()]]]
+        let hushBridge = hush.bridge()
+        func delivered(_ text: String, _ source: String, _ extra: [String: Any]) throws -> String {
+            var args: [String: Any] = ["chat_id": hush.chat, "text": text, "reply_to_message_id": "msg:\(source)"]
+            args.merge(extra) { $1 }
+            let sent = try hush.invoke(hushBridge, "message_send", args)
+            try require(sent["ok"] as? Bool == true, "\(text) was refused: \(sent)")
+            let body = hush.requestBodies.last { $0["p_message_id"] != nil } ?? [:]
+            return "whisper=\(body["p_is_whisper"] as? Bool == true) to=\(body["p_to_user_ids"] as? [String] ?? [])"
+        }
+        let privately = "whisper=true to=\([hush.recipient])", openly = "whisper=false to=\([hush.recipient])"
+        let named = try delivered("reply naming its recipient", toAgent, ["to_user_ids": ["user:\(hush.recipient)"]])
+        try require(named == privately, "A reply to a whisper was sent as \(named)")
+        try require(try delivered("reply naming nobody", toAgent, [:]) == privately, "A reply to a whisper naming nobody did not go back to its sender")
+        try require(try delivered("reply to its own whisper", ownWhisper, [:]) == privately, "A reply to the Agent's own whisper did not go to its recipient")
+        try require(try delivered("published", toAgent, ["to_user_ids": ["user:\(hush.recipient)"], "whisper": false]) == openly, "whisper: false did not publish")
+        let outsider = try hush.invoke(hushBridge, "message_send", ["chat_id": hush.chat, "text": "between others", "to_user_ids": ["user:\(hush.recipient)"], "reply_to_message_id": "msg:\(betweenOthers)"])
+        try require(outsider["code"] as? String == "invalid_args" && hush.writes == 4, "A reply to a whisper between others was sent: \(outsider)")
+        cases.append("reply_keeps_the_whisper_setting_of_the_message_it_replies_to")
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["result": "pass", "kind": "native_message_outbox_APFS_with_synthetic_agent_as_HTTP", "cases": cases, "realCloudHTTPCalls": 0, "realMessagesSent": 0, "realModelCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }
 }

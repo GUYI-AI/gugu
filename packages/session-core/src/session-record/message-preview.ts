@@ -1,7 +1,6 @@
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
 import { fencedLineMask } from '@gugu/core/shared/markdownFences';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ToolNode, TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
 import { z } from 'zod';
@@ -59,6 +58,12 @@ export type MessagePreviewPayload = {
   ended: TranscriptTurnOutcome | null;
   entries: MessagePreviewEntry[];
   at: number;
+  /**
+   * The card's top line: tool calls in the last five minutes, and when the agent last did anything (host clock).
+   * Both are absent from an older host.
+   */
+  toolCalls?: number;
+  activeAt?: number | null;
   /** 宿主读不到这条会话(如 `record_not_found`):带上时间线服务的原错误码,其余字段是空投影。 */
   error?: { code: string; message: string };
 };
@@ -127,7 +132,6 @@ function tailOfReply(text: string): string {
 function pushItemEntries(
   item: TranscriptItem,
   turn: TranscriptTurn,
-  lastItem: TranscriptItem | undefined,
   activity: (item: TranscriptItem) => PreviewActivity,
   push: (entry: MessagePreviewEntry) => void,
 ): void {
@@ -137,8 +141,6 @@ function pushItemEntries(
       push({ kind: 'prompt', id: messageId ? `${item.id}:${messageId}` : item.id, messageId, ...activity(item) });
     }
   } else if (item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '') {
-    // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
-    if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) return;
     // Line breaks stay: the card needs them to tell Markdown's headings, lists and tables from the words.
     // A blank line stays too: it is what ends a table.
     const text = withoutLinkTargets(item.text).replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -148,6 +150,29 @@ function pushItemEntries(
   } else if (isToolNode(item)) {
     push({ kind: 'tool', id: item.id, state: stateOfTool(item), count: 1 });
   }
+}
+
+/** When an item shows the agent doing something. A prompt is someone else's doing. */
+function agentTimes(item: TranscriptItem): (number | undefined)[] {
+  if (item.kind === 'tool-group') return item.children.flatMap(agentTimes);
+  if (item.kind === 'message') return item.role === 'assistant' ? [item.at] : [];
+  if (item.kind === 'thinking') return [item.startedAt];
+  return isToolNode(item) ? [item.at, item.completedAt, ...(item.children ?? []).flatMap(agentTimes)] : [];
+}
+
+/**
+ * The card's top line, read from the same snapshot as its entries. Presence has its own copy of the recent actions, but
+ * that reaches a viewer only when the agent's state changes, so through one long turn it stands still.
+ */
+export function previewActivityLine(snapshot: {
+  turns: readonly TranscriptTurn[];
+  recentActions?: readonly string[];
+  lastActionAt?: number | null;
+}): Required<Pick<MessagePreviewPayload, 'toolCalls' | 'activeAt'>> {
+  const times = snapshot.turns.flatMap((turn) => [turn.endedAt, ...turn.items.flatMap(agentTimes)]);
+  // `lastActionAt` has the subagents' calls too, which are not among the turns' items.
+  const known = [snapshot.lastActionAt, ...times].filter((time): time is number => typeof time === 'number');
+  return { toolCalls: snapshot.recentActions?.length ?? 0, activeAt: known.length ? Math.max(...known) : null };
 }
 
 function previewNow(running: boolean, lastItem: TranscriptItem | undefined): MessagePreviewStateKey | null {
@@ -180,7 +205,7 @@ export function projectMessagePreview(
     } : {};
     const items = [...turn.items].sort((a, b) => a.seq - b.seq);
     lastItem = items.at(-1);
-    for (const item of items) pushItemEntries(item, turn, lastItem, activity, push);
+    for (const item of items) pushItemEntries(item, turn, activity, push);
   }
 
   const last = ordered.at(-1);

@@ -2,6 +2,7 @@ import { isFileNotFoundError, type IFileSystem } from '@gugu/session-core/files'
 import type { GitWorktreeUpdate, IGitRepository, IGitRuntime, IGitWorktree } from '@gugu/session-core/git';
 import type { Lease } from '@gugu/session-shared';
 import type { ProjectSettingsProvider } from '@main/core/projects/settings/provider';
+import { sandboxWorksIn } from '@main/core/acp/sandboxed-git';
 import { GitRepositoryFetchService } from './fetch-service';
 import { GitRepositoryService } from './service';
 
@@ -44,7 +45,7 @@ export class DirectoryGit {
     if (this.held) return this.held.unit;
     const lease = await this.git.openRepository(this.path);
     const repository = new GitRepositoryService(lease.value, this.settings);
-    const fetch = new GitRepositoryFetchService(repository, () => repository.getBaseRemote());
+    const fetch = new GitRepositoryFetchService(repository, () => repository.getBaseRemote(), () => sandboxWorksIn(this.path));
     fetch.start();
     const stopUpdates = this.onOpen(lease.value);
     this.held = {

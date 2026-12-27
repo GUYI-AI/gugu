@@ -160,11 +160,11 @@ private final class Fixture {
         let duplicateInbox: Result<Void, Error> = try awaitResult { scheduler.admit(agent: try! f.agent, text: renamed.prompt, id: inboxJob, delivery: renamed, completion: $0) }; _ = try duplicateInbox.get()
         try require(f.model.calls == 3 && (try f.store.record("inputs", id: inboxJob))?["prompt"] as? String == delivery.prompt, "Same original inbox ID replayed Pi or rewrote its original projection")
         cases.append("same_source_ID_after_rename_retains_original_input_without_execution")
-        var stale = try f.agent; stale["contextEpoch"] = UUID().uuidString.lowercased()
+        var stale = try f.agent; stale["sessionId"] = UUID().uuidString.lowercased()
         let staleInbox: Result<Void, Error> = try awaitResult { scheduler.admit(agent: stale, text: renamed.prompt, id: inboxJob, delivery: renamed, completion: $0) }
         guard case .failure(let staleError as GuguHostFailure) = staleInbox, staleError.code == "stale_context" else { throw GuguHostFailure(code: "scheduler_test_failed", message: "Stale inbox target reused native source custody") }
         try require(f.model.calls == 3, "Stale inbox admission dispatched a model")
-        cases.append("changed_native_context_rejects_inbox_custody_without_model_dispatch")
+        cases.append("changed_native_session_rejects_inbox_custody_without_model_dispatch")
         try f.store.update("inputs", id: id) { $0["status"] = "interrupted" }
         let completedRetry: Result<String, Error> = try awaitResult { scheduler.retry(agent: try! f.agent, jobId: id, completion: $0) }
         guard case .failure(let completedError as GuguHostFailure) = completedRetry, completedError.code == "invalid_args" else {
@@ -415,7 +415,6 @@ private final class Fixture {
             let sent = Array(lost.model.asked.dropFirst(asked))
             try require(sent.count == 3 && sent.allSatisfy { body in !["private dinner", "synthetic-event", "Fixture only", "fixture-exact-call"].contains { body.contains($0) } }, "What was said before the calendar was lost reached the model")
             try require(sent[2].contains("first word after") && sent[2].contains("second word after"), "The new context does not continue itself")
-            try require((try lost.agent["endedEpochs"] as? [String]) == [before["contextEpoch"] as! String], "The context was renewed more than once")
             let again: Result<Void, Error> = try awaitResult { scheduler.admit(agent: before, text: "first word after", id: first, clientMessageId: first, completion: $0) }; try again.get()
             try require(lost.model.asked.count == asked + 3, "A repeated send ran again")
             let whole = try shown()
@@ -423,7 +422,7 @@ private final class Fixture {
             let stopped: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try stopped.get()
             try lost.lifecycle.activate(binding: lost.binding); scheduler = try lost.scheduler()
             let restarted = try say("after a restart"); try lost.waitStatus(restarted, "done")
-            try require((try lost.agent["endedEpochs"] as? [String])?.count == 1 && lost.model.asked.last!.contains("third word after") && !lost.model.asked.last!.contains("private dinner"), "A restart renewed the context again or revived the ended one")
+            try require(lost.model.asked.last!.contains("third word after") && !lost.model.asked.last!.contains("private dinner"), "A restart renewed the context again or revived the ended one")
             let closed: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try closed.get()
         }
         cases.append("losing_the_calendar_starts_one_new_context_with_nothing_earlier_while_the_owner_keeps_the_whole_session")

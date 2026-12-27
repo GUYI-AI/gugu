@@ -20,5 +20,3 @@ pages) written against the public `window.gugu` API only — no host back doors 
 - Plain HTML and ES modules, nothing built at install or start.
 - **App code, not gugu's code**: like any App it logs with `console`; the console ratchet
   (`console-usage-check`) covers gugu's own `src` / `electron` / `shared` / `session-tooling`.
-
-`examples/extensions/` is something else: examples that teach how to write an App.

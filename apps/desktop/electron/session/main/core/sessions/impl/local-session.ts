@@ -1,4 +1,3 @@
-import { modelRoute } from '@gugu/core/region';
 import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { randomUUID } from 'node:crypto';
@@ -60,6 +59,7 @@ import { makePtyId } from '@main/core/pty/ptyId';
 import {
   getTerminalColorEnv,
 } from '@main/core/pty/terminal-color-scheme';
+import { earlierTmuxServerEnded } from '@main/core/pty/tmux-backend-startup-sweep';
 import {
   assertTmuxAvailable,
   killTmuxSession,
@@ -75,7 +75,7 @@ import {
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import type { LifecycleSession, Session, SessionMessage } from '@shared/core/sessions/sessions';
+import type { Session, SessionMessage } from '@shared/core/sessions/sessions';
 import { sessionDeliveryFailedChannel, sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
 import { makePtySessionId, parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionPlatformModel } from '../platform-model-selection';
@@ -99,6 +99,8 @@ import {
   setPtyStartupGate,
 } from './keystroke-injection';
 import { ptyEngineExited } from '../pty-engine-life';
+import { sessionSandboxed } from '@main/core/acp/sandbox-plan';
+import { sessionHostCopy } from '@main/core/host-copy';
 import { LocalSessionAdmission } from './local-session-admission';
 import { guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
 import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV, resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
@@ -178,7 +180,7 @@ function firstTurnReportedByStart(providerId: string, isResuming: boolean, first
   return !isResuming && Boolean(firstTurn?.trim()) && providerSupportsNativeStartHook(providerId);
 }
 
-function isSessionAppPageFirstTurn(session: LifecycleSession, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
+function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
   return !agentSession.isResuming
     && session.startupOrigin === 'session-page'
     && !session.taskChatId
@@ -195,7 +197,7 @@ type SessionpageOverride = Awaited<ReturnType<NonNullable<ReturnType<typeof getE
 type PtySize = { cols: number; rows: number };
 
 type LocalStart = {
-  session: LifecycleSession;
+  session: Session;
   plugin: SessionPlugin;
   ptySessionId: string;
   spawnSize: PtySize;
@@ -251,7 +253,7 @@ export class LocalSessionProvider implements SessionProvider {
   // One hook source per agent process, not per PTY: a tmux-backed agent keeps running (and keeps
   // posting with the token it was started with) after the PTY that attached to it exits.
   private readonly hookSourcesByPtySession = new Map<string, HookSource>();
-  private readonly resolveTmuxSetting: () => Promise<boolean>;
+  private readonly tmux: boolean;
   private readonly shellSetup?: string;
   private readonly shellProfile: ResolvedShellProfile;
   private readonly ctx: IExecutionContext;
@@ -269,7 +271,7 @@ export class LocalSessionProvider implements SessionProvider {
     projectId: string;
     sessionPath: string;
     workspaceId: string;
-    tmux?: boolean | (() => Promise<boolean>);
+    tmux?: boolean;
     shellSetup?: string;
     shellProfile: ResolvedShellProfile;
     ctx: IExecutionContext;
@@ -278,8 +280,7 @@ export class LocalSessionProvider implements SessionProvider {
     this.projectId = projectId;
     this.sessionPath = sessionPath;
     this.workspaceId = workspaceId;
-    const initialTmux = typeof tmux === 'boolean' ? tmux : false;
-    this.resolveTmuxSetting = typeof tmux === 'function' ? tmux : async () => initialTmux;
+    this.tmux = tmux;
     this.shellSetup = shellSetup;
     this.shellProfile = shellProfile;
     this.ctx = ctx;
@@ -287,7 +288,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   async sendMessage(
-    session: LifecycleSession,
+    session: Session,
     message: SessionMessage,
     beforeAdmission?: () => void,
     engineInput?: EngineInput,
@@ -304,7 +305,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   async startSession(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize = {
       cols: DEFAULT_COLS,
       rows: DEFAULT_ROWS,
@@ -332,7 +333,7 @@ export class LocalSessionProvider implements SessionProvider {
   private readonly startsInFlight = new Map<string, Promise<void>>();
 
   private startSessionInternal(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
@@ -355,7 +356,7 @@ export class LocalSessionProvider implements SessionProvider {
     return run;
   }
 
-  private async unmintedForkSource(session: LifecycleSession): Promise<string | undefined> {
+  private async unmintedForkSource(session: Session): Promise<string | undefined> {
     if (getPlugin(session.providerId).capabilities.sessions.childId !== 'provider-minted') return undefined;
     if ((session.providerSessionId ?? session.id) !== session.id) return undefined;
     const intent = await readProviderContinuationIntent(this.sessionPath, session.id);
@@ -363,7 +364,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private async startSessionOnce(
-    session: LifecycleSession,
+    session: Session,
     initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
@@ -477,8 +478,8 @@ export class LocalSessionProvider implements SessionProvider {
 
   private async prepareLocalStart(attempt: LocalStart): Promise<LocalStartPreparation> {
     const { session, plugin, isResuming, mark } = attempt;
-    attempt.tmuxEnabled = await this.resolveTmuxSetting();
-    mark('tmux-setting');
+    attempt.tmuxEnabled = this.tmux;
+    await earlierTmuxServerEnded();
     if (attempt.tmuxEnabled && process.platform !== 'win32') {
       await assertTmuxAvailable(this.ctx, `session ${session.id}`);
     }
@@ -527,6 +528,8 @@ export class LocalSessionProvider implements SessionProvider {
     });
     // 解析器对这一家可执行文件的诊断(没装 / 正在更新):harness 那一侧的事,原话给人看(#7103)。
     if (runContext.cli.kind === 'unresolved') throw new HarnessStartupError(runContext.cli.message);
+    // The sandbox wraps the chat (ACP) leg only; a sandboxed session never becomes a terminal, and starts nothing if it does.
+    if (await sessionSandboxed(session.id)) throw new HarnessStartupError(sessionHostCopy().sandbox.chatOnly);
     const executableCli = runContext.cli.path;
     mark('agent-executable');
     const compatibleRuntime = await this.probeStartupRuntime(attempt, executableCli, runContext);
@@ -789,12 +792,11 @@ export class LocalSessionProvider implements SessionProvider {
     const { session, plugin } = attempt;
     const { platformModelForSpawn, runContext } = preparation;
     const { probeHarnessModelCatalog } = await import('@main/core/agents/harness-model-catalog');
-    const route = modelRoute.of(platformModelForSpawn);
     const catalog = await probeHarnessModelCatalog(session.providerId, 'tui',
-      route !== 'platform' && !runContext.customModel ? runtimeModelId(session.model) : undefined);
+      !platformModelForSpawn && !runContext.customModel ? runtimeModelId(session.model) : undefined);
     const available = runContext.autoReviewAllowed !== false && catalogAllowsAutoReview(plugin.capabilities.autoApprove.modes,
       { ...catalog, cliVersion: runContext.cliVersion },
-      route === 'platform' ? 'platform' : route === 'own' ? runContext.customModel ? 'custom' : 'own' : 'unknown',
+      platformModelForSpawn ? 'platform' : platformModelForSpawn === null ? runContext.customModel ? 'custom' : 'own' : 'unknown',
       platformModelForSpawn?.modelId ?? runtimeModelId(session.model) ?? (catalog.kind === 'ready' ? catalog.selected : null),
       // A gateway session's reviewer was resolved with its run context; that verdict replaces the main-model name rule.
       runContext.autoReviewAllowed !== undefined ? { ok: runContext.autoReviewAllowed } : undefined);
@@ -826,7 +828,7 @@ export class LocalSessionProvider implements SessionProvider {
       forkFromProviderSessionId: storageForkedProviderSessionId ? undefined : forkFromProviderSessionId,
       isResuming: commandResuming,
       model: model ?? '',
-      ownAccount: modelRoute.of(platformModelForSpawn) === 'own' && !runContext.customModel,
+      ownAccount: platformModelForSpawn === null && !runContext.customModel,
       effort: launchEffort ?? '',
       harnessVersion: compatibleRuntime.harnessVersion,
       fastMode: session.fastMode === true,
@@ -1377,7 +1379,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private async registerSessionpageLocalSessionDelivery(
-    session: LifecycleSession,
+    session: Session,
     ptySessionId: string,
     pty: Pty,
     admission: LocalSessionAdmission,

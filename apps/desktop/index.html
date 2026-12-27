@@ -13,6 +13,9 @@
       html, body { margin: 0; }
       [data-gugu-boot] { position: fixed; inset: 0; z-index: 100; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; overflow: hidden; pointer-events: none; background: #fff; color: #0a0a0a; }
       [data-theme="dark"] [data-gugu-boot] { background: #0f0f0f; color: #f0f0f2; }
+      /* The desktop window's ground from the first frame on (tokens.css @@@ground; a theme pack's own colour is in by then). */
+      [data-window-material] [data-gugu-boot] { background: var(--ground-base, #e9edf4); }
+      [data-window-material][data-theme="dark"] [data-gugu-boot] { background: var(--ground-base, #141821); }
       [data-gugu-boot] > svg { position: absolute; width: min(355.2px, calc(100vw - 48px)); height: auto; }
       [data-gugu-boot] [data-startup-poster-settled] { display: none; }
       [data-gugu-boot] > iframe { width: 640px; max-width: none; height: 100vh; border: 0; transform: scale(.6); opacity: 0; }
@@ -42,6 +45,9 @@
           ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
           : pref;
         document.documentElement.setAttribute('data-theme', resolved);
+        // @@@window-material (#7333) — 桌面主进程的窗口一律是不透明面;dev:web 与手机没有这座桥,不落属性。
+        // 壳的样式拿这个属性认「桌面窗口」(tokens.css @@@window-material-css、desktop-shell.css)。
+        if (window.desktopWindow) document.documentElement.setAttribute('data-window-material', 'opaque');
         document.documentElement.setAttribute('data-theme-preference', pref);
         if (prefs ? prefs.sidebarTint : stored && stored.getItem('gugu.sidebar-tint') === 'true') {
           document.documentElement.setAttribute('data-sidebar-tint', 'on');

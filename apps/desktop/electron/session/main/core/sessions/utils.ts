@@ -1,5 +1,5 @@
 import { runtimeModelId, customModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
-import { knownSessionName } from './session-name';
+import { knownSessionName, sessionName } from './session-name';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { type SessionRow } from '@main/db/schema';
 import { readInterruptedTurn } from '@main/core/agent-status/interrupted-turns';
@@ -80,30 +80,17 @@ function interruptedBy(sessionId: string): { interruptedBy?: InterruptedBy } {
   }
 }
 
-export type { LifecycleSession } from '@shared/core/sessions/sessions';
-import type { LifecycleSession } from '@shared/core/sessions/sessions';
-
-/**
- * A session with its one name (session-name.ts), given by the caller: a list passes the name its listing source gave
- * (session-row-readers.ts `listedSessionRows`); a read of one session by id passes `sessionName(row)`, which fails loudly.
- */
 export function mapSessionRowToSession(
   row: SessionRow,
-  resume: boolean,
-  title: string
-): Session {
-  return { ...mapSessionRowToLifecycle(row, resume), title };
-}
-
-export function mapSessionRowToLifecycle(
-  row: SessionRow,
   resume: boolean = false
-): LifecycleSession {
+): Session {
   const config = row.config;
   const acp = config?.type === 'acp' ? config : undefined;
   const agentStatus = parseAgentStatus(row.agentStatus);
   return {
     id: row.id,
+    // The task's one name (session-name.ts).
+    title: sessionName(row),
     createdAt: row.createdAt,
     projectId: row.projectId,
     ...(row.workspaceId ? { workspaceId: row.workspaceId } : {}),
@@ -153,7 +140,7 @@ export function mapSessionRowToLifecycle(
     forkedFrom: config?.forkedFrom,
     forkFromProviderSessionId: acp?.forkFromProviderSessionId,
     forkOnStartProviderSessionId: config?.forkOnStartProviderSessionId,
-    // Its one name: a bound task's pending-bind record is empty (session-name.ts).
+    // Its one name (session-name.ts); none for a row that goes by its id.
     agentDisplayName: knownSessionName({ id: row.id, config }),
     // 重来靠的那句话:载荷里还留着的优先(它本来就是要投递的那句),否则用创建时记下的事实。
     // 口径与 restartSession 完全一致 —— 界面据此决定摆「重来」还是「删掉」。

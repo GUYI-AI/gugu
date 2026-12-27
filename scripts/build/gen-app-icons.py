@@ -32,9 +32,9 @@
            `.icon` 之后,electron-builder 改用 actool 现派生一份 icns,而那份**只有 16/128
            两档**,macOS 25 及更早会拿 256px 往上拉。
   · Windows build-resources/icon.ico          —— 9 档 16/20/24/32/40/48/64/128/256。
-  · Linux   public/assets/app/gugu-icon-512.png —— AppImage 主图;同一张也是设置页/关于页
+  · Linux   apps/desktop/public/assets/app/gugu-icon-512.png —— AppImage 主图;同一张也是设置页/关于页
            显示的应用图标与默认头像(有 supabase 迁移与 e2e 钉着路径,❌ 别改文件名)。
-  · 界面   public/assets/app/gugu-icon-small.png —— 同一张画面 128 像素,给界面里显示边长 ≤ 32 的地方
+  · 界面   apps/desktop/public/assets/app/gugu-icon-small.png —— 同一张画面 128 像素,给界面里显示边长 ≤ 32 的地方
            (标签页图标、订阅行、出错页)用。这张是浏览器按显示尺寸现缩的,用不上逐档画好的那几张。
   · Android apps/mobile/android/app/src/main/res/ —— 自适应图标三层 × 五档密度:
            ic_launcher_foreground(彩色)、**ic_launcher_monochrome(Android 13+ 主题图标,
@@ -58,7 +58,7 @@ SRC = ROOT / 'build-resources' / 'icon-sources' / 'app-icon-source-1024.png'
 SMALL = ROOT / 'build-resources' / 'icon-sources' / 'small'
 MONO_SRC = ROOT / 'build-resources' / 'icon-sources' / 'tray-mark-source.png'
 PACKAGING = ROOT / 'build-resources'
-PUBLIC = ROOT / 'public'
+PUBLIC = ROOT / 'apps' / 'desktop' / 'public'
 ANDROID_RES = ROOT / 'apps' / 'mobile' / 'android' / 'app' / 'src' / 'main' / 'res'
 IOS_APPICON = ROOT / 'apps' / 'mobile' / 'ios' / 'App' / 'App' / 'Assets.xcassets' / 'AppIcon.appiconset'
 

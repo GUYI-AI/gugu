@@ -6,6 +6,7 @@ import { openCreditSettings } from '@/lib/billing/settingsDestination'
 import { platformModelIdFromOption } from '@/session/shared/platform-model-id'
 import { Button } from '@/components/ui/Button'
 import { billingLinksAvailable } from '@/lib/appLinks'
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact'
 
 /** Credit reminders belong to the composer of a conversation that spends credits. */
 export function ConversationCreditNotice({ modelOptionId }: { modelOptionId?: string }) {
@@ -24,6 +25,7 @@ const subscribeIdentity = (listener: () => void) => readSelfIdentityBridge()?.su
 function AccountCreditNotice({ userId }: { userId: string }) {
   const user = { id: userId }
   const { power } = useSpendingPower(user)
+  useAccountCanPurchase()
   const { t } = useTranslation('settings')
   const credits = power?.spendable
   if (credits === undefined || !isLowBalance(credits)) return null

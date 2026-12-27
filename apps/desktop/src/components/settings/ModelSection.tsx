@@ -12,6 +12,7 @@ import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { billingLinksAvailable } from '../../lib/appLinks'
+import { accountCannotPurchase, useAccountCanPurchase } from '../../lib/billing/purchaseFact'
 import { openDashboard } from '../../lib/session/openDashboard'
 import { setPlatformModelHidden, type PlatformCatalogModel } from '../../lib/agentModelSelection'
 import { platformModels } from '../../lib/agentModelReplicas'
@@ -86,6 +87,7 @@ function ProvidedModels() {
 
 function ProvidedModelCatalog() {
   const billing = useCapability('billing')
+  useAccountCanPurchase()
   const { translate } = useSessionMessages()
   const { t } = useTranslation('settings')
   const catalog = useReplica(platformModels, [])
@@ -129,7 +131,7 @@ function ProvidedModelCatalog() {
                 control={<Toggle checked={!model.hidden} onChange={shown => toggle(model, shown)} ariaLabel={t('model.toggleAria', { model: model.displayName })} />} />)}
             </div>
             {groups.locked.length > 0 && <div data-testid="settings-model-locked">
-              <SettingsRow description={t('model.membersOnly')} control={billing && billingLinksAvailable() ? <Button size="sm" variant="secondary"
+              <SettingsRow description={accountCannotPurchase() ? translate('cannotBuy.feature') : t('model.membersOnly')} control={billing && billingLinksAvailable() ? <Button size="sm" variant="secondary"
                 data-testid="settings-model-provided-upgrade" onClick={() => openDashboard()}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
               {groups.locked.map(model => <SettingsRow key={model.id} data-model-id={model.id} title={model.displayName} />)}
             </div>}

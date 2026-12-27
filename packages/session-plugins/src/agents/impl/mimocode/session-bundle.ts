@@ -60,6 +60,7 @@ export const mimocodeSessionBundleDescriptor = {
   //    `data/trusted-workspaces.json`)。这个缺口后来以运行时通道补上(#4975):
   //    TUI 的官方旗标 `--trust`,单次 spawn、零落盘,见 ./trust.ts。❌ 不拿托管侧换回来。
   injectionMode: 'runtime',
+  projectSettings: ['.mimocode'],
   platform: harnessPlatform,
   shellEnv: { passThrough: ['MIMOCODE_HOME'] },
   /**

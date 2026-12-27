@@ -31,7 +31,7 @@ const group = chat({ id: 'design-room', kind: 'group', name: 'Design studio' })
 const agent = (id: string): GroupAgentItem => ({ id, role: 'member', type: 'agent', account_status: null, listen_mode: 'passive' })
 const snapshot = { humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }], agents: [agent('swift'), agent('tern')] }
 function running(id: string, mine: boolean) {
-  return { id, name: id === 'swift' ? 'Swift' : 'Tern', avatarUrl: null, avatarSeed: id, stateKey: 'running', toolCount: 2, lastActiveAt: null, mine }
+  return { id, name: id === 'swift' ? 'Swift' : 'Tern', avatarUrl: null, avatarSeed: id, mine }
 }
 const identitiesById = {
   swift: displayIdentity('swift', { type: 'agent', display_name: 'Swift', owner_user_id: 'user-1', bio: 'Summarizes mobile design feedback.' }),

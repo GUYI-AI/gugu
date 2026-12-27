@@ -24,16 +24,16 @@ import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
 import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
 import { takeBack } from '@main/core/lent-to-account'
 import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
-import { answerAppSurfaceRequest, type AppSurfaceRequest } from '@main/core/apps/app-surface-window'
+import { answerAppSurfaceRequest, answerAppWindow, answerPageLink } from '@main/core/apps/app-link-answers'
+import type { AppSurfaceRequest } from '@main/core/apps/app-surface-window'
+export { resumePageLinks } from '@main/core/apps/app-link-answers'
 export { setAppSurfaceWindow } from '@main/core/apps/app-surface-window'
 import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
 export { setNotificationWindow } from '@main/core/apps/app-notification-window'
 import { answerAppLink } from '@main/core/apps/app-link-events'
 export { setAppLinkWindow } from '@main/core/apps/app-link-events'
-import { answerPageLink } from '@main/core/apps/app-page-link'
-export { setPageLink, resumePageLinks } from '@main/core/apps/app-page-link'
+export { setPageLink } from '@main/core/apps/app-page-link'
 export { syncAppBackgrounds } from '@main/core/apps/app-background'
-import { answerAppWindow } from '@main/core/apps/app-window'
 export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
 export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
 export { setTaskPageWindow } from '@main/core/apps/task-page-window'
@@ -259,8 +259,6 @@ export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
 export const accountAppWorkspace = async (input: AppAccountRequest): Promise<unknown> =>
   input?.kind === 'passwordRun' ? mayRunPasswordCommand(input) : answerAccountWorkspace(input)
 export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
-// @@@account-unread 账号进程按页面同一套数法数自己的未读(server/account-unread.ts):本机隐藏的会话在这个进程的视图状态里。
-export { listHidesOf, onViewStateStaged } from '@main/core/view-state/view-state-service'
 // @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
 export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
   if (method === 'appNotification') return answerNotificationWindow(params, account)

@@ -5,6 +5,7 @@ const at = vi.hoisted(() => ({ kind: 'electron', rpcOn: vi.fn(), machineRpc: vi.
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: { get kind() { return at.kind } } }))
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/ipc', () => ({ rpcOn: at.rpcOn }))
 vi.mock('../../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({ machineRpc: at.machineRpc }))
+vi.mock('../../../../apps/desktop/src/hooks/useKnownPhoneAgent', () => ({ isKnownPhone: (deviceId: string) => deviceId.endsWith('phone') }))
 vi.mock('../../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [] }) }))
 vi.mock('../../../../apps/desktop/src/lib/sessionpageRpc', () => ({ SessionpageRpcError: class extends Error {} }))
 vi.mock('../../../../apps/desktop/src/lib/replica', () => ({ replica: () => ({}) }))
@@ -20,6 +21,13 @@ describe('machineHost', () => {
     machineHost('this-computer', true)
     expect(at.rpcOn).toHaveBeenCalledWith(null)
     expect(at.machineRpc).not.toHaveBeenCalled()
+  })
+
+  it('asks a phone’s task host from a computer', () => {
+    at.kind = 'electron'
+    machineHost('a-phone', false)
+    expect(at.machineRpc).toHaveBeenCalledWith('a-phone', false, true)
+    expect(at.rpcOn).not.toHaveBeenCalled()
   })
 
   it('asks a phone’s own agents over the device line', () => {

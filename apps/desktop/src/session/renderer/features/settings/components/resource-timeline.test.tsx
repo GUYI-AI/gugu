@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { notifyManager } from '@tanstack/react-query';
-import { queryClient } from '@/lib/replica';
+import { followRendererSession, queryClient } from '@/lib/replica';
 import { act, type ReactNode } from 'react';
 import { CartesianTimeAxis } from '@visactor/vchart/cjs/component/axis/cartesian/time-axis';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -41,6 +41,7 @@ const clickAt = (id: number) => cpu().onDimensionClick({ dimensionInfo: [{ data:
 let harness: ReturnType<typeof createReactHarness>;
 let previousLocale: ReturnType<typeof getLocaleSnapshot>['preference'];
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me');
   previousLocale = getLocaleSnapshot().preference;
   vi.clearAllMocks(); rig.charts.length = 0; rig.snapshot = snapshot(1); rig.failure = null;
   // The history is a replica: each case starts without it, and its answers land in the act() that brought them.

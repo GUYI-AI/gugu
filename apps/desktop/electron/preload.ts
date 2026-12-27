@@ -1,5 +1,5 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
-import { OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
+import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
@@ -138,14 +138,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   describePageSignIn: accountProcessModeOn()
     ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
     : undefined,
+  lostPageSignIn: accountProcessModeOn()
+    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId)
+    : undefined,
   openPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
     : undefined,
   leavePageSignIn: accountProcessModeOn()
     ? (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next)
-    : undefined,
-  renewPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<{ access_token: string; refresh_token: string }> => ipcRenderer.invoke('page-sign-ins:renew', accountId)
     : undefined,
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
@@ -170,8 +170,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // @@@window-tone — 无边框窗口露出来的那块底色要跟着咕咕的主题走(见 main.ts 同名注释)。
   // 用 send 不用 invoke:它在首帧前就要发一次,不该让渲染阻塞等主进程应答。
-  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>): void => {
-    ipcRenderer.send('window:sync-tone', tone, themeColors)
+  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>, ground?: string): void => {
+    ipcRenderer.send('window:sync-tone', tone, themeColors, ground)
   },
   relaunchApp: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
   onAppForeground: (callback: () => void): (() => void) => {
@@ -230,7 +230,8 @@ function readHostSystemLanguages(): readonly string[] {
 contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
 contextBridge.exposeInMainWorld('guguOwnServerHost', {
   probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
-  connect: (url) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url),
+  connect: (url, link) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url, link),
+  busyAgents: () => ipcRenderer.invoke(OWN_SERVER_BUSY_CHANNEL),
   leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
 } satisfies OwnServerHost)
 

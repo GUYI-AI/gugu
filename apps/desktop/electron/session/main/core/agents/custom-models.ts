@@ -1,5 +1,4 @@
-import { ownAccounts } from '@gugu/core/region';
-import { customModelForwarder, customModelRoute, customModelSessionKey } from './custom-model-forwarder';
+import { convertedModelRoute, customModelForwarder, customModelRoute, customModelSessionKey, restoreCustomModelForwarder } from './custom-model-forwarder';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
@@ -206,11 +205,7 @@ async function pendingCandidate(id: string): Promise<DiscoveredConnection | unde
   return (await unstoredCandidates(await registry.listAccounts(namespace), secretReader())).find(candidate => candidate.id === id);
 }
 
-export function listCustomModels(): Promise<CustomModelConnection[]> {
-  return ownAccounts.read(readCustomModels, []);
-}
-
-async function readCustomModels(): Promise<CustomModelConnection[]> {
+export async function listCustomModels(): Promise<CustomModelConnection[]> {
   migrateCustomModelConnections();
   return serializeCustomModelWrite(async () => {
     const candidates = await scanLocal();
@@ -457,6 +452,9 @@ function sessionModelOn(connectionId: string, sessionId: string | undefined, thr
   const ref = session && customModelRefFromOption(db.select({ config: sessions.config }).from(sessions).where(session).get()?.config?.model);
   return ref && ref.connectionId === connectionId ? ref.modelId : undefined;
 }
+
+/** For the terminal engines an earlier run of the app left in tmux. */
+export const restoreCustomModelRoutes = () => restoreCustomModelForwarder(resolveCustomRoute);
 
 /** One saved connection as the renderer sees it, without the discovery scan `listCustomModels` runs (launch paths read this). */
 export async function storedCustomModel(connectionId: string): Promise<CustomModelConnection | null> {
@@ -709,11 +707,10 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   const selectedEntry = entries.find(({ id }) => id === ref.modelId);
   const models = ref.modelId ? [ref.modelId, ...entries.map(({ id }) => id).filter((id) => id !== ref.modelId)] : [];
   const local = await customModelForwarder(resolveCustomRoute);
-  const route = customModelRoute(local.endpoint, ref.connectionId, protocol, routeId);
   // The router speaks the harness's protocol on loopback and calls the forwarder route in the record's protocol.
   const endpoint = selected.harnessProtocol
-    ? await (await import('./conversion-routers')).convertedBaseUrl(providerId, `${ref.connectionId}-${routeId ?? protocol}`, route, local.apiKey)
-    : route;
+    ? await convertedModelRoute(resolveCustomRoute, providerId, ref.connectionId, protocol, routeId)
+    : customModelRoute(local.endpoint, ref.connectionId, protocol, routeId);
   // A session's own key lets the forwarder find its Fast choice; a converted route is pooled per record and keeps the shared key.
   const apiKey = selected.harnessProtocol ? local.apiKey : await customModelSessionKey(resolveCustomRoute, sessionId);
   return {

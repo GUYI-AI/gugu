@@ -1,4 +1,3 @@
-import { refreshFailure } from '@/lib/replica';
 import React from 'react';
 import { SettingsInfoTitle } from '@/components/settings/SettingsInfoTitle';
 import { Unknown } from '@/components/ui/Unknown';
@@ -17,10 +16,10 @@ import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-sess
 import { SESSION_STATUS_DEFAULT_MODEL } from '@shared/core/sessions/session-status-line';
 import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { DeviceSettingsNotice } from './DeviceSettingsScope';
 import { ResetToDefaultButton } from './ResetToDefaultButton';
 import { SettingSwitch, SettingValue } from './SettingControls';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 
 export const AutoGenerateSessionNamesRow: React.FC = () => {
   const sessions = useAppSettingsKey('sessions');
@@ -64,10 +63,15 @@ const PlatformModelSettingRow: React.FC<{
   const catalog = useReplica(sessionTitleModels, []);
   const { translate } = useSessionMessages();
   // 能选的排前面,要会员的排后面(各自保持目录里的顺序):免费档一打开就看得到自己能用的那几个。目录没读到 = null。
+  // 买不了会员的账号不列要会员的:列出来也只是一个解不开的锁。
+  const canPurchase = useAccountCanPurchase();
   const ordered = catalog.state === 'value'
-    ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => option.requiresMembership)]
+    ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => canPurchase && option.requiresMembership)]
     : null;
-  const modelName = (id: string) => ordered?.find(option => option.id === id)?.displayName ?? id;
+  const modelName = (id: string) => {
+    if (catalog.state !== 'value') return id;
+    return catalog.value.find(option => option.id === id)?.displayName ?? id;
+  };
   // 目录还没读到时画占位，读失败才只剩 id。
   const labelOf = (value: string): React.ReactNode =>
     value === MODEL_OFF
@@ -79,7 +83,7 @@ const PlatformModelSettingRow: React.FC<{
       title={title}
       description={description}
       control={
-        <SettingValue reading={sessions.settings} placeholder="h-8 w-[252px]">
+        <SettingValue reading={sessions.settings} placeholder={auxiliary ? "h-8 w-[200px]" : "h-8 w-[252px]"}>
           {({ value }) => {
             const current = value[field];
             // Options: the catalog's, and the current choice when the catalog does not list it; catalog not read (or failed):
@@ -263,24 +267,5 @@ export const IdleCompactionRow: React.FC = () => {
       description={translate('sessionDefaults.idleCompactionDescription')}
       control={<SettingSwitch api={sessions} field="idleCompaction" resetLabel={translate('reset.on')} />}
     />
-  );
-};
-
-export const EnableTmuxRow: React.FC = () => {
-  const project = useAppSettingsKey('project');
-  const { translate } = useSessionMessages();
-  return (
-    <>
-      <SettingsRow
-        title={translate('sessionDefaults.enableTmux')}
-        description={translate('sessionDefaults.enableTmuxDescription')}
-        control={<SettingSwitch api={project} field="tmuxByDefault" resetLabel={translate('reset.off')} />}
-      />
-      <DeviceSettingsNotice
-        setting="project"
-        error={refreshFailure(project.settings)}
-        hasData={project.settings.state === 'value'}
-      />
-    </>
   );
 };

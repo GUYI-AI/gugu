@@ -42,6 +42,8 @@ export const HOME = {
   'private-service-permissions': 'account',
   'reaped-agents.json': 'account',
   'runtime-fork-ownership': 'account',
+  // One folder per sandboxed session, its engine's own config folder and records.
+  'sandbox-homes': 'account',
   'skill-library': 'account',
   'task-funding': 'account',
   'taskpage-agent-archival-sync.json': 'account',
@@ -89,6 +91,7 @@ export const DATA = {
   'integration-mcp-grants.json': 'account',
   // The pages of Apps and of the built-in browser: the window shows them, for whichever account is open.
   Partitions: 'account',
+  'custom-model-secret.json': 'account',
   'platform-relay-secret.json': 'account',
   'platform-relay-sessions.json': 'account',
   'task-home': 'account',

@@ -1,4 +1,3 @@
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import { replyRoleOf } from '@gugu/session-core/session-record/turn-reply';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage } from '@session-chat/model';
@@ -13,7 +12,7 @@ function confirmedSend(item: ChatItem): item is ChatMessage {
 }
 
 function isEmptyConversationMessage(item: ChatItem): boolean {
-  return item.kind === 'message' && (!item.text.trim() || isGuguSilence(item.text));
+  return item.kind === 'message' && !item.text.trim();
 }
 
 function conversationStopReason(items: readonly ChatItem[]): ChatMessage | undefined {
@@ -26,7 +25,7 @@ function conversationStopReason(items: readonly ChatItem[]): ChatMessage | undef
 }
 
 /** A confirmed send takes the reply slot. Earlier sends stay in bubbles and earlier spoken text stays in the process. */
-export function conversationOutput(items: readonly ChatItem[], live = false): { reply: ChatMessage | null; said?: ChatMessage; sent: ChatMessage[]; rest: ChatItem[]; steps: ChatItem[]; silent: boolean; stopReason?: ChatMessage } {
+export function conversationOutput(items: readonly ChatItem[], live = false): { reply: ChatMessage | null; said?: ChatMessage; sent: ChatMessage[]; rest: ChatItem[]; steps: ChatItem[]; stopReason?: ChatMessage } {
   const spoken = items.findLast(isSpoken);
   const reply = items.findLast(confirmedSend) ?? spoken ?? null;
   // Owner 10-28: Each sent message is a visible bubble from this turn. ❌ Do not fold these bubbles into the collapsed process.
@@ -42,7 +41,6 @@ export function conversationOutput(items: readonly ChatItem[], live = false): { 
     reply,
     ...(said ? { said } : {}),
     sent,
-    silent: !reply && items.some(item => item.kind === 'message' && isGuguSilence(item.text)),
     ...(stopReason ? { stopReason } : {}),
     rest: items.filter(item => !out.has(item) && !sentCalls.has(item.id)
       && !isEmptyConversationMessage(item))

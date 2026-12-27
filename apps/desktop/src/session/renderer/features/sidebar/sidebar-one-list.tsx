@@ -70,12 +70,13 @@ export const SidebarOneList = observer(function SidebarOneList() {
   const freshAgents: SidebarFreshAgent[] = fresh.map((session) => ({
     sessionId: session.sessionId,
     agentUserId: session.agentUserId,
+    title: session.title,
     time: session.time,
     lit: oneListSessionLit(session.sessionId),
     open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
     menu: (at, onClose) => <OneListSessionMenu projectId={session.projectId} sessionId={session.sessionId} at={at} onClose={onClose} />,
   }));
-  const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',');
+  const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',');
   useEffect(() => {
     publishSidebarFreshAgents(freshAgents);
     return () => publishSidebarFreshAgents([]);
@@ -91,7 +92,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
   return (
     <>
       {pinned.length ? (
-        <div className="-mb-2 pt-2" data-sidebar-one-list-pinned="">
+        <div className="mb-[6px] flex flex-col" data-sidebar-one-list-pinned="">
           {pinned.map((pin) => <OneListSessionRow key={pin.sessionId} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
         </div>
       ) : null}

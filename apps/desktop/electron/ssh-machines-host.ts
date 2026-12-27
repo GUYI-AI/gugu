@@ -57,16 +57,14 @@ interface SshMachinesDeps {
   windowDeviceActions: () => WindowDeviceActionsRuntime
   /** Installs the shared cross-machine requester on first use. */
   crossMachine: () => unknown
-  /** This computer's own account process's socket when `deviceId` is its device (ssh-link-ipc.ts); null: accounts run in the window. */
-  localAccountSocket: ((deviceId: string) => string | null) | null
-  /** Which of this computer's account processes `deviceId` is, shown or not (ssh-link-ipc.ts); null: accounts run in the window. */
-  localAccountOf: ((deviceId: string) => string | null) | null
+  /** The signed-in account and its process's socket when `deviceId` is its device (ssh-link-ipc.ts); null: accounts run in the window. */
+  localAccount: ((deviceId: string) => { accountId: string; socket: string } | null) | null
 }
 
 /** Called once, at module load of main.ts, right after the auto-updater's switches. */
 export function installSshMachines(deps: SshMachinesDeps): void {
   const {
-    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, windowDeviceActions, crossMachine, localAccountSocket, localAccountOf,
+    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, windowDeviceActions, crossMachine, localAccount,
   } = deps
   // #6264「从桌面用 SSH 一步装好」(设置 → 设备 → 添加一台机器)。server 模式没有窗口、也没人在界面上点,不挂。
   // 装哪条通道跟这台桌面连的库走:连生产库装正式版,别的库装 Beta(❌ 跟 tier 走:开发构建的 tier 也是 production)。
@@ -163,9 +161,8 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         return requester.call(...args)
       },
       ...(state.tunnelMachines ? { tunnels: state.tunnelMachines } : {}),
-      ...(localAccountSocket ? {
-        localAccountSocket,
-        ...(localAccountOf ? { localAccountOf } : {}),
+      ...(localAccount ? {
+        localAccount,
         answerWindowCall: (method: string, params: unknown, account: string) => {
           if (method === DEVICE_ACTIONS_WINDOW_CALL) return windowDeviceActions().accounts.answer(params, account)
           if (!state.emdashBridge) throw new Error('The session module is not loaded')

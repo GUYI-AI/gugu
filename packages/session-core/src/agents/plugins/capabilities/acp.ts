@@ -155,6 +155,8 @@ export type AcpSpawnContext = {
   env: Record<string, string>;
   /** Absolute path to the resolved host CLI binary (mirrors prompt's CommandContext.cli). */
   cli: string;
+  /** This launch goes inside Gugu's sandbox: the harness must not put its own sandbox inside it. */
+  sandboxed?: true;
   /** Main-process-issued platform credentials. Present only on the private ACP worker path. */
   platform?: AcpPlatformInjection;
   /**

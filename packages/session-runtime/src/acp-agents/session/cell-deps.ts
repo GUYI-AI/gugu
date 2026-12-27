@@ -6,7 +6,7 @@ import type {
   LiveSettingCapability,
   LiveSettingsCapability,
 } from '@gugu/session-core/agents/plugins';
-import type { AcpSendPromptError } from '@gugu/session-core/acp';
+import type { AcpSendPromptError, HarnessAsk } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 
@@ -24,6 +24,8 @@ export type ResolvePromptAttachment = (
 export interface SessionCellCallbacks {
   /** A real mid-turn input was admitted; the host may release only registered human-tool waits. */
   onPromptSteered?: () => void;
+  /** The harness asked the person something and went on without waiting; the host raises the card. */
+  onAsked?: (ask: HarnessAsk) => void;
   onSessionStateChanged?: () => void;
   onTranscriptChanged?: () => void;
   onDraftChanged?: () => void;
@@ -72,6 +74,8 @@ export interface SessionCellDeps {
   hostCredentials?: boolean;
   /** #3939 The host credential is a key the person typed for a custom model: a 401/403 means that key, see `classifyTurnFailure`. */
   customModelKey?: boolean;
+  /** In the sandbox the agent can change what its engine reports: where its record is, the host knows itself. */
+  sandboxed?: boolean;
   billingRoute?: 'own' | 'platform' | 'unknown';
   agent?: AcpAgentApi;
   /** Provider-declared live setting contract. Missing declarations are an explicit runtime error. */
@@ -92,6 +96,8 @@ export interface SessionCellDeps {
   /** The tier this process was launched in; with the map's `atLaunch` tier it says whether that argument is on. */
   launchedPermissionMode?: GuguPermissionMode;
   permissionReloadTarget?: string;
+  /** `runContext.customModel.checkedAt`: named in the sentence that says a model was not found. */
+  modelCheckedAt?: string;
   resolveAttachment: ResolvePromptAttachment;
   /**
    * 这条会话的 agent 收不收 image 块(连接期 `initialize` 报的)。缺省 false = 协议默认。
