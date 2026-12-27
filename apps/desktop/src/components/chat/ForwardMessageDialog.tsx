@@ -194,11 +194,10 @@ function withPhoneTopicParents(
 ): readonly PickSection<PickItem>[] {
   if (!active) return sections
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
-  // A topic under its own group's heading names no group again.
-  return sections.map(section => section.id === 'here' ? section : { ...section, items: section.items.map(item => {
+  return sections.map(section => ({ ...section, items: section.items.map(item => {
     const parent = item.parentId ? byId.get(item.parentId) : undefined
     return parent ? { ...item, hint: name(parent) } : item
-  }) })
+  }) }))
 }
 
 /** The second step: to whom, what, the note; 取消 goes back to the pick, 发送 forwards. */
