@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs';
+import { plainCodexPath } from '@gugu/core/local/codex-rollout-path';
 import { serverNow } from '@gugu/core/shared/serverClock';
 import { retryCodexPreparation, type CodexPreparation } from '@gugu/core/local/codex-initialize.mjs';
 import type {
@@ -241,12 +242,13 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
       signal?.throwIfAborted();
       return await timedRequest(method, params, 'request');
     } };
+    const rolloutPath = (value: string) => resolve(plainCodexPath(value)).replace(/\.zst$/, '');
     for (const expected of options.verifyThreads ?? []) {
       const response = await server.request('thread/read', { threadId: expected.id, includeTurns: false });
       const thread = objectAt(response, 'thread');
       // Native lookup can fall back to source rollouts after backfill; require the managed path.
-      const path = typeof thread?.path === 'string' ? resolve(thread.path).replace(/\.zst$/, '') : null;
-      if (thread?.id !== expected.id || path !== resolve(expected.path).replace(/\.zst$/, '')) {
+      const path = typeof thread?.path === 'string' ? rolloutPath(thread.path) : null;
+      if (thread?.id !== expected.id || path !== rolloutPath(expected.path)) {
         throw new Error('Codex returned a different imported session or rollout path');
       }
     }
