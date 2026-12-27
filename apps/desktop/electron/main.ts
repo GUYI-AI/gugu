@@ -812,7 +812,7 @@ const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   voiceCallRpc,
   loadEmdashBridge, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
-  recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
+  recordings: deviceKind() === 'server' ? {} : createRecordingStreamHandlers({
     directory: dataPath(app.getPath('userData'), 'recordings'),
     ownerId: async () => (await readAuth())?.userId ?? null,
     logged: event => recordingLog.info(event, 'phone recording chunk staged'),
