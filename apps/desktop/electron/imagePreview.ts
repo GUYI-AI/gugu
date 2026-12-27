@@ -9,6 +9,7 @@ import { invokeRendererImages } from './ipc-bridge'
 import { callWindow } from './server/window-calls'
 import { IMAGE_PREVIEW, type ScaleImage } from '../shared/image-preview'
 import { sessionDataDirFor } from '../shared/session-layout'
+import { screenOf } from '../shared/device-kind'
 
 type MainScaledImage = { bytes: Uint8Array; type: string; width: number; height: number }
 
@@ -20,7 +21,7 @@ type MainScaledImage = { bytes: Uint8Array; type: string; width: number; height:
  * process has no renderer: it asks the window (@@@picture-to-window).
  */
 export async function rendererScaleImage(bytes: Uint8Array, contentType: string, options: ScaleImage): Promise<MainScaledImage> {
-  if (process.env.GUGU_SERVER_MODE === '1') return await scaledByWindow(bytes, contentType, options)
+  if (screenOf() !== 'here') return await scaledByWindow(bytes, contentType, options)
   return await invokeRendererImages('scale', { bytes, contentType, ...options }) as MainScaledImage
 }
 

@@ -15,7 +15,7 @@ import {
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
 import { createLogger } from './lib/logger'
-import { deviceKind } from '../shared/device-kind'
+import { screenOf } from '../shared/device-kind'
 import { callWindow, onWindowAttached } from './server/window-calls'
 import { clearPicturesToScale } from './imagePreview'
 import {
@@ -85,16 +85,17 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     emdashBridge.registerWebviewAttachPolicy()
     // 同理:guide_read apps/ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
     const bridgeForPicture = emdashBridge
-    setGuideLookPicture(deviceKind() === 'server' ? null
-      : process.env.GUGU_SERVER_MODE === '1' ? pagePicturesInWindow(ask => callWindow(PAGE_PICTURE_WINDOW_CALL, ask)).look
+    const screen = screenOf()
+    setGuideLookPicture(screen === 'none' ? null
+      : screen === 'window' ? pagePicturesInWindow(ask => callWindow(PAGE_PICTURE_WINDOW_CALL, ask)).look
         : () => bridgeForPicture.emdashLookPicture())
     // @@@5301 同理,加载即注入:会话页 agent 通知的正文。不注入的后果是所有人收到英文兜底,
     // 而且不报错 —— 与上面那条 webview 策略同一类「失败时静默退化」的坑。
     publishSessionHostLocale()
     // Electron in Node mode still advertises its version, but only the window owns nativeImage.
-    emdashBridge.setAppIconHost(deviceKind() === 'server' ? 'server'
-      : process.env.GUGU_SERVER_MODE === '1' ? request => callWindow('appIcon', request) : 'window')
-    const desktopAccount = deviceKind() !== 'server' && process.env.GUGU_SERVER_MODE === '1'
+    emdashBridge.setAppIconHost(screen === 'none' ? 'server'
+      : screen === 'window' ? request => callWindow('appIcon', request) : 'window')
+    const desktopAccount = screen === 'window'
     if (desktopAccount) {
       clearPicturesToScale()
       emdashBridge.setNotificationWindow(input => callWindow('appNotification', input))
@@ -185,12 +186,12 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
       // A process with no window of its own (an account process, design §16.3) asks the window of this computer over its
       // link; with none connected that fails as window_absent (server/window-calls.ts).
       listedSession: (sessionId, hint) => {
-        if (process.env.GUGU_SERVER_MODE === '1') return callWindow('listedSession', { sessionId, hint }) as Promise<string | null>
+        if (screen !== 'here') return callWindow('listedSession', { sessionId, hint }) as Promise<string | null>
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererApps(APP_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow()!.webContents.id) as Promise<string | null>
       },
       act: async (command) => {
-        if (process.env.GUGU_SERVER_MODE === '1') return await callWindow('act', command) as import('../src/session/shared/extensions/host-actions').AppHostActionResult
+        if (screen !== 'here') return await callWindow('act', command) as import('../src/session/shared/extensions/host-actions').AppHostActionResult
         if (!mainWindow() || mainWindow()!.isDestroyed()) throw new Error('Renderer not ready')
         const result = await invokeRendererApps(APP_HOST_ACTION_METHOD, command, mainWindow()!.webContents.id) as { opened?: import('../src/session/shared/extensions/host-actions').AppHostActionResult }
         return result.opened

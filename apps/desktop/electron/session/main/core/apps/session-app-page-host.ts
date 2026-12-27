@@ -12,6 +12,7 @@ import { readSessionFilePayloads, sessionFilePayloadSource } from './session-fil
 import { setAgentBrowserState } from '../browser/agent-browser-state';
 import { heldTaskPage } from '../browser/held-task-page';
 import { dataPath } from '@gugu/core/local/state/localData';
+import { screenOf } from '../../../../../shared/device-kind';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
 export const appSessionAppPages = new SessionAppPages(appId => {
@@ -22,8 +23,7 @@ export const appSessionAppPages = new SessionAppPages(appId => {
   }
 }, async ({ appId, sessionId, url, tab, signal }) => {
   const window = taskPageLeaseWindow();
-  // An account's process of this computer is built as a server, and has a window all the same.
-  if (process.env.GUGU_SERVER_MODE === '1' && !window) {
+  if (screenOf() === 'none') {
     // A Gugu server's task has one page and no tabs to name.
     if (tab !== undefined) throw new Error('This task runs on a Gugu server: it has one page and no tabs to choose from');
     return serverSessionAppPage(sessionId, url, signal);
