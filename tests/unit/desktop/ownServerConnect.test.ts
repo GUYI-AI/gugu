@@ -72,3 +72,11 @@ it('stays where it is when the address is no Gugu, or the link is not one for th
   expect(mocks.env).toEqual([])
   expect(existsSync(file)).toBe(false)
 })
+
+it('starts again after a damaged hand-over of the server’s look', () => {
+  const look = join(mocks.root, 'own-server-look.json')
+  writeFileSync(look, '{')
+  expect(() => configureOwnServer()).toThrow(SyntaxError)
+  expect(existsSync(look)).toBe(false)
+  expect(() => configureOwnServer()).not.toThrow()
+})

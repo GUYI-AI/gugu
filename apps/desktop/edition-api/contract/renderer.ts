@@ -1,6 +1,8 @@
 import type { ComponentType, ReactNode } from 'react'
+import type { OwnServer } from '@gugu/core/cloud/ownServer'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { PageSpace } from '../../shared/account-process-mode'
+import type { StoredLook } from '../../shared/brand-storage'
 import type { AuthUser } from '@/store/auth'
 
 /** What my menu shows for a managed account, above its own rows. */
@@ -106,6 +108,11 @@ export interface RendererEdition {
      * `ownServer`: on a server the person typed, which one it is and the way back to the built-in one; a pane shows both.
      */
     useSignIn: (input: { busy: boolean; googleAvailable: boolean; personal?: boolean; brand?: ReactNode; ownServer?: { address: ReactNode; leave: ReactNode } }) => { pane: ReactNode; footer: ReactNode; overlay?: ReactNode }
+    /**
+     * What a typed server wears before sign-in, read from it without an account; null for the app's own look. Asked
+     * once the person has chosen to connect to it. A refusal or a failure never holds the switch.
+     */
+    serverLook?: (server: OwnServer) => Promise<StoredLook | null>
   }
   account: {
     /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */
