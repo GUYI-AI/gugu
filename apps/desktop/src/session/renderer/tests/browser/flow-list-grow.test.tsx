@@ -68,6 +68,32 @@ it('keeps only the filled slice idle, then grows by real keyboard scrolling with
   await until('continued group track reaches first mounted row', () => Number.parseFloat(track.style.height) >= count() * 100 - 1)
 })
 
+it('fills a compact tail without laying out a second viewport, then grows as the reader scrolls back', async () => {
+  await act(async () => root.render(<Scene landing={{ index: 'LAST', align: 'end' }} rowHeight={26} />))
+  const tail = row('r119')
+  expect((await frames(() => y('r119'))).every(top => Math.abs(top - 274) < 1)).toBe(true)
+  const initial = count()
+  expect(view().scrollHeight).toBeLessThan(2 * view().clientHeight)
+  expect(view().scrollTop).toBeGreaterThan(5)
+
+  view().scrollTop -= 40
+  const before = y('r110')
+  await until('earlier messages mounted above the reader', () => count() > initial)
+  expect((await frames(() => y('r110'))).every(top => Math.abs(top - before) < 1)).toBe(true)
+  expect(row('r119')).toBe(tail)
+  await click('Latest')
+  await until('same tail back in view', () => Math.abs(y('r119') - 274) < 1)
+})
+
+it('does not expand a compact tail when the data window trims an unmounted prefix', async () => {
+  await act(async () => root.render(<Scene landing={{ index: 'LAST', align: 'end' }} rowHeight={26} />))
+  const kept = row('r119'), initial = count()
+  await click('Trim head')
+  expect((await frames(() => y('r123'))).every(top => Math.abs(top - 274) < 1)).toBe(true)
+  expect(row('r119')).toBe(kept)
+  expect(count()).toBe(initial + 4)
+})
+
 it('mounts an omitted jump target before positioning it and can return to the real tail', async () => {
   await render({ index: 'LAST', align: 'end' })
   expect(row('r6')).toBeNull()
