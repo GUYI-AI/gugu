@@ -2,7 +2,7 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { agentCapabilitiesChangedChannel } from '@shared/core/agents/agentEvents';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
-import { CODEX_CATALOG_TIMEOUT_MS } from '../../../../runtime/codex-model-catalog.mjs';
+import { CODEX_CATALOG_TIMEOUT_MS } from '@gugu/core/local/codex-initialize.mjs';
 import { readCodexModelMetadata } from './platform-fast-mode';
 
 type Effort = AgentPayload['capabilities']['effort'] | undefined;

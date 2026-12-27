@@ -1,3 +1,4 @@
+import { CODEX_CATALOG_TIMEOUT_MS } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { codexStartupKind, tagCodexStartupFailure } from '../../../../packages/core/src/local/codex-startup-failure.mjs'
 // The model metadata Gugu hands Codex: platform models (rendered from the gateway model directory) and
 // connections that go through the format converter.
@@ -163,10 +164,6 @@ function unknownModelEntry(model, listing, efforts) {
 function forConverter(model) {
   return { ...model, use_responses_lite: false }
 }
-
-// This is a local, non-interactive command. Allow for a first launch under a Windows virus scan.
-// The limit belongs to this command alone: it never times a thread resume or a history replay.
-export const CODEX_CATALOG_TIMEOUT_MS = 5 * 60_000
 
 /** Both launchers use the owned process group runner (off the main thread in the desktop host). */
 export async function readCodexBundledCatalog(run, cli, env, signal) {

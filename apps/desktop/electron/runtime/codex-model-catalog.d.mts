@@ -32,7 +32,6 @@ export declare function codexAutoCompactLimits(
   model: Record<string, unknown> | undefined,
   configuredWindow: number | null,
 ): { defaultTokens: number; ceiling: number } | undefined
-export declare const CODEX_CATALOG_TIMEOUT_MS: number
 export declare function readCodexBundledCatalog(
   run: typeof import('@gugu/session-core/exec').execInProcessGroup,
   cli: string,
