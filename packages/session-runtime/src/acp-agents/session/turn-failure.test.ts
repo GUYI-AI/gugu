@@ -3,24 +3,30 @@ import { isCreditExhaustion } from '@gugu/session-core/session-record/credit-exh
 import { classifyTurnFailure } from './turn-failure';
 
 describe('a gateway credits refusal whose code Claude Code drops', () => {
-  const body = (id: string) => JSON.stringify({ type: 'error',
-    error: { type: 'credits_exhausted', message: `咕咕积分不足。充值或开通会员后再发一次。 (request id: ${id})` } });
+  const body = (id: string, extra: Record<string, string> = {}) => JSON.stringify({ type: 'error',
+    error: { type: 'credits_exhausted', ...extra, message: `咕咕积分不足。充值或开通会员后再发一次。 (request id: ${id})` } });
   // What claude-agent-acp rejects the prompt with: the sentence, no code.
   const cause = { name: 'RequestError', code: -32603, data: { errorKind: 'unknown' },
     message: 'Internal error: API Error: 400 咕咕积分不足。充值或开通会员后再发一次。 (request id: first)' };
+  const classify = (words = cause, gatewayRefusal?: string) =>
+    classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause: words, gatewayRefusal }).outcome;
 
-  it('adds the code the relay saw, so the row offers Top up with the same words', () => {
-    const bare = classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause }).outcome;
-    const told = classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause, gatewayRefusal: body('later') }).outcome;
-    expect(isCreditExhaustion(bare)).toBe(false);
+  it('marks the failure that says the refusal, so the row offers Top up with the same words', () => {
+    const told = classify(cause, body('later'));
+    expect(isCreditExhaustion(classify())).toBe(false);
     expect(isCreditExhaustion(told)).toBe(true);
-    expect(told).toEqual({ ...bare, detail: `${(bare as { detail: string }).detail}\n{"type":"credits_exhausted"}` });
+    expect(told).toEqual({ ...classify(), creditsExhausted: true });
   });
 
   it('leaves a failure that does not say the refusal as it was', () => {
     const other = { ...cause, message: 'Internal error: API Error: Connection closed mid-response' };
-    expect(classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause: other, gatewayRefusal: body('first') }))
-      .toEqual(classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause: other }));
+    expect(classify(other, body('first'))).toEqual(classify(other));
+  });
+
+  it('offers no Top up for a refusal that names its own reason: that is an allowance', () => {
+    const told = classify(cause, body('first', { reason_code: 'allowance' }));
+    expect(told).toEqual(classify());
+    expect(isCreditExhaustion(told)).toBe(false);
   });
 });
 

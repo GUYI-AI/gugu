@@ -174,15 +174,15 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
 type PromptFailure = Extract<TurnFailureFact, { at: 'prompt' }>;
 
 /**
- * @@@refusal-code-kept - Claude Code prints the gateway's sentence and drops the code beside it. When this failure says
- * that sentence, the code is added to what the failing side said. Only the code: a chat shows `detail` as it is, and the
- * sentence is already there. The request id is per request, so the sentence is compared without it.
+ * @@@refusal-code-kept - Claude Code prints the gateway's sentence and drops the code beside it, so whether this failure
+ * is that refusal is read off the body the host saw: the failure's words carry its sentence (compared without the request
+ * id, which is per request). A refusal that names its own reason is about an allowance, which topping up would not lift.
  */
-function withGatewayRefusal(detail: string, words: string, body: string | null | undefined): string {
-  if (!body || detail.includes('credits_exhausted')) return detail;
-  const { error: { message, ...code } } = JSON.parse(body) as { error: { message?: string } };
-  const sentence = message?.replace(/\s*\(request id: [^)]*\)$/, '');
-  return sentence && words.includes(sentence) ? `${detail}\n${redactSecrets(JSON.stringify(code))}` : detail;
+function creditsRefusal(words: string, body: string | null | undefined): { creditsExhausted?: true } {
+  if (!body) return {};
+  const { error } = JSON.parse(body) as { error: { message?: string; reason_code?: string } };
+  const sentence = error.message?.replace(/\s*\(request id: [^)]*\)$/, '');
+  return !error.reason_code && sentence && words.includes(sentence) ? { creditsExhausted: true } : {};
 }
 
 function explicitPromptFailure(fact: PromptFailure): TranscriptTurnOutcome | null {
@@ -207,7 +207,7 @@ function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
   // ⚠️ 过一道去敏,**与适配器 stderr 尾巴走的是同一道闸**(`boundedRedactedLine`)。
   // 这一段会上屏、也会随转录落盘,而 provider 完全可能把 auth 头或 key 回显在
   // `message` / `data` 里(评审抓到:那一侧有闸,这一侧当时没有)。
-  const detail = withGatewayRefusal(redactSecrets(errorDetail(fact.cause) || fact.cause.name.trim()), fact.cause.message, fact.gatewayRefusal);
+  const detail = redactSecrets(errorDetail(fact.cause) || fact.cause.name.trim());
   // #3939 The address refused the key the person typed: Gugu says so and offers the place to change it. The provider's
   // sentence stays in the detail. A refusal is final; a later process exit does not reword it.
   if (fact.customModelKey && isKeyRefusal(fact.cause)) {
@@ -226,6 +226,7 @@ function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
       ...(signInRequired ? { signInRequired: true, ...(isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}) } : {}),
       ...(said ? { said } : {}),
       ...(isReplyCut(fact.cause.message) ? { replyCut: true } : {}),
+      ...creditsRefusal(fact.cause.message, fact.gatewayRefusal),
       ...(fact.helpLink ? { helpLink: fact.helpLink } : {}),
     },
     // A refusal the harness recorded a page for is its own word, so final: a later process exit keeps the page.
