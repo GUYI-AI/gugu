@@ -2,9 +2,14 @@
 // button and the entry under it all read it.
 import { useSyncExternalStore } from 'react'
 import { ownServer } from '@gugu/core/cloud/ownServer'
+import { edition } from '@gugu/edition/renderer'
+import { rendererLogger } from '@/lib/platform/log'
+import type { StoredLook } from '../../../shared/brand-storage'
 import {
   OWN_SERVER_ADDRESS, typedAddress, type OwnServerFault, type OwnServerHost, type OwnServerScheme,
 } from '../../../shared/own-server'
+
+const log = rendererLogger('own-server')
 
 type OwnServerPhase = 'idle' | 'checking' | 'found' | 'bad' | 'joining'
 export interface OwnServerState {
@@ -92,11 +97,28 @@ async function check(): Promise<void> {
   }
 }
 
+/** What that server wears, to carry across the switch. The app's own look where it cannot be read. */
+async function lookOf(url: string): Promise<StoredLook | null> {
+  const read = edition.login.serverLook
+  if (!read) return null
+  try {
+    const answer = await ownServerHost()!.probe(url)
+    // Connecting says what is wrong with it.
+    return answer.ok ? await read(answer.server) : null
+  } catch (error) {
+    log.warn({ error: String(error) }, 'server look not read')
+    return null
+  }
+}
+
 async function join(): Promise<void> {
   const mine = ++turn
   set({ phase: 'joining', fault: null })
+  const url = urlOf(), look = await lookOf(url)
+  if (mine !== turn) return
   // Success relaunches the app; only a refusal comes back.
-  const answer = await ownServerHost()!.connect(urlOf())
+  const host = ownServerHost()!
+  const answer = await (look ? host.connect(url, undefined, look) : host.connect(url))
   if (mine === turn && !answer.ok) {
     wanted = false
     set({ phase: 'bad', fault: answer.fault })

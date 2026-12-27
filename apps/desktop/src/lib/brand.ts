@@ -1,6 +1,7 @@
 // The brand the app wears. Its own look is a brand like any other (DEFAULT_BRAND); an organization's is laid over it
 // field by field, here and nowhere else. No React: the startup entry reads it too.
 import { publicAssetPath } from "@gugu/core/shared/ui/publicAssets"
+import { BRAND_KEY, BRAND_POSTER_KEY } from "../../shared/brand-storage"
 import phoneArt from "@/assets/illustrations/buddy-48.svg"
 import { GUGU_REPO_URL } from "./guguRepo"
 
@@ -81,9 +82,7 @@ export const DEFAULT_BRAND: Brand = {
   emptyBare: false,
 }
 
-export const BRAND_KEY = "gugu.brand"
-/** A still first frame of the startup picture (data URL), written by the edition layer. */
-export const BRAND_POSTER_KEY = "gugu.brand.poster"
+export { BRAND_KEY, BRAND_POSTER_KEY }
 
 const WIDE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60\u{20000}-\u{3ffff}]/u
 /** Room for the dot letters: eight Chinese characters. */

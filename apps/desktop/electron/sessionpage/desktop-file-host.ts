@@ -12,7 +12,7 @@ import { systemOnline } from '../foundation/egress/system-online'
 import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
-import { rendererImagePreview } from '../imagePreview'
+import { rendererImagePreview, rendererMarkPicture } from '../imagePreview'
 import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
@@ -26,6 +26,7 @@ import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-stre
 import { sessionpageSurfaceKey } from './session-surface'
 import { platformAudioTranscription } from './sessionpage-platform-transcription'
 import { platformVideoGeneration } from './sessionpage-platform-video'
+import { nodeDrawAiMark } from './ai-image-label'
 import { platformImageGeneration } from './sessionpage-platform-image'
 import { dataPath, homePath } from '@gugu/core/local/state/localData'
 
@@ -151,7 +152,8 @@ export function installDesktopFileHost({
       resolveFile: desktopFiles.resolve,
       transcribeAudio: platformAudioTranscription(),
       generateVideo: platformVideoGeneration(),
-      generateImage: platformImageGeneration(),
+      // Drawn by the same split as previews: the window's canvas in Electron, sharp where there is no window.
+      generateImage: platformImageGeneration(process.versions.electron ? rendererMarkPicture : nodeDrawAiMark),
       publishFile: (chat, file, actor, message, next, folder) => desktopFiles.publish(chat, file, folder, actor, { message, next }),
       attachments: attachmentUploads,
       grantKey: sessionpageSurfaceKey(sessionId),

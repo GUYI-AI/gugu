@@ -18,8 +18,7 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 //     **人这一段没有在线态**:产品里压根没有「某个人在不在线」的真值(聊天列表、通讯录的绿点都只画 agent),
 //     所以这一格不显 —— ❌ 不拿 desired_status 这类 agent 字段冒充人的在线。
 import { ArchivedAgentLabel } from './ArchivedAgentLabel'
-import { GroupAddMenu } from './GroupAddMenu'
-import { TopicAddButton } from './RoomCardActions'
+import { GroupAddMenu, TopicAddButton } from './GroupAddMenu'
 import { TopicNameEdit } from './TopicNameEdit'
 import { Button } from '../ui/Button'
 import { Hint } from '../ui/Tooltip'

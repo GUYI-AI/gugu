@@ -118,6 +118,7 @@ export const DATA = {
   'last-exit.json': 'computer',
   logs: 'computer',
   'own-server': 'computer',
+  'own-server-look.json': 'computer',
   'own-server.json': 'computer',
   'page-sign-ins': 'computer',
   'pending-app-storage': 'computer',

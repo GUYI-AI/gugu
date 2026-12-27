@@ -6,7 +6,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../session/renderer/
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
-import type { ReactElement } from 'react'
+import { cloneElement, type ReactElement } from 'react'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
 
 /** The shell opens the creation composer for this group. */
 const newAgentInGroup = (chatId: string) => window.dispatchEvent(new CustomEvent(UI_EVENTS.createAgentInGroup, { detail: { chatId } }))
@@ -42,9 +43,17 @@ export function GroupAddMenu({ chatId, canAddMembers, onNewAgent = () => newAgen
 }
 
 /**
- * The 「+」 itself, as the group's menu draws it: 「+ 添加」 on a details members block (`labeled`), else the icon. A topic's 「+」
- * (TopicAddButton) is this same button opening its own picker.
+ * A topic's 「+」 where a group draws its add menu (the details members block, the members page's title): the group's button,
+ * opening the group's one member picker on this topic. Drawn for whoever has a seat in the topic.
  */
+export function TopicAddButton({ chat, canAdd, labeled, size, className }: { chat: ChatItem; canAdd: boolean; labeled?: boolean; className?: string; size?: 'sm' | 'md' }) {
+  const group = chat.source_chat_id
+  if (!canAdd || !group) return null
+  return <AddTrigger labeled={labeled} size={size} className={className}
+    render={(button) => cloneElement(button as ReactElement<{ onClick?: () => void; 'data-testid'?: string }>, { onClick: () => openGroupMemberPicker(group, chat.id), 'data-testid': 'topic-add-members' })} />
+}
+
+/** The 「+」 itself, as the group's menu draws it: 「+ 添加」 on a details members block (`labeled`), else the icon. */
 export function AddTrigger({ render, size = 'md', className, labeled = false }: {
   /** Wraps the button in what it opens (a menu trigger), or adds its click. */
   render: (button: ReactElement) => ReactElement
