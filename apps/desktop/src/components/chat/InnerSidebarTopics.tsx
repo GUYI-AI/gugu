@@ -4,7 +4,7 @@ import { GrowingList, scrollingAncestor, type GrowingListWindow } from '@gugu/se
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
-import { TopicMark } from './TopicMark'
+import { TopicHash } from './TopicMark'
 import { Archive, Pin, PinOff } from '@/lib/icons'
 import { cn } from '@/session/renderer/utils/utils'
 import {
@@ -85,11 +85,11 @@ function selectTopicRows(topics: readonly ChatItem[], others: readonly TopicSumm
   return { needle, rows, unjoined, calling, active }
 }
 
-/** The icon in the agents' face cell and the agents' own title: both lists of the column share one name column, and a long name
+/** The # in the agents' face cell and the agents' own title: both lists of the column share one name column, and a long name
  * runs to its end under the pointer. */
-function TopicRowName({ name, sourceId }: { name: string; sourceId?: string | null }) {
+function TopicRowName({ name }: { name: string }) {
   return <>
-    <TopicMark sourceId={sourceId} size={18} />
+    <TopicHash />
     <SidebarSessionTitle title={name} className="text-left text-foreground" />
   </>
 }
@@ -204,7 +204,7 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
     return (
       <SidebarMenuRow role="listitem" data-topic-line="" className="gap-1 pr-1" onClick={(event) => open({ id: other.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: other.chat_id })}>
         <SidebarMenuAction data-topic-row={other.chat_id} data-pane-opener="" aria-label={other.name} className={sidebarRowContentInsetX}>
-          <TopicRowName sourceId={chatId} name={other.name} />
+          <TopicRowName name={other.name} />
         </SidebarMenuAction>
       </SidebarMenuRow>
     )
@@ -260,7 +260,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
       >
         <SidebarMenuAction allowNativeDrag data-topic-row={topic.id} data-pane-opener="" aria-current={active ? 'page' : undefined} aria-label={topic.name ?? ''}
           className={sidebarRowContentInsetX}>
-          <TopicRowName sourceId={topic.source_chat_id} name={topic.name ?? ''} />
+          <TopicRowName name={topic.name ?? ''} />
         </SidebarMenuAction>
         <span className={sidebarRowActionsSlotClass} data-row-hover-actions>
           <span className={sidebarRowHoverActionsClass}>

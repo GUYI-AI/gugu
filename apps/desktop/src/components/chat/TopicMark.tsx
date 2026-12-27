@@ -36,6 +36,11 @@ export function TopicMark({ sourceId, size = 'sm', glyph }: { sourceId?: string 
   )
 }
 
+/** A topic listed under its own conversation: that face would repeat on every row, so only a faint # leads the name. */
+export function TopicHash() {
+  return <span aria-hidden data-topic-hash="" className="grid size-[18px] shrink-0 place-items-center text-[var(--faint-fg)]"><Hash size={14} /></span>
+}
+
 /** A topic in a pick or search list: the phone keeps its bare glyph, centred in a `box`-wide column where the list lines
  *  its faces up. */
 export function PickedTopic({ sourceId, size, box }: { sourceId?: string | null; size?: AvatarProps['size']; box?: number }) {
