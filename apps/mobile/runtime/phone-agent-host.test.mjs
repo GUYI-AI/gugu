@@ -477,6 +477,7 @@ async function answeredWhileAskerAway(optionId) {
     const spawned = await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '建个周会' }], 'answered-offline')
     await until(() => fx.host.state().sessions[0]?.status === 'needs_user', fx.events)
     const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: spawned.session_id }])
+    assert.match(snapshot.settlements[0].description, /^确认有效期至 /) // what the task page is given, not only what the actions say
     await fx.host.handle({ type: 'host_call', ownerId, source: 'native-ui', id: randomUUID(), channel: 'sessionTimeline.sessionRespond', args: [{ conversationId: spawned.session_id, itemId: snapshot.settlements[0].itemId, kind: 'permission', optionId }] })
     await until(async () => {
       journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
