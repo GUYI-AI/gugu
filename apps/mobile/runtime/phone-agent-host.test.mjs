@@ -463,6 +463,56 @@ test('a preparation failure is disclosed once; a lost delivery acknowledgment su
   } finally { await recovered.close() }
 })
 
+// A computer asks for a calendar event, and the owner answers on the phone while that computer cannot be reached.
+async function answeredWhileAskerAway(optionId) {
+  const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
+  const nativeCall = async (name) => name === 'phone.native' ? { ok: true, data: { event_id: '42' } } : { ok: true }
+  let turns = 0, journal, unsent
+  const fx = await fixture(async (command, hooks) => {
+    if (++turns === 1) await hooks.extraTools.find((tool) => tool.name === 'phone_call').execute('ask-write', { name: 'calendar.events.create', args: { title: '周会', start: '2026-10-21T14:00:00+08:00' } })
+    await recordTurn(command, hooks, '好的')
+    return { status: 'done', text: '好的' }
+  }, { actionFactory: createPhoneActionRuntime, nativeCall, onSessionReply: () => { throw new Error('computer asleep') } })
+  try {
+    const spawned = await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '建个周会' }], 'answered-offline')
+    await until(() => fx.host.state().sessions[0]?.status === 'needs_user', fx.events)
+    const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: spawned.session_id }])
+    await fx.host.handle({ type: 'host_call', ownerId, source: 'native-ui', id: randomUUID(), channel: 'sessionTimeline.sessionRespond', args: [{ conversationId: spawned.session_id, itemId: snapshot.settlements[0].itemId, kind: 'permission', optionId }] })
+    await until(async () => {
+      journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+      return Object.values(journal.confirmations)[0].askerNotice?.nextAttemptAt && Object.values(journal.jobs).every((job) => job.status === 'done')
+    }, fx.events)
+    unsent = fx.sessionReplies.at(-1).args[1]
+    Object.values(journal.confirmations)[0].askerNotice.nextAttemptAt = new Date(0).toISOString() // The retry interval has elapsed on restart.
+  } finally { await fx.close() }
+  // The computer is back when the phone's host restarts.
+  const restart = async (native = nativeCall) => {
+    const recovered = await fixture(async () => { throw new Error('nothing is left to run') }, { actionFactory: createPhoneActionRuntime, nativeCall: native, prepare: async ({ root }) => {
+      const directory = join(root, 'hosts', ownerId)
+      await mkdir(directory, { recursive: true })
+      await writeFile(join(directory, 'host.json'), JSON.stringify(journal))
+    } })
+    try {
+      await until(() => recovered.sessionReplies.length === 1, recovered.events)
+      return recovered.sessionReplies[0].args[1]
+    } finally { await recovered.close() }
+  }
+  return { unsent, restart }
+}
+
+test('declining while the asking computer is unreachable succeeds, and the answer reaches it later', async () => {
+  const { unsent, restart } = await answeredWhileAskerAway('cancel')
+  assert.deepEqual(await restart(), unsent)
+})
+
+test('a result whose permission was taken back before it could be sent is dropped, and the sentence still goes', async () => {
+  const { unsent, restart } = await answeredWhileAskerAway('approve')
+  assert.match(unsent.context, /"event_id":"42"/)
+  const sent = await restart(async (name) => name === 'permissions.check' ? { ok: false, code: 'not_granted', message: 'taken back' } : { ok: true })
+  assert.equal(sent.text, unsent.text)
+  assert.equal(sent.context, undefined)
+})
+
 async function recordTurn(command, hooks, text) {
   const directory = join(process.env.GUGU_AGENT_HOME, command.sessionId, command.contextEpoch, 'sessions')
   await mkdir(directory, { recursive: true })

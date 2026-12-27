@@ -923,6 +923,8 @@ export function buildSessionDirectEnvelope(input: {
   then?: SessionMessageThen
   /** typed `msg:<uuid>`. */
   inReplyTo?: string
+  /** What the sending host gives the agent beside its sentence; the card shows it only among the details. */
+  context?: string
 }): string {
   const title = input.senderTitle?.trim() ?? ''
   return renderDeliveryEnvelope({
@@ -933,6 +935,7 @@ export function buildSessionDirectEnvelope(input: {
     at: input.at,
     then: input.then,
     inReplyTo: input.inReplyTo,
+    messageContext: input.context,
     content: input.content,
   })
 }
