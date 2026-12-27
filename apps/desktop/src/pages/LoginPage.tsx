@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, useRef, type ReactNode } from 'react'
+import { readsKeyboardInset } from '@gugu/session-ui/react/primitives'
 import { flushSync } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Trans, useTranslation } from 'react-i18next'
@@ -285,7 +286,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
         onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
         onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard())}</div>
   }
-  return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
+  return <main ref={readsKeyboardInset} className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
       <aside className="gugu-auth-brand" aria-label={name}><LoginSide /></aside>
       {loginPane()}

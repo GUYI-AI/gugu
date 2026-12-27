@@ -4,7 +4,7 @@ import { useLayoutEffect, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from '@/lib/cn'
-import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
+import { useKeyboardInsetRef, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 import { X } from '@/lib/icons'
@@ -65,7 +65,7 @@ function DialogPopup({
 }: Omit<DialogPrimitive.Popup.Props, 'className'> & ClassNameProp & { probeOwner?: string }) {
   return (
     <DialogPrimitive.Popup
-      ref={useProbedRef(probeOwner, ref)}
+      ref={useProbedRef(probeOwner, useKeyboardInsetRef(ref))}
       data-slot="dialog-popup"
       className={cn('gg-dialog-popup', className)}
       {...props}
