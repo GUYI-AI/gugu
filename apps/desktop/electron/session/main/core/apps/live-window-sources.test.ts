@@ -13,9 +13,11 @@ import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-p
 import { ProjectionInputFailure } from '../app-pages/projection-input';
 import { nativeSessionScreen } from '../session-extension-services';
 import { readLiveWindowSources } from './live-window-sources';
-import { answerTaskPageRequest, setTaskPageWindow, watchTaskPageInWindow } from './task-page-window';
+import { answerTaskPageRequest, setTaskPageWindow, watchTaskPageInWindow, type TaskPageRequest } from './task-page-window';
 
 const lease = { id: 'page', signal: new AbortController().signal };
+/** An answer of the window: what it was said since the last, and whether it holds the watch still. */
+const said = (events: unknown[], ended = false, value: unknown = null) => ({ value, events, ended });
 const titles = async () => (await readLiveWindowSources('task')).map(source => source.title);
 
 afterEach(() => { setTaskPageWindow(null); vi.clearAllMocks(); });
@@ -37,8 +39,8 @@ it('asks the window for the title of a page it holds', async () => {
 
 it('hands a viewer elsewhere what the window draws, until the watch ends', async () => {
   const frame = { type: 'frame', generation: 'g1' }, toolbar = { title: 'Held' };
-  const answers: unknown[] = [[{ state: toolbar }, { packet: frame }], null];
-  const window = vi.fn(async (request: { op: string }) => request.op === 'next' ? answers.shift() : request.op === 'control' ? 'done' : null);
+  const answers = [said([{ state: toolbar }, { packet: frame }]), said([], true)];
+  const window = vi.fn(async (request: TaskPageRequest) => request.op === 'events' ? answers.shift() : request.op === 'call' ? said([], false, 'done') : said([]));
   setTaskPageWindow(window);
   fake.task.mockReturnValue(lease);
   const send = vi.fn(), state = vi.fn();
@@ -46,19 +48,19 @@ it('hands a viewer elsewhere what the window draws, until the watch ends', async
   const viewer = (await watchTaskPageInWindow('away', 'task', { presentation: true, send, state }))!;
   await vi.waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith(frame));
   expect(state).toHaveBeenCalledExactlyOnceWith(toolbar);
-  expect(window).toHaveBeenCalledWith({ op: 'watch', watchId: 'away', sessionId: 'task', elsewhere: { presentation: true } });
+  expect(window).toHaveBeenCalledWith({ op: 'open', id: 'away', what: { sessionId: 'task', elsewhere: { presentation: true } } });
   expect(await viewer.control({ action: 'reload' })).toBe('done');
 });
 
 it('gives up the window watch of a viewer elsewhere once its page is gone', async () => {
   const gone = { type: 'state', generation: 'g1', state: 'closed' };
-  const window = vi.fn(async (request: { op: string }) => request.op === 'next' ? [{ packet: gone }] : null);
+  const window = vi.fn(async (request: TaskPageRequest) => request.op === 'events' ? said([{ packet: gone }], true) : said([]));
   setTaskPageWindow(window);
   fake.task.mockReturnValue(lease);
   const send = vi.fn();
 
   await watchTaskPageInWindow('ended', 'task', { presentation: false, send, state: vi.fn() });
-  await vi.waitFor(() => expect(window).toHaveBeenCalledWith({ op: 'unwatch', watchId: 'ended' }));
+  await vi.waitFor(() => expect(window).toHaveBeenCalledWith({ op: 'release', id: 'ended' }));
   expect(send).toHaveBeenCalledExactlyOnceWith(gone);
 });
 
