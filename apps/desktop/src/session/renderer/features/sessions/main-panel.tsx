@@ -25,6 +25,9 @@ import { getProjectManagerStore } from '@renderer/features/projects/stores/proje
 import { cloudWakeFailureText } from '@renderer/features/remote-hosts/connection-status';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useCloudComputerGate } from './use-cloud-computer-gate';
+import { useCloudComputerTalk } from '@/components/cloudComputer/talk';
+import { CloudComputerHelp } from '@/components/cloudComputer/TalkLine';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { drawnWithoutWorkspace, machineUnavailableLabel } from './machine-unavailable-label';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { projectPresence } from '@renderer/features/projects/project-presence';
@@ -166,6 +169,14 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
     void getProjectManagerStore().ensureMounted(projectId).catch(() => {});
   }, [storeKind, projectId]);
   const cloud = useCloudComputerGate(projectId, sessionId, kind);
+  // 买来的那台干不了活(到期、收回、积分用完):说的是这件事。叫醒没成的原因仍由下面的叫醒那一屏说。
+  const boughtId = machineRegistry.machineOf(projectId) ?? null;
+  const cloudTalk = useCloudComputerTalk(boughtId, {
+    wakeFailed: false,
+    wake: () => { if (boughtId) void remoteHostsStore.wakeCloudComputer(boughtId); },
+    manage: () => openAppsLocation({ tab: 'computer' }),
+  });
+  const cloudTrouble = cloudTalk?.kind === 'trouble' ? cloudTalk : null;
   useOwnedAgentEntries();
   // 别的机器上的会话、那台此刻够不着(离线 / 开机恢复时线刚通又断):说它离线,❌ 一直转「正在准备文件」或摆一块
   // 「准备失败」。线通了由 view.tsx 那一处照常准备(准备只有那一个入口)。
@@ -205,7 +216,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   }
 
   // #7199 这条会话在一台没醒着的云电脑上:先说「正在唤醒」等它醒(打开会话那一下已叫醒它),❌ 先去准备文件、连不上就报失败。
-  if (cloud && needsWorkspace) {
+  if (cloud && needsWorkspace && !cloudTrouble) {
     if (cloud.failure) return <CloudWakeErrorScreen {...cloud} failure={cloud.failure} />;
     return (
       <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
@@ -216,11 +227,11 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
 
   if (withoutWorkspace) return children;
   // Its project never mounted (that machine was already away): no session here to draw, only the strip saying so.
-  if (unreachable && needsWorkspace) {
+  if ((unreachable || cloudTrouble) && needsWorkspace) {
     const connection = deviceId ? remoteHostsStore.connectionState(deviceId) : null;
     // `sign-in` is SSH asking again; the account on that machine is only gone when it says so itself.
     const accountGone = connection === 'notSignedIn' || (connection === 'offline' && device?.signInExpiredAt !== undefined);
-    const help = device && (connection === 'offline' || connection === 'sign-in' || accountGone)
+    const help = cloudTrouble ? <CloudComputerHelp talk={cloudTrouble} /> : device && (connection === 'offline' || connection === 'sign-in' || accountGone)
       ? <DeviceOfflineHelp name={device.label} signIn={accountGone ? 'gugu' : connection === 'sign-in' ? 'ssh' : undefined} /> : null;
     // My own agent's 详情 needs no machine (pause, name and the rest are the account's): it stays beside.
     if (!isOwnedAgentPeer(sessionAgentBindings.bindingFor(sessionId)?.agentUserId)) return <ColdSessionStrip>{help}</ColdSessionStrip>;

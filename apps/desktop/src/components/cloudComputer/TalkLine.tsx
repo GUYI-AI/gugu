@@ -14,3 +14,13 @@ export function CloudComputerTalkLine({ talk, floating }: { talk: CloudComputerT
     </div>
   )
 }
+
+/** 会话还没读到那台上去(它停着)时,正文位置的那一段:是什么事、能办什么。 */
+export function CloudComputerHelp({ talk }: { talk: CloudComputerTalk }) {
+  return (
+    <div role="note" data-testid="cloud-computer-help" className="m-6 flex max-w-md flex-col items-start gap-3 text-sm text-foreground-muted">
+      <p>{talk.text}</p>
+      {talk.action && <Button size="sm" variant="secondary" onClick={talk.action.run}>{talk.action.label}</Button>}
+    </div>
+  )
+}

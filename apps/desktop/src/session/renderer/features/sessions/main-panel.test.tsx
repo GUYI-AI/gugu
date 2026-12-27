@@ -30,6 +30,9 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHos
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => state.deviceId } }));
 vi.mock('@renderer/lib/machine-clients', () => ({ machineLinkState: () => state.link }));
 vi.mock('./workspace-backend/workspace-surface', () => ({ workspaceReachLabel: () => state.reach }));
+const bought = vi.hoisted(() => ({ talk: null as null | { kind: 'trouble' | 'tip'; text: string; action?: { label: string; run: () => void } } }));
+vi.mock('@/components/cloudComputer/talk', () => ({ useCloudComputerTalk: () => bought.talk }));
+vi.mock('@renderer/features/apps/apps-location', () => ({ openAppsLocation: vi.fn() }));
 vi.mock('./use-cloud-computer-gate', () => ({ useCloudComputerGate: () => state.cloud ? { label: 'Cloud', deviceId: 'mac-1', failure: wake.code ? { reason: 'refused', code: wake.code, message: 'private diagnostic' } : null } : null }));
 vi.mock('./session-tab-registry', () => ({ sessionTabView: {} }));
 vi.mock('./view/session-main-column', () => ({ SessionMainColumn: () => null }));
@@ -49,7 +52,7 @@ let container: HTMLDivElement;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   state.kind = 'project-error'; state.reach = 'Lab Mac is offline'; state.link = 'closed'; state.cloud = false; state.deviceId = 'mac-1'; state.presence = 'present'; state.connection = 'offline'; state.bornHere = false; fill.mockClear(); ensureMounted.mockClear();
-  agent.mine = false; wake.code = null; wake.billingAllowed = true; wake.retry.mockClear(); wake.recharge.mockClear();
+  agent.mine = false; bought.talk = null; wake.code = null; wake.billingAllowed = true; wake.retry.mockClear(); wake.recharge.mockClear();
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
 });
@@ -80,6 +83,20 @@ describe('a session whose machine does not answer', () => {
     expect(body()).toContain('connection.checkDevice: Lab Mac');
     expect(stripState()).toBe('device_offline');
     expect(container.querySelector('button')).toBeNull();
+  });
+
+  // A bought computer that cannot work is not one to go and open: the block says what stops it, with what can be done.
+  it('says what stops a bought cloud computer, ahead of the offline words and of waking it', () => {
+    const renew = vi.fn();
+    bought.talk = { kind: 'trouble', text: 'expired', action: { label: 'renew', run: renew } };
+    state.kind = 'project-mounting'; state.cloud = true;
+    render();
+    expect(body()).toBe('expiredrenew');
+    act(() => container.querySelector('button')!.click());
+    expect(renew).toHaveBeenCalledOnce();
+    bought.talk = { kind: 'tip', text: 'ends soon' };
+    render();
+    expect(container.textContent).toBe('remoteHost.status.waking');
   });
 
   it("keeps my own agent's details beside what it says of the computer", () => {

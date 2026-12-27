@@ -155,6 +155,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     cloudWaking: cloudAsleep,
     cloudWakeFailed: wakeFailed,
   })
+  // 买来的那台干不了活时话在对话里说,❌ 再让人「打开咕咕检查网络」。
+  const offlineHelp = connection === 'device_offline' && shownTalk?.kind !== 'trouble'
   const drawnInputIds = mobile ? [...hostedInputIds(conversation.queuedPrompts, conversation.turns)] : undefined
 
   // 提醒**不在这一页**发:它挂在看管入口的根上(useAgentWatchAlerts),这样在机器列表、
@@ -293,7 +295,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       phoneHeaderRow="session"
       bodyFill
     >
-      {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
+      {offlineHelp && <DeviceOfflineHelp name={machineLabel(device)} />}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
         {translateSessionMessage('transcript.condition.startFresh')}
       </Button> : null}
