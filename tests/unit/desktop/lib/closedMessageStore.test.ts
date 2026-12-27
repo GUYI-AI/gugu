@@ -207,6 +207,46 @@ describe('trusted deletion of the separate phone message database', () => {
 })
 
 
+it('publishes the committed window without rescanning it, but never reuses it after another writer changes the view', async () => {
+  const f = fixture()
+  const store = f.open()
+  await store.ingest(f.a, batch(f.a, 'one'))
+  const scan = vi.fn()
+  const read = IDBIndex.prototype.openCursor
+  vi.spyOn(IDBIndex.prototype, 'openCursor').mockImplementation(function (this: IDBIndex, ...args) {
+    if (f.own(this.objectStore.transaction.db) && this.name === 'chat_sequence') scan()
+    return read.apply(this, args)
+  })
+  const first = await store.windows(f.a, ['room'], 40)
+  expect(first.map(row => row.id)).toEqual(['one'])
+  expect(scan).not.toHaveBeenCalled()
+  first[0]!.content = 'edited in a viewport'
+  expect((await store.windows(f.a, ['room'], 40))[0]!.content).toBe('private cached message')
+  expect((await store.coverage(f.a, 'room')).viewV).toBe(1)
+
+  await f.open().ingest(f.a, { writes: [{ type: 'chatAccess', access: { chatId: 'room', viewV: 2 } }] })
+  scan.mockClear()
+  expect(await store.windows(f.a, ['room'], 40)).toEqual([])
+  expect(scan).toHaveBeenCalled()
+  expect(await store.coverage(f.a, 'room')).toEqual({ viewV: 2, ranges: [] })
+})
+
+it('keeps the committed rows and their overlays separate from callers and in index order', async () => {
+  const f = fixture()
+  const store = f.open()
+  const row = batch(f.a, 'z').writes.find(write => write.type === 'put')!
+  const sender = { id: null, name: 'Original' }
+  const accepted = await store.ingest(f.a, { writes: [
+    row, { type: 'put', message: { ...row.message, id: 'a' } },
+    { type: 'agentSender', chatId: 'room', id: 'z', agent_sender: sender },
+  ] })
+  sender.name = 'modified input'
+  accepted.find(write => write.type === 'put')!.message.content = 'modified output'
+  const cold = f.open()
+  expect(await store.windows(f.a, ['room'], 1)).toEqual(await cold.windows(f.a, ['room'], 1))
+  expect(await store.windows(f.a, ['room'], 2)).toEqual(await cold.windows(f.a, ['room'], 2))
+})
+
 it('reads bounded sequence pages across a cold durable store, preserving overlays and coverage', async () => {
   const f = fixture()
   const writer = f.open()

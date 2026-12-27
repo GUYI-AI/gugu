@@ -172,7 +172,7 @@ class AccountRows {
         .filter(message => message.seq > after && message.seq < before)
         .sort((a, b) => newer ? a.seq - b.seq : b.seq - a.seq).slice(0, limit),
       latest: (chatIds, limit) => [...chatIds].sort().flatMap(chatId => stream(chatId, null)
-        .sort((a, b) => a.seq - b.seq).slice(-limit)),
+        .sort(sequenceOrder).slice(-limit)),
       rows: ids => ids.flatMap(id => this.messages.get(id)?.message ?? []),
       createdAt: chatId => [...this.chat(chatId)].map(id => ({ id, createdAt: this.messages.get(id)!.message.created_at })),
       ranges: (chatId, root) => { this.chat(chatId); return this.ranges.get(`${chatId}\u0000${root}`) ?? [] },
@@ -241,6 +241,9 @@ function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accou
   opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
   return opened
 }
+
+// Match the IndexedDB chat_sequence index even for rows inserted out of id order at the same sequence.
+const sequenceOrder = (a: MessageItem, b: MessageItem) => a.seq - b.seq || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 const READ_ROWS = 64
 const READ_BYTES = 128 * 1024
@@ -449,17 +452,32 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
   // The phone keeps what a chat window can show; older history is read from the server again (the desktop keeps it all).
   const operations = (rows: AccountRows) => messageStoreOperations(rows.adapter(), MAX_WINDOW)
 
+  async function activeRevision(db: IDBDatabase, accountId: string): Promise<string | undefined> {
+    const tx = db.transaction([READ_REVISIONS, RETIRED_ACCOUNTS], 'readonly')
+    const [revision, retired] = await Promise.all([
+      requestResult(tx.objectStore(READ_REVISIONS).get(accountId) as IDBRequest<string | undefined>),
+      requestResult(tx.objectStore(RETIRED_ACCOUNTS).get(accountId)),
+      transactionDone(tx),
+    ])
+    requireActiveAccount(retired)
+    return revision
+  }
+
   // Pages consist of multiple short transactions. Retry if any writer (including a writer in another window)
   // committed while it was assembled; coverage and overlays must not come from a different generation than rows.
-  async function stableRead<T>(accountId: string, read: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  async function stableRead<T>(accountId: string, read: (db: IDBDatabase, held?: AccountRows) => Promise<T>): Promise<T> {
     requireId(accountId)
     const db = await handle.get()
     const attempt = async (): Promise<{ result: T } | null> => {
-      const before = await getOne<string>(db, READ_REVISIONS, accountId)
-      requireActiveAccount(await getOne(db, RETIRED_ACCOUNTS, accountId))
-      const result = await read(db)
-      if (before !== await getOne<string>(db, READ_REVISIONS, accountId)) return null
-      requireActiveAccount(await getOne(db, RETIRED_ACCOUNTS, accountId))
+      const before = await activeRevision(db, accountId)
+      // The writer already has the chat it just committed. A pending transaction can have changed its rows
+      // before it commits, or an abort can have discarded them. Only use the settled, matching generation.
+      const cached = accounts.get(accountId)
+      const rows = cached && !writes.has(accountId) ? await cached : undefined
+      const held = rows && rows.revision === before && accounts.get(accountId) === cached && !writes.has(accountId)
+        ? rows : undefined
+      const result = await read(db, held)
+      if (before !== await activeRevision(db, accountId)) return null
       return { result }
     }
     // A burst of this window's own writes (a conversation opening as its messages arrive) can commit during every try,
@@ -504,7 +522,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       stream: (_chat, _root, _after, _before, limit, newer) => [...messages]
         .sort((a, b) => newer ? a.seq - b.seq : b.seq - a.seq).slice(0, limit),
       latest: (chatIds, limit) => [...chatIds].sort().flatMap(chatId => messages.filter(row => row.chat_id === chatId)
-        .sort((a, b) => a.seq - b.seq).slice(-limit)),
+        .sort(sequenceOrder).slice(-limit)),
       ranges: (chatId, root) => ranges.get(JSON.stringify([chatId, root])) ?? [],
       overlays: ids => new Map(ids.flatMap(id => overlays.has(id) ? [[id, overlays.get(id)!] as const] : [])),
     })
@@ -512,9 +530,10 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
 
   return {
     ingest: (accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]> =>
+      // Neither the incoming batch nor the accepted rows may expose a reference into the committed window.
       run(accountId, rows => chatsOfBatch(batch, chatId => [...rows.children.get(chatId) ?? []],
         chatId => rows.access.get(chatId)?.sourceChatId ?? null),
-        rows => operations(rows).ingest(batch)),
+        rows => structuredClone(operations(rows).ingest(structuredClone(batch)))),
     async hiddenIds(accountId, messages) {
       requireId(accountId)
       // Search results can span the entire account. Read just their tombstone keys in one snapshot.
@@ -535,7 +554,9 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       const chunks = new Map<string, MessageItem[]>()
       // A window contains independent chat tails; an update in one chat cannot invalidate already-read other tails.
       for (const chatId of new Set(chatIds)) {
-        chunks.set(chatId, await stableRead(accountId, async db => {
+        chunks.set(chatId, await stableRead(accountId, async (db, held) => {
+          // Detach the returned rows just as IndexedDB does. A viewport must never mutate the writer's copy.
+          if (held?.loaded.has(chatId)) return structuredClone(operations(held).windows([chatId], limit))
           const messages = await streamRows(db, accountId, chatId, null, 0, Number.MAX_SAFE_INTEGER + 1, limit, false)
           return (await pageOperations(db, accountId, messages, [{ chatId, root: '' }])).windows([chatId], limit)
         }))
@@ -560,7 +581,8 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
         const rows = await streamRows(db, accountId, page.chatId!, page.threadRootId ?? null, after, before, page.limit, page.afterSeq !== undefined)
         return (await pageOperations(db, accountId, rows, [{ chatId: page.chatId!, root: page.threadRootId ?? '' }])).page(page)
       }),
-    coverage: (accountId: string, chatId: string) => stableRead(accountId, async db => {
+    coverage: (accountId: string, chatId: string) => stableRead(accountId, async (db, held) => {
+      if (held?.loaded.has(chatId)) return operations(held).coverage(chatId)
       requireId(chatId)
       const rows = new AccountRows(accountId)
       const access = await getOne<AccessRecord>(db, 'access', [accountId, chatId])

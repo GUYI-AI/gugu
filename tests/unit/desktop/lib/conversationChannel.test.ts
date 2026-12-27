@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-const { BEHIND_GRACE_MS, SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationBehind, conversationOpened, conversationRoster, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { BEHIND_GRACE_MS, SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationBehind, conversationShown, conversationOpened, conversationRoster, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { createClock } = await import('../../../../apps/desktop/src/lib/connection/clock')
 type Connection = Parameters<typeof attachConversationChannel>[2]
 type Ports = Parameters<typeof attachConversationChannel>[3]
@@ -543,6 +543,29 @@ describe('a message its list knows of and its own channel lost (@@@behind)', () 
     conversationBehind(B, CHAT, 4)
     await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
     expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('shows a retained conversation before its grace expires: catch up once, at entry', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(80)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    conversationShown(B, CHAT)
+    conversationShown(B, CHAT)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    expect(r.landed.at(-1)).toEqual({ from: 5, to: 6, evs: [6] })
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('showing a current conversation needs no read when the row is already arriving', () => run(async (r) => {
+    conversationShown(B, CHAT)
+    conversationBehind(B, CHAT, 4)
+    r.emit('message', message(4, 6))
+    conversationShown(B, CHAT)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.landed.at(-1)).toEqual({ from: 5, to: 6, evs: [6] })
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
   }))
 
   it('its own channel brings it within the grace: nothing more is read', () => run(async (r) => {

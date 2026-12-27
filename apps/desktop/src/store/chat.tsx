@@ -26,6 +26,7 @@ import { bindOutboxActions, createOutboxWiring, type OutboxWiring } from './chat
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
 import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftStore } from './chatContext'
 import { attachChatLine } from '../lib/chatLineChannel'
+import { conversationShown } from '../lib/conversationChannel'
 import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
 import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
@@ -224,7 +225,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const inView = useCallback((chatId: string) => accountRef.current?.inView(chatId), [])
   useEffect(() => onChatsSeen(ids => {
     for (const id of ids) {
-      if (userId) clearUnreadReminder(id, userId)
+      if (userId) {
+        conversationShown(userId, id)
+        clearUnreadReminder(id, userId)
+      }
       inView(id)
     }
   }), [inView, userId])

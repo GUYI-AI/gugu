@@ -30,7 +30,8 @@ it('extends only the last main range when it holds the whole page at a known vie
     mock.window.mockReturnValue(Array.from({ length: n }, (_, i) => ({ seq: 79 - i })))
     mock.rpc.mockResolvedValue({ data: { ...sample, latest: null, changed: [], people: [], latest_seq: 79, view_v: 0 } })
     await openConversation('viewer', chatId)
-    return mock.rpc.mock.calls.at(-1)![1]
+    expect(mock.rpc).toHaveBeenCalledTimes(1)
+    return mock.rpc.mock.calls[0]![1]
   }
   const current = await ask([page, thread], 30)
   expect(current.p_tail_seq).toBe(79)
@@ -40,8 +41,7 @@ it('extends only the last main range when it holds the whole page at a known vie
   expect((await ask([{ ...page, fromSeq: 1 }], 2)).p_ranges[0].extend_tail).toBe(true)
   expect((await ask([page], 29)).p_ranges[0]).not.toHaveProperty('extend_tail')
   const fresh = await ask([page], 30, null)
-  expect(mock.rpc).toHaveBeenCalledTimes(2)
-  expect(mock.rpc.mock.calls[0][1].p_ranges).toEqual([{ from_seq: 50, to_seq: 79, ev: 80 }])
+  expect(fresh.p_view_v).toBeNull()
   expect(fresh.p_ranges).toEqual([])
   expect(fresh.p_tail_seq).toBe(0)
   expect((await ask([thread], 30)).p_tail_seq).toBe(0)

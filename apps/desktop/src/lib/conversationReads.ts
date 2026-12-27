@@ -2,13 +2,13 @@ import type { ImMessageBatch, ImMessageRange } from '../session/shared/core/im-m
 import { chatDb } from './supabase'
 import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
 import {
-  channelMessageWrite, readConversationEvent, requireConversationCount as count, requireConversationRecord as record,
+  channelMessageWrite, conversationAttached, readConversationEvent, requireConversationCount as count, requireConversationRecord as record,
   ROOM_KINDS, type NumberedEvent, type RoomVersions,
 } from './conversationChannel'
 import { ingestMessages, readMessageCoverage } from './messageIngest'
 import { askPeople, peopleFromRows, type Identity, type PeopleAsk } from './displayIdentity'
 import { openedImRepository } from './imRepository'
-import { messageWindow } from './messageWindows'
+import { messageWindow, messageWindowGeneration, messageWindowStamp } from './messageWindows'
 
 /**
  * @@@conversation-reads — the three reads of an open conversation (delivery contract §5): open_chat when it opens,
@@ -74,16 +74,46 @@ function openedTail(chatId: string, sent: readonly ImMessageRange[], latest: Cha
  * view of the conversation too (@@@view-v): if that view changed since the rows were stored (I hid messages for myself),
  * the server answers the conversation as if opened for the first time, and that one answer replaces the stored rows
  * (their drop and the new rows in one write), so the list never shows them emptied, nor hidden rows a second read long.
- * Rows stored before their view was known are read once more, from nothing, when the view turns out to differ.
+ * No stored view version means no range can be confirmed. Ask directly for the replacement page instead of
+ * sending those ranges first and discarding the answer (the server always answers a numeric view version).
  */
 export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
-  const coverage = await readMessageCoverage(viewerId, chatId)
-  const answer = await askOpen(viewerId, chatId, coverage.ranges, coverage.viewV)
-  if (answer.opened.viewV === coverage.viewV || coverage.viewV !== null || !coverage.ranges.length) return land(viewerId, answer)
-  return land(viewerId, await askOpen(viewerId, chatId, [], null))
+  const early = opening
+  const match = early?.matches(viewerId, chatId)
+  if (match) opening = undefined
+  const answer = match ? await early.answer : await askFromStore(viewerId, chatId, readMessageCoverage(viewerId, chatId))
+  return land(viewerId, answer)
 }
 
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
+
+async function askFromStore(viewerId: string, chatId: string, coverage: ReturnType<typeof readMessageCoverage>) {
+  const { ranges, viewV } = await coverage
+  return askOpen(viewerId, chatId, viewV === null ? [] : ranges, viewV)
+}
+
+// Only an in-flight read, never a second store. A press can be a scroll or a long press: it reads local
+// coverage only. Click capture starts the request before React lays out the old tail. Only the conversation
+// reader can take the answer and publish it; a click abandoned before then leaves no data behind.
+let opening: { matches: (viewer: string, id: string) => boolean; answer: Promise<OpenAnswer> } | undefined
+
+export function prepareUnreadOpen(viewerId: string, chatId: string): (() => void) | undefined {
+  if (conversationAttached(viewerId, chatId) || opening?.matches(viewerId, chatId)) return
+  const generation = messageWindowGeneration(viewerId)
+  const stamp = messageWindowStamp(viewerId, chatId)
+  const matches = (viewer: string, id: string) => viewer === viewerId && id === chatId &&
+    generation === messageWindowGeneration(viewer) && stamp === messageWindowStamp(viewer, id)
+  const coverage = readMessageCoverage(viewerId, chatId)
+  // Rejections stay on the original promise for the reader. A cancelled gesture has no reader.
+  void coverage.catch(() => undefined)
+  return () => {
+    if (!matches(viewerId, chatId) || conversationAttached(viewerId, chatId) || opening?.matches(viewerId, chatId)) return
+    const answer = askFromStore(viewerId, chatId, coverage)
+    opening = { matches, answer }
+    const release = () => { if (opening?.answer === answer) opening = undefined }
+    void answer.then(release, release)
+  }
+}
 
 function hasOpeningPage(viewerId: string, tail: ImMessageRange): boolean {
   if (tail.fromSeq === 1) return true
