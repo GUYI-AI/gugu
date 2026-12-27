@@ -1,3 +1,4 @@
+import { parseReferralLink } from '@gugu/core/shared/referralLink'
 import { edition } from '@gugu/edition/shared'
 import { isOAuthCallback } from './oauth-callback'
 
@@ -17,7 +18,8 @@ export class OpenedLinkInbox {
     const kind = isOAuthCallback(url) ? 'auth' : 'navigation'
     // As on the desktop (electron/opened-link-mailbox.ts): an account link is its watcher's alone. ❌ Also keeping it for
     // after sign-in: an invitation accepted on the sign-in screen was opened again and answered as no longer valid.
-    if (kind === 'navigation' && (!this.retainNavigation || edition.isAccountLink(url))) return
+    // A referral link too (watchReferralLinks keeps it for the referral field): nothing opens it.
+    if (kind === 'navigation' && (!this.retainNavigation || edition.isAccountLink(url) || parseReferralLink(url))) return
     const listeners = this.listeners[kind]
     if (!listeners.size) this.pending[kind].push(url)
     else for (const listener of listeners) listener(url)

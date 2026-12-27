@@ -1,6 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError'
 import { useCallback, useEffect, useState } from 'react'
-import { parseReferralLink } from '@gugu/core/shared/referralLink'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../../components/toastContext'
 import { handlesServerLogin, SERVER_LOGIN_APPROVE_EVENT, type ServerLoginApproveDetail } from '../../lib/inAppLinks'
@@ -38,8 +37,6 @@ export function ServerLoginApproveHost({ active, onScanRoute }: { active: boolea
     // 不转交浏览器:系统会按同一条 intent-filter 再交回咕咕。
     // Native retains the launch URL until subscription; navigation needs this account's chat list first.
     const unsubscribe = mobile && chatsRead ? platform.subscribeOpenedLinks?.((url) => {
-      // An invite link is kept by watchReferralLinks and confirmed in the referral field; nothing opens here.
-      if (parseReferralLink(url)) return
       const route = resolveQrScanRoute(url)
       if (route) { onScanRoute(route); return }
       const opening = openLink(url)

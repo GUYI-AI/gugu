@@ -34,7 +34,7 @@ export interface ContactsSection {
 }
 
 /** How many there are. None held and the reading not done, or failed: not known, ❌ 0. */
-export const countOf = (rows: readonly unknown[], status: ContactsLoadStatus) => rows.length > 0 || status === 'ready' ? rows.length : undefined
+const countOf = (rows: readonly unknown[], status: ContactsLoadStatus) => rows.length > 0 || status === 'ready' ? rows.length : undefined
 
 export function useContactsSections(agents: ContactUser[], people: ContactUser[], groups: ContactGroupChat[], currentUserId?: string | null): ContactsSection[] {
   const { t } = useTranslation('contacts')
