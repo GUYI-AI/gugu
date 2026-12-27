@@ -24,6 +24,7 @@ import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
 import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
 import { takeBack } from '@main/core/lent-to-account'
 import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
+import { answerTaskPageLeaseRequest, type TaskPageLeaseRequest } from '@main/core/apps/task-page-lease-window'
 import { answerAppSurfaceRequest, answerAppWindow, answerPageLink } from '@main/core/apps/app-link-answers'
 import type { AppSurfaceRequest } from '@main/core/apps/app-surface-window'
 export { resumePageLinks } from '@main/core/apps/app-link-answers'
@@ -37,6 +38,7 @@ export { syncAppBackgrounds } from '@main/core/apps/app-background'
 export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
 export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
 export { setTaskPageWindow } from '@main/core/apps/task-page-window'
+export { setTaskPageLeaseWindow } from '@main/core/apps/task-page-lease-window'
 import { answerAppIconCall } from '@main/core/apps/app-icon'
 import { answerScaleImage } from '../imagePreview'
 export { setAppIconHost } from '@main/core/apps/app-icon'
@@ -267,6 +269,7 @@ export function answerWindowCall(method: string, params: unknown, account: strin
   if (method === 'appPage') return answerAppWindow(params, account)
   if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
   if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest, account)
+  if (method === 'taskPageLease') return answerTaskPageLeaseRequest(params as TaskPageLeaseRequest, account)
   if (method === 'appSurface') return answerAppSurfaceRequest(params as AppSurfaceRequest, account)
   if (method === 'appIcon') return answerAppIconCall(params)
   if (method === 'scaleImage') return answerScaleImage(params, account)

@@ -19,6 +19,7 @@ const posix = process.platform !== 'win32'
 let root = '', account = '', folder = ''
 beforeEach(() => {
   vi.stubEnv('GUGU_SERVER_MODE', '1')
+  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop')
   root = mkdtempSync(join(tmpdir(), 'picture-to-window-'))
   account = join(root, 'accounts', 'a')
   folder = join(account, 'pictures-to-scale')

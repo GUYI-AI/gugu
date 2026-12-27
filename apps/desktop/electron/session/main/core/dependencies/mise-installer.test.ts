@@ -425,12 +425,33 @@ describe('application-owned mise lifecycle', () => {
       expect(childEnv).toEqual(await installerEnvironment('https://registry.npmjs.org', { ...sampledEnv, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' }));
     });
 
-    it('node 与包一条命令一起装,下载源经 NPM_CONFIG_REGISTRY 递给 mise', async () => {
+    it('a missing Node comes first, from the faster mirror, then from the other one when that fails', async () => {
+      vi.spyOn(selectionModule, 'sampleInstallArchive').mockImplementation(async (url) =>
+        ({ bytes: 1, elapsedMs: 1, bytesPerSecond: url.includes('npmmirror') ? 2 : 1 }));
+      const original = mocks.run.getMockImplementation()!;
+      let missing = true;
+      mocks.run.mockImplementation(async (command, args, options) => {
+        if (args[0] === 'ls' && args[2] === 'node' && missing) return '[]';
+        if (args[1] === 'node@24.21.0') {
+          if (options.env.MISE_NODE_MIRROR_URL.includes('npmmirror')) throw new Error('mirror down');
+          missing = false;
+        }
+        return original(command, args, options);
+      });
+      expect((await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } })).success).toBe(true);
+      const installs = mocks.run.mock.calls.filter((call) => call[1][0] === 'install');
+      expect(installs.map((call) => [call[1], call[2].env.MISE_NODE_MIRROR_URL])).toEqual([
+        [['install', 'node@24.21.0'], 'https://registry.npmmirror.com/-/binary/node/'],
+        [['install', 'node@24.21.0'], 'https://nodejs.org/dist/'],
+        [['install', 'npm:@vendor/js-agent@4.5.6'], undefined],
+      ]);
+    });
+
+    it('下载源经 NPM_CONFIG_REGISTRY 递给 mise', async () => {
       const result = await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } });
       expect(result.success).toBe(true);
       const install = mocks.run.mock.calls.find((call) => call[1][0] === 'install')!;
-      // 顺序有意义:mise 把 node 当安装依赖,它没装好就直接拒绝装包(实测)。
-      expect(install[1]).toEqual(['install', 'node@24.21.0', 'npm:@vendor/js-agent@4.5.6']);
+      expect(install[1]).toEqual(['install', 'npm:@vendor/js-agent@4.5.6']);
       expect(install[2].env.NPM_CONFIG_REGISTRY).toBe('https://registry.npmjs.org');
       // 托管配置写下去的就是解析器给的那份(钉着 node)。
       expect(await readFile(path.join(home, 'agents/mise/operations/agent/global.toml'), 'utf8'))

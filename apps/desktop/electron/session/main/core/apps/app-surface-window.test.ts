@@ -48,7 +48,7 @@ const open = async () => {
   return id;
 };
 beforeEach(() => {
-  f.windows.length = 0; f.loading = undefined; heard = []; vi.clearAllMocks(); vi.stubEnv('GUGU_SERVER_MODE', '0');
+  f.windows.length = 0; f.loading = undefined; heard = []; vi.clearAllMocks(); vi.stubEnv('GUGU_SERVER_MODE', '0'); vi.stubEnv('GUGU_DEVICE_KIND', 'desktop');
   setAppSurfaceWindow(async request => copy(await answerAppSurfaceRequest(copy(request), 'account-a')));
 });
 afterEach(async () => { await closeProgramResources(-1); takeBack(); setAppSurfaceWindow(null); vi.unstubAllEnvs(); });
@@ -86,7 +86,7 @@ it.each([
   await vi.waitFor(() => expect(window().destroyed).toBe(true));
   expect(heard.filter(event => event.type === 'closed')).toHaveLength(1);
   await expect(surfaces.update(program(), id, { visible: true })).rejects.toThrow('not owned');
-  await expect(answerAppSurfaceRequest({ op: 'update', id, update: { visible: true } }, 'account-a')).rejects.toThrow('window closed');
+  await expect(answerAppSurfaceRequest({ op: 'call', id, method: 'update', args: { visible: true } }, 'account-a')).rejects.toThrow('window closed');
 });
 
 it('leaves no window behind when the App closes it while its page still loads', async () => {
@@ -102,7 +102,7 @@ it('leaves no window behind when the App closes it while its page still loads', 
 
 it('tells the App when the window goes away', async () => {
   const gone = Promise.withResolvers<never>();
-  setAppSurfaceWindow(async request => request.op === 'closed' ? gone.promise : copy(await answerAppSurfaceRequest(copy(request), 'account-a')));
+  setAppSurfaceWindow(async request => request.op === 'events' ? gone.promise : copy(await answerAppSurfaceRequest(copy(request), 'account-a')));
   const id = await open();
   gone.reject(Object.assign(new Error('The window closed its link'), { code: 'window_absent' }));
   await vi.waitFor(() => expect(heard.at(-1)).toMatchObject({ id, type: 'closed' }));

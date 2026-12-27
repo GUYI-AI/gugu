@@ -35,6 +35,7 @@ const event = { type: 'notificationClicked', tag: 'due', data: { number: 3 } };
 beforeEach(() => {
   vi.resetModules();
   vi.stubEnv('GUGU_SERVER_MODE', '1');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'server');
   f.selection = { accountId: 'a' };
   f.banners.length = 0;
   f.service.get.mockReturnValue({ manifest: { name: '提醒', defaultLocale: 'zh', localized: { en: { name: 'Reminders' } }, contributes: { tabs: [{ name: 'main' }] } } });
