@@ -1,4 +1,6 @@
 import { join } from 'node:path'
+import { readHumanToolResult } from '../../shared/humanToolResult'
+import { readQuestionAnswerDelivery } from '../../shared/questionAnswer'
 import type { ImportedTranscriptTurn, TranscriptSource, TranscriptContext } from '../../shared/types/transcripts'
 
 // 「导入外部历史」的**引擎侧契约**。
@@ -14,6 +16,14 @@ import type { ImportedTranscriptTurn, TranscriptSource, TranscriptContext } from
 //
 // ⚠️ spec 里**只放引擎自己的事实**。凡是「所有家都一样」的判断（例如「文件里一条真对话都没有
 // 就不进清单」）都归通用层 —— 放进 spec 等于让 35 家各抄一遍，抄漏一家就是一处静默的行为分叉。
+
+/**
+ * 宿主替人打进终端、时间线画成回执的轮次:提问卡的回答、App 安装结果。记录里要留着给时间线画;
+ * 不画回执的读法(导入清单与预览)整轮不收,收了就是把信封原文当成人说的话。
+ */
+export function isReceiptTurn(text: string): boolean {
+  return readQuestionAnswerDelivery(text) !== undefined || readHumanToolResult(text) !== undefined
+}
 
 /**
  * 一条 transcript 记录被解析成的**帧**：一行（或一条记录）→ 至多一帧。
