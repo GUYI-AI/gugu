@@ -8,7 +8,6 @@ import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerAgentsCatalog'
-import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
 import { rendererLogger } from '../../lib/log'
 import { useContactsStore } from '../../store/contactsContext'
 import { agentContactPresentation, useShownAgentContactStatus } from '../contactAgentTone'
@@ -173,7 +172,7 @@ function AgentDetailPage({
     setDesiredStatusFailed(false)
     try {
       const next = desiredStatus === 'offline' ? 'online' : 'offline'
-      await commitManualAgentDesiredStatus(profile, next, () => onSetAgentDesiredStatus(contact.id, next))
+      await onSetAgentDesiredStatus(contact.id, next)
     } catch (error) {
       rendererLogger('agents/pause').error({ error }, 'pause agent failed')
       setDesiredStatusFailed(true)

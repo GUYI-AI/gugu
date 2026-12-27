@@ -1,7 +1,7 @@
 /**
- * The desktop window runs the signed-in account's sessions in that account's own process (electron/account-process)
- * when GUGU_ACCOUNT_PROCESS_MODE=1: the desktop's default (desktop-startup-environment.ts). A server runs its accounts
- * its own way.
+ * True in the desktop window, which runs the signed-in account's sessions in that account's own process
+ * (electron/account-process) and hosts none itself: GUGU_ACCOUNT_PROCESS_MODE=1, set at its start
+ * (desktop-startup-environment.ts). False in an account's process and every other host of sessions.
  */
 export function accountProcessModeOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.GUGU_ACCOUNT_PROCESS_MODE === '1' && env.GUGU_SERVER_MODE !== '1'
