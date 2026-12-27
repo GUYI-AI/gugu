@@ -75,7 +75,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     const { kind, caller, sourceMessageId } = pending.originRoute ?? {}
     if (kind !== 'session-direct' || !caller?.sessionId) return
     await check(agent, job.usedGroups ?? [], undefined, job.permissionRequirements ?? [])
-    await sendSession(agent, [caller.sessionId], hostText(sentence, { question: pending.question }), { reply_to_message_id: sourceMessageId, context: `Phone action confirmation handled: ${JSON.stringify(outcome)}` }, stableId(pending.id, 'confirmed-result'))
+    await sendSession(agent, [caller.sessionId], hostText(sentence, { question: pending.question }), { reply_to_message_id: `msg:${sourceMessageId}`, context: `Phone action confirmation handled: ${JSON.stringify(outcome)}` }, stableId(pending.id, 'confirmed-result'))
   }
 
   const execute = async ({ agent, job, action, args, signal, origin = 'phone-agent', approval, callId }) => {

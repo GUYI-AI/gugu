@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
 import { setPhoneLocale } from './phone-text.mjs'
-import { buildSessionDirectEnvelope, readDeliveryEnvelope } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
+import { buildSessionDirectEnvelope, readDeliveryEnvelope, SESSION_MESSAGE_REPLY_TO } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 
 async function fixture(nativeOverride, sendSession = async () => {}) {
   const ownerId = randomUUID()
@@ -53,7 +53,7 @@ test('the agent that asked gets a sentence a person can read, with the result be
   let broken = false
   const f = await fixture((name) => name !== 'phone.native' ? { ok: true } : broken ? { ok: false, code: 'execution_failed', message: 'calendar is read-only' } : { ok: true, data: { event_id: '42' } },
     async (_agent, ids, content, said) => sent.push({ ids, content, said }))
-  const sourceMessageId = `msg:${randomUUID()}`
+  const sourceMessageId = randomUUID() // as a session-direct route holds it
   f.job.route = { kind: 'session-direct', caller: { sessionId: 'asker' }, sourceMessageId }
   const answer = async (callId, optionId) => {
     const asked = await f.call.execute(callId, { name: 'calendar.events.create', args: f.args })
@@ -70,7 +70,8 @@ test('the agent that asked gets a sentence a person can read, with the result be
     broken = callId === 'fails'
     const { ids, content, said } = await answer(callId, optionId)
     assert.deepEqual(ids, ['asker'])
-    assert.equal(said.reply_to_message_id, sourceMessageId)
+    assert.equal(said.reply_to_message_id, `msg:${sourceMessageId}`)
+    assert.match(said.reply_to_message_id, SESSION_MESSAGE_REPLY_TO) // what a computer accepts
     const read = readDeliveryEnvelope(buildSessionDirectEnvelope({ senderSessionId: f.agent.sessionId, senderTitle: '手机', messageId: randomUUID(), content, at: 'now', context: said.context }))
     assert.match(read.body, /^手机上问过：要在手机日历里建「会议」（[^）]+）吗？/)
     assert.ok(read.body.endsWith(ending), read.body)
