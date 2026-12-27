@@ -473,7 +473,10 @@ describe('原生那一侧接上了', () => {
     expect(gradle).toContain('buildConfigField "String", "GUGU_UPDATE_MANIFEST_URL"')
     // Read by the one reader of the download site (DownloadSite.java), which the App market's reader shares (161 10-15) —
     // its "too large" words as they were (classifyUpdateError shows them as they are).
-    expect(plugin).toContain('DownloadSite.read(BuildConfig.GUGU_UPDATE_MANIFEST_URL, MANIFEST_MAX_BYTES, "update manifest is larger than 1 MiB", null)')
+    expect(plugin).toContain('DownloadSite.read(url, MANIFEST_MAX_BYTES, "update manifest is larger than 1 MiB", null)')
+    // The page names at most a released version; the address itself is always a baked one.
+    expect(gradle).toContain('buildConfigField "String", "GUGU_RELEASE_MANIFEST_URL"')
+    expect(plugin).toContain(': BuildConfig.GUGU_RELEASE_MANIFEST_URL.replace("{version}", version)')
   })
 
   it('App 市场的根也从 updateFeeds.json 取,经同一个原生读取器读;只读根下面(重定向到根外不认),大小以那一行为上限', () => {
