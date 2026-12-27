@@ -23,7 +23,6 @@ final class GuguCalendarPermissionsPlugin: CAPPlugin, CAPBridgedPlugin {
     init(store: EventKitPhoneCalendarStore, ownerAccess: GuguIOSOwnerAccess) {
         calendarStore = store
         connection = GuguCalendarConnection(ownerAccess: ownerAccess,
-            hasFullAccess: { store.authorization == .fullAccess },
             requestAccess: { checkOwner, completion in
                 store.requestAccessFromOwnerUI(checkOwner: checkOwner) { completion($0.map { _ in () }) }
             })

@@ -19,7 +19,6 @@ export default {
     registrationMismatch: 'The phone device registration does not match',
     nativeRegistrationUnreadable: 'Could not read the native device registration of this phone. Update the phone app and try again.',
     installIdUnavailable: 'Could not store the device ID (localStorage is unavailable), so this phone cannot be registered as a device.',
-    permissionsNotRead: 'System permissions have not been read yet. Refresh and try again.',
   },
   phonePermissions: {
     systemPurpose: {

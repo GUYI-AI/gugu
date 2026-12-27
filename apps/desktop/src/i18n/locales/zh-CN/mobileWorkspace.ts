@@ -19,7 +19,6 @@ export default {
     registrationMismatch: '手机设备登记信息不一致',
     nativeRegistrationUnreadable: '无法读取这台手机的原生设备登记。请更新手机安装包后重试。',
     installIdUnavailable: '无法保存设备标识（localStorage 不可用），这台手机无法登记为设备。',
-    permissionsNotRead: '尚未读取到系统权限，请刷新后重试。',
   },
   phonePermissions: {
     systemPurpose: {

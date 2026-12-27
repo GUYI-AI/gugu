@@ -1,11 +1,9 @@
 export default {
   "cardActions": { "mention": "提及", "openSession": "打开会话", "openSessionTitle": "打开会话" },
   "common": {
-    "add": "添加",
     "back": "返回",
     "cancel": "取消",
     "close": "关闭",
-    "collapse": "收起",
     "save": "保存",
     "saving": "保存中…"
   },
