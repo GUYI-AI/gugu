@@ -13,6 +13,7 @@ import { expandHome } from '../../../../apps/desktop/electron/device-actions/pat
 import { canonicalPath, canonicalPathAsync } from '../../../../packages/session-core/src/files/paths'
 import { openedFilePath } from '../../../../packages/session-core/src/acp/models/turns/opened-outputs'
 import { FsPort } from '../../../../packages/session-runtime/src/acp-agents/agent-ports/fs-port'
+import { TerminalPort } from '../../../../packages/session-runtime/src/acp-agents/agent-ports/terminal-port'
 
 it('rejects reserved device names followed by an extension', () => {
   expect(safePathSegment('CON.txt')).toBe('project')
@@ -80,6 +81,14 @@ it('reads and writes an agent’s /C:/… on the drive on Windows', async () => 
   expect(fs.readFile).toHaveBeenCalledWith('C:/ws/a.txt', 'utf8')
   expect(fs.writeFile).toHaveBeenCalledWith('C:/ws/b.txt', '', 'utf8')
   expect(fs.mkdir).toHaveBeenCalledWith('C:/ws', { recursive: true })
+})
+
+it('starts an agent’s terminal in /C:/… on the drive on Windows', async () => {
+  const create = vi.fn(async () => 'term')
+  const port = new TerminalPort({ create } as unknown as ConstructorParameters<typeof TerminalPort>[0])
+  onWindows()
+  await port.createTerminal('s', 'C:/ws', { sessionId: 's', command: 'ls', cwd: '/C:/ws/sub' }, 'c')
+  expect(create).toHaveBeenCalledWith('s', expect.objectContaining({ cwd: 'C:/ws/sub' }))
 })
 
 it('takes a device action path /C:/… as the drive path only on Windows', () => {
