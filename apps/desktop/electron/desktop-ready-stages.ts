@@ -112,7 +112,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
 
   function prepareRenderer(): void {
     installBuiltRendererProtocol(protocol, { appPath: app.getAppPath(), mainEntryPath })
-    registerDefaultDesktopProtocol(GUGU_LINK_SCHEME, IS_TEST_MODE)
+    // Not from a server (an account's own process is one): the entry an AppImage writes is the window's to write.
+    if (!SERVER_MODE) registerDefaultDesktopProtocol(GUGU_LINK_SCHEME, IS_TEST_MODE)
     setupRendererCommandIpcHandlers()
     // The native menu is installed after app readiness and before the window opens.
     refreshApplicationMenu()
