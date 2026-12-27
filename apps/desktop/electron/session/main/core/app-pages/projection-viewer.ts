@@ -64,7 +64,9 @@ export class ProjectionViewer {
 
   ack(packet: Extract<ProjectionViewerPacket, { type: 'ack' }>): void {
     this.abort.signal.throwIfAborted();
-    if (packet.generation !== this.generation || packet.frame !== this.sent?.sequence) throw new Error('Stale projection frame');
+    // Sent to the connection this one replaced under the same watch, and still on its way: nothing is left to acknowledge.
+    if (packet.generation !== this.generation) return;
+    if (packet.frame !== this.sent?.sequence) throw new Error('Stale projection frame');
     this.visible = this.sent;
     this.sent = null;
     this.post({ type: 'state', generation: this.generation, state: 'live' });
