@@ -29,9 +29,10 @@ export function TopicMark({ sourceId, size = 'sm', glyph }: { sourceId?: string 
   return (
     <span aria-hidden data-topic-face="" className="relative inline-flex shrink-0">
       <Avatar variant={direct ? 'default' : 'group'} seed={seed} name={source.alias || source.name || ''} avatarUrl={direct ? peer?.avatar : source.avatar} size={px} />
-      <span className="absolute bottom-0 right-0 grid size-2/5 min-h-2.5 min-w-2.5 place-items-center rounded-full text-[var(--color-white)]" style={{ background: groupAvatarColors(seed, theme).badge }}>
-        <Hash className="size-[72%]" strokeWidth={3} />
-      </span>
+      <svg data-topic-badge="" viewBox="0 0 24 24" className="absolute bottom-0 right-0 size-2/5 min-h-2.5 min-w-2.5 text-[var(--color-white)]">
+        <circle cx="12" cy="12" r="12" fill={groupAvatarColors(seed, theme).badge} />
+        <Hash x="3.36" y="3.36" size={17.28} strokeWidth={3} />
+      </svg>
     </span>
   )
 }
