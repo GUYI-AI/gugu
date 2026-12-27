@@ -12,15 +12,15 @@ function useIconSource(iconUrl: string | null | undefined, kept: boolean) {
   return held.current && held.current.of === iconUrl ? held.current.src : undefined;
 }
 
-/** `round`: an expert's face. `hero`: the large one heading a page. */
-export function MarketAppIcon({ name, iconUrl, round, hero, kept = false }: {
-  name: string; iconUrl?: string | null; round?: boolean; hero?: boolean; kept?: boolean;
+/** `round`: an expert's face. `hero`: the large one heading a page. Phone App rows use the plain glyph without a frame. */
+export function MarketAppIcon({ name, iconUrl, round, hero, plain, kept = false }: {
+  name: string; iconUrl?: string | null; round?: boolean; hero?: boolean; plain?: boolean; kept?: boolean;
 }) {
   const src = useIconSource(iconUrl, kept);
   const [loadedSrc, setLoadedSrc] = useState<string>();
   const loaded = !!src && loadedSrc === src;
   return (
-    <span className={hero ? 'mk-icon mk-market-extension-icon is-hero' : 'mk-icon mk-market-extension-icon'} data-round={round || undefined}>
+    <span className={plain ? 'mk-market-extension-icon' : hero ? 'mk-icon mk-market-extension-icon is-hero' : 'mk-icon mk-market-extension-icon'} data-round={round || undefined}>
       {!loaded && <AppMonogram name={name} />}
       {src && <img
         key={src}

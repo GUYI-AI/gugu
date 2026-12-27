@@ -116,7 +116,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
           const text = localizedManifestText(item.manifest, locale)
           const open = () => setDetail(item)
           return <PhoneMarketRow key={id} testId={`phone-market-app-${id}`} name={text.name} description={text.subtitle}
-            icon={<MarketAppIcon name={text.name} iconUrl={item.cloud.iconUrl} kept />} onOpen={open}
+            icon={<MarketAppIcon name={text.name} iconUrl={item.cloud.iconUrl} kept plain />} onOpen={open}
             action={installedIds.has(id) ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
               : <PhoneMarketAction label={t('phoneMarket.install')} name={text.name} onClick={open} />} />
         })}

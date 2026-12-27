@@ -5,6 +5,9 @@ import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@renderer/features/apps/panel/app-store.css'
+import '@renderer/features/apps/panel/apps-panel.css'
+import '@renderer/features/apps/skill-market/skill-market.css'
+import { PhoneMarketRow } from '@/mobile/market/PhoneMarketList'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '@/lib/replica'
 import { keepMarketIcon, marketIcon } from '@/lib/files/webImage'
@@ -21,7 +24,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 const fetched = vi.fn(async (_url: string) => new Blob([Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0))], { type: 'image/png' }))
 vi.mock('@/platform', async original => {
   const real = await original<{ platform: object }>()
-  return { ...real, platform: { ...real.platform, fetchWebImage: (url: string) => fetched(url) } }
+  return { ...real, platform: { ...real.platform, kind: 'electron', fetchWebImage: (url: string) => fetched(url) } }
 })
 
 let harness: ReturnType<typeof createReactHarness> | undefined
@@ -37,6 +40,29 @@ const show = async (address: string, kept: boolean) => {
 }
 
 describe('market icons', () => {
+  it('keeps the original unframed 32px phone App icon when using the saved image', async () => {
+    const address = `data:image/png;base64,${PNG}#phone`
+    await keepMarketIcon(address)
+    harness = createReactHarness()
+    await harness.render(<PhoneMarketRow testId="phone-market-app" name="Notes"
+      icon={<MarketAppIcon name="Notes" iconUrl={address} kept plain />} />)
+    await expect.poll(() => drawn()?.naturalWidth).toBeGreaterThan(0)
+    const image = drawn()!
+    expect(image.src).toMatch(/^blob:/)
+    expect(image.getBoundingClientRect()).toMatchObject({ width: 32, height: 32 })
+    expect(getComputedStyle(image.parentElement!).boxShadow).toBe('none')
+  })
+
+  it('can keep a desktop icon on a later visit after its first save timed out', async () => {
+    const address = `data:image/png;base64,${PNG}#timeout`
+    fetched.mockRejectedValueOnce(new Error('timeout'))
+    await keepMarketIcon(address)
+    expect(fetched).toHaveBeenCalledTimes(1)
+    await keepMarketIcon(address)
+    expect(fetched).toHaveBeenCalledTimes(2)
+    expect(marketIcon.peekValue(address)).toMatch(/^blob:/)
+  })
+
   it('shares one saved App icon between the featured card and the list after reopening and restarting', async () => {
     await page.viewport(1280, 850)
     const manifest = parseExtensionManifest({

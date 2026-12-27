@@ -48,7 +48,7 @@ const ICON_STALE_MS = 7 * 24 * 3600_000
 const ICON_KEPT_AT = 'x-gugu-kept-at'
 const iconLog = rendererLogger('market-icons')
 const iconKey = async (url: string) => `${attachmentCacheOrigin}/icon/${await sha256Hex(url)}`
-/** Addresses being kept, or that could not be this run (phones and the web build read only sites that allow it, CORS). */
+/** In-flight copies and sites that denied a browser read this run. */
 const keeping = new Set<string>()
 const iconStale = (kept: Response) => Date.now() - Number(kept.headers.get(ICON_KEPT_AT)) > ICON_STALE_MS
 
@@ -85,6 +85,9 @@ export async function keepMarketIcon(url: string): Promise<void> {
     }
     keeping.delete(url)
   } catch (error) {
+    // A desktop fetch can time out even though the page drew the icon. Let the next load try again.
+    // Browsers and phones cannot keep a cross-origin image without the publisher’s CORS permission.
+    if (platform.kind === 'electron') keeping.delete(url)
     iconLog.warn({ url, error }, 'market icon not kept')
   }
 }
