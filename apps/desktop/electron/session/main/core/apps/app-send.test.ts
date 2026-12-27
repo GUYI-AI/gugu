@@ -261,7 +261,7 @@ describe('to a member of a chat: a whisper in the person\'s name, from this App 
     ['23514', undefined, 'new row violates unrelated check constraint', false, 'failed'],
   ])('F78: maps only a membership refusal (%s %s: %s) to not-found', async (code, hint, message, visible, expected) => {
     rpcError = { code, hint, message };
-    await expect(send('dinner-vote', { to: `user:${AGENT}`, text: 'your move', visible })).rejects.toMatchObject({ code: expected, message });
+    await expect(send('dinner-vote', { to: `user:${AGENT}`, text: 'your move', ...(visible ? { visible } : {}) })).rejects.toMatchObject({ code: expected, message });
     expect(rpcs.map(call => call.args.p_is_whisper)).toEqual([!visible]);
   });
 
