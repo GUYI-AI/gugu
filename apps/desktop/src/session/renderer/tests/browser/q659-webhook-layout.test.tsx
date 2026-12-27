@@ -44,7 +44,7 @@ it.each(['create', 'rename'])('leaves IME Enter to the candidate picker when nam
   const create = vi.fn<GroupWebhooksState['create']>(async () => null);
   const update = vi.fn<GroupWebhooksState['update']>(async () => null);
   const webhooks: GroupWebhooksState = {
-    hooks: [hook], error: null, refused: false, create, update, setDisabled: vi.fn(), rotate: vi.fn(), remove: vi.fn(),
+    hooks: [hook], error: null, create, update, setDisabled: vi.fn(), rotate: vi.fn(), remove: vi.fn(),
   };
   const props = { webhooks, destination: { agentName: 'Fixture' }, head: () => null, bodyStyle: {} };
   try {

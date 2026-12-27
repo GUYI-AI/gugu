@@ -3,7 +3,6 @@ import type { WebhookMember } from '../../lib/groups/groupWebhooks'
 import { WebhookPages } from './GroupWebhookPages'
 import { settingsBodyStyle, settingsMobileBodyStyle } from './groupSettingsStyles'
 import { SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
-import { useGroupWebhooks } from './useGroupWebhooks'
 import type { WebhooksPage } from './useSettingsPages'
 import { WebhookEntry } from './WebhookEntry'
 
@@ -20,16 +19,6 @@ export function TopicWebhookEntry({ chatId, source, settings, onOpen }: {
   onOpen: () => void
 }) {
   if (source?.kind !== 'group' || !settings?.can_manage) return null
-  return <AnsweredEntry chatId={chatId} onOpen={onOpen} />
-}
-
-/**
- * Once the server has answered for the topic: one without topic webhooks refuses the group's managers too, and there is no
- * entry. Any other failed read keeps the row, as the group's does; its list says why.
- */
-function AnsweredEntry({ chatId, onOpen }: { chatId: string; onOpen: () => void }) {
-  const { hooks, error, refused } = useGroupWebhooks(chatId)
-  if (refused || (hooks === null && error === null)) return null
   return <WebhookEntry chatId={chatId} onOpen={onOpen} testId="topic-settings-webhooks" />
 }
 
