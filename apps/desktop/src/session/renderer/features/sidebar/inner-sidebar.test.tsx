@@ -89,7 +89,7 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
 }));
 // The sample project's column has its own file (sample-inner-sidebar.test.tsx); here no account shows the sample.
 vi.mock('@renderer/lib/stores/app-state', () => ({
-  appState: { get navigation() { return state.live; } },
+  appState: { get navigation() { return state.live; }, history: { step: (go: () => void) => go(), follow: () => {} } },
   sidebarStore: {
     get placement() {
       state.placementReads += 1;

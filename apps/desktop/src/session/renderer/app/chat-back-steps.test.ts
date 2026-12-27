@@ -3,6 +3,7 @@ import { autorun } from 'mobx';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '@/lib/chatRemovalBridge';
 import { navigateBack, navigateForward } from '@renderer/lib/components/nav-buttons';
+import { openChatOnScreen } from '@renderer/features/chats/open-chat';
 import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
 import { screenLayout } from './screen-layout';
@@ -16,7 +17,7 @@ vi.mock('@/lib/replica', async (original) => ({ ...(await original<object>()), r
 globalThis.CSS ??= { escape: (value: string) => value } as typeof CSS;
 
 const { navigation, history } = appState;
-const open = (chatId: string) => showOnScreen({ kind: 'chat', chatId });
+const open = (chatId: string) => openChatOnScreen(chatId, false);
 const back = () => navigateBack(history.canGoBack);
 const at = () => (navigation.currentViewId === 'chat' ? navigation.viewParamsStore.chat?.chatId : navigation.currentViewId);
 const onScreen = () => [...screenLayout.blocks.values()].flatMap((block) => (block.kind === 'chat' ? [block.chatId] : []));
