@@ -29,6 +29,7 @@ it('normalizes an origin and nothing else', () => {
   expect(installedOrigin('https://team.example/\r\n')).toBe(origin)
   expect(installedOrigin('http://127.0.0.1:8765')).toBe('http://127.0.0.1:8765')
   for (const value of ['', 'file:///etc', 'http://team.example', 'https://a@team.example', 'team.example?q=1',
+    'team-.example', '-team.example', '.example.com', 'a'.repeat(64) + '.example', 'team.example:0',
     'team.example/path', 'team.example#key', 'team.example\nsecond.example', 'team.example:99999']) {
     expect(installedOrigin(value), value).toBeNull()
   }

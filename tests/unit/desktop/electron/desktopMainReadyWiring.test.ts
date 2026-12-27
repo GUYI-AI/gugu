@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean; accountProcesses?: boolean } = {}) {
+function setup(options: { installed?: boolean; serverMode?: boolean; ownsLock?: boolean; bridge?: boolean; accountProcesses?: boolean } = {}) {
   const calls: string[] = []
   const record = (name: string) => { calls.push(name) }
   const sessionOwner = Promise.withResolvers<void>()
@@ -39,7 +39,12 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   }
   const context = {
     ...effects,
+    __GUGU_TIER__: 'production',
+    startOnInstalledServer: async () => { record('installed-server'); return true },
+    startInstallationCapabilities: () => record('capabilities'),
+    questionCardSync: { wake: () => record('questions') },
     app: {
+      isPackaged: !!options.installed,
       getPreferredSystemLanguages: () => ['en-US'], getAppPath: () => '/app', getPath: () => '/data',
       once: noop, on: (name: string, handler: () => void) => { record('register:' + name); handlers.set(name, handler) },
     },
@@ -140,6 +145,12 @@ function expectOrder(calls: string[], expected: string[]) {
 }
 
 describe('desktop main ready lifecycle', () => {
+  it('can restart on the installed server before probing any services or opening a window', async () => {
+    const f = setup({ installed: true })
+    await f.run()
+    expect(f.calls).toEqual(['installHostEgress', 'installHostLocaleStore', 'installed-server'])
+  })
+
   it('installs egress even when it does not own the instance lock', async () => {
     const f = setup({ ownsLock: false })
     await f.run()
@@ -162,7 +173,7 @@ describe('desktop main ready lifecycle', () => {
     f.boot.resolve()
     await finished
     expectOrder(f.calls, [
-      'installHostEgress', 'installHostLocaleStore', 'startPersistedMcpHosts', 'reapDesktopStartupEngines',
+      'installHostEgress', 'installHostLocaleStore', 'capabilities', 'questions', 'startPersistedMcpHosts', 'reapDesktopStartupEngines',
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
       'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
       'message-router', 'direct-machines', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',

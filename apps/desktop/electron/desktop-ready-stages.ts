@@ -30,6 +30,7 @@ type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
 interface DesktopReadyDeps {
   /** The window's accounts run their sessions in their own processes (shared/account-process-mode.ts): none boot here. */
   sessionsInAccountProcesses: boolean
+  startInstallationServices: () => void
   hasSingleInstanceLock: boolean
   SERVER_MODE: boolean
   IS_TEST_MODE: boolean
@@ -191,6 +192,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     if (!hasSingleInstanceLock) return
     installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
     if (!SERVER_MODE && app.isPackaged && __GUGU_TIER__ === 'production' && await startOnInstalledServer()) return
+    deps.startInstallationServices()
     installHostServices()
     await reapDesktopStartupEngines(reapLog)
     installPasskeys()

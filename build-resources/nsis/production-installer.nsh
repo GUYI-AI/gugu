@@ -66,18 +66,19 @@
 !macroend
 
 # The stock uninstaller removes both shortcuts by their registered name.
-# Only remove our own icon. Do not recurse into a directory outside the app.
+# Remove an unconsumed server hint even if this installation had no custom icon. Keep both on an update.
 !macro customUnInstall
   ${IfNot} ${isUpdated}
   ${AndIf} $installMode != "all"
+    Delete "$LOCALAPPDATA\gugu-partner\server.txt"
     FindFirst $R0 $R1 "$LOCALAPPDATA\gugu-partner\*.ico"
     ${If} $R1 != ""
       FindClose $R0
       ${If} $R1 == "$oldShortcutName.ico"
         Delete "$LOCALAPPDATA\gugu-partner\$R1"
-        RMDir "$LOCALAPPDATA\gugu-partner"
       ${EndIf}
     ${EndIf}
+    RMDir "$LOCALAPPDATA\gugu-partner"
     ClearErrors
   ${EndIf}
 !macroend

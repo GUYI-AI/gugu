@@ -545,10 +545,7 @@ bindElectronSupabaseAuth(async (forceRefresh) =>
 onElectronAccessTokenExpired(requestRendererAuthRenewal)
 // The installation's optional services (official models, hosting, billing): read once, retried until answered.
 const capabilitiesLogger = createLogger('installation-capabilities')
-void app.whenReady().then(() => startInstallationCapabilities(error =>
-  capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying')))
 const questionCardSync = startDesktopQuestionCardSync(readAuth)
-void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
 
 const stableMcpPersistence = createSessionMcpPersistence({
@@ -1326,6 +1323,11 @@ function stopDesktopOwnedResources(): Promise<void> {
 }
 
 const startDesktop = createDesktopReadyStages({
+  startInstallationServices() {
+    startInstallationCapabilities(error =>
+      capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying'))
+    void questionCardSync.wake()
+  },
   hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath: __filename,
   sessionsInAccountProcesses: accountProcessHost !== null,
   state,

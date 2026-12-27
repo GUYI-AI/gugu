@@ -14,6 +14,8 @@ export function installedOrigin(raw: string): string | null {
   if (!parts || !OWN_SERVER_ADDRESS.test(parts[2]!)) return null
   try {
     const url = new URL(parts[1] ? value : 'https://' + value)
+    if (url.port === '0' || url.hostname.length > 253 || url.hostname.split('.').some(label =>
+      !label || label.length > 63 || label.startsWith('-') || label.endsWith('-'))) return null
     if (url.protocol !== 'https:' && url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return null
     return url.origin
   } catch { return null }
