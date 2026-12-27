@@ -80,8 +80,8 @@ type BrowserPage = {
   dialogs: PageDialogs | null;
   /** The Agent bar layers over this page (at most one per window). */
   badges: AgentBadge[];
-  /** An App's host-authorized presentation lease, independent of the browser tab's box. */
-  presentation?: { host: BrowserWindow; rect: Rect | null };
+  /** An App's host-authorized presentation lease: the place it last showed the page at, and whether it shows it now. */
+  presentation?: { host: BrowserWindow; rect: Rect | null; visible: boolean };
   presentationListeners: Set<() => void>;
 };
 
@@ -184,16 +184,16 @@ const hasSize = (rect: Rect | null): rect is Rect => !!rect && rect.width > 0 &&
 /**
  * The App that draws the page now: the one that has it mounted, unless that App is off screen and the page's own tab is
  * asking for it. A page has one view, so whichever of the two is on screen draws it; with neither on screen it stays
- * with the App, at the size the App gave it.
+ * with the App, at the size the App last showed it at.
  */
 function drawingApp(page: BrowserPage) {
   const app = page.presentation;
-  return app && (hasSize(app.rect) || page.mode === 'background') ? app : null;
+  return app && (app.visible || page.mode === 'background') ? app : null;
 }
 
 function pageIsShown(page: BrowserPage): boolean {
   const app = drawingApp(page);
-  if (app) return hasSize(app.rect);
+  if (app) return app.visible;
   return page.fullscreen || (page.mode === 'shown' && hasSize(page.rect));
 }
 
@@ -214,7 +214,7 @@ function applyLayout(page: BrowserPage): void {
     // ❌ 这里关:挪窗时两边的布局请求会来回交错几下,关了就把新窗刚开的也关了。
   }
   if (host) {
-    if (app) page.runtime.layout(app.rect, hasSize(app.rect));
+    if (app) page.runtime.layout(app.rect, app.visible);
     // 先定大小再挂上去:挂上的那一帧就在新位置。
     else page.runtime.layout(page.fullscreen ? contentRect(host) : hasSize(page.rect) ? page.rect : null, pageIsShown(page));
     placeAgentBadges(page);
@@ -496,13 +496,16 @@ export function leaseBrowserPagePresentation(browserId: string, host: BrowserWin
   const page = pages.get(browserId);
   if (!page || page.webContents.isDestroyed() || host.isDestroyed()) throw new Error('The task page cannot be mounted');
   if (page.presentation) throw new Error('The task page is already mounted by an App');
-  const presentation = { host, rect: null as Rect | null };
+  const presentation = { host, rect: null as Rect | null, visible: false };
   page.presentation = presentation; wireHost(host);
   let closed = false;
   return {
     layout(rect: Rect | null) {
       if (closed || page.presentation !== presentation || page.webContents.isDestroyed() || host.isDestroyed()) throw new Error('The task page mount closed');
-      presentation.rect = rect ? toDip(rect, host.webContents.getZoomFactor()) : null;
+      const next = rect ? toDip(rect, host.webContents.getZoomFactor()) : null;
+      // An App off screen keeps the place it last gave: the page goes back there, at that size, once its tab is left.
+      presentation.visible = hasSize(next);
+      if (presentation.visible) presentation.rect = next;
       applyLayout(page);
     },
     close() {

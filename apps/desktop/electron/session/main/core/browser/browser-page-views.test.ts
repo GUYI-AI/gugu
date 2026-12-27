@@ -744,6 +744,10 @@ describe('App-native presentation lease', () => {
     expect(placement.origin()).toEqual({ x: updated.x, y: updated.y });
     expect(await snapshotBrowserPage('b1')).not.toBeNull();
 
+    // Neither on screen: back with the App, at the App's size, not the one the tab just drew it at.
+    tab('background', updated); expectInApp(false);
+    tab('shown', updated); expectInTab(updated);
+
     // Both on screen (two panes): the App that mounted it draws it, and no picture of it is taken for the tab.
     lease.layout(appRect); expectInApp();
     expect(await snapshotBrowserPage('b1')).toBeNull();
