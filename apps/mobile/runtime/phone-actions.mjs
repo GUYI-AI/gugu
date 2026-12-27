@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { PHONE_ACTIONS, phoneActionByName, phoneConfirmation } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
+import { PHONE_ACTIONS, phoneActionByName, phoneConfirmation, whenText } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
 import { validateToolArguments } from '@earendil-works/pi-ai'
 import { withPhoneNativeContext } from './phone-capacitor.mjs'
 import { stableId } from './phone-agent-store.mjs'
@@ -21,7 +21,8 @@ const confirmationOptions = (text) => [{ optionId: 'approve', name: text.approve
 function phoneConfirmationSettlement(pending, text) {
   const answered = Boolean(pending.respondedAt ?? pending.approvedByMessageId)
   return { itemId: pending.id, kind: 'permission', title: pending.question,
-    detail: `${pending.actionName}\n${JSON.stringify(pending.args)}\n${hostText(text.validUntil, { time: pending.expiresAt })}`,
+    description: hostText(text.validUntil, { time: whenText(Date.parse(pending.expiresAt), text) }),
+    detail: Object.keys(pending.args).length ? JSON.stringify(pending.args) : undefined,
     options: confirmationOptions(text),
     state: answered ? 'resolved' : pending.status === 'pending' ? 'pending' : 'cancelled',
     optionId: answered ? pending.responseOption ?? 'approve' : null,
