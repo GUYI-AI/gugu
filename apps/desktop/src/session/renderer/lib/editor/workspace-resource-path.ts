@@ -25,7 +25,7 @@ interface WorkspaceResourcePathArgs {
  */
 export function resolveWorkspaceResourcePath(args: WorkspaceResourcePathArgs): string | null {
   const { workspacePath, containingFilePath, resourcePath } = args;
-  const trimmed = resourcePath.trim().replace(/\\/g, '/').split('#')[0]?.split('?')[0] ?? '';
+  const trimmed = dropDriveSlash(resourcePath.trim().replace(/\\/g, '/').split('#')[0]?.split('?')[0] ?? '');
   if (!trimmed) return null;
 
   // `file:` 指的就是本机上的一个文件,和 https:/data: 不是一类,别一起拒掉。
