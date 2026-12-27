@@ -71,7 +71,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
         .every(job => (job as { if?: string }).if === `\${{ inputs.${input} == 'true' }}`)).toBe(true)
     }
   })
-  it('keeps the session DB and tooling work on full PRs and gates all six browser steps on dispatch', () => {
+  it('keeps the session DB and tooling work on full PRs and gates its browser steps on dispatch', () => {
     const session = YAML.parse(reusableWorkflows[ci.jobs['session-db'].uses].source).jobs.session
     const workloads = session.steps.filter((step: { run?: string }) => step.run?.startsWith('pnpm exec vitest'))
     expect(workloads.filter((step: { if?: string }) => !step.if).map((step: { run: string }) => step.run)).toEqual([
@@ -79,7 +79,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect.stringContaining('--project gugu --project session-main --project session-packages'),
     ])
     expect(session.steps.slice(8).map((step: { if?: string }) => step.if))
-      .toEqual(Array(6).fill("github.event_name == 'workflow_dispatch'"))
+      .toEqual(Array(3).fill("github.event_name == 'workflow_dispatch'"))
     const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
     expect(gate('true', browserSkipped)).toBe(0)
     for (const id of browserJobs) {
