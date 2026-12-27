@@ -13,7 +13,10 @@ beforeEach(() => {
   fs.mkdirSync(data)
   lock = path.join(data, 'server.lock')
 })
-afterEach(() => fs.rmSync(home, { recursive: true, force: true }))
+afterEach(() => {
+  vi.restoreAllMocks()
+  fs.rmSync(home, { recursive: true, force: true })
+})
 
 it('leaves an occupied installation directory alone without creating lock candidates', () => {
   const holder = process.pid + 1
@@ -40,4 +43,23 @@ it('replaces a stale lock and releases its own proof and lock together', () => {
   expect(fs.readdirSync(data).sort()).toEqual([expect.stringMatching(/^\.server-lock-.*\.json$/), 'server.lock'])
   release?.()
   expect(fs.readdirSync(data)).toEqual([])
+})
+
+it.each(['', 'junk'])('replaces a lock a power loss left without a PID: %j', (left) => {
+  fs.writeFileSync(lock, left)
+
+  const release = acquireHomeLock(home)
+  expect(fs.readFileSync(lock, 'utf8')).toBe(String(process.pid))
+  release?.()
+  expect(fs.readdirSync(data)).toEqual([])
+})
+
+it.skipIf(process.platform !== 'linux')('replaces a lock whose PID now belongs to another user\'s unrelated process', () => {
+  const holder = process.ppid
+  fs.writeFileSync(lock, String(holder))
+  vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('not yours'), { code: 'EPERM' }) })
+
+  const release = acquireHomeLock(home)
+  expect(release).toBeTypeOf('function')
+  release?.()
 })

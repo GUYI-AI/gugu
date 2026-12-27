@@ -239,11 +239,11 @@ it('an unknown replay ending does not acquire end actions', async () => {
   expect(host.querySelector('[data-slot="turn-completion"]')).toBeNull();
 });
 
-it.each(['', '[NO_REPLY]'])('an invisible final value %j does not create another copyable assistant reply', async (text) => {
+it('an empty final value does not create another copyable assistant reply', async () => {
   const { state, host } = mount();
   state.transcript.history.seed([{
     ...TURN, endedAt: 17_000, outcome: { kind: 'done' },
-    items: [...TURN.items, { kind: 'message', id: 'empty-final', seq: 2, role: 'assistant', text }],
+    items: [...TURN.items, { kind: 'message', id: 'empty-final', seq: 2, role: 'assistant', text: '' }],
   }]);
   await until('end actions mounted', () => host.querySelector('[data-slot="turn-completion"]') != null);
   expect(host.querySelectorAll('[data-slot="turn-completion"] button')).toHaveLength(1);

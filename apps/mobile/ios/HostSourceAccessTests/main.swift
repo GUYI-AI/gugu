@@ -51,7 +51,7 @@ private final class Fixture {
         guard case .failure(let error as GuguHostFailure) = revoked, error.code == "not_granted" else { throw GuguHostFailure(code: "source_access_test_failed", message: "Next turn ignored revoked previous chat source") }
         var cases = ["prior_turn_chat_lineage_is_persisted_and_rechecked_for_continued_turns"]
         f.revoked = false; f.moved = true
-        let moved = try wait { access.authorizeSession(agentId: f.old.agentUserId, sessionId: f.old.sessionId, contextEpoch: f.old.contextEpoch, completion: $0) }
+        let moved = try wait { access.authorizeSession(agentId: f.old.agentUserId, sessionId: f.old.sessionId, completion: $0) }
         guard case .failure(let error as GuguHostFailure) = moved, error.code == "not_granted" else { throw GuguHostFailure(code: "source_access_test_failed", message: "Moved Agent authorized old transcript") }
         f.moved = false
         cases.append("cloud_Agent_move_blocks_model_and_timeline_source_authorization")
@@ -75,7 +75,7 @@ private final class Fixture {
         guard case .failure(let error as GuguHostFailure) = try addedMidCheck(nil, { f.revoked = true }), error.code == "not_granted" else { throw GuguHostFailure(code: "source_access_test_failed", message: "A source revoked during the check was not checked again") }
         f.revoked = false
         cases.append("source_revoked_while_another_is_added_is_refused")
-        let timeline = { (done: @escaping (Result<Void, Error>) -> Void) in access.authorizeSession(agentId: f.next.agentUserId, sessionId: f.next.sessionId, contextEpoch: f.next.contextEpoch, completion: done) }
+        let timeline = { (done: @escaping (Result<Void, Error>) -> Void) in access.authorizeSession(agentId: f.next.agentUserId, sessionId: f.next.sessionId, completion: done) }
         guard case .failure(let error as GuguHostFailure) = try addedMidCheck(timeline, { try! f.store.update("agents", id: f.next.agentUserId) { $0["usedChatIds"] = [f.anotherChat] } }), error.code == "stale_context" else { throw GuguHostFailure(code: "source_access_test_failed", message: "A source that left the list while another was added was let go") }
         cases.append("source_replaced_by_another_in_flight_fails")
         f.adding = true

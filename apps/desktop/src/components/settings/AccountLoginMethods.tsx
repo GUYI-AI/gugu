@@ -147,10 +147,10 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
       </div>} />}
       {stage === 'email-code' && <SettingsRow layout="field" title={<label htmlFor="account-email-code">{t('loginMethods.code')}</label>} description={t('loginMethods.confirmEmailNote', { email })} control={<div className="flex w-full flex-col gap-2">
         <label htmlFor="account-code-source">{t('loginMethods.codeSource')}</label>
-        <SettingsSelect id="account-code-source" value={confirmation} onChange={event => { setConfirmation(event.target.value as 'new' | 'current'); setCode('') }}>
-          <option value="new">{t('loginMethods.newEmailSource', { email })}</option>
-          <option value="current">{t('loginMethods.currentEmailSource', { email: current.email })}</option>
-        </SettingsSelect>
+        <SettingsSelect id="account-code-source" value={confirmation} onChange={source => { setConfirmation(source); setCode('') }} options={[
+          { value: 'new', label: t('loginMethods.newEmailSource', { email }) },
+          { value: 'current', label: t('loginMethods.currentEmailSource', { email: current.email }) },
+        ]} />
         <input id="account-email-code" className="gg-settings-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
         {button(t('loginMethods.confirmEmail'), () => { void run(async controller => {
           const result = await controller.confirmEmail(email, code, confirmation === 'new' ? email : current.email)

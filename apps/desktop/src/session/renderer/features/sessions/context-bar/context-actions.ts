@@ -2,8 +2,6 @@ import { buildIssueContextText } from '@shared/core/issues/issue-context';
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { PromptLibraryPrompt } from '@shared/prompt-library';
 
-export { buildIssueContextText } from '@shared/core/issues/issue-context';
-
 interface IssueContextAction {
   id: string;
   kind: 'linked-issue';

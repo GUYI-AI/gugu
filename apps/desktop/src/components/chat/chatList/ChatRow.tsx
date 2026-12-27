@@ -10,6 +10,7 @@ import { useChatStore, useChatStoreReader } from '../../../store/chatContext'
 import { ChatRowContextMenu } from '../ChatRowContextMenu'
 import { warmRowAuthority } from '../useGroupChatSettings'
 import { chatPreviewText } from '../../../lib/systemNoticeText'
+import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { formatCalendarDay } from '@/i18n/format'
 import { TopicMark } from '../TopicMark'
 import { Avatar, AVATAR_PX } from '../../Avatar'
@@ -103,7 +104,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
-  const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
+  const preview = supportNoticeTitle(chat, useSupport()) || chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
   const faceSize = mobile || oneList ? ONE_LIST_AVATAR_PX : AVATAR_PX.sm
   // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
@@ -124,7 +125,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         role="option"
         aria-selected={picking ? picked : isActive}
         // The menu lies over the rows: the one it is about stays tinted while it is open.
-        data-popup-open={mobile && menu.menuPos ? '' : undefined}
+        data-popup-open={menu.menuPos ? '' : undefined}
         tabIndex={tabIndex}
         onClick={(event) => picking ? actions.toggle(chat.id) : actions.activate(chat, event.metaKey || event.ctrlKey)}
         onDoubleClick={actions.openInWindow && !picking ? () => actions.openInWindow!(chat) : undefined}

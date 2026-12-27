@@ -33,8 +33,6 @@ import { readShellIdentityBridge } from '@/lib/shellIdentity'
 import { markNeedsYouSessionSeen, useNeedsYouSessions, type NeedsYouHostList, type NeedsYouSession } from './useNeedsYouSessions'
 import { journalFailures, refreshAgentEvents } from './agentEventFeed'
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
-import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
-import type { AttentionPage } from '@/session/shared/core/sessions/attentionEvents'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { passwordNotifications, passwordRequestDetail, usePasswordVault, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
@@ -74,9 +72,7 @@ function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
       if (!host.journal || seen.current.get(host.deviceId) === host.sessions) continue
       seen.current.set(host.deviceId, host.sessions)
       relisted.add(host.deviceId)
-      refreshAgentEvents(host.deviceId, host.machine, after => host.phoneHost
-        ? invokePhoneHost<AttentionPage>(host.deviceId, 'sessions.attentionEvents', [after])
-        : machineRpc(host.deviceId, host.local).sessions.attentionEvents(after))
+      refreshAgentEvents(host.deviceId, host.machine, after => machineRpc(host.deviceId, host.local, host.phoneHost).sessions.attentionEvents(after))
     }
     const byKey = new Map(hosts.flatMap(host => host.sessions.map(session => [`${host.deviceId}/${session.conversationId}`, session] as const)))
     const listed = new Set(hosts.map(host => host.deviceId))

@@ -8,6 +8,9 @@ import { buildAgentMetadataList, buildAgentPayload, toAgentInstallationStatus } 
 
 // Whether a saved model has Persistent is read from the database, which is not what this file is about.
 vi.mock('./custom-models', () => ({ hasPersistentCustomModel: async () => false }));
+// Unmocked, building a codex payload asks this computer's codex for its model table without waiting: the modules that
+// read loads arrive in the next test file of this worker, bound to the real backend client.
+vi.mock('./platform-fast-mode', () => ({ readCodexModelMetadata: async () => '{"models":[]}' }));
 
 /**
  * 直通判据(spec: harness-auth-surface):payload 的 auth 就是插件声明的那一份。

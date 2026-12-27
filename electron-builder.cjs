@@ -587,7 +587,7 @@ module.exports = {
   // @@@linux-target - AppImage x64 (single-file, no install). Build ON Linux (native amd64), not
   // cross-built from macOS: tmux-bundle/ (@@@bundle-tmux) and the native modules are the build machine's platform. Linux needs a PNG icon (icns is rejected).
   linux: {
-    icon: 'public/assets/app/gugu-icon-512.png',
+    icon: 'apps/desktop/public/assets/app/gugu-icon-512.png',
     syncDesktopName: true,
     category: 'Network',
     target: [{ target: 'AppImage', arch: ['x64'] }]

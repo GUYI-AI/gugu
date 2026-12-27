@@ -34,7 +34,7 @@ it('returns pending without holding the model turn, then delivers only the expli
   expect(sent.text).toContain('"reply_to_message_id":"33333333-3333-4333-8333-333333333333"')
   expect(mocks.ask.mock.calls[0][1].origin.payload).toMatchObject({ answerMessageId: sent.clientMessageId, deliveryVersion: 1 })
   // The session's transcript reads this very text back as the owner's answer, one line, not the block (gugu-dev#181).
-  expect(readQuestionAnswerDelivery(sent.text)).toEqual({ answer: 'PATH' })
+  expect(readQuestionAnswerDelivery(sent.text)).toEqual({ state: 'answered', words: ['PATH'] })
   expect(mocks.error).not.toHaveBeenCalled()
 })
 
@@ -60,7 +60,7 @@ it('delivers explicit skips as structured answers, never consent', async () => {
   const text = mocks.send.mock.calls[0][0].text
   expect(text).toContain('"answers":[{"selected":[],"skipped":true}]')
   expect(text).toContain('Skipping a question or choosing to discuss first is not consent.')
-  expect(readQuestionAnswerDelivery(text)).toEqual({ answer: '（已跳过）' })
+  expect(readQuestionAnswerDelivery(text)).toEqual({ state: 'answered', words: [null] })
 })
 
 it('ends the wait for discussion, without fabricating answers or consent', async () => {
@@ -73,7 +73,7 @@ it('ends the wait for discussion, without fabricating answers or consent', async
   expect(text).not.toContain('"answers"')
   expect(text).toContain('this question is no longer waiting for answers')
   expect(text).toContain('is not consent')
-  expect(readQuestionAnswerDelivery(text)).toEqual({ answer: '先讨论' })
+  expect(readQuestionAnswerDelivery(text)).toEqual({ state: 'discuss' })
 })
 
 it('records a failed answer handoff instead of claiming it was delivered', async () => {
@@ -90,6 +90,6 @@ it('refuses to claim a card was published when the calling session has disappear
 })
 
 it('reads a withdrawn question back as withdrawn, and leaves other text alone', () => {
-  expect(readQuestionAnswerDelivery('<gugu_question_answer>\n{"question_id":"q","state":"withdrawn","questions":["x"]}\n</gugu_question_answer>\nThe owner explicitly withdrew this question in Gugu.')).toEqual({ answer: null })
+  expect(readQuestionAnswerDelivery('<gugu_question_answer>\n{"question_id":"q","state":"withdrawn","questions":["x"]}\n</gugu_question_answer>\nThe owner explicitly withdrew this question in Gugu.')).toEqual({ state: 'withdrawn' })
   expect(readQuestionAnswerDelivery('PATH')).toBeUndefined()
 })
