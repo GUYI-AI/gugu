@@ -2,8 +2,8 @@ import { CONTEXT_TIERS } from '@gugu/session-core/models/context-threshold';
 import type { CustomModelEntry } from '@gugu/session-core/models/custom-model';
 
 /** The token limits a custom model's form offers, and how a typed limit is read: one copy for one model and for many. */
-export const INPUT_LIMITS = [['32K', 32_768], ['64K', 65_536], ['128K', 131_072], ['256K', 262_144]] as const;
-export const OUTPUT_LIMITS = [['8K', 8_192], ['16K', 16_384], ['32K', 32_768], ['64K', 65_536]] as const;
+export const INPUT_LIMITS = [['128K', 131_072], ['200K', 200_000], ['256K', 262_144], ['400K', 400_000], ['1M', 1_000_000]] as const;
+export const OUTPUT_LIMITS = [['16K', 16_384], ['32K', 32_768], ['64K', 65_536], ['128K', 128_000], ['384K', 393_216]] as const;
 const CONTEXT_LIMITS = CONTEXT_TIERS.map(value => [formatTokenLimit(value), value] as const);
 export type LimitKey = 'contextWindow' | 'maxOutput' | 'maxContext';
 
