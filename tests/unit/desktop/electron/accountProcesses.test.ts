@@ -684,7 +684,8 @@ describe('the window following its sign-in', () => {
       expect(host.home()).toBeNull()
       signedIn = null
       await host.accountChanged()
-      expect(following.running()).toEqual([])
+      // The sign-out is a process of its own: it removes the sign-in and only then ends.
+      await vi.waitFor(() => expect(following.running()).toEqual([]))
     } finally {
       await following.stopAll()
     }
