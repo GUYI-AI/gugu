@@ -72,8 +72,11 @@ export function TopicMark({ sourceId, size = 'sm', glyph }: { sourceId?: string 
   return (
     <span aria-hidden data-topic-face="" className="relative inline-flex shrink-0">
       <Face variant={direct ? 'default' : 'group'} seed={seed} name={source.alias || source.name || ''} avatarUrl={direct ? peer?.avatar : source.avatar} size={px} />
-      <svg data-topic-badge="" viewBox="0 0 24 24" className="absolute bottom-0 right-0 size-2/5 min-h-2 min-w-2"
-        dangerouslySetInnerHTML={{ __html: topicBadgeMarkup(groupAvatarColors(seed, theme).badge) }} />
+      {/* In a box of its own: a surface that sizes its icon's own svg (a tab's) would blow the badge up over the face. */}
+      <span className="absolute bottom-0 right-0 size-2/5 min-h-2 min-w-2">
+        <svg data-topic-badge="" viewBox="0 0 24 24" className="block size-full"
+          dangerouslySetInnerHTML={{ __html: topicBadgeMarkup(groupAvatarColors(seed, theme).badge) }} />
+      </span>
     </span>
   )
 }
