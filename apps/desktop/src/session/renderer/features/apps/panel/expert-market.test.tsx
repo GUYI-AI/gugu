@@ -10,7 +10,7 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
 import { currentAppsLocation } from '@renderer/features/apps/apps-location';
-import { PhoneExpertMarket } from '@/mobile/market/PhoneExpertMarket';
+import { PhoneExpertMarket, PhoneExpertShelf } from '@/mobile/market/PhoneExpertMarket';
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft';
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts';
 import { expertChoices } from '@renderer/features/sessions/expert-choice';
@@ -277,6 +277,21 @@ it('installs from phone details, then takes a quick prompt from the account to t
     expertChoices.set(key, null);
     composerDrafts.set(key, '');
   }
+});
+
+it('hands a market prompt to the open phone draft without replacing the standalone choice', async () => {
+  const key = mobileCreationDraftKey('expert-market-fixture');
+  const take = vi.fn();
+  await act(async () => root.render(
+    <QueryClientProvider client={queryClient}><SessionLocalizationProvider>
+      <PhoneExpertShelf installedOnly={false} onUse={take} />
+    </SessionLocalizationProvider></QueryClientProvider>));
+  const reviewer = () => host.querySelector('[data-testid=phone-expert-reviewer] button');
+  await until('phone market', () => !!reviewer());
+  await click(reviewer());
+  await click([...dialog()!.querySelectorAll('button')].find((button) => button.textContent === 'reviewer two'));
+  expect(take).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ marketId: 'reviewer' }), 'reviewer two');
+  expect(expertChoices.get(key)).toBeNull();
 });
 
 it('a card opens in a dialog; its button and its quick prompts use it', async () => {

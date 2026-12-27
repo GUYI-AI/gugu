@@ -1,22 +1,25 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useTranslation } from 'react-i18next'
 import { ExpertAvatar } from '@/components/ExpertAvatar'
 import { Button } from '@/components/ui/Button'
+import { IconButton } from '@/components/ui/IconButton'
 import { ListRowContent } from '@/components/ui/ListRow'
 import { ReadingSlot } from '@/components/ui/ReadingSlot'
 import { SearchField } from '@/components/ui/SearchField'
 import { Sheet } from '@/components/ui/Sheet'
 import type { Expert } from '@/lib/experts'
-import { Check, ChevronDown, UserRound, X } from '@/lib/icons'
+import { Check, ChevronDown, ChevronLeft, LayoutGrid, UserRound, X } from '@/lib/icons'
 import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useExpertPickerList } from '@renderer/features/apps/market-experts'
 import { agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 
+const PhoneExpertShelf = lazy(() => import('../market/PhoneExpertMarket').then(module => ({ default: module.PhoneExpertShelf })))
+
 type PickerProps = {
   choice: Expert | null
-  onPick: (choice: Expert | null) => void
+  onPick: (choice: Expert | null, prompt?: string) => void
 }
 
 export function PhoneExpertPicker({ choice, onPick, disabled, clearDisabled }: PickerProps & {
@@ -40,7 +43,7 @@ export function PhoneExpertPicker({ choice, onPick, disabled, clearDisabled }: P
       data-testid="phone-create-expert-clear" aria-label={`${translate('expert.none')} · ${label}`}
       disabled={clearDisabled} onClick={() => onPick(null)}><X aria-hidden /></ButtonPrimitive>}
     {open && !disabled && <ExpertSheet choice={choice} onClose={() => setOpen(false)}
-      onPick={next => { setOpen(false); onPick(next) }} />}
+      onPick={(next, prompt) => { setOpen(false); onPick(next, prompt) }} />}
   </div>
 }
 
@@ -48,6 +51,7 @@ export function PhoneExpertPicker({ choice, onPick, disabled, clearDisabled }: P
 function ExpertSheet({ choice, onPick, onClose }: PickerProps & { onClose: () => void }) {
   const { t } = useTranslation('main')
   const { translate } = useSessionMessages()
+  const [marketOpen, setMarketOpen] = useState(false)
   const [query, setQuery] = useState('')
   const { catalog, rows, account, market } = useExpertPickerList('expert', query)
   const chosen = choice && (catalog?.byId[choice.id] ?? choice)
@@ -64,26 +68,45 @@ function ExpertSheet({ choice, onPick, onClose }: PickerProps & { onClose: () =>
         meta={selected && <Check size={18} aria-hidden />} />
     </Button>
   }
-  return <Sheet onClose={onClose} testId="phone-expert-picker" ariaLabel={title} focusFrame>
+  const heading = marketOpen ? t('settings.nav.apps') : title
+  const back = () => {
+    setMarketOpen(false)
+    return true
+  }
+  return <Sheet onClose={onClose} testId="phone-expert-picker" ariaLabel={heading} focusFrame
+    onEscape={marketOpen ? back : undefined}>
     <div className="flex h-full min-h-0 flex-col">
-      <PhoneBottomSheetHeader title={title} onClose={onClose} />
-      <div className="shrink-0 px-4 pb-2">
-        <SearchField value={query} onValueChange={setQuery} placeholder={search} aria-label={search}
-          clearLabel={t('phoneMarket.clearSearch')} onClear={() => setQuery('')} />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2 pb-2">
-        {!query.trim() && option(null)}
-        <ReadingSlot reading={account} placeholder="h-12 w-full">
-          {() => <>
-            {rows.map(option)}
-            <ReadingSlot reading={market} placeholder="h-12 w-full">
-              {() => !rows.length && <p className="p-3 text-center" role="status">
-                {query.trim() ? t('phoneMarket.noResults') : translate('expert.nothingHere')}
-              </p>}
-            </ReadingSlot>
-          </>}
-        </ReadingSlot>
-      </div>
+      <PhoneBottomSheetHeader title={heading} onClose={onClose} leading={marketOpen &&
+        <IconButton size="lg" aria-label={title} data-testid="phone-expert-market-back" onClick={back}><ChevronLeft /></IconButton>
+      } />
+      {marketOpen ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-4">
+        <Suspense fallback={<p role="status">{translate('apps.loading')}</p>}>
+          <PhoneExpertShelf installedOnly={false} onUse={onPick} />
+        </Suspense>
+      </div> : <>
+        <div className="shrink-0 px-4 pb-2">
+          <SearchField value={query} onValueChange={setQuery} placeholder={search} aria-label={search}
+            clearLabel={t('phoneMarket.clearSearch')} onClear={() => setQuery('')} />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2 pb-2">
+          {!query.trim() && option(null)}
+          <ReadingSlot reading={account} placeholder="h-12 w-full">
+            {() => <>
+              {rows.map(option)}
+              <ReadingSlot reading={market} placeholder="h-12 w-full">
+                {() => !rows.length && <p className="p-3 text-center" role="status">
+                  {query.trim() ? t('phoneMarket.noResults') : translate('expert.nothingHere')}
+                </p>}
+              </ReadingSlot>
+            </>}
+          </ReadingSlot>
+        </div>
+        <div className="gg-phone-composer-sheet-footer">
+          <Button variant="ghost" className="w-full" data-testid="phone-expert-market" onClick={() => setMarketOpen(true)}>
+            <LayoutGrid aria-hidden />{translate('expert.toMarket')}
+          </Button>
+        </div>
+      </>}
     </div>
   </Sheet>
 }

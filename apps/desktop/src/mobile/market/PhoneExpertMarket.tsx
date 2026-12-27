@@ -18,28 +18,40 @@ import { pickExpert } from '@renderer/features/sessions/expert-choice'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { mobileCreationDraftKey } from '../agent-watch/create-session-draft'
 import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from './PhoneMarketList'
+import './phone-market.css'
 
 /** Experts follow the account, including when no computer is connected. */
 export function PhoneExpertMarket({ installedOnly, onCreateAgent }: {
   installedOnly: boolean
   onCreateAgent?: () => void
 }) {
+  const ownerId = useAuth().user?.id
+  const takeExpert = ownerId && onCreateAgent ? (expert: Expert, prompt?: string) => {
+    const key = mobileCreationDraftKey(ownerId)
+    pickExpert(key, expert)
+    if (prompt) composerDrafts.set(key, [composerDrafts.get(key), prompt].filter(Boolean).join('\n'))
+    onCreateAgent()
+  } : undefined
+  return <PhoneExpertShelf installedOnly={installedOnly} onUse={takeExpert} />
+}
+
+/** The market and a draft can open the same cards. The caller owns the destination of an expert and prompt. */
+export function PhoneExpertShelf({ installedOnly, onUse }: {
+  installedOnly: boolean
+  onUse?: (expert: Expert, prompt?: string) => void
+}) {
   const { t } = useTranslation('main')
   const { translate } = useSessionMessages()
   const { theme } = useTheme()
-  const ownerId = useAuth().user?.id
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const titleId = useId()
   const { account, catalog, failed, loading, cards, choices, active, setCategory, categoryLabel, installs } = useExpertListing(query, installedOnly)
   const open = openId ? catalog?.byId[openId] : undefined
   const close = () => setOpenId(null)
-  const takeExpert = ownerId && onCreateAgent && open?.kind === 'expert' ? (expert: Expert, prompt?: string) => {
-    const key = mobileCreationDraftKey(ownerId)
-    pickExpert(key, expert)
-    if (prompt) composerDrafts.set(key, [composerDrafts.get(key), prompt].filter(Boolean).join('\n'))
+  const takeExpert = onUse && open?.kind === 'expert' ? (expert: Expert, prompt?: string) => {
     close()
-    onCreateAgent()
+    onUse(expert, prompt)
   } : undefined
   const search = translate('expert.searchExperts')
 
