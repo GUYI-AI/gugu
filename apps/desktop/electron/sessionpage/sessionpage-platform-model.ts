@@ -68,6 +68,7 @@ import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
 import { activeIssueBackoff, clearPlatformIssueBackoff, PlatformCredentialUnavailableError, recordIssueFailure } from './platform-issue-backoff'
 import { hostCopy } from '../host-locale-store'
+import { hostText } from '../../shared/host-localization'
 import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
@@ -1521,16 +1522,16 @@ export function platformAccessStartError(error: unknown, context: { sessionId: s
 }
 
 /**
- * A refusal only a person can clear (membership, the model, a team's allowance) also carries the sentence that says so,
- * for the chats whose messages wait on this start (life-source-host). A passing one says nothing there: the start is retried.
+ * A refusal only the agent's owner can clear (membership, the model, a team's allowance) also carries what to say to the
+ * chats whose messages wait on this start (life-source-host). A passing one says nothing there: the start is retried.
  */
 function refusalForPerson(error: unknown): InboxStartRefusal | null {
-  const reason = modelAccessFailureReason(error)
-  if (reason === 'signed-out' || reason === 'unreachable' || reason === 'service-unavailable') return null
-  return {
-    said: credentialUnavailableMessage(new PlatformCredentialUnavailableError(reason, error))!,
-    reason: edition.funding.stop(error) ? 'creditsQuota' : 'modelUnavailable',
-  }
+  const held = hostCopy().sessionPlatform.startHeld
+  const stop = edition.funding.stop(error)
+  if (stop) return { said: hostText(held.allowance, { said: stop.message() }), reason: 'creditsQuota' }
+  const { kind } = new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error)
+  return kind === 'membership' || kind === 'membershipUnbuyable' || kind === 'modelUnavailable'
+    ? { said: held[kind], reason: 'modelUnavailable' } : null
 }
 
 /** 本机认得出、有话可说的拒绝:界面只拿到原因码,写给开发者的那句挂在 cause 上进日志。 */

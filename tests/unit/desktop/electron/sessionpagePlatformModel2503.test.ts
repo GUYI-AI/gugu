@@ -881,13 +881,28 @@ describe('#2503 session-page sessions carry the designated model', () => {
       await releasePlatformModelForSession(SESSION).catch(() => undefined)
     }
   })
+  it('会话起不来是因为版本说额度用完了:群里那一句带着版本的原话,一样不叫人重发', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    resolveAgentModelLaunch.mockRejectedValueOnce(new Error('no credit left'))
+    const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => '团队积分已用完。' })
+    try {
+      await expect(platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'codex', authProvider })).rejects.toMatchObject({
+        data: { said: '咕咕:这个智能体要它的主人处理：团队积分已用完。消息已保留，能启动后自动送达，不用重发', reason: 'creditsQuota' },
+      })
+    } finally {
+      stop.mockRestore()
+      await releasePlatformModelForSession(SESSION).catch(() => undefined)
+    }
+  })
   it('会话起不来(签发失败)之后,窗口内自动再起给同一个原因不打控制面;人点重试真去问一次,拿到新结果', async () => {
     agentOnThisSession()
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
     resolveAgentModelLaunch.mockRejectedValueOnce(new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'))
     const start = () => platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'codex', authProvider })
     // 只有人能解决的拒绝带着那一句话走:等着这次启动的群消息照它说。
-    const refused = { message: 'gugu-models:membership-required', data: { said: expect.stringContaining('开通会员'), reason: 'modelUnavailable' } }
+    // 那一句说消息留着、不用重发,并点明要主人处理。
+    const refused = { message: 'gugu-models:membership-required', data: { said: expect.stringMatching(/主人开通会员.*消息已保留.*不用重发$/), reason: 'modelUnavailable' } }
     await expect(start()).rejects.toMatchObject(refused)
     platformLaunch('glm-5.2-codex', 60_000, 1_000_000)
     // 没人点:窗口里照旧回同一个原因(阴控 —— 下面那次签成了,只能是清退避的功劳)。
