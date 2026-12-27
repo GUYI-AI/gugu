@@ -269,7 +269,7 @@ describe('gugu-server login --name(链接 + 短码那条路)', () => {
 
 describe('server login poll refusals', () => {
   it('keeps the structured machine-limit refusal in the desktop grant result', async () => {
-    const refusal = { limit: 'total', used: 4, max: 4 }
+    const refusal = { limit: 'total', used: 4, max: 4, machine_id: 'machine-1', via: 'tunnel', machines: [] }
     const poll = vi.fn(async (request: Request) => {
       expect(await request.json()).toMatchObject({ machine_id: 'machine-1' })
       return Response.json({ error: 'machine_limit', ...refusal }, { status: 409 })

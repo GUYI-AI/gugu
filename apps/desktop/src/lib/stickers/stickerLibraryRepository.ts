@@ -37,7 +37,6 @@ async function rpc(query: WireQuery, signal: AbortSignal, write = false): Promis
     // A rejected-token response may renew credentials for future reads, but is not an acknowledgement of this write.
     if (write && (response.status === 401 || response.error.code === 'PGRST301')) throw failure()
     if (['42501', 'PGRST301'].includes(response.error.code)) throw new StickerLibraryError('revoked')
-    if (response.error.code === 'PGRST202') throw new StickerLibraryError('requiresMigration')
     throw failure()
   }
   return response.data

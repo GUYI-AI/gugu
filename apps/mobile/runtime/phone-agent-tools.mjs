@@ -7,7 +7,6 @@ import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { phoneFileSender } from './phone-agent-files.mjs'
-import { expressionBackendError } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../packages/core/src/cloud/recipientsRequired.ts'
@@ -110,7 +109,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     const data = rowOf(await cloud.rpc('chat', 'sticker_reshare_as', {
       p_chat_id: id, p_source_message_id: replyToMessageId, p_message_id: messageId, p_sender_user_id: agent.agentUserId,
       p_to_user_ids: recipients, p_caption: caption || null,
-    }).catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') }))
+    }))
     if (data?.id !== messageId || typeof data.file_item_id !== 'string') throw new Error('message_send: the server did not confirm the reused sticker')
     const firstConfirmed = entry.status !== 'sent'
     entry.status = 'sent'
