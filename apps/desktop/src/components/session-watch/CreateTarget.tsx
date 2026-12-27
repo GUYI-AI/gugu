@@ -118,10 +118,10 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
           value={existingModel?.detachedPermissionLabel?.name ?? existingModel?.permissionModeOptions?.[existingModel.selectedPermissionMode ?? '']?.name ?? t('permission')}
           disabled={busy} onClick={() => setView('permission')} />}
         {!phone && !!selectedHarness?.permissionModes.length && <Summary dimension="permission" title={t('permission')} value={configuration?.selection.permissionMode ? tm(`agentWatch.create.permission.${configuration.selection.permissionMode}.name`) : tm('agentWatch.create.modelDefault')} onClick={() => setView('permission')} />}
-        {!existingSession && configuration && selectedHarness?.sandbox && <div className="gg-phone-composer-choice" data-testid="phone-sandbox-option">
+        {!existingSession && configuration && selectedHarness?.sandbox && <div className="gg-phone-composer-choice gg-phone-composer-switch" data-testid="phone-sandbox-option">
           <span>{translateSessionMessage('composer.sandbox')}</span>
-          <Switch aria-label={translateSessionMessage('composer.sandbox')} checked={!!configuration.selection.sandbox} disabled={busy}
-            onCheckedChange={sandbox => configuration.onChange({ ...configuration.selection, sandbox })} />
+          <span className="gg-phone-composer-summary-value flex"><Switch aria-label={translateSessionMessage('composer.sandbox')} checked={!!configuration.selection.sandbox} disabled={busy}
+            onCheckedChange={sandbox => configuration.onChange({ ...configuration.selection, sandbox })} /></span>
         </div>}
         {nativeSkills}
       </>}
