@@ -8,7 +8,7 @@ import { asRoot, boxSupported } from '@gugu/session-runtime/box';
 import { eq, inArray } from 'drizzle-orm';
 import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { prepareSandboxHome, sandboxConfigRoot, sandboxDenyWrite } from '@main/core/sessions/sandbox-home';
+import { prepareSandboxHome, sandboxConfigFolder, sandboxDenyWrite } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
@@ -57,7 +57,7 @@ export async function sandboxAtBirth(input: {
 
 /** This start's config folder (`sandbox-home.ts`). A side chat runs in its source's as it is: that one's engine may be running there. */
 async function sessionConfigRoot(input: Parameters<typeof planSandbox>[0], bring: readonly string[]): Promise<string> {
-  if (input.sourceSessionId) return sandboxConfigRoot(input.sourceSessionId);
+  if (input.sourceSessionId) return sandboxConfigFolder(input.sourceSessionId);
   const [row] = input.forkFromProviderSessionId && !input.providerSessionId
     ? await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, input.sessionId)) : [];
   const source = row?.config?.forkedFrom?.sessionId;
@@ -93,7 +93,8 @@ export async function planSandbox(
     write: [project, config, tmp!],
     // The person's skills and instructions, and what Gugu wrote for this start.
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
-    denyWrite: sandboxDenyWrite(project),
+    // srt keeps the folders above such a path where they are: the agent cannot put a link in place of its config folder.
+    denyWrite: [...sandboxDenyWrite(project), join(config, '.kept')],
     hide: shared,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
