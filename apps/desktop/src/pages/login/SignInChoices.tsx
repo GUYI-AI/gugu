@@ -6,23 +6,23 @@ import type { GoogleLoginFailure } from '../../lib/account/googleLoginFlow'
 import { AuthDivider } from './AuthDivider'
 import { GoogleMark } from './GoogleMark'
 import { LoginError } from './LoginError'
-import type { SignInAddress } from './useSignInAddress'
+import type { SignInMethod } from './signInMethods'
 
 /** A suspended account is said the same way however it signed in. */
 function googleFailureCopy(failure: Exclude<GoogleLoginFailure, 'cancelled'>) {
   return failure === 'suspended' ? 'auth.accountSuspended' as const : `auth.google.${failure}` as const
 }
 
-/** The ways to sign in other than the field below: Google, and switching between an email and a phone number. */
-export function SignInChoices({ offersGoogle, address, busy, disabled, onGoogle, onSwitch }: {
+/** The ways to sign in other than the field below: Google, and the other ways to get a code. */
+export function SignInChoices({ offersGoogle, others, busy, disabled, onGoogle, onChoose }: {
   offersGoogle: boolean
-  address: SignInAddress
+  others: SignInMethod[]
   /** A code is being sent or checked: Google waits. */
   busy: boolean
   /** A sign-in is running: the field stays as it is. */
   disabled: boolean
   onGoogle: () => void
-  onSwitch: () => void
+  onChoose: (method: SignInMethod) => void
 }) {
   const { t } = useTranslation('main')
   const google = useSyncExternalStore(googleLogin.subscribe, googleLogin.getSnapshot)
@@ -35,11 +35,11 @@ export function SignInChoices({ offersGoogle, address, busy, disabled, onGoogle,
         onClick={() => { onGoogle(); void (google.busy ? googleLogin.cancel() : googleLogin.start()) }}>
         <GoogleMark />{t(running && !finishing ? 'auth.google.cancel' : 'auth.google.signIn')}
     </Button>}
-    {address.offersPhone && <Button type="button" variant="secondary" size="xl" className="gugu-auth-method" disabled={disabled}
-        onClick={onSwitch}>{t(address.byPhone ? 'auth.phone.useEmail' : 'auth.phone.usePhone')}</Button>}
+    {others.map(method => <Button key={method.id} type="button" variant="secondary" size="xl" className="gugu-auth-method" disabled={disabled}
+        onClick={() => onChoose(method)}>{t(method.choose)}</Button>)}
     {running && <p role="status" className="gugu-auth-status">{t(google.phase === 'authorizing' ? 'auth.google.waiting' : 'auth.google.exchanging')}</p>}
     {google.failure && google.failure !== 'cancelled' && <LoginError message={t(googleFailureCopy(google.failure))} />}
     {google.notice && <LoginError message={t('auth.google.staleCallback')} />}
-    {(offersGoogle || address.offersPhone) && <AuthDivider />}
+    {(offersGoogle || others.length > 0) && <AuthDivider />}
   </>
 }

@@ -1,16 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { authService, type LoginOtpResult } from '../../lib/auth'
+import type { LoginOtpResult } from '../../lib/auth'
 import { userVisibleAuthError } from '../../lib/authErrors'
 import { loginOtpRequestKey, type LoginOtpIntent } from '../../lib/loginOtpTransport'
 
 type SendingState = { phase: 'idle' | 'sending' | 'sent' | 'failed'; email: string; error?: string; retryAt: number; refused?: boolean }
 const idle: SendingState = { phase: 'idle', email: '', retryAt: 0 }
 
-const emailCode = (email: string, intent?: LoginOtpIntent): Promise<LoginOtpResult> =>
-  intent ? authService.requestLoginOtp(email, intent) : authService.requestLoginOtp(email)
-
-/** `request` sends one code to the address typed: an email by default, a phone number's digits for SMS. */
-export function useLoginOtpSend(request: (address: string, intent?: LoginOtpIntent) => Promise<LoginOtpResult> = emailCode) {
+/** `request` sends one code to the address typed: the chosen sign-in method's `send`. */
+export function useLoginOtpSend(request: (address: string, intent?: LoginOtpIntent) => Promise<LoginOtpResult>) {
   const [state, setState] = useState(idle)
   const [now, setNow] = useState(Date.now)
   const attempt = useRef(0)

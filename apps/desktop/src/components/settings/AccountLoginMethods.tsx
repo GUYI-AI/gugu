@@ -163,24 +163,18 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     value={current.phone ? displayPhone(current.phone, mobile) : t('loginMethods.unlinked')}
     action={methodAction(t(current.phone ? 'loginMethods.changePhone' : 'loginMethods.linkPhone'), () => begin('phone'), stage !== 'idle')} />
   // An account made by phone has no email, so its number is the one way it signs in.
-  const byPhoneOnly = (current: LoginMethodsView) => Boolean(current.phone) && !current.email
+  const hasEmail = (current: LoginMethodsView) => Boolean(current.email) || !current.phone
   const cancelRow = <SettingsRow control={button(t('loginMethods.cancel'), () => { setStage('idle'); setCode(''); setPhone(''); setError('') })} />
   const changing = stage !== 'idle' && stage !== 'signout'
-  const phoneAccountMethods = (current: LoginMethodsView) => <>
-    {phoneMethod(current)}
-    {stage === 'verify' && verificationRow(current)}
-    {phoneStages(current)}
-    {changing && cancelRow}
-  </>
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
     const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
     return <>
-      {emailMethod(current)}
-      {phoneOffered && phoneMethod(current)}
-      <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
+      {hasEmail(current) && emailMethod(current)}
+      {(phoneOffered || current.phone) && phoneMethod(current)}
+      {hasEmail(current) && <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
         action={current.google ? methodAction(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
-          : accountGoogleAvailable() ? methodAction(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
+          : accountGoogleAvailable() ? methodAction(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />}
       {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
       {stage === 'verify' && verificationRow(current)}
       {stage === 'email' && <SettingsRow layout="field" title={<label htmlFor="account-new-email">{t('loginMethods.newEmail')}</label>} control={<div className="flex w-full flex-col gap-2">
@@ -220,7 +214,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   }
 
   return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}
-    note={methods && byPhoneOnly(methods) ? undefined : t('loginMethods.intro')}
+    note={methods && !hasEmail(methods) ? undefined : t('loginMethods.intro')}
     footer={<>
       {alert && <SettingsNote role="alert" tone="danger">{alert}</SettingsNote>}
       {message && <SettingsNote role="status">{message}</SettingsNote>}
@@ -231,7 +225,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     {!methods ? (reading.state === 'error'
       ? <SettingsRow title={t('loginMethods.email')} control={<ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />: ['email', 'google'].map(method => (
           <SettingsRow key={method} title={method === 'email' ? t('loginMethods.email') : 'Google'} description={<Unknown className="w-40" />} />
-        ))) : byPhoneOnly(methods) ? phoneAccountMethods(methods) : linkedMethods(methods)}
+        ))) : linkedMethods(methods)}
     {stage === 'signout' && <SettingsRow description={t('loginMethods.unlinkNote')} control={button(t('loginMethods.retrySignOut'), () => { void run(controller => controller.finishUnlink()) })} />}
   </SettingsGroup>
 }

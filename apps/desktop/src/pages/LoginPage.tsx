@@ -12,8 +12,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
 import { SignInChoices } from './login/SignInChoices'
-import { AuthAddressField } from './login/AuthAddressField'
-import { useSignInAddress } from './login/useSignInAddress'
+import { useSignInMethod } from './login/useSignInMethod'
 import { HelpImproveCheck } from '@/components/HelpImprove'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
 import { useLoginOtpSend } from './login/useLoginOtpSend'
@@ -105,8 +104,8 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     signupConsentAdapter.documentVersion(consent.document_version.endsWith('-en') ? 'en' : 'zh') ? consent : undefined
   const needsConsent = signupConsentAdapter.enabled
   const own = useOwnServerForm()
-  const address = useSignInAddress({ needsConsent, ownServer: Boolean(own.server) })
-  const otpSend = useLoginOtpSend(address.request)
+  const { method, others, value, setValue, clear, choose } = useSignInMethod({ needsConsent, ownServer: Boolean(own.server) })
+  const otpSend = useLoginOtpSend(method.send)
   const sendOtp = (to: string) => {
     const intent: LoginOtpIntent | undefined = !needsConsent ? undefined
       : registering && confirmedConsent ? { kind: 'signup', consent: confirmedConsent } : { kind: 'login' }
@@ -133,13 +132,12 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const handleRequestOtp = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (otpBlocked) return
-    const problem = address.problem(e.currentTarget)
-    if (problem) { setError(t(problem)); return }
-    const to = address.value.trim()
-    if (!address.byPhone) address.setEmail(to)
+    const read = method.read(value, e.currentTarget)
+    if ('problem' in read) { setError(t(read.problem)); return }
+    setValue(read.to)
     setStep('otp')
     clearErrors()
-    void sendOtp(to).then(showRefusal)
+    void sendOtp(read.to).then(showRefusal)
   }
   // A server that takes no new account sent no code: there is nothing to type, so stay on the address.
   const showRefusal = (settled: { refused?: boolean; error?: string } | undefined) => {
@@ -157,11 +155,11 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     setSubmitFailed(false)
     try {
       const attempt = sessionCoordinator.beginInteractiveLogin()
-      const result = await address.verify(otpCode)
+      const result = await method.verify(value, otpCode)
       let failure: string | undefined
       if (!result.success) {
         // While resend is disabled, ask the user to check the digits.
-        failure = result.otpRejected && otpSend.countdown > 0 ? t(address.byPhone ? 'auth.phone.checkDigits' : 'auth.otpCheckDigits')
+        failure = result.otpRejected && otpSend.countdown > 0 ? t(method.checkDigits)
           : result.error ?? t('auth.verifyFailed')
       } else if (result.session) {
         await sessionCoordinator.acceptInteractiveSession(attempt, result.session).catch((error: unknown) => {
@@ -184,23 +182,23 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     flushSync(() => { resetCode(); clearErrors(); change() })
     document.getElementById(fieldId)?.focus()
   }
-  const toggleRegistering = () => { otpSend.reset(); setRegistering(!registering); setConsent(undefined); address.clear(); setOtpCode(''); setError('') }
+  const toggleRegistering = () => { otpSend.reset(); setRegistering(!registering); setConsent(undefined); clear(); setOtpCode(''); setError('') }
   // Android Back = the 返回登录 button under the card, only while it is drawn (the consent page registers its own).
   useBackLayer(toggleRegistering, mobile && registering && step === 'email' && !other.pane && !showConsent)
   const resendBlocked = () => otpBlocked || otpSend.phase === 'sending' || otpSend.countdown > 0
   const handleResendOtp = () => {
     if (resendBlocked()) return
     clearErrors()
-    sendOtp(address.value)
+    sendOtp(value)
   }
 
   const addressFields = () => <>
     <Fold open={!own.addressing && !own.server}>
-      <SignInChoices offersGoogle={!registering && googleAvailable} address={address} busy={loading || otpRequestPending}
-        disabled={loginInProgress} onGoogle={() => setError('')} onSwitch={() => takeAddress(address.otherFieldId, address.toggle)} />
+      <SignInChoices offersGoogle={!registering && googleAvailable} others={others} busy={loading || otpRequestPending}
+        disabled={loginInProgress} onGoogle={() => setError('')} onChoose={other => takeAddress(other.fieldId, () => choose(other.id))} />
     </Fold>
     <Fold open={!own.addressing} className={own.addressing || own.server ? 'gg-own-gap' : ''}>
-      <AuthAddressField address={address} onEdit={clearErrors} />
+      <method.Field value={value} onChange={typed => { setValue(typed); clearErrors() }} />
     </Fold>
   </>
   const resendLabel = otpSend.countdown > 0 ? t('auth.resendCountdown', { seconds: otpSend.countdown }) : t('auth.resend')
@@ -216,12 +214,12 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       askingEmail, showExpiry: showLoginExpiry(authStatus, registering),
       error, sendError: otpSend.error, expiryMessage: t('auth.sessionExpired'),
     })
-    const disabled = unsent ? resendBlocked() : otpBlocked || (askingEmail ? !address.value : otpSend.phase !== 'sent' || otpCode.length !== 6)
+    const disabled = unsent ? resendBlocked() : otpBlocked || (askingEmail ? !value : otpSend.phase !== 'sent' || otpCode.length !== 6)
     // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.
     return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={own.addressing ? event => { event.preventDefault(); own.submit() } : askingEmail ? handleRequestOtp : unsent ? event => { event.preventDefault(); handleResendOtp() } : handleVerifyOtp} noValidate={askingEmail} data-step={step} data-own={own.server ? '' : undefined} className="gugu-auth-form">
       {askingEmail ? addressFields() : <>
         <p role="status" aria-live="polite" className="gugu-auth-instructions">
-          {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: address.shown(otpSend.email) })}
+          {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: method.shown(otpSend.email) })}
         </p>
         <label htmlFor="gugu-auth-otp" className="gugu-auth-label">{t('auth.otpLabel')}</label>
         <input ref={otpInput} id="gugu-auth-otp" className="gugu-auth-input gugu-auth-otp" type="text" inputMode="numeric" maxLength={6}
@@ -231,7 +229,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       {formError && !own.addressing && <LoginError message={formError} />}
       {primaryButton(askingEmail, disabled)}
       {!askingEmail && <div className="gugu-auth-actions">
-        <Button type="button" variant="ghost" size="md" disabled={loading} onClick={() => takeAddress(address.fieldId, () => {})}>{t(address.byPhone ? 'auth.phone.change' : 'auth.changeEmail')}</Button>
+        <Button type="button" variant="ghost" size="md" disabled={loading} onClick={() => takeAddress(method.fieldId, () => {})}>{t(method.change)}</Button>
         {!unsent && <Button type="button" variant="ghost" size="md" disabled={resendBlocked()} onClick={handleResendOtp}>{resendLabel}</Button>}
       </div>}
     </motion.form>
@@ -262,8 +260,8 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
     return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{other.pane ?? (showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
-        onAccepted={confirmed => { setConsent(confirmed); address.clear(); resetCode() }}
-        onBack={() => { setRegistering(false); setConsent(undefined); address.clear(); setError(''); resetCode() }} /> : loginCard())}</div>
+        onAccepted={confirmed => { setConsent(confirmed); clear(); resetCode() }}
+        onBack={() => { setRegistering(false); setConsent(undefined); clear(); setError(''); resetCode() }} /> : loginCard())}</div>
   }
   return <main ref={readsKeyboardInset} className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
