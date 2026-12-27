@@ -1,6 +1,5 @@
 import { byteLength } from './utf8';
 import type { Logger } from '@gugu/session-shared/logger';
-import type { WireInstrumentation } from '../../observability';
 import { LiveFollower, type LiveFollowerApplyResult, type LiveMaterializer } from '../follower';
 import type { LiveLogDelta, LiveLogSnapshotData, LiveSnapshot, LiveUpdate } from '../protocol';
 
@@ -8,7 +7,6 @@ type LiveLogClientDeps = {
   refetchSnapshot: () => Promise<LiveSnapshot<LiveLogSnapshotData>>;
   onReset: (data: LiveLogSnapshotData) => void;
   onAppend: (chunk: string) => void;
-  instrumentation?: WireInstrumentation;
   logger?: Logger;
   topic?: string;
 };

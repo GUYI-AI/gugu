@@ -33,7 +33,6 @@ export {
   type DependencyInstallResult,
   type DependencyState,
   type DependencyStatus,
-  type DependencyStatusMap,
   type DependencyStatusUpdatedEvent,
   type DependencyUninstallError,
   type DependencyUninstallResult,

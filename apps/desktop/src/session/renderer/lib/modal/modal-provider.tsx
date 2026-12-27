@@ -1,5 +1,3 @@
-import { runInAction } from 'mobx';
-import { useObserver } from 'mobx-react-lite';
 import { useCallback } from 'react';
 import { type modalRegistry } from '@renderer/app/modal-registry';
 import { modalStore } from './modal-store';
@@ -39,29 +37,6 @@ export function wrapArgs<TId extends ModalId>(args: UserArgs<TId>, close: (outco
         }
       : {}),
   };
-}
-
-export function useModalContext() {
-  const showModal = useCallback(<TId extends ModalId>(id: TId, args: UserArgs<TId>) => {
-    modalStore.setModal(id, wrapArgs(args));
-  }, []);
-
-  const transitionModal = useCallback(<TId extends ModalId>(id: TId, args: UserArgs<TId>) => {
-    modalStore.setModal(id, wrapArgs(args));
-    // No overlay event — the dialog stays open and only its content swaps.
-  }, []);
-
-  const closeModal = useCallback(() => modalStore.closeModal('dismissed'), []);
-
-  const setCloseGuard = useCallback((active: boolean) => {
-    runInAction(() => {
-      modalStore.closeGuardActive = active;
-    });
-  }, []);
-
-  const hasActiveCloseGuard = useObserver(() => modalStore.closeGuardActive);
-
-  return { closeModal, showModal, transitionModal, hasActiveCloseGuard, setCloseGuard };
 }
 
 export function useShowModal<MId extends ModalId>(id: MId) {

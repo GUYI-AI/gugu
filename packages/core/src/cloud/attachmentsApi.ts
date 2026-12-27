@@ -974,11 +974,6 @@ export interface ForwardArgs {
   send_group_size?: number
 }
 
-/** Forwards an attachment message of the new kind (its own item in the target's folder, the same bytes): the new message row. */
-export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: ForwardArgs): Promise<Record<string, unknown>> {
-  return (await sendAttachments(endpoint, 'forward', [args]))[0]!
-}
-
 export interface ShareArgs {
   item_id: string
   /**

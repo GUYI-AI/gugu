@@ -1,9 +1,6 @@
-import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { nativePhoneActions, type PhoneRuntimePermission, type PhoneSettingsTarget } from './nativePhoneActions'
-import { missingRequirements, type PhoneActionGroup, type PhoneOsState, type PhoneRequirement } from './phoneActionCatalog'
+import { type PhoneOsState, type PhoneRequirement } from './phoneActionCatalog'
 import { nativePhoneData, phoneDataAllowed } from './phoneDataActions'
-import { connectPhoneActionGroupChoice, setPhoneActionGroup } from './phoneDeviceSettings'
-import { resumePhoneAfterAccountClosure } from './phoneAccountClosureResume'
 
 const RUNTIME: readonly PhoneRuntimePermission[] = ['calendar', 'contacts', 'location']
 const isRuntime = (requirement: PhoneRequirement): requirement is PhoneRuntimePermission =>
@@ -26,22 +23,4 @@ export async function requestPhoneRequirement(requirement: PhoneRequirement, os:
     if (status.granted_types.length === 0) await openPhonePermissionSettings('health')
   } else if (requirement === 'notification_listener') await openPhonePermissionSettings('notification_listener')
   else if (requirement === 'dnd_access') await openPhonePermissionSettings('dnd')
-}
-
-/** Enabling the shared device master requires the explicit per-category action in the guide. */
-export async function connectPhoneActionGroup(
-  ownerId: string,
-  group: PhoneActionGroup,
-  os: PhoneOsState | null,
-  options: { enableDevice?: boolean } = {},
-): Promise<void> {
-  if (!os) throw new Error(mobileWorkspaceText('phoneDevice.permissionsNotRead'))
-  await resumePhoneAfterAccountClosure(ownerId, () => {
-    if (options.enableDevice) connectPhoneActionGroupChoice(ownerId, group)
-    else setPhoneActionGroup(ownerId, group, true)
-  })
-  const missing = missingRequirements(group, os)
-  for (const requirement of missing.filter(isRuntime)) await requestPhoneRequirement(requirement, os)
-  const special = missing.find((requirement) => !isRuntime(requirement))
-  if (special) await requestPhoneRequirement(special, os)
 }

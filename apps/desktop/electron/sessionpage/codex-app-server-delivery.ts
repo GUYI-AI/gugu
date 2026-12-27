@@ -122,7 +122,6 @@ interface CodexAppServerRuntimeOptions {
   handshakeTimeoutMs?: number
   turnCompletionTimeoutMs?: number
   sessionId?: string
-  onThreadIdChanged?: (threadId: string) => Promise<void>
   /**
    * #6264 这条会话的 TUI 住在 tmux 里时,app-server 也住进 tmux(会话名见 tmux-backend.backendSessionNameFor),
    * 活过宿主进程重启;缺席 = 照旧做宿主的子进程。只对 posix 生效。
@@ -1148,7 +1147,6 @@ export class CodexAppServerSession {
   private readonly handshakeTimeoutMs: number
   private readonly turnCompletions: CodexTurnCompletionTracker
   private readonly turnStarts = new CodexTurnStartTracker()
-  private readonly onThreadIdChanged?: (threadId: string) => Promise<void>
   private readonly onThreadName?: CodexAppServerRuntimeOptions['onThreadName']
   private readonly onAsked?: CodexAppServerRuntimeOptions['onAsked']
   private readonly onTerminalInput?: CodexAppServerRuntimeOptions['onTerminalInput']
@@ -1236,7 +1234,6 @@ export class CodexAppServerSession {
     this.startupTimeoutMs = runtimeOptions.startupTimeoutMs ?? 15_000
     this.handshakeTimeoutMs = runtimeOptions.handshakeTimeoutMs ?? this.startupTimeoutMs
     this.turnCompletions = new CodexTurnCompletionTracker(runtimeOptions.turnCompletionTimeoutMs)
-    this.onThreadIdChanged = runtimeOptions.onThreadIdChanged
     this.onThreadName = runtimeOptions.onThreadName
     this.onAsked = runtimeOptions.onAsked
     this.onTerminalInput = runtimeOptions.onTerminalInput
