@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import type { MintGrant } from '../server/ssh-install/runner'
+import { applyAccountEnv, killAccountTmuxServer } from '../server/server-layout'
 import { DEFAULT_RUNTIME_STOP_TIMEOUT_MS } from '../runtime-quit'
 import { ifPresent, removeStoredFile, signOutRecordBeside } from '../server/stored-path'
 import { sessionDataDirFor } from '../../shared/session-layout'
@@ -161,8 +162,10 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
   // Quitting (stopAll): final, nothing starts any more.
   let quitting = false
 
+  const serverHome = () => dataPath(deps.userData, 'account-processes')
+
   /** The account's process, its first line written; `ended` settles once, however it ends. Its directory is made. */
-  function spawnAccount(accountId: string, first: object): { child: ChildProcess; ended: Promise<Ended>; logFile: string } {
+  function spawnAccount(accountId: string, first: object, held = false): { child: ChildProcess; ended: Promise<Ended>; logFile: string } {
     const logFile = dataPath(deps.userData, 'logs', `account-process-${accountId}.log`)
     mkdirSync(path.dirname(logFile), { recursive: true })
     const logFd = openSync(logFile, 'a', 0o600)
@@ -172,10 +175,12 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         '--require', path.join(deps.distDir, 'server-boot.cjs'), path.join(deps.distDir, 'server.js'), 'desktop-account',
       ], {
         env: {
-          ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: dataPath(deps.userData, 'account-processes'),
+          ...(deps.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', GUGU_SERVER_HOME: serverHome(),
           // Its own home is in its directory (applyAccountEnv); its harnesses stay in the window's (config-root.ts @@@agent-homes-shared).
           GUGU_MACHINE_HOME: resolveGuguHome(deps.env),
           GUGU_TASK_HOST_APP_PATH: deps.app.path, GUGU_TASK_HOST_VERSION: deps.app.version, GUGU_TASK_HOST_PACKAGED: deps.app.packaged ? '1' : '0',
+          // Closing the account holds its work back: this process serves its data and runs none of it (main.ts ACCOUNT_HELD).
+          GUGU_ACCOUNT_HELD: held ? '1' : '0',
         },
         stdio: ['pipe', logFd, logFd, 'pipe'],
       })
@@ -213,9 +218,9 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
    * for (the caller's), never whoever is signed in to the window by the time it asks. `over`: it did not come up, or
    * ended by itself (not stopped): its run is to be ended.
    */
-  function start(accountId: string, mint: MintGrant, over: () => void): Entry {
+  function start(accountId: string, mint: MintGrant, over: () => void, held: boolean): Entry {
     const t0 = Date.now()
-    const { child, ended, logFile } = spawnAccount(accountId, { appearance: deps.appearance() })
+    const { child, ended, logFile } = spawnAccount(accountId, { appearance: deps.appearance() }, held)
     const ready = Promise.withResolvers<RunningAccount>()
     let settled = false
     // Not coming up (it cannot serve, no grant, no report in time): that run is over.
@@ -406,7 +411,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
    * run, which never runs on the old sign-in. Every caller after the same run gets that run's process. Quitting, nothing
    * starts.
    */
-  function ensure(accountId: string, mint: MintGrant): Promise<RunningAccount> {
+  function ensure(accountId: string, mint: MintGrant, held = false): Promise<RunningAccount> {
     if (quitting) return Promise.reject(new AccountProcessStoppedError(`The app is quitting: the account process of ${accountId} is not started`))
     const live = liveRun(accountId)
     if (live) return live.ready
@@ -425,7 +430,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
       if (intent.cancelled) throw stopped()
       await Promise.resolve(deps.makeDirectory(accountId, () => intent.cancelled)).catch((error: unknown) => { throw intent.cancelled ? stopped() : error })
       if (intent.cancelled) throw stopped()
-      const entry = start(accountId, mint, over)
+      const entry = start(accountId, mint, over, held)
       entries.set(accountId, entry)
       intent.entry = entry
       return entry
@@ -525,6 +530,16 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
 
     /** Stops the account's process; its sign-in and data stay for its next start. */
     stop: (accountId: string): Promise<void> => end(accountId, false),
+
+    /**
+     * Ends the account's tmux server, with whatever still runs in its terminals: it outlives the account's process on
+     * purpose, so only closing the account (and removing the device, desktop-server-boot.ts) ends it.
+     */
+    async endTerminals(accountId: string): Promise<void> {
+      const env = { ...(deps.env ?? process.env), GUGU_SERVER_HOME: serverHome() }
+      applyAccountEnv(accountId, env, accountDirectory(deps.userData, accountId))
+      await killAccountTmuxServer(env)
+    },
 
     /**
      * Signs the account out: first recorded in the window's own record (the decision) — a record that cannot be written

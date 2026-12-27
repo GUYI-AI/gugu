@@ -130,7 +130,7 @@ describe('desktop startup delegates', () => {
     const signedInProvider = vi.fn(noop)
     const globals = {
       startDeviceRuntime, state: { mainWindow: null as object | null, deviceRuntimeHost: null as object | null }, signedIn: { provider: signedInProvider }, anotherAccount: noop, restartForAccount: noop,
-      SERVER_MODE: false, accountProcessHost: null, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
+      SERVER_MODE: false, ACCOUNT_HELD: false, accountProcessHost: null, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
       loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop, desktopClosureHost: noop,
       createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilities: noop, localDeviceId: noop,
       createDeviceSessionpageBridge: noop, onLocalAgentRosterRemoved: noop, claimFreeCreditsForOwner: noop,

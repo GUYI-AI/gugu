@@ -47,6 +47,8 @@ export function createAccountProcessHost(
   deviceWaitMs = ACCOUNT_READY_TIMEOUT_MS,
   startAgainMs: readonly number[] = START_AGAIN_MS,
   endingToldMs = ENDING_TOLD_MS,
+  /** Whether closing the account holds its work back (account-closure/service.ts): asked at every start of its process. */
+  paused?: (account: string) => Promise<boolean>,
 ) {
   let current: string | null = null
   /** The account whose process serves now (its `ready` came), with its socket; null while none of the current one does. */
@@ -87,7 +89,7 @@ export function createAccountProcessHost(
    * what the page asked at its own start waits and is answered (told that it will not be home, the page asks no more and
    * stays empty once it is).
    */
-  let run: { failures: number; told: boolean; servedAt: number; again: ReturnType<typeof setTimeout> | null } | null = null
+  let run: { failures: number; told: boolean; servedAt: number; again: ReturnType<typeof setTimeout> | null; held?: boolean } | null = null
   const forget = () => {
     clearTimeout(run?.again ?? undefined)
     run = null
@@ -121,7 +123,14 @@ export function createAccountProcessHost(
       stopComingUp()
       publish()
     }
-    return processes.ensure(account, mintFor(account)).then((process) => {
+    const ensure = (held: boolean) => {
+      mine.held = held
+      return processes.ensure(account, mintFor(account), held)
+    }
+    // Null: left or stopped while the closure's record was read.
+    const asked = !paused ? ensure(false) : paused(account).then((held) => run === mine ? ensure(held) : null)
+    return asked.then((process) => {
+      if (!process) return notComing()
       mine.servedAt = Date.now()
       mine.told = false
       // Switched on while it came up (A → B, or A → B → A with a later run): that later change publishes its own.
@@ -257,8 +266,9 @@ export function createAccountProcessHost(
     /** What the window is drawn in changed: the account's process is told. */
     appearanceChanged: () => { if (current !== null) processes.appearanceChanged(current) },
     /**
-     * Closing the account (account-closure-host.ts): its process ends, with its sessions, terminals and device runtime,
-     * and is not started again until `restartAccount` or a new sign-in of the window.
+     * Closing the account (account-closure-host.ts): its process ends, with its sessions and device runtime, and then the
+     * tmux server its terminals are in, which outlives the process. One started while the closure holds it (`paused`, as
+     * after a restart of the app) serves the account's data to the window and runs none of its work.
      */
     async stopAccount(accountId: string): Promise<void> {
       if (current === accountId) {
@@ -271,10 +281,18 @@ export function createAccountProcessHost(
         publish()
       }
       await processes.stop(accountId)
+      await processes.endTerminals(accountId)
     },
-    /** A closure was cancelled: the account on screen runs again, if `stopAccount` had stopped it. */
+    /** A closure was cancelled: the account on screen works again, if `stopAccount` had stopped it or it was started held. */
     restartAccount(accountId: string): void {
-      if (current !== accountId || run) return
+      if (current !== accountId || run?.held === false) return
+      if (run) {
+        forget()
+        serving = null
+        calls.clear()
+        stopComingUp()
+        endFirst(processes.stop(accountId))
+      }
       comingUp = accountId
       publish()
       void startAfterEnding(accountId)
@@ -341,6 +359,7 @@ export function createDesktopAccountProcessHost(options: {
   homeChanged: (home: AccountProcessHome | null) => void
   /** What the window is drawn in now (foundation/window-appearance.ts). */
   appearance: () => WindowAppearance
+  paused: (accountId: string) => Promise<boolean>
 }): ReturnType<typeof createAccountProcessHost> | null {
   if (!accountProcessModeOn()) return null
   const log = createLogger('account-process')
@@ -376,6 +395,7 @@ export function createDesktopAccountProcessHost(options: {
       log.info({ accountId: account }, 'account process ended by itself; starting it again')
       host.exited(account)
     },
-  }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }), options.homeChanged)
+  }), options.accountId, (account) => cloudMintGrant(signInOf(account, options.getAuth)), (_accountId, error) => showAccountProcessFailure(error, { window: options.window, copy: options.copy, dialog }), options.homeChanged,
+  undefined, undefined, undefined, options.paused)
   return host
 }

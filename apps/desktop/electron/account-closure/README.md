@@ -11,9 +11,9 @@ Where the window runs the sessions, the existing backend bundle supplies its one
 By default each account runs in its own process (`account-process/`), and the window holds none of its data. Closure stays in the window, which outlives the account:
 
 - Records are in `<userData>/account-closure.json` (0600, written whole, no system keychain), as page sign-ins are.
-- Preparation ends the account's process (its Claude terminals first). The window then writes the device row's `last_seen_at` once, so that the server, which seals a device only for the sign-in that last wrote its row, sees the window's: one closure is one sign-in throughout.
+- Preparation ends the account's process (its Claude terminals first, its Codex engines with it) and then the account's tmux server, where its other terminals are. The window then writes the device row's `last_seen_at` once, so that the server, which seals a device only for the sign-in that last wrote its row, sees the window's: one closure is one sign-in throughout.
 - Cleanup runs the same steps over the account's folder (`accounts/<id>`, whose database the window opens then) and over the machine's home, which still holds the originals of what was carried into the folder. The folder itself stays. The account's stored sign-ins are forgotten.
-- A cancel starts the account's process again, so nothing is left paused. An app restarted between preparation and confirmation starts it as usual (the server refuses that device's writes), and it is ended again before confirming or erasing.
+- A cancel starts the account's process again, so nothing is left paused; what ran in its terminals stays ended. An app restarted between preparation and confirmation starts the account's process held: it serves the account's data to the window and runs none of its work (no sessions, no device runtime).
 - The server ends the sign-in of an account it deletes. The window then shows the sign-in page, not another account kept here: a signed-in account resumes only its own closure, so the deleted one's cleanup waits while any other is signed in. (Switching to another account by hand during that time defers it the same way, until nobody is signed in.)
 
 ## Preparation and interruption

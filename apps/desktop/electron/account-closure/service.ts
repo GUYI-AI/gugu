@@ -8,7 +8,7 @@ import { ClosureFailure, createDesktopClosureReceipts, scopeOf, type DesktopClos
 export interface ClosureAccounts {
   /** The account's folder (`accounts/<id>`): its sessions database, its logs and, under `home`, its agents. */
   directory(ownerId: string): string
-  /** Ends its process, with its sessions, terminals and device runtime; it is not started again until `restart`. */
+  /** Ends its process, with its sessions, terminals and device runtime; one started while the closure holds it runs no work. */
   stop(ownerId: string): Promise<void>
   restart(ownerId: string): void
   /** Forgets the account's sign-ins on this computer. */

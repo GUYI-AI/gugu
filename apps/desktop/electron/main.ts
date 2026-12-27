@@ -149,6 +149,7 @@ import './sessionpage/turn-lifecycle-relay' // load order only: used by ./sessio
 import { fatalSessionpageBoot as showFatalSessionpageBoot, type FatalBootDeps } from './sessionpage/fatal-boot'
 // 该模块的加载副作用把 app-server 认领者注册进投递注册表(spec session-injection「认领者是注册表」)。
 import {
+  disposeAllCodexAppServerSessions,
   killAllCodexAppServerProcessGroupsSync,
   resumeAllCodexAppServerTurnWaiters,
 } from './sessionpage/codex-app-server-delivery'
@@ -261,7 +262,7 @@ import {
 } from './server/ssh-machines'
 import { setScriptDeviceTarget } from './server/run-script'
 import { createDeviceHeartbeatHost } from './device-heartbeat-host'
-import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
+import { createRuntimeBeforeQuitHandler, runShutdownPhase, type ShutdownPhaseEvent } from './runtime-quit'
 import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown } from './desktop-owned-shutdown'
 import './projection-device-runtime' // load order only: used by ./desktop-projection-host
 import './projection-device-transport' // load order only: used by ./desktop-projection-host
@@ -350,6 +351,8 @@ const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
 // 没有窗口 ⇒ 不建窗口、不建托盘、不弹界面更新;登录态由主进程自己持有(server/server-auth.ts)。
 const SERVER_MODE = process.env.GUGU_SERVER_MODE === '1'
+// Said by the window as it starts the process of an account its closure holds (account-processes.ts): no work runs here.
+const ACCOUNT_HELD = process.env.GUGU_ACCOUNT_HELD === '1'
 
 const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPointer)
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
@@ -523,6 +526,11 @@ const accountProcessHost = createDesktopAccountProcessHost({
     if (window && !window.isDestroyed()) window.webContents.send(ACCOUNT_PROCESS_HOME_CHANNEL, home)
   },
   appearance: () => ({ locale: currentHostLocale(), dark: readWindowTone() === 'dark' }),
+  // A closure of the account outlives a restart of the app.
+  paused: async (ownerId) => {
+    await desktopClosureReady.promise
+    return desktopClosureHost().isPaused(ownerId)
+  },
 })
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
 // Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
@@ -702,6 +710,7 @@ const restartForAccount = createAccountRestart({
 })
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
+  ACCOUNT_HELD,
   accountProcessesOwnDevice: accountProcessHost !== null,
   mainWindow: () => state.mainWindow,
   signedInProvider: signedIn.provider,
@@ -915,7 +924,7 @@ const resumeAccountClosureV2 = createAccountClosureV2Recovery({
 const {
   bootedSessionLife, sessionLifeLeaveIfChanging, sessionLifeEnter, watchSessionLifeBoot,
 } = createDesktopSessionLifeHost({
-  serverMode: SERVER_MODE, accountId, readAuth, loadEmdashBridge, desktopClosureHost,
+  serverMode: SERVER_MODE, accountHeld: ACCOUNT_HELD, accountId, readAuth, loadEmdashBridge, desktopClosureHost,
   state,
 })
 // 「帮助改进咕咕」开关在所有桌面版上都记;发送由已发布桌面构建、接收地址和同一个本机开关共同控制。
@@ -1135,7 +1144,12 @@ const signalExit = createSignalExit({
   completed: (label, code) => shutdownLogger.info({ label, code }, 'shutdown complete'),
   exit: (code) => process.exit(code),
   host: () => state.deviceRuntimeHost,
-  stopHost: (host) => stopRuntimeHostWithTimeout(host, SERVER_SIGNAL_STOP_TIMEOUT_MS),
+  // The engines are stopped with the host, not only killed at the exit: a stop removes its record of the engine, and a
+  // closure takes one it cannot check (Windows) for a live engine (account-closure/foreign-runtimes.ts).
+  stopHost: (host) => Promise.all([
+    stopRuntimeHostWithTimeout(host, SERVER_SIGNAL_STOP_TIMEOUT_MS),
+    runShutdownPhase('codex-app-servers', disposeAllCodexAppServerSessions, reportShutdownPhase, undefined, SERVER_SIGNAL_STOP_TIMEOUT_MS),
+  ]),
   warn: (detail, message) => shutdownLogger.warn(detail, message),
 })
 const exitOnSignal = signalExit.exitOnSignal
@@ -1357,7 +1371,7 @@ const startDesktop = createDesktopReadyStages({
 })
 
 const sessionpageReady = createSessionpageReadyStages({
-  SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
+  SERVER_MODE, ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
   rendererAccountKnown: rendererAccountKnown.promise,
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
