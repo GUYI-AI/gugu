@@ -9,6 +9,9 @@ import { followLink } from '@/lib/guguLinks'
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link'
 import { Bell, ChevronLeft } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
+import { useDevicesStore } from '@/store/devicesContext'
+import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { platform } from '@/platform'
 import { addEntry, batchEntries, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, subscribeEntries, unreadCount, type NotificationEntry } from '@/lib/notification-center'
 import { installShellSlots, readShellSlots } from '@/lib/shellSlots'
 import { setSidebarNotificationsOpen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
@@ -163,6 +166,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const { user } = useAuth()
   useEffect(() => { setNotificationAccount(user?.id ?? null) }, [user?.id])
   const { rows: sessions, error: listError, hosts } = useNeedsYouSessions()
+  const { devices: machines } = useDevicesStore()
   const vault = usePasswordVault()
   const passwords = passwordNotifications(vault.snapshot)
   const devices = promptedRequests(vault.snapshot?.sync)
@@ -185,7 +189,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const remember = useCallback((key: string, next: BellDone) => setDone(previous => previous.get(key) === next ? previous : new Map(previous).set(key, next)), [])
   // What was answered here is said while the list stays open; next time the line is as the centre holds it.
   useEffect(() => { setReadError(null); setDone(new Map()) }, [open])
-  const readOnHosts = useCallback(async (items: NeedsYouSession[]) => {
+  const readOnHosts = useCallback(async (items: Parameters<typeof markNeedsYouSessionSeen>[0][]) => {
     setMarking(count => count + 1)
     const results = await Promise.allSettled(items.map(markNeedsYouSessionSeen))
     const errors = results.flatMap(result => result.status === 'rejected' ? [String(result.reason instanceof Error ? result.reason.message : result.reason)] : [])
@@ -193,10 +197,19 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     setMarking(count => count - 1)
   }, [])
   const unreadFailure = (session: NeedsYouSession) => unread(session) && sessionPresentation(session.session, true)?.tone === 'error'
+  // A machine whose list is not read right now (a phone's is read only while something asks for it) has no rows here:
+  // the failures being read name their sessions. One that is offline cannot be told.
+  const unlistedFailures = (entries: readonly NotificationEntry[]) => [...new Map(entries.flatMap(({ kind, tone, read, agent }) => {
+    if (kind !== 'agent' || tone !== 'error' || read || !agent || hosts.some(host => host.deviceId === agent.deviceId)) return []
+    const device = machines.find(row => row.device_id === agent.deviceId && row.is_online)
+    return device ? [[`${device.device_id}/${agent.sessionId}`, { deviceId: device.device_id, local: platform.capabilities.sessionHost && !!device.is_current_device,
+      phoneHost: isPhoneDevice(device), session: { conversationId: agent.sessionId } }] as const] : []
+  })).values()]
   // Opening the list reads nothing. Mark all read reads every entry, and the failures on their hosts (their read bit).
   const markAll = () => {
+    const unlisted = unlistedFailures(readEntries())
     markAllEntriesRead()
-    void readOnHosts(sessions.filter(unreadFailure))
+    void readOnHosts([...sessions.filter(unreadFailure), ...unlisted])
   }
   // A line opens what it is about and reads it there.
   const openEntry = (entry: NotificationEntry) => {
@@ -210,6 +223,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       const { deviceId, sessionId, userId } = entry.agent
       const session = sessions.find(row => row.deviceId === deviceId && row.session.conversationId === sessionId)
       if (session && sessionPresentation(session.session, true)?.tone === 'error') void readOnHosts([session])
+      if (!session) void readOnHosts(unlistedFailures([entry]))
       // The retired assistant's own session is not a task: its row opens its chat as any chat (lib/retiredAssistantRoutes.ts).
       const chatId = retiredAssistantChatId()
       // Its chat does not set the task view's read bit, so this click does.
@@ -229,9 +243,10 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   // What one line holds is read as one (@@@bell-lines, and a group's, @@@bell-error-groups): opening it reads all of it,
   // here and on the hosts, as Mark all read does.
   const readGroup = (entries: readonly NotificationEntry[]) => {
+    const unlisted = unlistedFailures(entries)
     batchEntries(() => { for (const entry of entries) markEntryRead(entry.key) })
     const ids = new Set(entries.map(entry => `${entry.agent?.deviceId}/${entry.agent?.sessionId}`))
-    void readOnHosts(sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)))
+    void readOnHosts([...sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)), ...unlisted])
   }
   // A line or a group opens in place; opening it reads it.
   const toggleOpen = (key: string, entries: readonly NotificationEntry[]) => {
