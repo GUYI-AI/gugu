@@ -103,6 +103,7 @@ export default {
   "loginMethods": {
     "title": "Sign-in methods",
     "intro": "Use email and Google for the same account, so you can recover access if one becomes unavailable.",
+    "introWithPhone": "Use email, a phone number and Google for the same account, so you can recover access if one becomes unavailable.",
     "email": "Sign-in email",
     "changeEmail": "Change email",
     "phone": "Phone number",

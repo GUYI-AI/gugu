@@ -92,7 +92,7 @@ describe('account linking adapter with the real auth SDK', () => {
     const original = m.session
     const { createAccountLinking } = await import('../../../../apps/desktop/src/lib/accountLinkingAdapter')
     const flow = createAccountLinking('alice')
-    await flow.requestVerification(); await flow.verifyEmail('123456')
+    await flow.requestVerification('email'); await flow.verifyCode('email', '123456')
     const otp = m.fetch.mock.calls.find(([url]) => String(url).endsWith('/otp'))!
     expect(JSON.parse(otp[1].body)).toMatchObject({ email: 'alice@example.test', create_user: false })
     expect(m.fetch.mock.calls.some(([url]) => String(url).endsWith('/logout?scope=local'))).toBe(true)
@@ -100,11 +100,24 @@ describe('account linking adapter with the real auth SDK', () => {
     expect(m.accept).not.toHaveBeenCalled()
     expect(m.logout).not.toHaveBeenCalled()
   })
+  it('words the refusal of a text message and passes on the refusal of a mailed code', async () => {
+    const tooSoon = () => Response.json({ code: 'over_email_send_rate_limit', msg: 'For security purposes, you can only request this after 42 seconds.' }, { status: 429 })
+    const { createAccountLinking } = await import('../../../../apps/desktop/src/lib/accountLinkingAdapter')
+    const { SmsRefused } = await import('../../../../apps/desktop/src/lib/phoneAuth')
+    const flow = createAccountLinking('alice')
+    m.fetch.mockImplementationOnce(async () => tooSoon())
+    const mailed = await flow.requestVerification('email').catch(reason => reason)
+    expect(mailed).not.toBeInstanceOf(SmsRefused)
+    expect(mailed).toMatchObject({ status: 429 })
+    m.user = { ...m.user!, phone: '8613800138000' }
+    m.fetch.mockImplementationOnce(async () => tooSoon())
+    await expect(flow.requestVerification('sms')).rejects.toBeInstanceOf(SmsRefused)
+  })
   it('adds a number without leaving the session this device signed in with', async () => {
     const original = m.session
     const { createAccountLinking } = await import('../../../../apps/desktop/src/lib/accountLinkingAdapter')
     const flow = createAccountLinking('alice')
-    await flow.verifyEmail('123456')
+    await flow.verifyCode('email', '123456')
     m.fetch.mockClear()
     m.returned = { ...m.user!, phone: '8613800138000' }
     await flow.confirmPhone('13800138000', '123456')
@@ -132,7 +145,7 @@ describe('account linking adapter with the real auth SDK', () => {
     const original = m.session
     const { createAccountLinking } = await import('../../../../apps/desktop/src/lib/accountLinkingAdapter')
     const flow = createAccountLinking('alice')
-    await flow.verifyEmail('123456')
+    await flow.verifyCode('email', '123456')
     await expect(flow.linkGoogle()).resolves.toBe(true)
     expect(m.user!.identities?.find(identity => identity.provider === 'google')?.identity_data?.email).toBe('google@example.test')
     expect(m.session).toBe(original)
@@ -237,7 +250,7 @@ describe('account linking adapter with the real auth SDK', () => {
   it('accepts the first secure-email acknowledgement without adopting its message body as a user', async () => {
     const { createAccountLinking } = await import('../../../../apps/desktop/src/lib/accountLinkingAdapter')
     const flow = createAccountLinking('alice')
-    await flow.verifyEmail('123456')
+    await flow.verifyCode('email', '123456')
     m.fetch.mockResolvedValueOnce(Response.json({ msg: 'Email change accepted. Confirm the other email.', code: '200' }))
     await expect(flow.confirmEmail('new@example.test', '111111')).resolves.toMatchObject({ complete: false })
     expect(m.accept).not.toHaveBeenCalled()
@@ -247,7 +260,7 @@ describe('account linking adapter with the real auth SDK', () => {
     const original = m.session
     const { createAccountLinking } = await import('../../../../apps/desktop/src/lib/accountLinkingAdapter')
     const flow = createAccountLinking('alice')
-    await flow.verifyEmail('123456')
+    await flow.verifyCode('email', '123456')
     m.returned = user('bob')
     await expect(flow.confirmEmail('bob@example.test', '111111')).rejects.toMatchObject({ code: 'ownerChanged' })
     expect(m.accept).not.toHaveBeenCalled()

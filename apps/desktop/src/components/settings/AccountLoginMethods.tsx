@@ -3,7 +3,7 @@ import type { User } from '@supabase/supabase-js'
 import { replica, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
-import { AccountLinking, AccountLinkingError, loginMethodNotice, loginMethods, type LoginMethodNotice } from '../../lib/accountLinking'
+import { AccountLinking, AccountLinkingError, loginMethodNotice, loginMethods, type CodeProof, type LoginMethodNotice } from '../../lib/accountLinking'
 import { accountGoogleAvailable, cancelAccountGoogle, createAccountLinking } from '../../lib/accountLinkingAdapter'
 import { userVisibleAuthError } from '../../lib/authErrors'
 import { Button } from '../ui/Button'
@@ -13,11 +13,12 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 import { useCapability } from '@/lib/installationCapabilities'
-import { smsRefusal } from '@/lib/phoneAuth'
+import { SmsRefused } from '@/lib/phoneAuth'
+import { isPhoneAccount } from '@gugu/core/shared/accountEmail'
 import { displayPhone, isMainlandMobile, phoneDigits, spacedPhone } from '@/lib/phoneNumber'
 
 type Action = 'email' | 'link' | 'unlink' | 'phone'
-type Proof = 'email' | 'google' | 'sms'
+type Proof = CodeProof | 'google'
 
 type LoginMethodsView = { phone: string; email: string; emailIdentity: boolean; google: boolean; googleEmail: string; provider: string | null; notice: LoginMethodNotice | null }
 
@@ -97,10 +98,10 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     if (action === 'link') {
       setGooglePending(true)
       try { await refreshed(await controller.linkGoogle()) } finally { setGooglePending(false) }
-    } else setStage(action === 'unlink' ? 'unlink' : action)
+    } else setStage(action)
   }
   const errorText = (reason: unknown) => reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`)
-    : smsRefusal(reason)?.error ?? userVisibleAuthError(reason)
+    : reason instanceof SmsRefused ? reason.message : userVisibleAuthError(reason)
   const alert = error
   const button = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={onClick}>{label}</Button>
   // A method's own action: a phone gives it a line of its own, pressable across its whole width.
@@ -112,12 +113,14 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     // By default, the way the account was made.
     const preferred = methodChoice ?? (methods.provider === 'google' ? 'google' : methods.provider === 'phone' ? 'sms' : 'email')
     const verificationMethod = offered.includes(preferred) ? preferred : offered[0] ?? 'email'
-    const request = async (controller: AccountLinking) => {
-      await (verificationMethod === 'sms' ? controller.requestSmsVerification() : controller.requestVerification())
+    // Google proves itself by signing in again; the others by a code.
+    const codeProof = verificationMethod === 'google' ? null : verificationMethod
+    const request = async (controller: AccountLinking, by: CodeProof) => {
+      await controller.requestVerification(by)
       setSent(true)
     }
-    const verify = async (controller: AccountLinking) => {
-      await (verificationMethod === 'sms' ? controller.verifySms(code) : controller.verifyEmail(code))
+    const verify = async (controller: AccountLinking, by: CodeProof) => {
+      await controller.verifyCode(by, code)
       await verified(controller)
     }
     return <SettingsRow layout="field" title={t('loginMethods.verifyTitle')} description={t('loginMethods.verifyNote')} control={<div className="flex w-full flex-col gap-2">
@@ -126,12 +129,12 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
           {methods.google && accountGoogleAvailable() && button(t('loginMethods.byGoogle'), () => { setMethod('google'); setCode('') }, verificationMethod === 'google')}
           {methods.phone && button(t('loginMethods.bySms'), () => { setMethod('sms'); setSent(false); setCode('') }, verificationMethod === 'sms')}
         </div>
-        {verificationMethod !== 'google' ? <>
-          {button(t(sent ? 'loginMethods.resend' : 'loginMethods.sendCode'), () => { void run(request) })}
+        {codeProof ? <>
+          {button(t(sent ? 'loginMethods.resend' : 'loginMethods.sendCode'), () => { void run(controller => request(controller, codeProof)) })}
           {sent && <>
             <label htmlFor="account-verify-code">{t('loginMethods.code')}</label>
             <input id="account-verify-code" className="gg-settings-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
-            {button(t('loginMethods.verify'), () => { void run(verify) }, code.length !== 6)}
+            {button(t('loginMethods.verify'), () => { void run(controller => verify(controller, codeProof)) }, code.length !== 6)}
           </>}
         </> : button(t('loginMethods.byGoogle'), () => { void run(async controller => {
           setGooglePending(true)
@@ -162,8 +165,9 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const phoneMethod = (current: LoginMethodsView) => <LoginMethodValue label={t('loginMethods.phone')} mobile={mobile}
     value={current.phone ? displayPhone(current.phone, mobile) : t('loginMethods.unlinked')}
     action={methodAction(t(current.phone ? 'loginMethods.changePhone' : 'loginMethods.linkPhone'), () => begin('phone'), stage !== 'idle')} />
-  // An account made by phone has no email, so its number is the one way it signs in.
-  const hasEmail = (current: LoginMethodsView) => Boolean(current.email) || !current.phone
+  // An account made by phone has its number as the one way it signs in.
+  const phoneOnly = (current: LoginMethodsView) => isPhoneAccount(current.email) && Boolean(current.phone)
+  const showsPhone = (current: LoginMethodsView) => phoneOffered || Boolean(current.phone)
   const cancelRow = <SettingsRow control={button(t('loginMethods.cancel'), () => { setStage('idle'); setCode(''); setPhone(''); setError('') })} />
   const changing = stage !== 'idle' && stage !== 'signout'
   const googleMethod = (current: LoginMethodsView, cannotUnlink: boolean) => <LoginMethodValue label="Google" mobile={mobile}
@@ -174,9 +178,9 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
     const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
     return <>
-      {hasEmail(current) && emailMethod(current)}
-      {(phoneOffered || current.phone) && phoneMethod(current)}
-      {hasEmail(current) && googleMethod(current, cannotUnlink)}
+      {!phoneOnly(current) && emailMethod(current)}
+      {showsPhone(current) && phoneMethod(current)}
+      {!phoneOnly(current) && googleMethod(current, cannotUnlink)}
       {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
       {stage === 'verify' && verificationRow(current)}
       {stage === 'email' && <SettingsRow layout="field" title={<label htmlFor="account-new-email">{t('loginMethods.newEmail')}</label>} control={<div className="flex w-full flex-col gap-2">
@@ -216,7 +220,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   }
 
   return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}
-    note={methods && !hasEmail(methods) ? undefined : t('loginMethods.intro')}
+    note={methods && phoneOnly(methods) ? undefined : t(methods && showsPhone(methods) ? 'loginMethods.introWithPhone' : 'loginMethods.intro')}
     footer={<>
       {alert && <SettingsNote role="alert" tone="danger">{alert}</SettingsNote>}
       {message && <SettingsNote role="status">{message}</SettingsNote>}

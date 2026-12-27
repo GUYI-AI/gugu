@@ -5,3 +5,6 @@ const MACHINE_ALIAS_DOMAIN = '@machine.gugu.invalid'
 export function accountEmail(email: string | null | undefined): string {
   return email && !email.endsWith(MACHINE_ALIAS_DOMAIN) ? email : ''
 }
+
+/** An account made by phone: it has no email, and a text message is how its codes reach it. */
+export const isPhoneAccount = (email: string | null | undefined): boolean => !accountEmail(email)

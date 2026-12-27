@@ -103,6 +103,7 @@ export default {
   "loginMethods": {
     "title": "登录方式",
     "intro": "邮箱和 Google 可登录同一个账号，丢失一种方式时仍可找回。",
+    "introWithPhone": "邮箱、手机号和 Google 可登录同一个账号，丢失一种方式时仍可找回。",
     "email": "登录邮箱",
     "changeEmail": "更换邮箱",
     "phone": "手机号",

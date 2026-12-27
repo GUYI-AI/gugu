@@ -29,6 +29,14 @@ export function smsRefusal(error: unknown): { error: string; retryAfterSeconds?:
   return wait ? { error: waitText(Number(wait)), retryAfterSeconds: Number(wait) } : undefined
 }
 
+/** A text message the server would not send; `message` is already worded for the person. */
+export class SmsRefused extends Error {}
+/** For the calls that send a text message: its refusals get their own words, anything else is passed on. */
+export function smsError(error: unknown): unknown {
+  const refusal = smsRefusal(error)
+  return refusal ? new SmsRefused(refusal.error) : error
+}
+
 /** Sends a code by SMS. A number with no account gets one when the code is verified. */
 export function requestPhoneOtp(digits: string): Promise<LoginOtpResult> {
   const phone = internationalPhone(digits)

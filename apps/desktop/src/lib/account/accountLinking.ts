@@ -36,19 +36,21 @@ export function loginMethodNotice(user: User): LoginMethodNotice | null {
     && ['google-linked', 'google-unlinked'].includes(notice.kind ?? '') ? notice as LoginMethodNotice : null
 }
 
+/** How an account proves itself by code, and the address the code goes to (Auth's own field names, +86… for a number). */
+export type CodeProof = 'email' | 'sms'
+export type CodeAddress = { email: string } | { phone: string }
+
 interface AccountLinkingDeps {
   currentUserId(): string | null
   getUser(): Promise<User>
-  requestEmailOtp(email: string): Promise<void>
-  verifyEmailOtp(email: string, token: string): Promise<User>
+  requestOtp(to: CodeAddress): Promise<void>
+  verifyOtp(to: CodeAddress, token: string): Promise<User>
   reverifyGoogle(): Promise<User>
   linkGoogle(): Promise<User>
   changeEmail(email: string): Promise<User>
   confirmEmail(email: string, token: string): Promise<User | null>
   unlinkGoogle(identity: UserIdentity): Promise<void>
   /** Numbers here are international (+86…). */
-  requestSmsOtp(phone: string): Promise<void>
-  verifySmsOtp(phone: string, token: string): Promise<User>
   changePhone(phone: string): Promise<void>
   confirmPhone(phone: string, token: string): Promise<User>
   pendingUnlink(): boolean
@@ -75,32 +77,20 @@ export class AccountLinking {
     loginMethods(user)
     return user
   }
-  async requestVerification(): Promise<void> {
-    const { email, emailIdentity } = loginMethods(await this.read())
-    if (!emailIdentity) throw new AccountLinkingError('verifyRequired')
-    if (!email) throw new AccountLinkingError('invalidEmail')
-    await this.deps.requestEmailOtp(email)
+  /** An account proves itself only at an address it already signs in with. */
+  private proofAddress(user: User, by: CodeProof): CodeAddress {
+    const { email, emailIdentity, phone } = loginMethods(user)
+    if (by === 'sms' && phone) return { phone: `+${phone}` }
+    if (by === 'email' && emailIdentity) return { email }
+    throw new AccountLinkingError('verifyRequired')
+  }
+  async requestVerification(by: CodeProof): Promise<void> {
+    await this.deps.requestOtp(this.proofAddress(await this.read(), by))
     this.assertOwner()
   }
-  async verifyEmail(token: string): Promise<void> {
+  async verifyCode(by: CodeProof, token: string): Promise<void> {
     const before = await this.read()
-    if (!loginMethods(before).emailIdentity) throw new AccountLinkingError('verifyRequired')
-    const verified = await this.deps.verifyEmailOtp(loginMethods(before).email, token)
-    this.assertOwner(verified)
-    const after = await this.read()
-    if (fingerprint(after) !== fingerprint(before)) throw new AccountLinkingError('verifyRequired')
-    this.proof = { fingerprint: fingerprint(after), at: this.now() }
-  }
-  async requestSmsVerification(): Promise<void> {
-    const { phone } = loginMethods(await this.read())
-    if (!phone) throw new AccountLinkingError('verifyRequired')
-    await this.deps.requestSmsOtp(`+${phone}`)
-    this.assertOwner()
-  }
-  async verifySms(token: string): Promise<void> {
-    const before = await this.read(), { phone } = loginMethods(before)
-    if (!phone) throw new AccountLinkingError('verifyRequired')
-    const verified = await this.deps.verifySmsOtp(`+${phone}`, token)
+    const verified = await this.deps.verifyOtp(this.proofAddress(before, by), token)
     this.assertOwner(verified)
     const after = await this.read()
     if (fingerprint(after) !== fingerprint(before)) throw new AccountLinkingError('verifyRequired')
