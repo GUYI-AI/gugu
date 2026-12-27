@@ -183,10 +183,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const slash = useConversationSlash(mobile, phoneHost, sessionRuntime,
     { deviceId, sessionId, local, reachable: hostReachable, harness, projectId })
   const workOwnsPermissions = composerWorkControlsPermissions(mobile, permissionsInWork, composerControls, options)
-  // A phone host keeps no timeline of the messages its host holds.
-  const emitsInserts = hostEmitsInserts(phoneHost ? null : sessionRuntime, local ? { local: true } : { appVersion: machineAppVersion(deviceId) })
   const { senderInputs, life, draftKey, queue } = useSessionComposerQueue(timeline,
-    { deviceId, sessionId, local, phoneHost, hostReachable, pendingFirstPrompt, steers: options.steers, emitsInserts })
+    { deviceId, sessionId, local, phoneHost, hostReachable, pendingFirstPrompt, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
   const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId, deviceId, sessionId,
@@ -207,6 +205,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
+  // A phone-host job keeps no timeline of the messages its host holds.
+  const emitsInserts = hostEmitsInserts(phoneHost ? null : sessionRuntime, local ? { local: true } : { appVersion: machineAppVersion(deviceId) })
   const { placeableLife, waiting, projectedInputs, pendingPrompt } = useSessionPendingPrompts(
     timeline, sessionId, senderInputs, life.view, startupPrompt, emitsInserts)
   const turns = timeline.turns
@@ -285,15 +285,15 @@ function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boo
 }
 
 function useSessionComposerQueue(timeline: AgentWatchTimeline,
-  { deviceId, sessionId, local, phoneHost, hostReachable, pendingFirstPrompt, steers, emitsInserts }:
+  { deviceId, sessionId, local, phoneHost, hostReachable, pendingFirstPrompt, steers }:
     SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable' | 'pendingFirstPrompt'>>
-    & { steers: ConversationOptions['steers']; emitsInserts: boolean },
+    & { steers: ConversationOptions['steers'] },
 ) {
   const senderInputs = useQueuedSessionInputs(sessionId)
   const account = useSessionInputAccount()
-  // A host that draws no held message in its timeline is read at once: the page draws its rows from this view.
+  // A phone host draws no held message in its timeline: the page draws its rows from this view, so reads it at once.
   const life = useSessionLifeView({ deviceId, local, phoneHost }, sessionId, hostReachable,
-    !emitsInserts || timeline.queuedPrompts.length > 0 || !!pendingFirstPrompt || senderInputs.length > 0)
+    phoneHost || timeline.queuedPrompts.length > 0 || !!pendingFirstPrompt || senderInputs.length > 0)
   const draftKey = `${account}/${deviceId}/${sessionId}`
   // The waiting messages are their host's (queued on another surface, or held by a stop); every change goes to it.
   // This surface queues none of its own: a send while the agent works goes in now.
