@@ -40,8 +40,8 @@ import {
 } from '../lib/markdownMathDelimiterRunFixtures'
 import { AttachmentsError, drawImagePreviews } from '../../../../packages/core/src/cloud/attachmentsApi'
 
-// Main registers its image preview drawer at boot; here it never finishes one, so only the send's own requests are seen.
-drawImagePreviews({ draw: () => new Promise(() => {}), warn: () => {} })
+// Main registers its image preview drawer at boot; here it draws none, so only the send's own requests are seen.
+drawImagePreviews({ draw: () => Promise.reject(new Error('no previews in this test')), warn: () => {} })
 // The database's refusal of a read (GCR01) as restRpc raises it: its message, then its hint.
 const notReadable = new RpcHttpError(400, {
   detail: 'You are not a member of "Group", so you cannot read its messages, topics or members. Ask an owner or admin of "Group" to add you. — chat_not_readable',
