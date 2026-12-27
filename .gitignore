@@ -58,8 +58,6 @@ playwright-report/
 !apps/mobile/android/app/src/main/res/mipmap-*/*.png
 # iOS 应用图标(App Store 1024 单张),同一脚本同源生成
 !apps/mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png
-# 横幅出图的参考输入(scripts/imagegen/manifests/ 按 sha256 记账)
-!scripts/imagegen/inputs/**/*.png
 # 预装 App 的图片(manifest 的 icon 与页面用的图,随包装上)
 !apps/desktop/preinstalled-apps/**/*.png
 # 「在…中打开」那几个程序的图标(shared/openInApps.ts 的 ICON_PATHS 按文件名引用,随包装上)
@@ -128,8 +126,7 @@ __pycache__/
 # 内容是真机开发会话(PR、文件索引、safeStorage 密文 token),不该进咕咕的树。这条防它被提交(WAL 的 -shm/-wal 只要读一次就会生成)。
 apps/desktop/session-tooling/db/
 
-# @@@storybook-gate (#3526) — storybook build 的产物目录。CI 的 storybook job 用 `clean: false`
-# 复用 slot,产物就留在 checkout 里;不忽略的话它们随时可能被顺手 commit 进来。
+# Storybook build output
 storybook-static/
 storybook-static-chat/
 # 本地取证/实验草稿目录(不入库)
