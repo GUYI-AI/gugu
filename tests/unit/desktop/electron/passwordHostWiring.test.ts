@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { screenOf } from '../../../../apps/desktop/shared/device-kind'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { createServerPasswordAgent, type ServerPasswordHost } from '../../../../apps/desktop/electron/password-vault/server-agent'
 
@@ -50,7 +51,7 @@ function install(serverMode: boolean, closureReady = true, kind: 'server' | 'des
     notifyPasswordVault: vi.fn(),
     emdash, getSessionpageAuth, localDeviceId, bindPasswordBetaAgent, crossMachine,
     crossMachineRequester: { call }, PASSWORD_AGENT_RPC: 'password-agent',
-    deviceKind: () => kind, callWindow, PASSWORD_WINDOW_CALL: 'password-window', passwordVaultOfWindow: 'window-vault', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
+    screenOf: () => screenOf({ ...globals.process.env, GUGU_DEVICE_KIND: kind }), callWindow, PASSWORD_WINDOW_CALL: 'password-window', passwordVaultOfWindow: 'window-vault', WINDOW_ACCOUNT_NOT_SHOWN: 'not-shown', PasswordAccountNotShownError,
     process: { env: { ...(serverMode ? { GUGU_SERVER_MODE: '1' } : {}), ...(accountProcesses ? { GUGU_ACCOUNT_PROCESS_MODE: '1' } : {}) } },
     mainWindow: null, SERVER_MODE: serverMode, desktopClosureBootReady: closureReady,
     desktopClosureHost: () => ({ isSealed }),

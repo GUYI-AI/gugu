@@ -71,13 +71,16 @@ describe('the account process asks the window of this computer', () => {
     expect(forwarded).toEqual([])
   }, TIMEOUT)
 
-  it('refuses an answer too large for the link instead of ending the link', async () => {
+  it('carries a call and an answer larger than one frame, and keeps the link', async () => {
     const { socketPath } = await accountProcess()
     const lost: string[] = []
-    const { links } = windowOf(socketPath, async (_method, params) => params === 'large' ? 'x'.repeat(8 * 1024 * 1024) : 'small', undefined, undefined, (account) => lost.push(account))
+    const { links } = windowOf(socketPath, async (_method, params) => params, undefined, undefined, (account) => lost.push(account))
     await links.open(DEVICE)
-    await expect(callWindow('act', 'large')).rejects.toMatchObject({ code: 'answer_too_large' })
-    await expect(callWindow('act', 'next')).resolves.toBe('small')
+    // Over 8 MB, with what a slice can cut through: escapes and both halves of a pair.
+    const large = '页"\\😀\n'.repeat(1_500_000)
+    const answered = await callWindow('act', large)
+    expect(answered === large).toBe(true)
+    await expect(callWindow('act', 'next')).resolves.toBe('next')
     expect(lost).toEqual([])
   }, TIMEOUT)
 

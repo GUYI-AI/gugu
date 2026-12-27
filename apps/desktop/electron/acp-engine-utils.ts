@@ -44,7 +44,7 @@ import type { McpServerOwner } from '@gugu/session-core/mcp'
 import type { FileActor, FileContext, FileRef, ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { GuguMcpRequestTracker } from './gugu-mcp-host'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { deviceKind } from '../shared/device-kind'
+import { screenOf } from '../shared/device-kind'
 import { PAGE_PICTURE_WINDOW_CALL, pagePicturesInWindow } from './page-picture-window'
 import { callWindow } from './server/window-calls'
 import { nodeScaleImage } from '@gugu/core/local/files/nodeImagePreview'
@@ -300,7 +300,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   // Electron is loaded only when a page is drawn: this server is also built where there is none (listing, tests).
   registerGuguHtmlPreviewTool(server, async (request, signal) => {
     // An account process of the desktop opens no window: its window draws the picture (page-picture-window.ts).
-    const pictures = process.env.GUGU_SERVER_MODE === '1' && deviceKind() === 'desktop'
+    const pictures = screenOf() === 'window'
       ? pagePicturesInWindow(ask => callWindow(PAGE_PICTURE_WINDOW_CALL, ask))
       : (await import('./html-render-preview')).pagePictures
     if (!('card' in request)) return pictures.html(request, signal)

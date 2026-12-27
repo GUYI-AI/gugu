@@ -73,6 +73,7 @@ export function configureDesktopRuntimeEnvironment(
   // @@@from-the-run-before - "Restart to update" starts the new version with the old one's environment, so the window
   // is handed paths into the app that just quit (on Linux, into an AppImage mount that is gone; released builds put
   // tmux's there). The window works out its own; a server-mode process keeps what this run's window handed it.
+  // The question is which process this is, so not `screenOf()`: an account process has a window too but is not it.
   const window = env.GUGU_SERVER_MODE !== '1'
   if (window) delete env.GUGU_MCP_STDIO_RELAY_ENTRY // session-plugins' GUGU_MCP_STDIO_RELAY_ENTRY_ENV, set only if empty
   if (!env.GUGU_TMUX_BIN || (window && env.GUGU_TMUX_BIN.endsWith(join('tmux-bundle', 'tmux')))) {
