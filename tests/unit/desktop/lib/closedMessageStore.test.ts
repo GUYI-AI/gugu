@@ -4,7 +4,7 @@ import { IDBFactory, IDBIndex, IDBKeyRange, IDBObjectStore as FakeStore } from '
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { ImMessageBatch } from '../../../../apps/desktop/src/session/shared/core/im-messages'
 import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
-import { initializeMessages, ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
+import { initializeMessages, ingestMessages, readMessageCoverage } from '../../../../apps/desktop/src/lib/messageIngest'
 import { eraseClosedImAccount } from '../../../../apps/desktop/src/lib/imRepository'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { identityFromRow } from '../../../../apps/desktop/src/lib/displayIdentity'
@@ -245,6 +245,19 @@ it('keeps the committed rows and their overlays separate from callers and in ind
   const cold = f.open()
   expect(await store.windows(f.a, ['room'], 1)).toEqual(await cold.windows(f.a, ['room'], 1))
   expect(await store.windows(f.a, ['room'], 2)).toEqual(await cold.windows(f.a, ['room'], 2))
+})
+
+it('takes an opening snapshot after an already queued departure, even on an immediate rejoin', async () => {
+  const { a } = fixture()
+  initializeMessages(a)
+  await ingestMessages(a, batch(a, 'previous'))
+  const leave = ingestMessages(a, { writes: [{ type: 'chatAccess', access: { chatId: 'room', unreadable: true } }] })
+  const opening = readMessageCoverage(a, 'room')
+  await leave
+  const current = await opening
+  expect(current).toEqual({ viewV: 1, departed: true, ranges: [] })
+  await ingestMessages(a, { ...batch(a, 'rejoined'), openedFrom: { chatId: 'room', ...current } })
+  expect((await readMessageCoverage(a, 'room')).departed).toBeUndefined()
 })
 
 it.each(['departure', 'new view'])('rejects an older open after a concurrent %s, but accepts a fresh open', async change => {

@@ -141,7 +141,11 @@ export function readMessagePage(accountId: string, page: ImMessagePage): Promise
   return store().page(accountId, page)
 }
 
-export function readMessageCoverage(accountId: string, chatId: string): Promise<ImMessageCoverage> {
+export async function readMessageCoverage(accountId: string, chatId: string): Promise<ImMessageCoverage> {
+  // A leave already queued by the list precedes an open after rejoining. Its tombstone belongs in the
+  // opening snapshot. Writes arriving after this point still have to pass the transaction's access check.
+  const pending = commits.get(accountId)
+  if (pending) await pending
   return store().coverage(accountId, chatId)
 }
 
