@@ -22,11 +22,16 @@ export const sandboxConfigRoot = (sessionId: string): string => join(sandboxFold
 
 const missing = (error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; return null; };
 
+/** A name in the config folder that the box may not write, for srt then keeps the folder where it is. Nothing is kept there. */
+export const sandboxConfigPin = (config: string): string => join(config, '.kept');
+
 /** The config folder, for a start. A link in its place is an agent's: what Gugu clears there, or lets a box write, would be behind it. */
 export async function sandboxConfigFolder(sessionId: string): Promise<string> {
   const config = sandboxConfigRoot(sessionId);
   if ((await lstat(config).catch(missing))?.isSymbolicLink()) await rm(config);
   await mkdir(config, { recursive: true, mode: 0o700 });
+  // Linux's box keeps only what is there: whatever an agent left under that name would be kept with it.
+  await rm(sandboxConfigPin(config), { recursive: true, force: true });
   return config;
 }
 
