@@ -36,11 +36,21 @@ private final class RecoveryProcessCalendar: GuguNativeToolExecutor {
 }
 @main struct HostRecoveryProcessTests {
     static func main() throws {
-        let phase = CommandLine.arguments[1], root = URL(fileURLWithPath: CommandLine.arguments[2]), asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let root = URL(fileURLWithPath: CommandLine.arguments[1]), asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+        let preparing = CommandLine.arguments.last == "--prepare", readyURL = root.appendingPathComponent("ready.json")
+        if !preparing {
+            // A second copy makes the write and is killed before its receipt; this process then reopens the same folder.
+            let child = Process(); child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+            child.arguments = Array(CommandLine.arguments.dropFirst()) + ["--prepare"]; try child.run()
+            let deadline = Date().addingTimeInterval(60)
+            while !FileManager.default.fileExists(atPath: readyURL.path), child.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+            let waiting = child.isRunning && FileManager.default.fileExists(atPath: readyURL.path)
+            kill(child.processIdentifier, SIGKILL); child.waitUntilExit()
+            try require(waiting, "The first process never held a write without its receipt")
+        }
         let manifestURL = root.appendingPathComponent("identity.json")
         let identity: [String: String]
-        if phase == "prepare" {
+        if preparing {
             identity = Dictionary(uniqueKeysWithValues: ["owner", "installation", "agent", "session", "epoch", "job"].map { ($0, UUID().uuidString.lowercased()) })
             try JSONSerialization.data(withJSONObject: identity, options: [.sortedKeys]).write(to: manifestURL, options: .atomic)
         } else { identity = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as! [String: String] }
@@ -68,7 +78,7 @@ private final class RecoveryProcessCalendar: GuguNativeToolExecutor {
         let model = RecoveryProcessModel(), calendar = RecoveryProcessCalendar(root.appendingPathComponent("external-effect.txt")), changed = DispatchSemaphore(value: 0)
         let runtime = GuguPackagedRuntime(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
         let scheduler = try GuguIOSTaskScheduler.open(store: store, lifecycle: lifecycle, runtime: runtime, broker: broker, check: {}, executor: { calendar }, changed: { changed.signal() }, modelTransport: { _ in model })
-        if phase == "prepare" {
+        if preparing {
             let admission: Result<Void, Error> = try awaitValue { scheduler.admit(agent: agent, text: "Synthetic process crash regression", id: jobId, completion: $0) }; try admission.get()
             let deadline = Date().addingTimeInterval(15)
             while try store.record("inputs", id: jobId)?["status"] as? String != "needs_user", Date() < deadline { _ = changed.wait(timeout: .now() + 0.01) }
@@ -80,7 +90,7 @@ private final class RecoveryProcessCalendar: GuguNativeToolExecutor {
             try require(calendar.began.wait(timeout: .now() + 15) == .success, "Synthetic external write did not begin")
             try require(model.calls == 1 && calendar.writes == 1, "Unexpected pre-crash dispatch count")
             let ready: [String: Any] = ["pid": ProcessInfo.processInfo.processIdentifier, "phase": "effect-committed-without-receipt", "jobId": jobId, "modelCalls": 1, "writes": 1]
-            try JSONSerialization.data(withJSONObject: ready).write(to: root.appendingPathComponent("ready.json"), options: .atomic)
+            try JSONSerialization.data(withJSONObject: ready).write(to: readyURL, options: .atomic)
             DispatchSemaphore(value: 0).wait()
         } else {
             let journal = try lifecycle.journal(binding: binding), calls = try journal.calls(jobId: jobId)

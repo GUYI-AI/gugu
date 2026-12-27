@@ -23,9 +23,9 @@ final class TimelineToolFixture: GuguNativeToolExecutor {
 
 @main struct HostTimelineTests {
     static func main() throws {
-        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
         let digest = SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined()
-        let root = URL(fileURLWithPath: CommandLine.arguments[2])
+        let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let owner = UUID().uuidString, install = UUID().uuidString, session = UUID().uuidString, agent = UUID().uuidString, epoch = UUID().uuidString
         var currentOwner = owner
         let journal = try GuguHostJournal(root: root, ownerId: owner, installationId: install)
@@ -46,7 +46,7 @@ final class TimelineToolFixture: GuguNativeToolExecutor {
         let projection = try GuguJavaScriptRuntime(asset: asset, expectedSHA256: digest, request: { _, reply in reply(["ok": false, "code": "not_allowed"]) }, cancel: { _ in }, event: { _ in })
         var input: [String: Any] = ["key": "\(owner):\(install):\(session):\(epoch)", "sessionId": session, "jobs": [firstJob], "method": "snapshot", "trim": true]
         let snapshot = try project(projection, input)
-        try JSONSerialization.data(withJSONObject: ["firstJob": firstJob, "snapshot": snapshot], options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: CommandLine.arguments[3]))
+        try JSONSerialization.data(withJSONObject: ["firstJob": firstJob, "snapshot": snapshot], options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("timeline.json"))
         try require(contains(snapshot, key: "status", value: "error"), "Final text hid the actual failed tool")
         try require(try GuguJavaScriptRuntime.json(snapshot).contains("Fixture text after an explicit failed tool"), "Actual assistant text was lost")
         let turns = snapshot["turns"] as? [[String: Any]] ?? []
@@ -110,7 +110,7 @@ final class TimelineToolFixture: GuguNativeToolExecutor {
         catch let error as GuguHostFailure { if error.code != "record_unreadable" { throw error } }
         cases.append("ambiguous_legacy_order_fails_instead_of_guessing")
         let raw: [String: Any] = ["firstJob": firstJob, "secondJob": secondJob, "snapshot": snapshot, "after": after, "twoTurns": twoTurns, "cold": cold, "nativeScoped": scoped]
-        try JSONSerialization.data(withJSONObject: raw, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: CommandLine.arguments[3]))
+        try JSONSerialization.data(withJSONObject: raw, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("timeline.json"))
         let result: [String: Any] = ["kind": "macos_real_pi_events_shared_timeline_with_fixtures_only", "result": "pass", "cases": cases,
             "diagnostics": try projection.diagnostics(), "piDiagnostics": try host.diagnostics(), "fixtureModelCalls": model.calls, "fixtureToolCalls": tool.calls,
             "realModelCalls": 0, "realEventKitCalls": 0, "iosAppRuns": 0]
