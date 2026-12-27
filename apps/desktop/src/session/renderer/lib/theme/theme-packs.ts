@@ -72,8 +72,8 @@ export type ResolvedPalette = {
   warn: string;
   warnFg: string;
   okFg: string;
-  /** 窗口底(rail、一级侧栏、卡片之间的缝)从左到右的色标;深色只有一个,= page。 */
-  ground: string[];
+  /** 窗口底(一级侧栏、标题栏行、卡片之间的缝):实色底 + 三个光斑色,形状在 tokens.css @@@ground。 */
+  ground: readonly [base: string, glow1: string, glow2: string, glow3: string];
   /** 直接写在窗口底上的次级字(侧栏的预览、计数、分组头)。 */
   groundMutedFg: string;
   topicMark: string;
@@ -91,10 +91,10 @@ export function packModes(pack: Pick<ThemePack, 'modes'>): ThemeMode[] {
  * 图标 / 装饰字:3(WCAG 1.4.11,和默认主题 theme-contrast-floors.test.tsx 同一条)。
  */
 const CONTRAST_FLOORS: Record<PaletteRole, { min: number; on: ReadonlyArray<PaletteSurface> }> = {
-  // ground = 窗口底最深的那个色标(胶囊也是这个色):侧栏的名字、状态、链接都直接写在它上面。
+  // ground = 窗口底最不利的那个色(浅色最深、深色最亮):侧栏的名字、状态、链接都直接写在它上面。
   fg: { min: 6, on: ['page', 'bg', 'card', 'muted', 'ground'] },
   mutedFg: { min: 4.5, on: ['page', 'bg', 'card', 'muted'] },
-  // 侧栏里的次级字另有一档(tokens.css 的 --shell-muted-fg),选中行(7.5% 正文叠在最深色标上)上也要过。
+  // 侧栏里的次级字另有一档(tokens.css 的 --shell-muted-fg),按 GROUND_SELECTED 校验选中和悬浮行。
   groundMutedFg: { min: 4.5, on: ['ground', 'groundSelected', 'topicMark'] },
   faintFg: { min: 3, on: ['page', 'bg', 'card', 'muted', 'ground'] },
   live: { min: 4.5, on: ['page', 'bg', 'card', 'muted', 'ground'] },
@@ -159,11 +159,20 @@ function tameChroma(value: string, mode: ThemeMode): string {
 }
 
 /**
- * @@@theme-ground — 界面减法(#3685)起,浅色窗口是一层底上浮着几张卡(--bg):咕咕默认是一条暖色渐变,最深的色标比 bg 低
- * 0.071 OKLab 亮度,30% 处走到 bg 的 23%,最右走到 48%。主题照这个形状,底取它自己的「低一档」(侧栏色,没有就 bg),
- * 色相是主题的;只把亮度压到至少这么深,❌ 卡片和底分不开(GitHub 亮的侧栏只比内容低 0.02)。话题图标的圆底在底和 bg 之间。深色窗口的底就是 page(tokens.css),这些由种子在那边自己推,主题不写。
+ * @@@theme-ground — 界面减法(#3685)起,窗口是一层底上浮着几张卡(--bg)。底 = 实色加三个光斑色(tokens.css @@@ground,owner 12-26),主题只给这四个色:
+ * 四个色的亮度都从内容面 bg 起算(浅色的底比内容深、深色的底比内容亮),❌ 卡片和底分不开(GitHub 亮的侧栏只比内容低 0.02);
+ * 色相是主题自己的 —— 「低一档」(侧栏色,没有就 bg)有色就用它的,中性的用强调色的;第三个光斑色在浅色转 55°、深色转 45°。出厂默认是 GitHub,
+ * 用它对齐稿子的四个色。话题图标的圆底在底和 bg 之间(深色由种子推,主题不写)。
  */
-const GROUND = { depth: 0.071, stops: [0, 0.23, 0.48], positions: ['0%', '30%', '100%'], topicMark: 0.26 } as const;
+type GroundStop = { lightness: number; chroma: number; turn?: number };
+const GROUND: Record<ThemeMode, readonly [GroundStop, GroundStop, GroundStop, GroundStop]> = {
+  light: [{ lightness: -0.055, chroma: 0.01 }, { lightness: -0.088, chroma: 0.033 }, { lightness: -0.079, chroma: 0.025 }, { lightness: -0.075, chroma: 0.022, turn: -55 }],
+  dark: [{ lightness: 0.033, chroma: 0.019 }, { lightness: 0.116, chroma: 0.049 }, { lightness: 0.108, chroma: 0.045 }, { lightness: 0.102, chroma: 0.032, turn: -45 }],
+};
+const GROUND_NEUTRAL_CHROMA = 0.01;
+const TOPIC_MARK = 0.26;
+/** How much of the text colour lies over the ground under a selected row: the light card is lighter than the ground, so hover / press is the worst there. */
+const GROUND_SELECTED: Record<ThemeMode, number> = { light: 0.075, dark: 0.16 };
 
 function raiseContrast(color: string, surfaces: string[], min: number, mode: ThemeMode): string {
   let next = color;
@@ -173,13 +182,19 @@ function raiseContrast(color: string, surfaces: string[], min: number, mode: The
   return next;
 }
 
+/** The ground colour text reads worst on: the darkest in light mode, the lightest in dark mode. */
+function worstGround(ground: readonly string[], mode: ThemeMode): string {
+  const byLuminance = [...ground].sort((a, b) => new Color(a).luminance - new Color(b).luminance);
+  return byLuminance[mode === 'dark' ? byLuminance.length - 1 : 0]!;
+}
+
 function paletteSurfaces(raw: RawPalette, mode: ThemeMode, fg: string) {
   const dark = mode === 'dark';
   const lift = dark ? 0 : Math.max(0, LIGHT_BG_MIN_LIGHTNESS - lightness(raw.bg));
   const surface = (value: string) => shiftLightness(tameChroma(value, mode), lift);
   const bg = surface(raw.bg);
   const layer = raw.layer && surface(raw.layer);
-  // The window and light gradient start from the same darker upstream surface when one is available.
+  // A darker upstream surface can supply the hue of the window ground.
   const belowBg = [raw.page && surface(raw.page), layer].find(value => !!value && lighterBy(bg, value) >= 0.012);
   const page = belowBg ?? shiftLightness(bg, dark ? -0.03 : -0.02);
   const rawCard = raw.card && surface(raw.card);
@@ -189,21 +204,27 @@ function paletteSurfaces(raw: RawPalette, mode: ThemeMode, fg: string) {
     && [card, bg].every(base => (dark ? lighterBy(value, base) : lighterBy(base, value)) >= 0.025);
   const muted = [raw.muted && surface(raw.muted), layer].find(stepped)
     ?? tameChroma(mixOklab(card, fg, dark ? 0.07 : 0.06), mode);
-  const groundBase = belowBg ?? bg;
-  const g0 = dark ? page : shiftLightness(groundBase, Math.min(0, lightness(bg) - GROUND.depth - lightness(groundBase)));
-  const ground = dark ? [page] : GROUND.stops.map((amount) => mixOklab(g0, bg, amount));
-  const topicMark = dark ? muted : mixOklab(g0, bg, GROUND.topicMark);
+  const own = new Color(belowBg ?? bg).to('oklch').coords;
+  const tinted = own[1] >= GROUND_NEUTRAL_CHROMA;
+  const hue = (tinted ? own[2] : new Color(raw.live ?? FALLBACK.live[mode]).to('oklch').coords[2]) || 0;
+  const stop = ({ lightness: delta, chroma, turn = 0 }: GroundStop, base = false) => toHex(new Color('oklch', [
+    lightness(bg) + delta, base && tinted ? Math.max(own[1], chroma) : chroma, (hue + turn + 360) % 360,
+  ]).toGamut({ space: 'srgb' }));
+  const [base, glow1, glow2, glow3] = GROUND[mode];
+  const ground = [stop(base, true), stop(glow1), stop(glow2), stop(glow3)] as const;
+  const groundWorst = worstGround(ground, mode);
+  const topicMark = dark ? muted : mixOklab(ground[0], bg, TOPIC_MARK);
   const surfaces: Record<PaletteSurface, string> = {
-    page, bg, card, muted, ground: g0, groundSelected: g0, topicMark,
+    page, bg, card, muted, ground: groundWorst, groundSelected: groundWorst, topicMark,
   };
-  return { page, bg, card, muted, g0, ground, topicMark, surfaces };
+  return { page, bg, card, muted, ground, topicMark, surfaces };
 }
 
 /** Derive the window, content, card and muted layers before enforcing text contrast. */
 // Derive contrast after establishing the surface ladder: page sits below content, card remains distinct from content and muted distinct from card.
 export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalette {
   const fg = raw.fg;
-  const { page, bg, card, muted, g0, ground, topicMark, surfaces } = paletteSurfaces(raw, mode, fg);
+  const { page, bg, card, muted, ground, topicMark, surfaces } = paletteSurfaces(raw, mode, fg);
   const guard = (role: PaletteRole, color: string): string => {
     const { min, on } = CONTRAST_FLOORS[role];
     return raiseContrast(color, on.map((k) => surfaces[k]), min, mode);
@@ -212,7 +233,7 @@ export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalett
   const warn = raw.warn ?? FALLBACK.warn;
   const resolvedFg = guard('fg', fg);
   // 选中行叠的是最终的正文色。
-  surfaces.groundSelected = mixOklab(g0, resolvedFg, 0.075);
+  surfaces.groundSelected = mixOklab(surfaces.ground, resolvedFg, GROUND_SELECTED[mode]);
   const mutedFg = guard('mutedFg', upstreamMutedOf(raw, fg) ?? mixOklab(fg, bg, 0.35));
   const groundMutedFg = guard('groundMutedFg', mutedFg);
   return {
@@ -243,10 +264,9 @@ function upstreamMutedOf(raw: RawPalette, fg: string): string | undefined {
   return raw.mutedFg && Math.abs(lightness(raw.mutedFg) - lightness(fg)) >= MIN_TEXT_STEP ? raw.mutedFg : undefined;
 }
 
-/** 窗口底写成 CSS:一个色标是实色,多个是从左到右的渐变。 */
-export function groundCss(stops: string[]): string {
-  if (stops.length === 1) return stops[0];
-  return `linear-gradient(90deg, ${stops.map((c, i) => `${c} ${GROUND.positions[i]}`).join(', ')})`;
+/** 主题卡上那一小块窗口底:光斑的 px 尺寸在那里放不下,只取从上到下的色。 */
+export function groundCss([base, glow1, , glow3]: ResolvedPalette['ground']): string {
+  return `linear-gradient(165deg, ${glow1}, ${base} 50%, ${glow3})`;
 }
 
 /**
@@ -260,11 +280,13 @@ export function paletteIsReadable(raw: RawPalette, mode: ThemeMode): boolean {
 
 /** 解析好的配色上每个角色 × 它落在的每种底色的对比度,低于下限的列出来(兜底之后应当一条都没有)。 */
 export function contrastFailures(p: ResolvedPalette): string[] {
+  const mode = modeOfBackground(p.bg);
+  const ground = worstGround(p.ground, mode);
   const colorOf: Record<PaletteRole, string> = {
     fg: p.fg, mutedFg: p.mutedFg, groundMutedFg: p.groundMutedFg, faintFg: p.faintFg, live: p.live, dangerFg: p.dangerFg, warnFg: p.warnFg, okFg: p.okFg,
   };
   const surfaceOf: Record<PaletteSurface, string> = {
-    page: p.page, bg: p.bg, card: p.card, muted: p.muted, ground: p.ground[0], groundSelected: mixOklab(p.ground[0], p.fg, 0.075), topicMark: p.topicMark,
+    page: p.page, bg: p.bg, card: p.card, muted: p.muted, ground, groundSelected: mixOklab(ground, p.fg, GROUND_SELECTED[mode]), topicMark: p.topicMark,
   };
   return (Object.keys(CONTRAST_FLOORS) as PaletteRole[]).flatMap((role) => {
     const { min, on } = CONTRAST_FLOORS[role];
@@ -285,13 +307,9 @@ function paletteDeclarations(p: ResolvedPalette, mode: ThemeMode): string[] {
     d(mode === 'dark' ? 'live-dark' : 'live-light', p.live),
     d('danger', p.danger), d('danger-fg', p.dangerFg), d('warn', p.warn), d('warn-fg', p.warnFg), d('ok-fg', p.okFg),
   ];
-  // 浅色的窗口底一族在 tokens.css 里是咕咕默认的暖色字面量,主题必须整族换掉;深色那边由种子推,不用写(@@@theme-ground)。
-  if (mode === 'light') {
-    lines.push(
-      d('ground', groundCss(p.ground)), d('shell-muted-fg', p.groundMutedFg),
-      d('topic-mark-bg', p.topicMark), d('topic-mark-fg', p.topicMarkFg),
-    );
-  }
+  // 窗口底的四个色在 tokens.css 里是咕咕默认的字面量,主题整族换掉(@@@theme-ground)。
+  lines.push(d('ground-base', p.ground[0]), ...[1, 2, 3].map((i) => d(`ground-glow-${i}`, p.ground[i]!)), d('shell-muted-fg', p.groundMutedFg));
+  if (mode === 'light') lines.push(d('topic-mark-bg', p.topicMark), d('topic-mark-fg', p.topicMarkFg));
   for (const name of ANSI_NAMES) {
     const value = p.ansi[name];
     if (value) lines.push(d(`xterm-ansi-${name}`, value));
@@ -409,11 +427,11 @@ export type ThemeSwatch = Pick<ResolvedPalette, 'ground' | 'bg' | 'card' | 'fg' 
  */
 export const GUGU_DEFAULT_SWATCH: Record<ThemeMode, ThemeSwatch> = {
   dark: {
-    ground: ['#0a0a0a'], bg: '#0f0f0f', card: '#191919', fg: '#fafafa', mutedFg: '#a1a1a1', live: 'oklch(0.714 0.143 255)',
+    ground: ['#141821', '#1d2c44', '#1c2a40', '#152c33'], bg: '#0f0f0f', card: '#191919', fg: '#fafafa', mutedFg: '#a1a1a1', live: 'oklch(0.714 0.143 255)',
     ansi: { red: '#cd3131', yellow: '#e5e510', green: '#0dbc79', cyan: '#11a8cd', blue: '#2472c8', magenta: '#bc3fbc' },
   },
   light: {
-    ground: ['#eee6dd', '#f1ece4', '#f6f2ec'], bg: '#ffffff', card: '#ffffff', fg: '#0a0a0a', mutedFg: '#68696b', live: 'oklch(0.623 0.188 260)',
+    ground: ['#e9edf4', '#d3e4f8', '#dbe6f6', '#d6ebec'], bg: '#ffffff', card: '#ffffff', fg: '#0a0a0a', mutedFg: '#68696b', live: 'oklch(0.623 0.188 260)',
     ansi: { red: '#cd3131', yellow: '#949800', green: '#107c10', cyan: '#0598bc', blue: '#0451a5', magenta: '#bc05bc' },
   },
 };

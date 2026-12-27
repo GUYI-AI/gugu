@@ -25,7 +25,7 @@ export function useNativeConversationRead(deviceId: string | null, sessionId: st
   current.current.shown = shown
   const { nativeInputVersion, nativeUnreadKeys, nativeUnreadAliases } = summary ?? {}
   useEffect(() => {
-    if (!shown || !sessionId || (nativeInputVersion !== 1 && nativeInputVersion !== 2)) return
+    if (!shown || !sessionId || !nativeInputVersion) return
     let active = true
     const isActive = () => active
     let busy = false

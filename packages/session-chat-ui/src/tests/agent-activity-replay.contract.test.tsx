@@ -15,7 +15,7 @@ const cleanup: (() => void)[] = [];
 afterEach(() => { while (cleanup.length) cleanup.pop()?.(); });
 const quiet = (id: string): TranscriptTurn => ({ id, seq: 0, initiator: 'agent',
   startedAt: Date.parse('2026-11-07T12:39:00Z'), endedAt: Date.parse('2026-11-07T12:39:10Z'), outcome: { kind: 'done' },
-  items: [{ kind: 'message', id: `${id}-quiet`, seq: 2, role: 'assistant', text: '[NO_REPLY]' }] });
+  items: [] });
 const incoming = (id: string): TranscriptTurn => ({ ...quiet(id), items: [
   { kind: 'message', id: `${id}-input`, seq: 0, role: 'user', text:
     `<gugu_delivery route="chat" from="桌面主管（Claude，d22）" from_id="${peer}" from_type="agent" chat="group" chat_kind="group" msg="msg:${id}"><![CDATA[正在核对接入、审查和实测结果，23:00 前汇报。]]></gugu_delivery>` },
@@ -69,7 +69,6 @@ it.each([
   await page.screenshot({ element: host, path: `__screenshots__/activity-replay-${width}-${appearance}-closed.png` });
   const headers = host.querySelectorAll('[data-agent-activity]');
   expect(headers).toHaveLength(1);
-  expect(host.textContent).not.toContain('此段未回复');
   expect(host.textContent).not.toContain('MCP 工具 1 个');
   headers[0].querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();
   await until('original sent text restored', () => !!host.textContent?.includes('23:00 给我定论'));

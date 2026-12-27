@@ -7,7 +7,6 @@
         "tests/**/*.{test,spec}.{ts,tsx,mts,mjs,cjs}",
         "tests/**/*.typecheck.ts",
         "electron-builder.cjs",
-        "i18next.config.ts",
         "playwright.config.mts",
         "vite.config.mts",
         "vitest.config.ts",
