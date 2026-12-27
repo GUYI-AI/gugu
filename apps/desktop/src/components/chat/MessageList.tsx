@@ -8,7 +8,6 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
-import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
 import { deriveMessageSendState, deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
@@ -108,7 +107,6 @@ export interface MessageListRowProps {
   memberReadSeqs: Record<string, number>
   showReadReceipts?: boolean
   /** My messages an agent has not taken yet (useMessageDelivery): their bubbles say so until it reads them. */
-  deliveryWaits: ReadonlyMap<string, HeldMessage>
   /** Who each of my messages is for (useMessageDelivery): denominators of its read receipt. */
   recipientFacts: MessageRecipientFacts
   // 私聊/AI 没有 thread surface；群聊 thread 由右侧 panel 承载。
@@ -224,7 +222,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
       groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: !!nextRow.newFeedback || shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
-      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
+      undeliveredTo: msg.waiting_agents?.filter((agentId) => props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent

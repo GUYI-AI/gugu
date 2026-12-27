@@ -170,6 +170,8 @@ export interface MessageItem {
   delivery_blocks?: Array<{ agent_user_id: string; reason: MessageDeliveryRefusalReason }>
   /** The agents this message wakes (chat.message_agent_wakes), fixed when it was written. Absent: not known yet; [] wakes none. */
   wakes?: string[]
+  /** The agents it still waits on: no running instance holds them (chat.message_agent_waits, the server's own answer). Absent: not known yet. */
+  waiting_agents?: string[]
   local_send_state?: 'sending' | 'failed' | null
   local_send_error?: string | null
   local_send_retryable?: boolean
@@ -191,7 +193,7 @@ export interface MessageItem {
   edited_at?: string | null
 }
 
-/** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (shared/ui/systemNotice.ts deliveryWaits), said beside the bubble and in the read list. */
+/** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (`waiting_agents`), said beside the bubble and in the read list. */
 export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed'
 
 export interface ReactionGroup {

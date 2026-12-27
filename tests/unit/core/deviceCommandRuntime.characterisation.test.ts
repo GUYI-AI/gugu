@@ -168,6 +168,20 @@ describe('device command runtime', () => {
     expect(injectAgentInbox).not.toHaveBeenCalled()
   })
 
+  // The reason is what the server records the wait from (chat.message_agent_waits); the chat gets no row.
+  test('fails a delivery for an agent nobody here holds as undelivered and writes nothing into the chat', async () => {
+    const env = await isolatedGuguEnv('gugu-device-command-unheld-')
+    const postDisclosure = vi.fn(async () => {})
+    await expect(handleAgentDeliverDeviceCommand(testAgentDeliverPayload(), {
+      ownerUserId: OWNER,
+      accessToken: 'fixture-token',
+      runtimeBridge: { ...runtimeBridge(), injectAgentInbox: vi.fn() },
+      readerDeps: { postDisclosure },
+    }, env)).rejects.toMatchObject({ reason: 'undelivered' })
+
+    expect(postDisclosure).not.toHaveBeenCalled()
+  })
+
   test('forwards bridge inbox operations and applies injected overrides last', async () => {
     const wakeAgentSession = vi.fn()
     const markDeliveredRead = vi.fn()

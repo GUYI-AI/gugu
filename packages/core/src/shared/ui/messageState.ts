@@ -63,6 +63,7 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
     reactions: incoming.reactions ?? existing.reactions,
     delivery_blocks: incoming.delivery_blocks ?? existing.delivery_blocks,
     wakes: incoming.wakes ?? existing.wakes,
+    waiting_agents: incoming.waiting_agents ?? existing.waiting_agents,
     delivered: existing.delivered || incoming.delivered || deliveryStatus !== null,
     delivery_status: deliveryStatus,
     readers: mergeReaders(existing, incoming),
