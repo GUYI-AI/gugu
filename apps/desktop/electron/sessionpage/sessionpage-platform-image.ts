@@ -13,6 +13,8 @@ import { labelAiImage, type DrawAiMark } from './ai-image-label'
 import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+/** A black 64×64 PNG, to draw the AI mark on before anything is paid for. */
+const BLANK_PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAG0lEQVR42u3BgQAAAADDoPlT3+AEVQEAAAB8AxBAAAG9PLePAAAAAElFTkSuQmCC', 'base64')
 const CHOOSE = 'Call session_list_models with output_modalities image to see the models and prices available, then choose one, or leave model out to use the default.'
 
 /** media_models for pictures, as model-access answers it. */
@@ -44,6 +46,12 @@ export function platformImageGeneration(draw: DrawAiMark): SessionImageGeneratio
         throw platformToolFailure(`This account cannot ${image ? 'change pictures' : 'draw pictures'} with ${model}.`, 'not-charged',
           image ? 'Leave image_path out to draw a new picture, or choose another model.' : CHOOSE)
       }
+      // The mark goes on after the paid call, on a desktop by the window, which may not be connected. So one is drawn now,
+      // while a failure costs nothing.
+      if (labelled) await draw(BLANK_PICTURE, 'image/png').catch((error: unknown) => {
+        throw platformToolFailure(`No AI-generated mark can be drawn right now, so no picture was made (${error instanceof Error ? error.message : String(error)}).`,
+          'not-charged', 'Try again in a moment.')
+      })
       signal.throwIfAborted()
       const cancelled = () => platformToolFailure('The picture was cancelled or timed out.', 'may-be-charged', 'Try again.')
       const response = await onAccountToolsTicket(auth, ticket, signal, async ({ token, relayUrl: baseUrl }) => {

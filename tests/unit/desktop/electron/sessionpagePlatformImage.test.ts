@@ -43,6 +43,7 @@ const picture = () => fetch.mockResolvedValue(Response.json({ data: [{ b64_json:
 beforeEach(() => {
   vi.resetAllMocks()
   declared.mockResolvedValue(false)
+  draw.mockResolvedValue(new Uint8Array())
 })
 
 describe('platform image generation', () => {
@@ -52,6 +53,7 @@ describe('platform image generation', () => {
     picture()
     await tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())
     expect(label).not.toHaveBeenCalled()
+    expect(draw).not.toHaveBeenCalled()
 
     declared.mockImplementation(async name => name === 'ai_content_label')
     label.mockResolvedValue({ bytes: JPEG, contentType: 'image/png' })
@@ -69,6 +71,22 @@ describe('platform image generation', () => {
     label.mockRejectedValue(new Error('No window of this computer is connected'))
     await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow(
       'The picture was drawn but could not be marked as AI-generated, so it was not saved (No window of this computer is connected). This may still be charged. Try again.')
+  })
+
+  test('where the mark cannot be drawn, no picture is asked for and nothing is charged', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
+    listing()
+    declared.mockResolvedValue(true)
+    draw.mockRejectedValue(new Error('No window of this computer is connected'))
+    await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow(
+      'No AI-generated mark can be drawn right now, so no picture was made (No window of this computer is connected).')
+    expect(fetch).not.toHaveBeenCalled()
+
+    // What it tries with is a picture the real drawing takes.
+    const { nodeDrawAiMark } = await vi.importActual<typeof import('../../../../apps/desktop/electron/sessionpage/ai-image-label')>(
+      '../../../../apps/desktop/electron/sessionpage/ai-image-label')
+    const [bytes, type] = draw.mock.calls[0]!
+    await expect(nodeDrawAiMark(bytes, type as 'image/png')).resolves.toBeInstanceOf(Uint8Array)
   })
 
   test('a server that cannot be asked about the label stops the call before anything is drawn or charged', async () => {
