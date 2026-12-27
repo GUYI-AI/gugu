@@ -15,8 +15,8 @@ export default {
   submitting: 'Submitting…',
   cancel: 'Cancel',
   sent: 'Report sent',
-  /** How long handling takes, as told to the reporter after sending; empty says nothing. */
-  deadline: '',
+  /** How long handling takes, told on the report sheet and again once sent. */
+  deadline: 'Reviewed within 3 business days',
   someone: 'that account',
   resultTitle: 'About your report',
   resultRemoved: 'Your report about “{{name}}” was reviewed: the content was removed.',

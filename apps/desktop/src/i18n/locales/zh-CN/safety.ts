@@ -15,8 +15,8 @@ export default {
   submitting: '提交中…',
   cancel: '取消',
   sent: '举报已提交',
-  /** How long handling takes, as told to the reporter after sending; empty says nothing. */
-  deadline: '',
+  /** How long handling takes, told on the report sheet and again once sent. */
+  deadline: '3 个工作日内处理',
   someone: '对方',
   resultTitle: '举报处理结果',
   resultRemoved: '你对「{{name}}」的举报已处理：相关内容已删除。',

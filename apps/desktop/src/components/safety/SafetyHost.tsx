@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AskSheet } from '../ui/Ask'
+import { AskSheet, AskText } from '../ui/Ask'
 import { Button } from '../ui/Button'
 import { Field } from '../ui/Field'
 import { useToast } from '../toastContext'
@@ -47,7 +47,7 @@ function ReportSheet({ target, onClose }: { target: ReportTarget; onClose: () =>
       inFlight.current = false
       setSending(false)
     }
-    toast(t('sent'), 'success', t('deadline') || undefined)
+    toast(t('sent'), 'success', t('deadline'))
     onClose()
   }
   const title = t('reportTitle', { name: target.name })
@@ -73,6 +73,7 @@ function ReportSheet({ target, onClose }: { target: ReportTarget; onClose: () =>
         <Field.Textarea rows={2} className="block resize-none" value={note} maxLength={500} readOnly={sending}
           aria-label={t('note')} placeholder={t('note')} onChange={(event) => setNote(event.target.value)} />
       </Field.Root>
+      <AskText>{t('deadline')}</AskText>
       {error ? <div role="alert" className="text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--danger-fg)]">{error}</div> : null}
     </AskSheet>
   )
