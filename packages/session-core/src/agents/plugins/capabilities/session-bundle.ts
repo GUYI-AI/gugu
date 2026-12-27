@@ -2,7 +2,7 @@ import type { HarnessPlatform } from './platform';
 import semver from 'semver';
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
-import type { AgentConfigRoot, AgentFirstRunState, HarnessSandbox } from './session-bundle-agent-home';
+import type { AgentConfigRoot, AgentFirstRunState, AgentHomePluginDirectories, HarnessSandbox } from './session-bundle-agent-home';
 import type { HarnessSessionSurface } from './session-bundle-delivery';
 import { matchesRuntimeCompatibility } from './session-bundle-runtime-compat';
 import { citedEvidenceSchema, hasCitedEvidence } from './session-bundle-evidence';
@@ -20,6 +20,7 @@ export type {
   AgentHomeGroupId,
   AgentHomeImportGroup,
   AgentHomeImportPath,
+  AgentHomePluginDirectories,
   AgentInjectionMode,
   HarnessSkills,
   NativeHome,
@@ -264,14 +265,27 @@ const agentConfigRootSchema = z
     osHome: z.literal('profile').optional(),
     evidence: z.string().min(1),
     importGroups: z.array(z.object({
-      id: z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'models']),
+      id: z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'plugins', 'models']),
       paths: z.array(z.union([importPathSchema(true), z.object({
         path: importPathSchema(true),
         keys: z.array(z.string().min(1)).optional(),
         omitKeys: z.array(z.string().min(1)).optional(),
         target: importPathSchema(false).optional(),
         isLegacyGeneratedTarget: z.custom<(existing: string) => boolean>((value) => typeof value === 'function').optional(),
-      }).strict()])),
+        entries: z.string().optional(),
+        enablement: z.literal(true).optional(),
+        nameField: z.string().min(1).optional(),
+        writeTimes: z.array(z.string().min(1)).optional(),
+        header: z.array(z.string().min(1)).optional(),
+        directories: z.object({
+          at: z.custom<AgentHomePluginDirectories['at']>((value) => typeof value === 'function'),
+          listed: z.literal(true).optional(),
+          installedPaths: z.custom<NonNullable<AgentHomePluginDirectories['installedPaths']>>((value) => typeof value === 'function').optional(),
+          ignore: z.array(z.string().min(1)),
+          retired: z.string().min(1).optional(),
+        }).strict().optional(),
+      }).strict().refine((path) => path.nameField === undefined || !!path.entries,
+        { message: 'nameField names the members of a list, so entries must say where the list is' })])),
       evidence: z.string().min(1),
     }).strict()),
     credentialPaths: z.array(z.object({ path: z.string().min(1), evidence: z.string().min(1) }).strict()),

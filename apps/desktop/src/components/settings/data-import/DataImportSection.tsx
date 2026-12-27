@@ -21,9 +21,18 @@ import './data-import.css'
 
 const NO_EXTRA_PROVIDERS: readonly ImportProvider[] = []
 
+type TerminalInventory = { failed: boolean; pending: boolean; refresh(): Promise<void> }
+
+function InventoryStatus({ inventory }: { inventory?: TerminalInventory }) {
+  const { t } = useTranslation('main')
+  if (inventory?.failed) return <span className="gg-import-meta" role="alert">{t('settings.dataImport.readFailed')}</span>
+  if (inventory?.pending) return <span className="gg-import-meta" role="status">{t('settings.dataImport.reading')}</span>
+  return null
+}
+
 export const DataImportSection = observer(function DataImportSection({
-  extraProviders = NO_EXTRA_PROVIDERS, modelImports,
-}: { extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports }) {
+  extraProviders = NO_EXTRA_PROVIDERS, modelImports, terminalInventory,
+}: { extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports; terminalInventory?: TerminalInventory }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const importSettings = useAppSettingsKey('dataImport').settings
@@ -53,18 +62,22 @@ export const DataImportSection = observer(function DataImportSection({
           <DeviceScopeStatus store={settingsDeviceStore} />
         </span>
         <Button variant="ghost" size="sm" onClick={() => {
+          void terminalInventory?.refresh()
           void importSourceCounts.refresh(); void importedSourceHistory.refresh(); void agentHomeUpgradeResults.refresh(); modelImports?.refresh?.()
         }}><RefreshCw size={14} />{t('settings.dataImport.refresh')}</Button>
       </div>
       <div className="gg-settings-page">
-        {user && selectedMachine !== null && (local ? (
-          <>
-            <LocalImportSources modelImports={modelImports} providers={providers} ownerId={user.id} jobs={ownerJobs} results={results} />
-            <ImportSyncSettings ownerId={user.id} />
-          </>
-        ) : (
-          <RemoteImportSources machine={machines.find(({ id }) => id === selectedMachine)} providers={providers.filter((provider) => !provider.localOnly)} ownerId={user.id} jobs={ownerJobs} results={results} />
-        ))}
+        {user && selectedMachine !== null && <>
+          <InventoryStatus inventory={terminalInventory} />
+          {local ? (
+            <>
+              <LocalImportSources modelImports={modelImports} providers={providers} ownerId={user.id} jobs={ownerJobs} results={results} />
+              <ImportSyncSettings ownerId={user.id} />
+            </>
+          ) : (
+            <RemoteImportSources machine={machines.find(({ id }) => id === selectedMachine)} providers={providers.filter((provider) => !provider.localOnly)} ownerId={user.id} jobs={ownerJobs} results={results} />
+          )}
+        </>}
       </div>
     </SettingsPage>
   )

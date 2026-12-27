@@ -56,7 +56,10 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
       const groups = new Set(home.groups.filter((group) => group.imported).map(({ id }) => id))
       const diff = await readAgentHomeDiff(cli, deviceId)
       previews.set(deviceId, { diff, groups })
-      return { count: followed(diff, groups).length, pending: false }
+      // A plugin both sides changed is never taken by itself: it is said, with what the terminal did to it.
+      const asks = diff.entries.filter((entry) => entry.group === 'plugins' && groups.has('plugins') && entry.state === 'bothChanged' && !entry.notAgreed)
+        .map(({ id, path, switchedOff }) => ({ id, title: path, reason: switchedOff ? 'switched-off' as const : 'both-changed' as const }))
+      return { count: followed(diff, groups).length, pending: false, ...(asks.length ? { asks } : {}) }
     },
     capture: () => {
       const captured = new Map(previews)
@@ -109,6 +112,16 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
     return result
   }
   return provider
+}
+
+/** The page may include remote homes. Automatic sync supplies this computer's inventory only. */
+export function additionalTerminalApps(homes: readonly Pick<AgentHomeScan, 'providerId' | 'name'>[], providers: readonly ImportProvider[]) {
+  const covered = new Set(providers.flatMap(({ agentHome }) => agentHome ? [agentHome] : []))
+  const names = new Map<string, string>()
+  for (const { providerId, name } of homes) {
+    if (!covered.has(providerId) && !names.has(providerId)) names.set(providerId, name)
+  }
+  return [...names].sort()
 }
 
 /**

@@ -8,6 +8,7 @@ import { SettingsPanel } from '@/components/SettingsPanel'
 import { importProviders } from '@/components/settings/data-import/import-providers'
 import { importedSourceHistory, importSourceCounts } from '@/components/settings/data-import/import-replicas'
 import { agentHomeUpgradeResults } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
+import { agentConfigImportHomes } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { agentConfigList } from '@renderer/lib/stores/live/agent-config-list'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerSettingsCatalog'
@@ -15,7 +16,7 @@ import '@/styles/tokens.css'
 import '@/components/settings/settings.css'
 import '@renderer/index.css'
 
-const state = vi.hoisted(() => ({ jobs: [] as unknown[], signIn: 'unauthenticated', stored: [] as unknown[], historyFails: false, historyCount: 1, openHistory: vi.fn(async () => {}), cancel: vi.fn() }))
+const state = vi.hoisted(() => ({ jobs: [] as unknown[], signIn: 'unauthenticated', stored: [] as unknown[], historyFails: false, inventoryFails: false, historyCount: 1, openHistory: vi.fn(async () => {}), cancel: vi.fn() }))
 vi.mock('@gugu/core/cloud/config', async load => ({ ...await load<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture' }))
 vi.mock('@/platform', async load => { const actual = await load<typeof import('@/platform')>(); return { ...actual, platform: { ...actual.platform, kind: 'electron', capabilities: { ...actual.platform.capabilities, sessionHost: true } } } })
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { hasReadDevices: true, hosts: new Map(), start: vi.fn(), canAddMachine: false, device: () => undefined, connectionState: () => 'offline', cloudScope: () => null } }))
@@ -42,19 +43,22 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
   listCustomModels: async () => ({ success: true, data: [] }),
   refreshAuthStatus: async () => ({ success: true, data: { kind: state.signIn } }),
   diffAgentHome: async () => ({ success: true, data: { entries: [], issues: [] } }),
-  scanAgentHomes: async (input: { providerIds?: string[] }) => ({ success: true, data: (input.providerIds ?? ['claude', 'codex']).filter(id => id === 'claude' || id === 'codex').map(providerId => ({
-    providerId, name: providerId === 'claude' ? 'Claude Code' : 'Codex', userRoot: '/fixture', sourceReadable: true, importedAt: '2026-12-01T00:00:00Z', needsImport: false, sourceUpdated: false,
-    migration: false, groups: [], issues: [], mcpSecrets: [], projectMcpCount: 0,
-    ...(providerId === 'claude' ? { upgraded: true, upgradeSignIn: 'relogin', historyImport: { imported: 68, skipped: 0, sessionBytes: 1, limitBytes: 2 },
-      upgradeIssues: [{ path: 'plugins/market.json', reason: 'unreadable' }] }
-      : { nativeHistory: { removed: 0, pending: 0, retained: 0, unowned: 0 } }),
-  })) }),
+  scanAgentHomes: async (input: { providerIds?: string[] }) => {
+    if (state.inventoryFails && input.providerIds?.length === 0) throw new Error('Inventory unavailable')
+    return { success: true, data: (input.providerIds ?? ['claude', 'codex']).filter(id => id === 'claude' || id === 'codex').map(providerId => ({
+      providerId, name: providerId === 'claude' ? 'Claude Code' : 'Codex', userRoot: '/fixture', sourceReadable: true, importedAt: '2026-12-01T00:00:00Z', needsImport: false, sourceUpdated: false,
+      migration: false, groups: [], issues: [], mcpSecrets: [], projectMcpCount: 0,
+      ...(providerId === 'claude' ? { upgraded: true, upgradeSignIn: 'relogin', historyImport: { imported: 68, skipped: 0, sessionBytes: 1, limitBytes: 2 },
+        upgradeIssues: [{ path: 'plugins/market.json', reason: 'unreadable' }] }
+        : { nativeHistory: { removed: 0, pending: 0, retained: 0, unowned: 0 } }),
+    })) }
+  },
 }) }))
 
 let harness: ReturnType<typeof createReactHarness>
 let language: string
 beforeEach(async () => {
-  state.jobs = []; state.stored = []; state.signIn = 'unauthenticated'; state.historyFails = false; state.historyCount = 1; vi.clearAllMocks()
+  state.jobs = []; state.stored = []; state.signIn = 'unauthenticated'; state.historyFails = false; state.inventoryFails = false; state.historyCount = 1; vi.clearAllMocks()
   language = i18n.language
   await i18n.changeLanguage('zh-CN'); await page.viewport(1280, 1000)
   harness = createReactHarness()
@@ -74,6 +78,19 @@ const button = (name: string, label: string) => [...row(name)?.querySelectorAll(
 const unfold = (name: string) => clickElement(row(name)!.querySelector<HTMLElement>('[aria-expanded="false"]')!)
 const details = (name: string) => document.getElementById(row(name)!.querySelector('[aria-controls]')!.getAttribute('aria-controls')!)!
 const failedTask = { id: 'gone', title: 'Old script', category: 'tasks', status: 'failed', reason: 'source-missing' }
+
+it('reports an unread terminal inventory without hiding other sources and retries on refresh', async () => {
+  await open()
+  state.inventoryFails = true
+  await act(async () => { await agentConfigImportHomes.refresh(null) })
+  const warning = () => document.querySelector('.gg-data-import .gg-import-meta[role="alert"]')
+  await expect.poll(() => warning()?.textContent).toBe(i18n.t('settings.dataImport.readFailed', { ns: 'main' }))
+  expect(row('Claude Code')).toBeTruthy()
+  state.inventoryFails = false
+  await clickElement(document.querySelector<HTMLButtonElement>('.gg-import-toolbar > button')!)
+  await expect.poll(warning).toBeNull()
+  expect(row('Claude Code')).toBeTruthy()
+})
 
 it('says each app\'s result in its own row, in one list', async () => {
   state.stored = [{ providerId: 'codex', finishedAt: 1, items: [failedTask], sessions: 93 }]

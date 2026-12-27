@@ -28,6 +28,8 @@ export function groupCategories(providers: readonly ImportProvider[]): readonly 
 export function outcomeLabelKey(status?: string, reason?: string) {
   if (status === 'imported') return 'settings.dataImport.outcomeImported' as const
   if (status === 'existing') return 'settings.dataImport.outcomeExists' as const
+  if (reason === 'switched-off') return 'settings.dataImport.outcomeSwitchedOff' as const
+  if (reason === 'both-changed') return 'settings.dataImport.outcomeBothChanged' as const
   if (reason === 'source-changed') return 'settings.dataImport.outcomeChanged' as const
   if (reason?.startsWith('missing-') || reason === 'source-missing') return 'settings.dataImport.outcomeMissing' as const
   if (status === 'conflict') return 'settings.dataImport.outcomeConflict' as const
