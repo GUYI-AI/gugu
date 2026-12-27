@@ -19,6 +19,7 @@ import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { sameRelease, selectInstallSources, type InstallSourceCandidate } from './install-source-race';
+import { nodeArchiveUrl, nodeMirrorEnvironment, rankDownloadMirrors } from './download-mirrors';
 
 const IDLE_MS = 60_000;
 /** 装到一半时多久往日志里记一笔进度:卡住时日志里要看得出停在哪一步(#7199 那次 2.5 分钟一行都没有)。 */
@@ -289,10 +290,10 @@ class MiseInstallOperation {
     this.timer = setTimeout(() => { this.idle = true; this.attemptAbort.abort(); }, IDLE_MS);
   }
 
-  private run(args: string[], cancellable = true, onOutput?: (line: string) => void) {
+  private run(args: string[], cancellable = true, onOutput?: (line: string) => void, env = this.env) {
     const deadline = args[0] === 'install' ? undefined : AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS);
     const signals = [...(cancellable ? [this.signal] : []), ...(deadline ? [deadline] : [])];
-    return runMiseProcess(this.mise, args, { cwd: this.work, env: this.env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
+    return runMiseProcess(this.mise, args, { cwd: this.work, env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
   }
 
   private async inventory(toolName: string = this.tool): Promise<InventoryRow[]> {
@@ -412,16 +413,34 @@ class MiseInstallOperation {
     };
   }
 
+  /** The Node an npm package runs on: from the faster mirror, from the other one if that fails. */
+  private async installNode(version: string, onOutput: (line: string) => void): Promise<void> {
+    let failure: unknown;
+    for (const mirror of await rankDownloadMirrors((each) => nodeArchiveUrl(version, each), this.baseEnv)) {
+      this.signal.throwIfAborted();
+      const env = await installerEnvironment(nodeArchiveUrl(version, mirror), { ...this.baseEnv, ...nodeMirrorEnvironment(mirror) });
+      log.info('[mise-installer] Node download source', { version, mirror });
+      try {
+        await this.run(['install', 'node@' + version], true, onOutput, env);
+        return;
+      } catch (error) {
+        this.signal.throwIfAborted();
+        log.warn('[mise-installer] Node download failed', { version, mirror, error: String(error) });
+        failure = error;
+      }
+    }
+    throw failure;
+  }
+
   private async runInstall(distribution: MiseDistribution, candidate: string): Promise<void> {
     const repair = this.operation === 'install' && this.candidateExisted;
     const onOutput = this.installOutputHandler();
-    if (repair && distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
-      await this.run(['install', 'node@' + distribution.node], true, onOutput);
+    // Before the package: mise refuses to install an npm package whose Node is missing.
+    if (distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
+      await this.installNode(distribution.node, onOutput);
     }
     // Reinstall only the broken tool, not the Node runtime that other agents may be using.
-    const installArgs = repair ? ['install', '--force', candidate]
-      : distribution.kind === 'npm' ? ['install', 'node@' + distribution.node, candidate] : ['install', candidate];
-    await this.run(installArgs, true, onOutput);
+    await this.run(repair ? ['install', '--force', candidate] : ['install', candidate], true, onOutput);
   }
 
   private async verifyInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {
