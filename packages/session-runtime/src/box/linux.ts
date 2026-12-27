@@ -23,6 +23,9 @@ export const linux: BoxSystem = {
   bundle: () => undefined,
   prepare: async () => undefined,
   closed: (argv) => argv,
+  // srt's NO_PROXY sends local addresses past the proxy, but loopback inside is the box's own: the proxy is the only way to
+  // Gugu's ports.
+  env: ['NO_PROXY=', 'no_proxy='],
   async whyRefused() {
     const ubuntu = await readFile('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').then((on) => on.trim() === '1', () => false);
     return ubuntu ? { said: 'ubuntu', command: ALLOW_BWRAP } : { said: 'denied' };

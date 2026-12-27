@@ -29,8 +29,6 @@ export const agentSandboxPlanSchema = z.object({
   /** The project (first), this session's own config folder and this start's private temp folder. */
   write: z.array(z.string()).min(1),
   read: z.array(z.string()),
-  /** Inside `write`, but never writable: settings a session outside the sandbox would later run. */
-  keep: z.array(z.string()),
   /** Never readable but for what `read` names in them, wherever they are: the person's config folder of this harness, with its sign-in. */
   hide: z.array(z.string()),
   /** `host:port` of Gugu's own local services; nothing else is reachable. */

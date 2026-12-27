@@ -22,7 +22,6 @@ const validateProviderSessionId = (id: string) => DROID_SESSION_ID_PATTERN.test(
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
-  projectSettings: ['.factory'],
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['FACTORY_API_KEY'] },
   surfaces: ['acp', 'tui'],

@@ -31,7 +31,6 @@ const unverifiedSessionTuiPrompt: Degradation = {
 
 export const ohMyPiSessionBundleDescriptor = {
   injectionMode: 'runtime',
-  projectSettings: ['.omp'],
   platform: PLATFORM_NOT_WIRED,
   shellEnv: {
     passThrough: [

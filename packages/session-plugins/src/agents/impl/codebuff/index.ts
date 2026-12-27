@@ -20,7 +20,6 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
-  projectSettings: [],
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['CODEBUFF_API_KEY'] },
   surfaces: ['tui'],
