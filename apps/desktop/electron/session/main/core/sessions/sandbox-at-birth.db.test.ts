@@ -1,12 +1,14 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
+import { canonicalPath } from '@gugu/session-core/files';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import { sessions } from '@main/db/schema';
+import { sessions, workspaces } from '@main/db/schema';
 import { setSessionHostCopy } from '@main/core/host-copy';
+import { migrateCanonicalPaths } from '@main/core/projects/operations/migrate-canonical-paths';
 import { hostCatalog } from '../../../../../shared/host-localization';
 import { setSessionNamer } from './session-name';
 
@@ -145,6 +147,17 @@ describe('what a sandboxed start may write', () => {
     expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
+  });
+
+  it('is refused where the session\'s folder has become a link to somewhere else, after a restart too', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    await mkdir(elsewhere);
+    await mocks.db!.insert(workspaces).values({ id: 'swapped', type: 'local', kind: 'path', location: 'local', path: canonicalPath(cwd) });
+    await rm(cwd, { recursive: true });
+    await symlink(elsewhere, cwd);
+    migrateCanonicalPaths(join(root, 'record.json'));
+    const [recorded] = await mocks.db!.select().from(workspaces).where(eq(workspaces.id, 'swapped'));
+    await expect(start({ cwd: recorded!.path })).rejects.toThrow('现在指向了别处');
   });
 
   it('reads of what Gugu wrote only what is this start\'s', async () => {
