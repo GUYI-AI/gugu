@@ -22,6 +22,12 @@ describe('the shipped directory', () => {
       expect(`${server.url ?? ''} ${server.args?.join(' ') ?? ''} ${server.headers?.Authorization ?? ''}`, item.id).not.toMatch(/\{[^}]+\}/)
     }
   })
+
+  // A phone keeps an icon only when its site lets another origin read it; `github.com/<owner>.png` does not.
+  it('names an organisation’s avatar by the avatar’s own address', () => {
+    const redirected = (generated as DirectoryEntry[]).filter((item) => /^https:\/\/github\.com\/[^/]+\.png/.test(item.icon ?? ''))
+    expect(redirected.map((item) => item.id)).toEqual([])
+  })
 })
 
 describe('what adding an entry asks for and writes', () => {
