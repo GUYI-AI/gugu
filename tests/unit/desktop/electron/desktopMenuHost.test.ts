@@ -42,7 +42,7 @@ function setup(platform = 'linux', name?: string) {
     exports: {}, process: globals.process, require: () => globals,
   })
   const menu = runInNewContext(outputText, { ...globals, createDesktopMenuHost }) as { refresh: () => void; keyboardChanged: (value: object) => void }
-  return { ...globals, win, menuCloseRouting, menu, live }
+  return { ...globals, win, menuCloseRouting, menu, live, setAppMenuTitle }
 }
 
 describe('desktop application menu host', () => {
