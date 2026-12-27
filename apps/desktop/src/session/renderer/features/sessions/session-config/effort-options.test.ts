@@ -56,7 +56,7 @@ it('projects only an advertised Persistent level and keeps the choice literal', 
   const model = 'future-native-model';
   const other = 'other-native-model';
   const ids = Object.keys(CODEX_EFFORT_OPTIONS);
-  expect(ids).not.toContain('persistent'); // The platform Codex catalog uses this allowlist.
+  expect(ids).not.toContain('persistent'); // Never a general level.
   const state = {
     kind: 'ready' as const,
     models: [model, other].map(id => ({ id, name: id })),
@@ -99,4 +99,17 @@ it('offers Persistent for a custom model that checks it on Codex, over an addres
   expect(offered('openai-responses', false)).toEqual(['high']);
   expect(offered('openai-chat-completions', true)).toEqual(['high']);
   expect(offered('openai-responses', true, { kind: 'selectable', effortOptions: CODEX_EFFORT_OPTIONS })).toEqual(['high']);
+});
+
+it('offers a verified platform mode without changing the default or carrying it to another model', () => {
+  const codex = { kind: 'selectable' as const, effortOptions: CODEX_EFFORT_OPTIONS, declaredOnlyOptions: CODEX_DECLARED_EFFORT_OPTIONS };
+  const create = (reasoningEfforts: string[]) => resolveCreateEfforts({
+    model: null, state: { kind: 'unsupported' }, effortCapability: codex, staticModelsCapability: undefined, leg: 'acp',
+    platformModel: { reasoningEfforts, defaultReasoningEffort: 'medium' },
+  });
+  const astra = create(['medium', 'high', 'persistent']);
+  expect(Object.keys(astra!.options)).toEqual(['medium', 'high', 'persistent']);
+  expect(astra?.defaultId).toBe('medium');
+  expect(resolveInitialEffort(astra, 'persistent')).toBe('persistent');
+  expect(resolveInitialEffort(create(['medium', 'high']), 'persistent')).toBe('medium');
 });

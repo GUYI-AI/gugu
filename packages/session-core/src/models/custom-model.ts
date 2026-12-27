@@ -170,7 +170,7 @@ export function customModelThinks(entry: Pick<CustomModelEntry, 'thinking'> | un
 
 type HarnessEffort = { kind: string; effortOptions?: Record<string, unknown>; declaredOnlyOptions?: Record<string, unknown> };
 
-/** The capability a custom model's levels are read in: the engine's list, plus its declared-only levels this model has. */
+/** The capability for a custom or platform model: the engine's list, plus its declared-only levels this model has. */
 export function customModelEffortCapability<T extends HarnessEffort | undefined>(
   harnessEffort: T,
   declared: readonly string[] | null | undefined,

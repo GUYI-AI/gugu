@@ -12,22 +12,32 @@ const ANSWER_MS = 10_000;
 /** The read itself goes on long after that (a first launch on Windows waits for a virus scan); this only ends a hung one. */
 const HUNG_MS = 5 * 60_000;
 
+type Levels = { named: ReadonlySet<string>; persistentModels: ReadonlySet<string> };
+
 type Table = {
   /** Set when codex answers, however late. */
-  levels?: ReadonlySet<string>;
+  levels?: Levels;
   /** It could not be asked: the next launch that needs the table asks again. */
   failed?: true;
   /** What a launch or a list may wait for: the answer, or nothing once the deadline has passed. */
-  inTime: Promise<ReadonlySet<string> | undefined>;
+  inTime: Promise<Levels | undefined>;
 };
 
 /** By installed binary (path and version): the levels its model table names. */
 const tables = new Map<string, Table>();
 const askCodex = () => readCodexModelMetadata(HUNG_MS);
 
-async function namedLevels(read: () => Promise<string>): Promise<ReadonlySet<string>> {
-  const { models } = JSON.parse(await read()) as { models: { supported_reasoning_levels?: { effort: string }[] }[] };
-  return new Set(models.flatMap((model) => (model.supported_reasoning_levels ?? []).map(({ effort }) => effort)));
+async function namedLevels(read: () => Promise<string>): Promise<Levels> {
+  const { models } = JSON.parse(await read()) as { models: { slug?: string; supported_reasoning_levels?: { effort: string }[] }[] };
+  const named = new Set<string>();
+  const persistentModels = new Set<string>();
+  for (const model of models) {
+    for (const { effort } of model.supported_reasoning_levels ?? []) {
+      named.add(effort);
+      if (effort === 'persistent' && model.slug) persistentModels.add(model.slug);
+    }
+  }
+  return { named, persistentModels };
 }
 
 /** The table of this binary, asking for it when nobody has; `retry` asks again after a failure, without anyone waiting. */
@@ -60,9 +70,9 @@ function tableOf(providerId: string, binary: Binary, read: () => Promise<string>
   return table;
 }
 
-function keepNamed<T extends Effort>(effort: T, named: ReadonlySet<string> | undefined): T {
+function keepNamed<T extends Effort>(effort: T, levels: Levels | undefined): T {
   if (effort?.kind !== 'selectable' || !effort.declaredOnlyOptions) return effort;
-  const declaredOnlyOptions = Object.fromEntries(Object.entries(effort.declaredOnlyOptions).filter(([id]) => named?.has(id)));
+  const declaredOnlyOptions = Object.fromEntries(Object.entries(effort.declaredOnlyOptions).filter(([id]) => levels?.named.has(id)));
   return { ...effort, declaredOnlyOptions } as T;
 }
 
@@ -96,4 +106,21 @@ export async function listedEffortCapability<T extends Effort>(
   const table = tableOf(providerId, binary, read);
   if (!table || table.levels) return keepNamed(effort, table?.levels);
   return keepNamed(effort, await declared() ? await table.inTime : undefined);
+}
+
+/** A platform mode needs a declaration on this exact model, not just a word this binary can parse. */
+export async function installedPersistentModel(
+  model: string,
+  binary: Binary,
+  read: () => Promise<string> = askCodex,
+): Promise<boolean> {
+  const table = tableOf('codex', binary, read, true);
+  return (table?.levels ?? await table?.inTime)?.persistentModels.has(model) ?? false;
+}
+
+export async function installedBinary(providerId: string): Promise<Binary> {
+  const { localDependencyManager } = await import('@main/core/dependencies/dependency-managers');
+  if (!localDependencyManager.get(providerId as never)) await localDependencyManager.probe(providerId as never, { waitForInstallations: true });
+  const state = localDependencyManager.get(providerId as never);
+  return { path: state?.path, version: state?.version };
 }

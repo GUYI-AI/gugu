@@ -48,6 +48,7 @@ import { notOnPlatform } from './connection-model-launch'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage-platform-recovery'
 import { edgeEndsTurn, type TurnLifecycleEdge } from './turn-lifecycle-relay'
 import { claudeTuiSessionArgs, releaseClaudeTuiSettings } from './claude-tui-settings'
+import { codexTerminalEffort } from './platform-efforts'
 import { codexStartupFastTier } from './codex-startup-fast-tier'
 import { platformCreationFastGroup } from '@main/core/agents/platform-fast-mode'
 import { probeHarnessModelCatalog } from '@main/core/agents/harness-model-catalog'
@@ -537,7 +538,7 @@ const startCodexAppServer: HostStart = async (ctx, info, platformPromise, { step
     serviceTier = 'priority'
   }
   return codexPtyProvisioning.provisionAndOverride(
-    { ...info, ...(platformForCodex.model ? { model: platformForCodex.model } : {}), serviceTier },
+    { ...info, effort: codexTerminalEffort(info.effort, platformForCodex), ...(platformForCodex.model ? { model: platformForCodex.model } : {}), serviceTier },
     {
       ...ctx.provisionDeps,
       loadCapabilities: async (agentUserId, chatId, model, autonomy, includePromptBlocks, chatContext) => {

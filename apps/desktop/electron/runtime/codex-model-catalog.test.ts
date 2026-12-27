@@ -48,6 +48,14 @@ describe('declared levels in the installed Codex catalog', () => {
     codexModelCatalog([{ id: slug, displayName: slug, contextWindow: null, efforts }], table)
       .models[0]!.supported_reasoning_levels.map((level: { effort: string }) => level.effort);
 
+  it('keeps Persistent out of a platform ladder until the model explicitly opts in', () => {
+    const id = 'gpt-6.3-astra';
+    const table = [{ slug: id, supported_reasoning_levels: ladder('low', 'high', 'persistent') }];
+    expect(listed(id, ['high'], table)).toEqual(['low', 'high']);
+    expect(listed(id + '-alias', ['high'], table)).toEqual(['low', 'high']);
+    expect(listed(id, ['high', 'persistent'], table)).toEqual(['low', 'high', 'persistent']);
+  });
+
   it('adds none, which no ladder lists, so thinking can be switched off', () => {
     const table = [{ slug: 'gpt-5.6-terra', supported_reasoning_levels: ladder('low', 'high') }];
     expect(listed('gpt-5.6-terra', ['none', 'low', 'high'], table)).toEqual(['low', 'high', 'none']);
