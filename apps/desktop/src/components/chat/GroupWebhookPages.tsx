@@ -16,9 +16,10 @@ import { SettingsToggleRow } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
 import { GROUP_WEBHOOK_NAME_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
-import type { GroupWebhooksState } from './useGroupWebhooks'
+import { useGroupWebhooks, type GroupWebhooksState } from './useGroupWebhooks'
+import { webhookIdOf, webhookPage, type WebhooksPage } from './useSettingsPages'
 
-// #3934 群管理 → 外部通知 → Webhook:列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。
+// #3934 群管理 → 外部通知 → Webhook(话题详情里是同样两页):列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。
 // owner 11-26 定「随时复制」:详情页一直显示完整地址和「复制地址」;重置换新地址,旧地址立刻失效。
 // 指向(21:28)在建时和详情页里设,存在 Webhook 上;不指向就按收听规则。
 
@@ -51,6 +52,25 @@ const emptyTitleStyle: CSSProperties = { ...settingsRowTitleStyle, margin: '12px
 const createTargetsLabelStyle: CSSProperties = { ...settingsRowTitleStyle, marginTop: 8 }
 
 const when = (iso: string | null) => (iso ? formatCalendarDay(iso, { withTime: true }) : null)
+
+/** The page of a chat's page stack that is about its webhooks: the list, or one webhook. */
+export function WebhookPages({ chatId, members, page, scrollRef, head, bodyStyle, push, pop }: {
+  chatId: string
+  /** The chat's current members, the ones a webhook can point at. */
+  members: readonly WebhookMember[]
+  page: WebhooksPage
+  scrollRef?: Ref<HTMLDivElement>
+  head: Head
+  bodyStyle: CSSProperties
+  push: (page: WebhooksPage) => void
+  pop: () => void
+}) {
+  const webhooks = useGroupWebhooks(chatId)
+  const webhookId = webhookIdOf(page)
+  const props = { webhooks, destination: { members }, head, bodyStyle }
+  return webhookId ? <GroupWebhookDetail {...props} webhookId={webhookId} onDeleted={pop} />
+    : <GroupWebhookList {...props} scrollRef={scrollRef} onOpen={(id) => push(webhookPage(id))} />
+}
 
 export function GroupWebhookList({ scrollRef, webhooks, destination, head, bodyStyle, onOpen }: {
   webhooks: GroupWebhooksState
