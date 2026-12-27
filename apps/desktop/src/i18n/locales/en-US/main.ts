@@ -645,6 +645,10 @@ export default {
       "unconfirmed": "Result unconfirmed"
     },
     "agents": "Agents",
+    "experts": "Experts",
+    "expertComputer": "Choose a computer running a version of Gugu that supports experts.",
+    "expertRemoved": "This expert was removed. Reinstall it or tap × to continue without it.",
+    "expertPending": "This draft has a pending request. Finish it before using an expert.",
     "apps": "Apps",
     "connectors": "Connectors",
     "skills": "Skills",

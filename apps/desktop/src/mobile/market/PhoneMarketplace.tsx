@@ -21,11 +21,12 @@ import { PhoneMarketRemoteApps } from './PhoneMarketRemoteApps'
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
 import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine-choice'
 import { usePanelScroll } from '@/hooks/usePanelScroll'
+import { PhoneExpertMarket } from './PhoneExpertMarket'
 import { PhoneSkillInstalled, PhoneSkillMarket } from './PhoneSkillMarket'
 import { lastSkillComputer } from '@renderer/features/apps/skill-market/skill-market'
 import './phone-market.css'
 
-const AREAS = ['agents', 'apps', 'connectors', 'skills'] as const
+const AREAS = ['agents', 'experts', 'apps', 'connectors', 'skills'] as const
 type Area = typeof AREAS[number]
 
 interface Props {
@@ -34,10 +35,11 @@ interface Props {
   onHandledAppDetail?: () => void
   showMarketTabs: boolean
   installedOpen: boolean
+  onCreateAgent?: () => void
   onCloseInstalled(): void
 }
 
-export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, showMarketTabs, installedOpen, onCloseInstalled }: Props) {
+export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, showMarketTabs, installedOpen, onCloseInstalled, onCreateAgent }: Props) {
   const [area, setArea] = useState(initialArea)
   const [requestedApp, setRequestedApp] = useState(() => appDetail ? { link: appDetail, installed: true } : undefined)
   useEffect(() => { if (appDetail) setRequestedApp({ link: appDetail, installed: true }) }, [appDetail])
@@ -54,6 +56,7 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
     <div className="phone-market" data-testid="phone-market">
       <MarketAreas area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
         {area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} />}
+        {area === 'experts' && <PhoneExpertMarket installedOnly={false} onCreateAgent={onCreateAgent} />}
         {(area === 'apps' || requestedApp) && <MobileAppsSection mode={area === 'apps' ? 'market' : 'detail'} devices={desktopDevices}
           appDetail={requestedApp?.link} openInstalledDetail={requestedApp?.installed}
           onHandledAppDetail={onHandledAppDetail} onCloseRequestedDetail={requestedApp ? () => setRequestedApp(undefined) : undefined} />}
@@ -62,7 +65,7 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
       </MarketAreas>
     </div>
     {installedOpen && <InstalledMarket initialArea={area} devices={desktopDevices} thisPhone={thisPhone}
-      onClose={onCloseInstalled} />}
+      onCreateAgent={onCreateAgent} onClose={onCloseInstalled} />}
   </QueryClientProvider>
 }
 
@@ -98,7 +101,7 @@ function InstalledDevicePicker({ area, devices, thisPhone, scope, onSelect }: {
 }
 
 function InstalledArea({ area, selected, selectedId, devices, thisPhone }: {
-  area: Area; selected: Device | undefined; selectedId: string | null; devices: readonly Device[]; thisPhone: Device | null
+  area: Exclude<Area, 'experts'>; selected: Device | undefined; selectedId: string | null; devices: readonly Device[]; thisPhone: Device | null
 }) {
   if (area === 'agents') return selected
     ? <PhoneMarketAgents key={selected.device_id} device={selected} targets={devices} installed />
@@ -110,7 +113,8 @@ function InstalledArea({ area, selected, selectedId, devices, thisPhone }: {
   return <PhoneMarketConnections key={selectedId} mode="installed" devices={devices} installedDeviceId={selectedId} />
 }
 
-function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
+function InstalledMarket({ initialArea, devices, thisPhone, onClose, onCreateAgent }: {
+  onCreateAgent?: () => void
   initialArea: Area
   devices: readonly Device[]
   thisPhone: Device | null
@@ -130,10 +134,12 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
       <PaneHeader mobile data-phone-header-row="" titleLevel="panel" title={detail?.title ?? t('phoneMarket.installed')}
         leading={<ModalBack label={t('settings.back')} onBack={back} />} />
       <div ref={attachScroll} className="gg-settings-body phone-market">
-        {!detail && <InstalledDevicePicker area={area} devices={devices} thisPhone={thisPhone} scope={scope} onSelect={setDeviceId} />}
+        {!detail && area !== 'experts' && <InstalledDevicePicker area={area} devices={devices} thisPhone={thisPhone} scope={scope} onSelect={setDeviceId} />}
         <SettingsDetailNavigation.Provider value={setDetail}>
           <MarketAreas area={area} onAreaChange={setArea} showTabs={!detail}>
-            <InstalledArea area={area} selected={selected} selectedId={selectedId} devices={devices} thisPhone={thisPhone} />
+            {area === 'experts'
+              ? <PhoneExpertMarket installedOnly onCreateAgent={onCreateAgent && (() => { onClose(); onCreateAgent() })} />
+              : <InstalledArea area={area} selected={selected} selectedId={selectedId} devices={devices} thisPhone={thisPhone} />}
           </MarketAreas>
         </SettingsDetailNavigation.Provider>
       </div>

@@ -629,6 +629,10 @@ export default {
       "unconfirmed": "结果未确认"
     },
     "agents": "智能体",
+    "experts": "专家",
+    "expertComputer": "请选一台已支持专家功能的电脑。",
+    "expertRemoved": "这位专家已移除。请重新安装，或点 × 取消选择。",
+    "expertPending": "这份草稿有未完成的创建请求，处理后再使用专家。",
     "apps": "应用",
     "connectors": "连接器",
     "skills": "技能",
