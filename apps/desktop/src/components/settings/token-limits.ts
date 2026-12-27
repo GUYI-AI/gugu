@@ -16,6 +16,12 @@ export function formatTokenLimit(value: number | undefined): string {
   return String(value);
 }
 
+/** A window read from a provider's list, to read and never to parse back: 1048576 is "1M", 1016576 is "1016K". */
+export function formatListedWindow(value: number): string {
+  if (value % 1_048_576 === 0) return `${value / 1_048_576}M`;
+  return value % 1_000 === 0 || value % 1_024 === 0 ? formatTokenLimit(value) : `${Math.floor(value / 1_000)}K`;
+}
+
 /** What a typed limit means: digits, optionally with K (thousand) or M (million). Empty is the provider default. */
 export function parseTokenLimit(text: string): number | undefined | null {
   if (!text.trim()) return undefined;

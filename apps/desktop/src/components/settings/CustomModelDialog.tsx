@@ -25,7 +25,7 @@ import { getAgentConfigRuntimeClient, type AgentConfigRuntimeRpcClient } from '@
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
-import { ModelNameField, listedModels, useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
+import { ModelNameField, listedModels, useConnectionModelList, probeModelList, statedWindows, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
 import type { CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey, modelRefusedMessages } from '@renderer/features/settings/subscriptions/connection-probe-messages';
@@ -180,8 +180,8 @@ function useSavedCatalog(machine: string | null, source: ConnectionModelSource |
   const automatic = useConnectionModelList(machine, !confirmationRequired || readUnconfirmed ? source : null, confirmationRequired);
   const configured = connection?.models.map(({ id }) => id) ?? [];
   const list: ModelList = !catalog && confirmationRequired && configured.length ? { kind: 'listed', models: configured } : automatic.list;
-  const savedCatalog = sameAddress && !typedKey ? connection?.catalogModels : undefined;
-  return { list, confirmationRequired, automaticModels: automatic.models, savedCatalog };
+  const held = sameAddress && !typedKey ? connection : undefined;
+  return { list, confirmationRequired, automaticModels: automatic.models, savedCatalog: held?.catalogModels, savedWindows: held?.catalogWindows };
 }
 
 function useModelConnectionSource({
@@ -393,10 +393,11 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const [signingIn, setSigningIn] = useState(false);
   const { addingPlan, dialogClass } = modelDialogLayout(group, connection);
   const connectionSource = useModelConnectionSource({ endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine });
-  const { normalized, addressProblem, address, keySource, source, list, listFrom, sourceKey, confirmationRequired, automaticModels, savedCatalog } = connectionSource;
+  const { normalized, addressProblem, address, keySource, source, list, listFrom, sourceKey, confirmationRequired, automaticModels, savedCatalog, savedWindows } = connectionSource;
   const { currentTest, recordTestReading } = useTestedModelList(sourceKey);
   const fetchedCatalog = firstModelList(currentTest?.models, automaticModels);
   const availableCatalog = firstModelList(fetchedCatalog, savedCatalog);
+  const windows = statedWindows(savedWindows, list, currentTest?.reading);
   const keyProblem = connectionKeyProblem(list, connection, typedKey, preset, translate);
   const { reading, checked, probed, routeEndpoints } = modelConnectionReading(connectionSource, connection, currentTest);
   // Show route addresses when any route needs its own upstream.
@@ -568,8 +569,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     if (catalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
     return { catalogModels, catalogDisabled };
   }
-  function buildCustomModelRequest(saved: CustomModelMeta['endpoints'], unverified: boolean | undefined,
-    unverifiedReason: CustomModelMeta['unverifiedReason'], detectedCatalog?: string[]): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
+  function buildCustomModelRequest({ endpoints: saved, unverified, unverifiedReason, catalogModels: detectedCatalog, catalogWindows = windows }: {
+    endpoints: CustomModelMeta['endpoints']; unverified?: boolean; unverifiedReason?: CustomModelMeta['unverifiedReason'];
+    catalogModels?: string[]; catalogWindows?: Record<string, number>;
+  }): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
     const savedRoutes = routesToSave(saved);
     const models = modelToSave(saved);
     const { catalogModels, catalogDisabled } = catalogModelsToSave(saved);
@@ -586,6 +589,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       ...(typedKey ? { apiKey: typedKey } : {}),
       models: catalog ? catalogModels : models,
       ...(lastCatalog.length ? { catalogModels: lastCatalog } : {}),
+      ...(Object.keys(catalogWindows).length ? { catalogWindows } : {}),
       ...(catalog ? { disabledModels: catalogDisabled } : {}),
     };
   }
@@ -593,7 +597,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     // An unreachable address still saves, with the reason recorded on the connection.
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: normalizeModelBaseUrl(address), modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
     const found = probe && probe !== LATE && probe.success ? probe.data : null;
-    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models };
+    const catalogWindows = statedWindows(windows, found ? probeModelList(found) : undefined);
+    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models, catalogWindows };
   }
   async function answerToSave<T>(work: Promise<T>, onLate?: () => void): Promise<T> {
     const answer = await within(work, SAVE_ANSWER_MS);
@@ -608,12 +613,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     setBusy(true);
     try {
       const client = await answerToSave(getAgentConfigRuntimeClient(machine));
-      let endpointChoice: {
-        endpoints: CustomModelMeta['endpoints'];
-        unverified?: boolean;
-        unverifiedReason?: CustomModelMeta['unverifiedReason'];
-        catalogModels?: string[];
-      } = { endpoints: normalized };
+      let endpointChoice: Parameters<typeof buildCustomModelRequest>[0] = { endpoints: normalized };
       if (address && confirmationRequired) {
         const testedProbe = currentTest?.probe;
         if (testedProbe?.endpoints.length && checked.length) {
@@ -630,7 +630,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           endpointChoice = { ...checkedAddress, unverified: Boolean(checkedAddress.unverifiedReason) };
         }
       }
-      const saving = client.saveCustomModel(buildCustomModelRequest(endpointChoice.endpoints, endpointChoice.unverified, endpointChoice.unverifiedReason, endpointChoice.catalogModels));
+      const saving = client.saveCustomModel(buildCustomModelRequest(endpointChoice));
       const result = await answerToSave(saving, () => {
         // A late save can still update the list.
         void saving.then(late => { if (late.success) void customModels.refresh(machine); }, () => undefined);
@@ -780,7 +780,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           </SelectContent>
         </Select>
       </div>}
-      <CatalogModelFields key={scopeKey} entries={scope.map(id => catalogEntries.get(id))} fastSupported={fastSupported} persistentSupported={persistentSupported}
+      <CatalogModelFields key={scopeKey} entries={scope.map(id => catalogEntries.get(id))} windows={scope.map(id => windows[id])} fastSupported={fastSupported} persistentSupported={persistentSupported}
         limitDrafts={limitDrafts[scopeKey] ?? {}} onLimitDraft={(key, text) => setLimitDrafts(({ [scopeKey]: { [key]: _replaced, ...rest } = {}, ...others }) =>
           ({ ...others, [scopeKey]: text === undefined ? rest : { ...rest, [key]: text } }))}
         onChange={patch => setModelEdits(current => {
@@ -827,7 +827,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         </div>
       </div>
     </div>}
-      <ModelTokenLimits input={limits.contextWindow} field={key => ({ value: limits[key], text: limitText[key] })}
+      <ModelTokenLimits input={limits.contextWindow} field={key => ({ value: limits[key], text: limitText[key], listed: key === 'contextWindow' ? windows[model] : undefined })}
         choose={chooseLimit} settle={settleLimit} adjusted={adjusted ? formatTokenLimit(adjusted) : undefined}
         hint={fromCodexConfig && limits.maxContext === editedModel?.contextWindow ? translate('customModels.contextFromCodex') : undefined} />
     </div>;
