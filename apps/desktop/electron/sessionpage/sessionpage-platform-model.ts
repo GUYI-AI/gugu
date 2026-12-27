@@ -512,6 +512,7 @@ async function proxyPlatformRequest(
       : '平台中转:连不上网关'),
     streamTiming: timing => log.info({ sessionId, ...timing }, 'platform model stream timing'),
     httpError: diagnostic => log.warn({ sessionId, ...diagnostic }, 'platform model HTTP rejection'),
+    creditsRefused: gatewayBody => deliverRefusal(sessionId, { gatewayBody }),
   })
 }
 
@@ -831,8 +832,9 @@ function credentialUnavailableMessage(error: unknown): string | null {
  * #7103 通用形态的转录是咕咕自己的界面:取票被咕咕拒时,先把原因递进这条会话进行中的那一轮(announceSession),
  * **送到了才回拒绝**(取票脚本 403,转发 402) —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
  * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠回绝正文那一句。
+ * 网关按积分回绝一次请求(`gatewayBody`)走同一条路:先递进这一轮,再把原样的回绝交给 harness。
  */
-type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
+type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | { gatewayBody: string } | null) => Promise<unknown>
 let credentialRefusalSink: CredentialRefusalSink | null = null
 const refusalTold = new Set<string>()
 
@@ -846,14 +848,19 @@ const REFUSAL_DELIVERY_TIMEOUT_MS = 2_000
 async function tellCredentialRefusal(sessionId: string, error: unknown): Promise<void> {
   const refusal = error instanceof PlatformCredentialUnavailableError
     ? { code: guguCatalogReasonCode(error.reason), said: credentialUnavailableMessage(error)! } : null
-  if (!credentialRefusalSink || (refusal === null && !refusalTold.delete(sessionId))) return
+  if (refusal === null && !refusalTold.delete(sessionId)) return
   if (refusal) refusalTold.add(sessionId)
+  await deliverRefusal(sessionId, refusal)
+}
+
+async function deliverRefusal(sessionId: string, refusal: Parameters<CredentialRefusalSink>[1]): Promise<void> {
+  if (!credentialRefusalSink) return
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), REFUSAL_DELIVERY_TIMEOUT_MS) })
   const outcome = await Promise.race([credentialRefusalSink(sessionId, refusal), timedOut]).catch((err: unknown) => err)
   clearTimeout(timer)
   if (outcome === 'timeout' || outcome instanceof Error) {
-    log.error({ sessionId, code: refusal?.code, err: outcome }, '取票被拒的原因没递进会话;照旧回绝')
+    log.error({ sessionId, code: refusal && 'code' in refusal ? refusal.code : undefined, err: outcome }, '拒绝的原因没递进会话;照旧回绝')
   }
 }
 

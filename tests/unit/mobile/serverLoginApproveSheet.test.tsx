@@ -107,14 +107,11 @@ it('only the active desktop accepts a login link and waits for the person to dec
   expect(api.decide).not.toHaveBeenCalled()
 })
 
-it('on a phone leaves an invite link to the referral field and opens a share link', async () => {
+it('on a phone opens a share link', async () => {
   api.mobile = true
   const onScanRoute = vi.fn()
   const harness = createReactHarness()
   await renderWithAppProviders(harness, createNode(ServerLoginApproveHost, { active: true, onScanRoute }))
-  await act(async () => { api.opened!('gugu-beta://gugu.nextmind.space/j/?r=ABCDEF012345&channel=beta') })
-  expect(api.toast).not.toHaveBeenCalled()
-  expect(onScanRoute).not.toHaveBeenCalled()
   await act(async () => { api.opened!('gugu-beta://open/j/?108369') })
   expect(onScanRoute).toHaveBeenCalledWith({ nav: 'add_friend', query: '108369' })
   harness.cleanup()

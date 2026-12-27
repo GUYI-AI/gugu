@@ -4,7 +4,8 @@ const fake = vi.hoisted(() => ({ desktopTaskPage: vi.fn(), hold: vi.fn(() => () 
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./session-app-page-host', () => ({ desktopTaskPage: fake.desktopTaskPage, appSessionAppPages: { hold: fake.hold } }));
 
-import { answerTaskPageLeaseRequest, borrowTaskPageInWindow, type TaskPageLeaseRequest } from './task-page-lease-window';
+import { answerTaskPageLeaseRequest } from './task-page-lease-answers';
+import { borrowTaskPageInWindow, type TaskPageLeaseRequest } from './task-page-lease-window';
 import { takeBack } from '../lent-to-account';
 
 /** The two halves joined as the window's link joins them: each request is answered in the order it was asked. */

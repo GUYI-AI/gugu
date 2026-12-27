@@ -19,7 +19,7 @@ function waitText(seconds: number): string {
  * The server's SMS hook answers with fixed words in `message` (Auth gives them all the error code `unknown`);
  * a suspended account and Auth's own send interval are Auth's.
  */
-export function smsRefusal(error: unknown): { error: string; retryAfterSeconds?: number } | undefined {
+function smsRefusal(error: unknown): { error: string; retryAfterSeconds?: number } | undefined {
   const { status, code, message = '' } = (error ?? {}) as Detail
   if (code === 'user_banned') return { error: i18n.t('auth.accountSuspended', { ns: 'main' }) }
   if (message.includes('phone_not_supported')) return { error: i18n.t('auth.phone.invalid', { ns: 'main' }) }

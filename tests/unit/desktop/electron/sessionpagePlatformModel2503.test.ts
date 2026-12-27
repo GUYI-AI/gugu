@@ -234,7 +234,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     // The edition's side of the seam: the payer check now fails, and the edition calls that failure a stop.
     const verify = vi.spyOn(edition.funding, 'verify').mockRejectedValue(new Error('no credit left'))
     const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => 'The team has no credits left' })
-    const delivered: Array<[string, { code: string; said: string } | null]> = []
+    const delivered: unknown[] = []
     configurePlatformCredentialRefusalSink(async (sessionId, refusal) => {
       await new Promise(resolve => setTimeout(resolve, 20))
       delivered.push([sessionId, refusal])
@@ -1879,7 +1879,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
   }
   it('取票被咕咕拒:原因先递进会话,送到了才回 403;同一轮后来签出来了先撤掉再交票', async () => {
     const { statuses, restore } = recordStatuses()
-    const told: Array<{ code: string; said: string } | null> = []
+    const told: unknown[] = []
     let called = deferred<void>()
     let held = deferred<{ delivered: boolean }>()
     configurePlatformCredentialRefusalSink(async (_sessionId, refusal) => {

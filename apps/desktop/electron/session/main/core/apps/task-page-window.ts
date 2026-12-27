@@ -8,7 +8,7 @@ import type { ProjectionHostPacket } from '@shared/extensions/projection-protoco
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { log } from '@main/lib/logger';
 import { sessionAppPageForScreen, sessionTaskPage } from './session-app-page-host';
-import { absent } from './app-window-link';
+import { absent } from '../../../../foundation/server/window-calls';
 import { openInWindow, windowResources, RESOURCE_GONE, type ResourceRequest } from '../window-resource';
 import { windowAsker } from '../../../../foundation/server/window-calls';
 import { ProjectionInputFailure } from '../app-pages/projection-input';
