@@ -9,7 +9,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from './config'
 import { egress } from '../shared/egress'
 
 export const INSTALLATION_CAPABILITIES = [
-  'billing', 'support', 'feedback', 'mobile_push', 'hosted_agents', 'cloud_computer', 'platform_models', 'collab_files',
+  'billing', 'support', 'feedback', 'mobile_push', 'hosted_agents', 'cloud_computer', 'platform_models', 'collab_files', 'phone_sign_in',
 ] as const
 /** An installation may name services beyond these; an edition asks for its own. */
 export type InstallationCapability = typeof INSTALLATION_CAPABILITIES[number] | (string & NonNullable<unknown>)

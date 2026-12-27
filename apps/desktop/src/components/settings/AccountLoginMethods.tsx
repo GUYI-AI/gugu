@@ -12,14 +12,18 @@ import { SettingsSelect } from './SettingsSelect'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
+import { useCapability } from '@/lib/installationCapabilities'
+import { smsRefusal } from '@/lib/phoneAuth'
+import { displayPhone, isMainlandMobile, phoneDigits, spacedPhone } from '@/lib/phoneNumber'
 
-type Action = 'email' | 'link' | 'unlink'
+type Action = 'email' | 'link' | 'unlink' | 'phone'
+type Proof = 'email' | 'google' | 'sms'
 
-type LoginMethodsView = { email: string; emailIdentity: boolean; google: boolean; googleEmail: string; provider: string | null; notice: LoginMethodNotice | null }
+type LoginMethodsView = { phone: string; email: string; emailIdentity: boolean; google: boolean; googleEmail: string; provider: string | null; notice: LoginMethodNotice | null }
 
 function viewOf(user: User): LoginMethodsView {
   const methods = loginMethods(user)
-  return { email: methods.email, emailIdentity: !!methods.emailIdentity, google: !!methods.google, googleEmail: methods.googleEmail,
+  return { phone: methods.phone, email: methods.email, emailIdentity: !!methods.emailIdentity, google: !!methods.google, googleEmail: methods.googleEmail,
     provider: typeof user.app_metadata.provider === 'string' ? user.app_metadata.provider : null, notice: loginMethodNotice(user) }
 }
 
@@ -32,7 +36,7 @@ const loginMethodsModel = replica({
   },
   persist: { maxBytes: 1024, maxEntries: 1 },
 })
-type Stage = 'idle' | 'verify' | 'email' | 'email-code' | 'unlink' | 'signout'
+type Stage = 'idle' | 'verify' | 'email' | 'email-code' | 'phone' | 'phone-code' | 'unlink' | 'signout'
 
 function maskPhoneLoginAddress(address: string) {
   const at = address.lastIndexOf('@')
@@ -53,9 +57,11 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const methods = reading.state === 'value' ? reading.value : null
   const [stage, setStage] = useState<Stage>('idle')
   const [action, setAction] = useState<Action>('email')
-  const [methodChoice, setMethod] = useState<'email' | 'google' | null>(null)
+  const [methodChoice, setMethod] = useState<Proof | null>(null)
   const [code, setCode] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const phoneOffered = useCapability('phone_sign_in')
   const [confirmation, setConfirmation] = useState<'new' | 'current'>('new')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -91,9 +97,10 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     if (action === 'link') {
       setGooglePending(true)
       try { await refreshed(await controller.linkGoogle()) } finally { setGooglePending(false) }
-    } else setStage(action === 'email' ? 'email' : 'unlink')
+    } else setStage(action === 'unlink' ? 'unlink' : action)
   }
-  const errorText = (reason: unknown) => reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`) : userVisibleAuthError(reason)
+  const errorText = (reason: unknown) => reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`)
+    : smsRefusal(reason)?.error ?? userVisibleAuthError(reason)
   const alert = error
   const button = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={onClick}>{label}</Button>
   // A method's own action: a phone gives it a line of its own, pressable across its whole width.
@@ -101,19 +108,30 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     className={mobile ? 'gg-phone-settings-action' : undefined} disabled={busy || disabled} onClick={onClick}>{label}</Button>
 
   const verificationRow = (methods: LoginMethodsView) => {
-    const prefersGoogle = methodChoice === 'google' || methodChoice === null && methods.provider === 'google'
-    const verificationMethod = methods.google && (prefersGoogle || !methods.emailIdentity) ? 'google' : 'email'
+    const offered: Proof[] = [methods.emailIdentity && 'email', methods.google && 'google', methods.phone && 'sms'].filter(Boolean) as Proof[]
+    // By default, the way the account was made.
+    const preferred = methodChoice ?? (methods.provider === 'google' ? 'google' : methods.provider === 'phone' ? 'sms' : 'email')
+    const verificationMethod = offered.includes(preferred) ? preferred : offered[0] ?? 'email'
+    const request = async (controller: AccountLinking) => {
+      await (verificationMethod === 'sms' ? controller.requestSmsVerification() : controller.requestVerification())
+      setSent(true)
+    }
+    const verify = async (controller: AccountLinking) => {
+      await (verificationMethod === 'sms' ? controller.verifySms(code) : controller.verifyEmail(code))
+      await verified(controller)
+    }
     return <SettingsRow layout="field" title={t('loginMethods.verifyTitle')} description={t('loginMethods.verifyNote')} control={<div className="flex w-full flex-col gap-2">
         <div className="flex flex-wrap gap-2">
           {methods.emailIdentity && button(t('loginMethods.byEmail'), () => { setMethod('email'); setSent(false); setCode('') }, verificationMethod === 'email')}
           {methods.google && accountGoogleAvailable() && button(t('loginMethods.byGoogle'), () => { setMethod('google'); setCode('') }, verificationMethod === 'google')}
+          {methods.phone && button(t('loginMethods.bySms'), () => { setMethod('sms'); setSent(false); setCode('') }, verificationMethod === 'sms')}
         </div>
-        {verificationMethod === 'email' ? <>
-          {button(t(sent ? 'loginMethods.resend' : 'loginMethods.sendCode'), () => { void run(async controller => { await controller.requestVerification(); setSent(true) }) })}
+        {verificationMethod !== 'google' ? <>
+          {button(t(sent ? 'loginMethods.resend' : 'loginMethods.sendCode'), () => { void run(request) })}
           {sent && <>
             <label htmlFor="account-verify-code">{t('loginMethods.code')}</label>
             <input id="account-verify-code" className="gg-settings-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
-            {button(t('loginMethods.verify'), () => { void run(async controller => { await controller.verifyEmail(code); await verified(controller) }) }, code.length !== 6)}
+            {button(t('loginMethods.verify'), () => { void run(verify) }, code.length !== 6)}
           </>}
         </> : button(t('loginMethods.byGoogle'), () => { void run(async controller => {
           setGooglePending(true)
@@ -126,11 +144,39 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     const actionLabel = t('loginMethods.changeEmail')
     return <LoginMethodValue label={label} value={current.email} mobile={mobile} action={methodAction(actionLabel, () => begin('email'), stage !== 'idle')} />
   }
+  // A change in progress: the check that it is the account's owner, then the number and its code.
+  const phoneStages = (current: LoginMethodsView) => <>
+    {stage === 'phone' && <SettingsRow layout="field" title={<label htmlFor="account-new-phone">{t('loginMethods.newPhone')}</label>} control={<div className="flex w-full flex-col gap-2">
+      <div className="gg-account-phone">
+        <span aria-hidden="true">+86</span>
+        <input id="account-new-phone" type="tel" inputMode="numeric" autoComplete="tel-national" className="gg-settings-input" value={spacedPhone(phone)} onChange={event => setPhone(phoneDigits(event.target.value))} />
+      </div>
+      {button(t('loginMethods.sendCode'), () => { void run(async controller => { await controller.changePhone(phone); setStage('phone-code'); setCode('') }) },
+        !isMainlandMobile(phone) || `86${phone}` === current.phone)}
+    </div>} />}
+    {stage === 'phone-code' && <SettingsRow layout="field" title={<label htmlFor="account-phone-code">{t('loginMethods.code')}</label>} description={t('loginMethods.phoneCodeNote', { phone: spacedPhone(phone) })} control={<div className="flex w-full flex-col gap-2">
+      <input id="account-phone-code" className="gg-settings-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
+      {button(t('loginMethods.confirmPhone'), () => { void run(async controller => { await controller.confirmPhone(phone, code); setPhone(''); await refreshed(true) }) }, code.length !== 6)}
+    </div>} />}
+  </>
+  const phoneMethod = (current: LoginMethodsView) => <LoginMethodValue label={t('loginMethods.phone')} mobile={mobile}
+    value={current.phone ? displayPhone(current.phone, mobile) : t('loginMethods.unlinked')}
+    action={methodAction(t(current.phone ? 'loginMethods.changePhone' : 'loginMethods.linkPhone'), () => begin('phone'), stage !== 'idle')} />
+  // An account made by phone has no email, so its number is the one way it signs in.
+  const byPhoneOnly = (current: LoginMethodsView) => Boolean(current.phone) && !current.email
+  const cancelRow = <SettingsRow control={button(t('loginMethods.cancel'), () => { setStage('idle'); setCode(''); setPhone(''); setError('') })} />
   const linkedMethods = (current: LoginMethodsView) => {
     const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
     const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
+    if (byPhoneOnly(current)) return <>
+      {phoneMethod(current)}
+      {stage === 'verify' && verificationRow(current)}
+      {phoneStages(current)}
+      {stage !== 'idle' && stage !== 'signout' && cancelRow}
+    </>
     return <>
       {emailMethod(current)}
+      {phoneOffered && phoneMethod(current)}
       <LoginMethodValue label="Google" mobile={mobile} value={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
         action={current.google ? methodAction(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
           : accountGoogleAvailable() ? methodAction(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
@@ -166,12 +212,14 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
             throw reason
           }
         }) })} />}
-      {stage !== 'idle' && stage !== 'signout' && <SettingsRow control={button(t('loginMethods.cancel'), () => { setStage('idle'); setCode(''); setError('') })} />}
+      {phoneStages(current)}
+      {stage !== 'idle' && stage !== 'signout' && cancelRow}
       {googlePending && <Button type="button" variant="ghost" size="sm" onClick={() => { void cancelAccountGoogle() }}>{t('loginMethods.cancelGoogle')}</Button>}
     </>
   }
 
-  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={t('loginMethods.intro')}
+  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}
+    note={methods && byPhoneOnly(methods) ? undefined : t('loginMethods.intro')}
     footer={<>
       {alert && <SettingsNote role="alert" tone="danger">{alert}</SettingsNote>}
       {message && <SettingsNote role="status">{message}</SettingsNote>}

@@ -550,6 +550,20 @@ export default {
     "welcome": "欢迎来到{{brand}}",
     "subtitle": "登录你的账号，开始与 AI 协作",
     "emailLabel": "邮箱",
+    "phone": {
+      "label": "手机号",
+      "placeholder": "手机号",
+      "usePhone": "用手机号登录",
+      "useEmail": "用邮箱登录",
+      "invalid": "请填写中国大陆手机号",
+      "linkHint": "已有邮箱账号？请先用邮箱登录，再到账号页绑定手机号。",
+      "change": "换手机号",
+      "checkDigits": "验证码不正确，请检查短信中的 6 位数字后重试",
+      "tooSoon": "请 {{seconds}} 秒后再试",
+      "limitMinutes": "发送太频繁，请 {{minutes}} 分钟后再试",
+      "limitHours": "发送太频繁，请 {{hours}} 小时后再试",
+      "smsUnavailable": "短信暂时发不出去，请稍后重试"
+    },
     "signup": {
       "start": "新用户注册",
       "back": "返回登录",

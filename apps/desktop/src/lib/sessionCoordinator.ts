@@ -1,5 +1,6 @@
 import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
 import { AccountKeptError } from './accountKeptError'
@@ -130,7 +131,7 @@ function isPermanentAuthError(value: unknown): boolean {
 }
 function userFromSession(session: Session): AuthUser {
   const user = session.user
-  return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: edition.accountKind(user.app_metadata) }
+  return { id: user.id, email: accountEmail(user.email), nickname: '', identityPending: true, accountKind: edition.accountKind(user.app_metadata) }
 }
 /** The same person: what was read about them carries over. */
 function sameIdentity(current: SessionCoordinatorSnapshot, next: Session): boolean {
@@ -958,7 +959,7 @@ export class SessionCoordinator {
     this.resumeUnsubscribe?.(); this.resumeUnsubscribe = null
   }
 }
-const hostSessionOf = (session: Session): HumanAuthSession => ({ user_id: session.user.id, email: session.user.email ?? null,
+const hostSessionOf = (session: Session): HumanAuthSession => ({ user_id: session.user.id, email: accountEmail(session.user.email) || null,
   access_token: session.access_token, refresh_token: session.refresh_token,
   refresh_owner: 'desktop', updated_at: new Date().toISOString() })
 async function writeHostMirror(session: Session): Promise<void> {

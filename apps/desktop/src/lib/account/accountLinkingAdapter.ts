@@ -60,6 +60,7 @@ async function revokeTemporary(session: Session): Promise<void> {
 function accountError(error: unknown): unknown {
   const code = (error as { code?: string } | null)?.code
   if (code && ['email_exists', 'user_already_exists', 'identity_already_exists'].includes(code)) return new AccountLinkingError('occupied')
+  if (code === 'phone_exists') return new AccountLinkingError('phoneOccupied')
   if (code === 'manual_linking_disabled') return new AccountLinkingError('linkingUnavailable')
   return error
 }
@@ -171,6 +172,33 @@ export function createAccountLinking(userId: string): AccountLinking {
       // Revoke only this newly issued verification session, including a wrong-account result.
       try { sameOwner(userId, data.session.user); return data.session.user }
       finally { await revokeTemporary(data.session) }
+    }),
+    requestSmsOtp: phone => exclusively(async () => {
+      const { error } = await accountAuth().signInWithOtp({ phone, options: { shouldCreateUser: false } })
+      if (error) throw error
+    }),
+    verifySmsOtp: (phone, token) => exclusively(async () => {
+      const { data, error } = await accountAuth().verifyOtp({ phone, token, type: 'sms' })
+      if (error) throw error
+      if (!data.session) throw new AccountLinkingError('verifyRequired')
+      // Revoke only this newly issued verification session, including a wrong-account result.
+      try { sameOwner(userId, data.session.user); return data.session.user }
+      finally { await revokeTemporary(data.session) }
+    }),
+    changePhone: phone => exclusively(async () => {
+      await seed(userId)
+      const { data, error } = await accountAuth().updateUser({ phone })
+      if (error) throw accountError(error)
+      sameOwner(userId, data.user)
+    }),
+    confirmPhone: (phone, token) => exclusively(async () => {
+      const { data, error } = await accountAuth().verifyOtp({ phone, token, type: 'phone_change' })
+      if (error) throw accountError(error)
+      if (!data.user?.id) throw new AccountLinkingError('verifyRequired')
+      try { sameOwner(userId, data.user) }
+      catch (reason) { if (data.session) await revokeTemporary(data.session); throw reason }
+      if (data.session) await sessionCoordinator.acceptInteractiveSession(sessionCoordinator.beginInteractiveLogin(), data.session)
+      return data.user
     }),
     reverifyGoogle: () => googleAccountFlow(userId, false),
     linkGoogle: () => googleAccountFlow(userId, true),

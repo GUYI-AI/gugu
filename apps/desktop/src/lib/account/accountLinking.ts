@@ -1,4 +1,6 @@
 import type { User, UserIdentity } from '@supabase/supabase-js'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
+import { internationalPhone, isMainlandMobile } from '../phoneNumber'
 
 const ACCOUNT_REVERIFICATION_MS = 10 * 60_000
 export type LoginMethodChange = 'google-linked' | 'google-unlinked'
@@ -6,22 +8,24 @@ export type LoginMethodNotice = { id: string; kind: LoginMethodChange; at: strin
 export const LOGIN_METHOD_NOTICE_KEY = 'gugu_login_method_change'
 
 export class AccountLinkingError extends Error {
-  constructor(readonly code: 'ownerChanged' | 'verifyRequired' | 'sameEmail' | 'alreadyLinked' | 'missingGoogle' | 'invalidEmail' | 'unsupportedIdentities' | 'signOutFailed' | 'occupied' | 'linkingUnavailable' | 'googleCancelled' | 'googleFailed' | 'googleEmailUnavailable') {
+  constructor(readonly code: 'ownerChanged' | 'verifyRequired' | 'sameEmail' | 'alreadyLinked' | 'missingGoogle' | 'invalidEmail' | 'unsupportedIdentities' | 'signOutFailed' | 'occupied' | 'linkingUnavailable' | 'googleCancelled' | 'googleFailed' | 'googleEmailUnavailable' | 'phoneOccupied') {
     super(code)
   }
 }
 
-export function loginMethods(user: User): { email: string; emailIdentity: UserIdentity | null; google: UserIdentity | null; googleEmail: string } {
+/** `phone` is Auth's form, digits without the plus. An account made by phone has no email. */
+export function loginMethods(user: User): { email: string; emailIdentity: UserIdentity | null; google: UserIdentity | null; googleEmail: string; phone: string } {
   const identities = user.identities?.filter(identity => identity.provider === 'google') ?? []
   if (identities.length > 1) throw new AccountLinkingError('unsupportedIdentities')
   const google = identities[0] ?? null
-  return { email: user.email ?? '', emailIdentity: user.identities?.find(identity => identity.provider === 'email') ?? null,
-    google, googleEmail: typeof google?.identity_data?.email === 'string' ? google.identity_data.email : '' }
+  const email = accountEmail(user.email)
+  return { email, emailIdentity: (email && user.identities?.find(identity => identity.provider === 'email')) || null,
+    google, googleEmail: typeof google?.identity_data?.email === 'string' ? google.identity_data.email : '', phone: user.phone ?? '' }
 }
 
 function fingerprint(user: User): string {
-  const { email, emailIdentity, google } = loginMethods(user)
-  return JSON.stringify([user.id, email.toLowerCase(), emailIdentity?.identity_id ?? null, google?.id ?? null, google?.identity_id ?? null])
+  const { email, emailIdentity, google, phone } = loginMethods(user)
+  return JSON.stringify([user.id, email.toLowerCase(), emailIdentity?.identity_id ?? null, google?.id ?? null, google?.identity_id ?? null, phone])
 }
 
 export function loginMethodNotice(user: User): LoginMethodNotice | null {
@@ -42,6 +46,11 @@ interface AccountLinkingDeps {
   changeEmail(email: string): Promise<User>
   confirmEmail(email: string, token: string): Promise<User | null>
   unlinkGoogle(identity: UserIdentity): Promise<void>
+  /** Numbers here are international (+86…). */
+  requestSmsOtp(phone: string): Promise<void>
+  verifySmsOtp(phone: string, token: string): Promise<User>
+  changePhone(phone: string): Promise<void>
+  confirmPhone(phone: string, token: string): Promise<User>
   pendingUnlink(): boolean
   recordChange(kind: LoginMethodChange): Promise<boolean>
   signOutAll(): Promise<void>
@@ -81,6 +90,35 @@ export class AccountLinking {
     const after = await this.read()
     if (fingerprint(after) !== fingerprint(before)) throw new AccountLinkingError('verifyRequired')
     this.proof = { fingerprint: fingerprint(after), at: this.now() }
+  }
+  async requestSmsVerification(): Promise<void> {
+    const { phone } = loginMethods(await this.read())
+    if (!phone) throw new AccountLinkingError('verifyRequired')
+    await this.deps.requestSmsOtp(`+${phone}`)
+    this.assertOwner()
+  }
+  async verifySms(token: string): Promise<void> {
+    const before = await this.read(), { phone } = loginMethods(before)
+    if (!phone) throw new AccountLinkingError('verifyRequired')
+    const verified = await this.deps.verifySmsOtp(`+${phone}`, token)
+    this.assertOwner(verified)
+    const after = await this.read()
+    if (fingerprint(after) !== fingerprint(before)) throw new AccountLinkingError('verifyRequired')
+    this.proof = { fingerprint: fingerprint(after), at: this.now() }
+  }
+  /** Sends the new number its code; `confirmPhone` puts it on the account. */
+  async changePhone(digits: string): Promise<void> {
+    await this.verified()
+    if (!isMainlandMobile(digits)) throw new Error('not a mainland mobile number')
+    await this.deps.changePhone(internationalPhone(digits))
+    this.assertOwner()
+  }
+  async confirmPhone(digits: string, token: string): Promise<void> {
+    await this.verified()
+    const changed = await this.deps.confirmPhone(internationalPhone(digits), token)
+    this.assertOwner(changed)
+    if (`+${changed.phone}` !== internationalPhone(digits)) throw new AccountLinkingError('verifyRequired')
+    this.proof = null
   }
   async verifyGoogle(): Promise<void> {
     const before = await this.read()
