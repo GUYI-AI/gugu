@@ -132,12 +132,21 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
       this._history.push(this._historyEntry(viewId, params ?? this.viewParamsStore[viewId] ?? ({} as WrapParams<T>)));
     }
     this._applyNavigation(viewId, params);
+    // A session is recorded once it is on screen: one the guard turns away is no place to come back to.
+    if (viewId === 'session' && this.currentViewId === 'session') {
+      const { projectId, sessionId } = this.viewParamsStore.session as WrapParams<'session'>;
+      this._history.visitSession(projectId, sessionId);
+    }
   }
 
   // 后退回到的是**位置**,不是当时那次意图:历史条目会被原样重放
   // (`applyHistoryEntry` → `_applyNavigation(viewId, entry.params)`),意图录进去就等于
   // 给它开了一条绕过「离开即作废」的后门 —— 用户明明把抽屉关掉了,按一下后退它又回来。
   private _historyEntry<T extends ViewId>(viewId: T, params: WrapParams<T>): HistoryEntry {
+    if (viewId === 'session') {
+      const { projectId, sessionId } = params as WrapParams<'session'>;
+      return { kind: 'tab', projectId, sessionId };
+    }
     return { kind: 'view', viewId, params: this._withoutTransientKeys(viewId, params), place: this._placeOf(viewId, params) };
   }
 

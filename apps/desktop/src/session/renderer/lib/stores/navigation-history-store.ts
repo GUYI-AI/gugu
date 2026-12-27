@@ -6,18 +6,13 @@ const MAX_STACK_SIZE = 50;
 export type HistoryEntry =
   /** `place`: where inside the view (view-registry `placeParams`); visits to different places are different steps. */
   | { kind: 'view'; viewId: ViewId; params: WrapParams<ViewId>; place?: string }
-  | { kind: 'tab'; projectId: string; sessionId: string; tabId: string };
+  /** A visit to a session, at the tab it showed; no `tabId` while the session has not shown one yet. */
+  | { kind: 'tab'; projectId: string; sessionId: string; tabId?: string };
 
 function entriesEqual(a: HistoryEntry, b: HistoryEntry): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'view' && b.kind === 'view') {
     if (a.viewId !== b.viewId || a.place !== b.place) return false;
-    // The session view is parameterized by sessionId — different sessions are distinct entries.
-    if (a.viewId === 'session') {
-      const ap = a.params as { sessionId?: string };
-      const bp = b.params as { sessionId?: string };
-      return ap.sessionId === bp.sessionId;
-    }
     return true;
   }
   if (a.kind === 'tab' && b.kind === 'tab') {
@@ -48,6 +43,8 @@ export class NavigationHistoryStore {
 
   /** Set to true while back/forward is being applied. Suppresses push(). */
   private navigating = false;
+  /** The tab each session last showed: a return to a session is a step at that tab. */
+  private readonly shownTabs = new Map<string, string>();
 
   constructor() {
     makeAutoObservable(this, {
@@ -60,6 +57,7 @@ export class NavigationHistoryStore {
   forgetAccount(): void {
     this.entries = [];
     this.index = -1;
+    this.shownTabs.clear();
   }
 
   get canGoBack(): boolean {
@@ -76,6 +74,15 @@ export class NavigationHistoryStore {
     // Skip if identical to current entry (e.g. rapid re-activation of same tab)
     const current = this.entries[this.index];
     if (current && entriesEqual(current, entry)) return;
+    if (current?.kind === 'tab' && entry.kind === 'tab' && current.sessionId === entry.sessionId) {
+      // The session you are already on, named without a tab, is no new step.
+      if (entry.tabId === undefined) return;
+      // The visit now has its first tab: the same step.
+      if (current.tabId === undefined) {
+        this.entries[this.index] = entry;
+        return;
+      }
+    }
 
     // Truncate forward stack
     this.entries.splice(this.index + 1);
@@ -87,6 +94,17 @@ export class NavigationHistoryStore {
     } else {
       this.index++;
     }
+  }
+
+  /** A session came on screen: a step, whether or not it has been on screen before. */
+  visitSession(projectId: string, sessionId: string): void {
+    this.push({ kind: 'tab', projectId, sessionId, tabId: this.shownTabs.get(sessionId) });
+  }
+
+  /** A session shows another tab. A step only when you are looking at that session. */
+  showSessionTab(projectId: string, sessionId: string, tabId: string, looking: boolean): void {
+    this.shownTabs.set(sessionId, tabId);
+    if (looking) this.push({ kind: 'tab', projectId, sessionId, tabId });
   }
 
   /**

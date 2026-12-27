@@ -13,7 +13,7 @@ export function applyHistoryEntry(entry: HistoryEntry): void {
       projectId: entry.projectId,
       sessionId: entry.sessionId,
     });
-    getSessionView(entry.projectId, entry.sessionId)?.activePane.setActiveTab(entry.tabId);
+    if (entry.tabId) getSessionView(entry.projectId, entry.sessionId)?.activePane.setActiveTab(entry.tabId);
   }
 }
 

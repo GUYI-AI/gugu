@@ -37,3 +37,16 @@ it('disables an observed Forward when only the next session goes away', () => {
     stop();
   }
 });
+
+it('a visit to a session is one step: its first tab fills it in, a later tab is a step of its own', () => {
+  const history = new NavigationHistoryStore();
+  history.visitSession('p', 'a');
+  history.showSessionTab('p', 'a', 'chat', true);
+  expect(history.entries).toEqual([{ kind: 'tab', projectId: 'p', sessionId: 'a', tabId: 'chat' }]);
+  history.showSessionTab('p', 'a', 'file', true);
+  history.visitSession('p', 'a');
+  expect(history.entries.map((entry) => entry.kind === 'tab' && entry.tabId)).toEqual(['chat', 'file']);
+  history.visitSession('p', 'b');
+  history.visitSession('p', 'a');
+  expect(history.entries.at(-1)).toEqual({ kind: 'tab', projectId: 'p', sessionId: 'a', tabId: 'file' });
+});
