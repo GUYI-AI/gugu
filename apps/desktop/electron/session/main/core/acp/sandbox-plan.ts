@@ -6,7 +6,6 @@ import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agent
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
 import { asRoot, boxSupported } from '@gugu/session-runtime/box';
 import { eq, inArray } from 'drizzle-orm';
-import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { prepareSandboxHome, sandboxConfigFolder, sandboxConfigPin, sandboxDenyWrite } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
@@ -36,22 +35,17 @@ function requireHarnessSandbox(providerId: string): HarnessSandbox {
 
 /**
  * @@@sandbox-at-birth - whether a new session runs in the sandbox, decided here once and kept in its config; nothing
- * changes it later. Under a sandboxed session (whoever started it, or whoever it is placed under) it always does; else as
- * asked, else as the harness's switch says for new sessions. Throws, in words for whoever asked, instead of starting it
- * outside a sandbox it should be in.
+ * changes it later. Under a sandboxed session (whoever started it, or whoever it is placed under) it always does; else only
+ * when asked. Throws, in words for whoever asked, instead of starting it outside a sandbox it should be in.
  */
 export async function sandboxAtBirth(input: {
   providerId: string; runtime: SessionRuntime; asked?: boolean; above?: readonly (string | null | undefined)[];
-  /** Its records are in the engine's own folder, which a sandbox does not read: the harness's switch, for new sessions, is not for it. */
-  imported?: boolean;
 }): Promise<true | undefined> {
   const inherited = await sessionSandboxed(...input.above ?? []);
   if (inherited && input.asked === false) throw new Error(SANDBOX_STAYS_ON);
-  if (!inherited && !(input.asked ?? (!input.imported && (await readProviderSettings(input.providerId))?.sandbox))) return undefined;
+  if (!inherited && !input.asked) return undefined;
   requireHarnessSandbox(input.providerId);
-  if (input.runtime !== 'acp') {
-    throw new Error(sessionHostCopy().sandbox[inherited || input.asked ? 'chatOnly' : 'terminalDefault']);
-  }
+  if (input.runtime !== 'acp') throw new Error(sessionHostCopy().sandbox.chatOnly);
   return true;
 }
 

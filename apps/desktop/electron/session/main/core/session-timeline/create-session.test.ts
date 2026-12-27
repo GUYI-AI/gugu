@@ -393,6 +393,12 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
     expect(state.createParams[1]).not.toHaveProperty('birthGroup');
   });
 
+  it.each([[true, true], [false, undefined], [undefined, undefined]] as const)('a phone asking for the sandbox (%s) is what the new session is born with', async (sandbox, born) => {
+    await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi', sessionView: 'general', sandbox }, { ensureAgentInstalled: async () => {} });
+    const { initialSession } = (state.createParams[0] as unknown as { sessionConfig: { initialSession: { sandbox?: boolean } } }).sessionConfig;
+    expect(initialSession.sandbox).toBe(born);
+  });
+
   // GUYI-AI/gugu#446 手机在项目里派任务:首句落成那个群里的 Agent 卡(稳定 id 回给手机),agent 坐任务座位。
   it('派任务:首句带上卡的稳定 id 与派出的群,进群坐任务座位,卡的 id 回给发起方', async () => {
     const result = await createSession(
