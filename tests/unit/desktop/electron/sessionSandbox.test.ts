@@ -21,7 +21,7 @@ beforeEach(async () => {
   await writeFile(join(root, 'shared/auth.json'), '{}')
   await writeFile(join(root, 'secret.txt'), 's')
   await symlink(join(root, 'secret.txt'), join(project, 'link.txt'))
-  plan = { write: [project, config], read: [], hide: [join(root, 'shared')], loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }
+  plan = { write: [project, config], read: [], denyWrite: [], hide: [join(root, 'shared')], loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }
   await mkdir(plan.handed)
   plan.read.push(plan.handed)
 })

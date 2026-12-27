@@ -8,7 +8,7 @@ import { asRoot, boxSupported } from '@gugu/session-runtime/box';
 import { eq, inArray } from 'drizzle-orm';
 import { readProviderSettings } from '@main/core/agents/agent-spawn-env';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { prepareSandboxHome, sandboxConfigRoot } from '@main/core/sessions/sandbox-home';
+import { prepareSandboxHome, sandboxConfigRoot, sandboxDenyWrite } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
@@ -93,6 +93,7 @@ export async function planSandbox(
     write: [project, config, tmp!],
     // The person's skills and instructions, and what Gugu wrote for this start.
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
+    denyWrite: sandboxDenyWrite(project),
     hide: shared,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,

@@ -5,7 +5,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { boxedGit } from '@gugu/session-runtime/box';
 import { sql } from 'drizzle-orm';
 import { sessionHostCopy } from '@main/core/host-copy';
-import { sandboxFolder } from '@main/core/sessions/sandbox-home';
+import { sandboxDenyWrite, sandboxFolder } from '@main/core/sessions/sandbox-home';
 import { getGitExecutable } from '@main/core/utils/exec';
 import { db } from '@main/db/client';
 import { sessions, workspaces } from '@main/db/schema';
@@ -49,7 +49,7 @@ export async function gitProgram(folder: string): Promise<string> {
   const git = getGitExecutable(), sandboxes = sandboxesAt(folder);
   if (!sandboxes.length) return git;
   const own = sandboxes.filter((path) => isIn(folder, path)).sort((a, b) => b.length - a.length).slice(0, 1);
-  const place = { write: own, read: await repositoryOutside(folder, own[0]) }, key = JSON.stringify(place);
+  const place = { write: own, read: await repositoryOutside(folder, own[0]), denyWrite: own.flatMap(sandboxDenyWrite) }, key = JSON.stringify(place);
   let launcher = launchers.get(key);
   if (!launcher) {
     const file = sandboxFolder(`git-${createHash('sha256').update(key).digest('hex').slice(0, 16)}`);

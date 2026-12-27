@@ -30,6 +30,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
   return {
     write: [join(root, 'project'), join(root, 'config'), tmp],
     read: [handed, join(root, 'packages')],
+    denyWrite: [join(root, 'project/.gugu.json')],
     hide: [join(root, 'shared')],
     loopback: ['127.0.0.1:34201'],
     tmp,
@@ -84,6 +85,8 @@ describe('boxed', () => {
     const scope = createScope();
     const plan = await sandboxPlan();
     await mkdir(join(root, 'shared'));
+    await mkdir(join(root, 'project'), { recursive: true });
+    await writeFile(join(root, 'project/.gugu.json'), '{}');
     const spawn = { ...launch(), release: vi.fn() };
     const result = await boxed(spawn, plan, scope, load);
 
@@ -102,6 +105,7 @@ describe('boxed', () => {
       filesystem: { denyRead: string[]; allowRead: string[]; allowWrite: string[]; denyWrite: string[] };
     };
     expect(filesystem.allowWrite).toEqual(plan.write);
+    expect(filesystem.denyWrite).toEqual(plan.denyWrite);
     expect(filesystem.denyRead).toEqual(expect.arrayContaining([tmpdir(), join(root, 'shared')]));
     // Everything at the top of the disk but the system's own folders, whatever it is called there.
     const top = (await readdir('/')).map((name) => `/${name}`);
@@ -156,7 +160,7 @@ describe('boxed', () => {
     const { srt, load } = fakeSrt();
     vi.resetModules();
     const { boxedGit } = await import('./box');
-    const launcher = await boxedGit(join(root, 'launcher'), program, { write: [project], read: [join(root, 'elsewhere/.git')] }, (await sandboxPlan()).failed, load);
+    const launcher = await boxedGit(join(root, 'launcher'), program, { write: [project], read: [join(root, 'elsewhere/.git')], denyWrite: [] }, (await sandboxPlan()).failed, load);
     const given = ['log', '--format=%H a  b', "it's", '$HOME "x" \\', '', '文件 1.txt', '*'];
     expect(execFileSync(launcher, given, { cwd: project, encoding: 'utf8' })).toBe(`${project}\n${given.map((one) => `[${one}]\n`).join('')}`);
     const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowWrite: string[]; allowRead: string[] } };

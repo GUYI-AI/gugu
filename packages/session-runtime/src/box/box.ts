@@ -19,7 +19,7 @@ import { NOT_INTERNET, onInternet } from './network';
  * @@@box - the one place an engine is put inside srt (sandbox-runtime), and the one that knows how systems differ.
  *
  * No plan (the sandbox is off) returns the very spawn it was given and never loads srt. With one, the engine and every
- * command it runs can write the plan's folders, read those plus the programs themselves, reach the internet and Gugu's
+ * command it runs can write the plan's folders (but for its `denyWrite`), read those plus the programs themselves, reach the internet and Gugu's
  * own local services, and use local ports as srt's `allowLocalBinding` has it. Those services hold the real model keys, so
  * no real key is inside. Whatever stops the box from starting fails the launch; it never runs without one instead.
  */
@@ -160,7 +160,7 @@ async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
 const quote = (part: string) => `'${part.replaceAll("'", `'\\''`)}'`;
 
 /** The command that runs this one inside. */
-async function wrapped(srt: Srt, command: string, cwd: string, { write, read, hide }: Pick<AgentSandboxPlan, 'write' | 'read' | 'hide'>, commandId?: string): Promise<readonly [string, ...string[]]> {
+async function wrapped(srt: Srt, command: string, cwd: string, { write, read, denyWrite, hide }: Pick<AgentSandboxPlan, 'write' | 'read' | 'denyWrite' | 'hide'>, commandId?: string): Promise<readonly [string, ...string[]]> {
   // srt runs helpers of its own inside: from its package folder, and through sockets in the temp folder.
   const srtEntry = createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime');
   const srtOwn = [srtEntry.slice(0, srtEntry.lastIndexOf(`${sep}dist${sep}`)), srt.getLinuxHttpSocketPath(), srt.getLinuxSocksSocketPath()].filter((path): path is string => !!path);
@@ -168,7 +168,7 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, hi
     denyRead: [...await privateFolders(await realpath(homedir())), ...existing(hide)],
     allowRead: [...write, ...read, ...srtOwn, ...existing(here().needed)],
     allowWrite: [...write],
-    denyWrite: [],
+    denyWrite: [...here().ruled(denyWrite)],
   } }, undefined, cwd, commandId ? { commandId } : undefined);
   const [program, ...args] = here().closed(argv);
   if (!program) throw new Error('srt returned no command');
@@ -179,7 +179,7 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, hi
  * Makes `launcher`: a program that is this git, inside. What the project's settings have git run then runs inside too, and can
  * do there what the agent can (git-lfs writes in the repository), with the person's own git settings to read.
  */
-export async function boxedGit(launcher: string, git: string, place: Pick<AgentSandboxPlan, 'write' | 'read'>, words: Words, load: SrtLoader = loadSrt): Promise<string> {
+export async function boxedGit(launcher: string, git: string, place: Pick<AgentSandboxPlan, 'write' | 'read' | 'denyWrite'>, words: Words, load: SrtLoader = loadSrt): Promise<string> {
   const srt = await startSrt(load, words), home = homedir();
   await here().prepare(process.env);
   const settings = here().ruled([join(home, '.gitconfig'), join(home, '.config/git')]);
