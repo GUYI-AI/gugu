@@ -18,3 +18,13 @@ it.each([
   await harness.render(<CallBadge count={1} latest={call(id)} />)
   expect(harness.container.querySelector('a')?.getAttribute('href')).toBe(href)
 })
+
+it('retains the phone limit and fits three digits on desktop', async () => {
+  await harness.render(<CallBadge count={222} mobile />)
+  expect(harness.container.textContent).toBe('99+')
+  expect(harness.container.querySelector('[data-chat-count]')).toBeNull()
+  await harness.render(<CallBadge count={222} />)
+  expect(harness.container.querySelector('[data-chat-count]')?.textContent).toBe('222')
+  await harness.render(<CallBadge count={1000} latest={call('message')} />)
+  expect(harness.container.querySelector('a [data-chat-count]')?.textContent).toBe('…')
+})

@@ -29,8 +29,8 @@ const conversation = [
     { kind: 'thinking', id: id(1, 'thinking:t'), seq: 1, text: 'They want the whole suite. '.repeat(20), status: 'done' },
     step(1, 'tool:a'), said(1, 'message:mid', 'Running them now.'), step(1, 'tool:b', { status: 'error', outputText: 'exit 1' }), said(1, 'message:r', 'One test fails: the date one.')]),
   // Another agent writes; the agent works, answers it, and has nothing to say here.
-  turn(2, [delivery(2, 'How far along is the release? '.repeat(30)), step(2, 'tool:a'), send(2, 'Two items left, both small. '.repeat(30)), said(2, 'message:silent', '[NO_REPLY]')]),
-  turn(3, [delivery(3, 'Thanks. '.repeat(40)), send(3, 'You are welcome. '.repeat(20)), said(3, 'message:silent', '[NO_REPLY]')]),
+  turn(2, [delivery(2, 'How far along is the release? '.repeat(30)), step(2, 'tool:a'), send(2, 'Two items left, both small. '.repeat(30))]),
+  turn(3, [delivery(3, 'Thanks. '.repeat(40)), send(3, 'You are welcome. '.repeat(20))]),
   // The person again.
   turn(4, [{ kind: 'message', id: id(4, 'message:u'), seq: 0, role: 'user', text: 'And now?' }, step(4, 'tool:a'), said(4, 'message:r', 'All green.')]),
 ];

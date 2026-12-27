@@ -958,7 +958,6 @@ function renderShellBody(view: ShellView) {
         display: 'flex',
         flexDirection: mobile ? 'column' : 'row',
         boxShadow: 'none',
-        background: mobile ? 'transparent' : 'var(--shell-bg)',
       }}
     >
       {/* 会话页常驻不卸载:会话页子应用启动重(14MB bundle + 运行时初始化),切走即销毁 →

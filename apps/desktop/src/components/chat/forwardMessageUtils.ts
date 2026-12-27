@@ -58,7 +58,7 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
     && !(chat.kind === 'dm' && !!q.retiredAssistantId && chat.peer_user_id === q.retiredAssistantId)
     && (q.empty || isChatListed(chat, { identitiesById: q.identitiesById, activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) })))
   const byId = new Map(listed.map((chat) => [chat.id, chat]))
-  return conversationItems(listed.map((chat) => [chat.id, chatSummaryOf(chat, q.displayName(chat))]), (id, _chat, name) => avatarFace(chatAvatar(byId.get(id)!, name, q.identitiesById)))
+  return conversationItems(listed.map((chat) => [chat.id, chatSummaryOf(chat, q.displayName(chat))]), (id, chat, name) => avatarFace(chatAvatar(byId.get(id)!, name, q.identitiesById), chat.sourceChatId))
 }
 
 /**

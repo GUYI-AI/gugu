@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { labelOfDisplayStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
-import { groupAvatarColorIndex, groupAvatarDefaultText, groupAvatarSvg, groupAvatarThemeColors } from '@gugu/core/shared/ui/groupAvatar'
+import { useMobileShell } from '../hooks/useMobileShell'
+import { desktopGroupAvatarColors, groupAvatarColorIndex, groupAvatarSvg, groupAvatarThemeColors } from '@gugu/core/shared/ui/groupAvatar'
 import { faceImageUrl, identityFace } from '../lib/identityFace'
 import { useAvatarTheme } from '../lib/avatarTheme'
 import { AgentContactStatusMark } from './AgentContactStatusMark'
@@ -89,10 +90,7 @@ export function Avatar({
     justifyContent: 'center',
   }
 
-  // One object per face: a new `__html` object makes React write the markup again, and a press that spans that write
-  // loses its click.
   const groupFace = face.kind === 'group' || (variant === 'group' && !!identityKey && face.kind === 'picture' && imgFailed)
-  const groupFaceMarkup = useMemo(() => (groupFace ? { __html: groupAvatarSvg({ ...groupAvatarThemeColors(groupAvatarColorIndex(identityKey)), text: groupAvatarDefaultText(name), px, label: name }) } : undefined), [groupFace, identityKey, name, px])
 
   return (
     <div style={frameStyle} data-agent={agent ? '' : undefined}>
@@ -120,8 +118,7 @@ export function Avatar({
         ? <span data-avatar-matte style={matteStyle}>{img}</span>
         : img
     }
-    if (groupFace) return <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }}
-      dangerouslySetInnerHTML={groupFaceMarkup} />
+    if (groupFace) return <DefaultGroupFace id={identityKey} name={name} px={px} />
     // 外层悬停卡已说名字，再加原生 title 会叠出两个浮层。头像把读屏名字放在 alt。
     // 没设头像是正常空态，只有已设头像加载失败或无效才进错误态。
     const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
@@ -132,6 +129,16 @@ export function Avatar({
     return <span data-avatar-empty data-avatar-error={avatarError ? '' : undefined}
       aria-label={`${name || 'Avatar'} unavailable`} style={emptyStyle} />
   }
+}
+
+function DefaultGroupFace({ id, name, px }: { id: string; name: string; px: number }) {
+  const mobile = useMobileShell()
+  // Replacing the SVG during a press loses the click.
+  const markup = useMemo(() => {
+    const colors = mobile ? groupAvatarThemeColors(groupAvatarColorIndex(id)) : desktopGroupAvatarColors(id)
+    return { __html: groupAvatarSvg({ ...colors, text: name, px, label: name }) }
+  }, [id, name, px, mobile])
+  return <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }} dangerouslySetInnerHTML={markup} />
 }
 
 function useAvatarFace(

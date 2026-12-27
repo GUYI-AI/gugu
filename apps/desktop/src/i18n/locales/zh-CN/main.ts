@@ -349,7 +349,6 @@ export default {
     },
   },
   "agentWatch": {
-    "backgroundWatch": "咕咕正在监控 {{count}} 台机器",
     "projects": {
       "title": "文件夹",
       "loading": "正在读取文件夹…",
@@ -724,7 +723,6 @@ export default {
       "notificationsTurnOn": "开启通知",
       "notificationsSound": "提示音",
       "notificationsSoundAria": "开启通知提示音",
-      "notificationsAndroidReceiving": "咕咕正在接收新消息",
       "notificationsTest": "系统横幅",
       "notificationsTestAction": "发送测试通知",
       "notificationsTestAria": "发送一条测试通知",
@@ -939,6 +937,7 @@ export default {
     "spaceKept": "还在原来的账号。刚登录的账号已放进账号菜单，任务结束后可以从那里切换。",
     "spaceList": "这台电脑上登录的账号",
     "spaceSwitch": "切换账号",
+    "spaceSignInAnother": "登录另一个账号",
     "back": "返回",
     "chats": "对话",
     "contacts": "联系人",

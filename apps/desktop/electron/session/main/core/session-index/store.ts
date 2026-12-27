@@ -3,14 +3,12 @@ import { createHash } from 'node:crypto';
 import { closeSync, openSync, statSync } from 'node:fs';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { messageReferenceId } from '@gugu/session-core/acp/client';
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview';
 
 export const sessionIndexPath = (database: string) => `${database}.session-search.sqlite`;
 
-function searchText(text: string): string | null {
-  if (isGuguSilence(text)) return null;
+function searchText(text: string): string {
   return readDeliveryEnvelope(text)?.body ?? text;
 }
 

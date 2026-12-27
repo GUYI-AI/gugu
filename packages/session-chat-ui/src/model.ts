@@ -545,10 +545,6 @@ export type TurnProcessItem = {
   /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
   toggleId?: string;
   turnId: string;
-  /** This segment explicitly chose silence; a status label, never an assistant reply. */
-  silent?: boolean;
-  /** Existing completion copy content, shown inline only for explicit silence. */
-  silentCopyText?: string;
   /** A retained acknowledgement with no expandable agent activity. */
   empty?: boolean;
   /**
