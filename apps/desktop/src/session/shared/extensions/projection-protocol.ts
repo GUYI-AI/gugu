@@ -1,6 +1,6 @@
 import { projectionTarget, type ProjectionTarget, type ProjectionPresentationPacket } from './projection-presentation';
 
-/** Local preview feed and shared input semantics. Remote video uses the media track, never this bitmap feed. */
+/** The preview feed of still frames, for a page on this computer or another, and shared input semantics. */
 const PROJECTION_TEXT_LENGTH = 64 * 1024;
 export const PROJECTION_NOT_SENT = 'Input was not sent. Refresh the view and try again.';
 export const PROJECTION_UNCONFIRMED = 'Input may have been applied. Check the target before trying again.';
