@@ -1726,7 +1726,7 @@ export class SessionManager implements InboundRouter {
     voiceCallId?: string;
     voiceCallActive?: boolean;
     voiceCallPrompt?: string;
-    credentialRefusal?: string | null;
+    credentialRefusal?: { code: string; said: string } | null;
   }): { delivered: boolean } {
     const record = this.cells.get(input.sessionId);
     if (!record || record.phase === 'lost') return { delivered: false };
