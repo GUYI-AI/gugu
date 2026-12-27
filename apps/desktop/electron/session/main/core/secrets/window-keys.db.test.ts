@@ -382,7 +382,7 @@ describe('the window\'s answers', () => {
   });
 
   it('over the link are taken back when it is lost where the window holds something for the account', () => {
-    expect(Object.entries(windowAnswers).flatMap(([name, { gone }]) => gone ? [name] : []).sort()).toEqual(['appSurface', 'computerPage', 'password', 'taskPage']);
+    expect(Object.entries(windowAnswers).flatMap(([name, { gone }]) => gone ? [name] : []).sort()).toEqual(['appSurface', 'computerPage', 'password', 'taskPage', 'taskPageLease']);
   });
 
   it('are to seal and to open, nothing else', async () => {
