@@ -92,6 +92,7 @@ export default {
     "releaseNotes": "Release notes",
     "restartToInstall": "Restart to install the update",
     "updateUpToDate": "You are on the latest version",
+    "updateHeldByServer": "The server is on an older version. Updates arrive after your administrator upgrades it",
     "updateAvailable": "A new version is available",
     "updateDownloadedManual": "The installer is open. Drag Gugu into Applications to finish updating",
     "updateDisabledDevelopment": "Development builds do not receive automatic updates",

@@ -92,6 +92,7 @@ export default {
     "releaseNotes": "更新说明",
     "restartToInstall": "有新版本，重启安装",
     "updateUpToDate": "已是最新版本",
+    "updateHeldByServer": "服务器还是旧版本，管理员升级后会有更新",
     "updateAvailable": "发现新版本",
     "updateDownloadedManual": "安装包已打开，请将咕咕拖入「应用程序」以完成更新",
     "updateDisabledDevelopment": "开发模式不接收自动更新",

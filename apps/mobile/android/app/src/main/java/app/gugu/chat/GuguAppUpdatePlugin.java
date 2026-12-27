@@ -46,6 +46,8 @@ public class GuguAppUpdatePlugin extends Plugin {
     // res/xml/file_paths.xml 里 app_update 那一行把这个目录开放给安装器读,两处要一起改。
     private static final String DIR = "app-update";
     private static final Pattern VERSION = Pattern.compile("^[0-9A-Za-z.+-]+$");
+    // It goes into a download site path: a released stable version and nothing else.
+    private static final Pattern RELEASE = Pattern.compile("^\\d+\\.\\d+\\.\\d+$");
     private static final Pattern SHA256 = Pattern.compile("^[0-9a-f]{64}$");
     private static final Pattern PACKAGE = Pattern.compile("^([0-9A-Za-z.+-]+)_([0-9a-f]{64})\\.apk$");
     private static final int MANIFEST_MAX_BYTES = 1024 * 1024;
@@ -87,16 +89,23 @@ public class GuguAppUpdatePlugin extends Plugin {
     }
 
     /**
-     * 取这条线的清单原文。地址是打包时烘进来的(build.gradle @@@android-update-channel),
-     * ❌ 不收调用方给的地址 —— 这不是一个通用的抓网页接口。
+     * 取这条线的清单原文,给了 `version` 就取那一版正式版自己目录里的清单。地址是打包时烘进来的
+     * (build.gradle @@@android-update-channel),❌ 不收调用方给的地址 —— 这不是一个通用的抓网页接口。
      * 放在原生这边取是因为下载站不发 CORS 头,页面(https://localhost)自己取会被浏览器层拦掉(DownloadSite)。
      */
     @PluginMethod
     public void fetchManifest(PluginCall call) {
+        String version = call.getString("version");
+        if (version != null && !RELEASE.matcher(version).matches()) {
+            call.reject("Invalid release version: " + version);
+            return;
+        }
+        String url = version == null ? BuildConfig.GUGU_UPDATE_MANIFEST_URL
+                : BuildConfig.GUGU_RELEASE_MANIFEST_URL.replace("{version}", version);
         io.execute(() -> {
             try {
                 // 报错照旧是这一句(classifyUpdateError 原样给人看的那句)。
-                byte[] body = DownloadSite.read(BuildConfig.GUGU_UPDATE_MANIFEST_URL, MANIFEST_MAX_BYTES, "update manifest is larger than 1 MiB", null);
+                byte[] body = DownloadSite.read(url, MANIFEST_MAX_BYTES, "update manifest is larger than 1 MiB", null);
                 JSObject result = new JSObject();
                 result.put("text", new String(body, StandardCharsets.UTF_8));
                 call.resolve(result);
