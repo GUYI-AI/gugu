@@ -159,6 +159,7 @@ describe('desktop main ready lifecycle', () => {
 
   it('keeps the first window hidden through backend boot and runs continuation before navigating it', async () => {
     const f = setup({ bridge: true })
+    expect(f.calls).not.toContain('questions')
     const finished = f.run()
     await vi.waitFor(() => expect(f.calls).toContain('task-owner:owner'))
     expect(f.calls).not.toContain('boot-session')
@@ -172,6 +173,7 @@ describe('desktop main ready lifecycle', () => {
     expect(f.calls).not.toContain('publication-identity-changed')
     f.boot.resolve()
     await finished
+    expect(f.calls.filter(call => call === 'questions')).toHaveLength(1)
     expectOrder(f.calls, [
       'installHostEgress', 'installHostLocaleStore', 'capabilities', 'questions', 'startPersistedMcpHosts', 'reapDesktopStartupEngines',
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
