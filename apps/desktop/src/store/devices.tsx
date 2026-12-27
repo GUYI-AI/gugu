@@ -11,7 +11,7 @@ import { usePhoneHostIdentity } from '../mobile/local-agent/usePhoneHostIdentity
 import { useAuth } from './auth'
 import { useChatStore } from './chatContext'
 import { DevicesContext } from './devicesContext'
-import { publishDirectoryDevices } from '@/session/renderer/lib/remote-sessions/session-directory'
+import { publishDevicesStore, publishDirectoryDevices } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { AccountRevisionOperation } from '@gugu/core/shared/accountLog'
 import { readDeviceRevision } from '../lib/account/accountEvents'
@@ -220,5 +220,6 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     () => ({ devices: machines, phones, loading, error, refresh, rename, remove, listBoundAgents }),
     [machines, phones, loading, error, refresh, rename, remove, listBoundAgents],
   )
+  useLayoutEffect(() => { publishDevicesStore(value) }, [value])
   return <DevicesContext.Provider value={value}>{children}</DevicesContext.Provider>
 }
