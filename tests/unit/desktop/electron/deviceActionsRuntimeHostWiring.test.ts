@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { screenOf } from '../../../../apps/desktop/shared/device-kind'
 
 /** `accountProcess`: this is the process of an account of the desktop, not its window. */
 function setup({ accountProcess = false } = {}) {
@@ -19,7 +20,7 @@ function setup({ accountProcess = false } = {}) {
     createDeviceActionsRuntime,
     createAccountDeviceActionsRuntime,
     deviceKind: () => kind.is,
-    windowSide: () => !accountProcess ? 'here' : kind.is === 'desktop' ? 'elsewhere' : 'none',
+    screenOf: () => screenOf({ ...globals.process.env, GUGU_DEVICE_KIND: kind.is }),
     nativeComponentsDir: vi.fn(),
     createLogger: vi.fn(),
     process: { platform: 'linux', env: accountProcess ? { GUGU_SERVER_MODE: '1' } : {} },

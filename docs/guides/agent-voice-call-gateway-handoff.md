@@ -36,11 +36,11 @@
 - 手机通过同账号的设备 RPC 把音频交给持有票据的电脑。手机本身不拿票据。
 - 桌面主进程里，渲染端 15 秒没有上报就当通话已断；单通最长 60 分钟，连续 5 分钟没有通话活动就结束（等待委托和播放回复算活动）。服务端不限制一个人同时打几通；保护账户的是票据令牌能调用的模型范围和计费。
 
-## 契约（以这三处为准）
+## 契约（以服务端接口为准）
 
-- **票据**：GUYI-AI/gugu-cloud `docs/user-voice-tickets.md` 里「Voice call tickets」一节，包括 capabilities、issue、renew、revoke 的请求和响应，以及拒绝原因。
-- **通话入口**：GUYI-AI/gugu-channel-adapter `docs/voice-call-ingress.md`，包括三个接口的事件、编号、取消，错误码表，部署和读回步骤。
-- **豆包适配器和计费**：同一仓库的 `docs/doubao-speech.md`。识别按音频时长计费：流式识别先计费、后给文字，清掉的句子也照常计费；合成按字符计费。网关渠道的配置也在这份文档里。
+- **票据**：`model-access` 的 capabilities、issue、renew、revoke，包括请求、响应和拒绝原因。
+- **通话入口**：识别、流式识别、合成三个接口的事件、编号、取消和错误码。
+- **计费**：识别按音频时长计费：流式识别先计费、后给文字，清掉的句子也照常计费；合成按字符计费。
 
 客户端的实现在 `apps/desktop/electron/agent-voice-call/gateway.ts`。
 

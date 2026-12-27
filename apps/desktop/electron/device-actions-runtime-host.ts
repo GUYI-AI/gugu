@@ -1,8 +1,8 @@
 import { app, clipboard, shell } from 'electron'
 import type { DeviceRuntimeHost } from '@gugu/core'
-import { deviceKind } from '../shared/device-kind'
+import { deviceKind, screenOf } from '../shared/device-kind'
 import { createAccountDeviceActionsRuntime, createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime, type WindowDeviceActionsRuntime } from './device-actions/runtime'
-import { callWindow, onWindowAttached, windowSide } from './foundation/server/window-calls'
+import { callWindow, onWindowAttached } from './foundation/server/window-calls'
 import { createLogger } from './lib/logger'
 import { loadAppNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
@@ -17,7 +17,7 @@ interface DeviceActionsRuntimeHostDeps {
 /** Build on demand. Resource monitoring and shutdown only read the existing instance. */
 export function createDeviceActionsRuntimeHost(deps: DeviceActionsRuntimeHostDeps) {
   // An account process of the desktop is not a server: its computer has a clipboard and a screen, and the window has them.
-  const inWindow = windowSide() !== 'elsewhere'
+  const inWindow = screenOf() !== 'window'
   let window: WindowDeviceActionsRuntime | null = null
   let account: DeviceActionsRuntime | null = null
   const windowDeviceActions = () => window ??= announced(deps, buildDeviceActionsRuntime(deps))

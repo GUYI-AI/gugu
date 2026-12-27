@@ -5,7 +5,6 @@ set -euo pipefail
 case "$1" in
   unit) rg --version ;;
   desktop)
-    tmux -V
     electron="$GITHUB_WORKSPACE/node_modules/electron/dist/electron"
     test -x "$electron"
     libraries=$(ldd "$electron")

@@ -5,12 +5,6 @@
     "format": "tar",
     "binaries": ["rg"]
   },
-  "tmux": {
-    "url": "https://github.com/mjakob-gh/build-static-tmux/releases/download/v3.7b/tmux.linux-amd64.stripped.gz",
-    "sha256": "92ac102a1f9b33b21d891a836b4b5b5c8c5d2eeac4bae4dfd34d565bbed598bf",
-    "format": "gzip",
-    "binaries": ["tmux"]
-  },
   "ffmpeg": {
     "url": "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz",
     "sha256": "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa",

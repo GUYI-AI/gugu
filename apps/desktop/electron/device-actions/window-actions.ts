@@ -142,7 +142,6 @@ function failure(error: unknown, started: boolean): { ok: false; code: 'not_gran
   if (code === WINDOW_ACCOUNT_NOT_SHOWN) {
     return { ok: false, code: started ? 'revoked' : 'not_granted', message: `Gugu on this computer shows another account now, so this account may not use this computer.${started ? UNSURE : ' Nothing was done. It works again once the person switches back.'}` }
   }
-  if (code === 'answer_too_large') return { ok: false, code: 'execution_failed', message: `The action was done, but its result is too large to hand back: ${String(message)}` }
   return { ok: false, code: 'no_answer', message: `${NOT_ANSWERING} (${String(message ?? error)}).${started ? UNSURE : ' Nothing was done.'}` }
 }
 

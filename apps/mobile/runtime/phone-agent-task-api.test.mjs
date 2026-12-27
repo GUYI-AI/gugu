@@ -85,7 +85,8 @@ test('the same seen action persists the phone host read bit, preserves the error
     await store.save()
     let published = 0, verified = 0
     const api = createPhoneTaskApi({ store, findSession: id => { assert.equal(id, sessionId); return agent }, verifyAgent: async id => { assert.equal(id, agentId); verified++ }, publish: () => published++ })
-    assert.deepEqual(await api('sessions.markSessionSeen', [sessionId]), { value: undefined })
+    // As another device gets it: the answer goes as JSON, which drops an undefined value, and the caller takes that for none.
+    assert.deepEqual(JSON.parse(JSON.stringify(await api('sessions.markSessionSeen', [sessionId]))), { value: null })
     const path = join(store.directory, 'host.json')
     const saved = JSON.parse(await readFile(path, 'utf8')).agents[agentId]
     assert.equal(saved.agentStatusSeen, 1)

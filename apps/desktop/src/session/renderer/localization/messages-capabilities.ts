@@ -44,9 +44,6 @@ export const enUSCapabilityMessages = {
   'sessionDefaults.idleCompaction': 'Compact long conversations while you are away',
   'sessionDefaults.idleCompactionDescription':
     'Claude Code conversations are summarized before the prompt cache expires, so your next message costs less and replies sooner.',
-  'sessionDefaults.enableTmux': 'Enable tmux',
-  'sessionDefaults.enableTmuxDescription':
-    'Use tmux for agents and terminals unless the folder has its own setting.',
 
   // ── settings · theme ───────────────────────────────────────────────────────
   'theme.sidebarTint': 'Tinted list column',
@@ -1015,8 +1012,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
     '在生成和手动输入的智能体名称中保留大写字母，默认转小写。',
   'sessionDefaults.idleCompaction': '离开时压缩长对话',
   'sessionDefaults.idleCompactionDescription': 'Claude Code 的长对话在提示缓存过期前压缩为摘要，下次发送消息时费用更低、响应更快。',
-  'sessionDefaults.enableTmux': '启用 tmux',
-  'sessionDefaults.enableTmuxDescription': '除非该文件夹有单独设置，否则在 tmux 会话中运行智能体和终端。',
 
   // ── 设置 · 主题 ─────────────────────────────────────────────────────────────
   'theme.sidebarTint': '侧栏渐进底色',

@@ -300,9 +300,6 @@ export default {
       "cloudAgentGroupUnsupported": "Cloud Agents cannot join group chats yet",
       "removeMemberFailed": "Could not remove this member. You may not have permission, or the member may have already left.",
       "setListenModeFailed": "Could not change the listen mode. The setting is unchanged."
-    },
-    "runtimeOpen": {
-      "opened": "Agent runtime window opened"
     }
   },
   "common": {

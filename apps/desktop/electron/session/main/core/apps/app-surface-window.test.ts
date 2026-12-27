@@ -91,7 +91,7 @@ it.each([
   await vi.waitFor(() => expect(window().destroyed).toBe(true));
   expect(heard.filter(event => event.type === 'closed')).toHaveLength(1);
   await expect(surfaces.update(program(), id, { visible: true })).rejects.toThrow('not owned');
-  await expect(answerAppSurfaceRequest({ op: 'update', id, update: { visible: true } }, 'account-a')).rejects.toThrow('window closed');
+  await expect(answerAppSurfaceRequest({ op: 'call', id, method: 'update', args: { visible: true } }, 'account-a')).rejects.toThrow('window closed');
 });
 
 it('leaves no window behind when the App closes it while its page still loads', async () => {
@@ -107,7 +107,7 @@ it('leaves no window behind when the App closes it while its page still loads', 
 
 it('tells the App when the window goes away', async () => {
   const gone = Promise.withResolvers<never>();
-  windowOverLink({ appSurface: request => request.op === 'closed' ? gone.promise : answerAppSurfaceRequest(request, 'account-a') });
+  windowOverLink({ appSurface: request => request.op === 'events' ? gone.promise : answerAppSurfaceRequest(request, 'account-a') });
   const id = await open();
   gone.reject(Object.assign(new Error('The window closed its link'), { code: 'window_absent' }));
   await vi.waitFor(() => expect(heard.at(-1)).toMatchObject({ id, type: 'closed' }));

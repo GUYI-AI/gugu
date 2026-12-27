@@ -113,8 +113,8 @@ describe('computer tabs on this computer', () => {
   it('in an account’s own process, opens and works a web tab whose page only the window holds', async () => {
     const dispose = vi.fn(), setActive = vi.fn()
     vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), capture: vi.fn(), setActive, dispose } as never)
-    const sent: ComputerPageRequest['op'][] = []
-    windowOverLink({ computerPage: request => { sent.push(request.op); return answerComputerPageRequest(request, 'account-a') } })
+    const sent: string[] = []
+    windowOverLink({ computerPage: request => { sent.push(request.op === 'call' ? request.method : request.op); return answerComputerPageRequest(request, 'account-a') } })
     try {
       const web = { ...page(301), getURL: () => 'https://shop.example/' }
       f.browser.mockReturnValue(web)
@@ -146,7 +146,7 @@ describe('computer tabs on this computer', () => {
 
       await lease.release()
       expect([f.giveBack.mock.calls.length, dispose.mock.calls.length, web.listeners.size]).toEqual([1, 1, 0])
-      expect(sent).toEqual(expect.arrayContaining(['panes', 'pages', 'open', 'act', 'ended', 'release']))
+      expect(sent).toEqual(expect.arrayContaining(['panes', 'pages', 'open', 'act', 'stop', 'release']))
 
       // The person closes the tab while it is lent.
       const again = await api.borrow(link, request())

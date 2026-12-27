@@ -164,7 +164,7 @@ export async function endWindowTerminals(accountData: string, tmux = defaultTmux
   const running = panes.split('\n').map(line => line.trim().split(' ')).map(([name = '', pid]) => ({ name, group: Number(pid) }))
     .filter(({ name, group }) => group > 1 && own.has(decodeTmuxSessionName(name.replace(BACKEND_SESSION_PREFIX, TMUX_SESSION_PREFIX))?.split(':')[1] ?? ''))
   for (const { name } of running) await tmux.tmux(['kill-session', '-t', name]).catch(() => undefined)
-  const alive = () => running.filter(({ group }) => tmux.isPidAlive(-group))
+  const alive = () => running.filter(({ group }) => tmux.isGroupAlive(group))
   const gone = async (ms: number) => { for (let waited = 0; waited < ms && alive().length; waited += 50) await tmux.sleep(50) }
   await gone(5_000)
   for (const { group } of alive()) tmux.signalGroup(group, 'SIGKILL')

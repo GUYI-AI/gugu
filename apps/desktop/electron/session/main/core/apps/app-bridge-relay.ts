@@ -40,7 +40,7 @@ export type AppHostWindowChannel = {
     params: unknown,
     embedderId: number
   ) => Promise<unknown>;
-  /** `raise`: brought in front of the person first — only when they are at this computer (D-31, consent-in-session). */
+  /** `raise`: brought in front of the person first, if they are at this computer (D-31, raise-for-person.ts). */
   requestExtensionInstallConsent: (
     request: AppInstallConsentRequest,
     options?: { raise?: boolean }

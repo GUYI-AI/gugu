@@ -1,4 +1,4 @@
-// 任务里的机器组:选哪台机器,项目目录、git 行为与 tmux 就读写哪台机器。
+// 任务里的机器组:选哪台机器,项目目录与 git 行为就读写哪台机器。
 import { observer } from 'mobx-react-lite';
 import { useMemo, type ReactNode } from 'react';
 import { DeviceScopeNoticeLine, MACHINE_LIST_PENDING, useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';

@@ -425,7 +425,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
     </Popover.Root>
     {/* The organization's page opens from its own icon at the foot, in the row when open and above my avatar on the rail. */}
     {managed && <Hint label={managed.entry.label} side={rail ? 'right' : 'top'}>
-      <IconButton size="md" tone="strong" className="!size-7" aria-label={managed.entry.label} onClick={managed.entry.open} data-testid="sidebar-organization">
+      <IconButton size="md" tone="strong" className="!size-7" aria-label={managed.entry.label} onClick={managed.entry.open} data-testid="sidebar-organization" data-sidebar-foot-rider="">
         <Buildings />
       </IconButton>
     </Hint>}

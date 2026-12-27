@@ -256,6 +256,8 @@ test('a read phone failure stays an error and the next real failed turn becomes 
     assert.notEqual(page.events[0].event_id, page.events[1].event_id)
     assert.ok(page.events[0].at <= page.events[1].at)
     assert.deepEqual([page.cursor, page.more], [2, false])
+    // While it stays in the error, the session's time is that row's: the bell reads its entry by the two being the same.
+    assert.equal(Date.parse((await summary()).lastInteractedAt), page.events[1].at)
     assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [1])).events.map(event => event.seq), [2])
     assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [2])).events, [])
     await assert.rejects(fx.host.invoke('sessions.attentionEvents', [3]), /attention_cursor_ahead/)
@@ -461,6 +463,56 @@ test('a preparation failure is disclosed once; a lost delivery acknowledgment su
     await until(async () => Object.values(JSON.parse(await readFile(join(recovered.root, 'hosts', ownerId, 'host.json'), 'utf8')).jobs)[0].failureNotice.status === 'sent', recovered.events)
     assert.equal(recovered.sessionReplies.length, 1)
   } finally { await recovered.close() }
+})
+
+// A computer asks for a calendar event, and the owner answers on the phone while that computer cannot be reached.
+async function answeredWhileAskerAway(optionId) {
+  const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
+  const nativeCall = async (name) => name === 'phone.native' ? { ok: true, data: { event_id: '42' } } : { ok: true }
+  let turns = 0, journal, unsent
+  const fx = await fixture(async (command, hooks) => {
+    if (++turns === 1) await hooks.extraTools.find((tool) => tool.name === 'phone_call').execute('ask-write', { name: 'calendar.events.create', args: { title: '周会', start: '2026-10-21T14:00:00+08:00' } })
+    await recordTurn(command, hooks, '好的')
+    return { status: 'done', text: '好的' }
+  }, { actionFactory: createPhoneActionRuntime, nativeCall, onSessionReply: () => { throw new Error('computer asleep') } })
+  try {
+    const spawned = await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '建个周会' }], 'answered-offline')
+    await until(() => fx.host.state().sessions[0]?.status === 'needs_user', fx.events)
+    const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: spawned.session_id }])
+    await fx.host.handle({ type: 'host_call', ownerId, source: 'native-ui', id: randomUUID(), channel: 'sessionTimeline.sessionRespond', args: [{ conversationId: spawned.session_id, itemId: snapshot.settlements[0].itemId, kind: 'permission', optionId }] })
+    await until(async () => {
+      journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+      return Object.values(journal.confirmations)[0].askerNotice?.nextAttemptAt && Object.values(journal.jobs).every((job) => job.status === 'done')
+    }, fx.events)
+    unsent = fx.sessionReplies.at(-1).args[1]
+    Object.values(journal.confirmations)[0].askerNotice.nextAttemptAt = new Date(0).toISOString() // The retry interval has elapsed on restart.
+  } finally { await fx.close() }
+  // The computer is back when the phone's host restarts.
+  const restart = async (native = nativeCall) => {
+    const recovered = await fixture(async () => { throw new Error('nothing is left to run') }, { actionFactory: createPhoneActionRuntime, nativeCall: native, prepare: async ({ root }) => {
+      const directory = join(root, 'hosts', ownerId)
+      await mkdir(directory, { recursive: true })
+      await writeFile(join(directory, 'host.json'), JSON.stringify(journal))
+    } })
+    try {
+      await until(() => recovered.sessionReplies.length === 1, recovered.events)
+      return recovered.sessionReplies[0].args[1]
+    } finally { await recovered.close() }
+  }
+  return { unsent, restart }
+}
+
+test('declining while the asking computer is unreachable succeeds, and the answer reaches it later', async () => {
+  const { unsent, restart } = await answeredWhileAskerAway('cancel')
+  assert.deepEqual(await restart(), unsent)
+})
+
+test('a result whose permission was taken back before it could be sent is dropped, and the sentence still goes', async () => {
+  const { unsent, restart } = await answeredWhileAskerAway('approve')
+  assert.match(unsent.context, /"event_id":"42"/)
+  const sent = await restart(async (name) => name === 'permissions.check' ? { ok: false, code: 'not_granted', message: 'taken back' } : { ok: true })
+  assert.equal(sent.text, unsent.text)
+  assert.equal(sent.context, undefined)
 })
 
 async function recordTurn(command, hooks, text) {
@@ -773,6 +825,9 @@ test('the native task page approves a fixed phone operation once while a forged 
     const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])
     assert.equal(snapshot.settlements.length, 1)
     assert.equal(snapshot.settlements[0].state, 'pending')
+    // Nothing has happened since it began to wait, so the bell keeps counting it.
+    const [wait] = (await fx.host.invoke('sessions.attentionEvents', [null])).events
+    assert.equal(Date.parse((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions[0].lastInteractedAt), wait.at)
     // The App sends its language with the host's configuration; the waiting card follows it.
     const waiting = async () => (await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])).settlements[0].options.map((option) => option.name)
     assert.deepEqual(await waiting(), ['允许这一次', '取消'])
@@ -2019,6 +2074,10 @@ test('a cold host preserves running jobs and executing confirmations as interrup
     assert.equal(journal.jobs[oldJobId].status, 'interrupted')
     assert.equal(journal.confirmations[pendingId].status, 'interrupted')
     assert.equal(turns, 0)
+    // Cut off while it ran: the session's time is that of the failure the bell was told of, though no turn ended.
+    const [listed] = (await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions
+    const [failure] = (await fx.host.invoke('sessions.attentionEvents', [null])).events
+    assert.equal(Date.parse(listed.lastInteractedAt), failure.at)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: sessionId, text: '先核对实际结果', clientRequestId: randomUUID() }], randomUUID())
     await until(() => turns === 1 && fx.host.state().sessions[0].lastJobStatus === 'done', fx.events)
   } finally { await fx.close() }

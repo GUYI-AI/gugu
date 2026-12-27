@@ -13,11 +13,12 @@ import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar'
 import { ShellSidebarToggle } from '@renderer/lib/components/titlebar/shell-titlebar'
 import { installShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { installShellIdentityBridge, publishShellIdentity } from '../../../../apps/desktop/src/lib/shellIdentity'
+import { addEntry } from '../../../../apps/desktop/src/lib/notification-center'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 // `capabilities`: what the host's device row says; a host that keeps the bell's journal says `attention_events`.
 const state = vi.hoisted(() => ({ sessions: [] as SessionpageSessionSummary[], mobile: false, readError: null as Error | null,
-  capabilities: { attention_events: 1 } as Record<string, unknown> }))
+  capabilities: { attention_events: 1 } as Record<string, unknown>, phones: [] as { device_id: string; label: string; platform: string; capabilities: object; is_online: boolean }[] }))
 // Counts the conversation list's own renders: it reads the sidebar view once per render (ChatListPanel's body).
 const listRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock('@/lib/sidebarChatsBridge', async original => {
@@ -25,6 +26,8 @@ vi.mock('@/lib/sidebarChatsBridge', async original => {
   return { ...real, useSidebarChatView: () => { listRenders.count++; return real.useSidebarChatView() } }
 })
 const followLink = vi.hoisted(() => vi.fn())
+const invokePhone = vi.hoisted(() => vi.fn(async (..._call: unknown[]): Promise<unknown> => []))
+vi.mock('@/mobile/local-agent/phoneHostRpc', async original => ({ ...await original<object>(), invokePhoneHost: invokePhone }))
 const openWeb = vi.hoisted(() => vi.fn())
 vi.mock('@renderer/lib/open-web-link', async original => ({ ...await original<object>(), openExternalLinkInBrowser: openWeb }))
 // The session's timeline as the bell's opened line follows it (useTimelineSession).
@@ -39,7 +42,7 @@ vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => state.mobile, r
 vi.mock('@/platform', () => import('../../../support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
-vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'server', label: 'Server', capabilities: state.capabilities, is_online: true }] }) }))
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'server', label: 'Server', capabilities: state.capabilities, is_online: true }, ...state.phones] }) }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async original => ({ ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(), useLiveDeviceSessions: () => ({ server: { cached: false, error: null, sessions: state.sessions } }) }))
 // The host's journal (activity/journal.ts `attention`): each failure or wait the listed sessions went into, once, in order.
 const journal = vi.hoisted(() => ({ events: [] as AttentionEvent[], recorded: new Set<string>() }))
@@ -279,6 +282,28 @@ it.each([false, true])('clicking an error acknowledges its host before opening t
   if (!mobile) await open()
   expect(rows().map(row => row.dataset.sessionLine), 'a read failure stays listed').toEqual(['failed'])
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
+})
+// A phone's session list is read only while something asks for it; its failures stay in the bell after that.
+it.each(['mark all read', 'opening its line'])('%s tells a phone whose list is not read right now, from the failure itself, and not one that is offline', async how => {
+  const phone = (device_id: string, is_online: boolean) => ({ device_id, label: device_id, platform: 'android', capabilities: { host_kind: 'phone' }, is_online })
+  state.phones = [phone('phone-here', true), phone('phone-gone', false)]
+  await mount()
+  await act(async () => {
+    // An hour apart: each has its own line, not one for failures at about the same time.
+    for (const [hour, deviceId] of ['phone-gone', 'phone-here'].entries()) addEntry({ key: `agent:${deviceId}/e`, kind: 'agent', title: deviceId, detail: 'Error', tone: 'error', at: Date.now() - hour * 3_600_000, read: false,
+      agent: { deviceId, sessionId: `task-on-${deviceId}` } })
+    // An earlier failure of the same session: the host is told once.
+    if (how === 'mark all read') addEntry({ key: 'agent:phone-here/earlier', kind: 'agent', title: 'phone-here', detail: 'Error', tone: 'error', at: Date.now() - 7_200_000, read: false,
+      agent: { deviceId: 'phone-here', sessionId: 'task-on-phone-here' } })
+  })
+  await open()
+  if (how === 'mark all read') await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="notification-mark-all-read"]')!.click())
+  else for (const title of ['phone-gone', 'phone-here']) {
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(line => line.textContent?.includes(title))!.click())
+    await open()
+  }
+  expect(invokePhone.mock.calls.filter(call => call[1] === 'sessions.markSessionSeen').map(call => [call[0], call[2]])).toEqual([['phone-here', ['task-on-phone-here']]])
+  state.phones = []
 })
 it('failed reads retain their item and display the original error', async () => {
   state.sessions = [sessionRow('error-a', 'error')]; state.readError = new Error('host write failed')

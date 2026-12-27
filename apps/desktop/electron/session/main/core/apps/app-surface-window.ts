@@ -2,24 +2,25 @@
 // (Computer Use's bar on the window it works) can only be opened by this computer's window. The account's process keeps
 // the surface, whose it is and when it ends (installed-app-surfaces.ts); the window opens it, moves it and closes it.
 // What the person presses in it goes to the account's process as every App page's call does (`appSurfacePost`).
-import type { AppSurfaceOptions, AppSurfaceUpdate } from '@shared/extensions/app-surface';
+import type { AppSurfaceOptions } from '@shared/extensions/app-surface';
 import type { AppSurfaceNative, OpenAppSurface } from './installed-app-surfaces';
+import { openInWindow, type ResourceRequest } from '../window-resource';
 import { log } from '@main/lib/logger';
-import { windowAsker, windowSide } from '../../../../foundation/server/window-calls';
+import { windowAsker } from '../../../../foundation/server/window-calls';
+import { screenOf } from '../../../../../shared/device-kind';
 
 export type Shown = { shown: boolean; reason?: string };
+export type AppSurface = { extensionId: string; sessionId: string; options: AppSurfaceOptions };
 export type AppSurfaceRequest =
   | { op: 'screen'; args: unknown }
   | { op: 'otherWindowsInUse' }
-  | { op: 'open'; id: string; extensionId: string; sessionId: string; options: AppSurfaceOptions }
-  | { op: 'update'; id: string; update: AppSurfaceUpdate }
-  | { op: 'closed' | 'close'; id: string };
+  | ResourceRequest<AppSurface>;
 type SurfaceWindow = (request: AppSurfaceRequest) => Promise<unknown>;
 export const appSurfaceWindow = (): SurfaceWindow | null => windowAsker('appSurface');
 
 /** Before each Computer Use call, a look or an action, an agent's or its page's: see `keepCoveredWindowsDrawn`. */
 export async function otherWindowsInUse(): Promise<void> {
-  if (process.platform !== 'darwin' || windowSide() === 'none') return;
+  if (process.platform !== 'darwin' || screenOf() === 'none') return;
   const window = appSurfaceWindow();
   try {
     if (window) await window({ op: 'otherWindowsInUse' });
@@ -29,14 +30,15 @@ export async function otherWindowsInUse(): Promise<void> {
 
 /** In the account's process: the surface `window` holds for it. */
 export async function openSurfaceInWindow(window: SurfaceWindow, { id, extensionId, sessionId, options, signal, closed }: Parameters<OpenAppSurface>[0]): Promise<AppSurfaceNative> {
-  const close = () => { void window({ op: 'close', id }).catch(() => { /* The window is gone, and its surface with it. */ }); };
+  // By id, not by what opening it answers: given up while it still loads, too.
+  const close = () => { void window({ op: 'release', id }).catch(() => { /* The window is gone, and its surface with it. */ }); };
   signal.addEventListener('abort', close, { once: true });
   try {
     signal.throwIfAborted();
-    let state = await window({ op: 'open', id, extensionId, sessionId, options }) as Shown & { pageId: number };
-    // Answers when the window has closed it; fails when the window is gone, and its surface with it.
-    void window({ op: 'closed', id }).then(() => closed('App surface page closed'), () => closed('This computer\'s window is gone'));
+    const surface = await openInWindow(window, { extensionId, sessionId, options }, { id });
+    let state = surface.value as Shown & { pageId: number };
+    void surface.ended().then(() => closed('App surface page closed'), () => closed('This computer\'s window is gone'));
     return { pageId: state.pageId, shown: () => state.shown, reason: () => state.reason, close,
-      async update(update) { state = { pageId: state.pageId, ...await window({ op: 'update', id, update }) as Shown }; } };
+      async update(update) { state = { pageId: state.pageId, ...await surface.call('update', update) as Shown }; } };
   } finally { signal.removeEventListener('abort', close); }
 }

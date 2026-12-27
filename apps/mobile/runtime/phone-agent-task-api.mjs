@@ -120,7 +120,7 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
       try { await store.save() }
       catch (error) { if (agent.agentStatusSeen === 1) agent.agentStatusSeen = previous; throw error }
       publish()
-      return { value: undefined }
+      return { value: null }
     }
     const method = channel.replace(/^sessionTimeline\./, '')
     if (!channel.startsWith('sessionTimeline.') || !methods.has(method)) return null

@@ -14,6 +14,7 @@ import type { NotificationRequest } from '@main/core/apps/app-notification-windo
 import type { PageRequest } from '@main/core/apps/app-page-link'
 import type { AppSurfaceRequest } from '@main/core/apps/app-surface-window'
 import type { AppWindowRequest } from '@main/core/apps/app-window-link'
+import type { TaskPageLeaseRequest } from '@main/core/apps/task-page-lease-window'
 import type { TaskPageRequest } from '@main/core/apps/task-page-window'
 import type { ComputerPageRequest } from '@main/core/browser/computer-tabs'
 import type { DeviceActionAsk } from '../device-actions/window-actions'
@@ -40,8 +41,10 @@ export type WindowCapabilities = {
   appPage: { ask: AppWindowRequest; answer: unknown }
   /** The browser tabs beside a session, worked by an Agent. */
   computerPage: { ask: ComputerPageRequest; answer: unknown }
-  /** The live picture of the page an Agent works. */
+  /** The live picture of a page an Agent or an App works. */
   taskPage: { ask: TaskPageRequest; answer: unknown }
+  /** A tab's page, lent to an App whose program runs in the account's process. */
+  taskPageLease: { ask: TaskPageLeaseRequest; answer: unknown }
   /** An App program's small window over another program's. */
   appSurface: { ask: AppSurfaceRequest; answer: unknown }
   appIcon: { ask: { base64: string; pixels: number }; answer: AppIconResult }

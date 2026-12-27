@@ -6,9 +6,10 @@ import { app } from 'electron'
 import { z } from 'zod'
 import { dataPath } from '@gugu/core/local/state/localData'
 import { invokeRendererImages } from './ipc-bridge'
-import { callWindow, windowSide } from './foundation/server/window-calls'
+import { callWindow } from './foundation/server/window-calls'
 import { IMAGE_PREVIEW, type ScaleImage } from '../shared/image-preview'
 import { sessionDataDirFor } from '../shared/session-layout'
+import { screenOf } from '../shared/device-kind'
 
 type MainScaledImage = { bytes: Uint8Array; type: string; width: number; height: number }
 
@@ -20,12 +21,12 @@ type MainScaledImage = { bytes: Uint8Array; type: string; width: number; height:
  * process has no renderer: it asks the window (@@@picture-to-window).
  */
 export async function rendererScaleImage(bytes: Uint8Array, contentType: string, options: ScaleImage): Promise<MainScaledImage> {
-  if (windowSide() !== 'here') return await scaledByWindow(bytes, contentType, options)
+  if (screenOf() !== 'here') return await scaledByWindow(bytes, contentType, options)
   return await invokeRendererImages('scale', { bytes, contentType, ...options }) as MainScaledImage
 }
 
 /**
- * @@@picture-to-window - A photo can be more than the link to the window takes (8 MB), so an account's process leaves it
+ * @@@picture-to-window - A photo is large to send to the window as text over the link, so an account's process leaves it
  * in a folder of the account's own directory and names the file; only the small picture comes back over the link. The
  * process that wrote the file removes it, whatever the answer; what a process that died left goes when the next one
  * starts. The window works out the folder from the account at the other end of the link, and reads nothing but a file of

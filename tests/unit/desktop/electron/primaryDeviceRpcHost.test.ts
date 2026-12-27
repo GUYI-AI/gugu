@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { screenOf } from '../../../../apps/desktop/shared/device-kind'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
 
 type PreviewOptions = {
@@ -32,7 +33,7 @@ function loadDeviceRpcWiring() {
     desktopFiles: { handlers: vi.fn(() => ({ file: vi.fn() })) },
     process: { env: { GUGU_SERVER_MODE: '0' } },
     MESSAGE_PREVIEW_EVENT,
-    deviceKind: () => device.kind,
+    screenOf: () => screenOf({ ...globals.process.env, GUGU_DEVICE_KIND: device.kind }),
     passwordWindowRelayHandlers: () => ({ relayed: vi.fn() }),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/primary-device-rpc-host.ts', import.meta.url), 'utf8')

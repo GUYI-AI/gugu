@@ -12,7 +12,6 @@ const callWindow = vi.hoisted(() => vi.fn<(method: string, params: unknown) => u
 
 vi.mock('electron', () => ({ app: {} }))
 vi.mock('../../../../apps/desktop/electron/foundation/server/window-calls', async original => ({ ...await original<object>(), callWindow }))
-vi.mock('../../../../apps/desktop/shared/device-kind', () => ({ deviceKind: () => 'desktop' }))
 vi.mock('../../../../apps/desktop/electron/ipc-bridge', () => ({
   invokeRendererApps: vi.fn(), isHostWindowFocused: vi.fn(), isHostWindowFullScreen: vi.fn(),
   onHostWindowFocusChange: vi.fn(), onHostWindowFullScreenChange: vi.fn(),
@@ -30,6 +29,7 @@ vi.mock('../../../../apps/desktop/electron/page-picture-window', () => ({ PAGE_P
 /** The channel an account process's loader hands the App relay. */
 function accountProcessChannel(): AppHostWindowChannel {
   vi.stubEnv('GUGU_SERVER_MODE', '1')
+  vi.stubEnv('GUGU_DEVICE_KIND', 'desktop')
   let channel: AppHostWindowChannel | undefined
   const members: Record<string | symbol, unknown> = {
     setAppHostWindowChannel: (handed: AppHostWindowChannel) => { channel = handed },

@@ -10,6 +10,7 @@ import { systemNotificationsUsable } from '../agent-hooks/system-notifications';
 import { appsService, windowAppSelection } from './apps-root';
 import { parse, showAgentBanner, showAppBanner, type BannerOpen } from './app-notifications';
 import type { deliverToApp } from './app-surface-events';
+import { screenOf } from '../../../../../shared/device-kind';
 
 const id = z.string().min(1);
 const target = z.discriminatedUnion('kind', [
@@ -140,7 +141,7 @@ export async function answerNotificationWindow(input: unknown, account: string):
 async function notifyInWindow(input: Banner, deliver: Deliver) {
   const call = windowAsker('appNotification');
   if (!call) {
-    if (process.env.GUGU_SERVER_MODE === '1' || accountProcessModeOn()) throw new Error('No window is serving App notifications');
+    if (screenOf() !== 'here' || accountProcessModeOn()) throw new Error('No window is serving App notifications');
     return { ...await show(input, windowAppSelection(), deliver), remote: false };
   }
   const result = receipt.parse(await call({ kind: 'show', banner: input }));
@@ -158,7 +159,7 @@ export async function agentBannerClicked(input: AgentBanner): Promise<boolean> {
     const { id: shown } = receipt.parse(await call({ kind: 'agent', banner: input }));
     return z.boolean().parse(await call({ kind: 'clicked', id: shown }));
   }
-  if (process.env.GUGU_SERVER_MODE === '1') return false;
+  if (screenOf() !== 'here') return false;
   return (await raiseAgent(input, windowAppSelection())).clicked;
 }
 

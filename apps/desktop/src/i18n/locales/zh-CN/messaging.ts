@@ -300,9 +300,6 @@ export default {
       "cloudAgentGroupUnsupported": "云端智能体暂不支持加入群聊",
       "removeMemberFailed": "移除成员失败：没有权限移除该成员，或该成员已不在群内",
       "setListenModeFailed": "无法更改收听模式，设置未变更"
-    },
-    "runtimeOpen": {
-      "opened": "已打开智能体运行窗口"
     }
   },
   "common": {

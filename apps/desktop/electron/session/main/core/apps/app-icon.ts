@@ -2,7 +2,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { nativeImage } from 'electron';
 import { resolvesInside } from '@shared/extensions/path-containment';
-import { windowAsker, windowSide } from '../../../../foundation/server/window-calls';
+import { windowAsker } from '../../../../foundation/server/window-calls';
+import { screenOf } from '../../../../../shared/device-kind';
 import { APP_ICON_PIXELS, ICON_PIXELS, MAX_ICON_BYTES, iconSizeRefusal, iconTypeRefusal } from '@shared/extensions/app-icon';
 
 // The account owns the bundle and checks the path. Only the window has nativeImage
@@ -44,7 +45,7 @@ export async function renderAppIcon(
   try {
     const ask = windowAsker('appIcon');
     // Electron in Node mode still advertises its version, but only the window's process has nativeImage.
-    if (!ask) return await encodeIcon(bytes, pixels, windowSide() === 'here' && process.versions.electron ? 'window' : 'server');
+    if (!ask) return await encodeIcon(bytes, pixels, screenOf() === 'here' && process.versions.electron ? 'window' : 'server');
     const reply = await ask({ base64: bytes.toString('base64'), pixels }) as Partial<{ dataUrl: string; reason: string }> | null;
     if (typeof reply?.dataUrl === 'string' && reply.dataUrl.startsWith('data:image/png;base64,')) return { dataUrl: reply.dataUrl };
     if (typeof reply?.reason === 'string') return { reason: reply.reason };

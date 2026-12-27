@@ -1,32 +1,34 @@
-// @@@task-page-window — accounts in their own processes: the account's process knows which of a session's pages the
-// agent works (held-task-page.ts), the window holds that page. The window draws the live window's picture of it and sends
-// the frames to its own renderer, so no picture crosses the link; the account's process only asks for it and gives it up.
+// @@@task-page-window — accounts in their own processes: the account's process knows which of a session's pages are
+// worked (held through `js`, or leased to an App), the window holds those pages. The window draws the pictures. For its
+// own renderer they stay in the window; a viewer elsewhere (a phone, another computer) is reached through the account's
+// process, which hears what that viewer is sent (window-resource.ts).
 import { events, nativeSessionScreen } from '../session-extension-services';
 import { liveWindowPacketChannel, liveWindowPageStateChannel } from '@shared/events/liveWindowEvents';
-import { sessionAppPageForScreen } from './session-app-page-host';
+import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
+import { log } from '@main/lib/logger';
+import { sessionAppPageForScreen, sessionTaskPage } from './session-app-page-host';
 import { absent } from './app-window-link';
-import { heldTaskPage } from '../browser/held-task-page';
+import { openInWindow, windowResources, RESOURCE_GONE, type ResourceRequest } from '../window-resource';
 import { windowAsker } from '../../../../foundation/server/window-calls';
-import { lendTo } from '../lent-to-account';
+import { ProjectionInputFailure } from '../app-pages/projection-input';
 
-export type TaskPageRequest =
-  | { op: 'title'; sessionId: string }
-  | { op: 'watch'; watchId: string; sessionId: string }
-  | { op: 'send'; watchId: string; packet: unknown }
-  | { op: 'unwatch'; watchId: string };
+type Watch = { sessionId: string; elsewhere?: { presentation: boolean } };
+export type TaskPageRequest = { op: 'title'; sessionId: string } | ResourceRequest<Watch>;
+/** What a viewer elsewhere is sent. */
+type Sent = { packet: ProjectionHostPacket } | { state: SessionAppPageState };
+type Elsewhere = { presentation: boolean; send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void };
 type TaskPageWindow = (request: TaskPageRequest) => Promise<unknown>;
+/** An input the page did not take. Answered as a value: of a thrown error the link keeps only the code and the message. */
+type Failed = Pick<ProjectionInputFailure, 'message' | 'uncertain' | 'outcome'>;
 
-/** Where the window holds the page: one held through `js`, of an account in its own process. An App's page stays here. */
-const windowHolding = (sessionId: string): TaskPageWindow | null => heldTaskPage(sessionId) ? windowAsker('taskPage') : null;
+/** The window, where it holds the session's page. */
+const windowHolding = (sessionId: string): TaskPageWindow | null => sessionTaskPage(sessionId) ? windowAsker('taskPage') : null;
 
-/**
- * The title of the session's page; null while it has none to show. A viewer elsewhere (a phone, another computer) has
- * none of a page the window holds: it cannot be drawn for them yet.
- */
-export async function taskPageTitle(sessionId: string, inWindow = true): Promise<string | null> {
+/** The title of the session's page; null while it has none to show. */
+export async function taskPageTitle(sessionId: string): Promise<string | null> {
   const window = windowHolding(sessionId);
   if (window) {
-    if (!inWindow) return null;
     try { return await window({ op: 'title', sessionId }) as string | null; }
     catch (error) { if (absent(error)) return null; throw error; }
   }
@@ -35,43 +37,70 @@ export async function taskPageTitle(sessionId: string, inWindow = true): Promise
 }
 
 /** The viewer of a page the window holds; null for a page this process holds itself. */
-export async function watchTaskPageInWindow(watchId: string, sessionId: string) {
+export async function watchTaskPageInWindow(watchId: string, sessionId: string, elsewhere?: Elsewhere) {
   const window = windowHolding(sessionId);
   if (!window) return null;
-  await window({ op: 'watch', watchId, sessionId });
+  let closed = false, generation: string | undefined;
+  const watch = await openInWindow(window, { sessionId, ...(elsewhere ? { elsewhere: { presentation: elsewhere.presentation } } : {}) }, {
+    id: watchId,
+    hear: (sent: Sent) => {
+      if (closed || !elsewhere) return;
+      if ('state' in sent) return elsewhere.state(sent.state);
+      generation = sent.packet.generation; elsewhere.send(sent.packet);
+      // The page went away. The viewer is not asked to close a picture that ended, so the window is told here.
+      if (sent.packet.type === 'state' && sent.packet.state === 'closed') unwatch();
+    },
+  });
+  const unwatch = () => {
+    closed = true;
+    void watch.release().catch(() => { /* The window is gone, and its picture with it. */ });
+  };
+  if (elsewhere) {
+    // The window gave the picture up, or is gone: the viewer is told, as one that only stops looks like a still page.
+    const over = () => { if (!closed && generation) elsewhere.send({ type: 'state', generation, state: 'closed' }); };
+    void watch.ended().then(over, (error: unknown) => {
+      if (!closed) log.warn('A task page picture stopped coming from the window', { error: String(error) });
+      over();
+    });
+  }
   return {
-    receive: async (packet: unknown) => { await window({ op: 'send', watchId, packet }); },
-    close: () => { void window({ op: 'unwatch', watchId }).catch(() => { /* The window is gone, and its picture with it. */ }); },
+    receive: async (packet: unknown) => {
+      // No answer at all: the window may have acted before its link went.
+      const failed = await watch.call('send', packet).catch((error: unknown) => {
+        throw new ProjectionInputFailure(error instanceof Error ? error.message : String(error),
+          (error as { code?: unknown }).code !== RESOURCE_GONE);
+      }) as Failed | null;
+      if (failed) throw new ProjectionInputFailure(failed.message, failed.uncertain, failed.outcome);
+    },
+    control: async (control: SessionAppPageControl) => await watch.call('control', control) as SessionAppPageControlResult,
+    close: unwatch,
   };
 }
 
-type Viewer = { receive(packet: unknown): Promise<void>; close(): void };
-const shown = new Map<string, { viewer: Promise<Viewer>; giveBack(): Promise<void> }>();
+const pictures = windowResources<Watch, Sent>('This live picture is not watched', async ({ sessionId, elsewhere }, { id: watchId, signal, say }) => {
+  const viewer = await (await nativeSessionScreen())(sessionId, () => sessionAppPageForScreen(sessionId),
+    packet => { if (signal.aborted) return; if (elsewhere) say({ packet }); else events.emit(liveWindowPacketChannel, { watchId, packet }); },
+    state => { if (signal.aborted) return; if (elsewhere) say({ state }); else events.emit(liveWindowPageStateChannel, { watchId, state }); },
+    elsewhere?.presentation ?? true);
+  return {
+    methods: {
+      control: (control: SessionAppPageControl) => viewer.control(control),
+      async send(packet: unknown): Promise<Failed | null> {
+        try {
+          await viewer.receive(packet);
+          return null;
+        } catch (error) {
+          const input = error instanceof ProjectionInputFailure ? error : undefined;
+          return { message: error instanceof Error ? error.message : String(error),
+            uncertain: input?.uncertain === true, outcome: input?.outcome };
+        }
+      },
+    },
+    close: () => viewer.close(),
+  };
+});
 
 /** In the window: what its account's process asks about a session's page. */
 export async function answerTaskPageRequest(request: TaskPageRequest, account: string): Promise<unknown> {
-  switch (request.op) {
-    case 'title': return taskPageTitle(request.sessionId);
-    case 'watch': {
-      const { watchId, sessionId } = request;
-      await shown.get(watchId)?.giveBack();
-      const viewer = (async () => (await nativeSessionScreen())(sessionId, () => sessionAppPageForScreen(sessionId),
-        packet => { if (shown.get(watchId)?.viewer === viewer) events.emit(liveWindowPacketChannel, { watchId, packet }); },
-        state => { if (shown.get(watchId)?.viewer === viewer) events.emit(liveWindowPageStateChannel, { watchId, state }); }, true))();
-      const giveBack = lendTo(account, async () => {
-        if (shown.get(watchId)?.viewer === viewer) shown.delete(watchId);
-        (await viewer.catch(() => undefined))?.close();
-      });
-      shown.set(watchId, { viewer, giveBack });
-      try { await viewer; } catch (error) { await giveBack(); throw error; }
-      return null;
-    }
-    case 'send': {
-      const watched = shown.get(request.watchId);
-      if (!watched) throw new Error('This live picture is not watched');
-      await (await watched.viewer).receive(request.packet);
-      return null;
-    }
-    case 'unwatch': await shown.get(request.watchId)?.giveBack(); return null;
-  }
+  return request.op === 'title' ? taskPageTitle(request.sessionId) : pictures(request, account);
 }
