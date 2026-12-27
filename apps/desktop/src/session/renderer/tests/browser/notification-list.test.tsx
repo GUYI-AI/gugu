@@ -10,12 +10,15 @@ import { useQrScan } from '@/layouts/mainLayout/useQrScan'
 import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
 import { installShellSlots } from '@/lib/shellSlots'
-import { entryOf, setRequestNotifications } from '@/lib/notification-center'
+import { addEntry, entryOf, setRequestNotifications } from '@/lib/notification-center'
+import { passwordVault } from '@/lib/passwordBetaNotifications'
 import { i18n } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { pressSystemBack } from '../../../../../../../tests/support/systemBack'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
+import '@/i18n/registerSettingsCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/mobile/phone-shell.css'
@@ -79,7 +82,7 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   const header = bell.closest<HTMLElement>('[data-slot="pane-header"]')!
   const headerBox = header.getBoundingClientRect()
   const badgeBox = badge.getBoundingClientRect()
-  expect(badge.textContent).toBe('99+')
+  expectWholeCount(badge)
   expect(bell.getAttribute('aria-pressed')).toBe('false')
   expect([bell.offsetWidth, bell.offsetHeight]).toEqual([44, 44])
   expectBellFace(bell)
@@ -112,6 +115,38 @@ it('the phone\'s list header keeps its bell/badge inside the pane and retains ch
   expect(scroller.scrollTop).toBe(87)
 })
 
+it('Android Back leaves the phone\'s notification list, and not while a conversation covers it', async () => {
+  state.mobile = true
+  await page.viewport(360, 844)
+  harness.container.style.cssText = 'width:360px;height:700px;display:flex'
+  harness.container.setAttribute('data-phone-shell', '')
+  let cover!: (hidden: boolean) => void
+  function Shell() {
+    const [hidden, setHidden] = useState(false)
+    cover = setHidden
+    return <><ChatListPanel mobile hidden={hidden} /><NeedsYouHost /></>
+  }
+  await renderWithAppProviders(harness, <Shell />, { chat: { chats: [chat({ id: 'c', kind: 'group', name: 'Group' })] } })
+  const list = () => harness.container.querySelector('[data-testid="notification-list"]')
+  const bell = () => harness.container.querySelector<HTMLButtonElement>('[data-testid="notification-toggle"]')!
+  await until('the bell is up', () => !!bell())
+  expect(await pressSystemBack(), 'nothing open on the root page: the app exits').toBe(false)
+  await userEvent.click(bell())
+  await until('the list is open', () => !!list())
+  await act(async () => cover(true))
+  expect(await pressSystemBack(), 'a conversation over the list: the key is its own').toBe(false)
+  await act(async () => cover(false))
+  await until('the list is back', () => !!list())
+  expect(await pressSystemBack()).toBe(true)
+  await until('the list closed', () => !list() && bell().getAttribute('aria-pressed') === 'false')
+})
+
+// textContent reads 「99+」 even when the chip draws 「9…」: a count is whole when nothing in it is cut.
+function expectWholeCount(badge: HTMLElement) {
+  expect(badge.textContent).toBe('99+')
+  for (const node of [badge, ...badge.querySelectorAll<HTMLElement>('*')]) expect(node.scrollWidth).toBeLessThanOrEqual(node.clientWidth)
+}
+
 function expectBellFace(bell: HTMLButtonElement) {
   const face = getComputedStyle(bell, '::before')
   expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
@@ -125,6 +160,12 @@ it('the desktop sidebar\'s foot keeps the bell badge inside the window', async (
   await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
   const badge = harness.container.querySelector<HTMLElement>('[data-testid="notification-count"]')!
   await until('the workspace badge is laid out', () => badge?.getBoundingClientRect().width > 0)
+  expectWholeCount(badge)
+  // Whether 「99+」 fits the 32px bell depends on the font (on a Mac it read 「9…」); the count must not
+  // depend on what it sits on at all.
+  badge.parentElement!.style.width = '12px'
+  expectWholeCount(badge)
+  badge.parentElement!.style.width = ''
   const box = badge.getBoundingClientRect()
   expect(box.left).toBeGreaterThanOrEqual(0)
   expect(box.top).toBeGreaterThanOrEqual(0)
@@ -191,6 +232,35 @@ it('opens the existing requests destination from a group join row and reads only
 })
 
 
+it('a request with one button shows its whole word, in the column of the other rows\u2019 accept', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  await i18n.changeLanguage('zh-CN')
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  const run = vi.fn()
+  const sender = { id: 'sender-1', display_name: '杜衡', type: 'human' as const, avatar: null, gugu_number: 1 }
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>, { requests: {
+    friendRequests: [{ direction: 'received', request: { id: 'friend-1', sender_id: sender.id, receiver_id: 'user-1', sender, receiver: undefined, status: 'pending', message: null, created_at: '2026-12-24T01:00:00Z' } }],
+    editionRequests: [{ id: 'one', createdAt: '2026-12-24T02:00:00Z', from: { id: 'from-1', name: '周宁' }, line: '邀请你加入', action: { label: '查看', run } }],
+  } })
+  await act(async () => {
+    setRequestNotifications('user-1', [
+      { key: 'friend-request:friend-1', at: Date.now() - 1000, title: '杜衡', detail: '想加你为联系人', outcome: null },
+      { key: 'edition-request:one', at: Date.now(), title: '周宁', detail: '邀请你加入', outcome: null },
+    ])
+  })
+  await userEvent.click(page.getByTestId('notification-toggle'))
+  const view = page.getByRole('button', { name: '查看', exact: true })
+  await expect.element(view).toBeVisible()
+  const lone = view.element() as HTMLElement
+  const paired = [...document.querySelectorAll<HTMLElement>('[data-testid="notification-accept"]')].find((button) => button !== lone)!
+  expect(lone.scrollWidth).toBeLessThanOrEqual(lone.clientWidth)
+  const a = lone.getBoundingClientRect(), b = paired.getBoundingClientRect()
+  expect([a.left, a.width]).toEqual([b.left, b.width])
+  await userEvent.click(view)
+  expect(run).toHaveBeenCalledTimes(1)
+})
+
 function DesktopContactsRouteHarness() {
   const [tab, setTab] = useState<SidebarTab>('chats')
   const { toast } = useToast()
@@ -223,4 +293,53 @@ it('does not replay a notification request route when desktop Contacts is closed
   await userEvent.click(page.getByRole('button', { name: 'Open contacts fixture' }))
   await expect.element(page.getByTestId('contacts-new-friends-nav')).toBeVisible()
   await expect.element(page.getByTestId('new-requests')).not.toBeInTheDocument()
+})
+
+it('keeps the desktop notification panel and its first row in place when all entries become read', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
+  const key = 'fixture-read-all'
+  await act(async () => {
+    addEntry({ key, kind: 'event', at: Date.now(), title: 'Upload complete', detail: 'Report saved' })
+  })
+  await userEvent.click(page.getByTestId('notification-toggle'))
+  const action = page.getByTestId('notification-mark-all-read')
+  await expect.element(action).toBeVisible()
+  const panel = document.querySelector<HTMLElement>('[data-testid="notification-popover"]')!
+  const row = () => panel.querySelector<HTMLElement>(`[data-notification="${key}"]`)!
+  await until('the newest entry is visible', () => !!row()?.offsetHeight)
+  await Promise.all(panel.getAnimations().map(animation => animation.finished))
+  const layout = () => [panel, row()].map(node => node.getBoundingClientRect().toJSON())
+  const before = layout()
+  await userEvent.click(action)
+  await expect.element(action).not.toBeVisible()
+  expect(entryOf(key)?.read).toBe(true)
+  expect(layout()).toEqual(before)
+})
+
+it.each([
+  ['a run', { kind: 'run', name: 'Check the key' }, 'Asks to run "Check the key" with your secrets'],
+  ['a save', { kind: 'save' }, 'Asks to save a password for api.example.test'],
+  ['a fill', { id: 'c' }, 'Asks to use your password for api.example.test'],
+  ['a fill for an Agent on another machine', { id: 'c', deviceId: 'vault-computer' }, 'Asks to use your password for api.example.test'],
+])('says on the session\'s own line what %s of a saved password asks, and adds no second one', async (_, asked, words) => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  const request = { requestId: 'request-1', origin: 'https://api.example.test', agent: 'user:a', agentName: 'Agent', sessionId: 'task-0', deviceId: 'host', ...asked } as never
+  const kind = (asked as { kind?: string }).kind
+  const snapshot = { items: [], approvals: kind ? [] : [request], saves: kind === 'save' ? [request] : [], runs: kind === 'run' ? [request] : [] }
+  window.passwordVaultBeta = { invoke: async () => ({ ok: true, snapshot }), subscribe: () => () => undefined }
+  try {
+    await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
+    await act(async () => { await passwordVault.refresh() })
+    await userEvent.click(page.getByTestId('notification-toggle'))
+    const line = () => document.querySelector<HTMLElement>('[data-notification="agent:host/task-0"]')
+    await until('the line says what is asked', () => !!line()?.textContent?.includes(words))
+    expect([...document.querySelectorAll('[data-notification]')].filter(row => row.textContent?.includes(words))).toHaveLength(1)
+    expect(document.querySelector('[data-notification^="password:"]')).toBeNull()
+    expect(document.querySelector('[data-notification="agent:host/task-1"]')?.textContent).not.toContain(words)
+  } finally { delete window.passwordVaultBeta }
 })

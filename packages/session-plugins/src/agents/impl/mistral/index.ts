@@ -18,6 +18,7 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  projectSettings: ['.vibe', '.agents'],
   skills: { home: ['.vibe/skills', '.agents/skills'], project: ['.vibe/skills', '.agents/skills'], evidence: 'mistralai/mistral-vibe@a84be039 vibe/core/skills/builtins/vibe.py:871-874 lists the four search paths.' },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],

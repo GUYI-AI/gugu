@@ -120,7 +120,7 @@ export async function supabaseMock() {
     asked.push({ name: table, ids })
     if (backend.peopleGate) await backend.peopleGate
     return backend.refuses ? refused : { data: ids.map(id => ({ id, avatar: backend.avatars.get(id), display_name: backend.people.get(id) ?? id, ...(backend.myAgents.has(id) ? { type: 'agent', owner_user_id: ME } : { type: 'human' }),
-      bio: null, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
+      bio: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
   } }) }) })
   return {
     identityDb: { from: users }, chatDb: { rpc, from },

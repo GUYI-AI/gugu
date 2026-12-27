@@ -12,6 +12,8 @@
 `npx shadcn@latest add @assistant-ui/thread` 拉的是**后者**；
 `npx shadcn@latest add @assistant-ui/elements-tool-call` 拉的是**前者**。
 
+表里的名字都指上游 registry 条目，不是本仓文件。本仓曾抄进 `components/assistant-ui/` 的 `follow-up-suggestions.aui.tsx`、`markdown-text.tsx` 等核心组件副本已随无人渲染的 `Thread` 一起删除（#6049）。
+
 > ⚠️ **同一个能力可能在两族里各有一个条目，名字还很像。** 光看官网 `…/elements/<slug>` 这个 URL
 > **分不出族别** —— 官网把两族都挂在 `/elements/` 下，但 registry 里只有 `elements-` 前缀那个是 Elements。
 > 实例（2026-09-06 撞到）：MCP 有 **`mcp-config`**（npm deps `@assistant-ui/react-mcp` +

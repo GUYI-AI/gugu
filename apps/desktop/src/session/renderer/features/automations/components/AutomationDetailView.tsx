@@ -145,8 +145,9 @@ const AutomationSettingsForm = observer(function AutomationSettingsForm({
           </div>
         </div>
         <NextRunBanner automationId={automation.id} />
-        <div className="flex items-center gap-2 py-2">
-          <PanelTabs compact value={activeTab} onChange={setActiveTab} tabs={automationTabs} />
+        {/* As high with the run button as without it, so the tabs stay where they are. */}
+        <div className="flex min-h-12 items-center gap-2">
+          <PanelTabs compact className="-ml-2" value={activeTab} onChange={setActiveTab} tabs={automationTabs} />
           {activeTab === 'runs' && (
             <div className="ml-auto flex items-center gap-1">
               <Tooltip>
@@ -155,6 +156,7 @@ const AutomationSettingsForm = observer(function AutomationSettingsForm({
                     <Button
                       variant="ghost"
                       size="icon-md"
+                      className="-mr-2"
                       disabled={!canRunNow}
                       onClick={() => void runNow.mutateAsync(automation.id)}
                     />
@@ -180,7 +182,7 @@ const AutomationSettingsForm = observer(function AutomationSettingsForm({
           // 看得到、改不了:fieldset 的 disabled 传给表单里每个控件(tab 切换、运行记录照常能看)。
           <fieldset
             disabled={readOnly}
-            className="contents"
+            className="m-0 border-0 p-0 pt-2"
             data-testid="automation-detail-settings"
           >
             <AutomationSettingsFields
@@ -264,14 +266,14 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
           </div>
         </div>
         <NextRunBanner automationId={automation.id} />
-        <div className="flex flex-col gap-2 rounded-lg bg-background-1 p-2 text-sm">
+        <div className="flex flex-col gap-2 text-sm">
           <div className="flex items-start gap-2 text-foreground-muted">
-            <AutomationAgentAvatar sessionId={automation.agentSessionId} />
+            <span className="flex h-5 shrink-0 items-center"><AutomationAgentAvatar sessionId={automation.agentSessionId} /></span>
             {gone
               ? translate('automations.agentScheduleNoteGone')
               : translate('automations.agentScheduleNote', { name: agent?.name ?? '' })}
           </div>
-          <span className="text-xs text-foreground-passive">
+          <span className="mt-2 text-xs text-foreground-passive">
             {translate('automations.agentScheduleText')}
           </span>
           <p className="whitespace-pre-wrap break-words text-foreground">
@@ -287,6 +289,7 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
                   <Button
                     variant="ghost"
                     size="icon-md"
+                    className="-mr-2"
                     disabled={!canRunNow}
                     onClick={() => void runNow.mutateAsync(automation.id)}
                   />

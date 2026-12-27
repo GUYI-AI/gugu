@@ -21,6 +21,7 @@ import {
   type FamilyContext,
   type Outcome,
 } from '../catalog'
+import { ask, askList, inParens, whenText } from '../questions'
 
 // ── 日历与提醒事项共用(reminders.ts 也用) ──────────────────────────────────────────
 
@@ -42,14 +43,6 @@ export const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 /** 本地时间的毫秒数:只有日期 = 当地那天 0 点(Date.parse 会把纯日期当成 UTC)。 */
 export const localMs = (text: string): number => Date.parse(DATE_ONLY.test(text) ? `${text}T00:00:00` : text)
 export const isTime = (text: string): boolean => text.length > 0 && Number.isFinite(localMs(text))
-
-/** 给人看的时间:10月16日 15:00;只有日期就只写日期;不是今年的带上年份。 */
-export function whenZh(iso: string, now: Date): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(iso)
-  if (!m) return iso
-  const day = `${Number(m[1]) === now.getFullYear() ? '' : `${m[1]}年`}${Number(m[2])}月${Number(m[3])}日`
-  return m[4] ? `${day} ${m[4]}:${m[5]}` : day
-}
 
 export const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
@@ -130,10 +123,11 @@ interface EventRow {
   attendee_count?: number
 }
 
-/** 10月16日 15:00–16:00 / 10月16日 全天 / 10月16日 – 10月18日 全天。 */
+/** Oct 16, 15:00–16:00 / Oct 16, all day / Oct 16 – Oct 18, all day. */
 function eventWhen(e: EventRow, now: Date): string {
-  if (e.all_day) return !e.end || e.end.slice(0, 10) === e.start.slice(0, 10) ? `${whenZh(e.start, now)} 全天` : `${whenZh(e.start, now)} – ${whenZh(e.end, now)} 全天`
-  return e.start.slice(0, 10) === e.end.slice(0, 10) ? `${whenZh(e.start, now)}–${e.end.slice(11, 16)}` : `${whenZh(e.start, now)} – ${whenZh(e.end, now)}`
+  const start = whenText(e.start, now)
+  if (e.all_day) return ask('allDay', { day: !e.end || e.end.slice(0, 10) === e.start.slice(0, 10) ? start : `${start} – ${whenText(e.end, now)}` })
+  return e.start.slice(0, 10) === e.end.slice(0, 10) ? `${start}–${e.end.slice(11, 16)}` : `${start} – ${whenText(e.end, now)}`
 }
 
 const brief = (e: EventRow) => ({ event_id: e.event_id, title: e.title, start: e.start, end: e.end, all_day: e.all_day, calendar: e.calendar })
@@ -167,12 +161,9 @@ async function findClashes(ctx: FamilyContext, input: { title: string; start: st
 }
 
 function deleteQuestion(e: EventRow, span: string | undefined, now: Date): string {
-  const others = e.attendee_count ? `它有 ${e.attendee_count} 位参与者，删除可能会通知到他们。` : ''
-  if (!e.recurring) return `要删除日程「${e.title}」（${eventWhen(e, now)}）吗？${others}`
-  const at = whenZh(e.start, now)
-  return span === 'future'
-    ? `要删除重复日程「${e.title}」从 ${at} 起的这一次及以后各次吗？${others}`
-    : `要删除重复日程「${e.title}」${at} 的这一次吗？${others}`
+  const others = e.attendee_count ? ask('eventOthers', { count: e.attendee_count }) : ''
+  if (!e.recurring) return ask('eventDelete', { title: e.title, when: eventWhen(e, now), others })
+  return ask(span === 'future' ? 'eventDeleteFuture' : 'eventDeleteThis', { title: e.title, at: whenText(e.start, now), others })
 }
 
 const SPAN_PROP = { type: 'string', enum: ['this', 'future'], description: 'Recurring events only (required for them): this = only this occurrence, future = this and all later ones' }
@@ -255,8 +246,7 @@ export function createCalendarFamily(): ActionFamily {
       needs: 'macHelper',
       iconApp: '/System/Applications/Calendar.app',
       settingsUrl: MAC_PRIVACY('Privacy_Calendars'),
-      osPermission: '系统设置 → 隐私与安全性 → 日历 → 打开咕咕（完全访问）',
-      probe: (ctx) => requestHelperPermission(ctx, 'calendar', '日历'),
+      probe: (ctx) => requestHelperPermission(ctx, 'calendar'),
     }],
     actions: [
       {
@@ -334,8 +324,8 @@ export function createCalendarFamily(): ActionFamily {
             const { calendars } = await helper<{ calendars: ContainerRow[] }>(ctx, 'calendar.calendars.list', {})
             const same = calendars.filter((c) => sameTitle(c.name, name) && (!sourceId || c.source?.id === sourceId))
             if (same.length > 0) {
-              const where = same.map((c) => c.source?.name).filter(Boolean).join('、')
-              return askFirst(ASK_MESSAGE('created'), `已经有叫「${name}」的日历${where ? `（${where}）` : ''}，还要再建一个同名的吗？`, { existing: same })
+              const where = askList(same.map((c) => c.source?.name ?? '').filter(Boolean))
+              return askFirst(ASK_MESSAGE('created'), ask('calendarExists', { name, where: inParens(where) }), { existing: same })
             }
           }
           return ok(await helper(ctx, 'calendar.calendars.create', defined({ name, color: str(args, 'color') || undefined, source_id: sourceId })))
@@ -382,9 +372,7 @@ export function createCalendarFamily(): ActionFamily {
           if (args[DEVICE_ACTION_CONFIRMED_ARG] !== true) {
             const cal = await helper<ContainerRow>(ctx, 'calendar.calendars.get', { calendar_id: id })
             if (cal.immutable) return bad(`"${cal.name}" is a system calendar and cannot be deleted.`)
-            const where = cal.source?.name ? `（${cal.source.name}）` : ''
-            const isDefault = cal.is_default ? '它是新日程默认放进去的日历。' : ''
-            return askFirst(ASK_MESSAGE('deleted'), `要删除日历「${cal.name}」${where}和里面的全部日程吗？删了不能撤销。${isDefault}`, { calendar: cal })
+            return askFirst(ASK_MESSAGE('deleted'), ask('calendarDelete', { name: cal.name, where: inParens(cal.source?.name), isDefault: cal.is_default ? ask('calendarIsDefault') : '' }), { calendar: cal })
           }
           ctx.note('正在删除日历…')
           return ok(await helper(ctx, 'calendar.calendars.delete', { calendar_id: id, confirmed: true }))
@@ -460,11 +448,11 @@ export function createCalendarFamily(): ActionFamily {
             const clashes = await findClashes(ctx, { title, start: str(args, 'start'), end: fields.end, allDay: args.all_day === true })
             if (clashes.length > 0) {
               const now = ctx.deps.now()
-              const names = clashes.slice(0, 3).map((e) => `「${e.title}」（${eventWhen(e, now)}）`).join('、')
-              const more = clashes.length > 3 ? ` 等 ${clashes.length} 个日程` : ''
+              const events = askList(clashes.slice(0, 3).map((e) => ask('eventItem', { title: e.title, when: eventWhen(e, now) })))
+              const more = clashes.length > 3 ? ask('eventClashMore', { count: clashes.length }) : ''
               return askFirst(
                 `Nothing was created yet: ${clashes.length} event(s) already at that time (confirm.details.clashes). Ask the person the confirm.question; only if they still want it, call again with the same args plus confirmed: true.`,
-                `这段时间已经有${names}${more}，还要建「${title}」吗？`,
+                ask('eventClash', { events, more, title }),
                 { clashes: clashes.slice(0, 20).map(brief) },
               )
             }

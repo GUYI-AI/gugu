@@ -105,4 +105,20 @@ describe('publishDeviceRow', () => {
     await publishDeviceRow(client, published, row(ACTIONS), now)
     expect(registrations).toHaveLength(2)
   })
+
+  test('a write refused for an expired token keeps what was published, so the next beat renews presence alone', async () => {
+    const { client, registrations, updates } = fakeClient()
+    const published: PublishedDeviceRows = new Map()
+    const now = { nowIso: '2026-01-01T00:00:00.000Z' }
+    await publishDeviceRow(client, published, row(ACTIONS), now)
+    const refused: DeviceRowClient = {
+      rpc: async () => ({ data: null, error: { message: 'JWT expired', code: 'PGRST303' } }),
+      from: () => ({ update: () => ({ eq: () => ({ not: async () => ({ error: { message: 'JWT expired', code: 'PGRST303' }, count: null }) }) }) }),
+    }
+    await expect(publishDeviceRow(refused, published, row(ACTIONS), now)).rejects.toThrow('JWT expired')
+    await expect(publishDeviceRow(refused, published, row(ACTIONS), now)).rejects.toThrow('JWT expired')
+    await publishDeviceRow(client, published, row(ACTIONS), now)
+    expect(registrations).toHaveLength(1)
+    expect(updates).toHaveLength(1)
+  })
 })

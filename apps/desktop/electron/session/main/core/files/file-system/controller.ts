@@ -15,7 +15,7 @@ import {
   resolveWorkspacePath,
 } from './workspace-file-policy';
 import { isAbsoluteMachinePath, joinMachinePath } from '../path-utils';
-import { createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
+import { createChatFolderPreview, createDocumentPreview, createLocalPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
 import {
   createWorkspaceUploads,
   readWorkspaceChunk,
@@ -97,20 +97,14 @@ const workspaceFileMethods = {
   },
 
   /**
-   * 给一份 HTML 文档登记一次网页预览,拿回它的 `gugu-preview://` 地址(#6156)。
+   * 给这台电脑上的一份 HTML 文档登记一次网页预览,拿回它的 `gugu-preview://` 地址(#6156)。
    *
    * 预览此前把整页字符串塞进 `srcdoc`,文档因此没有自己的地址 —— 相对资源要手工内联、
    * 页内锚点会把 iframe 整个导走。换成真地址之后这两件事都归浏览器,渲染层只剩「拿地址」。
+   * `workspaceRoot` 是会话工作区的目录,由持有工作区的那一侧给(见 createLocalPreview)。
    */
-  createPreview: async (
-    projectId: string,
-    workspaceId: string,
-    filePath: string,
-    documentHtml?: string
-  ) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const preview = await createPreview(projectId, workspaceId, filePath, documentHtml);
+  createLocalPreview: async (workspaceRoot: string, filePath: string, documentHtml?: string) => {
+    const preview = createLocalPreview(workspaceRoot, filePath, documentHtml);
     if (!preview) {
       return err({ type: 'fs_error' as const, message: 'Could not resolve a preview URL' });
     }
@@ -437,6 +431,8 @@ const workspaceFileMethods = {
 export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
   /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
   createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
+  /** An html-render page in a message, at an address of its own (figures.ts `servePage`). */
+  createPagePreview: async (pageHtml: string) => ok(createDocumentPreview(pageHtml, 'page')),
   /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
   createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
     const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());

@@ -22,8 +22,8 @@ export type { SignedRelease }
 type VerifyReleaseSignature = typeof verifyReleaseSignature
 
 /** The largest `release.json` the market accepts (release-contract.mjs) and the size of an Ed25519 signature. */
-export const MAX_RELEASE_MANIFEST_BYTES = 512 * 1024
-export const RELEASE_SIGNATURE_BYTES = 64
+const MAX_RELEASE_MANIFEST_BYTES = 512 * 1024
+const RELEASE_SIGNATURE_BYTES = 64
 
 /** Both paths are in the index. Observe the signature error immediately, but report a manifest failure first. */
 export async function readReleaseFiles(

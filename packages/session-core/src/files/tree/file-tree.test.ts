@@ -89,6 +89,15 @@ afterEach(async () => {
 });
 
 describe('FileTree', () => {
+  it('is closed with its runtime while still open: nobody has to give it back first', async () => {
+    const root = await makeRoot();
+    const runtime = new FilesRuntime();
+    const opened = await runtime.openTree(root);
+    expect(opened.success).toBe(true);
+    await runtime.dispose();
+    if (opened.success) await opened.data.release();
+  });
+
   it('loads only the root scope at startup and expands directories lazily', async () => {
     const root = await makeRoot();
     await mkdir(path.join(root, 'src', 'nested'), { recursive: true });

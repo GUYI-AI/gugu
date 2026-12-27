@@ -3,6 +3,7 @@ import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoun
 import type { WebContents } from 'electron';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { pageNetworkEvent } from './page-network-events';
+import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { pageNavigationAccess } from './page-navigation-access';
 import { pageProtocolMaintenance, pageTreeHasFrame } from './page-protocol-maintenance';
 
@@ -214,8 +215,10 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
         waitForDebuggerOnStart: params.waitForDebuggerOnStart === true,
         filter: [{ type: 'iframe', exclude: false }, { exclude: true }],
       } : params;
-      const native = method === 'Page.captureScreenshot' && !sessionId && options.capture
-        ? options.capture(params)
+      // The agent's picture of the page is in CSS pixels on any display (@@@css-pixel-picture).
+      const native = method === 'Page.captureScreenshot' && !sessionId
+        ? cssPixelScreenshot((name, values = {}) => name === 'Page.captureScreenshot' && options.capture
+          ? options.capture(values) : debuggerApi.sendCommand(name, values), params)
         : debuggerApi.sendCommand(method, nativeParams, sessionId);
       options.sent?.(method, params, sessionId, native, signal);
       return bounded(native, signal);

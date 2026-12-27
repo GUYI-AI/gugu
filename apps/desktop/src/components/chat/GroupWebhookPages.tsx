@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Plus } from '@/lib/icons'
 import { isImeComposing } from '@/lib/ime'
@@ -6,7 +6,7 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
-import { Dialog as SessionDialog, DialogContent, DialogContentArea, DialogDescription, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog'
+import { Dialog as SessionDialog, DialogContent, DialogContentArea, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog'
 import { Field } from '../ui/Field'
 import { useBackLayer } from '../ui/sheetStack'
 import { useToast } from '../toastContext'
@@ -16,9 +16,10 @@ import { SettingsToggleRow } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
 import { GROUP_WEBHOOK_NAME_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
-import type { GroupWebhooksState } from './useGroupWebhooks'
+import { useGroupWebhooks, type GroupWebhooksState } from './useGroupWebhooks'
+import { webhookIdOf, webhookPage, type WebhooksPage } from './useSettingsPages'
 
-// #3934 群管理 → 外部通知 → Webhook:列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。
+// #3934 群管理 → 外部通知 → Webhook(话题详情里是同样两页):列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。
 // owner 11-26 定「随时复制」:详情页一直显示完整地址和「复制地址」;重置换新地址,旧地址立刻失效。
 // 指向(21:28)在建时和详情页里设,存在 Webhook 上;不指向就按收听规则。
 
@@ -51,6 +52,25 @@ const emptyTitleStyle: CSSProperties = { ...settingsRowTitleStyle, margin: '12px
 const createTargetsLabelStyle: CSSProperties = { ...settingsRowTitleStyle, marginTop: 8 }
 
 const when = (iso: string | null) => (iso ? formatCalendarDay(iso, { withTime: true }) : null)
+
+/** The page of a chat's page stack that is about its webhooks: the list, or one webhook. */
+export function WebhookPages({ chatId, members, page, scrollRef, head, bodyStyle, push, pop }: {
+  chatId: string
+  /** The chat's current members, the ones a webhook can point at. */
+  members: readonly WebhookMember[]
+  page: WebhooksPage
+  scrollRef?: Ref<HTMLDivElement>
+  head: Head
+  bodyStyle: CSSProperties
+  push: (page: WebhooksPage) => void
+  pop: () => void
+}) {
+  const webhooks = useGroupWebhooks(chatId)
+  const webhookId = webhookIdOf(page)
+  const props = { webhooks, destination: { members }, head, bodyStyle }
+  return webhookId ? <GroupWebhookDetail {...props} webhookId={webhookId} onDeleted={pop} />
+    : <GroupWebhookList {...props} scrollRef={scrollRef} onOpen={(id) => push(webhookPage(id))} />
+}
 
 export function GroupWebhookList({ scrollRef, webhooks, destination, head, bodyStyle, onOpen }: {
   webhooks: GroupWebhooksState
@@ -258,45 +278,27 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
   )
 }
 
-/** Whether a scrolling box holds more of itself below what it shows. */
-function useMoreBelow(box: HTMLElement | null) {
-  const [more, setMore] = useState(false)
-  useEffect(() => {
-    if (!box) return
-    const read = () => setMore(box.scrollHeight - box.clientHeight - box.scrollTop > 1)
-    const observer = new ResizeObserver(read)
-    observer.observe(box)
-    for (const child of box.children) observer.observe(child)
-    box.addEventListener('scroll', read, { passive: true })
-    read()
-    return () => { observer.disconnect(); box.removeEventListener('scroll', read) }
-  }, [box])
-  return more
-}
-
-function WebhookDialog({ testId, title, description, body, actions, onClose }: {
+/** The settings pages' dialog: its header and actions stay in view, the middle scrolls (webhooks, bots). */
+export function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   testId: string
   title: string
-  description: string
+  description?: string
   body?: ReactNode
   actions: ReactNode
   onClose: () => void
 }) {
   useBackLayer(onClose, true)
-  const [middle, setMiddle] = useState<HTMLDivElement | null>(null)
-  const moreBelow = useMoreBelow(middle)
   // The shared dialog keeps its header and actions in view and scrolls the middle when the keyboard shrinks the screen;
   // a hairline over the actions says there is more of it below (designer 12-12), and goes once it is all read.
   return (
     <SessionDialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent data-testid={testId} className="sm:max-w-[440px]">
-        <DialogHeader className="items-start"><DialogTitle>{title}</DialogTitle></DialogHeader>
-        <DialogContentArea ref={setMiddle} className="gap-3 pb-3">
-          <DialogDescription>{description}</DialogDescription>
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <DialogContentArea>
+          {description ? <DialogDescription>{description}</DialogDescription> : null}
           {body}
         </DialogContentArea>
-        <div data-slot="dialog-footer" data-more-below={moreBelow || undefined}
-          className={`flex shrink-0 justify-end gap-2 border-t px-6 pt-3 pb-6 ${moreBelow ? 'border-border' : 'border-transparent'}`}>{actions}</div>
+        <DialogFooter>{actions}</DialogFooter>
       </DialogContent>
     </SessionDialog>
   )

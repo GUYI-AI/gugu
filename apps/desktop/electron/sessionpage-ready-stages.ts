@@ -7,7 +7,8 @@ import { invokeRendererAuth } from './ipc-bridge'
 import { createBootOwnerReader } from './sessionpage/boot-owner'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
-import { installCrossMachineSessionHost } from './cross-machine-host'
+import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
+import { installDirectMachines } from './server/direct-machine-host'
 import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
@@ -25,8 +26,10 @@ import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { listCustomModelEffortFacts } from './model-access'
 import { listAccountToolModels } from './sessionpage/account-tools-ticket'
 import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
+import { createPlatformDraftText } from './sessionpage/platform-draft-text'
 import { installSessionTestHooks } from './session-test-hooks'
 import { syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
+import { loadCustomModels } from './sessionpage/host-api/platform-models'
 import { restorePlatformRelaySessions } from './sessionpage/sessionpage-platform-model'
 import { startSessionBootRoster } from './sessionpage/boot-roster'
 import { createSessionpageBootContinuation } from './sessionpage-boot-continuation'
@@ -56,6 +59,7 @@ interface SessionReadyState {
   readonly deviceRuntimeHost: DeviceRuntimeHost | null
   readonly primaryGuguMcpHost: DesktopGuguMcpHost | null
   readonly crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null
+  readonly tunnelMachines: Parameters<typeof installDirectMachines>[0]['tunnelMachines']
   readonly emdashBridge: EmdashBridgeModule | null
   readonly isQuitting: boolean
   sessionpagePlatformRecovery: SessionpagePlatformRecoveryCoordinator | null
@@ -63,6 +67,7 @@ interface SessionReadyState {
   desktopClosureBootReady: boolean
   watchOwnerConnections: (() => void) | null
   notifyNativePublicationIdentityChanged: (() => void) | null
+  notifyNativePublicationAuthRefreshed: (() => void) | null
   adoptCloudSessionNames: (() => Promise<void>) | null
   reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null
   sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
@@ -79,6 +84,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   desktopAuthProvider: Account['provider']
   getSessionpageAuth: Account['sessionpageAuth']
   localDeviceId: Identity['localDeviceId']
+  sshMachineStore: Parameters<typeof installDirectMachines>[0]['sshMachineStore']
   onSessionpageSessionLive: Parameters<typeof installLocalSessionLiveHooks>[1]
   setLocalSessionActionDispatcher: ReturnType<typeof createLocalSessionActionPort>['set']
   ensureSessionpageSessionReady: Parameters<typeof installCrossMachineSessionHost>[0]['ensureSessionpageSessionReady']
@@ -114,13 +120,13 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
-    'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' |
+    'SERVER_MODE' | 'emdash' | 'authProvider' |
     'bootOwnerWithin' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   const {
-    state, SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
+    state, SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
     getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
@@ -130,6 +136,33 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds, rendererAccountKnown,
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
+
+  /**
+   * The password vault of the person at this computer: with a session host here, as part of it; with accounts in their
+   * own processes, the window keeps it for the account it shows and each account's process asks it over its link.
+   */
+  function installPasswordVault(emdash: EmdashBridgeModule) {
+    installDesktopPasswordVaultHost({
+      emdash,
+      getSessionpageAuth,
+      localDeviceId,
+      crossMachine,
+      crossMachineRequester: () => state.crossMachineRequester,
+      mainWindow: () => state.mainWindow,
+      SERVER_MODE,
+      desktopClosureBootReady: () => state.desktopClosureBootReady,
+      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
+      deviceActionsRuntime,
+      appPresence,
+      notify: notifyPasswordVault,
+    })
+  }
+
+  function installWindowServices(emdash: EmdashBridgeModule) {
+    installOtherMachines({ emdash, readAuth, crossMachine })
+    installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
+    installPasswordVault(emdash)
+  }
 
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
     const localDelivery = getSessionpageLocalDelivery()
@@ -158,25 +191,21 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       localSessionPeers,
       ensureSessionpageSessionReady,
     })
+    installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
     subscribeToLocalSessionStatus(() => state.mainWindow, kickInboxForAgent)
-    installSessionLifeSourceHost(emdash, settleSessionLifeSources)
+    installSessionLifeSourceHost(emdash, settleSessionLifeSources, async (from, spawnerId, text, delivery) => {
+      if (delivery) {
+        await emdash.runSessionAction(from, { action: 'message', session_ids: [spawnerId], text, delivery })
+        return
+      }
+      const auth = await readAuth()
+      if (!auth?.accessToken) throw new Error('not signed in')
+      await unifiedSessionMessage(auth, from as Parameters<typeof unifiedSessionMessage>[1], { action: 'message', to: [`session:${spawnerId}`], text }, new AbortController().signal)
+    })
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
     // ordered local debt instead of silently passing through to a gugu-native engine spawn.
-    installDesktopPasswordVaultHost({
-      emdash,
-      getSessionpageAuth,
-      localDeviceId,
-      crossMachine,
-      crossMachineRequester: () => state.crossMachineRequester,
-      mainWindow: () => state.mainWindow,
-      SERVER_MODE,
-      desktopClosureBootReady: () => state.desktopClosureBootReady,
-      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
-      deviceActionsRuntime,
-      appPresence,
-      notify: notifyPasswordVault,
-    })
+    installPasswordVault(emdash)
     const sessionpageIdentityHost = installDesktopSessionIdentity({
       emdash,
       getSessionpageAuth,
@@ -190,6 +219,8 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   }
 
   function publishSessionOwner(emdash: EmdashBridgeModule) {
+    // The device runtime sees to the change of account: a page waiting for it has it looked at now.
+    emdash.onAnotherAccountShown(() => state.deviceRuntimeHost?.notifyAuthChanged())
     return emdash.setSessionNameOwner(accountId())
   }
 
@@ -265,6 +296,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // 于是「agent 用 session_list_models 查到的」与「用户在下拉里看到的」不可能分岔。
     // ❌ 别在这里另加过滤或另算一份可用性:那就是第二份判据,它一定会漂。
     emdash.setPlatformModelCatalogResolver((query) => sessionpagePlatformHooks.listModels(query))
+    emdash.setPlatformDraftResolver(createPlatformDraftText(desktopAuthProvider))
     emdash.setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(desktopAuthProvider(), ids))
     emdash.setAccountToolModelsResolver((modalities) => listAccountToolModels(desktopAuthProvider(), modalities))
     // 同一道门的答案随 `agents.modelCatalog` 回给 composer;账号口与上面那条 IPC 同一个(现取,❌ 早到的一问落成 null)。
@@ -340,6 +372,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     state.sessionpageArchival = sessionpageArchival
     const nativeInbox = startNativeInbox(emdash, sessionpageIdentityHost)
     state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
+    state.notifyNativePublicationAuthRefreshed = nativeInbox.authRefreshed
     sessionDatabaseReaders = { stop: () => { sessionpageArchival.stop(); nativeInbox.dispose() } }
   }
 
@@ -352,9 +385,8 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     void emdashBoot.then(() => { state.desktopClosureBootReady = true; desktopClosureReady.resolve(); state.deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     watchPlatformCredentialsBoot(emdashBoot)
     // Task names are projected during boot; adopting names (cloud, then the one-time legacy ones) follows it.
-    // @@@task-name-adopt — names are adopted at boot, on an account token change and when a session-page client
-    // connects; not when another device renames an agent (the main process hears no agent changes). A computer with no
-    // window (a cloud computer) shows another device's rename from its next boot, token change or client connect.
+    // @@@task-name-adopt — names are adopted at boot, on an account token change and when one of my agents changed on
+    // another device (@@@owned-agents-changed).
     void emdashBoot
       .then(() => { state.adoptCloudSessionNames = adoptSessionNames; return adoptSessionNames() })
       .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting task names failed'))
@@ -370,6 +402,9 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
         desktopAuthKnown: SERVER_MODE ? undefined : rendererAccountKnown,
       }))
       .catch((error: unknown) => createLogger('stable-endpoint').error({ err: error }, '认回重启前的平台会话失败'))
+    // The same for sessions on the user's own models: after boot, because every request reads the database.
+    void emdashBoot.then(loadCustomModels).then(({ restoreCustomModelRoutes }) => restoreCustomModelRoutes())
+      .catch((error: unknown) => createLogger('stable-endpoint').error({ err: error }, 'Custom model address not restored'))
     startSessionBootRoster({
       emdash,
       emdashBoot,
@@ -385,7 +420,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, desktopAuthProvider, bootOwnerWithin, getSessionpageAuth,
+        SERVER_MODE, emdash, bootOwnerWithin, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {
@@ -396,5 +431,5 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     return { boot: emdashBoot, ready }
   }
 
-  return { installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
+  return { installWindowServices, installDeliveryAndIdentity, publishSessionOwner, installSessionActions, bootSessionHost }
 }

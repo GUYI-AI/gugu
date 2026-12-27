@@ -2,12 +2,14 @@ import { BrowserPictureFrame } from './browser-picture-frame';
 import { useBrowserAnnotations } from './browser-annotations';
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState } from 'react';
+import { getLocaleSnapshot } from '@/i18n';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import type { ResolvedTab, TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { events, rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { browserSessionAppPagePacketChannel, browserSessionAppPageStateChannel } from '@shared/events/browserEvents';
+import { browserPageActionCaption } from '@shared/browser-page-feedback';
 import type { SessionAppPageControl } from '@shared/browser-session-app-page';
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
 import { mountProjection, type ProjectionViewState } from '@/session/app-runtime/projection-view';
@@ -66,7 +68,7 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
       if (id === current) resource.setPage(page);
     });
     void mountProjection(host, root.current, `${resource.deviceId}:${resource.sessionId}`, {
-      decorations: true,
+      decorations: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
       state: (next) => { if (!gone) setState(next); },
       painted: (next) => { if (!gone) setFrame(next); },
       error: () => setState('closed'),

@@ -27,7 +27,7 @@ export type StickerMutationResult = 'ok' | 'conflict' | 'invalid' | 'missing' | 
 export type StickerDescription = { description: string; search_terms: string[]; usage_scenarios: string[]; image_text: string }
 export type StickerUploadResult = { id: string; status: 'imported' | 'duplicate' | 'full' | 'invalid'; existingId?: string }
 
-export type StickerLibraryFault = 'revoked' | 'offline' | 'requiresMigration' | 'invalidResponse' | 'uncertain' | 'gone' | 'sourceChanged'
+export type StickerLibraryFault = 'revoked' | 'offline' | 'invalidResponse' | 'uncertain' | 'gone' | 'sourceChanged'
 export class StickerLibraryError extends Error {
   constructor(readonly code: StickerLibraryFault) { super(code) }
 }

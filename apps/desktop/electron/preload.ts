@@ -1,6 +1,8 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
+import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
+import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
 import { webUtils as electronWebUtils } from 'electron'
 import { installProcessMetricsResponder } from './process-metrics-responder'
 
@@ -114,16 +116,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // @@@5758 更新说明走主进程取:渲染层 origin 跨源,下载站不发 CORS 头,fetch 会被拦。
   fetchChangelog: (): Promise<unknown> => ipcRenderer.invoke('updates:changelog'),
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version'),
-  collectFeedback: (context: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context),
+  collectFeedback: (context: unknown, session: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context, session),
   getAgentCreationTools: (): Promise<unknown> => ipcRenderer.invoke('agent-creation-tools:list'),
   writeClipboardText: (value: string): Promise<boolean> => ipcRenderer.invoke('clipboard:write-text', value),
   recognizeStickerText: (bytes: Uint8Array): Promise<string | null> => ipcRenderer.invoke('stickers:recognize-text', bytes),
   writeClipboardImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke('clipboard:write-image', png),
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; replaces?: string }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
-  prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
-  finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
   // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
   // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
   // Accounts in their own processes: the session page's host is the account's process (account-process-host-bridge.ts).
@@ -131,11 +131,36 @@ contextBridge.exposeInMainWorld('electronAPI', {
   commitAccountSignOut: accountProcessModeOn()
     ? (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId)
     : undefined,
+  // The accounts signed in here, and one's sign-in for a switch to it (account-process/page-sign-ins.ts).
+  listPageSignIns: accountProcessModeOn()
+    ? (): Promise<ListedPageSignIn[]> => ipcRenderer.invoke('page-sign-ins:list')
+    : undefined,
+  describePageSignIn: accountProcessModeOn()
+    ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
+    : undefined,
+  forgetPageSignIn: accountProcessModeOn()
+    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:forget', accountId)
+    : undefined,
+  lostPageSignIn: accountProcessModeOn()
+    ? (accountId: string, disabled?: boolean): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId, disabled)
+    : undefined,
+  openPageSignIn: accountProcessModeOn()
+    ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
+    : undefined,
+  renewPageSignIn: accountProcessModeOn()
+    ? (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens)
+    : undefined,
+  leavePageSignIn: accountProcessModeOn()
+    ? (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next)
+    : undefined,
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
+  onHumanAuthRenewal: (listener: (accessToken: string) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, accessToken: string) => listener(accessToken)
+    ipcRenderer.on('human-auth-session:renew', handler)
+    return () => { ipcRenderer.removeListener('human-auth-session:renew', handler) }
+  },
   // #5906 —— 渲染层把一条设备命令放回 pending 之后说一声(见 main.ts 的同名通道)。
-  // 渲染层建 / 改 / 删了定时任务之后说一声(见 main.ts 的同名通道)。
-  notifyScheduledTasksChanged: (): void => ipcRenderer.send('device-runtime:scheduled-tasks-changed'),
   // @@@2374 — 按域名通用,❌ 不再一域一对方法。原来只有 `auth` 那一对,`extensions` 域
   // 因此在渲染层根本发不出「我准备好了」,主进程于是永远等到超时 —— 扩展的每个宿主动作
   // (改标题/角标、开浏览器 tab、报错、投进对话)都死在这里,而 platform 侧那句
@@ -151,8 +176,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // @@@window-tone — 无边框窗口露出来的那块底色要跟着咕咕的主题走(见 main.ts 同名注释)。
   // 用 send 不用 invoke:它在首帧前就要发一次,不该让渲染阻塞等主进程应答。
-  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>): void => {
-    ipcRenderer.send('window:sync-tone', tone, themeColors)
+  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>, ground?: string): void => {
+    ipcRenderer.send('window:sync-tone', tone, themeColors, ground)
   },
   relaunchApp: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
   onAppForeground: (callback: () => void): (() => void) => {
@@ -207,6 +232,15 @@ function readHostSystemLanguages(): readonly string[] {
   return Object.freeze([...answer] as string[])
 }
 
+// @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
+contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
+contextBridge.exposeInMainWorld('guguOwnServerHost', {
+  probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
+  connect: (url, link) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url, link),
+  busyAgents: () => ipcRenderer.invoke(OWN_SERVER_BUSY_CHANNEL),
+  leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
+} satisfies OwnServerHost)
+
 contextBridge.exposeInMainWorld('guguHostLocale', {
   // 首帧种子:preload 加载时已同步取好,renderer 启动时零 IPC 等待。
   systemLanguages: readHostSystemLanguages(),
@@ -215,7 +249,7 @@ contextBridge.exposeInMainWorld('guguHostLocale', {
   readSystemLanguages: readHostSystemLanguages,
 })
 
-// @@@first-frame — view state and device preferences are in the first frame: one synchronous read, taken once. It carries
+// @@@first-frame — device preferences are in the first frame: one synchronous read, taken once. It carries
 // what the old preference keys still hold (the one-time move, @@@device-preferences); the keys main settled are deleted.
 function takeFirstFrame(): FirstFrameGlobal {
   // A document without storage of its own (an error page's opaque origin) has no old keys to move.
@@ -268,9 +302,10 @@ contextBridge.exposeInMainWorld('desktopWindow', {
   },
 })
 
-// Dedicated trusted settings channel: no generic action logger or Agent RPC.
-contextBridge.exposeInMainWorld('passwordVaultBeta', {
-  invoke: (command: PasswordUiCommand) => ipcRenderer.invoke('gugu:password-beta-ui', command),
+// Dedicated trusted settings channel: no generic action logger or Agent RPC. `owner`: the account the page shows (the
+// renderer's passwordVaultBeta adds it, passwordVaultUi.ts); the window answers only while it has the same one.
+contextBridge.exposeInMainWorld('passwordVaultHost', {
+  invoke: (owner: string | null, command: PasswordUiCommand) => ipcRenderer.invoke('gugu:password-beta-ui', owner, command),
   subscribe: (listener: () => void) => {
     const changed = () => listener()
     ipcRenderer.on('gugu:password-beta-changed', changed)

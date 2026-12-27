@@ -12,11 +12,3 @@ export function peopleContacts(contacts: readonly ContactUser[]): ContactUser[] 
 export function myAgents(contacts: readonly ContactUser[], myId: string | null | undefined): ContactUser[] {
   return contacts.filter((contact) => contact.type === 'agent' && (!myId || !contact.owner_user_id || contact.owner_user_id === myId))
 }
-
-/** Agent library: registered contacts plus agents encountered in shared groups, once per ID. */
-export function contactAgents(contacts: readonly ContactUser[], sharedGroupAgents: readonly ContactUser[]): ContactUser[] {
-  const byId = new Map<string, ContactUser>()
-  for (const contact of contacts) if (contact.type === 'agent') byId.set(contact.id, contact)
-  for (const agent of sharedGroupAgents) byId.set(agent.id, agent)
-  return [...byId.values()]
-}

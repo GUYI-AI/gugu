@@ -11,7 +11,9 @@ vi.mock('@/lib/supabase', async (original) => ({
   ...await original<typeof import('@/lib/supabase')>(),
   dataClient: { schema: () => ({ rpc }) },
 }))
-vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined, machineShellIpc: () => null }))
+// Engine search is the shell's own: no organization members in the list.
+vi.mock('@gugu/edition/renderer', () => import('../../../../apps/desktop/edition/renderer'))
+vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 const readings = vi.hoisted(() => ({ contacts: [] as ContactUser[] }))
 vi.mock('@/store/contactsContext', async (original) => ({
   ...await original<typeof import('@/store/contactsContext')>(),

@@ -7,7 +7,7 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createLogger } from './lib/logger'
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp'
-import { SESSION_CONTEXT_AT_OPEN } from '@gugu/session-core/agents/plugins/helpers'
+import { SESSION_CONTEXT_BY_HOOK, withSessionContext } from '@gugu/session-core/agents/plugins/helpers'
 import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import {
   mcpService,
@@ -29,10 +29,11 @@ import {
 } from './capability-bundle'
 import { applySessionMaterialization, skillUnmountedNotice } from './session-materialization'
 import { requireRuntimeAuth } from '@gugu/core/cloud/runtimeAuthProvider'
+import { buildAgentIdentityBlock } from '@gugu/core/local/agent/deviceCommandRuntime'
 import { isRetiredAssistant } from './sessionpage/retired-assistant'
 import {
-  buildAgentIdentityBootstrap,
   buildSessionOnlyBridge,
+  guguHomeEnv,
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
@@ -74,6 +75,7 @@ export interface SessionpageMcpInjectorDeps {
     text: string
     taskChatId?: string
     projectId: string
+    cwd: string
   }) => Promise<{ chatId: string; render: FirstTurnRender }>
   openedProviderSession: (info: { forkFromProviderSessionId?: string; providerSessionId?: string | null }) => string | undefined
   sessionToolsListed: (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string) => (() => Promise<void>)
@@ -164,10 +166,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         //    与「从没碰过」同形,而这条会话的适配器独占正是按前者判的。
         mcpDisabled: info.mcpDisabledServers,
           promptBlocks: {
-            identity: await buildAgentIdentityBootstrap(
-              { authProvider: authProvider()!, env: process.env },
-              forkSource.agentUserId,
-            ),
+            identity: buildAgentIdentityBlock(forkSource.agentUserId),
           },
           // grant key 用**分叉自己**的会话 id:它必须是独立一格,否则会顶掉来源会话的 grant。
           socialBridgeDeps: { ...sessionSocialBridge(primaryGuguMcpHost()!, info.sessionId, runAction), forkOf: forkSource.forkOf },
@@ -247,7 +246,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         // 而不是和"有人忘了接"长成同一个样子(#5157 的病根就是后者)。
         // 哪天侧边聊天也能开关 MCP,这一行会是一条编译错误,而不是一个静默的空。
         mcpDisabled: undefined,
-        env: { GUGU_HOME: resolveGuguHome(process.env) },
+        env: guguHomeEnv(process.env),
         // 侧边聊天只挂咕咕自己那台桥(已连接的集成也不挂),扩展同此。
         appSkills: [],
         apps: [],
@@ -347,6 +346,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         text: chatPageFirstTurnText,
         taskChatId: info.taskChatId,
         projectId: info.projectId,
+        cwd: info.cwd,
       })
       provisionedChatId = delivered.chatId
       firstTurn = delivered.render
@@ -371,14 +371,14 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
       // 一维两条路时赢的是环境变量那条,而它带不动模型的能力声明(`support_efforts`)。
       const ownsProcessConfig = providerUsesSessionProcessConfig(info.providerId)
       const modelViaConfigFile = providerDeliversModelViaConfigFile(info.providerId, 'acp')
-      // 启动提速 —— 这三样(平台模型额度、用户配置的 MCP 清单、身份引导块)互不依赖,过去是串着
+      // 启动提速 —— 这几样(平台模型额度、用户配置的 MCP 清单)互不依赖,过去是串着
       // 各等一次;并行后关键路径只剩其中最慢的那一个。
       const inputMs: Record<string, number> = {}
       const timed = async <T>(name: string, work: Promise<T>): Promise<T> => {
         const at = Date.now()
         try { return await work } finally { inputMs[name] = Date.now() - at }
       }
-      const [processConfigPlatform, configuredMcp, identityBlock, assistantRole] = await Promise.all([
+      const [processConfigPlatform, configuredMcp, assistantRole] = await Promise.all([
         // ⚠️ 走 hooks 的 `acpPlatformModel`,**❌ 不直接调 `platformModelForSession`**:
         //    后者开头就无条件「先撤旧、再签新」,而这一步跑在 worker 的幂等判断**之前** ——
         //    对一条适配器还活着的会话(刷新窗口就是),worker 什么都不会建立,这里却已经把它
@@ -393,15 +393,9 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           return isConnectionLaunch(resolved) ? resolved : null
         })()),
         timed('mcp-list', sessionBundleUserMcpFor(info.providerId, () => mcpService.listForAgent(info.providerId, info.cwd))),
-        // #5323 刚铸出来的身份,persona 供给那一步已经带出来了 —— 本地拼块,不再走网络。
-        timed('identity-block', buildAgentIdentityBootstrap(
-          { authProvider: authProvider()!, env: process.env },
-          provisioned.guguAgentUserId,
-          provisioned.agentIdentityFacts,
-        )),
         timed('assistant-role', requireRuntimeAuth(authProvider()!, 'retired assistant check').then(auth => isRetiredAssistant(auth, provisioned.guguAgentUserId))),
       ])
-      injectMark('platform-model+mcp-list+identity-block')
+      injectMark('platform-model+mcp-list')
       // gugu-dev#1708 The personal assistant is retired: its session is not started, and only a person's retry asks again.
       if (assistantRole) throw Object.assign(new Error('assistant_retired: the personal assistant is retired and is not started'), { awaitsPerson: true })
       const chatContextBlock = buildSessionpageChatContextBlock(provisioned.chatContext)
@@ -423,7 +417,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         // ⚠️ 解析式与运行时 `applyConfiguredPermissionMode` 同源(都从 permissionMode 来),
         //    ❌ 别在这里另写一套映射:两条路对同一个用户选择解释出不同档 = 界面与实际不一致。
         autonomy: { permissionMode: resolveSessionPermissionMode(info) },
-        promptBlocks: { platform: `${GUGU_PLATFORM_BLOCK}${chatContextBlock}`, identity: identityBlock },
+        promptBlocks: { platform: `${GUGU_PLATFORM_BLOCK}${chatContextBlock}`, identity: buildAgentIdentityBlock(provisioned.guguAgentUserId) },
         ...(processConfigPlatform
           ? {
               additionalEnv: {
@@ -444,13 +438,16 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         },
       })
       injectMark('session-bundle-built')
-      const guguGrant = SESSION_CONTEXT_AT_OPEN.has(info.providerId)
-        ? bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
-        : undefined
+      // Who the agent is, its owner, its expert and its rooms' rules (`sessionContextOf`): a harness without a
+      // SessionStart hook gets them read here, once, in its system prompt or after its identity block.
+      const guguGrant = SESSION_CONTEXT_BY_HOOK.has(info.providerId)
+        ? undefined
+        : bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
       const sessionContext = guguGrant && guguGrant.transport !== 'stdio'
         ? await primaryGuguMcpHost()!.sessionContextAt(guguGrant.url)
         : undefined
-      const capabilities = loadSessionAcpCapabilities(info.providerId, sessionContext ? { ...bundle, sessionContext } : bundle, {
+      const opened = guguGrant ? withSessionContext(info.providerId, bundle, sessionContext) : bundle
+      const capabilities = loadSessionAcpCapabilities(info.providerId, opened, {
         cwd: info.cwd,
         lifecycle: info.lifecycle,
         providerSessionId: openedProviderSession(info),

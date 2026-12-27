@@ -1,8 +1,9 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunRequest, type PasswordRunShown, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { vars } from '@session-chat/styles/theme.css'
 import { defaultChatTranslator, useChatTranslator, type ChatTranslator } from '@session-chat/localization'
+import { IconKey, PasswordRunCard, passwordRunCardHeight, RUN_WIDTH } from './PasswordRunCard'
 import { passwordField, passwordFieldIcons, passwordIconButton, passwordInput, passwordQuietAction, passwordSplitPart, passwordTip } from './password-request-card.css'
 
 /**
@@ -13,11 +14,13 @@ import { passwordField, passwordFieldIcons, passwordIconButton, passwordInput, p
  */
 const PAD = 16, GAP = 14, HEAD = 36, NOTE = 16, NOTE_GAP = 4, FOOT = 32
 type Fill = NonNullable<PasswordApproval['fills']>[number]
-const fills = (request: PasswordRequestView): Fill[] => request.kind === 'save' ? [] : request.fills ?? []
+const fills = (request: PasswordRequestView): Fill[] => request.kind === 'save' || request.kind === 'run' ? [] : request.fills ?? []
 /** What the person weighs before allowing; the second flag marks a caution. */
 function notes(request: PasswordRequestView, t: ChatTranslator): [string, boolean][] {
-  if (request.kind === 'save') return request.maskedAccount ? [[t('transcript.password.noteAccount', { account: request.maskedAccount }), false]] : []
-  return [...(request.elsewhere ? [[request.credential ? t('transcript.password.noteElsewhere', { credential: request.credential })
+  if (request.kind === 'run' || request.kind === 'save') return []
+  // Which account, unless the inputs below show it.
+  const account: [string, boolean][] = request.maskedAccount && !fills(request).length ? [[t('transcript.password.noteAccount', { account: request.maskedAccount }), false]] : []
+  return [...account, ...(request.elsewhere ? [[request.credential ? t('transcript.password.noteElsewhere', { credential: request.credential })
       : t('transcript.password.noteElsewhereUnnamed'), true] as [string, boolean]] : []),
     ...(request.exposed?.length ? [[t('transcript.password.noteExposed', { fields: request.exposed.join(t('transcript.password.listSeparator')) }), true] as [string, boolean]] : [])]
 }
@@ -47,13 +50,14 @@ const dropCard = (requestId: string) => {
   setExtrasStore(({ [requestId]: _gone, ...rest }) => rest); setKeepOffStore(({ [requestId]: _gone, ...rest }) => rest)
 }
 /** Items can be added where values are being kept: a save request, or a card to fill in with 「存到咕咕」 on. */
-const addingOf = (request: PasswordRequestView) => request.kind === 'save' || storingOf(request) && !!request.remember && !keepOffStore()[request.requestId]
+const addingOf = (request: PasswordRequestView) => request.kind === 'save' || request.kind !== 'run' && storingOf(request) && !!request.remember && !keepOffStore()[request.requestId]
 // The added rows; a save card also has 「+ 添加一项」 under them (a card to fill in has it on the 「存到咕咕」 row).
 const extrasHeight = (request: PasswordRequestView) => !addingOf(request) ? 0
   : extrasOf(request.requestId).length * (INPUT_GAP + INPUT) + (request.kind === 'save' ? INPUT_GAP + ADD : 0)
 /** What the Agent said to enter (`hint`, up to three lines) replaces the vault's line; `help` follows it as a link. */
 const descriptionHeight = (request: Extract<PasswordRequestView, { kind: 'save' }>) => request.hint ? HINT_LINE * HINT_LINES : DESC
-export function passwordCardHeight(request: PasswordRequestView): number {
+export function passwordCardHeight(request: PasswordRequestView | PasswordRunShown, width = RUN_WIDTH, t = defaultChatTranslator, open = true): number {
+  if (request.kind === 'run') return passwordRunCardHeight(request, width, t, open)
   if (request.kind === 'save') {
     const inputs = request.inputs?.length ?? 2
     return PAD * 2 + HEAD + GAP + descriptionHeight(request) + GAP + inputs * (LABEL + LABEL_GAP + INPUT) + (inputs - 1) * INPUT_GAP + extrasHeight(request) + GAP + FOOT
@@ -82,11 +86,6 @@ const split = { ...action, height: '100%', 'border-radius': 0, background: 'tran
 const label = { ...clip, display: 'flex', 'align-items': 'center', gap: '4px', height: `${LABEL}px`, 'font-size': '11px', 'line-height': `${LABEL}px`, 'font-family': vars.fontMono, color: vars.fgMuted } as const
 const input = { display: 'block', width: '100%', height: `${INPUT}px`, padding: '6px 10px', 'box-sizing': 'border-box', border: 'none', outline: 'none', 'border-radius': '8px',
   background: tint(4), color: tint(80), font: 'inherit', 'font-size': '12px', 'line-height': '16px' } as const
-/** `key-linear`, the same glyph as `KeyRound` in `@gugu/session-ui` (this package cannot import that one). */
-const IconKey = () => <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5">
-  <path stroke-linejoin="round" d="M15.68 14.587c3.49 0 6.32-2.818 6.32-6.294S19.17 2 15.68 2S9.363 4.818 9.363 8.293c0 1.61.734 2.781.734 2.781l-7.642 7.61c-.343.342-.823 1.23 0 2.05l.882.878c.343.293 1.205.703 1.91 0l1.03-1.024c1.028 1.024 2.204.439 2.645-.147c.734-1.024-.147-2.049-.147-2.049l.294-.293c1.41 1.406 2.645.586 3.086 0c.735-1.024 0-2.049 0-2.049c-.294-.585-.882-.585-.147-1.317l.882-.878c.705.585 2.155.732 2.792.732Z" />
-  <path d="M17.885 8.294a2.2 2.2 0 0 1-2.204 2.195a2.2 2.2 0 0 1-2.204-2.195a2.2 2.2 0 0 1 2.204-2.196a2.2 2.2 0 0 1 2.204 2.196Z" /></g></svg>
-
 const IconEye = (props: { off?: boolean }) => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
   <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" />{props.off ? <path d="M4 4l16 16" /> : null}</g></svg>
 const IconLock = (props: { open?: boolean }) => <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -169,7 +168,12 @@ function outcomeText(result: string, keep: PasswordFillOutcome['keep'], storing:
 }
 
 /** Metadata is visible on replay; acting requires the same native process's actual pending request. */
-export function PasswordRequestCard(props: { request: PasswordRequestView }) {
+export function PasswordRequestCard(props: { request: PasswordRequestView; onRefuse?: () => Promise<unknown> }) {
+  // One card per request (every caller keys it): its kind never changes while it is drawn.
+  if (props.request.kind === 'run') return <PasswordRunCard request={props.request} onRefuse={props.onRefuse} />
+  return <PasswordCredentialCard request={props.request} />
+}
+function PasswordCredentialCard(props: { request: Exclude<PasswordRequestView, PasswordRunRequest> }) {
   const save = props.request.kind === 'save'
   const changing = props.request.kind === 'save' && !!props.request.credentialId
   const t = useChatTranslator()
@@ -385,8 +389,8 @@ export function PasswordRequestCard(props: { request: PasswordRequestView }) {
     </Show>
     <Show when={notes(props.request, t).length}>
       <div style={{ display: 'flex', 'flex-direction': 'column', gap: `${NOTE_GAP}px`, 'flex-shrink': 0 }}>
-        {notes(props.request, t).map(([note, caution]) => <span title={note} style={{ display: 'flex', 'align-items': 'center', gap: '8px', height: `${NOTE}px`, 'font-size': '12px', 'line-height': '16px', color: caution ? vars.fg : tint(60) }}>
-          <span aria-hidden="true" style={{ width: '4px', height: '4px', 'border-radius': '50%', background: caution ? vars.fgPermission : tint(20), 'flex-shrink': 0 }} /><span style={clip}>{note}</span></span>)}
+        {notes(props.request, t).map(([note, caution]) => <span title={note} style={{ display: 'flex', 'align-items': 'center', gap: '8px', height: `${NOTE}px`, 'font-size': '12px', 'line-height': '16px', color: caution ? vars.fg : vars.fgMuted }}>
+          <Show when={caution}><span aria-hidden="true" style={{ width: '4px', height: '4px', 'border-radius': '50%', background: vars.fgPermission, 'flex-shrink': 0 }} /></Show><span style={clip}>{note}</span></span>)}
       </div>
     </Show>
     {/* Every card has this row: a value not saved yet may be kept or not; a saved one shows it is kept. Keeping, the

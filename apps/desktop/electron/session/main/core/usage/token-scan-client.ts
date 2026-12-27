@@ -24,7 +24,7 @@ export type TokenCachePager = {
 };
 
 type TokenScanRequest = {
-  providerSessions: Array<{ provider: string; providerSessionId: string }>;
+  providerSessions: Array<{ provider: string; providerSessionId: string; root?: string }>;
   rootsByProvider: Record<string, string[]>;
   /** sessionId → 来源时间段(咕咕模型 / 自己账号)。 */
   sourcesByProviderSession: Record<string, SourceSpans>;

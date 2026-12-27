@@ -63,12 +63,7 @@ function makeLocalProvider(
 
 vi.mock('@main/core/settings/settings-service', () => ({
   appSettingsService: {
-    get: vi.fn().mockImplementation((key: string) => {
-      if (key === 'project') return Promise.resolve({ tmuxByDefault: false });
-      return Promise.resolve({
-        defaultWorktreeDirectory: '/tmp/emdash/worktrees',
-      });
-    }),
+    get: vi.fn().mockResolvedValue({ defaultWorktreeDirectory: '/tmp/emdash/worktrees' }),
   },
 }));
 
@@ -282,7 +277,6 @@ describe('ProjectSettingsProvider worktreeDirectory validation', () => {
       baseProjectSettingsJson: JSON.stringify({
         defaultBranch: 'develop',
         baseRemote: 'upstream',
-        tmux: true,
       }),
       shareableProjectSettingsJson: JSON.stringify({
         preservePatterns: ['.env.local'],
@@ -306,14 +300,12 @@ describe('ProjectSettingsProvider worktreeDirectory validation', () => {
       defaultBranch: 'develop',
       baseRemote: 'upstream',
       githubAccountId: 'github.com:42',
-      tmux: true,
     });
     await expect(provider.get()).resolves.toMatchObject({
       defaultBranch: 'develop',
       baseRemote: 'upstream',
       githubAccountId: 'github.com:42',
       preservePatterns: ['.env.local'],
-      tmux: true,
     });
   });
 

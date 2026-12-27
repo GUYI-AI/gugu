@@ -21,6 +21,7 @@
 @custom-variant kbd-focus-within (&[data-kbd-focus-within]);
 @custom-variant group-row-kbd-focus (:where(.group\/row)[data-kbd-focus-within] &);
 @custom-variant group-tile-kbd-focus (:where(.group\/tile)[data-kbd-focus-within] &);
+@custom-variant group-header-kbd-focus (:where(.group\/header)[data-kbd-focus-within] &);
 @custom-variant group-row-actions-kbd-focus (:where(.group\/row-actions)[data-kbd-focus-within] &);
 @custom-variant group-sep-kbd-focus (:where(.group\/sep):focus-visible:not([data-pointer-focus]) &);
 

@@ -31,7 +31,7 @@ function phoneDeps(): FirstRunDeps {
     offers: async () =>
       (await phoneMarketCatalog.fetch('phone')).entries
         .filter((entry) => entry.compat === null && !entry.deprecated)
-        .map((entry) => ({ manifest: entry.manifest, version: entry.version, firstRun: entry.firstRun, source: entry.source })),
+        .map((entry) => ({ manifest: entry.manifest, version: entry.version, firstRun: entry.firstRun })),
     // The phone's index points at an App only once its files are whole (phoneApps.ts `store`).
     here: async () => {
       await phoneApps.ready()

@@ -101,6 +101,14 @@ describe('useFlowList 落点(第一次绘制之前放好)', () => {
     expect(rendered()).toHaveLength(12)
     expect(topOf('r5')).toBe(-16)
   })
+  it('can scroll a full step through short cached rows before another message arrives', async () => {
+    VIEW = 710
+    await harness.render(createElement(List, { rows: rowsOf(40, 46), landing: { index: 'LAST', align: 'end' } }))
+    expect(topOf('r39')).toBe(664)
+    expect(scroller().scrollTop).toBeGreaterThanOrEqual(600)
+    await scrollTo(scroller().scrollTop - 600)
+    expect(topOf('r39')).toBe(1264)
+  })
   it('首帧那段不够填满视口(行矮)就再补一段,仍在第一次绘制之前放好', async () => {
     await harness.render(createElement(List, { rows: rowsOf(40, 20), landing: { index: 'LAST', align: 'end' } }))
     expect(rendered().length).toBeGreaterThanOrEqual(25)

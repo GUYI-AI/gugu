@@ -53,12 +53,16 @@ export function MarketList({ title, heading, stale, testId, children }: {
   );
 }
 
-export function MarketRow({ testId, name, icon, description, status, selected, deprecated, onOpen, resource, detail }: {
+export function MarketRow({ testId, name, icon, description, status, statusFailed, selected, deprecated, onOpen, resource, detail, trailing }: {
+  /** What follows the second line: how many times it was installed. */
+  trailing?: ReactNode;
   testId: string;
   name: string;
   icon: ReactNode;
   description: string;
   status?: string;
+  /** `status` says something went wrong. */
+  statusFailed?: boolean;
   selected?: boolean;
   deprecated?: boolean;
   onOpen: () => void;
@@ -72,9 +76,11 @@ export function MarketRow({ testId, name, icon, description, status, selected, d
       <span className="mk-market-copy">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="truncate font-semibold" data-deprecated={deprecated || undefined} title={detail || name}>{name}</span>
-          {status && <span className="mk-market-sub truncate" title={status}>{status}</span>}
+          {status && <span className={`mk-market-sub truncate${statusFailed ? ' !text-destructive' : ''}`} title={status}>{status}</span>}
         </span>
-        <span className="mk-market-sub truncate" title={description}>{description}</span>
+        {trailing
+          ? <span className="mk-market-sub flex min-w-0 items-center gap-2"><span className="truncate" title={description}>{description}</span>{trailing}</span>
+          : <span className="mk-market-sub truncate" title={description}>{description}</span>}
       </span>
     </button>
   );

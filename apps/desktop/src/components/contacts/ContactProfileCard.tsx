@@ -1,4 +1,6 @@
 import { displayName } from '@/lib/contactDisplayName'
+import { useMyBot } from '../chat/useGroupBots'
+import { BotContactCard } from './BotContactCard'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -14,12 +16,10 @@ import { AgentHarnessModelChips } from '../AgentHarnessModelChips'
 import { CopyValue } from '../CopyValue'
 import { Button } from '../ui/Button'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { cn } from '@/lib/cn'
-import { MessageCircle, Pencil, Settings, Share, Trash, UserPlus } from '@/lib/icons'
+import { Info, MessageCircle, Pencil, Trash } from '@/lib/icons'
 import { useContactsStore } from '../../store/contactsContext'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import type { AgentRequestState } from './agentContactRequest'
 import { nameClampClass, profileCardStyles as styles } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
 import { AliasInput } from './AliasInput'
@@ -32,58 +32,23 @@ const avatarClass = () => cn(styles.avatarBase, styles.avatarRound)
 const statusClass = (tone: AgentContactTone) =>
   cn(styles.statusBase, (tone === 'pending' || tone === 'offline') && styles.statusStandby)
 
-// @@@2166① 文案与其它每一面同一张表(common:agentStatus.*):offline「待命」→「离线」(owner 拍板,11-24 定为「离线」)。
-export function RemovedAgentContactBadge() {
-  const { t } = useTranslation('contacts')
-  return (
-    // 颜色留在 inline:它是这个「已移除」状态面的可观测判据(单测按 style.color 判)。几何走类。
-    <span
-      data-agent-status-surface="contact-index"
-      className="inline-flex items-center gap-1 text-xs"
-      style={{ color: 'var(--danger-fg)' }}
-    >
-      {t('profile.removed')}
-    </span>
-  )
+/** gugu-dev#2745 The viewer's own group bot opens as a bot (BotContactCard); every other agent as below. */
+export function AgentContactProfileCard(props: Parameters<typeof AgentProfileCard>[0]) {
+  const bot = useMyBot(props.contact.id)
+  return bot ? <BotContactCard contact={props.contact} bot={bot} /> : <AgentProfileCard {...props} />
 }
 
-function sharedAgentRequestAction(
-  t: TFunction<'contacts'>,
-  requestState: AgentRequestState | null | undefined,
-  onRequest?: () => void,
-  onOpenGroup?: () => void,
-) {
-  const label = requestState === 'joined'
-    ? onOpenGroup ? t('commonGroups.open') : t('commonGroups.joined')
-    : requestState === 'requested'
-      ? t('commonGroups.requested')
-      : requestState === 'requesting'
-        ? t('commonGroups.requesting')
-        : t('commonGroups.requestJoin')
-  return {
-    label,
-    disabled: requestState === 'joined' ? !onOpenGroup : requestState !== 'available' || !onRequest,
-    onClick: requestState === 'joined' ? onOpenGroup : requestState === 'available' ? onRequest : undefined,
-  }
-}
-
-export function AgentContactProfileCard({
+function AgentProfileCard({
   contact,
   onSwitchToChat,
-  onShare,
-  onSettings,
+  onDetails,
   onDelete,
-  requestState,
-  onRequest,
   onOpenGroup,
 }: {
   contact: ContactUser
   onSwitchToChat?: () => void
-  onShare?: () => void
-  onSettings?: () => void
+  onDetails?: () => void
   onDelete?: () => void
-  requestState?: AgentRequestState | null
-  onRequest?: () => void
   onOpenGroup?: () => void
 }) {
   const shownName = useShownAgentName({ name: contact.display_name, createdAt: contact.created_at ?? undefined })
@@ -91,8 +56,7 @@ export function AgentContactProfileCard({
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { allowsLiveActions } = agentContactPresentation(status)
   const { tone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199 收回着 ≠ 不在线
-  const requestAction = sharedAgentRequestAction(t, requestState, onRequest, onOpenGroup)
-  const hasOwnedActions = Boolean(onSwitchToChat || onShare || onSettings)
+  const hasOwnedActions = Boolean(onSwitchToChat || onDetails)
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
@@ -114,29 +78,24 @@ export function AgentContactProfileCard({
           {allowsLiveActions && onSwitchToChat ? (
             <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />
           ) : null}
-          {/* @@@1990 owner 门控与「删除」同款:handler 缺席即不渲染——分享 RPC(share_agent)与
-              Agent 设置都是 owner-only,非 owner 渲染出来就是必撞 not-owned 的死按钮(无权就不给入口)。 */}
-          {onShare ? (
-            <ProfileCardAction icon={Share} label={t('common.share')} onClick={onShare} />
-          ) : null}
-          {onSettings ? (
-            <ProfileCardAction icon={Settings} label={t('common.settings')} onClick={onSettings} />
+          {/* @@@1990 handler 缺席即不渲染——详情是 owner-only,无权就不给入口。 */}
+          {onDetails ? (
+            <ProfileCardAction icon={Info} label={t('common.details')} onClick={onDetails} />
           ) : null}
         </div> : null
       ) : null}
-      {requestState ? (
+      {onOpenGroup ? (
         <div className={styles.actions}>
           <Button
             type="button"
-            variant={requestState === 'available' ? 'primary' : 'ghost'}
+            variant="ghost"
             size="sm"
             className="min-w-[130px]"
             data-testid="contact-shared-agent-primary-action"
-            disabled={requestAction.disabled}
-            onClick={requestAction.onClick}
+            onClick={onOpenGroup}
           >
-            {requestState === 'joined' ? <MessageCircle size={19} /> : <UserPlus size={19} />}
-            {requestAction.label}
+            <MessageCircle size={19} />
+            {t('commonGroups.open')}
           </Button>
         </div>
       ) : null}
@@ -156,14 +115,14 @@ export function PersonAliasField({ contact }: { contact: ContactUser }) {
   const { t } = useTranslation('contacts')
   const { updateContactAlias } = useContactsStore()
   return (
-    <div className={styles.aliasRow}>
-      <label className={styles.aliasLabel} htmlFor="contact-alias-input">{t('profile.alias')}</label>
-      <div className={styles.aliasBox}>
-        <AliasInput key={contact.id} id="contact-alias-input" data-testid={AUTOMATION_TEST_IDS.contactsDetailAliasInput}
+    <label className={styles.aliasRow}>
+      <span className={styles.aliasLabel}>{t('profile.alias')}</span>
+      <span className={styles.aliasBox}>
+        <AliasInput key={contact.id} data-testid={AUTOMATION_TEST_IDS.contactsDetailAliasInput}
           className={styles.aliasInput} alias={contact.alias} onSave={(alias) => updateContactAlias(contact.id, alias)} />
-        <Pencil size={14} className={styles.aliasPen} />
-      </div>
-    </div>
+        <Pencil aria-hidden size={14} className={styles.aliasPen} />
+      </span>
+    </label>
   )
 }
 
@@ -179,7 +138,7 @@ export function PersonContactProfileCard({
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
-        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={96} />
+        <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={96} isAgent={false} />
       </div>
       <div className={styles.name}><span className={nameClampClass} title={displayName(contact)}>{displayName(contact)}</span></div>
       {hasAlias ? (

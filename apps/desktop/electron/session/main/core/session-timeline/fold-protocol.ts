@@ -19,7 +19,10 @@ export type FoldMessage =
   | { id: number; open: FoldRequest }
   /** The session's v1 journal converted and checked (`journal-convert.ts`), in the index lane; answered with its verdict. */
   | { id: number; convert: FoldRequest; conversion: Conversion }
-  | { feed: number; close: true }
+  /** Answered once the feed is closed and, when it was the live fold's last, the fold wrote all it will (`fold-worker.ts`). */
+  | { id: number; feed: number; close: true }
+  /** The session's archive (its checkpoint's folder) removed as one of its folds; answered once it is gone (`fold-worker.ts`). */
+  | { id: number; drop: string }
   | { feed: number; hostEnds: readonly HostTurnEnd[] }
   /** The runtime's turn as `learnable` gives it: the record's copies of its prompts are named by it. */
   | { feed: number; learn: TranscriptTurn }
@@ -34,15 +37,18 @@ export type FeedCall =
   | { recordedPicture: { toolCallId: string; index: number } }
   | { catchUp: true };
 
+/** An error across the process boundary: its name, its words, and the link a journal could not reach (`JournalUnreachableError`). */
+export type FoldError = { name: string; message: string; link?: string };
+
 export type FoldReply =
   | { id: number; started: { fileBytes: number | null; at: number } }
   | { id: number; folded: true }
   | { id: number; opened: FeedPush }
   | { id: number; result: unknown }
-  | { id: number; error: { name: string; message: string } }
+  | { id: number; error: FoldError }
   | { feed: number; push: FeedPush }
   /** The live fold's sources failed (a record unreadable, a read that failed): its readers open it again. */
-  | { feed: number; failed: { name: string; message: string } }
+  | { feed: number; failed: FoldError }
   | { warning: string };
 
 /**

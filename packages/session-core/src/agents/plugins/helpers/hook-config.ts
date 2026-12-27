@@ -271,20 +271,7 @@ export function buildFlatEntry(command: string): Record<string, unknown> {
   return { type: 'command', command };
 }
 
-/** Kiro-style minimal entry: `{ command }` */
-export function buildMinimalEntry(command: string): Record<string, unknown> {
-  return { command };
-}
-
 // ── Merge helpers ───────────────────────────────────────────────────────────
-
-export function mergeFlatEntries(existing: unknown[], command: string): unknown[] {
-  return [...filterUserHooks(existing as Record<string, unknown>[]), buildFlatEntry(command)];
-}
-
-export function mergeMinimalEntries(existing: unknown[], command: string): unknown[] {
-  return [...filterUserHooks(existing as Record<string, unknown>[]), buildMinimalEntry(command)];
-}
 
 // ── TOML config helpers ────────────────────────────────────────────────────
 

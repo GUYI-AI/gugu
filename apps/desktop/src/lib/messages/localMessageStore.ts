@@ -424,19 +424,26 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
     }
   }
 
-  function run<T>(accountId: string, chatIds: (rows: AccountRows) => Iterable<string>, body: (rows: AccountRows) => T,
-    allowRetired = false): Promise<T> {
-    // Serialize writes from this instance; cross-window writers are fenced at the final transaction above.
+  /** After what this instance has queued for the account, and before what it queues next. */
+  function queued<T>(accountId: string, task: () => Promise<T>): Promise<T> {
     const previous = writes.get(accountId)
     const pending = (async () => {
       await previous?.catch(() => undefined)
+      return task()
+    })()
+    writes.set(accountId, pending)
+    return pending.finally(() => { if (writes.get(accountId) === pending) writes.delete(accountId) })
+  }
+
+  function run<T>(accountId: string, chatIds: (rows: AccountRows) => Iterable<string>, body: (rows: AccountRows) => T,
+    allowRetired = false): Promise<T> {
+    // Serialize writes from this instance; cross-window writers are fenced at the final transaction above.
+    return queued(accountId, async () => {
       for (let retry = 0; ; retry++) {
         try { return await commit(accountId, chatIds, body, allowRetired) }
         catch (error) { if (error !== staleHydration || retry >= 2) throw error }
       }
-    })()
-    writes.set(accountId, pending)
-    return pending.finally(() => { if (writes.get(accountId) === pending) writes.delete(accountId) })
+    })
   }
 
   // The phone keeps what a chat window can show; older history is read from the server again (the desktop keeps it all).
@@ -447,15 +454,18 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
   async function stableRead<T>(accountId: string, read: (db: IDBDatabase) => Promise<T>): Promise<T> {
     requireId(accountId)
     const db = await handle.get()
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const attempt = async (): Promise<{ result: T } | null> => {
       const before = await getOne<string>(db, READ_REVISIONS, accountId)
       requireActiveAccount(await getOne(db, RETIRED_ACCOUNTS, accountId))
       const result = await read(db)
-      if (before === await getOne<string>(db, READ_REVISIONS, accountId)) {
-        requireActiveAccount(await getOne(db, RETIRED_ACCOUNTS, accountId))
-        return result
-      }
+      if (before !== await getOne<string>(db, READ_REVISIONS, accountId)) return null
+      requireActiveAccount(await getOne(db, RETIRED_ACCOUNTS, accountId))
+      return { result }
     }
+    // A burst of this window's own writes (a conversation opening as its messages arrive) can commit during every try,
+    // so after the first the read takes its turn in the write queue. Another window's writes still make it retry.
+    const stable = await attempt() ?? await queued(accountId, attempt) ?? await queued(accountId, attempt)
+    if (stable) return stable.result
     throw new Error('Local message page changed during read')
   }
 

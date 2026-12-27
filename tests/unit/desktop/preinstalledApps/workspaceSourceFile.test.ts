@@ -2,6 +2,7 @@
 // over the platform's own merge. The editor and the file calls are handed in, so the rules are judged here.
 import { describe, expect, test, vi } from 'vitest'
 import { diffHunks, mergeThreeWay } from '../../../../apps/desktop/src/session/app-runtime/apply-from'
+import { unsavedDraft } from '../../../../apps/desktop/src/session/app-runtime/unsaved-draft'
 // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
 import { bufferAnchors, firstBytes, HARD_MAX_BYTES, sourceFile } from '../../../../apps/desktop/preinstalled-apps/workspace/source-file.js'
 
@@ -10,18 +11,19 @@ type Hunk = { from: number; to: number; insert: string }
 function rig(content: string) {
   let doc = content.replace(/\r\n?/g, '\n')
   const onDisk = { value: content }
-  const drafts = { value: null as string | null }
+  const drafts = { value: null as { text: string; base: string | null } | null }
   const io = {
     read: vi.fn(async () => ({ content: onDisk.value } as Record<string, unknown>)),
     write: vi.fn(async (text: string) => { onDisk.value = text }),
     draft: {
       get: async () => drafts.value,
-      put: vi.fn(async (text: string) => { drafts.value = text }),
+      put: vi.fn(async (text: string, base: string) => { drafts.value = { text, base } }),
       clear: vi.fn(async () => { drafts.value = null }),
+      failed: vi.fn(),
     },
   }
   const onError = vi.fn()
-  const file = sourceFile({ io, text: { mergeThreeWay, diffHunks }, onChange: () => undefined, onError })
+  const file = sourceFile({ io, text: { mergeThreeWay, diffHunks, unsavedDraft }, onChange: () => undefined, onError })
   void file.load(0, { content })
   file.attach({
     text: () => doc,
@@ -119,6 +121,23 @@ describe('a file edited as a whole', () => {
     expect(r.file.dirty).toBe(false)
   })
 
+  test('a save on its way says so, and saving again meanwhile joins it rather than writing twice', async () => {
+    const r = rig('a\n')
+    r.type('b\n')
+    let written: () => void = () => undefined
+    r.io.write.mockImplementationOnce((text: string) => new Promise<void>((resolve) => { written = () => { r.onDisk.value = text; resolve() } }))
+    const first = r.file.save()
+    expect(r.file.saving).toBe(true)
+    const second = r.file.save()
+    expect(r.io.write).toHaveBeenCalledOnce()
+    written()
+    expect(await first).toBe(true)
+    expect(await second).toBe(true)
+    expect(r.file.saving).toBe(false)
+    expect(r.file.dirty).toBe(false)
+    expect(r.io.write).toHaveBeenCalledOnce()
+  })
+
   test('a save that fails says so and keeps the edits', async () => {
     const r = rig('a\n')
     r.type('b\n')
@@ -170,34 +189,39 @@ describe('a file edited as a whole', () => {
     expect(r.file.deleted).toBe(false)
   })
 
-  test('edits survive a crash: kept after a pause, or as the page goes; a save or discarding clears them', async () => {
+  test('unsaved edits are kept shortly after a change, or as the editor closes; a save or discarding drops them', async () => {
     vi.useFakeTimers()
     try {
       const r = rig('a\n')
       r.type('b\n')
       expect(r.io.draft.put).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(2000)
-      expect(r.drafts.value).toBe('b\n')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(r.drafts.value).toEqual({ text: 'b\n', base: 'a\n' })
       r.type('c\n')
-      r.file.flush()
-      expect(r.drafts.value).toBe('c\n')
+      await vi.advanceTimersByTimeAsync(500)
       await r.file.save()
+      await vi.advanceTimersByTimeAsync(0)
       expect(r.drafts.value).toBeNull()
       r.type('d\n')
-      r.file.flush()
+      await vi.advanceTimersByTimeAsync(500)
       r.file.discard()
+      await vi.advanceTimersByTimeAsync(0)
       expect(r.drafts.value).toBeNull()
+      r.type('e\n')
+      r.file.close()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(r.drafts.value).toEqual({ text: 'e\n', base: 'c\n' })
     } finally {
       vi.useRealTimers()
     }
   })
 
-  test('what a crash left opens as the text, unsaved', async () => {
+  test('what was left unsaved opens as the text, unsaved', async () => {
     const r = rig('a\n')
-    r.drafts.value = 'from the crash\r\n'
-    const again = sourceFile({ io: r.io, text: { mergeThreeWay, diffHunks }, onChange: () => undefined, onError: r.onError })
-    expect(await again.load(0, { content: 'a\n' })).toEqual({ kind: 'text', initial: 'from the crash\n' })
-    again.attach({ text: () => 'from the crash\n', apply: () => undefined })
+    r.drafts.value = { text: 'from before\r\n', base: null }
+    const again = sourceFile({ io: r.io, text: { mergeThreeWay, diffHunks, unsavedDraft }, onChange: () => undefined, onError: r.onError })
+    expect(await again.load(0, { content: 'a\n' })).toEqual({ kind: 'text', initial: 'from before\n' })
+    again.attach({ text: () => 'from before\n', apply: () => undefined })
     expect(again.dirty).toBe(true)
   })
 

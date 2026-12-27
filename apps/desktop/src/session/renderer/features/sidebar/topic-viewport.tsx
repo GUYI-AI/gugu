@@ -46,7 +46,7 @@ export function TopicViewport({ children, all, total, label }: { children: React
 
   return (
     <>
-      <SidebarMenu ref={viewport} id={id} data-inner-rows="" data-topic-viewport={all ? undefined : ''}
+      <SidebarMenu ref={viewport} id={id} data-inner-rows="" data-topic-viewport={all ? undefined : ''} data-growing-list={all ? undefined : ''}
         className={all ? undefined : 'overflow-x-hidden overflow-y-auto overscroll-y-contain [overflow-anchor:none]'}
         style={all ? undefined : { maxHeight: Math.max(1, Math.min(geometry.capacity, preview ?? preferred)) * geometry.row }}>
         {children}

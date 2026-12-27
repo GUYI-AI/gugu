@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { SessionBundleDescriptor } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, type SessionBundleDescriptor } from '@gugu/session-core/agents/plugins';
 import { harnessOsHome, nativeHomeRoot, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { loginShellEnv } from '@main/utils/userEnv';
@@ -68,7 +68,7 @@ export async function harnessSkillDirs(providerId: string, input: { projectDir?:
   const env: Record<string, string | undefined> = { ...process.env, ...loginShellEnv() };
   if (bundle.configRoot) {
     const managed = resolveAgentHome({ providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-      guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: env });
+      guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: env });
     if (managed) env[bundle.configRoot.envVar] = managed.configRoot;
   }
   return harnessSkillDirsOf(bundle, env, input);

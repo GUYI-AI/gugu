@@ -17,6 +17,8 @@ import { MEMBER_PICKER_SHEET, MemberPicker } from '../member-picker/MemberPicker
 import { Sheet } from '../ui/Sheet'
 import { GroupInviteActions, GroupInviteCode } from './GroupInviteShare'
 import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
+import { groupBotPollLine } from '../../lib/groups/groupBots'
+import { useGroupBots } from './useGroupBots'
 
 const reasonOf = (error: unknown) => String((error as Error)?.message ?? error)
 
@@ -67,6 +69,10 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
     if (!topic || !seated.length) return
     if (!await sendMessageToChat(topic.id, t('topic.invitationText'), { toUserIds: seated })) throw new Error(t('outbox.sendFailed'))
   }
+  // gugu-dev#2745 A bot removed from this group can only come back here (外部接入); one waiting for approval is not removed.
+  const { bots } = useGroupBots(chatId)
+  const removedBots = useMemo(() => new Map((bots ?? []).filter((bot) => !bot.seated && !bot.pending).map((bot) => [bot.id, bot])), [bots])
+  const returningBots = useMemo(() => new Map([...removedBots].map(([id, bot]) => [id, bot.origin])), [removedBots])
 
   const add = async (ids: string[]): Promise<string[] | void> => {
     setBusy(true)
@@ -101,12 +107,16 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
   }
 
   // Not read yet: an agent's line is a placeholder, ❌ its usual line that then turns into「审批中」.
+  const botNote = (id: string) => {
+    const bot = removedBots.get(id)
+    return bot ? groupBotPollLine(t, bot, Date.now()) : undefined
+  }
   const requestNote = (id: string) => requests.state === 'unknown' ? <Unknown className="w-16" />
     : requests.state !== 'value' ? undefined
     : requests.value.get(id) === 'pending' ? t('group.picker.agentRequestPending')
     : requests.value.get(id) === 'rejected' ? t('group.picker.agentRequestRejected') : undefined
   // Into a topic, someone outside the group joins it first; one's own agent just goes in (add_group_agent), so no note.
-  const note = (contact: ContactUser) => (contact.type === 'agent' ? requestNote(contact.id) : undefined)
+  const note = (contact: ContactUser) => botNote(contact.id) ?? (contact.type === 'agent' ? requestNote(contact.id) : undefined)
     ?? (topic && !members.has(contact.id) && !(contact.type === 'agent' && contact.owner_user_id === me) ? t('topic.joinsGroupFirst') : undefined)
   const title = topic ? t('topic.inviteTitle') : t('group.picker.title')
   const requestsError = requests.state === 'error' ? groupPanelError(requests.error) : null
@@ -125,6 +135,7 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
         initialSelectedIds={initialSelectedIds}
         peopleDenied={canInviteHumans ? undefined : humanDeniedHint ?? t('group.picker.humanPermissionHint')}
         note={note}
+        returningBots={returningBots}
         actions={inviteLink ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         footer={error || notice || requestsError ? (

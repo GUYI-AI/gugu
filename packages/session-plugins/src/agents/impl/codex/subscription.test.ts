@@ -1,4 +1,5 @@
 import { ChildProcess } from 'node:child_process';
+import { resolve } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
 import { spawnOwnedChild } from '@gugu/session-core/exec';
@@ -39,6 +40,25 @@ it('acknowledges initialization in the turn that consumes the winning response',
     .rejects.toBe(cancelled);
   expect(acknowledged).toHaveBeenCalledExactlyOnceWith(false);
   expect(stop).toHaveBeenCalledTimes(1);
+});
+
+// On Windows `thread/read` answers with the path as Codex's index spells it.
+it.each(['', '\\\\?\\'])('accepts an imported thread read back from its managed path (prefix %j)', async (prefix) => {
+  const stdout = new PassThrough();
+  const path = resolve('sessions/rollout-thread-1.jsonl');
+  const child = Object.assign(new ChildProcess(), {
+    stdout,
+    stdin: new Writable({ write(chunk, _encoding, done) {
+      const request: { id?: number; method: string } = JSON.parse(chunk.toString());
+      const result = request.method === 'thread/read' ? { thread: { id: 'thread-1', path: prefix + path } } : {};
+      if (request.id !== undefined) queueMicrotask(() => stdout.write(JSON.stringify({ id: request.id, result }) + '\n'));
+      done();
+    } }),
+  });
+  vi.mocked(spawnOwnedChild).mockReturnValueOnce({ child, stop: vi.fn(async () => {}), kill: vi.fn() });
+
+  await expect(withCodexAppServer({ cli: 'fixture', env: {} }, async () => 'ran', { verifyThreads: [{ id: 'thread-1', path }] }))
+    .resolves.toBe('ran');
 });
 
 function jwt(payload: Record<string, unknown>): string {
@@ -146,6 +166,22 @@ describe('Codex 用量', () => {
     expect(requestUsage).toHaveBeenLastCalledWith(expect.anything(), 'https://chatgpt.com/backend-api/wham/usage', {
       authorization: 'Bearer test-access', 'ChatGPT-Account-Id': 'test-account',
     });
+  });
+
+  it('carries the plan the usage service reports now, whatever the saved token still says', async () => {
+    const window = { primary_window: { used_percent: 1, limit_window_seconds: 2_592_000 } };
+    const files = { '.codex/auth.json': JSON.stringify({ ...chatgptAuth('plus'), tokens: { access_token: 'test-access' } }) };
+    const read = async (planType?: string) => {
+      requestUsage.mockResolvedValue({ ...(planType ? { plan_type: planType } : {}), rate_limit: window });
+      return readCodexUsage(ctx(files), { payer: 'subscription', plan: 'ChatGPT Plus' });
+    };
+    await expect(read('free')).resolves.toMatchObject({ currentPlan: { plan: 'ChatGPT Free' } });
+    await expect(read('free_workspace')).resolves.toMatchObject({ currentPlan: { plan: 'ChatGPT', tierUnknown: true } });
+    await expect(read()).resolves.not.toHaveProperty('currentPlan');
+    // An answer without any quota window still says which plan the account is on.
+    requestUsage.mockResolvedValue({ plan_type: 'free' });
+    await expect(readCodexUsage(ctx(files), { payer: 'subscription' }))
+      .resolves.toMatchObject({ kind: 'unavailable', reason: 'error', currentPlan: { plan: 'ChatGPT Free' } });
   });
 
   it('does not invent absent windows, preserves unknown durations and additional groups', () => {

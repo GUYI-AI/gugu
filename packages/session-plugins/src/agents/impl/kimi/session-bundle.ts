@@ -12,7 +12,7 @@ import {
   sessionConfigRootView,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
 } from '../../helpers/session-bundle';
-import { agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
 import type {
   GeneratedArtifact,
   SessionBundleDescriptor,
@@ -185,6 +185,7 @@ export const kimiSessionBundleDescriptor = {
   // 托管侧:实测证明 env 注入的模型在 kimi 内部是 `__kimi_env_model__`,
   // `support_efforts` 挂不上去 ⇒ 档位只能落 config.toml(dd0463a634)。
   injectionMode: 'managed-config-root',
+  projectSettings: ['.kimi-code', '.agents'],
   platform: harnessPlatform,
   // `KIMI_CODE_HOME` 与 `CODEX_HOME` / `QWEN_HOME` 同类:用户把数据根挪过家时唯一的告知方式;它也是 `kimi login` 拿到的那份环境。
   shellEnv: { passThrough: ['KIMI_API_KEY', 'KIMI_CODE_HOME'] },
@@ -679,7 +680,7 @@ export const kimiSessionBundleDescriptor = {
  * 两处各写一遍,改了一处就是「hook 写 A、会话读 B」,而两边都不报错。
  */
 function guguKimiConfigPath(bundle: SessionCapabilityBundle, basename: string): string {
-  const guguHome = bundle.env.GUGU_HOME?.trim();
+  const guguHome = agentHomesHome(bundle.env);
   if (!guguHome) {
     throw new Error('Kimi session adapter requires bundle.env.GUGU_HOME');
   }

@@ -91,7 +91,7 @@ export function AgentPlaceTriggerContent({ label }: { label: string | null }) {
 }
 
 /** A place read that failed, said with its retry (`useAgentPlaces().readFailed` / `retry`): the desktop's and the phone's. */
-export function MemoryReadFailed({ shown, retry }: { shown: boolean; retry: () => void }) {
+export function MemoryReadFailed({ shown, retry, className }: { shown: boolean; retry: () => void; className?: string }) {
   const { translate } = useSessionMessages();
-  return shown ? <button type="button" className="mb-1 px-2 text-xs underline" data-testid="place-read-failed" onClick={retry}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null;
+  return shown ? <button type="button" className={cn('mb-1 px-2 text-xs underline', className)} data-testid="place-read-failed" onClick={retry}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null;
 }

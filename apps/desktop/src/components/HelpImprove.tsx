@@ -28,24 +28,24 @@ function useHelpImprove() {
   }
 }
 
-/** 首登第一页,「继续」下面那一行。 */
+/** 登录页,「继续」下面那一行。还没登录时记在「匿名」名下,登录时带到账号上。 */
 export function HelpImproveCheck() {
   const { t } = useTranslation('main')
   const state = useHelpImprove()
   if (!state.visible) return null
   return (
     <>
-      <label className="ta-onb-check">
+      <label className="gugu-auth-improve">
         <input
           type="checkbox"
           checked={state.checked}
           disabled={state.saving}
           onChange={(event) => state.change(event.target.checked)}
-          data-testid="first-run-help-improve"
+          data-testid="login-help-improve"
         />
         <span>{t('firstRun.helpImprove')}</span>
       </label>
-      {state.failed ? <p className="ta-onb-error" role="alert">{t('firstRun.helpImproveFailed')}</p> : null}
+      {state.failed ? <p className="gugu-auth-error" role="alert">{t('firstRun.helpImproveFailed')}</p> : null}
     </>
   )
 }

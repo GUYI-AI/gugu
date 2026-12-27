@@ -24,7 +24,7 @@ function setup(SERVER_MODE: boolean, accountProcesses = false) {
   const getAuth = vi.fn(async () => ({ accessToken: 'owner token' }))
   const deviceHeartbeatLogger = { warn: vi.fn() }
   const makeIdentityClient = vi.fn((_token: string) => 'identity client')
-  const localCapabilitiesOnce = vi.fn(() => ['shell'])
+  const localCapabilities = vi.fn(() => ['shell'])
   const sessionpageSessionDigest = vi.fn((_limit: number) => ['session'])
   const loadEmdashBridge = vi.fn<() => { sessionpageSessionDigest: typeof sessionpageSessionDigest } | null>(() => null)
   const deviceActionsRuntime = vi.fn(() => ({ capability: () => ['file-open'] }))
@@ -32,14 +32,14 @@ function setup(SERVER_MODE: boolean, accountProcesses = false) {
     SERVER_MODE, process: { env },
     accountProcessHost: accountProcesses ? { deviceId: vi.fn(async (owner?: string) => (owner === undefined || owner === 'account' ? 'device-from-account-process' : null)) } : null, serverDeviceLabel, createLocalDeviceIdResolver, announceLocalDeviceIdentity,
     BrowserWindow, state: { authProvider: { getAuth }, deviceRuntimeHost: null as object | null }, deviceHeartbeatLogger, makeIdentityClient,
-    createDeviceSelfHost: vi.fn((_options: { runtimeReady: () => boolean }) => ({ localCapabilitiesOnce })), loadEmdashBridge, deviceActionsRuntime,
+    createDeviceSelfHost: vi.fn((_options: { runtimeReady: () => boolean }) => ({ localCapabilities })), loadEmdashBridge, deviceActionsRuntime,
     deviceKind: () => SERVER_MODE ? 'server' : 'desktop',
     reportAccountDevice: vi.fn((_deviceId: string) => undefined),
     correctIpLikeDeviceLabel: vi.fn(async (_getAuth: unknown, _deviceId: string, _label: string) => undefined),
     machineDisplayName: () => 'Studio Mac',
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot }')
+  const start = source.indexOf('const { localCapabilities, getLocalDeviceSelfSnapshot }')
   const end = source.indexOf('// The window chrome\'s IPC', start)
   if (start < 0 || end < 0) throw new Error('Missing device heartbeat wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}
@@ -60,7 +60,7 @@ function setup(SERVER_MODE: boolean, accountProcesses = false) {
   const heartbeat = createLocalDeviceIdResolver.mock.calls[0][0]
   return {
     ...host, heartbeat, ...globals, env, getAuth, sessionpageSessionDigest,
-    liveWindow, destroyedWindow, resolve, localCapabilitiesOnce,
+    liveWindow, destroyedWindow, resolve, localCapabilities,
   }
 }
 

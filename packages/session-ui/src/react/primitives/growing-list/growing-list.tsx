@@ -177,6 +177,16 @@ export function useGrowingList({ count, getKey, estimateSize, scroller, isSticky
   })
 }
 
+/**
+ * The nearest ancestor that scrolls vertically: the shared scroller a list mounts its window in, the page a column is
+ * fitted into. Read with the element's own window, which is not the main one when the page is popped out.
+ */
+export function scrollingAncestor(element: HTMLElement | null): HTMLElement | null {
+  let node = element?.parentElement ?? null
+  while (node && !/(auto|scroll)/.test(node.ownerDocument.defaultView?.getComputedStyle(node).overflowY ?? '')) node = node.parentElement
+  return node
+}
+
 /** Measure the list's offset again when the shared scroller or one of its children resizes. */
 export function useOffsetInScroller(lines: RefObject<HTMLElement | null>, scroller: HTMLElement | null, deps: readonly unknown[] = []): number {
   const [offset, setOffset] = useState(0)

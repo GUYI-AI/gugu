@@ -74,7 +74,7 @@ it('a chat\'s date divider (a memoized row)', async () => {
   function Conversation() {
     const listRef = useRef<FlowListHandle | null>(null)
     const rows = messages.map((msg) => ({ type: 'message' as const, message: msg }))
-    const rowProps = { rows, messages, mobile: false, memberReadSeqs: {}, deliveryWaits: new Map(), recipientFacts: { agentIds: new Set<string>(), wakes: new Map() }, memberProfiles: {},
+    const rowProps = { rows, messages, mobile: false, memberReadSeqs: {}, recipientFacts: { agentIds: new Set<string>(), wakes: new Map() }, memberProfiles: {},
       isGroupChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
       selectedIds: new Set<string>(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId: null,
       readReceiptHandle: undefined, memberProfileOpener: undefined, onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined,

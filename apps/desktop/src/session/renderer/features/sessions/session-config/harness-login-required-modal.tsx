@@ -1,11 +1,7 @@
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { Button } from '@renderer/lib/ui/button';
-import {
-  DialogContentArea,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@renderer/lib/ui/dialog';
+import { Ask } from '@/components/ui/Ask';
+import { Button } from '@/components/ui/Button';
+import { DialogTitle } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 type HarnessLoginRequiredModalArgs = {
@@ -60,36 +56,15 @@ export function HarnessLoginRequiredModal({
   const { translate } = useSessionMessages();
 
   return (
-    <>
-      <DialogHeader showCloseButton={false}>
-        <DialogTitle>{translate('harnessLogin.title', { name: harnessName })}</DialogTitle>
-      </DialogHeader>
-      <DialogContentArea className="flex flex-col gap-3 pt-0">
-        <p className="text-sm text-foreground-muted">
-          {translate('harnessLogin.description', { name: harnessName })}
-        </p>
-        {authMethods.length > 0 && (
-          <p className="text-sm text-foreground-muted">
-            {translate('harnessLogin.methods', { methods: authMethods.join(' / ') })}
-          </p>
-        )}
-        {/*
-          怎么登。插件声明里那句原话（「Runs `kimi login`: …」），❌ 不在这里另编一句：
-          编出来的会和真正跑起来的那条命令漂移，而这一句的全部价值就在于它就是那条命令。
-        */}
-        {signInMethod?.description && (
-          // 这句话里包着真正要敲的那条 CLI 命令(见上面注释),切不出命令片段就整句走 mono
-          // (design.md:mono 唯一的活是「你要输入或安装的东西」—— 2026-09-22 补上)。
-          <p className="font-mono text-sm text-foreground-muted">{signInMethod.description}</p>
-        )}
-      </DialogContentArea>
-      <DialogFooter>
+    <Ask
+      title={<DialogTitle className="gg-askbox-title">{translate('harnessLogin.title', { name: harnessName })}</DialogTitle>}
+      actions={<>
         {/*
           没有上一家时不摆「取消」：那个按钮会退回一个不存在的选择。
           ❌ 宁可少一个出口，也不摆一个点了没反应的控件。
         */}
         {previousHarnessName !== null && (
-          <Button variant="outline" onClick={() => onSuccess({ action: 'revert' })}>
+          <Button onClick={() => onSuccess({ action: 'revert' })}>
             {translate('harnessLogin.revert', { name: previousHarnessName })}
           </Button>
         )}
@@ -98,15 +73,24 @@ export function HarnessLoginRequiredModal({
           ❌ 不摆一个点了只会关窗、却写着「去登录」的按钮。
         */}
         {signInMethod ? (
-          <Button onClick={() => onSuccess({ action: 'sign-in' })}>
+          <Button variant="primary" onClick={() => onSuccess({ action: 'sign-in' })}>
             {translate('harnessLogin.signIn')}
           </Button>
         ) : (
-          <Button onClick={() => onSuccess({ action: 'acknowledge' })}>
+          <Button variant="primary" onClick={() => onSuccess({ action: 'acknowledge' })}>
             {translate('harnessLogin.acknowledge')}
           </Button>
         )}
-      </DialogFooter>
-    </>
+      </>}
+    >
+      <p>{translate('harnessLogin.description', { name: harnessName })}</p>
+      {authMethods.length > 0 && <p>{translate('harnessLogin.methods', { methods: authMethods.join(' / ') })}</p>}
+      {/*
+        怎么登。插件声明里那句原话（「Runs `kimi login`: …」），❌ 不在这里另编一句：
+        编出来的会和真正跑起来的那条命令漂移，而这一句的全部价值就在于它就是那条命令。
+        这句话里包着真正要敲的那条 CLI 命令,切不出命令片段就整句走 mono(design.md:mono 唯一的活是「你要输入或安装的东西」)。
+      */}
+      {signInMethod?.description && <p className="font-mono">{signInMethod.description}</p>}
+    </Ask>
   );
 }

@@ -4,6 +4,7 @@ import { followAppPresence } from './app-presence'
 import { hostCopy, hostLocaleInstalled } from './host-locale-store'
 import { createLogger } from './lib/logger'
 import { runWindowMenuCommand } from './window-menu-commands'
+import { DEVICE_PREFERENCES_READ_CHANNEL, DEVICE_PREFERENCES_WRITE_CHANNEL, WINDOW_SETTINGS_CHANNEL } from '../shared/device-preferences'
 import { FIRST_FRAME_CHANNEL, type FirstFrameAnswer, type FirstFrameRequest } from '../shared/first-frame'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { isWindowMenuCommand } from '../shared/window-menu-commands'
@@ -18,6 +19,7 @@ interface WindowChromeIpcDeps {
   state: {
     mainWindow: BrowserWindow | null
     hostThemeColors: Record<string, string> | undefined
+    hostGround: string | undefined
     emdashBridgeModule: EmdashBridgeModule | null
   }
   applyHostLocale: () => void
@@ -46,8 +48,12 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
 
   // IPC: 渲染层报「未读聊天消息数」,它就是角标的全部(#6433)。
   // ❌ 别在这里直接 setBadgeCount —— 托盘图、任务栏 overlay 与角标开关都在 applyUnreadBadge 里一起算。
+  let badge: number | null = null
   ipcMain.on('set-badge', (_event, count: number) => {
-    setUnreadChatMessages(Number.isFinite(count) && count > 0 ? Math.floor(count) : 0)
+    const next = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
+    if (next !== badge) createLogger('tray').info({ count: next }, 'unread badge from the page')
+    badge = next
+    setUnreadChatMessages(next)
     applyUnreadBadge()
   })
 
@@ -100,10 +106,11 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
     event.returnValue = hostCopy().windowChrome
   })
   // @@@window-tone — 渲染层是主题真值的唯一写入者,落属性时顺带告诉主进程,主进程只被告知。
-  ipcMain.on('window:sync-tone', (event, tone: unknown, colors: Record<string, string> | undefined) => {
+  ipcMain.on('window:sync-tone', (event, tone: unknown, colors: Record<string, string> | undefined, ground: string | undefined) => {
     // @@@app-theme-colors 主题的配色只听主窗的:别的窗口也发 tone,但它们的文档不带主题样式表。
     const colorsChanged = event.sender === state.mainWindow?.webContents && JSON.stringify(colors) !== JSON.stringify(state.hostThemeColors)
     if (colorsChanged) state.hostThemeColors = colors
+    if (event.sender === state.mainWindow?.webContents) state.hostGround = ground
     const toneBefore = readWindowTone()
     syncWindowTone(tone)
     if (colorsChanged && readWindowTone() === toneBefore) tellHostPresentationChanged()
@@ -114,16 +121,11 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   ipcMain.on(HOST_SYSTEM_LANGUAGES_CHANNEL, (event) => {
     event.returnValue = app.getPreferredSystemLanguages()
   })
-  // @@@first-frame — the renderer's view state and this device's preferences before its first frame (shared/first-frame.ts),
-  // with the one-time move of the old preference keys. The window loads after the session page module
-  // (loadMainWindowContents), so it is there; a part that fails is logged and answered with null (and nothing settled).
+  // @@@first-frame — this device's preferences before the renderer's first frame (shared/first-frame.ts), with the one-time
+  // move of the old preference keys. The window loads after the session page module (loadMainWindowContents), so it is
+  // there; a failure is logged and answered with null (and nothing settled).
   ipcMain.on(FIRST_FRAME_CHANNEL, (event, request: FirstFrameRequest) => {
-    const answer: FirstFrameAnswer = { viewState: null, devicePreferences: null, settled: [] }
-    try {
-      answer.viewState = state.emdashBridgeModule?.viewStateSnapshot() ?? null
-    } catch (error) {
-      createLogger('view-state').error({ error: String(error) }, 'view state snapshot failed; the renderer starts without it')
-    }
+    const answer: FirstFrameAnswer = { devicePreferences: null, settled: [] }
     try {
       const preferences = state.emdashBridgeModule?.answerDevicePreferences(request.storedPreferences)
       if (preferences) Object.assign(answer, preferences)
@@ -132,5 +134,12 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
     }
     event.returnValue = answer
   })
+  const bridge = (): EmdashBridgeModule => {
+    if (!state.emdashBridgeModule) throw new Error('The session page module did not load')
+    return state.emdashBridgeModule
+  }
+  ipcMain.handle(DEVICE_PREFERENCES_READ_CHANNEL, () => bridge().devicePreferencesNow())
+  ipcMain.handle(DEVICE_PREFERENCES_WRITE_CHANNEL, (_event, next: unknown) => bridge().writeDevicePreferences(next))
+  ipcMain.handle(WINDOW_SETTINGS_CHANNEL, (_event, settings: Parameters<EmdashBridgeModule['applyWindowSettings']>[0]) => bridge().applyWindowSettings(settings))
   return { appPresence }
 }

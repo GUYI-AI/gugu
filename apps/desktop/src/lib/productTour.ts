@@ -17,8 +17,6 @@ export function interfaceTourStep(step: TourStepId): step is InterfaceTourStep {
 export type TourStepId = (typeof TOUR_STEPS)[number] | (typeof GROUP_INSIDE_STEPS)[number] | SidebarTourStep
 const V1_STEPS = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'apps', 'settings'] as const
 
-export const TOUR_FILMS = ['split', 'contacts', 'report'] as const
-
 /** A saved active/ended guide never auto-starts. Help can resume it, including its real group. */
 export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' | 'done'; chatId?: string; launch?: TourLaunch }
 const KEY = 'productTour'
@@ -64,7 +62,7 @@ export async function saveProductTourState(userId: string, state: ProductTourSta
   await updateOwnSettingsKey(userId, 'user', KEY, () => ({ version: 3, ...state }))
 }
 
-export type ProductTourRequest = { mode: 'restart' } | ({ mode: 'resume' } & Pick<ProductTourState, 'step' | 'chatId' | 'launch'>) | { mode: 'films' } | { mode: 'group' }
+export type ProductTourRequest = { mode: 'restart' } | ({ mode: 'resume' } & Pick<ProductTourState, 'step' | 'chatId' | 'launch'>) | { mode: 'group' }
 
 export function useProductTourState(userId: string | null): Reading<ProductTourState | null> {
   return useOwnUserSetting(userId, parseProductTourState)

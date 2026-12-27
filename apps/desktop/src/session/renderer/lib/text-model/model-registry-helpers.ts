@@ -1,5 +1,3 @@
-export const BUFFER_DEBOUNCE_MS = 2000;
-
 export function diffKey(originalUri: string, modifiedUri: string): string {
   return `${originalUri}::${modifiedUri}`;
 }

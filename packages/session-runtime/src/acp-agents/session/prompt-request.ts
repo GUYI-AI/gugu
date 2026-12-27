@@ -2,6 +2,7 @@ import type { AcpSendPromptError, AcpTranscriptParser, NormalizedEvent, QueuedPr
 import { acpErr } from '@gugu/session-core/acp';
 import { ok, type Result } from '@gugu/session-shared';
 import type { SessionPromptResult } from './cell-deps';
+import { failedTurnText } from './cell-turn-metadata';
 
 export type PromptResult = Result<SessionPromptResult, AcpSendPromptError>;
 
@@ -39,7 +40,7 @@ export function settleAcceptedRequests(requests: Map<string, PromptRequest>, tra
     const outcome = owner?.outcome;
     if (!outcome) continue;
     request.completion.resolve(outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      ? acpErr.promptFailed({ name: 'ForegroundError', message: failedTurnText(outcome) ?? 'Foreground failed' })
       : outcome.kind === 'cancelled' && cancelled ? cancelled(id) : ok({ queued: false }));
     requests.delete(id);
   }

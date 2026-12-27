@@ -11,30 +11,8 @@ import {
   type DeviceOperationTimeoutOverrides,
 } from './deviceOperationTimeouts'
 
-const AGENT_DELIVER_DEVICE_COMMAND = 'agent.deliver'
 const log = coreLogger('device-commands')
 // #1099/#966: agent.wake 设备命令已退役 —— ACP 下 deliver 懒启会话,无独立唤醒命令。
-
-export interface AgentDeliverDeviceCommandInput {
-  userId: string
-  deviceId: string
-  agentUserId: string
-  chatId: string
-  messageId: string
-  senderUserId: string
-  content: string
-  // @@@scheduled-tasks (#987 → #2008) - 可选结构化点名直写 payload.to_user_ids：视同
-  // @点名，穿透 passive 门。定时任务传 [agentUserId]（原方案钉 listen_mode:'active' 会让 hint 注入
-  // 错报档位——active 纪律=每条都答，毒化该 chat 后续注入）。
-  toUserIds?: string[]
-}
-
-type DeviceCommandInsert = Record<string, unknown> & {
-  user_id: string
-  device_id: string
-  type: string
-  payload: Record<string, unknown>
-}
 
 type DeviceCommandQueryResult = {
   data: unknown
@@ -208,42 +186,6 @@ export interface ProcessDeviceCommandOptions {
 }
 
 const DEFAULT_SETTLE_RETRY_DELAYS_MS: readonly number[] = [1_000, 5_000, 15_000, 30_000, 60_000, 120_000]
-
-export function createAgentDeliverDeviceCommandInsert(
-  input: AgentDeliverDeviceCommandInput
-): DeviceCommandInsert {
-  return {
-    user_id: input.userId,
-    device_id: input.deviceId,
-    type: AGENT_DELIVER_DEVICE_COMMAND,
-    payload: {
-      agent_user_id: input.agentUserId,
-      chat_id: input.chatId,
-      message_id: input.messageId,
-      sender_user_id: input.senderUserId,
-      content: input.content,
-      ...(input.toUserIds?.length ? { to_user_ids: input.toUserIds } : {})
-    }
-  }
-}
-
-export async function insertAgentDeliverDeviceCommand(
-  client: DeviceCommandTableClient,
-  input: AgentDeliverDeviceCommandInput
-): Promise<string> {
-  const { data, error } = await client
-    .from('gugu_device_commands')
-    .insert(dbPayload(createAgentDeliverDeviceCommandInsert(input)))
-    .select('id')
-    .single()
-  if (error) throw new Error(error.message)
-
-  const row = data && typeof data === 'object' ? (data as { id?: unknown }) : null
-  if (typeof row?.id !== 'string' || row.id.length === 0) {
-    throw new Error('Device command was not created')
-  }
-  return row.id
-}
 
 // @@@1875 — 用 .maybeSingle() 而非 .single()：轮询窗口内该命令行可能瞬时读到 0 行(插入后复制/可见性
 // 抖动，或 owner-removal 类 RPC 的删除竞争)。.single() 对 0 行回 HTTP 406「Cannot coerce the result to a

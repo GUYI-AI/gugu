@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadPage, until, untilAdvancing, type FakeService } from './fake-file-service';
 
 /**
- * 摩擦单 F71, the page's half: the file service compacts a file while it is open (gugu-supabase files-core, #77). The
+ * 摩擦单 F71, the page's half: the file service compacts a file while it is open (gugu-backend files-core, #77). The
  * page drains — sends what is batched, pauses, answers `drained` once all it sent is confirmed — and after the swap
  * reopens at the new epoch and replays what it wrote meanwhile, measured from a shadow that took only others' changes.
  * The service here speaks the same stateless words (`compact`, `drained`, `resume`, `compacted:<n>`).

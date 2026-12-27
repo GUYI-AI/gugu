@@ -16,3 +16,11 @@ export const CODEX_EFFORT_OPTIONS = {
   max: { name: '最高', description: '最大推理深度，留给最难的问题' },
   ultra: { name: '超量', description: '最大推理，并自动分派子任务' },
 } as const;
+
+/**
+ * Levels Codex offers only to a model that declares them: `persistent` is a way of working Codex runs itself (it sends
+ * `reasoning.effort: "disabled"` and keeps going on long tasks, measured with 0.180.0), so it is never listed for every model.
+ */
+export const CODEX_DECLARED_EFFORT_OPTIONS = {
+  persistent: { name: '持续', description: '长时间持续工作，适合长任务。' },
+} as const;

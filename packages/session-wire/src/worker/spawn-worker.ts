@@ -2,7 +2,6 @@ import type { Unsubscribe } from '@gugu/session-shared';
 import type { ContractClient } from '../api/client';
 import type { Connection } from '../api/connect';
 import type { Contract, ContractDefinitions } from '../api/define';
-import type { WireInstrumentation } from '../observability';
 import type {
   ManagedProcess,
   ProcessExit,
@@ -49,7 +48,6 @@ export type WorkerSpec<Defs extends ContractDefinitions> = {
   env?: Record<string, string | undefined>;
   host?: ProcessHost;
   supervision?: ProcessSupervision;
-  instrumentation?: WireInstrumentation;
   readyTimeoutMs?: number;
   shutdownGraceMs?: number;
 };
@@ -81,7 +79,6 @@ export async function spawnWorker<Defs extends ContractDefinitions>(
       host: spec.host ?? childProcessHost(),
       contract: spec.contract,
       scope,
-      instrumentation: spec.instrumentation,
       readyTimeoutMs: spec.readyTimeoutMs,
       shutdownGraceMs: spec.shutdownGraceMs,
       spec: toRuntimeSpec(spec),

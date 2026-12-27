@@ -36,6 +36,11 @@ import { summaryRuntime } from '../sessions/session-row-readers';
 export { entries } from './timeline-entry-cache';
 export type { TimelineEntry } from './timeline-entry-cache';
 
+/**
+ * How long an entry nobody reads stays open. Its other cost: a timeline opened again is a new instance with a new
+ * `RecordCursor.epoch` (`defaultNewEpoch` in session-core `timeline.ts`), so every reader then gets a whole snapshot,
+ * not the turns after its cursor. A shorter time saves memory and costs a full resend on each reopen.
+ */
 const IDLE_DISPOSE_MS = 60_000;
 
 // A session holding a turn for what its record may lack keeps its timeline open until the fold settles it (`@@@journal-fill`).
@@ -59,7 +64,7 @@ export function fail<T>(code: string, message: string): SessionTimelineResult<T>
 
 const opening = new Map<string, Promise<TimelineEntry>>();
 /** 每次整体重置（`beginEntriesReset`）+1 —— 用来认出「开到一半、服务已经重置过」的那些 timeline。不是记录的 epoch，也不是 turn store 的 generation。 */
-export let resetCount = 0;
+let resetCount = 0;
 
 /** How a failed record source reaches the subscriptions reading it; `subscriptions.ts` registers it (it imports this file, not the other way). */
 let recordFailed: (conversationId: string, error: unknown) => void = () => {};
@@ -69,7 +74,8 @@ export function onRecordSourceFailed(handler: (conversationId: string, error: un
 
 // ─── timeline 缓存 ──────────────────────────────────────────────────────────
 
-function disposeEntry(entry: TimelineEntry): void {
+/** Settles once its fold wrote all it will; a failed close is the caller's (`closeEntry`). */
+function closeTimeline(entry: TimelineEntry): Promise<void> {
   entry.disposed = true;
   try {
     entry.pendingWatch?.dispose();
@@ -81,7 +87,15 @@ function disposeEntry(entry: TimelineEntry): void {
   }
   entry.pendingWatch = null;
   entry.stopIndex?.();
-  entry.timeline.dispose();
+  entry.stopLive?.();
+  return entry.timeline.dispose();
+}
+
+/** Closed without waiting: a close that fails is said here, for every caller that lets go of it. */
+function disposeEntry(entry: TimelineEntry): void {
+  closeTimeline(entry).catch((error: unknown) => {
+    log.warn('sessionTimeline: closing a timeline failed', { conversationId: entry.conversationId, error: String(error) });
+  });
 }
 
 function scheduleIdleDispose(entry: TimelineEntry): void {
@@ -222,7 +236,7 @@ function registerOpenedTimeline(
     attachInteractive(entry, row);
     if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, foldedIndexSources(row, location));
   }
-  catch (error) { entries.delete(conversationId); timeline.dispose(); throw error; }
+  catch (error) { entries.delete(conversationId); disposeEntry(entry); throw error; }
   return entry;
 }
 
@@ -305,6 +319,12 @@ export function disposeAllEntries(): void {
 function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
+  // A journal behind a link whose disk is not connected: the reader says where it is (its message is that link), and
+  // that a retry, not a wait, brings it back (it is not read again by itself).
+  if ((error as Error)?.name === 'JournalUnreachableError') {
+    log.warn('sessionTimeline: a journal cannot be reached', { error: (error as Error).message });
+    return fail('journal_unreachable', (error as { link?: string }).link ?? (error as Error).message);
+  }
   const code =
     (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
   return fail(code, (error as Error)?.message ?? String(error));
@@ -334,12 +354,27 @@ function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry
 }
 
 export function evict(entry: TimelineEntry): void {
+  forget(entry);
+  if (entry.refs <= 0) disposeEntry(entry);
+}
+
+function forget(entry: TimelineEntry): void {
   // Only this entry: one opened after it (after a reset) holds the id now and stays.
   if (entries.get(entry.conversationId) === entry) entries.delete(entry.conversationId);
   entry.evicted = true;
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   entry.idleTimer = null;
-  if (entry.refs <= 0) disposeEntry(entry);
+}
+
+/**
+ * The session's open timeline closed now, held or not, once its fold wrote all it will (`restartSession`, before the
+ * session's archive goes). Its readers follow the next one (`subscriptions.ts`); their release finds it disposed.
+ */
+export async function closeEntry(conversationId: string): Promise<void> {
+  const entry = entries.get(conversationId);
+  if (!entry) return;
+  forget(entry);
+  if (!entry.disposed) await closeTimeline(entry);
 }
 
 export function release(entry: TimelineEntry): void {
@@ -353,7 +388,7 @@ export function release(entry: TimelineEntry): void {
   if (entry.standIn) {
     if (entry.refs <= 0 && !entry.disposed) {
       entry.disposed = true;
-      entry.timeline.dispose();
+      void entry.timeline.dispose();
     }
     return;
   }

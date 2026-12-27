@@ -13,6 +13,7 @@ import {
   type PtySpawnIntent,
 } from '@main/core/pty/pty-spawn-platform';
 import { getTerminalColorEnv } from '@main/core/pty/terminal-color-scheme';
+import { earlierTmuxServerEnded } from '@main/core/pty/tmux-backend-startup-sweep';
 import {
   assertTmuxAvailable,
   killTmuxSession,
@@ -52,7 +53,7 @@ export class LocalTerminalProvider implements TerminalProvider {
   private readonly scopeId: string;
   private readonly sessionPath: string;
   private readonly tmuxByPtySession = new Map<string, boolean>();
-  private readonly resolveTmuxSetting: () => Promise<boolean>;
+  private readonly tmux: boolean;
   private readonly shellSetup?: string;
   private readonly ctx: IExecutionContext;
   private readonly sessionEnvVars: Record<string, string>;
@@ -71,7 +72,7 @@ export class LocalTerminalProvider implements TerminalProvider {
     workspaceId?: string;
     scopeId: string;
     sessionPath: string;
-    tmux?: boolean | (() => Promise<boolean>);
+    tmux?: boolean;
     shellSetup?: string;
     ctx: IExecutionContext;
     sessionEnvVars?: Record<string, string>;
@@ -80,8 +81,7 @@ export class LocalTerminalProvider implements TerminalProvider {
     this.workspaceId = workspaceId ?? scopeId;
     this.scopeId = scopeId;
     this.sessionPath = sessionPath;
-    const initialTmux = typeof tmux === 'boolean' ? tmux : false;
-    this.resolveTmuxSetting = typeof tmux === 'function' ? tmux : async () => initialTmux;
+    this.tmux = tmux;
     this.shellSetup = shellSetup;
     this.ctx = ctx;
     this.sessionEnvVars = sessionEnvVars;
@@ -100,7 +100,7 @@ export class LocalTerminalProvider implements TerminalProvider {
         : undefined,
       undefined,
       options.shell ?? terminal.shellId,
-      { title: terminal.name },
+      { terminalName: terminal.name },
       {
         respawnOnExit: true,
         preserveBufferOnExit: false,
@@ -151,7 +151,8 @@ export class LocalTerminalProvider implements TerminalProvider {
     const ptySessionId = makePtySessionId(terminal.projectId, this.scopeId, terminal.id);
     this.knownPtySessionIds.add(ptySessionId);
     if (this.ptysBySession.has(ptySessionId)) return;
-    const tmuxEnabled = await this.resolveTmuxSetting();
+    const tmuxEnabled = this.tmux;
+    await earlierTmuxServerEnded();
     if (tmuxEnabled && process.platform !== 'win32') {
       await assertTmuxAvailable(this.ctx, `terminal ${terminal.id}`);
     }

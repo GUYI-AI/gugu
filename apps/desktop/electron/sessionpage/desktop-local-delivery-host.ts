@@ -1,5 +1,6 @@
 import { SessionpageLocalDeliveryRouter } from './session-injection'
 import { sessionpageDeliveryTargets } from './sessionpage-delivery-owner-registry'
+import { emdashAgentRegistry } from './emdash-agent-registry'
 import { withDeferredMessagesBeforeTerminalInput } from './device-delivery-bridge'
 import type { startSessionpageAgentArchivalSync } from './sessionpage-agent-archival'
 import type { createSessionInboxHost } from './inbox-host'
@@ -38,5 +39,6 @@ export function createDesktopLocalDeliveryHost(deps: DesktopLocalDeliveryDeps): 
     runtimeUpgradeRequired: (sessionId) => loadEmdashBridge()?.getRuntimeUpgradeRequirement(sessionId) != null,
     onWakeComplete: (agentUserId) => kickInboxForAgent(agentUserId, 'wake-complete'),
     withDeferredMessages: withDeferredMessagesBeforeTerminalInput,
+    enqueueInbox: (sessionId, unit) => emdashAgentRegistry.enqueueInbox(sessionId, unit),
   }))
 }

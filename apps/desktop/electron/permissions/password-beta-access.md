@@ -12,7 +12,7 @@ scope helper. The host supplies its actual account/app lifetime signal; this pre
 authenticated identity boundaries without restricting Beta to a designated account.
 
 The returned `acquireFeatureGuard(operation, signal)` is the channel eligibility provider for
-the storage constructor. It does not certify seven production protection facts. Pass the returned
+the storage constructor. It certifies no production protection. Pass the returned
 `createPermission(context, targetGetter)` to the native browser factory. Context contains actual
 raw session/installation/device identity, original grant signal and a synchronous native check.
 The getter reads the current private surface/registry, never tool-supplied caller identity.
@@ -23,8 +23,7 @@ approval authority must still show the person decision and claim the single subm
 use. This module has no approval, capability, secret reader, log writer or submission counter.
 The final native fill/submit checks remain mandatory. Provider errors become fixed permission errors.
 
-The full production `PasswordFeatureReadiness` path is unchanged and remains unavailable without
-actual proofs. Complete cleanup, additional revocation sources, complete encrypted audit and
+Complete cleanup, additional revocation sources, complete encrypted audit and
 A06–A10 hardening are deferred for this Beta, not reported as passed. Policy reads do not promise
 zero delay from a cloud rule commit to a local action. Real account/grant aborts cancel guards;
 native identity and target checks run again after waits and at final synchronous gates.

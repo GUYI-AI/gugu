@@ -310,7 +310,7 @@ export async function wakeCloudComputerUntilOnline(input: {
   }
 }
 
-/** 管家 /state 的 `reason` 词表,与 gugu-cloud 的 FcFailureReason 同一份。 */
+/** 管家 /state 的 `reason` 词表,与服务端同一份。 */
 const CLOUD_COMPUTER_SERVICE_REASONS = [
   'server_install_failed',
   'server_start_failed',
@@ -326,6 +326,7 @@ const CLOUD_COMPUTER_SERVICE_REASONS = [
   'wake_incomplete',
   'sleep_incomplete',
   'close_incomplete',
+  'computer_lost',
 ] as const
 type CloudComputerServiceReason = (typeof CLOUD_COMPUTER_SERVICE_REASONS)[number]
 

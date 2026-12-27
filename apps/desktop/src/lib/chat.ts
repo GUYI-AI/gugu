@@ -17,7 +17,7 @@ import {
 } from '@gugu/core/cloud/devices'
 import { markLocalDevice } from './device-labels'
 import { chatDb, identityDb, getCurrentAuthUserId } from './supabase'
-import { decimal } from './sync/wire'
+import { decimal } from '@gugu/core/shared/chat-list/wire'
 import {
   parseAttachmentContent, type AttachmentKind, type AttachmentSource
 } from '@gugu/core/shared/ui/attachmentModels'
@@ -27,14 +27,8 @@ import { readDeviceDisplayIdentities, readDisplayIdentities } from './identityRe
 import { i18n } from '@/i18n'
 import { platform } from '../platform'
 import { normalizeGroupRole } from '@gugu/core/shared/enums/groupRoleModels'
-import { DEFAULT_AGENT_TYPE, nullableAgentType } from '@gugu/core/shared/enums/agentTypeModels'
-import {
-  normalizeAgentDisplayName,
-  normalizeAgentProjectPath
-} from '@gugu/core/shared/ui/agentModels'
+import { nullableAgentType } from '@gugu/core/shared/enums/agentTypeModels'
 import type {
-  CreateAgentOptions,
-  GroupAgentAccount,
   GroupAnnouncement,
   Device,
   DeviceCommand,
@@ -391,48 +385,6 @@ export const chatService = {
       const result = await (await currentGroupAdmin()).decideJoin(requestId, accept)
       return result.status as 'accepted' | 'rejected'
     } catch (error) { throw groupJoinError(error as Error) }
-  },
-
-  async createOwnedAgent(
-    displayName: string,
-    options: CreateAgentOptions
-  ): Promise<GroupAgentAccount> {
-    const name = normalizeAgentDisplayName(displayName)
-    if (!options.deviceId) throw new Error('Device is required to create an agent')
-    const agentType = options.agentType ?? DEFAULT_AGENT_TYPE
-    const projectPath = normalizeAgentProjectPath(options.projectPath, i18n.t('group.settings.agentWorkingFolderError', { ns: 'messaging' }))
-    const avatar = options.avatar?.trim() || null
-
-    const specialFocus = options.specialFocus?.trim() || null
-    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<{
-      id: string
-      gugu_number?: number | null
-      display_name: string
-      avatar: string | null
-      created_at: string | null
-    }[]> = await identityDb.rpc('create_owned_agent', {
-      p_display_name: name,
-      p_avatar: avatar,
-      p_agent_type: agentType,
-      p_device_id: options.deviceId,
-      p_local_path: projectPath,
-      p_prompt_path: null,
-      // @@@1390 继承记忆(缺省 true) + 具体目标 真落库。
-      p_inherit_memory: options.inheritMemory ?? true,
-      p_special_focus: specialFocus
-    })
-    if (error) throw new Error(error.message)
-    const rows = data ?? []
-    const row = rows[0]
-    if (!row) throw new Error('Agent was not created')
-    return {
-      id: row.id,
-      gugu_number: row.gugu_number ?? null,
-      display_name: row.display_name,
-      avatar: row.avatar ?? null,
-      email: null,
-      created_at: row.created_at ?? null
-    }
   },
 
   // @@@local-device-self-merge - The local desktop process knows it is online without

@@ -1,6 +1,7 @@
 import { CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
 import { claudeReviewSettings } from './auto-review';
 import { harnessPlatform } from './platform';
+import { claudeModelWindow } from './platform-model';
 import {
   createHash,
 } from 'node:crypto';
@@ -90,6 +91,7 @@ export const CLAUDE_NATIVE_HOME = {
 
 export const claudeSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  projectSettings: ['.claude', '.mcp.json'],
   skills: { configRoot: ['skills'], project: ['.claude/skills'], evidence: 'Claude Code reads <CLAUDE_CONFIG_DIR>/skills and <project>/.claude/skills (code.claude.com/docs skills).' },
   nativeHome: CLAUDE_NATIVE_HOME,
   configRoot: {
@@ -127,6 +129,15 @@ export const claudeSessionBundleDescriptor = {
     legacyCleanup: [{ path: 'settings.local.json', update: (fs, path) => stripManagedJsonHooks(fs, path, 'user') }],
   },
   platform: harnessPlatform,
+  sandbox: {
+    bring: ['CLAUDE.md', 'rules', 'skills', 'agents', 'commands'],
+    tmpEnv: ['CLAUDE_CODE_TMPDIR'],
+    given({ sessionMeta }) {
+      const { settings, plugins = [] } = (sessionMeta as { claudeCode?: { options?: { settings?: string; plugins?: { path: string }[] } } } | undefined)?.claudeCode?.options ?? {};
+      return [...(settings ? [settings] : []), ...plugins.map(({ path }) => path)];
+    },
+    evidence: 'Claude Code 2.1.353 inside sandbox-runtime 0.0.84 on Linux and macOS, 2026-12-20: it answers and runs commands, and reads, writes and connections outside the lists fail.',
+  },
   customModel: {
     modelOptional: true,
     convertFrom: ['openai-chat-completions'],
@@ -623,7 +634,7 @@ function materializeModel(bundle: SessionCapabilityBundle, env: Record<string, s
   }
   const selected = model.model?.trim();
   if (!selected) return;
-  const option = model.platformProvider ? claudePlatformModelOption(selected, model.contextWindow) : selected;
+  const option = model.platformProvider ? claudePlatformModelOption(selected, claudeModelWindow(model, selected)) : selected;
   env.ANTHROPIC_MODEL = option;
   if (!model.platformProvider) return;
   env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = '1';

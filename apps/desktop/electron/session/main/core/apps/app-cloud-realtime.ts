@@ -2,7 +2,7 @@ type AppCloudRealtimeSubscriber = (
   topic: string,
   event: string,
   onPayload: (payload: Record<string, unknown>) => void,
-  onStatus: (status: string) => void,
+  onJoined: () => void,
 ) => Promise<() => Promise<void>>;
 
 let subscribe: AppCloudRealtimeSubscriber | undefined;

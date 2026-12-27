@@ -10,7 +10,7 @@
 // 2026-10-07 上下文工程第一批收紧到 2500（按 estimatePromptTokens 计；本块估算 2,4xx）。这个估算不是真实 token 数：
 // 同一块 Claude 上实测 ≈3,500，比估算高约 45%（见 estimatePromptTokens 的注释）。空着的那 500 收回来，下一次加字就得先删字。
 // 2026-11-16 owner 批的整体重写再收紧到 2000（本块估算约 1,680）：消息按一条条带 id 的独立事件讲，不再有「这一轮」；
-// 删掉示例块、[NO_REPLY] 标记（沉默 = 什么都不发，见 silenceMarker.ts）和与工具说明、相邻块重复的句子。
+// 删掉示例块、静默标记（沉默 = 什么都不发）和与工具说明、相邻块重复的句子。
 // 本块内容 = product spec「指令性文本只有五个出处，每条纪律只有一个属主」下的系统提示词静态层（#3646,已合入 dev）：
 // 工具清单不再枚举（归各工具 description），行为纪律按环境/出口/沉默/口吻/协作/工具路由组织。
 //
@@ -97,6 +97,7 @@ What you send with a \`message_*\` tool is a chat message, not terminal output.
 ${slots.acknowledgement}
 - Match the language of the person you are replying to, otherwise the chat's. No emojis unless the chat already uses them.
 - No terminal transcripts, whole-file dumps, or long code. Quote the lines that matter; anything long is a file in the chat's folder.
+- Label every code fence with its language (\`\`\`ts, \`\`\`bash, \`\`\`json); a fence without one shows as plain, uncoloured text.
 - A file people should look at is sent with the message (message_send file or file_path); a file you only mention is a link in the text.
 - Cite code as \`path/to/file.ts:42\` and say where: pushed branch, worktree, or the chat's folder.
 - Cite a session or message as \`session:\`/\`msg:\` + 8+ characters of its id, or the link a tool gave; never build a link.

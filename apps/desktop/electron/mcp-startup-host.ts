@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { createDesktopGuguMcpHost, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createLogger } from './lib/logger'
-import { createStableMcpPersistence, persistedMcpGrantCount } from './stable-mcp-persistence'
+import { createStableMcpPersistence, persistedMcpGrantCount, type StableMcpHost } from './stable-mcp-persistence'
 
 interface PersistenceDeps {
   state: Readonly<{ sessionpageAgentRehydration: Promise<void>; isQuitting: boolean }>
@@ -11,7 +11,7 @@ interface PersistenceDeps {
 
 export function createSessionMcpPersistence({ state, loadEmdashBridge }: PersistenceDeps) {
   /** #6264 咕咕 MCP / 集成转发口活过宿主进程重启(见 stable-mcp-persistence.ts);唤醒走「投递唤醒」同一个入口。 */
-  return (name: string): GuguMcpHostPersistence => {
+  return (name: StableMcpHost): GuguMcpHostPersistence => {
     const logger = createLogger('stable-endpoint')
     return createStableMcpPersistence({
       name,
@@ -31,13 +31,13 @@ export function createSessionMcpPersistence({ state, loadEmdashBridge }: Persist
   }
 }
 
-function hasPersistedMcpGrants(name: string): boolean {
+function hasPersistedMcpGrants(name: StableMcpHost): boolean {
   return persistedMcpGrantCount(app.getPath('userData'), name) > 0
 }
 
 interface PersistedMcpHostDeps {
   state: { primaryGuguMcpHost: DesktopGuguMcpHost | null }
-  stableMcpPersistence: (name: string) => GuguMcpHostPersistence
+  stableMcpPersistence: (name: StableMcpHost) => GuguMcpHostPersistence
   ensureIntegrationMcpHost: () => { start: () => Promise<unknown> }
   getAppGatewayHost: () => { start: () => Promise<unknown> }
 }

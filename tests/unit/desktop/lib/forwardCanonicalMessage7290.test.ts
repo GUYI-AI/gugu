@@ -14,7 +14,7 @@ const { attachmentForward, fileShare, prepare, commit, resolveFile, disposeFile,
   landed: vi.fn(), attachmentForward: vi.fn(), fileShare: vi.fn(), prepare: vi.fn(), commit: vi.fn(), resolveFile: vi.fn(), disposeFile: vi.fn(), nativeSend: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', () => ({ attachmentsEndpoint: async () => ({ token: 'fixture' }), prepareChatAttachment: prepare, commitPreparedChatAttachment: nativeSend, diskFileOf: () => undefined }))
-vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await original<typeof import('@gugu/core/cloud/attachmentsApi')>(), forwardAttachment: attachmentForward, shareAttachment: fileShare, commitAttachment: commit,
+vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await original<typeof import('@gugu/core/cloud/attachmentsApi')>(), shareAttachment: fileShare, commitAttachment: commit,
   // A send is its files in order, each answered as its own call would be.
   sendAttachments: async (endpoint: unknown, route: 'commit' | 'forward' | 'share', files: unknown[]) => {
     const one = { commit, forward: attachmentForward, share: fileShare }[route]
@@ -137,7 +137,7 @@ it('attachment forwarding uses the server operation with the same queued id', as
   await f.wiring.forward(source('attachment'), 'destination', 'me')
   const id = f.rows()[0].id
   await f.wiring.outbox.delivered(id)
-  expect(attachmentForward).toHaveBeenCalledWith(expect.anything(), { source_message_id: 'source', message_id: id, chat_id: 'destination', sender_user_id: 'me', to_user_ids: [] })
+  expect(attachmentForward).toHaveBeenCalledWith(expect.anything(), { source_message_id: 'source', message_id: id, chat_id: 'destination', sender_user_id: 'me' })
   expect(send).not.toHaveBeenCalled()
   f.wiring.dispose()
 })

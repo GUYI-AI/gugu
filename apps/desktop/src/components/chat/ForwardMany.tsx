@@ -14,6 +14,8 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { MemberPickerSources } from '../member-picker/MemberPickerSources'
 import { pickerModel, pickerSourceLabel } from '../member-picker/memberPickerModel'
 import { ChatPickSheet } from './ChatPickSheet'
+import { useReplica, valueOf } from '../../lib/replica'
+import { myBotList } from './useGroupBots'
 import { highlightText } from './highlightText'
 
 type Props = {
@@ -42,9 +44,11 @@ export function ForwardMany({ sheet, sections, expanded, chats, contacts, identi
   // the held rosters, so the hints follow it; nothing is read for it.
   const [held, setHeld] = useState(() => heldRoster)
   useEffect(() => onRosterCells((viewer) => { if (viewer === ownerId) setHeld(() => (...args: Parameters<typeof heldRoster>) => heldRoster(...args)) }), [ownerId])
+  const myBots = valueOf(useReplica(myBotList, []))
   const { model, byId, people, activity, groups } = useMemo(() => {
     const activity = recentChatActivity(chats)
-    const model = pickerModel({ contacts: [...contacts], currentUserId: ownerId ?? null, retiredAssistantId, devices, live, recentChats: activity, now: openedAt })
+    const model = pickerModel({ contacts: [...contacts], currentUserId: ownerId ?? null, retiredAssistantId, devices, live, recentChats: activity, now: openedAt,
+      bots: { mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: new Set() } })
     // Who is in which group, as far as the rosters already held say: opening this reads no roster (@@@roster-cell).
     const groups = new Map<string, string[]>()
     for (const chat of chats) {
@@ -56,7 +60,7 @@ export function ForwardMany({ sheet, sections, expanded, chats, contacts, identi
       }
     }
     return { model, byId: new Map(chats.map(c => [c.id, c])), people: new Map(contacts.map(c => [c.id, c])), activity, groups }
-  }, [chats, contacts, devices, live, openedAt, ownerId, retiredAssistantId, held])
+  }, [chats, contacts, devices, live, openedAt, ownerId, retiredAssistantId, held, myBots])
 
   const labels = new Map([
     ['all', label('memberPicker.allProjects')], ['groups', label('panel.groupSectionTitle')],

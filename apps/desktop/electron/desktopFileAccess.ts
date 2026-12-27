@@ -2,7 +2,7 @@ import type { RuntimeAuth } from '@gugu/core'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { fileSha256, openedCopy, publishOpenedCopy } from './openedFile'
+import { fileSha256, openedCopy, publishOpenedCopy, rememberSave } from './openedFile'
 import { readCachedDeviceId } from '@gugu/core/cloud/deviceRuntime'
 import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf, settleDeviceUpload, withUploadedAttachment, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -143,8 +143,12 @@ function createDesktopFileDownload(
   const download = async (
     ref: FileRef, actor: FileActor, pick: (sha256?: string) => Promise<string | null>, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, signal?: AbortSignal, publish?: PublishFile,
   ): Promise<{ saved: boolean; revision?: FileRevision } | { status: Exclude<FileMetadata['status'], 'ready'> }> => {
+    const write = async (copy: FileBytes & { path?: string }, target: string, sha: string) => {
+      await save(copy, target, sha, publish)
+      if (!publish) await rememberSave(home, { ref, actor }, sha, target)
+    }
     if (known) {
-      try { const target = await pick(known.sha256); if (target) await save(known.bytes, target, known.sha256, publish); return { saved: !!target } }
+      try { const target = await pick(known.sha256); if (target) await write(known.bytes, target, known.sha256); return { saved: !!target } }
       finally { await known.bytes.dispose() }
     }
     const file = await resolve(ref, actor, signal ? { signal } : {})
@@ -157,7 +161,7 @@ function createDesktopFileDownload(
       else {
         const copy = await here(revision.sha256)
           ?? (await cache.read(revision.sha256, () => saveTo(revision, context, cache.directory, revision.file_name, true)))!
-        try { await save(copy, target, revision.sha256, publish) } finally { await copy.dispose() }
+        try { await write(copy, target, revision.sha256) } finally { await copy.dispose() }
       }
       return { saved: true, revision }
     } finally { await file.dispose() }
@@ -166,12 +170,13 @@ function createDesktopFileDownload(
    * Reopen the person's copy, including their edits. For another revision stage the bytes first: both the
    * destination and its provenance can change during a download. Only an explicit save dialog can clobber a name.
    */
-  const openWith = async (ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal, handoff?: (path: string) => Promise<void>) => {
+  const openWith = async (ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal, handoff?: (path: string) => Promise<void>, expectedSha?: string) => {
     const directory = folder ? join(downloadsRoot, sanitizeRemoteFileName(folder)) : downloadsRoot
     const path = join(directory, sanitizeRemoteFileName(name))
     let opened = { path, saved: false }, revision = ''
     const saved = await download(ref, actor, async sha => {
       if (!sha) throw new Error('A file opened in its app needs its sha256')
+      if (expectedSha && expectedSha !== sha) throw new Error('The file changed before it could be opened')
       revision = sha
       const previous = await openedCopy(home, downloadsRoot, sha, handoff)
       if (!previous) return path
@@ -187,6 +192,7 @@ function createDesktopFileDownload(
 
 type DesktopFileAccessDependencies = {
   auth(): Promise<RuntimeAuth | null>
+  accountProcessDevice?: (owner: string) => Promise<string | null>
   links(): HeldFileSshLinks | null; tempRoot: string; fetch: typeof globalThis.fetch; env?: NodeJS.ProcessEnv
   /** Where a chat file opened in its system app is kept as the person's own copy: `<Downloads>/咕咕`. */
   downloads: string
@@ -239,7 +245,8 @@ function heldFileUploadRequest(value: unknown): HeldFileUploadRequest {
 /**
  * Someone who cannot read a file where this device keeps it asked for it (`chat.file_upload_request`): its bytes, read
  * where the ask says they are and checked against its sha and size, go up with the ordinary uploader, and the attachments
- * function settles them on the file (`file-upload-settle`), a stored file read like any other from then on. The server
+ * function settles them on the file (`file-upload-settle`), from then on a file like any uploaded one (a live document
+ * when it is text within the live-text limit). The server
  * checks that this device keeps the file and these are its bytes. One upload per file at a time.
  */
 function createHeldFileUploader(deps: {
@@ -275,9 +282,16 @@ function createHeldFileUploader(deps: {
 
 export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   const store = async () => { await mkdir(deps.deviceStore, { recursive: true, mode: 0o700 }); return deps.deviceStore }
+  // The account process owns the device row. Its window has no device cache of its own, even if an old file remains.
+  const deviceFor = async (owner: string) => {
+    if (!deps.accountProcessDevice) return readCachedDeviceId(deps.env, owner)
+    const id = await deps.accountProcessDevice(owner)
+    if (!id) throw new Error('Account device unavailable')
+    return id
+  }
   const identity = async () => {
     const auth = await deps.auth(); if (!auth) throw new Error('File reader is not signed in')
-    return { accountId: auth.userId, deviceId: await readCachedDeviceId(deps.env, auth.userId) }
+    return { accountId: auth.userId, deviceId: await deviceFor(auth.userId) }
   }
   const endpoint = async (context?: FileContext) => {
     const auth = await deps.auth()
@@ -358,7 +372,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     // (connect-via.json in its account directory); a desktop has none and uploads by default.
     async uploads() {
       const auth = await deps.auth(); if (!auth) throw new Error('File publisher is not signed in')
-      const [config, deviceId] = await Promise.all([readUserSettingsConfig(deps.settings(auth.accessToken), auth.userId, 'user'), readCachedDeviceId(deps.env, auth.userId)])
+      const [config, deviceId] = await Promise.all([readUserSettingsConfig(deps.settings(auth.accessToken), auth.userId, 'user'), deviceFor(auth.userId)])
       return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
     },
   })

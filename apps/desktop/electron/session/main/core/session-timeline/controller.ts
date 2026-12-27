@@ -126,7 +126,7 @@ export const sessionTimelineController = createRPCController({
   sessionQueue: (input: Parameters<typeof service.changeQueue>[0]) => service.changeQueue(input),
   sessionSend: (request: SessionpageSessionSendRequest) => service.send(sessionSendInput(request)),
   sessionRespond: (input: SessionpageSessionRespondRequest) => service.respond(input),
-  sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId),
+  sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId, input.turnId),
   sessionUpdate: (input: SessionpageSessionUpdateRequest) => service.updateSession(input),
   sessionOptions: (input: SessionpageSessionOptionsRequest) => service.sessionOptions(input),
   sessionSetOption: (input: SessionpageSessionSetOptionRequest) => service.setSessionOptionValue(input),
@@ -145,7 +145,9 @@ export const sessionTimelineController = createRPCController({
   /** 在这台机器上开一条新会话;应答带上列表里那一行,调用方不必再列一遍。 */
   sessionCreate: async (input: SessionpageSessionCreateRequest) => {
     const created = await create.createSession(input);
-    const session = created.ok ? await service.sessionSummary(created.value.conversationId) : null;
-    return session && created.ok ? { ...created, value: { ...created.value, session } } : created;
+    if (!created.ok) return created;
+    // The row was just written, so it is there to read.
+    const session = (await service.sessionSummary(created.value.conversationId))!;
+    return { ...created, value: { ...created.value, session } };
   },
 });

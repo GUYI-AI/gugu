@@ -11,6 +11,9 @@ import { getSessionQuote, setSessionQuote } from './session-quote-draft';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
 
+const chatFile = vi.hoisted(() => ({ download: vi.fn(async () => {}), read: vi.fn(), copy: vi.fn(async () => {}) }));
+vi.mock('@/lib/attachmentBytes', async original => ({ ...(await original<object>()), downloadAttachment: chatFile.download, attachmentBytes: chatFile.read }));
+vi.mock('@/lib/imageClipboard', () => ({ canWriteImageToClipboard: () => true, writeImageBlobToClipboard: chatFile.copy }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 // No task page is loaded here: links are read without a working copy (absolute paths), on the real machine routing.
 vi.mock('../stores/session-selectors', async original => ({ ...(await original<object>()), getSessionPageStore: () => undefined }));
@@ -223,5 +226,44 @@ it("offers a task's uploaded document only its download, on a phone too: no copy
   expect(menu.onCopy).toBeUndefined();
   expect(menu.onQuoteToComposer).toBeUndefined();
   expect(menu.onForward).toBeUndefined();
+  strip.remove();
+});
+
+// A file the person attached is a folder file their words link: the strip draws it under that link, and a row's read
+// answers only a thumbnail for it (nothing at all for a file that is not a picture).
+it.each([true, false])('downloads an attached file from the file itself, on a phone: %s', async phone => {
+  const href = `gugu-file://${file.itemId}`;
+  const strip = document.createElement('div');
+  const chip = document.createElement('button');
+  chip.dataset.messageFile = href;
+  strip.append(chip);
+  document.body.append(strip);
+  const withFile: ChatMessage = { ...message, text: '', attachments: [{ id: href, href, name: 'talk.mp4', kind: 'file' }] };
+  const resolveAttachment = vi.fn(async () => null);
+  target = { ...target, files: strip, message: () => withFile, commands: () => ({ resolveAttachment }) };
+  await mount(store('files'), { phone });
+  const menu = contextMenu(chip);
+  expect(menu.onCopy).toBeUndefined();
+  menu.onDownload!();
+  expect(chatFile.download).toHaveBeenCalledExactlyOnceWith({ kind: 'item', itemId: file.itemId }, 'talk.mp4');
+  expect(resolveAttachment).not.toHaveBeenCalled();
+  strip.remove();
+});
+
+it('copies an attached picture as the file itself, not the row\'s thumbnail', async () => {
+  const href = `gugu-file://${file.itemId}`;
+  const original = new Blob(['original'], { type: 'image/png' });
+  chatFile.read.mockResolvedValue({ status: 'ready', blob: original });
+  const strip = document.createElement('div');
+  const chip = document.createElement('button');
+  chip.dataset.messageFile = href;
+  strip.append(chip);
+  document.body.append(strip);
+  const withFile: ChatMessage = { ...message, text: '', attachments: [{ id: href, href, name: 'photo.png', kind: 'image' }] };
+  target = { ...target, files: strip, message: () => withFile, commands: () => ({ resolveAttachment: async () => 'data:image/png;base64,AA==' }) };
+  await mount(store('files'));
+  contextMenu(chip).onCopy!();
+  await vi.waitFor(() => expect(chatFile.copy).toHaveBeenCalledExactlyOnceWith(original));
+  expect(chatFile.read).toHaveBeenCalledWith({ kind: 'item', itemId: file.itemId }, 'full');
   strip.remove();
 });

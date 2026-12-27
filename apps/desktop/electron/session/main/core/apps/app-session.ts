@@ -13,6 +13,7 @@ import {
   setupAppProtocol,
   teardownAppProtocol,
 } from './app-protocol';
+import { pageStorageAccount } from './apps-root';
 import { configuredAppSessions as configured, type AppBundle } from '../app-pages/partitions';
 
 /**
@@ -28,7 +29,7 @@ export function configureAppSession(bundle: AppBundle): Session {
     return existing.session;
   }
 
-  const partition = appPartition(appId);
+  const partition = appPartition(appId, pageStorageAccount());
   const ses = session.fromPartition(partition);
   const entry = { session: ses, bundle };
   configured.set(appId, entry);
@@ -86,8 +87,21 @@ export function configureAppSession(bundle: AppBundle): Session {
  * inherits state the user believed they had removed.
  */
 export async function clearAppSessionData(appId: string): Promise<void> {
+  const ses = releaseAppSession(appId);
+  await ses.clearStorageData();
+  await ses.clearCache();
+}
+
+/** Drop this bundle and its grants, keeping what the App's pages saved for the account when another is shown. */
+export function releaseAppSession(appId: string): Session {
   const entry = configured.get(appId);
-  const ses = entry?.session ?? session.fromPartition(appPartition(appId));
+  const ses = entry?.session ?? session.fromPartition(appPartition(appId, pageStorageAccount()));
+  // Retire the old documents before releasing their policy or serving a different account's bundle.
+  if (entry) {
+    for (const contents of webContents.getAllWebContents()) {
+      if (!contents.isDestroyed() && contents.session === ses) contents.close();
+    }
+  }
   configured.delete(appId);
   // The session object outlives this call — fromPartition hands the same one
   // back on reinstall — so the handler has to come off with the entry it reads.
@@ -95,8 +109,7 @@ export async function clearAppSessionData(appId: string): Promise<void> {
   // and CSP to whatever gets installed next.
   teardownAppProtocol(ses);
   releaseBeforeRequest(ses);
-  await ses.clearStorageData();
-  await ses.clearCache();
+  return ses;
 }
 
 /** Where a session's folder holds what a page saved. The rest is Chromium's own (caches, quota and network state), and clearing makes that grow. */
@@ -107,7 +120,7 @@ const SESSION_EMPTY_BYTES = 4096;
 
 /** What an App keeps in browser storage (localStorage, IndexedDB and the like), in bytes. */
 export async function appSessionBytes(appId: string): Promise<number> {
-  const folder = (configured.get(appId)?.session ?? session.fromPartition(appPartition(appId))).getStoragePath();
+  const folder = (configured.get(appId)?.session ?? session.fromPartition(appPartition(appId, pageStorageAccount()))).getStoragePath();
   if (!folder) return 0;
   const sizes = await Promise.all(SESSION_SAVED.map((name) => folderBytes(path.join(folder, name))));
   const total = sizes.reduce((sum, size) => sum + size, 0);
@@ -120,14 +133,17 @@ export async function appSessionBytes(appId: string): Promise<number> {
  * memory straight back (6 of 6 on a real card). Uninstalling is `clearExtensionSessionData`.
  */
 export async function clearAppStorage(appId: string): Promise<void> {
-  const ses = configured.get(appId)?.session ?? session.fromPartition(appPartition(appId));
+  const entry = configured.get(appId);
+  const ses = entry?.session ?? session.fromPartition(appPartition(appId, pageStorageAccount()));
   const pages = webContents.getAllWebContents().filter((contents) => contents.session === ses && !contents.isDestroyed()).map((contents) => ({ contents, url: contents.getURL() }));
   await Promise.all(pages.map(({ contents }) => contents.loadURL('about:blank')));
   try {
     await ses.clearStorageData();
     await ses.clearCache();
   } finally {
-    await Promise.all(pages.filter(({ contents }) => !contents.isDestroyed()).map(({ contents, url }) => contents.loadURL(url)));
+    if (configured.get(appId) === entry) {
+      await Promise.all(pages.filter(({ contents }) => !contents.isDestroyed()).map(({ contents, url }) => contents.loadURL(url)));
+    }
   }
 }
 

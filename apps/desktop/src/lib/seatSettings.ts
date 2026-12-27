@@ -1,6 +1,6 @@
 import { dbPayload } from '@gugu/core/cloud/supabase'
 import { chatDb } from './supabase'
-import type { Setting } from './sync/conversation'
+import type { Setting } from '@gugu/core/shared/chat-list/conversation'
 
 /** My seat's pin or mute, read back as the settings version it committed (the server moves it). */
 export async function commitSeatSettings(chatId: string, userId: string, set: Setting): Promise<number> {

@@ -4,8 +4,7 @@
 // 产物:release/server/gugu-server-<version>-<os>-<arch>.tar.gz + 同名 .sha256,包内布局:
 //   bin/gugu-server[.cmd]  启动器:用包里自带的 node 跑 app/dist-electron/server.js
 //   node/                  官方 Node 二进制(与仓库钉的版本一致)
-//   app/dist-electron/     主进程构建产物 —— 与桌面版**同一次构建**的 main + server 入口(见 product-build-entries.mts);
-//                          只带 server 的那份:除窗口入口外的每个入口及它们加载的 chunk(server-chunks.mts)
+//   app/dist-electron/     主进程构建产物 —— 与桌面版**同一次构建**的 main + server 入口(见 product-build-entries.mts)
 //   app/node_modules/      主进程构建里 external 的那几个包,按 **Node 的 ABI** 装(桌面那份是 Electron ABI,不能混用);
 //                          外加插件按路径现解析的 ACP 适配器(claude / codex / pi),打上与桌面同一份 pnpm 补丁
 //                          (见 scripts/gugu-server/runtime-packages.mts)
@@ -26,7 +25,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   ADAPTER_PACKAGES,
@@ -37,8 +36,7 @@ import {
   RUNTIME_PACKAGES,
   serverFileWatchRuntime,
 } from '../gugu-server/runtime-packages.mts'
-import { serverChunks } from '../gugu-server/server-chunks.mts'
-import { defaultMiseCacheDir, obtainMiseArchive } from './mise-archive-cache.mts'
+import { unpackPinnedTmux } from './pinned-tmux.mjs'
 import { serverLauncher, windowsLauncher } from '../gugu-server/launcher.mjs'
 import { installServerNodeDependencies } from './install-vendor-node-deps.mjs'
 
@@ -62,7 +60,7 @@ const releaseDir = join(root, 'release', 'server')
 const stage = join(releaseDir, name)
 
 // GUGU_SERVER_DIST_ELECTRON:主进程构建产物放在别处时指过去(本机调试时开发实例也在写 dist-electron)。
-const distElectron = resolve(process.env.GUGU_SERVER_DIST_ELECTRON ?? join(root, 'apps', 'desktop', 'dist-electron'))
+const distElectron = process.env.GUGU_SERVER_DIST_ELECTRON ?? join(root, 'apps', 'desktop', 'dist-electron')
 if (!existsSync(join(distElectron, 'server.js'))) {
   throw new Error('找不到 apps/desktop/dist-electron/server.js —— 先构建主进程(pnpm build:app 的第二阶段)')
 }
@@ -114,14 +112,7 @@ mkdirSync(join(stage, 'app'), { recursive: true })
 writeFileSync(join(releaseDir, 'externals.json'), `${JSON.stringify(externalVersions, null, 2)}\n`)
 
 console.log(`[server-bundle] ${name}`)
-// Only the server's share of the shared build (server-chunks.mts): every entry but the window's, and what they load.
-const { files: carriedChunks, omitted: omittedChunks } = serverChunks(distElectron)
-const carried = new Set(carriedChunks)
-cpSync(distElectron, join(stage, 'app', 'dist-electron'), {
-  recursive: true,
-  filter: (source) => dirname(source) !== distElectron || !/\.(c|m)?js$/.test(source) || carried.has(source.slice(distElectron.length + 1)),
-})
-console.log(`[server-bundle] chunks: ${carriedChunks.length} carried; left out (window only): ${omittedChunks.join(', ')}`)
+cpSync(distElectron, join(stage, 'app', 'dist-electron'), { recursive: true })
 if (watchRuntime.addon) {
   execFileSync(process.execPath, [join(root, 'scripts/build/build-mac-window-controls.mjs'), '--arch', arch], { stdio: 'inherit' })
   cpSync(join(root, watchRuntime.addon), join(stage, 'app', watchRuntime.addon))
@@ -202,29 +193,12 @@ run(process.execPath, [join(root, 'scripts', 'build', 'build-mise-bundle.mjs')],
 const miseOs = windows ? 'win' : osName === 'darwin' ? 'mac' : 'linux'
 cpSync(join(root, 'mise-bundle', `${miseOs}-${arch}`), join(stage, 'app', 'mise-bundle', `${miseOs}-${arch}`), { recursive: true })
 
-// tmux:桌面 Linux 包是把构建机的 tmux 拷进去(动态链接 libevent 等,干净服务器上可能缺),
-// server 要零依赖 → 用 tmux 官方组织的静态构建。版本与哈希钉死(tmux-release.json),❌ 跟 latest 走。
-// 归档走与 mise 同一个内容寻址缓存(<sha256>/<文件名>):CI 上由宿主预取(seed-mise-cache.sh --pin …)、
-// 只读挂进容器,命中即不联网;未命中时只读挂载让写入当场失败 —— ❌ 在容器里直连 GitHub 涓流。
+// tmux:用 tmux 官方组织的静态构建,服务器上零依赖(pinned-tmux.mjs,Mac 桌面包也是这一份)。
 if (windows) {
   run(process.execPath, [join(root, 'scripts', 'build-psmux-bundle.mjs')], { cwd: root })
   cpSync(join(root, 'psmux-bundle'), join(stage, 'app', 'psmux-bundle'), { recursive: true })
 } else {
-  const TMUX = JSON.parse(readFileSync(join(root, 'scripts', 'gugu-server', 'tmux-release.json'), 'utf8'))
-  const pin = TMUX.assets[`${osName}-${arch}`]
-  if (!pin) throw new Error(`tmux-release.json 里没有 ${osName}-${arch}`)
-  const archive = obtainMiseArchive({
-    cacheDir: defaultMiseCacheDir(),
-    downloadBase: 'https://download.gugu.nextmind.space/releases/vendor/tmux',
-    version: TMUX.version,
-    asset: pin.asset,
-    sha256: pin.sha256,
-  })
-  const tmuxDir = join(stage, 'app', 'tmux-bundle')
-  mkdirSync(tmuxDir, { recursive: true })
-  run('tar', ['-xzf', archive, '-C', tmuxDir])
-  if (!existsSync(join(tmuxDir, 'tmux'))) throw new Error(`${pin.asset} 里没有 tmux 可执行文件`)
-  chmodSync(join(tmuxDir, 'tmux'), 0o755)
+  unpackPinnedTmux({ platform: osName, arch, directory: join(stage, 'app', 'tmux-bundle') })
 }
 
 // 远程隧道的中转客户端 frpc(版本与哈希钉在 scripts/frpc-release.json):账号进程用它把本机的 SSH 端点挂到中转上,

@@ -26,8 +26,9 @@ const describe = (el: Element | null): string => {
   return parts.join(' < ')
 }
 
-// Open order of the probed popups: a popup covered by one opened AFTER it is stacked as designed (a menu or a nested
-// dialog opened from it); covered by one opened BEFORE it is the bug.
+// Open order of the probed popups and their scrims: a popup covered by one opened AFTER it is stacked as designed (a
+// menu or a nested dialog opened from it); covered by one opened BEFORE it is the bug. A scrim is in the order too: a
+// sheet opened over another, before the first one's probe has run, covers it with its scrim and not with its popup.
 const openedAt = new WeakMap<Element, number>()
 let opened = 0
 
@@ -126,6 +127,18 @@ export function useOverlayOcclusionProbe(owner: string) {
 }
 
 type AnyRef<T> = ((el: T | null) => void) | { current: T | null } | null | undefined
+
+/**
+ * Ref for an overlay's scrim: it takes its place in the open order and is not probed. A scrim mounts just before its own
+ * popup, so an overlay's own scrim on top of its own popup is still reported.
+ */
+export function useOverlayScrimRef<T extends HTMLElement>(ref?: AnyRef<T>) {
+  return useCallback((el: T | null) => {
+    if (el && !openedAt.has(el)) openedAt.set(el, ++opened)
+    if (typeof ref === 'function') ref(el)
+    else if (ref) ref.current = el
+  }, [ref])
+}
 
 /** The probe composed with the ref a primitive was handed. */
 export function useProbedRef<T extends HTMLElement>(owner: string, ref?: AnyRef<T>) {

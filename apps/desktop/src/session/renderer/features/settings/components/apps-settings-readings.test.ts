@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MarketDownloadProgress } from '@shared/extensions/market';
 import { marketDownloadProgressChannel } from '@shared/extensions/marketEvents';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
+import { followRendererSession } from '@/lib/replica';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -57,7 +58,6 @@ vi.mock('@renderer/lib/ipc', () => ({
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn() }));
 vi.mock('@renderer/features/apps/register-app-tabs', () => ({ registerInstalledAppTabs: vi.fn() }));
-vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 vi.mock('@renderer/features/library/library-host', async () => ({
   useLibraryHost: () => ({
     extensions: { key: h.host.key, api: h.api, onEvent: h.onEvent, local: !h.host.remote, pickFolder: vi.fn() },
@@ -86,6 +86,9 @@ describe('the App page when a read fails or cannot be asked', () => {
   }
 
   beforeEach(() => {
+    followRendererSession('SIGNED_IN', 'me');
+    // The market's top card turns by itself; jsdom has no media queries.
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
     document.body.innerHTML = '<div id="root"></div>';
     localStorage.clear();
     sessionStorage.clear();

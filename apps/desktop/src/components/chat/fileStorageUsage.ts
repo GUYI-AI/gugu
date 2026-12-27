@@ -1,3 +1,4 @@
+import { transferRefusalCode, TRANSFER_NOT_CONFIGURED } from '@gugu/core/cloud/transferBudget'
 import { replica } from '../../lib/replica'
 import { rendererLogger } from '../../lib/log'
 import { chatDb } from '../../lib/supabase'
@@ -9,7 +10,7 @@ const log = rendererLogger('files/storage-usage')
  * One group's file storage against its limit, for the managers shown the notice: attachment changes keep the last
  * verified usage on screen while it is read again. Re-read every minute while shown (a placed file need not emit a chat
  * message); a failed read retries with backoff before it is reported. An installation without file transfer configured
- * (no global `file_transfer_limits`, as a community install starts) refuses every read the same way: read once, then left.
+ * (no global `file_transfer_limits`) refuses every read the same way: read once, then left.
  */
 export const fileStorageUsage = replica({
   name: 'file-storage-usage',
@@ -38,5 +39,5 @@ export const fileStorageUsage = replica({
 
 /** The server's `file_transfer_not_configured` refusal (its hint, on the PostgREST error kept as `cause`): asking again changes nothing. */
 function notConfigured(error: Error | null): boolean {
-  return (error?.cause as { hint?: unknown } | undefined)?.hint === 'file_transfer_not_configured'
+  return transferRefusalCode(error) === TRANSFER_NOT_CONFIGURED
 }

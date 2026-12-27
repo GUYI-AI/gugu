@@ -56,4 +56,13 @@ export const connectionLocal = {
     }
     refuse('CONNECTION_OPERATION_UNSUPPORTED')
   },
+  /** Whether this device shows a remove or save now: how an interrupted effect is settled, never by running it again. */
+  async connectionInEffect(input: { operation: string; data: Record<string, unknown> }) {
+    const { data,operation } = input
+    if (typeof data.providerId !== 'string' || typeof data.accountId !== 'string' || !integrationPluginRegistry.get(data.providerId)) return false
+    const account = (await providerAccountRegistry.listAccounts(data.providerId)).find(row => row.accountId === data.accountId)
+    if (operation === 'remove') return !account
+    if (operation === 'save') return !!account && (data.isDefault !== true || account.isDefault)
+    return false
+  },
 }

@@ -21,7 +21,7 @@ vi.mock('@gugu/core/cloud/config', () => ({
   getSupabaseUrl: () => 'https://db.example.test',
 }))
 
-import { listPlatformModels, resolveAgentModelLaunch, issuePlatformModelAccess, renewPlatformModelAccess, revokePlatformModelAccess, checkpointPlatformModelAccess, modelAccessFailureReason } from '../../../../apps/desktop/electron/model-access'
+import { listPlatformModels, resolveAgentModelLaunch, issuePlatformModelAccess } from '../../../../apps/desktop/electron/model-access'
 import { createLogger } from '../../../../apps/desktop/electron/lib/logger'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { parsePlatformReasoningEfforts } from '../../../../apps/desktop/src/session/shared/core/agents/platform-model'
@@ -97,6 +97,7 @@ describe('resolveAgentModelLaunch', () => {
     coreMocks.cachedAgentModelSelection.mockReturnValue({ source: 'platform', modelId: 'glm-5.2', protocol })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'access-session',
+      model_id: 'fixture-model', switchable_models: [], callable_routes: {},
       relay_url: 'https://models.example.test/',
       token: 'short-token',
       model,
@@ -136,6 +137,7 @@ describe('resolveAgentModelLaunch', () => {
     })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'access-session',
+      model_id: 'fixture-model', switchable_models: [], callable_routes: {},
       relay_url: 'https://models.example.test/',
       token: 'short-token',
       model: 'glm-5.2-codex',
@@ -173,6 +175,7 @@ describe('resolveAgentModelLaunch', () => {
       })
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
         session_id: 'access-session',
+        model_id: 'fixture-model', switchable_models: [], callable_routes: {},
         relay_url: 'https://models.example.test/',
         token: 'short-token',
         model: 'glm-5.2-claude',
@@ -206,6 +209,7 @@ describe('issued reviewer model filtering', () => {
     rows.splice(index, 0, { id: 'codex-auto-review', alias: 'reviewer-route', display_name: 'Reviewer', context_window: 400000, reasoning_efforts: [], input_image: false })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model_id: 'fixture-model', callable_routes: {},
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
       context_window: 1000000, reasoning_efforts: [],
       switchable_models: rows,
@@ -225,6 +229,7 @@ describe('issued reviewer model filtering', () => {
   ])('fails loudly when a switchable model comes without its %s model spec value, instead of guessing it', async (missing, spec) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model_id: 'fixture-model', callable_routes: {},
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
       context_window: 1000000, reasoning_efforts: [],
       switchable_models: [{ id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', ...spec }],
@@ -236,6 +241,7 @@ describe('issued reviewer model filtering', () => {
   it('keeps an all-reviewer switchable list empty', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model_id: 'fixture-model', callable_routes: {},
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
       context_window: 1000000, reasoning_efforts: [],
       switchable_models: [{ id: 'codex-auto-review', alias: 'reviewer-route' }],
@@ -282,7 +288,7 @@ describe('listPlatformModels', () => {
   });
 
   it('lists the catalog unchanged when the server sends no multipliers at all', async () => {
-    // 倍率是 display-only:老服务端 / 网关问不到 → 空表,目录照常上架。
+    // 倍率是 display-only:网关问不到 → 空表,目录照常上架。
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       models: [{
         id: 'glm-5.2', display_name: 'GLM 5.2', protocols: ['openai-responses'],
@@ -296,7 +302,7 @@ describe('listPlatformModels', () => {
     })])
   })
 
-  // #7056 服务端照列、标 requires_membership 与 hidden(他在设置「模型」页关掉的);只认 true,旧服务端不带 ⇒ 都是 false。
+  // #7056 服务端照列、标 requires_membership 与 hidden(他在设置「模型」页关掉的);只认 true。
   it('carries requires_membership and hidden, reading only true', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       models: [
@@ -337,7 +343,7 @@ describe('reasoning efforts from the directory (#6447)', () => {
     expect(parsePlatformReasoningEfforts(value)).toEqual(expected)
   })
 
-  it('catalog rows carry each model its own levels; an old server without the column reads as null', async () => {
+  it('catalog rows carry each model its own levels; a row without the field reads as null', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       models: [
         { id: 'glm-5.3', display_name: 'GLM-5.3', protocols: ['openai-responses'], enabled: true, reasoning_efforts: ['low', 'high', 'max'] },
@@ -359,6 +365,7 @@ describe('reasoning efforts from the directory (#6447)', () => {
     })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'access-session',
+      model_id: 'fixture-model', callable_routes: {},
       relay_url: 'https://models.example.test/',
       token: 'short-token',
       model: 'glm-5.3',
@@ -395,6 +402,7 @@ describe('reasoning efforts from the directory (#6447)', () => {
     })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'access-session',
+      model_id: 'fixture-model', switchable_models: [],
       relay_url: 'https://models.example.test/',
       token: 'short-token',
       model: 'gpt-6-astra',
@@ -423,10 +431,20 @@ describe('reasoning efforts from the directory (#6447)', () => {
     })
   })
 
-  it('an older server without callable_routes issues normally with an empty table, silently', async () => {
+  it('refuses a ticket without switchable_models', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model: 'sol-route', model_id: 'gpt-6.1-sol', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
+      context_window: 1000000, reasoning_efforts: [], callable_routes: {},
+    }))
+    await expect(issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
+      engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })).rejects.toThrow('missing switchable_models')
+  })
+
+  it('reports a ticket without callable_routes and issues it with an empty table', async () => {
     const warn = vi.spyOn(createLogger('model-access'), 'warn').mockImplementation(() => undefined)
     await expect(issuedCallableRoutes(undefined)).resolves.toEqual({})
-    expect(warn).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith({ received: 'undefined' }, expect.stringContaining('callable_routes'))
   })
 
   it('drops malformed routes one by one instead of refusing the session, and says which', async () => {
@@ -453,158 +471,4 @@ describe('reasoning efforts from the directory (#6447)', () => {
     await expect(issuedCallableRoutes(['gpt-image-2'])).resolves.toEqual({})
     expect(warn).toHaveBeenCalledWith({ received: 'object' }, expect.stringContaining('not an object'))
   })
-})
-
-describe('fixed team model funding', () => {
-  // Team funding exists only where the installation offers team organization.
-  beforeEach(() => { offer('platform_models', 'billing', 'team_org') })
-  const taskId = 'runtime-task-a'
-  const funding = { kind: 'team', team_id: 'team-a', member_id: 'member-a', task_id: taskId, unit_version: 2, locked_at: '2026-11-15T00:00:00Z' }
-  const teamAuth = { userId: 'principal-a', accessToken: `head.${Buffer.from(JSON.stringify({ sub: 'principal-a', session_id: 'auth-session-a', app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')}.signature` }
-  const request = { authProvider: {} as never, agentUserId: 'agent-team-a', engineId: 'codex', modelId: 'model-a', protocol: 'openai-responses' as const, sessionId: taskId }
-  beforeEach(() => {
-    coreMocks.requireRuntimeAuth.mockResolvedValue(teamAuth)
-  })
-  const context = { kind: 'team', team_id: 'team-a', member_id: 'member-a', member_identity_id: teamAuth.userId, member_state: 'active', membership_revision: 9, stop_reason: null }
-  function issueReply(sessionId: string) {
-    return { session_id: sessionId, relay_url: 'https://gateway.example.test', token: 'synthetic-ticket', model: 'model-a', protocol: 'openai-responses', context_window: 1000000, reasoning_efforts: [], expires_at: '2099-11-15T01:00:00Z', funding }
-  }
-  it('sends the team context once per issue and retains task/funding during keep-from replacement and renewal', async () => {
-    let issued = 0
-    const calls: Record<string, unknown>[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (String(url).includes('team-billing')) return new Response(JSON.stringify({ ok: true, data: context }))
-      const body = JSON.parse(String(init?.body)); calls.push(body)
-      return new Response(JSON.stringify(body.action === 'renew' ? { expires_at: '2099-11-15T02:00:00Z', funding } : issueReply(`team-access-${++issued}`)))
-    })
-    const first = await issuePlatformModelAccess(request)
-    const next = await issuePlatformModelAccess({ ...request, keepFromAccessSessionId: first.accessSessionId })
-    await renewPlatformModelAccess(request.authProvider, next.accessSessionId)
-    expect(calls[0]).toMatchObject({ action: 'issue', team_id: 'team-a', member_identity_id: teamAuth.userId, task_id: taskId, expected_membership_revision: 9 })
-    expect(calls[1]).toMatchObject({ action: 'issue', keep_from_session_id: first.accessSessionId, task_id: taskId })
-    expect(calls[0].idempotency_key).toMatch(/^[0-9a-f-]{36}$/)
-    expect(calls[1].idempotency_key).not.toBe(calls[0].idempotency_key)
-    expect(calls[2]).toEqual({ action: 'renew', session_id: next.accessSessionId })
-    expect(next.teamTask).toEqual(first.teamTask)
-  })
-  it('refuses reissue under a switched personal actor before making another request', async () => {
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => new Response(JSON.stringify(String(url).includes('team-billing') ? { ok: true, data: context } : issueReply('team-access-a'))))
-    const first = await issuePlatformModelAccess(request)
-    coreMocks.requireRuntimeAuth.mockResolvedValue({ userId: 'personal-b', accessToken: 'personal-token' })
-    await expect(issuePlatformModelAccess({ ...request, keepFromAccessSessionId: first.accessSessionId })).rejects.toThrow()
-    expect(fetcher).toHaveBeenCalledTimes(2)
-  })
-  it('classifies structured team limits without exposing backend diagnostics', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => new Response(JSON.stringify(String(url).includes('team-billing') ? { ok: true, data: context } : {
-      error: { code: 'credits_exhausted', reason_code: 'team_credits_exhausted', message: 'private diagnostic' },
-    }), { status: String(url).includes('team-billing') ? 200 : 409 }))
-    const error = await issuePlatformModelAccess(request).catch(error => error)
-    expect(error.reason_code).toBe('team_credits_exhausted')
-    expect(error.message).not.toContain('private diagnostic')
-    expect(modelAccessFailureReason(error)).toBe('team-credits-exhausted')
-  })
-  it('preserves session_ended for rotation without treating it as an exhausted team pool', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => new Response(JSON.stringify(String(url).includes('team-billing') ? { ok: true, data: context }
-      : { reason: 'session_ended' }), { status: String(url).includes('team-billing') ? 200 : 409 }))
-    const error = await issuePlatformModelAccess(request).catch(error => error)
-    expect(error.reason).toBe('session_ended')
-    expect(error.reason_code).toBeUndefined()
-    expect(modelAccessFailureReason(error)).not.toMatch(/team-.*(?:cap|exhausted)/)
-  })
-  it('replays the exact persisted issue after response loss, even if the latest context revision and stop reason changed', async () => {
-    const calls: Record<string, unknown>[] = []
-    let latest: Record<string, unknown> = { ...context }
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (String(url).includes('team-billing')) return new Response(JSON.stringify({ ok: true, data: latest }))
-      calls.push(JSON.parse(String(init?.body)))
-      if (calls.length === 1) throw new TypeError('Synthetic lost response')
-      return new Response(JSON.stringify(issueReply(`ticket-${calls.length}`)))
-    })
-    await expect(issuePlatformModelAccess(request)).rejects.toThrow()
-    latest = { ...context, membership_revision: 10, stop_reason: 'team_credits_exhausted' }
-    await issuePlatformModelAccess(request)
-    expect(calls[1]).toEqual(calls[0])
-    expect(calls[1].expected_membership_revision).toBe(9)
-    latest = { ...context }
-    await issuePlatformModelAccess(request)
-    expect(calls[2].idempotency_key).not.toBe(calls[1].idempotency_key)
-  })
-  it.each(['issue_intent_ended', 'issue_revision_conflict'])('ends the persisted issue only on authoritative terminal code %s', async code => {
-    const calls: Record<string, unknown>[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (String(url).includes('team-billing')) return new Response(JSON.stringify({ ok: true, data: { ...context, membership_revision: calls.length ? 10 : 9 } }))
-      calls.push(JSON.parse(String(init?.body)))
-      return calls.length === 1 ? new Response(JSON.stringify({ error: { code } }), { status: 409 }) : new Response(JSON.stringify(issueReply('new-ticket')))
-    })
-    await expect(issuePlatformModelAccess(request)).rejects.toMatchObject({ code })
-    await issuePlatformModelAccess(request)
-    expect(calls[1].idempotency_key).not.toBe(calls[0].idempotency_key)
-    expect(calls[1].expected_membership_revision).toBe(10)
-  })
-  it.each(['billing_unavailable', 'version_conflict'])('retains the pending UUID for a nonterminal %s response', async code => {
-    const calls: Record<string, unknown>[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (String(url).includes('team-billing')) return new Response(JSON.stringify({ ok: true, data: context }))
-      calls.push(JSON.parse(String(init?.body)))
-      return calls.length === 1 ? new Response(JSON.stringify({ error: { code } }), { status: code === 'billing_unavailable' ? 503 : 409 }) : new Response(JSON.stringify(issueReply('same-intent-ticket')))
-    })
-    await expect(issuePlatformModelAccess(request)).rejects.toMatchObject({ code })
-    await issuePlatformModelAccess(request)
-    expect(calls[1]).toEqual(calls[0])
-  })
-  it('retains the generated utility task ID along with the key across response loss', async () => {
-    const calls: Record<string, unknown>[] = []
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (String(url).includes('team-billing')) return new Response(JSON.stringify({ ok: true, data: context }))
-      const body = JSON.parse(String(init?.body)); calls.push(body)
-      if (calls.length === 1) throw new TypeError('Synthetic lost response')
-      return new Response(JSON.stringify({ ...issueReply('utility-ticket'), funding: { ...funding, task_id: body.task_id } }))
-    })
-    const utility = { ...request, sessionId: undefined }
-    await expect(issuePlatformModelAccess(utility)).rejects.toThrow()
-    const issued = await issuePlatformModelAccess(utility)
-    expect(calls[1]).toEqual(calls[0])
-    expect(issued.teamTask?.funding.task_id).toBe(calls[0].task_id)
-  })
-  it('does not use a pending issue receipt to bypass a currently disabled membership', async () => {
-    let issueCalls = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
-      if (String(url).includes('team-billing')) return new Response(JSON.stringify({ ok: true, data: { ...context, member_state: issueCalls ? 'disabled' : 'active' } }))
-      issueCalls++; throw new TypeError('Synthetic lost response')
-    })
-    await expect(issuePlatformModelAccess(request)).rejects.toThrow()
-    await expect(issuePlatformModelAccess(request)).rejects.toMatchObject({ code: 'membership_disabled' })
-    expect(issueCalls).toBe(1)
-  })
-  it('refuses old live tickets after the same principal signs in with a different Auth session, but still settles them', async () => {
-    const calls: Record<string, unknown>[] = []
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      if (String(url).includes('team-billing')) return new Response(JSON.stringify({ ok: true, data: context }))
-      const body = JSON.parse(String(init?.body)); calls.push(body)
-      return new Response(JSON.stringify(body.action === 'issue' ? issueReply('session-bound-ticket') : { state: 'ended', settled: true }))
-    })
-    const first = await issuePlatformModelAccess(request)
-    coreMocks.requireRuntimeAuth.mockResolvedValue({ ...teamAuth, accessToken: teamAuth.accessToken.replace(teamAuth.accessToken.split('.')[1], Buffer.from(JSON.stringify({ sub: teamAuth.userId, session_id: 'auth-session-b', app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')) })
-    await expect(renewPlatformModelAccess(request.authProvider, first.accessSessionId)).rejects.toMatchObject({ code: 'team_task_auth_session_changed' })
-    await expect(issuePlatformModelAccess({ ...request, keepFromAccessSessionId: first.accessSessionId })).rejects.toMatchObject({ code: 'team_task_auth_session_changed' })
-    expect(fetcher).toHaveBeenCalledTimes(2)
-    await checkpointPlatformModelAccess(request.authProvider, first.accessSessionId)
-    await revokePlatformModelAccess(request.authProvider, first.accessSessionId)
-    expect(calls.slice(1).map(call => call.action)).toEqual(['checkpoint', 'revoke'])
-    const restarted = await issuePlatformModelAccess(request)
-    expect(restarted.teamTask?.authSessionId).toBe('auth-session-b')
-    expect(restarted.teamTask?.funding).toEqual(first.teamTask?.funding)
-    expect(calls.at(-1)?.idempotency_key).not.toBe(calls[0].idempotency_key)
-  })
-  it('retains an unacknowledged intent and refuses automatic replay under a new login session', async () => {
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
-      if (String(url).includes('team-billing')) return new Response(JSON.stringify({ ok: true, data: context }))
-      throw new TypeError('Synthetic lost response')
-    })
-    await expect(issuePlatformModelAccess(request)).rejects.toThrow()
-    coreMocks.requireRuntimeAuth.mockResolvedValue({ ...teamAuth, accessToken: `head.${Buffer.from(JSON.stringify({ sub: teamAuth.userId, session_id: 'auth-session-b', app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')}.signature` })
-    await expect(issuePlatformModelAccess(request)).rejects.toMatchObject({ code: 'team_task_auth_session_changed' })
-    expect(fetcher).toHaveBeenCalledTimes(2)
-  })
-
 })

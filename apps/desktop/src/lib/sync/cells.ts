@@ -12,7 +12,7 @@ import {
   announcedOnce, compareVersion, emptyConversation, forgetClock, isListed, lineOf, withChat, withMessage, withOut, withRead, withRow, withSeat,
   withSetting, withSettingEnded, withoutRow,
   type ChatFacts, type Conversation, type ListRow, type NewMessage, type OutReason, type SeatFacts, type Setting,
-} from './conversation'
+} from '@gugu/core/shared/chat-list/conversation'
 
 /** A fact with no channel numbers of its own: a person, an alias, a roster. `v`: its version, where the server has one. */
 type Fact = { value: unknown; v: string | null; at: number; /** A version announced without its value, and when. */ owed: { v: string; at: number } | null }

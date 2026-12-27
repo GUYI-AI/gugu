@@ -18,6 +18,7 @@ vi.mock('@main/core/sessions/set-session-id', () => ({ setProviderSessionId: h.s
 vi.mock('@main/core/sessions/session-service', () => ({ sessionService: { ensureSessionMounted: async () => ({ workspaceId: 'w' }) } }));
 vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: async () => ({ id: 'w' }) }));
 vi.mock('@gugu/session-plugins/agents', () => ({ resolveSessionpageCredentialLifecycle: () => undefined }));
+vi.mock('@main/core/session-timeline/recorded-turn', () => ({ sessionHasRecordedTurn: vi.fn() }));
 vi.mock('@main/core/sessions/effort-after-model-choice', () => ({ applyModelChoiceToConfig: async () => {} }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ interrupt: async () => {}, startAndAwait: async () => {} }) }));
 vi.mock('@main/core/sessions/platform-model-selection', () => ({

@@ -1,6 +1,7 @@
 import { err, ok } from '@gugu/session-shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { IExecutionContext } from '../../exec/execution-context';
+import { PathLookupIncompleteError } from '../../exec/path-lookup-error';
 import { HostDependencyManager } from './host-dependency-manager';
 import { createReplicaLedger, EMPTY_MANAGED_INSTALL_DIRS } from './ledger';
 import type { InstallMethodDetector } from './method-detection';
@@ -260,6 +261,43 @@ describe('Windows installer registrations', () => {
   });
 });
 
+describe('a Windows PATH lookup that could not finish', () => {
+  it('reads as an error naming the share that did not answer, never as missing, and never falls back to where', async () => {
+    const ctx = makeCtx(async () => { throw new Error('the lookup must not run a command'); });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) => {
+      throw new PathLookupIncompleteError(command, ['\\\\10.255.255.1\\tools\\bin'], 5_000);
+    });
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'windows',
+      dependencies: [{ id: 'codex', name: 'Codex', category: 'agent', commands: ['codex'], skipVersionProbe: true }],
+      installMethodDetector: unknownDetector,
+    });
+
+    await manager.probeAll();
+
+    expect(manager.get('codex')).toMatchObject({ status: 'error', error: expect.stringContaining('\\\\10.255.255.1\\tools\\bin') });
+    expect(ctx.exec).not.toHaveBeenCalled();
+  });
+});
+
+describe('an unfinished PATH lookup does not hide a copy at a known path', () => {
+  it('finds the vendor-location install when the bare name lookup could not finish', async () => {
+    const known = 'C:\\Users\\test\\AppData\\Local\\Programs\\ZCode\\resources\\glm\\zcode.cjs';
+    const ctx = makeCtx(async () => { throw new Error('discovery must not execute the CLI'); });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) => {
+      if (command === 'zcode') throw new PathLookupIncompleteError(command, ['\\\\10.255.255.1\\tools\\bin'], 5_000);
+      return command === known ? [known] : [];
+    });
+    const manager = new HostDependencyManager(ctx, {
+      platform: 'windows',
+      dependencies: [{ id: 'zcode', name: 'ZCode', category: 'agent', commands: ['zcode'], skipVersionProbe: true, knownPaths: { windows: [known] } }],
+      installMethodDetector: unknownDetector,
+    });
+
+    await expect(manager.probe('zcode', { waitForInstallations: true })).resolves.toMatchObject({ status: 'available', path: known });
+  });
+});
+
 describe('programKind node-script: a same-named native program on PATH is not the CLI', () => {
   const known = '/opt/Example/resources/cli.cjs';
   const dependency: DependencyDescriptor = {
@@ -501,6 +539,26 @@ describe('HostDependencyManager detection reads the current PATH', () => {
     await manager.probeAll();
     expect(ctx.refreshShellEnv).toHaveBeenCalledTimes(1);
     expect(manager.get('codex')).toMatchObject({ status: 'available', path: '/home/u/.npm-global/bin/codex' });
+  });
+
+  it('looks for a tool that is not installed once, and finds it once it is', async () => {
+    let installed = false;
+    const ctx = makeCtx(async (command, args = []) => {
+      if (command === 'realpath') return { stdout: `${args[0]}\n`, stderr: '' };
+      if (installed && command === 'which' && args.at(-1) === 'codex') return { stdout: '/bin/codex\n', stderr: '' };
+      if (command === '/bin/codex') return { stdout: 'codex-cli 1.2.3\n', stderr: '' };
+      throw new Error('missing');
+    });
+    const manager = new HostDependencyManager(ctx, { dependencies: TEST_DEPENDENCIES, installMethodDetector: unknownDetector });
+    const lookups = () => vi.mocked(ctx.exec).mock.calls.filter(([command, args]) => command === 'which' && args?.at(-1) === 'codex').length;
+
+    await probeAndSettle(manager, 'codex');
+    expect(manager.getHostDependency('codex')?.installations).toEqual([]);
+    expect(lookups()).toBe(1);
+
+    installed = true;
+    await probeAndSettle(manager, 'codex');
+    expect(manager.getHostDependency('codex')?.installations).toMatchObject([{ pathEntry: '/bin/codex', version: '1.2.3' }]);
   });
 
   it('keeps how `--version` failed, so the panel can say it', async () => {

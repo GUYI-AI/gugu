@@ -14,9 +14,8 @@ import { getAppSettingValueSnapshot } from '@renderer/features/settings/app-sett
 import { getEffectiveHotkey } from '@renderer/lib/hooks/useKeyboardShortcuts'
 import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
 import { openInfoTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
-import { Avatar } from '../Avatar'
+import { Avatar, TopicMark } from '../Avatar'
 import { ConversationCard } from './ConversationCard'
-import { TopicMark } from './TopicMark'
 import { useGroupChatSettings } from './useGroupChatSettings'
 import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
 
@@ -53,7 +52,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose }: {
       data-testid="conversation-card-add" onClick={() => { onClose(); openGroupMemberPicker(canAdd.group, canAdd.topic) }}><Plus /></IconButton>}
   </> : null
   return <ConversationCard
-    avatar={chat.kind === 'topic' ? <TopicMark size={44} /> : chat.kind === 'group'
+    avatar={chat.kind === 'topic' ? <TopicMark sourceId={chat.source_chat_id} size={44} /> : chat.kind === 'group'
       ? <GroupAvatarControl chatId={chat.id} name={name} settings={chat.status === 'active' ? settings : null} fallbackUrl={avatar}
           size={44} testId="conversation-card-avatar" setAvatarUrl={setAvatarUrl} onError={(error) => { if (error) toast(error, 'error') }} />
       : <Avatar name={name} avatarUrl={avatar} seed={chat.peer_user_id ?? undefined} isAgent={isAgent} size={44} />}

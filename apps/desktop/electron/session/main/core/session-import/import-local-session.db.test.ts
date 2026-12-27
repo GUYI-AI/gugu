@@ -48,6 +48,8 @@ vi.mock('./codex-task-process', () => ({
     conflicts: [], selected: Object.fromEntries(rows.map(row => [row.id, [{ relativePath: row.relativePath }]])),
   }),
 }));
+// The copy into Gugu's root is claude-history.test.ts's, on a real disk.
+vi.mock('./claude-history', () => ({ managedClaudeRecord: async (path: string) => path.replace('/home/u/.claude', '/managed') }));
 vi.mock('@main/core/agents/managed-codex-history', () => ({ prepareManagedCodexHistory: async () => {} }));
 vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeRoot: async () => '/managed' }));
 vi.mock('@gugu/session-plugins/agents', () => ({ pluginRegistry: { get: () => ({ capabilities: { sessionBundle: { configRoot: {} } } }) } }));
@@ -66,13 +68,14 @@ import { localizeImportError } from '@renderer/features/session-import/import-er
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from '@renderer/localization/messages-session-workflows';
 
 /**
- * 这条错到用户界面上说的那句:本机 IPC 的外壳 + 渲染层按当前语言查词条(真词条表,{name}/{reason} 插值)。
+ * 这条错到用户界面上说的那句:本机 IPC 的外壳 + 渲染层按当前语言查词条(真词条表,{name}/{reason} 插值;{brand} 是咕咕)。
  * 用它断言「界面上有本地化的原因」,而不是只看主进程抛了什么码。
  */
 function uiSays(error: Error, locale: 'en' | 'zh'): string {
   const catalog = (locale === 'en' ? enUSSessionWorkflowMessages : zhCNSessionWorkflowMessages) as Record<string, string>;
+  const brand = locale === 'en' ? 'Gugu' : '咕咕';
   const translate = ((key: string, values?: Record<string, unknown>) =>
-    (catalog[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(values?.[name] ?? ''))) as never;
+    (catalog[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String({ brand, ...values }[name] ?? ''))) as never;
   const wrapped = new Error(`Error invoking remote method 'sessionImport.importLocalSession': Error: ${error.message}`);
   return localizeImportError(humanizeRpcError(wrapped, 'unknown'), translate);
 }
@@ -152,7 +155,7 @@ describe('importLocalSession', () => {
       expect(importedProviderSessionId(lastCreateSessionParams())).toBe(CLAUDE_SESSION);
       // Where the record is, so background indexing reads it without opening the session first.
       expect(lastCreateSessionParams().sessionConfig.initialSession?.origin)
-        .toMatchObject({ recordPath: '/home/u/.claude/projects/-work-webapp/session.jsonl' });
+        .toMatchObject({ recordPath: '/managed/projects/-work-webapp/session.jsonl' });
     });
 
     it('the group the person picked before importing is the agent\'s birth group; none picked, none given', async () => {

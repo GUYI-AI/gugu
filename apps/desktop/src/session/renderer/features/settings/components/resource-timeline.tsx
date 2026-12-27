@@ -5,7 +5,7 @@ import { observer } from 'mobx-react-lite';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { rpc } from '@renderer/lib/ipc';
 import { Unknown } from '@/components/ui/Unknown';
-import { replica, useReplica } from '@/lib/replica';
+import { ofMachine, replica, useReplica } from '@/lib/replica';
 import { appState } from '@renderer/lib/stores/app-state';
 import { formatBytes } from '@renderer/utils/formatBytes';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -18,6 +18,7 @@ import { ResourceMonitorView } from '@renderer/features/command-palette/resource
 import { ResourceSamplingStatus } from './resource-sampling-status';
 import { tokenColor, useChartTheme } from '@/components/usage/useChartTheme';
 import './resource-timeline.css';
+import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 const log = rendererLogger('resource-monitor/timeline');
 const VChart = lazy(() => import('@visactor/react-vchart').then((m) => ({ default: m.VChart })));
 const CHART_OPTIONS = { mode: 'desktop-browser' as const };
@@ -30,7 +31,7 @@ const RANGE_MS: Record<Range, number> = { all: 0, '15m': 900_000, '1h': 3_600_00
 /** The stored samples of one range, up to now. Read again on every new sample while the page is open. */
 const resourceHistory = replica({
   name: 'resourceHistory',
-  scope: 'device',
+  ...ofMachine,
   read: async (_device, range: Range, _attempt: number) => {
     const until = Date.now();
     return (await rpc.resourceMonitor.history(RANGE_MS[range] ? until - RANGE_MS[range] : 0, until)).data;
@@ -80,7 +81,10 @@ export const ResourceTimeline = observer(function ResourceTimeline({ compact = f
   const shownError = error || (historyReading.state === 'error' ? messageForUser(historyReading.error) : '');
   const action = async (kind: 'export' | 'clear') => {
     try {
-      if (kind === 'export') await rpc.resourceMonitor.exportHistory(t('resourceMonitor.export'));
+      if (kind === 'export') {
+        const path = await rpc.app.askSavePath({ title: t('resourceMonitor.export'), defaultPath: `gugu-resource-history-${Date.now()}.json` });
+        if (path) await rpc.resourceMonitor.exportHistory(path);
+      }
       else { await rpc.resourceMonitor.clearHistory(); setSelected(null); await resourceHistory.refresh(); }
     } catch (e) { fail(e); }
   };
@@ -170,7 +174,7 @@ export const ResourceTimeline = observer(function ResourceTimeline({ compact = f
       {capture && <CaptureSummary capture={capture} />}
       <p className="text-foreground-muted">{history ? t('resourceMonitor.stored', { count: history.count, bytes: formatBytes(history.bytes), time: last ? formatClock(last.timestamp) : '–' }) : unread ? <Unknown className="w-48" /> : null} {t('resourceMonitor.retention')}</p>
     </div>
-    {(shownError || snapshot?.recordingError) && <p role="alert">{shownError || t('resourceMonitor.writeFailed')} <Button size="sm" variant="ghost" onClick={() => setRevision((n) => n + 1)}>{t('resourceMonitor.retry')}</Button></p>}
+    {(shownError || snapshot?.recordingError) && <ReadFailedLine message={shownError || t('resourceMonitor.writeFailed')} onRetry={shownError ? () => setRevision((n) => n + 1) : undefined} />}
     {selected || live
       ? <ResourceMonitorView snapshot={selected ?? snapshot} live={!selected} header={tableHeader} />
       : history?.points.length ? <p className="text-foreground-muted">{t('resourceMonitor.pickHint')}</p> : null}

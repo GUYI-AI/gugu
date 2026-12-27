@@ -29,6 +29,9 @@ export const enUSRemotePortMessages = {
   'remotePorts.tunnelLoopback': "{device} is connected via cloud, so localhost pages cannot open. Add it over SSH.",
   'remotePorts.localPortBusy': 'Port {port} on this computer is in use, so the sign-in result cannot be returned.',
   'remotePorts.tunnelLoginCallback': "{device} is connected via cloud, so the sign-in result cannot be returned. Use code sign-in instead.",
+  'remotePorts.openRequest': 'A program on {device} wants to open {host}',
+  'remotePorts.openPage': 'Open',
+  'remotePorts.openFailed': 'Could not open {host}: the session on {device} cannot be shown.',
 } as const;
 
 export const zhCNRemotePortMessages: Record<keyof typeof enUSRemotePortMessages, string> = {
@@ -59,4 +62,7 @@ export const zhCNRemotePortMessages: Record<keyof typeof enUSRemotePortMessages,
   'remotePorts.tunnelLoopback': '{device} 经云端连接，无法打开 localhost 网页。经 SSH 添加后可用。',
   'remotePorts.localPortBusy': '本机 {port} 端口被占用，登录结果无法回传。',
   'remotePorts.tunnelLoginCallback': '{device} 经云端连接，登录结果无法回传。请改用验证码登录。',
+  'remotePorts.openRequest': '{device} 上的程序想打开 {host}',
+  'remotePorts.openPage': '打开',
+  'remotePorts.openFailed': '打不开 {host}：{device} 上的那个会话调不出来。',
 };

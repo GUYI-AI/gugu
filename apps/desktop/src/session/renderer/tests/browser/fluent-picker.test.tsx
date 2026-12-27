@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cdp, page, userEvent } from 'vitest/browser'
 import ComposerExpressionPicker from '@/components/chat/ComposerExpressionPicker'
-import { EmojiQuickPicker } from '@/components/chat/EmojiQuickPicker'
+import { ReactionStrip } from '@/components/chat/EmojiQuickPicker'
 import { Popover } from '@/components/ui/Popover'
 import { composerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
 import { readExpressionPreferences } from '@/lib/stickers/expressionPreferences'
@@ -80,7 +80,7 @@ it('keeps the existing quick reaction choice static even when hovered', async ()
   await motion('no-preference')
   harness = createReactHarness()
   const onPick = vi.fn()
-  await renderWithAppProviders(harness, <EmojiQuickPicker onPick={onPick} onClose={() => {}} />)
+  await renderWithAppProviders(harness, <ReactionStrip onPick={onPick} onClose={() => {}} expanded={false} onExpandedChange={() => {}} />)
   const like = page.getByRole('button', { name: /👍.*like/i })
   await like.hover()
   await until('the reaction still is ready', () => !!harness!.container.querySelector('[data-fluent-still][data-ready]'))

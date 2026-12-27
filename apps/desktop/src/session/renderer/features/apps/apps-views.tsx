@@ -28,6 +28,7 @@ import { appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, t
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { ReadFailed } from '@/components/ui/ReadFailed';
 
 const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const { params, setParams } = useParams('apps');
@@ -35,10 +36,8 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const location = appsLocation(params);
   const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
   const installed = location.installed;
-  // Skills keep their own place: the tab never reads or writes the Installed one (apps-location `skills`). Experts show
-  // their Installed in their own tab (AppsSettingsCard), not on the Installed page.
-  const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const, section: 'skills' as const }
-    : location.tab === 'experts' ? undefined
+  // Experts show their Installed in their own tab (AppsSettingsCard), not on the Installed page.
+  const listing = location.tab === 'experts' ? undefined
     : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
   const [operations] = useState(createAppOperations);
 
@@ -100,7 +99,7 @@ export const appsView = {
   modal: true,
   onModalClose: () => {
     const location = currentAppsLocation();
-    return !!location.detail && closeAppsDetail(location.installed || location.tab === 'skills' ? { ...location, detail: undefined } : undefined);
+    return !!location.detail && closeAppsDetail(location.installed || location.detail.page === 'skill' ? { ...location, detail: undefined } : undefined);
   },
 } satisfies ViewDefinition<AppsViewParams>;
 
@@ -197,8 +196,7 @@ const AppMainPanel = observer(function AppMainPanel() {
   const error = main?.enabled ? pageError() : null;
   // The title bar is a zero-height band over the top of the main area (the App's name, the window's handle): the page
   // starts under it, as a session's tabs do (tab-bar.tsx) — an App drawing from its top edge sat beneath its own name
-  // (125 10-06), and so did the line a switched-off App gets. Inline: tokens.css's `*{padding:0}` wipes utilities
-  // outside the skinned shell.
+  // (125 10-06), and so did the line a switched-off App gets.
   // In a modal the title band is the modal's header, as tall as Settings' (@@@page-modal-close).
   const inModal = useContext(PageModalClose) !== null;
   return (
@@ -207,10 +205,7 @@ const AppMainPanel = observer(function AppMainPanel() {
         // ❌ 「已停用」 before the list says so.
         <div className="min-h-0 flex-1" data-testid="app-page-unknown" aria-busy="true" />
       ) : installed.state === 'error' ? (
-        <div className="flex flex-col items-start gap-2 text-sm text-foreground-muted" style={{ padding: 24 }} data-testid="app-page-unreadable">
-          <p>{translate('apps.loadFailed')}</p>
-          <Button variant="outline" size="sm" onClick={retryOf(installed)}>{translate('common.retry')}</Button>
-        </div>
+        <ReadFailed kind="block" className="p-6" data-testid="app-page-unreadable" message={translate('apps.loadFailed')} onRetry={retryOf(installed)} />
       ) : !main?.enabled ? (
         <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('apps.turnOnInSettings')}</p>
       ) : (

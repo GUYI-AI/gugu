@@ -16,7 +16,7 @@ it('the running bar marks as mine the agents the ownership rule calls mine', () 
     statuses: { 'ruled-mine': 'working', 'ruled-theirs': 'working' },
     // The data says the opposite of the stubbed rule.
     identities: { 'ruled-mine': identity('ruled-mine', 'someone-else'), 'ruled-theirs': identity('ruled-theirs', 'me') },
-    currentUserId: 'me', recentActivity: {},
+    currentUserId: 'me',
   })
   expect(Object.fromEntries(tokens.map(t => [t.id, t.mine]))).toEqual({ 'ruled-mine': true, 'ruled-theirs': false })
 })

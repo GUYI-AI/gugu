@@ -1,13 +1,14 @@
 import { homedir } from 'node:os'
-import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
 import type { LocalSessionIndex, ManagedSessions, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
+import { agentHomesHome } from '@gugu/session-core/agents/plugins'
 import { localOsErrorFields, nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents'
 import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/shared/extensions/app-sessions'
 import { sessionPageNumber } from '../../src/session/shared/extensions/app-sessions'
 import { createLocalSessionPreviewClient } from './local-session-preview-client'
 import { createLogger } from '../lib/logger'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 // @@@sessionpage 导入本机会话 (spec session-page-import)：宿主侧的实现，注入给会话页。
 //
@@ -86,7 +87,7 @@ export function transcriptScanOptions(
       const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle
       const managed = bundle && resolveAgentHome({
         providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-        guguHome: env.GUGU_HOME ?? '', osHomeDir, sourceEnv: env,
+        guguHome: agentHomesHome(env), osHomeDir, sourceEnv: env,
       })
       managedHomes[source] = managed ? [managed.configRoot] : []
     } catch (error) {
@@ -113,7 +114,7 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
     if (disposed) throw new Error('Local session source is shutting down')
     index ??= createLocalSessionIndex({
       ...scanOptions,
-      cacheFilePath: join(userDataPath, 'taskpage-local-session-index.json'),
+      cacheFilePath: dataPath(userDataPath, 'taskpage-local-session-index.json'),
       signal: controller.signal,
     })
     return index

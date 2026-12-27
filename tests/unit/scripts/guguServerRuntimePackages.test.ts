@@ -15,7 +15,6 @@ import {
   serverFileWatchRuntime,
   runtimeResolvedSpecifiers,
 } from '../../../scripts/gugu-server/runtime-packages.mts';
-import { NON_CHUNK_LOADS } from '../../../scripts/gugu-server/server-chunks.mts';
 
 /*
  * #6264 咕咕 server 包漏带 ACP 适配器:远端机器上建通用会话当场
@@ -45,11 +44,6 @@ function serverLayout(chunk: string, packages: string[]): { root: string; app: s
   scratch.push(root);
   const app = join(root, 'versions', '0.2.114', 'app');
   writeFile(join(app, 'dist-electron', 'registry-abc.js'), chunk);
-  // The entries serverChunks starts from (scripts/gugu-server/server-chunks.mts): the chunk is the server's.
-  writeFile(join(app, 'dist-electron', 'server.js'), 'require("./registry-abc.js");\n');
-  writeFile(join(app, 'dist-electron', 'main.js'), 'require("./registry-abc.js");\n');
-  writeFile(join(app, 'dist-electron', 'sibling.js'), '\n');
-  for (const load of NON_CHUNK_LOADS) writeFile(join(app, 'dist-electron', load.file), `${load.text};\n`);
   mkdirSync(join(app, 'node_modules'), { recursive: true });
   for (const entry of packages) writeFile(join(app, 'node_modules', entry), entry.endsWith('.json') ? '{}\n' : 'module.exports = {}\n');
   return { root, app };

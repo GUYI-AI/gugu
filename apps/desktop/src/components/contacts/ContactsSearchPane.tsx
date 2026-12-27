@@ -25,8 +25,6 @@ import { rowKeyActivate } from './contactsPanelStyles'
 // Desktop Find focuses this field; arrow keys follow the displayed order.
 
 interface DesktopContactSearchOptions {
-  /** 只有桌面:手机首页的框是 ContactSearch(HeaderSearch),❌ 在这里再挂一个 ⌘F。 */
-  enabled: boolean
   query: string
   onQuery: (query: string) => void
   sections: ContactsSection[]
@@ -40,16 +38,16 @@ interface DesktopContactSearchOptions {
   onSearchEveryone: (number: string) => void
 }
 
-export function useDesktopContactSearch({ enabled, query, onQuery, sections, people, agents, groups, pick, onOpenContact, onOpenGroup, onSearchEveryone }: DesktopContactSearchOptions): { field: ReactNode; pane: ReactNode | null } {
+export function useDesktopContactSearch({ query, onQuery, sections, people, agents, groups, pick, onOpenContact, onOpenGroup, onSearchEveryone }: DesktopContactSearchOptions): { field: ReactNode; pane: ReactNode | null } {
   const { t } = useTranslation('contacts')
   const onScreen = useShellTabIs('contacts')
   const input = useRef<HTMLInputElement>(null)
   const [active, setActive] = useState(0)
   const needle = query.trim()
   const searching = needle.length > 0
-  const chats = useChatsWhile(enabled && searching)
+  const chats = useChatsWhile(searching)
   const recentAt = useMemo(() => recentChatActivity(chats), [chats])
-  const result = useMemo(() => (enabled ? searchContacts(query, { people, agents, groups, recentAt }) : null), [enabled, query, people, agents, groups, recentAt])
+  const result = useMemo(() => searchContacts(query, { people, agents, groups, recentAt }), [query, people, agents, groups, recentAt])
   const parents = useAgentParents()
   const bySection = useMemo(() => buildContactSearchSections(result, sections, parents), [result, sections, parents])
   // Keyboard traversal follows the on-screen family and group order, not the ungrouped search ranking.
@@ -83,7 +81,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
   useCommandProvider({
     scopeId: 'session-sub',
     surface: 'shell',
-    isActive: () => enabled && onScreen,
+    isActive: () => onScreen,
     getCommands: () => [{ id: 'app.find', execute: () => { input.current?.focus(); input.current?.select() } }],
   })
 
@@ -100,11 +98,11 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
       onClear={() => onQuery('')}
     />
   </div>
-  if (!enabled || !searching) return { field, pane: null }
+  if (!searching) return { field, pane: null }
   return { field, pane: <ContactsPageFrame testId="contacts-search-results" title={t('searchPane.title', { query: needle })} subtitle={t('searchPane.count', { count: rows.length })}>
     {bySection.map(({ section, hits, forest }) => (
       <section key={section.key}>
-        <SectionLabel className="!mt-4">{section.title} · {hits.length}</SectionLabel>
+        <SectionLabel className="!mt-4">{t('sectionPane.counted', { label: section.title, count: hits.length })}</SectionLabel>
         {forest.length > 0 ? (
           <SearchMap forest={forest} hits={hits} current={rows[current]} pick={pick} onOpen={open} onOpenContact={(c) => { onQuery(''); onOpenContact(c, section.key) }} />
         ) : null}
@@ -125,7 +123,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
         </ContactsGrid>
       ) : (
         <div className="grid min-h-[60%] place-items-center">
-          <PaneEmptyState art={<Illustration name="no-match" className="w-[96px]" />} caption={t('searchPane.empty', { query: needle })}
+          <PaneEmptyState art={<Illustration name="no-match" />} caption={t('searchPane.empty', { query: needle })}
             hint={t('searchPane.emptyHint')}
             action={<Button variant="secondary" size="sm" data-testid="contacts-search-everyone" onClick={() => onSearchEveryone(needle)}><Search size={15} aria-hidden />{t('searchPane.searchEveryone')}</Button>} />
         </div>

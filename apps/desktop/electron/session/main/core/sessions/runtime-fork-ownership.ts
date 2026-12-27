@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
+import { homePath } from '@gugu/core/local/state/localData'
 
 const DIRECTORY = 'runtime-fork-ownership'
 const VERSION = 1
@@ -28,7 +29,7 @@ type RuntimeForkOwnershipInput = Omit<
 >
 
 function ownershipDirectory(env: NodeJS.ProcessEnv): string {
-  return join(resolveGuguHome(env), DIRECTORY)
+  return homePath(resolveGuguHome(env), DIRECTORY)
 }
 
 function safeFilePart(value: string): string {

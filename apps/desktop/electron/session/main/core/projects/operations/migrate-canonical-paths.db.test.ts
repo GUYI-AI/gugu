@@ -1,5 +1,5 @@
 // @@@canonical-path 旧记录迁移:别名写法的行改成规范写法,先记后改、幂等、撞车不动;会话的「输出」与 Claude 的会话记录跟着走。
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -17,7 +17,7 @@ vi.mock('@main/db/client', () => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
-import { claudeProjectKey, copyClaudeHistoryForMovedFolders, migrateCanonicalPaths, migrateSessionOutputPaths } from './migrate-canonical-paths';
+import { canonicalPathMoves, claudeProjectKey, copyClaudeHistoryForMovedFolders, migrateCanonicalPaths, migrateSessionOutputPaths } from './migrate-canonical-paths';
 import { KV } from '@main/db/kv';
 import { log } from '@main/lib/logger';
 
@@ -75,6 +75,8 @@ describe('canonical-path migration', () => {
 
   it('a row whose spelling another row already holds is left as it was, and said', () => {
     fixture.sqlite.exec(`INSERT INTO workspaces (id, kind, location, type, path, key) VALUES ('ws-dupe', 'path', 'local', 'local', '${real}', '${computeWorkspaceKey(real as CanonicalPath)}');`);
+    // Nor does what goes by its folder's path go ahead of it.
+    expect(canonicalPathMoves().map((m) => m.id)).toEqual(['00000000-0000-4000-8000-000000000001']);
     const { moved, conflicts } = migrateCanonicalPaths(join(base, 'record.json'));
     expect(conflicts).toEqual([{ table: 'workspaces', id: 'ws-home', path: alias }]);
     expect(moved.map((m) => m.id)).toEqual(['00000000-0000-4000-8000-000000000001']);
@@ -107,5 +109,56 @@ describe('canonical-path migration', () => {
     expect(readFileSync(join(newDir, 'session-2.jsonl'), 'utf8')).toBe('already here');
     // The old folder stays: copied, never moved.
     expect(readdirSync(oldDir).sort()).toEqual(['session-1.jsonl', 'session-2.jsonl']);
+  });
+
+  describe('Claude’s history over several starts', () => {
+    let root: string;
+    const history = (folder: string) => join(root, 'projects', claudeProjectKey(folder));
+    const copy = () => copyClaudeHistoryForMovedFolders([root], canonicalPathMoves());
+    const yesterday = () => utimesSync(join(history(real), 's.jsonl'), new Date(Date.now() - 86_400_000), new Date(Date.now() - 86_400_000));
+    const talk = (folder: string, text: string) => writeFileSync(join(history(folder), 's.jsonl'), text);
+    beforeEach(() => {
+      root = join(base, 'claude-root');
+      mkdirSync(history(alias), { recursive: true });
+      writeFileSync(join(history(alias), 's.jsonl'), 'first day');
+    });
+
+    it('copied, but the rows could not be moved: what was said that day comes along', async () => {
+      await copy(); yesterday();
+      talk(alias, 'first day, second day');
+      expect((await copy())[0]!.copied).toBe(1);
+      migrateCanonicalPaths(join(base, 'record.json'));
+      expect(readFileSync(join(history(real), 's.jsonl'), 'utf8')).toBe('first day, second day');
+    });
+
+    it('cut short in a file: there is none until it is whole, and nothing of the half stays', async () => {
+      mkdirSync(history(real));
+      writeFileSync(join(history(real), 's.jsonl.copying'), 'fir');
+      await copy();
+      expect(readdirSync(history(real))).toEqual(['s.jsonl']);
+      expect(readFileSync(join(history(real), 's.jsonl'), 'utf8')).toBe('first day');
+    });
+
+    it('once a row names the new folder, nothing there is written over', async () => {
+      await copy();
+      migrateCanonicalPaths(join(base, 'record.json'));
+      talk(real, 'first day, and here'); yesterday();
+      talk(alias, 'first day, and there');
+      // Another project still by the old spelling: a move again, into a folder in use.
+      fixture.sqlite.exec(`UPDATE projects SET path = '${alias}'`);
+      expect(canonicalPathMoves()).toMatchObject([{ table: 'projects', unused: false }]);
+      await copy();
+      expect(readFileSync(join(history(real), 's.jsonl'), 'utf8')).toBe('first day, and here');
+    });
+  });
+
+  it('of two rows that come to one folder the first moves, and only what goes by its path', async () => {
+    symlinkSync('../account', join(base, 'accounts', 'u2'));
+    const other = join(base, 'accounts', 'u2', 'data', 'task-home');
+    fixture.sqlite.exec(`INSERT INTO workspaces (id, kind, location, type, path, key) VALUES ('ws-other', 'path', 'local', 'local', '${other}', 'other-key');`);
+    const moves = canonicalPathMoves();
+    const { moved, conflicts } = migrateCanonicalPaths(join(base, 'record.json'));
+    expect(moves.map(({ id }) => id)).toEqual(moved.map(({ id }) => id));
+    expect(conflicts).toEqual([{ table: 'workspaces', id: 'ws-other', path: other }]);
   });
 });

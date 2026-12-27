@@ -219,6 +219,15 @@ describe('selectTargetEnv（三库登记处）', () => {
     expect(Object.keys(injected).sort()).toEqual([...DB_ENV_KEYS].sort())
   })
 
+  test.each(['https://docs.example.test/files', ''])('passes the selected backend document endpoint through to Vite (%s)', (url) => {
+    const { injected, errors } = selectTargetEnv({
+      target: 'local',
+      registryValues: { ...fullSet, VITE_GUGU_FILES_URL: url },
+    })
+    expect(errors).toEqual([])
+    expect(injected.VITE_GUGU_FILES_URL).toBe(url)
+  })
+
   test('登记文件不存在、shell 也没整套 → error 并说清楚要建哪个、填什么', () => {
     const { errors } = selectTargetEnv({ target: 'local', registryValues: null })
     expect(errors[0]).toContain(registryFileFor('local'))

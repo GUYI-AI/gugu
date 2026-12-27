@@ -31,6 +31,8 @@ export function messageReplyReference(item: ChatMessage): ChatMessage['conversat
 const speaker = (key: string | undefined, selfUserId: string | undefined) => key === '$owner' && selfUserId ? `user:${selfUserId}` : key;
 /** `decorateConversationDensity` stamps the previous speaker on each visible message. */
 export function conversationShowsName(item: ChatMessage, previousSpeaker: string | undefined, selfUserId: string | undefined): boolean {
+  // The pending delivery label already names the recipient.
+  if (item.role === 'assistant' && item.conversationProcess?.sending) return false;
   // What the reader typed here is theirs without saying so; a delivered message keeps its sender (owner 2026-11-07).
   if (conversationSpeaker(item) === '$owner') return false;
   const current = speaker(conversationSpeaker(item), selfUserId), previous = speaker(previousSpeaker, selfUserId);

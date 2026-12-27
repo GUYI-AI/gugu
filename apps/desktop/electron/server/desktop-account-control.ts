@@ -6,14 +6,51 @@ import { ifPresent, signOutRecordBeside, storedPathPresent } from './stored-path
 import { isAccountSessionDir } from '../../shared/session-layout'
 
 /**
- * The desktop account process's control channel after its first line (and its grant): no command is defined yet, so any
- * line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the process's
- * own stop (account-stop.ts), never a signal to itself.
+ * The control channel without the lines the window may send at any time, also while this process waits for its grant, each
+ * taken as it is read: `{ op: 'appearance', appearance }` (foundation/window-appearance.ts) and its answers about its keys
+ * (foundation/secrets/window-keys.ts).
  */
-export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void): Promise<void> {
-  const next = await lines.next()
-  if (!next.done) throw new Error(`desktop-account: unknown command ${String((JSON.parse(next.value) as { op?: unknown }).op)}`)
-  stop()
+export async function* takingNotices(lines: AsyncIterator<string>, take: { appearance(appearance: unknown): void; keys(answer: object): void }): AsyncGenerator<string, void> {
+  for (let next = await lines.next(); !next.done; next = await lines.next()) {
+    const line = JSON.parse(next.value) as { op?: unknown; appearance?: unknown }
+    if (line.op === 'appearance') take.appearance(line.appearance)
+    else if (line.op === 'keys') take.keys(line)
+    else yield next.value
+  }
+}
+
+/** What the window asks of its account process, and how this process answers each. */
+export type DesktopControlAnswers = {
+  /** A voice call of one of its sessions (account-ready.ts VoiceCallAnnouncement), and whether the session took it. */
+  'voice-call': (command: object) => Promise<{ delivered: boolean | 'replaced' }>
+  /** The computer was asleep (the command's `since`, `until`, `source`). */
+  'device-slept': (command: object) => Promise<object>
+  /** The computer woke up. */
+  'host-resumed': () => Promise<object>
+  /** The account is about to be left (account-ready.ts AccountWindowCalls). */
+  'busy-sessions': () => Promise<{ sessions: string[] }>
+  'stop-terminals': () => Promise<{ running: string | null }>
+}
+
+/**
+ * The desktop account process's control channel after its first line (and its grant). Its commands are `{ op, id }`, the
+ * `op`s of DesktopControlAnswers, each answered on the report channel as `{ event: op, id, …answer }` or
+ * `{ event: op, id, error }`. Any other line is an error. Its end (the window stopping this account, or gone) stops the process through `stop`, the
+ * process's own stop (account-stop.ts), never a signal to itself.
+ */
+export async function followDesktopControl(lines: AsyncIterator<string>, stop: () => void,
+  answers: DesktopControlAnswers, write: (line: string) => void): Promise<void> {
+  for (;;) {
+    const next = await lines.next()
+    if (next.done) return stop()
+    const command = JSON.parse(next.value) as { op?: unknown; id?: unknown }
+    const op = command.op
+    if (typeof op !== 'string' || !Object.hasOwn(answers, op) || typeof command.id !== 'string') throw new Error(`desktop-account: unknown command ${String(op)}`)
+    const id = command.id
+    void answers[op as keyof DesktopControlAnswers](command).then(
+      (answer) => write(`${JSON.stringify({ event: op, id, ...answer })}\n`),
+      (error: unknown) => write(`${JSON.stringify({ event: op, id, error: error instanceof Error ? error.message : String(error) })}\n`))
+  }
 }
 
 /**
@@ -109,11 +146,10 @@ export async function grantIfSignedOut(lines: AsyncIterator<string>, dataDir: st
 }
 
 /**
- * The window's first line: `{ account, directory, key }` for the account's process, or `{ account, directory,
- * signOut: true }` for its sign-out process (`key` null: it opens nothing, so it needs none). `directory` must be the
- * account's session directory (shared/session-layout.ts).
+ * The window's first line: `{ account, directory, appearance }` for the account's process, or `{ account, directory, signOut: true,
+ * generation }` for its sign-out process. `directory` must be the account's session directory (shared/session-layout.ts).
  */
-export function parseDesktopAccountInput(line: string): { account: string; directory: string } & ({ key: string } | { key: null; generation: string }) {
+export function parseDesktopAccountInput(line: string): { account: string; directory: string; signOut: { generation: string } } | { account: string; directory: string; signOut: null; appearance: unknown } {
   const input = JSON.parse(line) as Record<string, unknown>
   if (typeof input.account !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.account)) throw new Error('desktop-account: no account id')
   const directory = input.directory
@@ -122,8 +158,7 @@ export function parseDesktopAccountInput(line: string): { account: string; direc
   }
   if (input.signOut === true) {
     if (typeof input.generation !== 'string' || !input.generation) throw new Error('desktop-account: a sign-out names its generation')
-    return { account: input.account, directory, key: null, generation: input.generation }
+    return { account: input.account, directory, signOut: { generation: input.generation } }
   }
-  if (typeof input.key !== 'string') throw new Error('desktop-account: no secret key')
-  return { account: input.account, directory, key: input.key }
+  return { account: input.account, directory, signOut: null, appearance: input.appearance }
 }

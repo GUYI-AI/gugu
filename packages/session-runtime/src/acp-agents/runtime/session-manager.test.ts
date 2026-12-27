@@ -1014,7 +1014,6 @@ describe('AcpRuntime session manager', () => {
         forkFromProviderSessionId: 'thread-on-old-route',
         forkKeepsAgent: true,
         replayHistory: false,
-        turnIndexBase: 3,
       })
     );
 
@@ -4084,6 +4083,34 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
       success: false,
       error: { type: 'invalid_state', message: expect.stringContaining('model-zeta') },
     });
+    expect(h.agent.prompt).not.toHaveBeenCalled();
+  });
+
+  // Claude Code after a switch from a Gugu model to the person's own connection: `session/load` still reports the
+  // conversation's previous model, and the connection serves neither that one nor the new one. Falling back to the
+  // reported model ended the start with "Model '<previous>' not found" and hid the refusal of the model just picked.
+  // Only the refusal of the model itself is about where it was asked; another "not found" is left as the provider said it.
+  it.each([
+    ["Model 'relay-model' not found", "Model 'relay-model' not found at relay.test/v1/messages"],
+    ['Settings file not found', 'Settings file not found'],
+  ])('a refused connection model on a resumed session is never replaced by the previous provider\'s model: %s', async (refusal, shown) => {
+    const h = makeAcpHarness();
+    const rt = new AcpRuntime(h.deps);
+    const input = resumeInput('conv-switched', { model: 'relay-model' });
+    input.runContext.customModel = { model: 'relay-model', checkedAt: 'relay.test/v1/messages' };
+    h.agent.loadSession.mockResolvedValueOnce({ configOptions: [{
+      id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: 'previous-platform-model',
+      options: [{ value: 'relay-model', name: 'relay-model' }, { value: 'previous-platform-model', name: 'previous-platform-model' }],
+    }] });
+    h.agent.setSessionConfigOption.mockImplementation(() => Promise.reject(new Error(refusal)));
+
+    const resumed = await rt.resumeSession(input);
+
+    expect(isOk(resumed)).toBe(true);
+    expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request.value)).toEqual(['relay-model']);
+    const sent = await rt.sendPrompt('conv-switched', { text: 'must not reach the connection' });
+    expect(sent).toMatchObject({ success: false, error: { type: 'invalid_state', message: expect.stringContaining(shown) } });
+    expect(JSON.stringify(sent).includes('relay.test')).toBe(shown.includes('relay.test'));
     expect(h.agent.prompt).not.toHaveBeenCalled();
   });
 

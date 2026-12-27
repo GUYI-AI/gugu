@@ -563,7 +563,7 @@ export interface AppFileEntry {
    * @app From `list`: when its cloud copy goes (`expiresAt`, `null`: it stays) and whether it is yours; `null`: no cloud copy.
    */
   keep?: { expiresAt: string | null; mine: boolean } | null;
-  /** Service-reported readability across authorized sources; absent on older services. Offline devices stay available. @app Absent: not known. */
+  /** Service-reported readability across authorized sources; absent where the read does not say. Offline devices stay available. @app Absent: not known. */
   availability?: 'available' | 'expired' | 'deleted' | 'unavailable';
   /** Actual expiry time, or null unless expired. Legacy lists report cloud-copy expiry only without a device source. @app When it expired. */
   expiredAt?: string | null;
@@ -848,6 +848,8 @@ export interface AppFileOpened {
   docName: string;
   access: 'rw' | 'ro';
   self: { userId: string; name: string };
+  /** Authorized read-only Markdown on a host without live documents. Empty text is a valid snapshot. */
+  documentText?: string;
   /**
    * A stored file — an image, a clip, a sound, anything that is not a document: its bytes, read-only. Nothing is synced
    * for it (`docName` is empty); the page hands them over as `f.blob()`.

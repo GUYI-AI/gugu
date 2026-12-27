@@ -24,7 +24,7 @@ const defaultDeps: TuiTurnInterruptDeps = {
  * 会发 Stop 的家也无害:打断只把在飞的抹成 idle、❌ 不写「做完未读」,
  * 之后迟到的 stop 看到的已经不在跑,同样不写未读(打断不是做完)。
  *
- * 返回值与 `cancelEmdashTurn` 的约定一致:true = 发出去了;false = 没有这条 pty / 不是会话;其余失败抛。
+ * 返回值对应 cancelSessionTurn 的 cancelled 字段:true = 发出去了;false = 没有这条 pty / 不是会话;其余失败抛。
  */
 export async function interruptTuiTurn(
   session: { id: string; projectId: string },

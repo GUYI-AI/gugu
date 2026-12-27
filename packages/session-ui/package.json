@@ -56,10 +56,7 @@
     "lottie-web": "5.13.0"
   },
   "peerDependencies": {
-    "@tanstack/react-form": "^1.28.4",
     "@tanstack/react-virtual": "^3.14.2",
-    "mobx": "^6.15.0",
-    "mobx-react-lite": "^4.1.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

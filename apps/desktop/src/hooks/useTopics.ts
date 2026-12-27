@@ -65,10 +65,12 @@ function withTopic(topics: TopicSummary[], topicChatId: string, row: TopicSummar
   return [row, ...rest].sort((a, b) => lastActivity(b) - lastActivity(a))
 }
 
-/** A line's topics by the message each grew from: what the anchor cards under the messages draw. */
+/** A line's topics by the message each grew from: what the anchor cards under the messages draw. A topic without a
+ *  source grew from none: no card; its opening line in the line says it was opened. */
 export function topicsBySourceMessage(topics: readonly TopicSummary[]): Map<string, TopicSummary[]> {
   const index = new Map<string, TopicSummary[]>()
   for (const topic of topics) {
+    if (topic.source_message_id === null) continue
     const bucket = index.get(topic.source_message_id)
     if (bucket) bucket.push(topic)
     else index.set(topic.source_message_id, [topic])

@@ -23,37 +23,33 @@ function row(reason: Parameters<typeof turnFailureMarker>[1] = 'quota') {
   return message({ id: 'failure', content_type: 'system', sender_user_id: 'agent', client_message_id: turnFailureMarker('failure', reason), reply_to_message_id: 'source' })
 }
 
-describe('approved failure reply copy and session entry', () => {
-  it.each(['rateLimited', 'network', 'timeout'] as const)('%s has no session link even for its owner', async reason => {
-    await harness.render(createNode(AgentReplyFailureBody, { message: row(reason) }))
-    expect(harness.container.querySelector('button')).toBeNull()
-    expect(harness.container.querySelector('strong,svg')).toBeNull()
-    expect(harness.container.textContent).toContain('这条没回上')
+const RAW = 'API Error: Request rejected (429) · This request would exceed your rate limit.'
+const action = () => harness.container.querySelector('[data-testid="turn-failure-open-session"]')
+
+describe('a failure reply says the error as written, with one way on', () => {
+  it.each(['rateLimited', 'network', 'timeout', 'generic', 'deliveryRejected', 'outcomeUnknown', 'appUnavailable'] as const)('%s: the word and the raw error, no session link', async reason => {
+    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row(reason), content: RAW } }))
+    expect(harness.container.querySelector('[data-failure-word]')!.textContent).toBe('失败')
+    expect(harness.container.querySelector('[data-failure-raw]')!.textContent).toBe(RAW)
+    expect(action()).toBeNull()
   })
 
-  it.each(['quota', 'modelUnavailable', 'authentication'] as const)('%s opens its existing session, including an offline device entry', async reason => {
-    await harness.render(createNode(AgentReplyFailureBody, { message: row(reason) }))
-    const link = harness.container.querySelector<HTMLButtonElement>('[data-testid="turn-failure-open-session"]')!
+  it.each(['quota', 'modelUnavailable', 'authentication'] as const)('%s opens its owner\'s session; nobody else gets the link', async reason => {
+    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row(reason), content: RAW } }))
+    const link = action() as HTMLButtonElement
     expect(link.textContent).toBe('打开会话')
     await clickElement(link)
     expect(state.follow).toHaveBeenCalledWith({ kind: 'session', sessionId: 'offline-session' })
     state.owner = 'other'
-    await harness.render(createNode(AgentReplyFailureBody, { message: row(reason) }))
-    expect(harness.container.querySelector('button')).toBeNull()
-    expect(harness.container.textContent).toContain('恢复后再发我一次。')
+    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row(reason), content: RAW } }))
+    expect(action()).toBeNull()
+    expect(harness.container.querySelector('[data-failure-raw]')!.textContent).toBe(RAW)
   })
 
-  it('does not invent a session entry and uses plural copy when it answers no one message', async () => {
-    state.session = undefined
-    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row(), reply_to_message_id: null } }))
-    expect(harness.container.querySelector('button')).toBeNull()
-    expect(harness.container.textContent).toContain('刚才的消息没回上')
-  })
-
-  it.each(['generic', 'deliveryRejected', 'outcomeUnknown', 'appUnavailable'] as const)('%s says the row as written: the error is what it is', async reason => {
+  it('says a long, multi-line error whole', async () => {
     const content = 'Authentication required\n{"error": {"message": "token expired"}}'
-    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row(reason), content } }))
-    expect(harness.container.textContent).toBe(content)
-    expect(harness.container.querySelector('button')).toBeNull()
+    await harness.render(createNode(AgentReplyFailureBody, { message: { ...row('generic'), content } }))
+    expect(harness.container.querySelector('[data-failure-raw]')!.textContent).toBe(content)
   })
+
 })

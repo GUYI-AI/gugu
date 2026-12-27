@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { queryClient, refreshFailure, replica, useReplica } from '@/lib/replica';
+import { queryClient, refreshFailure, ofMachine, replica, useReplica } from '@/lib/replica';
 import { writeOver } from '../../../../../lib/messages/replicaWrite';
 import { keepLibraryHost, libraryHostOf, useLibraryHost } from '@renderer/features/library/library-host';
 import { useManagementAgents } from '@renderer/lib/stores/use-agents';
@@ -12,19 +12,19 @@ import type { LibraryMcpCheck, LibraryMcpHarnessServer, LibraryMcpProvided, Libr
 /** The MCP library of a library host (@@@client-state-model). No push: `reload` reads it again. */
 const mcpLibraryServers = replica({
   name: 'mcpLibraryServers',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string): Promise<LibraryMcpServer[]> => libraryHostOf(hostKey).mcpLibrary.list(),
 })
 
 const mcpProvided = replica({
   name: 'mcpProvided',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, hostKey: string): Promise<LibraryMcpProvided> => libraryHostOf(hostKey).mcpLibrary.provided(),
 })
 
 const harnessMcpServers = replica({
   name: 'harnessMcpServers',
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, hostKey: string, agentId: string): Promise<LibraryMcpHarnessServer['server'][]> =>
     (await libraryHostOf(hostKey).mcpLibrary.harnessServers([agentId])).map((row) => row.server),
 })
@@ -46,8 +46,11 @@ export function useMcpLibrary() {
   );
   const invalidate = () => void mcpLibraryServers.refresh(host.key);
   const add = useMutation({ mutationFn: (servers: LibraryMcpServer[]) => host.mcpLibrary.add(servers), onSettled: invalidate }, queryClient);
+  // The catalog row and the dialog watch this install after the card that started it has closed.
+  const install = useMutation({ mutationFn: (server: LibraryMcpServer) => host.mcpLibrary.install(server), onSettled: invalidate }, queryClient);
   const update = useMutation({ mutationFn: (server: LibraryMcpServer) => host.mcpLibrary.update(server), onSettled: invalidate }, queryClient);
   const remove = useMutation({ mutationFn: (name: string) => host.mcpLibrary.remove(name), onSettled: invalidate }, queryClient);
+  const signIn = useMutation({ mutationFn: (server: LibraryMcpServer) => host.mcpLibrary.signIn(server), onSettled: invalidate }, queryClient);
   const setEnabledByDefault = useMutation({
     mutationFn: ({ name, enabled }: { name: string; enabled: boolean }) => host.mcpLibrary.setEnabledByDefault(name, enabled),
     onSettled: invalidate,
@@ -116,8 +119,13 @@ export function useMcpLibrary() {
     },
     isBusy: add.isPending || update.isPending || remove.isPending,
     add: add.mutateAsync,
+    /** Download what its command needs, start it once, then list it. */
+    install: install.mutateAsync,
     update: update.mutateAsync,
     remove: remove.mutateAsync,
+    /** Opens the authorization page; call it only from something the person pressed. */
+    signIn: signIn.mutateAsync,
+    cancelSignIn: (name: string) => host.mcpLibrary.cancelSignIn(name),
     setEnabledByDefault: (name: string, enabled: boolean) => setEnabledByDefault.mutate({ name, enabled }),
     setGuguToolsOff: setGuguToolsOff.mutateAsync,
     checking,

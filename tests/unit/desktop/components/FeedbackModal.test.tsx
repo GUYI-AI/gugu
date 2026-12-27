@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { i18n } from '@/i18n/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SupportContext } from '@/features/support/supportContext'
 import { FeedbackModal } from '@/components/FeedbackModal'
 import { clickElement, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
@@ -45,10 +46,12 @@ let harness: ReturnType<typeof createReactHarness>
 const onClose = vi.fn()
 const toast = vi.fn()
 
-async function openFeedback() {
+async function openFeedback(withSupport = false) {
   await renderWithAppProviders(
     harness,
-    <FeedbackModal context={{ turn: { id: 'turn-1' } }} attachments={attachments} onClose={onClose} />,
+    <SupportContext.Provider value={withSupport ? { serviceId: 'support', chatId: null, questions: [], feedback: [] } : null}>
+      <FeedbackModal context={{ turn: { id: 'turn-1' } }} attachments={attachments} onClose={onClose} />
+    </SupportContext.Provider>,
     { toast },
   )
 }
@@ -105,6 +108,16 @@ describe('feedback draft and submission', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  it('shows the support reply destination once on the thank-you screen, including before the first DM exists', async () => {
+    await openFeedback(true)
+    await clickElement(button('feedback.submit'))
+    expect(fixture.submit).toHaveBeenCalledOnce()
+    expect(toast).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-testid="feedback-thanks"]')?.textContent).toContain('feedback.thanks.reply')
+    await clickElement(button('feedback.thanks.done'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('keeps screenshots and version while omitting diagnostics when the switch is off', async () => {
     await openFeedback()
     await clickElement(button('feedback.attachments.off'))
@@ -119,6 +132,7 @@ describe('feedback draft and submission', () => {
     expect(fixture.clear).toHaveBeenCalledExactlyOnceWith('user-1')
     expect(toast).toHaveBeenCalledWith('feedback.submitted', 'success')
     expect(document.querySelector('[data-testid="feedback-thanks"]')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('feedback.thanks.reply')
     expect(onClose).not.toHaveBeenCalled()
   })
 })

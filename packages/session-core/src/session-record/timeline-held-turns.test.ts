@@ -219,3 +219,72 @@ describe('a turn the runtime let go of whose journal line the record does not ho
     ]);
   });
 });
+
+// Stopped before a word, the runtime's last frame of the turn holds only the person's message and no ending: drawn so
+// until the journal line came, the turn's process row went and the stop line came ~50 ms later. The runtime's settled
+// turn (its commit) is drawn from the moment the runtime lets go, whichever of the two comes first.
+describe('a turn the runtime settles as it lets go of it', () => {
+  const asked = (n: number): TranscriptTurn => ({ ...turn(n, false), items: [turn(n, false).items[0]!] } as TranscriptTurn);
+  const settledAs = (n: number, kind: 'cancelled' | 'done'): TranscriptTurn =>
+    ({ ...asked(n), endedAt: asked(n).startedAt! + 1_500, outcome: kind === 'done' ? { kind, reason: 'end_turn' } : { kind } } as TranscriptTurn);
+  const last = async (timeline: SessionTimeline) => (await timeline.getSnapshot({ limit: 50 })).turns.at(-1)!;
+
+  it.each([['its commit first', true], ['its running turn going first', false]])('draws the stop from the first frame, %s', async (_name, commitFirst) => {
+    const journal = fedJournal();
+    journal.append(turn(1, true));
+    const timeline = await open(journal);
+    await settle();
+    timeline.syncActiveTurn(asked(2));
+    if (commitFirst) timeline.syncSettledTurn(settledAs(2, 'cancelled'));
+    timeline.syncActiveTurn(null);
+    if (!commitFirst) timeline.syncSettledTurn(settledAs(2, 'cancelled'));
+    expect(await last(timeline)).toMatchObject({ id: 'S:source:ref-2', outcome: { kind: 'cancelled' } });
+    // The journal line is the same turn: drawn once, the same ending.
+    journal.append(settledAs(2, 'cancelled'));
+    await timeline.catchUp?.();
+    await settle();
+    const shown = (await timeline.getSnapshot({ limit: 50 })).turns;
+    expect(shown.map((one) => [one.id, one.outcome?.kind])).toEqual([['S:source:ref-1', 'done'], ['S:source:ref-2', 'cancelled']]);
+  });
+
+  it('draws the ending the runtime settled when the turn ended as the stop came: never a stop of its own', async () => {
+    const journal = fedJournal();
+    journal.append(turn(1, true));
+    const timeline = await open(journal);
+    await settle();
+    timeline.syncActiveTurn(asked(2));
+    timeline.syncActiveTurn(null);
+    timeline.syncSettledTurn(settledAs(2, 'done'));
+    expect((await last(timeline)).outcome?.kind).toBe('done');
+  });
+
+  // The journal line is what the transcript keeps: when it says otherwise (the run ended or failed as the stop came,
+  // and the record has it so), its ending replaces the held one in the same row, never beside it.
+  it.each([['done'], ['error']] as const)('gives way to the journal line when it says %s', async (kind) => {
+    const journal = fedJournal();
+    journal.append(turn(1, true));
+    const timeline = await open(journal);
+    await settle();
+    timeline.syncActiveTurn(asked(2));
+    timeline.syncActiveTurn(null);
+    timeline.syncSettledTurn(settledAs(2, 'cancelled'));
+    expect(await last(timeline)).toMatchObject({ id: 'S:source:ref-2', outcome: { kind: 'cancelled' } });
+    const outcome = kind === 'done' ? { kind, reason: 'end_turn' } : { kind, reason: 'process_closed' };
+    journal.append({ ...settledAs(2, 'cancelled'), outcome } as TranscriptTurn);
+    await timeline.catchUp?.();
+    await settle();
+    const shown = (await timeline.getSnapshot({ limit: 50 })).turns;
+    expect(shown.map((one) => [one.id, one.outcome?.kind])).toEqual([['S:source:ref-1', 'done'], ['S:source:ref-2', kind]]);
+  });
+
+  it('leaves a settled turn of another run alone', async () => {
+    const journal = fedJournal();
+    journal.append(turn(1, true));
+    const timeline = await open(journal);
+    await settle();
+    timeline.syncActiveTurn(asked(2));
+    timeline.syncSettledTurn({ ...settledAs(2, 'cancelled'), startedAt: asked(2).startedAt! - 1 } as TranscriptTurn);
+    timeline.syncActiveTurn(null);
+    expect((await last(timeline)).outcome).toBeUndefined();
+  });
+});

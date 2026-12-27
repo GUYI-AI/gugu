@@ -16,10 +16,10 @@ async function fixture() {
   const invoke = async (command: PasswordUiCommand): Promise<PasswordUiReply> => {
     if (command.type === 'save') await saves.saving(request.requestId, async () => { writes++; return { reference: { id: crypto.randomUUID() } } })
     if (command.type === 'reject-save') saves.reject(command.requestId)
-    return { ok: true, snapshot: { items: [], saves: saves.pending(), outcomes: saves.outcomes(), approvals: [], candidates: [] },
+    return { ok: true, snapshot: { items: [], saves: saves.pending(), outcomes: saves.outcomes(), approvals: [] },
       ...(command.type === 'save-draft' ? { draft: saves.draft(command.requestId) } : {}) }
   }
-  const handler = passwordSaveCardHandler(async () => ({ ownerId: owner, saves, items: async () => [], invoke }))
+  const handler = passwordSaveCardHandler(async (asked, operation) => { if (asked !== owner) throw new Error('unavailable'); return operation({ saves, items: async () => [], invoke }) })
   const wire: unknown[] = []
   const call = async (_device: string, payload: { requestId: string; sealed: string }) => {
     const reply = await handler(payload, { request: { user_id: owner } }); wire.push(payload, reply)
@@ -39,8 +39,8 @@ describe('encrypted remote save cards', () => {
   })
   it('reads a new proposal without opening system password storage', async () => {
     const f = await fixture()
-    const handler = passwordSaveCardHandler(async () => ({ ownerId: owner, saves: f.saves,
-      items: async () => { throw new Error('system storage unavailable') }, invoke: async () => ({ ok: false, code: 'SYSTEM_STORAGE_UNAVAILABLE' }) }))
+    const handler = passwordSaveCardHandler(async (asked, operation) => { if (asked !== owner) throw new Error('unavailable'); return operation({ saves: f.saves,
+      items: async () => { throw new Error('system storage unavailable') }, invoke: async () => ({ ok: false, code: 'SYSTEM_STORAGE_UNAVAILABLE' }) }) })
     const key = await createPasswordCardKey(), nonce = crypto.randomUUID()
     const sealed = await sealPasswordCard(f.request.view.saveKey!, { requestId: f.request.requestId, nonce, replyKey: key.publicKey,
       command: { type: 'save-draft', requestId: f.request.requestId } })

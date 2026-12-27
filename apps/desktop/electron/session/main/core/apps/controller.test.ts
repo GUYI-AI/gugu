@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import * as appPrograms from './app-programs';
 
 // behavior tab-extensions (#2374) —— controller 这一层的**接线**。
@@ -70,6 +71,7 @@ const configured: { extensionId: string; networkHosts: readonly string[] }[] = [
 
 const hardened = new Set<string>();
 const reloaded: string[] = [];
+const released: string[] = [];
 
 vi.mock('../app-pages/partitions', () => ({ appIdForSession: () => [...hardened][0] ?? null }));
 vi.mock('@main/core/apps/app-session', () => ({
@@ -79,6 +81,10 @@ vi.mock('@main/core/apps/app-session', () => ({
     return {};
   },
   isAppSessionConfigured: (appId: string) => hardened.has(appId),
+  releaseAppSession: (appId: string) => {
+    released.push(appId);
+    hardened.delete(appId);
+  },
   reloadAppSurfaces: (appId: string) => {
     reloaded.push(appId);
   },
@@ -190,6 +196,7 @@ async function installViaController(hosts: string[], tab?: Record<string, unknow
 beforeEach(async () => {
   configured.length = 0;
   reloaded.length = 0;
+  released.length = 0;
   const { extensions: apps } = appsService().list();
   for (const entry of apps) await appsController.uninstall({ extensionId: entry.manifest.id });
 });
@@ -333,11 +340,12 @@ process.stdin.on('end', () => process.exit(0));
 
   it('refuses to activate an extension that is switched off, and lists it as off', async () => {
     await installViaController([]);
+    expect((await appsController.activate({ extensionId: APP_ID })).success).toBe(true);
     const off = await appsController.setEnabled({ extensionId: APP_ID, enabled: false });
     expect(off.success, off.error).toBe(true);
     expect(off.data?.disabled).toEqual([APP_ID]);
     // Open surfaces are torn down at once, not on the next activate.
-    expect(reloaded).toContain(APP_ID);
+    expect(released).toContain(APP_ID);
 
     const result = await appsController.activate({ extensionId: APP_ID });
     expect(result.success).toBe(false);
@@ -349,6 +357,105 @@ process.stdin.on('end', () => process.exit(0));
     const on = await appsController.setEnabled({ extensionId: APP_ID, enabled: true });
     expect(on.data?.disabled).toEqual([]);
     expect((await appsController.activate({ extensionId: APP_ID })).success).toBe(true);
+  });
+
+  it('reports the committed install even when the window cannot refresh its pages', async () => {
+    const seen: string[] = [];
+    windowOverLink({ appPage: async (request) => {
+      seen.push(request.kind);
+      if (request.kind === 'installed') throw new Error('refresh failed');
+      return null;
+    } });
+    try {
+      const source = writeBundle([]);
+      const inspected = await folderAsk(source);
+      const result = await folderGiven(source, inspected.ask.manifestDigest);
+      expect(seen).toContain('installed');
+      expect(result).toMatchObject({ success: true, data: { outcome: 'confirmed' } });
+      expect(appsService().isInstalled(APP_ID)).toBe(true);
+    } finally {
+      windowOverLink(null);
+    }
+  });
+
+  it('coordinates the account lifecycle with the window owning the live partition', async () => {
+    const { applyPageRequest } = await import('./app-window');
+    const seen: string[] = [];
+    windowOverLink({ appPage: async (request) => {
+      seen.push(request.kind);
+      if ('appId' in request) return applyPageRequest(request);
+      return null;
+    } });
+    const args = { extensionId: APP_ID };
+    try {
+      await installViaController(['a.example.com']);
+      await appsController.quit(args);
+      expect((await appsController.activate(args)).success).toBe(true);
+      expect((await appsController.list()).data?.quit).toEqual([]);
+      expect(configured.at(-1)?.networkHosts).toEqual(['a.example.com']);
+      expect((await appsController.setPermissionGranted({ ...args, permission: 'a.example.com', granted: false })).success).toBe(true);
+      expect(configured.at(-1)?.networkHosts).toEqual([]);
+      expect(reloaded).toContain(APP_ID);
+      expect((await appsController.appData(args)).success).toBe(true);
+      expect((await appsController.clearAppData(args)).success).toBe(true);
+      expect((await appsController.setEnabled({ ...args, enabled: false })).success).toBe(true);
+      expect(hardened.has(APP_ID)).toBe(false);
+      expect((await appsController.uninstall(args)).success).toBe(true);
+      // Besides the requests about one App: list refreshes, and which background pages the window should run.
+      expect(seen.filter(kind => kind !== 'inventory' && kind !== 'backgrounds')).toEqual([
+        'installed', 'activate', 'permissions', 'bytes', 'clear', 'disable', 'unbind', 'remove',
+      ]);
+    } finally {
+      windowOverLink(null);
+    }
+  });
+
+  it.each(['window_absent', 'account_not_shown'])('finishes account work with no matching window (%s)', async (code) => {
+    const { applyPageRequest } = await import('./app-window');
+    const args = { extensionId: APP_ID };
+    const folder = join(userDataDir, APP_DATA_DIR_NAME, APP_ID);
+    await installViaController(['a.example.com']);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'notes'), 'note');
+    windowOverLink({ appPage: async () => { throw Object.assign(new Error('no matching window'), { code }); } });
+    try {
+      expect((await appsController.setPermissionGranted({ ...args, permission: 'a.example.com', granted: false })).success).toBe(true);
+      expect((await appsController.setEnabled({ ...args, enabled: false })).success).toBe(true);
+      expect((await appsController.setEnabled({ ...args, enabled: true })).success).toBe(true);
+      expect(await appsController.appData(args)).toMatchObject({ success: true, data: { bytes: 4, storageUnavailable: true } });
+      expect((await appsController.clearAppData(args)).success).toBe(false);
+      expect(existsSync(folder)).toBe(true);
+      expect((await appsController.activate(args)).success).toBe(false);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'later'), 'later');
+      expect((await appsController.uninstall(args)).success).toBe(true);
+      expect(existsSync(folder)).toBe(false);
+      await installViaController([]);
+      const requests: string[] = [];
+      windowOverLink({ appPage: async (request) => {
+        requests.push(request.kind);
+        if ('appId' in request) return applyPageRequest(request);
+        return null;
+      } });
+      expect((await appsController.activate(args)).success).toBe(true);
+      expect(requests.filter(kind => kind !== 'inventory')).toEqual(['remove', 'activate']);
+    } finally {
+      windowOverLink(null);
+    }
+  });
+
+  it('does not report success when the window cannot open or clear the partition', async () => {
+    await installViaController([]);
+    const args = { extensionId: APP_ID };
+    await appsController.quit(args);
+    windowOverLink({ appPage: async () => { throw new Error('Window gone'); } });
+    try {
+      expect(await appsController.activate(args)).toMatchObject({ success: false, error: 'Window gone' });
+      expect((await appsController.list()).data?.quit).toEqual([APP_ID]);
+      expect(await appsController.clearAppData(args)).toMatchObject({ success: false, error: 'Window gone' });
+    } finally {
+      windowOverLink(null);
+    }
   });
 
   // #7050 左栏「退出」:启用不变,主进程记着它退出了;它的页再被要(任何一处 activate)就作废,并告诉每个窗口。
@@ -620,20 +727,16 @@ process.stdin.on('end', () => process.exit(0));
     expect(appsService().list().extensions).toEqual([]);
   });
 
-  it('packs an installed extension to forward, and exports the same bytes where a test names the file (#6646)', async () => {
+  it('packs an installed extension to forward, and exports the same bytes to the file the person picked (#6646)', async () => {
     await installViaController([]);
     const packed = await appsController.packInstalled({ extensionId: APP_ID });
     expect(packed.success, packed.error).toBe(true);
-    const { bytes, sha256, fileName, mimeType, saved } = packed.data!;
-    expect([fileName, mimeType, saved]).toEqual(['demo-ext-1.0.0.guguext', 'application/vnd.gugu.extension+zip', null]);
+    const { bytes, sha256, fileName, mimeType } = packed.data!;
+    expect([fileName, mimeType]).toEqual(['demo-ext-1.0.0.guguext', 'application/vnd.gugu.extension+zip']);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha256);
 
-    const target = join(mkdtempSync(join(tmpdir(), 'gugu-export-hook-')), 'out.guguext');
-    vi.stubEnv('GUGU_SESSION_TEST_HOOKS', '1');
-    vi.stubEnv('GUGU_EXTENSION_EXPORT_PATH', target);
-    const exported = await appsController.packInstalled({ extensionId: APP_ID, save: true });
-    vi.unstubAllEnvs();
-    expect([exported.data?.saved, exported.data?.sha256]).toEqual([target, sha256]);
+    const target = join(mkdtempSync(join(tmpdir(), 'gugu-export-')), 'out.guguext');
+    expect(await appsController.exportInstalled({ extensionId: APP_ID, path: target })).toEqual({ success: true });
     expect(createHash('sha256').update(readFileSync(target)).digest('hex')).toBe(sha256);
   });
 

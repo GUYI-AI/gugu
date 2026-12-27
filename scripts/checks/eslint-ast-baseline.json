@@ -31,11 +31,6 @@
   },
   {
     "rule": "cast-any",
-    "file": "packages/session-chat-ui/src/tests/perf/harness.tsx",
-    "count": 4
-  },
-  {
-    "rule": "cast-any",
     "file": "packages/session-chat-ui/src/tests/row-slot-after-commit.contract.test.tsx",
     "count": 2
   },
@@ -176,11 +171,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/permissions/password-execution.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/permissions/rules.ts",
     "count": 1
   },
@@ -261,11 +251,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session-title-namer.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/agent-session-start.ts",
     "count": 1
   },
@@ -337,11 +322,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/apps/session-file-payloads.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/apps/test-support/projection-media-electron.ts",
     "count": 1
   },
   {
@@ -526,28 +506,8 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/team-issue-intents.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/team-payment-checkout.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/typing-stall-capture.ts",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/native/projection-media/node/host.mjs",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/native/projection-media/web/viewer.mjs",
-    "count": 1
   },
   {
     "rule": "complexity",
@@ -617,11 +577,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/appSlot/useChatOpener.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/assistant-ui/tool-fallback.aui.tsx",
     "count": 1
   },
   {
@@ -851,31 +806,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/features/team/AccountIdentityMigration.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamAuthPane.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamInviteDialog.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamMembers.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/features/team/TeamTopupDialog.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/lib/account/authErrors.ts",
     "count": 1
   },
@@ -1077,21 +1007,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/agent-creation-block.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/create-session-modal/use-create-session-state.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/commit-card.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/pr-entry/create-pr-modal.tsx",
     "count": 1
   },
   {
@@ -1306,16 +1221,6 @@
   },
   {
     "rule": "complexity",
-    "file": "examples/extensions/cache-keeper/background.js",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "examples/extensions/session-lens/lens.js",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/core/src/cloud/cloudComputer.ts",
     "count": 1
   },
@@ -1333,11 +1238,6 @@
     "rule": "complexity",
     "file": "packages/core/src/cloud/declaredUploads.ts",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/core/src/cloud/deviceRuntime.ts",
-    "count": 1
   },
   {
     "rule": "complexity",
@@ -1551,17 +1451,7 @@
   },
   {
     "rule": "complexity",
-    "file": "scripts/dev/cdp.cjs",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "scripts/normalize-mac-feed.cjs",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "scripts/smoke/p0-agent-acp-smoke.mjs",
     "count": 1
   },
   {
@@ -1703,11 +1593,6 @@
     "rule": "explicit-any",
     "file": "packages/session-chat-ui/src/tests/markdown-rows.contract.test.tsx",
     "count": 1
-  },
-  {
-    "rule": "explicit-any",
-    "file": "packages/session-shared/src/result/index.ts",
-    "count": 6
   },
   {
     "rule": "renderer-main-import",

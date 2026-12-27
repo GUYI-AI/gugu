@@ -18,11 +18,14 @@ import {
   type ContextReading,
 } from '../sessions/record-context-usage';
 import { deriveAcpAgentStatusActions, type AcpAgentStatusAction } from './agent-status-transition';
-import { initializeAcpRuntimeProcess, onAcpRuntimeSpawned } from './controller';
+import type { initializeAcpRuntimeProcess, onAcpRuntimeSpawned } from './controller';
 
 type SessionSummaryList = Record<string, SessionSummary>;
 
 const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
+
+/** The ACP runtime this bridge follows, handed in by boot (boot-services.ts). */
+type AcpRuntimeProcess = { initialize: typeof initializeAcpRuntimeProcess; onSpawned: typeof onAcpRuntimeSpawned };
 
 class AcpAgentStatusBridge {
   private readonly activity = new SessionActivityObserver();
@@ -41,6 +44,7 @@ class AcpAgentStatusBridge {
   /** 接的过程中又起来了一个运行时:这一次接完,它若不是接上的那个,再接一次。 */
   private queuedRuntime: object | null = null;
   private spawnedUnsubscribe: Unsubscribe | null = null;
+  private runtimeProcess: AcpRuntimeProcess | null = null;
   /** 此刻接着的那个运行时(它的 `process`,只作身份用)。 */
   private attachedRuntime: object | null = null;
 
@@ -49,8 +53,9 @@ class AcpAgentStatusBridge {
    * 稍后会话启动把运行时拉起来、回合照跑 —— 只接一次的话,从那以后这台机器上所有 ACP 会话的状态都停在原地,
    * 设备摘要里永远 idle,管家据此把正在干活的机器睡掉(#7199)。
    */
-  initialize(): void {
-    this.spawnedUnsubscribe = onAcpRuntimeSpawned((runtime) => this.connect(runtime));
+  initialize(runtimeProcess: AcpRuntimeProcess): void {
+    this.runtimeProcess = runtimeProcess;
+    this.spawnedUnsubscribe = runtimeProcess.onSpawned((runtime) => this.connect(runtime));
     this.connect(null);
   }
 
@@ -112,7 +117,8 @@ class AcpAgentStatusBridge {
     this.attaching = true;
     try {
       this.detach();
-      const handle = await initializeAcpRuntimeProcess();
+      if (!this.runtimeProcess) throw new Error('ACP agent status bridge attached before initialize');
+      const handle = await this.runtimeProcess.initialize();
       this.processExitUnsubscribe = handle.process.onExit((exit) => {
         this.executionDisconnectedAt = Date.now();
         if (exit.willRestart) return;

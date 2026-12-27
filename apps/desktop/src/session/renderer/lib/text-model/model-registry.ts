@@ -6,12 +6,14 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
 import { observable, runInAction } from 'mobx';
 import { diffHunks, mergeThreeWay } from '@/session/app-runtime/apply-from';
+import { unsavedDraft } from '@/session/app-runtime/unsaved-draft';
+import { draftStore, type DraftCall } from '@shared/core/editor/draft';
 import type { DiffViewState, FileViewState } from '@renderer/lib/editor/diff-view-state';
 import { EDITOR_CONFIRM_FILE_BYTES } from '@renderer/lib/editor/file-size-limits';
 import { HEAD_REF, type GitRef } from '@shared/core/git/types';
 import { gitRefToString, refsEqual } from '@shared/core/git/utils';
 import { buildModelUri, isExternalModelRoot } from './model-uri';
-import { BUFFER_DEBOUNCE_MS, diffKey, samePathKey } from './model-registry-helpers';
+import { diffKey, samePathKey } from './model-registry-helpers';
 import { readDiskText, type DiskTextRead } from './disk-text-read';
 import type { TextModel } from './text-model';
 import { workspaceBackend, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
@@ -39,6 +41,8 @@ interface BufferModelEntry {
   language: string;
   /** Inherited from the disk model: decides which write RPC saving this buffer uses. */
   external: boolean;
+  /** What is unsaved, kept for after a quit; none for a buffer no file stands behind. */
+  draft?: ReturnType<typeof unsavedDraft>;
 }
 
 interface DiskModelEntry {
@@ -175,10 +179,6 @@ export class TextModelRegistry {
    * Cancelled if the model is re-registered before the timer fires.
    */
   private evictionTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
-  /** Debounce timers for crash-recovery buffer autosave, keyed by buffer URI. */
-  private bufferAutosaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private bufferPersistence = new Map<string, Promise<void>>();
 
   /** model.onDidChange unsubscribers for each registered buffer, keyed by buffer URI. */
   private bufferContentDisposables = new Map<string, () => void>();
@@ -474,7 +474,7 @@ export class TextModelRegistry {
     const external = diskEntry?.type === 'disk' ? diskEntry.external : false;
 
     const model = new Model(uri, language, seedContent);
-    this.modelMap.set(uri, {
+    const entry: BufferModelEntry = {
       type: 'buffer',
       model,
       refs: 1,
@@ -484,8 +484,10 @@ export class TextModelRegistry {
       language,
       viewState: null,
       external,
-    });
+    };
+    this.modelMap.set(uri, entry);
     this.watchBuffer(uri, model);
+    if (diskEntry?.type === 'disk') await this.restoreDraft(uri, entry);
 
     runInAction(() => this.modelStatus.set(uri, 'ready'));
     // Mark the buffer as having content so markdown/other renderers that depend
@@ -503,7 +505,43 @@ export class TextModelRegistry {
     return uri;
   }
 
-  /** Dirty tracking, content version and the debounced crash-recovery save for one buffer. */
+  /** Puts back what was left unsaved of this file, and keeps what is unsaved from here on (`@@@unsaved-draft`). */
+  private async restoreDraft(uri: string, entry: BufferModelEntry): Promise<void> {
+    const call = (what: DraftCall) => workspaceRpc(entry.projectId).editor.draft(entry.projectId, entry.workspaceId, entry.filePath, what);
+    entry.draft = unsavedDraft({
+      store: draftStore(call),
+      state: () => {
+        const disk = this.modelMap.get(this.toDiskUri(uri));
+        if (this.modelMap.get(uri) !== entry || disk?.type !== 'disk') return undefined;
+        return this.dirtyUris.has(uri) ? { text: entry.model.doc.toString(), base: disk.model.doc.toString() } : null;
+      },
+      onError: (error) => log.error('Failed to keep unsaved editor text', { path: entry.filePath, error }),
+    });
+    const opened = entry.model.doc.toString();
+    const kept = await entry.draft.restore(opened);
+    if (kept === opened || this.modelMap.get(uri) !== entry) return;
+    // The file may have changed, or been typed into, while the draft was on its way: both stay.
+    this.replaceText(uri, entry, mergeThreeWay(opened, entry.model.doc.toString(), kept));
+    runInAction(() => {
+      if (this.computeIsDirtyRaw(uri)) this.dirtyUris.add(uri);
+    });
+  }
+
+  /**
+   * The buffer's text becomes `next`, by us and not by typing: only the parts that differ are replaced, so the cursor stays
+   * where nothing changed (as VS Code reads a file again), and it is no undo step: undo goes back over your own edits.
+   */
+  private replaceText(uri: string, entry: BufferModelEntry, next: string): void {
+    const mine = entry.model.doc.toString();
+    if (next === mine) return;
+    this.reloadingFromDisk.add(uri);
+    entry.model.edit(diffHunks(mine, next).map((hunk) => ({ from: hunk.from, to: hunk.to, insert: hunk.insert })), { addToHistory: false });
+    this.reloadingFromDisk.delete(uri);
+    // The listener sits out while `reloadingFromDisk`; previews (HTML, markdown, SVG, CSV) follow this version alone.
+    runInAction(() => this.bufferVersions.set(uri, (this.bufferVersions.get(uri) ?? 0) + 1));
+  }
+
+  /** Dirty tracking, content version and the unsaved draft for one buffer. */
   private watchBuffer(uri: string, model: TextModel): void {
     this.bufferContentDisposables.set(uri, model.onDidChange(() => {
       if (this.reloadingFromDisk.has(uri)) return;
@@ -514,46 +552,9 @@ export class TextModelRegistry {
         else this.dirtyUris.delete(uri);
         this.bufferVersions.set(uri, (this.bufferVersions.get(uri) ?? 0) + 1);
       });
-      this.scheduleBufferPersistence(uri);
-    }));
-  }
-
-  private scheduleBufferPersistence(uri: string): void {
-    const previous = this.bufferAutosaveTimers.get(uri);
-    if (previous !== undefined) clearTimeout(previous);
-    this.bufferAutosaveTimers.set(uri, setTimeout(() => {
-      this.bufferAutosaveTimers.delete(uri);
       const entry = this.modelMap.get(uri);
-      if (entry?.type === 'buffer') this.keepBuffer(uri, entry);
-    }, BUFFER_DEBOUNCE_MS));
-  }
-
-  private keepBuffer(uri: string, entry: BufferModelEntry): void {
-    void this.persistBuffer(uri, entry).catch(error => {
-      log.error('Failed to persist editor recovery buffer', { path: entry.filePath, error });
-    });
-  }
-
-  /** 恢复副本的写入和清除按文件保序；等待期间的新编辑也必须留下。 */
-  private persistBuffer(uri: string, entry: BufferModelEntry): Promise<void> {
-    const timer = this.bufferAutosaveTimers.get(uri);
-    if (timer !== undefined) clearTimeout(timer);
-    this.bufferAutosaveTimers.delete(uri);
-    const previous = this.bufferPersistence.get(uri) ?? Promise.resolve();
-    const result = previous.then(async () => {
-      while (this.modelMap.get(uri) === entry) {
-        const content = entry.model.getValue();
-        const dirty = this.isDirty(uri);
-        const editor = workspaceRpc(entry.projectId).editor;
-        if (dirty) await editor.saveBuffer(entry.projectId, entry.workspaceId, entry.filePath, content);
-        else await editor.clearBuffer(entry.projectId, entry.workspaceId, entry.filePath);
-        if (entry.model.getValue() === content && this.isDirty(uri) === dirty) break;
-      }
-    });
-    const done = result.then(() => undefined, () => undefined);
-    this.bufferPersistence.set(uri, done);
-    void done.then(() => { if (this.bufferPersistence.get(uri) === done) this.bufferPersistence.delete(uri); });
-    return result;
+      if (entry?.type === 'buffer') entry.draft?.changed();
+    }));
   }
 
   // ---------------------------------------------------------------------------
@@ -597,6 +598,7 @@ export class TextModelRegistry {
       this.evictionTimers.delete(uri);
       const e = this.modelMap.get(uri);
       if (!e || e.refs > 0) return;
+      if (e.type === 'buffer') void e.draft?.dispose();
       this.modelMap.delete(uri);
       runInAction(() => {
         this.modelStatus.delete(uri);
@@ -605,11 +607,6 @@ export class TextModelRegistry {
       if (e.type === 'buffer') {
         this.bufferContentDisposables.get(uri)?.();
         this.bufferContentDisposables.delete(uri);
-        const autosaveTimer = this.bufferAutosaveTimers.get(uri);
-        if (autosaveTimer !== undefined) {
-          clearTimeout(autosaveTimer);
-          this.bufferAutosaveTimers.delete(uri);
-        }
         this.bufferReadyCallbacks.delete(uri);
         runInAction(() => {
           this.deletedOnDisk.delete(uri);
@@ -626,16 +623,11 @@ export class TextModelRegistry {
     }, 60_000);
     this.evictionTimers.set(uri, t);
 
-    // 最后一个视图关闭前保存恢复副本，再取消监听和延迟任务。
+    // The last view closed: what is unsaved is written now, and the listener goes.
     if (entry.type === 'buffer') {
-      this.keepBuffer(uri, entry);
+      void entry.draft?.flush();
       this.bufferContentDisposables.get(uri)?.();
       this.bufferContentDisposables.delete(uri);
-      const autosaveTimer = this.bufferAutosaveTimers.get(uri);
-      if (autosaveTimer !== undefined) {
-        clearTimeout(autosaveTimer);
-        this.bufferAutosaveTimers.delete(uri);
-      }
     }
   }
 
@@ -777,8 +769,7 @@ export class TextModelRegistry {
   }
 
   /**
-   * Write the buffer content to disk, sync the disk model, and clear the
-   * crash-recovery buffer entry.
+   * Write the buffer content to disk, sync the disk model, and drop the unsaved draft.
    *
    * @returns the saved content string on success, or `null` on failure.
    */
@@ -812,7 +803,8 @@ export class TextModelRegistry {
 
       this.markSaved(uri, content);
       runInAction(() => this.deletedOnDisk.delete(uri));
-      await this.persistBuffer(uri, buf);
+      buf.draft?.changed();
+      await buf.draft?.flush();
       return content;
     } catch (error) {
       log.error('Failed to save file', { path: buf.filePath, error });
@@ -1009,21 +1001,12 @@ export class TextModelRegistry {
     // No unsaved edits: the buffer becomes the disk's text. Unsaved edits: the disk's change merges in beside them, and
     // the buffer stays unsaved until ⌘S writes the merged text (F91).
     const next = !this.dirtyUris.has(bufferUri) || mine === theirs ? theirs : mergeThreeWay(base, mine, theirs);
-    if (next !== mine) {
-      this.reloadingFromDisk.add(bufferUri);
-      // 只换变了的那几段:光标在没变的地方原地不动(VS Code 重新读回时同一个手感)。
-      // Not an undo step: undo goes back over your own edits, not over what came from disk.
-      bufEntry.model.edit(diffHunks(mine, next).map((hunk) => ({ from: hunk.from, to: hunk.to, insert: hunk.insert })), { addToHistory: false });
-      this.reloadingFromDisk.delete(bufferUri);
-    }
+    this.replaceText(bufferUri, bufEntry, next);
     runInAction(() => {
       if (next === theirs) this.dirtyUris.delete(bufferUri);
       else this.dirtyUris.add(bufferUri);
-      // 内容监听在 reloadingFromDisk 期间整段跳过(它管的是算脏与自动保存),正文版本号得在这里补上 ——
-      // 预览(HTML / markdown / SVG / CSV)只认它,不加就停在旧正文上。
-      if (next !== mine) this.bufferVersions.set(bufferUri, (this.bufferVersions.get(bufferUri) ?? 0) + 1);
     });
-    this.scheduleBufferPersistence(bufferUri);
+    bufEntry.draft?.changed();
   }
 }
 

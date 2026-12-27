@@ -70,7 +70,6 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
       chatId={chatId}
       draftKey={draftKey}
       title={translate('groupAgent.title')}
-      hint={translate('groupAgent.description')}
       lastUsedLabel={translate('groupAgent.lastUsed')}
       composer={{
         placeholder: translate('groupAgent.placeholder'),

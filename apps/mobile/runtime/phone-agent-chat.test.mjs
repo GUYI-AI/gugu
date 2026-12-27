@@ -66,18 +66,21 @@ test('a reply quotes the replied-to message on the chat timeline, read as the ag
 
 // @@@public-id-as-agent — a public_id resolves as the agent (chat_facts), never through a bare `chats` read judged by
 // the owner's token: a topic in a group the agent is in without its owner must resolve by number as it does by UUID.
-test('a public_id resolves through chat_facts as the agent; a number it cannot see names no chat', async () => {
+test('a public_id resolves through chat_facts as the agent; a number it cannot read is refused with the database\'s sentence', async () => {
   const facts = []
+  const unreadable = 'You cannot read this chat: it does not exist, or you are not a member of it.'
   const cloud = {
     chat: { from: () => { throw new Error('a public_id must not be read from chats with the owner token') } },
     rpc: async (schema, method, args) => {
       assert.deepEqual([schema, method, args.p_as_user_id], ['chat', 'chat_facts', self])
       facts.push(args.p_chat_id)
-      return args.p_chat_id === '227405' ? [{ id: chat, kind: 'topic', public_id: 227405 }] : []
+      // The database refuses a number the agent cannot read (GCR01); the cloud client throws `<rpc>: <message>`.
+      if (args.p_chat_id !== '227405') throw new Error(`chat_facts: ${unreadable}`)
+      return [{ id: chat, kind: 'topic', public_id: 227405 }]
     },
   }
   const access = createPhoneChatAccess({ agent: { agentUserId: self }, cloud, store: { state: { agents: {} } } })
   assert.equal(await access.chatId('227405'), chat)
-  await assert.rejects(access.chatId('999999'), /chat_id 999999: no conversation you can see has this public_id/)
+  await assert.rejects(access.chatId('999999'), { message: `chat_facts: ${unreadable}` })
   assert.deepEqual(facts, ['227405', '999999'])
 })

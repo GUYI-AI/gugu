@@ -3,6 +3,7 @@ import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
 import { base64ToBytes, bytesToBase64 } from '../../session/shared/lib/base64'
+import { replicaAccount } from '../../lib/replica'
 import { installedApps, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledAppsList } from '../../session/renderer/features/apps/installed-apps'
 import { definePhoneStore, unwrap } from '../../session/renderer/features/apps/apps-api'
 import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
@@ -31,7 +32,7 @@ import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '../../session/shared/extensions
 import { agreeThenInstall, type InstallConsent } from '../../session/shared/extensions/install-consent-flow'
 import { extensionTabKind, parseExtensionManifest, safeParseExtensionManifest, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { PHONE_CAPABILITIES, requireAppPlatform } from '../../session/shared/extensions/app-platforms'
-import { BUNDLE_SKIP_NAMES, currentMarketHost, isOfficialMarketSource, type MarketCodeSource, type MarketUpdatesSummary } from '../../session/shared/extensions/market'
+import { BUNDLE_SKIP_NAMES, currentMarketHost, type MarketCodeSource, type MarketUpdatesSummary } from '../../session/shared/extensions/market'
 import { autoUpdatesFrom, pinsAutoUpdate } from '../../session/shared/extensions/market-entries'
 import type { AppsAutoUpdated } from '../../session/shared/extensions/marketEvents'
 import { installAsks } from '../../session/shared/extensions/upgrade'
@@ -219,7 +220,8 @@ function listed(): InstalledAppsList {
 let toldVersions: string | null = null
 function tell(): void {
   const list = listed()
-  installedApps.set([PHONE_HOST], list)
+  // Nobody signed in: the reader answers the same list once somebody is.
+  if (replicaAccount().id) installedApps.set([PHONE_HOST], list)
   // An App updated by itself (owner 10-19): what the market says of it is read again.
   const versions = list.extensions.map((manifest) => `${manifest.id}@${manifest.version}`).join(' ')
   if (toldVersions !== null && versions !== toldVersions) void marketUpdatesReplica.refresh(PHONE_HOST)
@@ -684,10 +686,8 @@ const held = new Map<string, MarketPackage>()
 function requireUnattendedMarketInstall(pkg: MarketPackage, installed: ReturnType<typeof installedHere>,
   over: { manifestDigest: string } | undefined, signed: boolean) {
   const { manifest } = pkg
-  // Nobody asked: so only gugu's own (its code in gugu's repository, the bytes checked against what the market published
-  // from there), and never over an App here — its update asks as any update does — but its signed release over gugu's
-  // own market copy named by `over` (the #1931 ensure step); never over the person's (from a chat, switched off).
-  if (!isOfficialMarketSource(pkg.source)) throw new Error(`${manifest.id} is not gugu's own App (its code is at ${pkg.source.repo}); only gugu's own go in without asking`)
+  // Nobody asked: never over an App here — its update asks as any update does — but its signed release over gugu's own
+  // market copy named by `over` (the #1931 ensure step); never over the person's (from a chat, switched off).
   if (!installed) return
   const refused = notOverGugusCopy(manifest.id, over)
   if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`)
@@ -1146,4 +1146,27 @@ definePhoneStore({
     return listed()
   },
   marketUpdates: async () => unwrap(await marketUpdates(), 'The update check'),
+  marketExperts: async () => {
+    try {
+      const { experts, invalid } = await market.experts()
+      for (const reason of invalid) log.warn({ expert: reason }, 'A market expert could not be listed')
+      return { success: true, data: experts }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
+  marketExpert: async ({ id }) => {
+    try {
+      return { success: true, data: await market.expert(id) }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
+  marketRead: async ({ path }) => {
+    try {
+      return { success: true, data: { base64: bytesToBase64(await market.media(path)) } }
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  },
 })

@@ -3,6 +3,7 @@ import { dirname, sep } from 'node:path'
 import type { TranscriptScanOptions } from './transcriptSource'
 import { describeTranscript, listLocalTranscriptFiles } from './transcriptInventory'
 import { TRANSCRIPT_SOURCE_IDS } from '../../shared/types/transcripts'
+import { mapWithConcurrency } from '../../shared/mapWithConcurrency'
 import type { LocalTranscriptSession, TranscriptSource } from '../../shared/types/transcripts'
 
 // 可增量、可缓存的本机会话索引。
@@ -151,19 +152,6 @@ function emptyCountsBySource(): Record<TranscriptSource, number> {
   >
 }
 
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length)
-  let cursor = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const index = cursor++
-      out[index] = await fn(items[index])
-    }
-  })
-  await Promise.all(workers)
-  return out
-}
-
 function matchesQuery(row: LocalTranscriptSession, terms: string[]): boolean {
   if (terms.length === 0) return true
   const haystack = `${row.title}\n${row.cwd ?? ''}`.toLowerCase()
@@ -232,7 +220,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
   }
 
   async function statFiles(jobs: readonly Pick<DiscoveredFile, 'source' | 'path'>[]): Promise<DiscoveredFile[]> {
-    const stated = await mapLimit([...jobs], STAT_CONCURRENCY, async (job) => {
+    const stated = await mapWithConcurrency([...jobs], async (job) => {
       options.signal?.throwIfAborted()
       try {
         const info = await stat(job.path)
@@ -248,7 +236,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
         // 扫描与读取之间文件被删/无权限 → 当它不存在，别让一个坏文件毁掉整份清单。
         return null
       }
-    })
+    }, STAT_CONCURRENCY)
     return stated.filter((file): file is DiscoveredFile => file !== null)
   }
 

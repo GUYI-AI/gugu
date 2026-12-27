@@ -3,7 +3,7 @@ import type { SessionCoordinatorStatus } from '../lib/sessionCoordinatorStatus'
 
 export interface AuthUser {
   id: string
-  accountKind?: import('../session/shared/team/types').TeamAccountKind
+  accountKind?: string
   /** Session ownership is established, but the canonical identity row has not committed yet. */
   identityPending?: boolean
   gugu_number?: number | null

@@ -1,10 +1,9 @@
 import { LOCALE_CHANGED_EVENT, isSupportedLocale, preferHostLanguages, resolveLocale, type LocaleSnapshot } from '../../../shared/locale'
 import { STORED_PREFERENCES, firstDevicePreferences } from '../../../shared/device-preferences'
-import enUS from '../../i18n/locales/en-US/common'
-import zhCN from '../../i18n/locales/zh-CN/common'
+import { brand, inLanguage } from '../brand'
 
-// The HTML startup runs before React. Reuse its locale resolver and catalogs
-// without pulling the React i18n provider into this early entry point.
+// The HTML startup runs before React. Reuse its locale resolver without pulling
+// the React i18n provider into this early entry point.
 export function mountStartupSlogan(host: HTMLElement): () => void {
   const slogan = document.createElement('p')
   slogan.setAttribute('data-startup-slogan', '')
@@ -18,7 +17,8 @@ export function mountStartupSlogan(host: HTMLElement): () => void {
     const locale = isSupportedLocale(detail?.resolvedLocale) ? detail.resolvedLocale
       : resolveLocale(firstDevicePreferences(window).locale, languages)
     slogan.lang = locale
-    slogan.textContent = { 'zh-CN': zhCN, 'en-US': enUS }[locale].startup.slogan
+    // The sign-in page breaks the line; here it is one line, and Chinese needs no space where it was broken.
+    slogan.textContent = inLanguage(brand().slogan, locale).replaceAll('\n', locale === 'zh-CN' ? '' : ' ')
   }
   const onStorage = (event: StorageEvent) => { if (event.key === STORED_PREFERENCES.locale.key || event.key === null) update() }
   update()

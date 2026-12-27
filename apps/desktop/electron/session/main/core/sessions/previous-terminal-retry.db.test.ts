@@ -34,6 +34,8 @@ vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn(), on: vi.fn(() => ()
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: () => ({ sessions: { lifeStop: (...args: Parameters<typeof stopSessionByPerson>) => mocks.stopping = stopSessionByPerson(...args) } }) }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
 vi.mock('@renderer/lib/machine-clients', () => ({}));
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({}));
+vi.mock('@renderer/lib/open-shell-settings', () => ({}));
 vi.mock('@renderer/lib/stores/use-agents', () => ({}));
 vi.mock('@renderer/features/settings/agents-page/AgentDetailModal', () => ({}));
 vi.mock('@renderer/features/sessions/session-config/use-composer-model-options', () => ({}));

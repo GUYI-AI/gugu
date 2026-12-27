@@ -5,7 +5,7 @@ import { AppSendError, type AppSendPlatform } from '../../session/shared/extensi
 import { createAppMessages } from '../../session/shared/extensions/app-messages-core'
 import { createAppCloud, type CloudChannel } from '../../session/shared/extensions/app-cloud-core'
 import { listenTo } from '../../lib/connection'
-import { FileSyncRelay, webSocketUrl, type PageSync } from '../../session/shared/extensions/file-sync-core'
+import { FileSyncRelay, fileServiceUrl, webSocketUrl, type PageSync } from '../../session/shared/extensions/file-sync-core'
 import { userIdFromSupabaseAccessToken } from '@gugu/core/cloud/runtimeAuthProvider'
 import { type ExtensionHostEvent } from '../../session/shared/extensions/bridge-protocol'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
@@ -16,7 +16,6 @@ import { memberFaces } from '../../lib/memberFaces'
 import { peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { fileIconKey } from '../../session/shared/extensions/app-icon'
 import { phoneApps } from './phoneApps'
-import { rendererFileServiceUrl } from '../../lib/chatFolder'
 import { AppModalSessions } from '../../session/shared/extensions/app-modal'
 import { closeAppModal } from '../appModal/appModal'
 
@@ -65,7 +64,7 @@ export const frames = new Map<number, HostedFrame>()
 export const phoneModals = new AppModalSessions<PhoneAppBinding>((modal) => { closeAppModal(modal.id) })
 
 export const relay = new FileSyncRelay({
-  serviceUrl: () => webSocketUrl(rendererFileServiceUrl()),
+  serviceUrl: () => webSocketUrl(fileServiceUrl()),
   connect(url, protocols, events) {
     const ws = new WebSocket(url, protocols)
     ws.binaryType = 'arraybuffer'

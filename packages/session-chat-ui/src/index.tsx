@@ -42,6 +42,7 @@ export type {
   ChatSessionState,
   ChatSessionSnapshot,
   FileReading,
+  QuotedMessage,
   PendingPrompt,
   ConnectSessionSource,
   ConnectSessionOptions,

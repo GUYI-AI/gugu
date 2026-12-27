@@ -108,9 +108,13 @@ describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
     const reading = await renderAndMeasureUnit(turnOutcomeUnitDef, outcome(detail), open(), (host): Record<string, number> => {
       const band = host.querySelector<HTMLElement>('[data-slot="turn-outcome-detail"]')
       if (!band) return { band: 0 }
+      const action = host.querySelector<HTMLElement>('[data-slot="turn-outcome-action"]')!
       const style = getComputedStyle(band)
       return {
         band: 1,
+        actionHeight: Math.round(action.getBoundingClientRect().height),
+        rowGap: px(getComputedStyle(host.querySelector('[data-slot="turn-outcome-lane"]')!).rowGap),
+        actionGap: Math.round(action.getBoundingClientRect().top - band.getBoundingClientRect().bottom),
         size: px(style.fontSize),
         leading: Math.round(px(style.lineHeight)),
         mono: /JetBrains Mono/.test(style.fontFamily) ? 1 : 0,
@@ -125,7 +129,13 @@ describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
     expect({ size: read.size, leading: read.leading, mono: read.mono }).toEqual({ ...CODE, mono: 1 })
     expect(read.height, 'the band is not lines × 20 + its padding').toBe(lines * CODE.leading + 2 * DETAIL_PAD_Y)
     expect(reading.dom, `measure()=${reading.computed} but the DOM is ${reading.dom}`).toBe(reading.computed)
-    expect(reading.computed).toBe(4 + lines * CODE.leading + 2 * DETAIL_PAD_Y)
+    // The long preview takes the full width. Its restore action stays below when expanded.
+    expect(read.actionHeight).toBe(28)
+    expect(read.rowGap).toBe(4)
+    // Flex distributes the four spare pixels between the two centered rows.
+    if (lines === 6) expect(read.actionGap).toBe(6)
+    else expect(read.actionGap).toBeLessThan(0)
+    expect(reading.computed).toBe(4 + lines * CODE.leading + 2 * DETAIL_PAD_Y + (lines === 6 ? 4 + 28 : 0))
     expect(read.chars, 'the verbatim detail lost characters').toBe(detail.length)
     expect(read.scrolls, lines === 6 ? 'nine lines did not scroll inside six' : 'a short detail scrolls').toBe(lines === 6 ? 1 : 0)
     expect(read.selectable).toBe(1)
@@ -170,7 +180,8 @@ describe('the small marks in the caption tier (#7333 chrome)', () => {
       const name = row.querySelector<HTMLElement>('.gg-file-row-name')
       readSlot(read, 'name', name, box)
       readSlot(read, 'type', row.querySelector('.gg-file-row-detail'), box)
-      if (name) { read.cut = name.scrollWidth > name.clientWidth ? 1 : 0; read.nameWeight = Number(getComputedStyle(name).fontWeight) }
+      const stem = name?.firstElementChild
+      if (name && stem) { read.cut = stem.scrollWidth > stem.clientWidth ? 1 : 0; read.suffix = name.textContent!.endsWith('.pdf') && name.scrollWidth <= name.clientWidth ? 1 : 0; read.nameWeight = Number(getComputedStyle(name).fontWeight) }
       read.pdfGlyph = row.querySelector('.gg-file-row-icon svg')?.getAttribute('data-file-icon') === 'pdf' ? 1 : 0
       return read
     })
@@ -183,6 +194,7 @@ describe('the small marks in the caption tier (#7333 chrome)', () => {
     expect(read.chipHeight).toBe(FILE_ROW.height)
     expect(read.chipWidth, 'the row is fixed-width, not as wide as its name').toBe(FILE_ROW.width)
     expect(read.cut, 'the long name was not cut: the ellipsis is untested').toBe(1)
+    expect(read.suffix, 'only the stem shortens: the suffix stays in sight').toBe(1)
     expect(reading.dom).toBe(reading.computed)
   })
 })

@@ -42,10 +42,17 @@ vi.mock('sonner', () => ({ toast: Object.assign(notices.show, {
   success: notices.show, error: notices.show, warning: notices.show, info: notices.show, dismiss: notices.dismiss,
 }) }))
 import { notify } from '../../../../apps/desktop/src/lib/notices'
+import { readEntries, setNotificationAccount } from '../../../../apps/desktop/src/lib/notification-center'
 vi.mock('../../../../apps/desktop/src/lib/widgetLabels', () => ({ widgetReferenceTexts: async () => new Map() }))
 // A delivered send advances the read marker, whose write would go to the network: it failed late, inside a later test,
 // and the failed write's probe request counted as that test's pull (CI: called 2 times). No test here is about reads.
 vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({ ...(await original<object>()), writeRead: async () => {} }))
+// A native file's send reads its message back from the server (chat.messages_view) when it is let go: not there here.
+vi.mock('../../../../apps/desktop/src/lib/chat', async (original) => {
+  const module = await original<typeof import('../../../../apps/desktop/src/lib/chat')>()
+  // A new object over the real service: the module's own instance stays as it is for the files after this one.
+  return { ...module, chatService: Object.assign(Object.create(module.chatService) as typeof module.chatService, { getMessageById: async () => null }) }
+})
 
 function persistedMessage(id: string): MessageItem {
   return {
@@ -146,6 +153,7 @@ afterEach(() => {
   box.dispose()
   delete (globalThis as Record<string, unknown>).__GUGU_OUTBOX__
   notices.visible.clear()
+  setNotificationAccount('outbox-test'); setNotificationAccount(null)
   setLocalePreference('zh-CN')
   logError.mockClear()
   vi.clearAllTimers()
@@ -153,8 +161,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('message-owned send failure notices', () => {
-  it.each(['direct-peer', 'group-agent'])('retires the exact offscreen failure after retry succeeds (%s)', async recipient => {
+const failuresInBell = () => readEntries().filter(entry => entry.key.startsWith('delivery:'))
+
+describe('every send that failed is in the bell, under its chat', () => {
+  it.each(['direct-peer', 'group-agent'])('an off-screen failure is unread there, and opens its chat (%s)', async recipient => {
     vi.useFakeTimers()
     const row = persistedMessage(`retry-${recipient}`)
     const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
@@ -162,43 +172,25 @@ describe('message-owned send failure notices', () => {
     await h.wiring.enqueue({ ...enqueueInput(row.id), toUserIds: [recipient] })
     await vi.advanceTimersByTimeAsync(25_000)
     expect(h.messages()[0]).toMatchObject({ id: row.id, local_send_state: 'failed' })
-    expect(notices.visible.size).toBe(1)
+    expect(notices.visible.size, 'no toast: the bell keeps it').toBe(0)
+    expect(failuresInBell()).toEqual([expect.objectContaining({ chatId: 'chat-1', tone: 'error', read: false })])
+    expect(failuresInBell()[0]).not.toHaveProperty('detail')
     send.mockResolvedValue(row)
     h.wiring.retrySend(row.id)
     await vi.advanceTimersByTimeAsync(100)
-    // The acknowledgement settles the row after its message-store write lands.
     await vi.waitFor(() => expect(h.messages()[0]).toMatchObject({ id: row.id, seq: 42, local_send_state: null }))
-    expect(notices.visible.size, 'the acknowledged message still has its old failure notice').toBe(0)
     h.wiring.dispose()
   })
 
   // #2565: a chat block on the task page shows its conversation without selecting it; the row is in front of the user.
-  it('a failure in a conversation that is shown stays on its own row, with no notice to go back there', async () => {
+  it('a failure in a conversation that is shown is in the bell as seen', async () => {
     vi.useFakeTimers()
     vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
     const h = wiringHarness('shown', { chatShown: (id) => id === 'chat-1' })
     await h.wiring.enqueue(enqueueInput('shown'))
     await vi.advanceTimersByTimeAsync(25_000)
     expect(h.messages()[0]).toMatchObject({ id: 'shown', local_send_state: 'failed' })
-    expect(notices.visible.size).toBe(0)
-    h.wiring.dispose()
-  })
-
-  it('updates a failed retry without duplicating the notice or clearing another message failure', async () => {
-    vi.useFakeTimers()
-    const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
-    const h = wiringHarness('first', { chatShown: () => false })
-    await h.wiring.enqueue(enqueueInput('first'))
-    await h.wiring.enqueue(enqueueInput('second'))
-    await vi.advanceTimersByTimeAsync(50_000)
-    expect(notices.visible.size).toBe(2)
-    h.wiring.retrySend('first')
-    await vi.advanceTimersByTimeAsync(25_000)
-    expect(notices.visible.size, 'the failed retry stacked another unowned notice').toBe(2)
-    send.mockResolvedValue(persistedMessage('first'))
-    h.wiring.retrySend('first')
-    await vi.advanceTimersByTimeAsync(100)
-    await vi.waitFor(() => expect(notices.visible.size, 'success must retire only the matching message').toBe(1))
+    expect(failuresInBell()).toEqual([expect.objectContaining({ chatId: 'chat-1', read: true })])
     h.wiring.dispose()
   })
 })
@@ -389,9 +381,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     })
     await harness.wiring.enqueue({ ...enqueueInput('offscreen'), beforeDeliver: async () => { throw new Error('private transport error') } })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect([...notices.visible.values()]).toEqual([locale === 'zh-CN'
-      ? '「论文附件」中的消息未送达，回到该对话可重试或丢弃'
-      : 'A message in “论文附件” was not delivered. Return to that conversation to retry or discard it.'])
+    expect(failuresInBell().map(entry => [entry.title, entry.chatId, entry.detail])).toEqual([['论文附件', 'chat-1', undefined]])
     harness.wiring.dispose()
   })
 
@@ -410,7 +400,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     })
     await harness.wiring.enqueue({ ...enqueueInput('target-name'), beforeDeliver: async () => { throw new Error('failed') } })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect([...notices.visible.values()]).toEqual([`「${name}」中的消息未送达，回到该对话可重试或丢弃`])
+    expect(failuresInBell().map(entry => entry.title)).toEqual([name])
     harness.wiring.dispose()
   })
 })
@@ -637,7 +627,7 @@ it('a native publication that keeps failing is shown failed and resent from its 
   f.wiring.dispose()
 })
 
-it('keeps a refused nonfriend DM failed and puts its cause in the existing offscreen notice', async () => {
+it('keeps a refused nonfriend DM failed and puts it in the bell', async () => {
   setLocalePreference('zh-CN')
   vi.useFakeTimers()
   vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('dm_friendship_required'))
@@ -645,8 +635,7 @@ it('keeps a refused nonfriend DM failed and puts its cause in the existing offsc
   await h.wiring.enqueue({ ...enqueueInput('not-friends'), toUserIds: ['human-peer'] })
   await vi.advanceTimersByTimeAsync(25_000)
   expect(h.messages()[0]).toMatchObject({ id: 'not-friends', local_send_state: 'failed', local_send_error: 'dm_friendship_required', seq: -1 })
-  expect(notices.visible.size).toBe(1)
-  expect(notices.show).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ description: '请先添加对方为好友，再发送消息。' }))
+  expect(failuresInBell().map(entry => entry.chatId)).toEqual(['chat-1'])
   h.wiring.dispose()
 })
 
@@ -760,6 +749,8 @@ it('renders the server-derived marker of a normal forward without sending a clai
   await vi.waitFor(() => expect(forwarded).toHaveBeenCalledOnce())
   expect(forwarded.mock.calls[0]![1]).toBe('forward')
   expect(forwarded.mock.calls[0]![2][0]).toMatchObject({ source_message_id: 'source', chat_id: 'chat-1' })
+  // Naming no one is left out for the server (NULL, as any message with no @), not written as [] that addresses no one.
+  expect((forwarded.mock.calls[0]![2][0] as Record<string, unknown>).to_user_ids).toBeUndefined()
   expect(forwarded.mock.calls[0]![2][0]).not.toHaveProperty('is_sticker')
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ file_item_id: 'forwarded-file', is_sticker: true })))
   f.wiring.dispose()

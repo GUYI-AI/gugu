@@ -45,7 +45,7 @@ export const OUTLINE_PROMPT_CHARS = 200;
 export const OUTLINE_REPLY_CHARS = 320;
 
 /** The first `chars` characters, without walking the rest of a long text. */
-const preview = (text: string, chars: number) => text.length <= chars ? text : [...text.slice(0, 2 * chars)].slice(0, chars).join('');
+export const preview = (text: string, chars: number) => text.length <= chars ? text : [...text.slice(0, 2 * chars)].slice(0, chars).join('');
 
 function senderOf(facts: DeliveryReadFacts): SessionOutlineSender {
   return { ...(facts.sourceLink ? { sourceLink: facts.sourceLink } : {}), route: facts.route, from: facts.from, fromId: facts.fromId,

@@ -1,3 +1,5 @@
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { shownAs } from '../../lib/contactDisplayName'
 import { useTranslation } from 'react-i18next'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
@@ -18,7 +20,7 @@ import { Avatar } from '../Avatar'
 import { CopyValue } from '../CopyValue'
 import { Pane, PaneHeader } from '../ui/Pane'
 import { Unknown } from '../ui/Unknown'
-import { GroupMemberCount, PaneBackButton } from './ContactDetail'
+import { GroupMemberCount } from './ContactDetail'
 import { ContactGroupAvatar } from './ContactSearch'
 import { GroupInviteRow } from './GroupInvite'
 import { ct, detailCaptionClass, detailPlaceholderClass, nameClampClass, profileBodyClass, profileCardStyles as card } from './contactsPanelStyles'
@@ -32,27 +34,23 @@ type RosterMember = { id: string; type: 'human' | 'agent'; role: string }
 
 export function GroupChatDetailPane({
   group,
-  mobile = false,
-  onBack,
   onOpenGroupChat
 }: {
   group: ContactGroupChat | null
-  mobile?: boolean
-  onBack?: () => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
   if (!group) {
     return (
-      <Pane paneRole="detail" mobile={mobile}>
-        <PaneHeader divider mobile={mobile} title={ct('groupDetail.title')} />
+      <Pane paneRole="detail">
+        <PaneHeader divider title={ct('groupDetail.title')} />
         <div className={detailPlaceholderClass}>{ct('panel.selectGroupDetail')}</div>
       </Pane>
     )
   }
-  return <GroupDetail group={group} mobile={mobile} onBack={onBack} onOpenGroupChat={onOpenGroupChat} />
+  return <GroupDetail group={group} onOpenGroupChat={onOpenGroupChat} />
 }
 
-function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: ContactGroupChat; mobile: boolean; onBack?: () => void; onOpenGroupChat?: (group: ContactGroupChat) => void }) {
+function GroupDetail({ group, onOpenGroupChat }: { group: ContactGroupChat; onOpenGroupChat?: (group: ContactGroupChat) => void }) {
   // The chat's roster replica (the stored roster cell first, then the cell): ❌ a loader of its own (open-flicker CH22).
   const roster = useReplica(groupRoster, [group.id, 'group'])
   const members: RosterMember[] | null = roster.state === 'value' ? [...roster.value.humans, ...roster.value.agents] : null
@@ -60,19 +58,13 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
 
 
   return (
-    <Pane paneRole="detail" mobile={mobile}>
+    <Pane paneRole="detail">
       {/* @@@1238-top 群详情列头与会话头同高同线,标题字阶来自 PaneHeader。 */}
-      <PaneHeader
-        divider
-        mobile={mobile}
-        data-phone-header-row={mobile ? '' : undefined}
-        title={ct('groupDetail.title')}
-        leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToGroupList')} onBack={onBack} /> : undefined}
-      />
+      <PaneHeader divider title={ct('groupDetail.title')} />
 
       {/* The same card as an agent's or a person's (profileCardStyles): centred avatar, name, count, one faint line for the
           number, one row of light actions; members below under their section titles only. */}
-      <div className={cn(profileBodyClass, mobile && '!pb-[max(24px,env(safe-area-inset-bottom))]')}>
+      <div className={profileBodyClass}>
         <div className="w-full max-w-[480px]">
           <div className={card.card}>
             <ContactGroupAvatar group={group} size={96} />
@@ -117,6 +109,7 @@ function MemberList({ label, total, members }: { label: string; total: number; m
   const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
   const { user } = useAuth()
   const names = useShownAgentName(members.map((member) => ({ name: identitiesById[member.id]?.display_name ?? '', createdAt: member.type === 'agent' ? identitiesById[member.id]?.created_at ?? undefined : undefined })))
+  const aliases = useContactAliases()
   if (total === 0) return null
   return (
     <div className="!mb-4 max-w-[620px]">
@@ -127,7 +120,7 @@ function MemberList({ label, total, members }: { label: string; total: number; m
         return (
           <div key={member.id} className="flex min-h-[var(--control-h-touch)] min-w-0 items-center gap-3">
             <Avatar name={names[index]!} avatarUrl={identity?.avatar} seed={member.id} size="sm" isAgent={member.type === 'agent'} />
-            <span className="min-w-0 flex-1 truncate text-[length:var(--font-body)] text-[var(--fg)]">{names[index]}</span>
+            <span className="min-w-0 flex-1 truncate text-[length:var(--font-body)] text-[var(--fg)]">{shownAs(names[index]!, aliases[member.id])}</span>
             <span className="shrink-0 text-xs text-[var(--muted-fg)]">
               {mine ? <OwnAgentWhere agentId={member.id} deviceId={profilesById[member.id]?.device_id} /> : ct(`profile.roles.${normalizeGroupRole(member.role)}`)}
             </span>
@@ -138,11 +131,11 @@ function MemberList({ label, total, members }: { label: string; total: number; m
   )
 }
 
-/** 我自己的 Agent:在哪台机器 · 此刻的状态(与通讯录 Agent 行同一句)。 */
+/** 我自己的 Agent:在哪台机器，此刻的状态(与通讯录 Agent 行同一句)。 */
 function OwnAgentWhere({ agentId, deviceId }: { agentId: string; deviceId: string | null | undefined }) {
   const { t } = useTranslation('messaging')
   const { devices } = useDevicesStore()
   const { status, presence } = useAgentDisplayStatus(agentId)
   const { label } = useShownAgentContactStatus(agentId, status, presence.presentation)
-  return <>{[agentLocationText(resolveAgentLocation(deviceId, devices), t), label].filter(Boolean).join(' · ')}</>
+  return <>{[agentLocationText(resolveAgentLocation(deviceId, devices), t), label].filter(Boolean).join(ct('common.listSeparator'))}</>
 }

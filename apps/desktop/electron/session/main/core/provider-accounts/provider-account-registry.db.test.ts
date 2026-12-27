@@ -54,6 +54,15 @@ describe('ProviderAccountRegistry', () => {
     await expect(fixture.registry.relocateSecret('mail', 'gone', 'vault:c2')).rejects.toThrow('no longer exists');
   });
 
+  it('asks for a secret with the host its account is on', async () => {
+    await fixture.registry.upsertAccount({ providerId: 'github', accountId: 'ghe.example:42', secret: 'token', meta: { host: 'ghe.example' } });
+    await fixture.registry.upsertAccount({ providerId: 'github', accountId: 'github.com:42', secret: 'token' });
+    const read = vi.spyOn(fixture.secretStore, 'getSecret');
+    await fixture.registry.resolveSecret('github', 'ghe.example:42');
+    await fixture.registry.resolveSecret('github', 'github.com:42');
+    expect(read.mock.calls.map((call) => (call as unknown[])[1])).toEqual(['ghe.example', 'github.com']);
+  });
+
   it('notifies only after durable account mutations and removes an unsubscribed observer', async () => {
     const snapshots: Promise<unknown>[] = [];
     const listener = vi.fn(() => { snapshots.push(fixture.registry.listAccounts('mail')); });
@@ -74,7 +83,7 @@ describe('ProviderAccountRegistry', () => {
     expect(listener).toHaveBeenCalledTimes(4);
   });
 
-  it('notifies a committed removal even if secret cleanup fails, without turning observer failures into auth failures', async () => {
+  it('keeps an account whose secret cannot be removed and says nothing changed, and observer failures are not auth failures', async () => {
     await upsert('mail', 'one');
     const listener = vi.fn();
     fixture.registry.onChanged(listener);
@@ -82,8 +91,9 @@ describe('ProviderAccountRegistry', () => {
     await expect(upsert('mail', 'two')).resolves.toMatchObject({ status: 'created' });
     fixture.secretStore.deleteSecret = async () => { throw new Error('secret cleanup unavailable'); };
     await expect(fixture.registry.removeAccount('mail', 'one')).rejects.toThrow('secret cleanup unavailable');
-    expect((await fixture.registry.listAccounts('mail')).map(row => row.accountId)).toEqual(['two']);
-    expect(listener).toHaveBeenCalledTimes(2);
+    await expect(fixture.registry.removeAllAccounts('mail')).rejects.toThrow('secret cleanup unavailable');
+    expect((await fixture.registry.listAccounts('mail')).map(row => row.accountId)).toEqual(['one', 'two']);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 
   it('creates an account with its secret behind the credentialRef', async () => {

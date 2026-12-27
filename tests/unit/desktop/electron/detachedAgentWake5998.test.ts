@@ -46,14 +46,17 @@ describe('#5998 detached inbox wake', () => {
       sessionProviderSurface: () => live ? { providerId: 'codex', surface: 'tui' } : null,
       tryInjectSessionMessage: async (_id, message) => { inputs.push(message.text); return true },
     }
+    const enqueueInbox = vi.fn(async () => undefined)
     const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget, native], {
-      wakeSession, onWakeComplete,
+      wakeSession, onWakeComplete, enqueueInbox,
     })
     // Both production paths (device command and host kick) use the same bridge callback.
     const deviceBridge = createSessionpageDeliveryBridge(router)
     const hostBridge = createSessionpageDeliveryBridge(router)
     const input = { agentUserId: AGENT, sourceMessageId: 'mention-1', text: 'resume my previous task' }
-    expect(await deviceBridge.injectAgentInbox!(input)).toBe('not-live')
+    // The detached conversation's queue takes the unit at once; a row in a dormant session's queue starts it.
+    expect(await deviceBridge.injectAgentInbox!(input)).toMatchObject({ verdict: 'enqueued' })
+    expect(enqueueInbox).toHaveBeenCalledExactlyOnceWith(SESSION, { text: input.text, agentUserId: AGENT, sources: [] })
     deviceBridge.wakeAgentSession!(AGENT)
     hostBridge.wakeAgentSession!(AGENT)
     await vi.waitFor(() => expect(wakeSession).toHaveBeenCalledExactlyOnceWith(SESSION))
@@ -64,8 +67,8 @@ describe('#5998 detached inbox wake', () => {
     live = true
     started.resolve()
     await vi.waitFor(() => expect(onWakeComplete).toHaveBeenCalledExactlyOnceWith(AGENT, SESSION))
-    expect(await deviceBridge.injectAgentInbox!(input)).toBe('accepted')
-    expect(inputs).toEqual([input.text])
+    // Nothing is typed by the inbox: the queue's dispatch is the only write into the engine.
+    expect(inputs).toEqual([])
     expect(router.sessionIdForAgent(AGENT)).toBe(SESSION)
   })
 
@@ -141,13 +144,13 @@ describe('#5998 detached inbox wake', () => {
 describe('session-page inbox admission', () => {
   it('waits for owner restoration and leaves retired or unready delivery unread until the next attempt', async () => {
     const boot = deferred()
-    const inject = vi.fn(async () => true)
+    const inject = vi.fn(async () => undefined)
     const router = new SessionpageLocalDeliveryRouter([{
       boundSessionIdByAgent: (agentId) => agentId === AGENT ? SESSION : null,
       deliveryKeyForSession: (sessionId) => sessionId === SESSION ? SESSION : null,
       sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
-      tryInjectSessionMessage: inject,
-    }], { waitUntilReady: () => boot.promise })
+      tryInjectSessionMessage: vi.fn(async () => true),
+    }], { waitUntilReady: () => boot.promise, enqueueInbox: inject })
     const runtimeRetired = vi.fn(async () => false).mockResolvedValueOnce(true)
     const ensureSessionReady = vi.fn<() => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>>()
       .mockResolvedValueOnce({ status: 'failed', error: 'recovery pending' })
@@ -164,10 +167,8 @@ describe('session-page inbox admission', () => {
     expect(ensureSessionReady).toHaveBeenCalledExactlyOnceWith(SESSION, 'chat-inbox')
     expect(inject).not.toHaveBeenCalled()
 
-    await expect(bridge.injectAgentInbox!(input)).resolves.toBe('accepted')
-    expect(inject).toHaveBeenCalledExactlyOnceWith(SESSION, expect.objectContaining({
-      id: expect.any(String), text: input.text,
-    }))
+    await expect(bridge.injectAgentInbox!(input)).resolves.toMatchObject({ verdict: 'enqueued' })
+    expect(inject).toHaveBeenCalledExactlyOnceWith(SESSION, { text: input.text, agentUserId: AGENT, sources: [] })
   })
 })
 
@@ -194,10 +195,11 @@ describe('#5421 no wake loop for owners that go live on their own', () => {
       sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
       tryInjectSessionMessage: async () => false,
     }
-    const router = new SessionpageLocalDeliveryRouter([native], { wakeSession, onWakeComplete, processRunning: () => true })
+    const enqueueInbox = vi.fn(async () => undefined)
+    const router = new SessionpageLocalDeliveryRouter([native], { wakeSession, onWakeComplete, processRunning: () => true, enqueueInbox })
     const bridge = createSessionpageDeliveryBridge(router)
     for (let i = 0; i < 5; i += 1) {
-      expect(await bridge.injectAgentInbox!({ agentUserId: AGENT, sourceMessageId: `m-${i}`, text: 'hi' })).toBe('not-live')
+      expect(await bridge.injectAgentInbox!({ agentUserId: AGENT, sourceMessageId: `m-${i}`, text: 'hi' })).toMatchObject({ verdict: 'enqueued' })
       await router.wakeAgentSession(AGENT)
     }
     expect(wakeSession).not.toHaveBeenCalled()

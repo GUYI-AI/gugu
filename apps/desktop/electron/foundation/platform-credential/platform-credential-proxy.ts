@@ -1,7 +1,9 @@
 import type { IncomingMessage, IncomingHttpHeaders, ServerResponse } from 'node:http'
 import { finished, pipeline, Readable } from 'node:stream'
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web'
-import { egress, EgressError, egressErrorText } from '@gugu/core/shared/egress'
+import { egress, EgressError } from '@gugu/core/shared/egress'
+import { egressErrorText } from '../egress/error-text'
+import { hostCopy } from '../host-locale-store'
 import { PlatformStreamTimingRecorder, type PlatformStreamTiming } from './platform-stream-timing'
 import { PlatformHttpErrorRecorder, type PlatformHttpErrorDiagnostic } from './platform-http-error'
 
@@ -210,7 +212,7 @@ export async function proxyPlatformCredentialRequest(
       if (!response.headersSent) {
         response.writeHead(502, { 'content-type': 'application/json' })
         response.end(JSON.stringify({ type: 'error', error: {
-          type: 'api_error', message: error instanceof EgressError ? egressErrorText(error.kind) : '模型请求未获得响应，请查看任务日志。',
+          type: 'api_error', message: error instanceof EgressError ? egressErrorText(error.kind) : hostCopy().egress.modelNoAnswer,
         } }))
       }
       else response.destroy()
@@ -219,7 +221,8 @@ export async function proxyPlatformCredentialRequest(
     const status = upstreamResponse.status
     const refuse = (refusal: { code: string; reason_code?: string; message: string }) => {
       if (harnessGone || response.headersSent) return
-      response.writeHead(409, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      // 402: final for Claude Code, which retries a 409 (and a 401/403 when the key comes from apiKeyHelper) for minutes.
+      response.writeHead(402, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
       response.end(JSON.stringify({ type: 'error', error: { type: 'permission_error', ...refusal } }))
     }
     if (options.refusal && (status === 401 || status === 403)) {

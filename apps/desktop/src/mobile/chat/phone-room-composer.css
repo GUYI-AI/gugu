@@ -36,11 +36,11 @@
 :root[data-phone-root] .gg-phone-room-menu .gg-menu-item { min-height: 44px; gap: 10px; padding: 6px 10px; border-radius: 12px; font-size: var(--font-body); line-height: calc(19px * var(--text-scale, 1)); }
 .gg-phone-room-menu .gg-menu-item[aria-checked='true'] { background: var(--selected); }
 .gg-phone-room-menu .gg-menu-item[aria-checked='true'] > .gg-menu-item-label { font-weight: 600; }
-.gg-phone-room-menu .gg-menu-item.gg-phone-menu-back { font-weight: 500; }
+.gg-phone-room-menu .gg-menu-item.gg-phone-room-menu-back { font-weight: 500; }
 .gg-phone-room-menu .gg-menu-item-icon { width: 24px; height: 24px; flex-basis: 24px; color: var(--muted-fg); }
 .gg-phone-room-menu .gg-menu-item-icon > svg { width: 15px; height: 15px; }
 .gg-phone-room-menu .gg-menu-item-icon > svg > * { stroke-width: 1.8; }
-.gg-phone-room-menu .gg-phone-menu-back .gg-menu-item-icon > svg { width: 16px; height: 16px; }
+.gg-phone-room-menu .gg-phone-room-menu-back .gg-menu-item-icon > svg { width: 16px; height: 16px; }
 .gg-phone-room-menu .gg-menu-item-mark { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 4px; }
 .gg-phone-room-menu .gg-menu-item-mark:empty { display: none; }
 .gg-phone-room-menu .gg-menu-item-check { width: 15px; height: 15px; margin-inline-start: 4px; }

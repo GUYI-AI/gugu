@@ -19,28 +19,6 @@ import { toolNodeSchema } from './turns/tool-calls';
 export const agentStatusSchema = z.enum(['running', 'completed', 'failed', 'lost', 'stopped']);
 export type AgentStatus = z.infer<typeof agentStatusSchema>;
 
-/**
- * 「那个子智能体跑完了」这条通知(#4981)。
- *
- * owner 2026-09-06 定的模型:派发是**一次当场完成的工具调用**,它跑完了是**后面一条通知**
- * ——「其实无非是 toolcall 和 notification」。所以这条通知在转录里是一条真消息,
- * ❌ 不再像先前那样被吃掉、只拿去偷偷改那一行的状态。
- *
- * `toolCallId` 指回派发它的那次调用 —— 面板据此知道哪张卡该撤,不需要任何跨进程的状态。
- */
-export const subagentNotificationSchema = z.object({
-  /** 运行时给这个子智能体的 id。 */
-  agentId: z.string(),
-  /** 派发它的那次工具调用。 */
-  toolCallId: z.string(),
-  status: z.enum(['pending', 'in_progress', 'completed', 'failed', 'stopped']),
-  /** 供应商给的一句话总结,可能没有。 */
-  summary: z.string().optional(),
-  /** 它的输出落在哪个文件里,可能没有。 */
-  outputFile: z.string().optional()
-});
-export type SubagentNotification = z.infer<typeof subagentNotificationSchema>;
-
 export const agentStateSchema = z.object({
   /** Provider/runtime id for the spawned agent; stable across later status notifications. */
   agentId: z.string(),

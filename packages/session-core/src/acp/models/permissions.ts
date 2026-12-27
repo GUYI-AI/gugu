@@ -47,7 +47,8 @@ export function permissionTitle(request: AcpPermissionRequest): string {
 /** Approval text describes the requested operation without manufacturing a tool. */
 export function permissionDescription(request: AcpPermissionRequest): string | undefined {
   const subject = request.subject;
-  const parts = [request.description];
+  // Claude's adapter words its explanation as `Reason: …`; the card shows the sentence itself.
+  const parts = [request.description?.replace(/^Reason:\s*/, '')];
   if (subject?.type === 'command') {
     if (typeof subject.command === 'string') parts.push(subject.command);
     if (typeof subject.cwd === 'string') parts.push(subject.cwd);
@@ -251,14 +252,6 @@ export function canRepresentPermissionMode(
 /** 档位在阶梯上的位置 —— 数字越大越松(plan 0 < read-only 1 < edit 2 < full-access 3)。`own` 不在阶梯上(-1)。 */
 function permissionModeRung(mode: GuguPermissionMode): number {
   return ['plan', 'read-only', 'edit', 'full-access'].indexOf(mode === 'ai-review' ? 'edit' : mode);
-}
-
-/**
- * 「用 agent 自己的设置」(Orca 的 `own`):咕咕不下发任何档位,harness 按它自己的配置跑。
- * 它不在阶梯上 —— 没有「比它更松 / 更严」,也不参与降档;agent 自报的档照常显示。
- */
-export function isOwnPermissionMode(mode: GuguPermissionMode | undefined): mode is 'own' {
-  return mode === 'own';
 }
 
 /**

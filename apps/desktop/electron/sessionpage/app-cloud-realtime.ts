@@ -3,7 +3,7 @@ import { subscribeAuthenticatedElectronRealtimeChannel, type ElectronManagedReal
 import { bindAppCloudRealtime } from '../session/main/core/apps/app-cloud-realtime';
 
 export function wireAppCloudRealtime(): void {
-  bindAppCloudRealtime((topic, event, onPayload, onStatus) => {
+  bindAppCloudRealtime((topic, event, onPayload, onJoined) => {
     const create = () =>
       (supabase.channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } }) as unknown as {
         on(kind: 'broadcast', filter: { event: string }, fn: (message?: { payload?: Record<string, unknown> }) => void): ElectronManagedRealtimeChannel;
@@ -11,7 +11,7 @@ export function wireAppCloudRealtime(): void {
     return subscribeAuthenticatedElectronRealtimeChannel(
       { realtime: supabase.realtime, removeChannel: (channel) => supabase.removeChannel(channel as never) },
       create(),
-      { label: `cloud:${topic}`, createChannel: create, onStatus },
+      { label: `cloud:${topic}`, createChannel: create, onJoined },
     );
   });
 }

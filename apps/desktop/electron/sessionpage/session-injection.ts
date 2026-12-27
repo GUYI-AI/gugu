@@ -4,7 +4,6 @@
 // 注入权威、per-harness 两档注入时机、窄注入契约。耐久队列/结算/清扫那半(mapped-but-not-live 记债、
 // settlements、sweep、revoke/tombstone、重复投递仪表)已随 push 模型整体退役:聊天消息的耐久层在云端
 // (消息本体+游标);本机发给会话的消息排在 session-life 的队列里,由它经这里注入。
-import { randomUUID } from 'node:crypto'
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins'
 import {
   resolveSessionpageSessionIntegration,
@@ -17,8 +16,6 @@ import type {
 import type {
   AgentInboxSource,
   AgentInboxInjectionResult,
-  AgentInboxInjectionVerdict,
-  AgentInboxDeliveryTiming,
 } from '@gugu/core/local/agent/agentInboxReader'
 import { createLogger } from '../lib/logger'
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions'
@@ -101,14 +98,6 @@ export interface SessionpageDeliveryTarget {
     /** Host-local owner/epoch assertion, also checked by the adapter at its actual byte admission. */
     beforeAdmission?: () => void,
   ): Promise<boolean | SessionpageTurnReceipt>
-  /**
-   * A leg owned by the host's session lifecycle (ACP) never injects from the reader: it takes the unit into its
-   * durable queue with the rows it settles, and marks them read when the agent accepts it. The returned completion
-   * settles with the row: accepted, or failed with what the host disclosed.
-   */
-  enqueueInbox?(sessionId: string, unit: { text: string; agentUserId: string; sources: readonly AgentInboxSource[] }): Promise<void>
-  /** Whether this session's inbox goes through `enqueueInbox`; absent = every session of a target that has it. */
-  queuesInbox?(sessionId: string): boolean
 }
 
 export type SessionpageSessionMessage = {
@@ -156,12 +145,8 @@ async function sessionInjectionCapabilityForSession(
   return channel ? sessionInjectionCapabilityFor(channel.providerId, channel.surface) : null
 }
 
-/** A session whose inbox its owner takes into the host's durable queue instead of being injected by the reader. */
-function inboxQueued(owner: SessionpageDeliveryTarget, sessionId: string): boolean {
-  return !!owner.enqueueInbox && (owner.queuesInbox?.(sessionId) ?? true)
-}
-
-type InboxUnitMessage = { id: string; text: string; kind?: 'ordinary' | 'session-direct'; sources?: readonly AgentInboxSource[] }
+/** One inbox unit: its text and the source rows it settles once the agent takes it. */
+type InboxUnit = { text: string; sources?: readonly AgentInboxSource[] }
 
 
 export class SessionpageLocalDeliveryRouter {
@@ -199,6 +184,8 @@ export class SessionpageLocalDeliveryRouter {
       withDeferredMessages?: <T extends { declined: boolean; requestId: string }>(
         sessionId: string, text: string, admit: (text: string) => Promise<T>, skipClaim?: boolean,
       ) => Promise<T>;
+      /** The session lifecycle's durable queue (`sessionLife().enqueue`): every inbox unit goes in here. */
+      enqueueInbox?: (sessionId: string, unit: { text: string; agentUserId: string; sources: readonly AgentInboxSource[] }) => Promise<void>;
     } = {},
   ) {}
 
@@ -347,15 +334,6 @@ export class SessionpageLocalDeliveryRouter {
     return owners[0] ?? null
   }
 
-  /** Resolve timing by the injection key. A Codex conversation's delivery key is its thread ID (#6927). */
-  async deliveryTimingForAgent(agentUserId: string): Promise<AgentInboxDeliveryTiming | null> {
-    const sessionId = this.sessionIdForAgent(agentUserId)
-    if (!sessionId) return null
-    const owner = await this.deliveryTargetForSession(sessionId)
-    if (!owner) return null
-    return (await sessionInjectionCapabilityForSession(owner.target, owner.deliveryKey))?.timing ?? null
-  }
-
   /** The owner registry resolves both built-in and native providers by product conversation. */
   // @@@4629 Resolve through one owner registry. A built-in-only association would miss native conversations and their queued session_spawn intent.
   sessionIdForAgent(agentUserId: string): string | null {
@@ -469,62 +447,21 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   /**
-   * 读者的注入口(agentUserId 只用于本机映射;解析出的 conversationId 才选择 provider 控制通道)。
-   *
-   * 路由判决归通道:'accepted' / 'not-live'(本机没有会话收它,或会话不 live)。返回 queued 却没有受理凭据时直接 THROW，
-   * 防止把本机队列误报成送达。真基础设施错误照旧 THROW，next-tool-call 通道不需要投递点路由。
+   * The reader's entry (agentUserId only finds the conversation here). Every inbox unit goes into the session
+   * lifecycle's durable queue, whichever leg owns the conversation (chat UI or terminal): a pull that sees the same
+   * rows again finds the row already made for them, and the rows are read when the agent takes the unit. The final
+   * write into the engine is the queue's dispatch ({@link tryInjectSessionMessage} for a terminal).
+   * The completion settles with the row: accepted, or failed with what the host disclosed.
    */
-  async injectForAgent(
-    agentUserId: string,
-    message: InboxUnitMessage,
-  ): Promise<AgentInboxInjectionVerdict> {
-    const result = await this.injectForAgentResult(agentUserId, message)
-    return typeof result === 'string' ? result : result.verdict
-  }
-
-  /** Reader-facing admission result; native turn completion stays outside the reader/tick. */
-  async injectForAgentWithCompletion(
-    agentUserId: string,
-    message: InboxUnitMessage,
-  ): Promise<AgentInboxInjectionResult> {
-    return this.injectForAgentResult(agentUserId, message)
-  }
-
-  queuesInbox(agentUserId: string): boolean {
-    const owner = this.deliveryTargetFor(agentUserId)
-    const sessionId = owner?.boundSessionIdByAgent(agentUserId)
-    return !!owner && !!sessionId && inboxQueued(owner, sessionId)
-  }
-
-  private async injectForAgentResult(
-    agentUserId: string,
-    message: InboxUnitMessage,
-  ): Promise<AgentInboxInjectionResult> {
-    // agentUserId 只用来找到 conversation;字节只经 conversation 键控的属主(❌ 拿按 agent 找到的那个顶替)。
+  enqueueInboxForAgent(agentUserId: string, unit: InboxUnit): AgentInboxInjectionResult {
     // @@@no-owner-not-live 本机此刻没有会话收这个 agent(还没登记、或已摘掉)⇒ 'not-live':消息留在收件箱等下一次触发
     // (reader 对 'not-live' 不动游标并 wake)。❌ 抛错:读者会把它当成投递失败向聊天披露,而这批行没有会话可记失败,
     // 下一次拉取原样重拉、重披露,失败重试按 1 s…60 s 一直循环(生产上同一条通知 36 分钟撞了 328 次 messages_pkey)。
-    const mappedOwner = this.deliveryTargetFor(agentUserId)
-    const sessionId = mappedOwner?.boundSessionIdByAgent(agentUserId)
-    if (!mappedOwner || !sessionId) return 'not-live'
-    if (mappedOwner.enqueueInbox && inboxQueued(mappedOwner, sessionId)) {
-      const completion = mappedOwner.enqueueInbox(sessionId, { text: message.text, agentUserId, sources: message.sources ?? [] })
-      return { verdict: 'enqueued', completion }
-    }
-    const accepted = await this.injectIntoSession(sessionId, message, { route: 'agentInbox.injectForAgent', agentUserId })
-    if (accepted === false) return 'not-live'
-    if (accepted === true) return 'accepted'
-    // Detached completion is deliberately outside the sender's admission contract. Consume
-    // provider failures here so a rejected target turn cannot become an unhandled rejection.
-    void accepted.completion.catch((error: unknown) => {
-      deliveryLogger().error({
-        agentUserId,
-        messageId: message.id,
-        sessionId,
-        error: error instanceof Error ? error.message : String(error),
-      }, 'session-page inbox provider completion failed after admission')
-    })
-    return { verdict: 'accepted', completion: accepted.completion }
+    const sessionId = this.deliveryTargetFor(agentUserId)?.boundSessionIdByAgent(agentUserId)
+    if (!sessionId) return 'not-live'
+    if (!this.options.enqueueInbox) throw new Error(`session-page inbox for ${sessionId} has no session queue`)
+    const completion = this.options.enqueueInbox(sessionId, { text: unit.text, agentUserId, sources: unit.sources ?? [] })
+    return { verdict: 'enqueued', completion }
   }
 
 }
@@ -561,11 +498,9 @@ export function createSessionpageDeliveryBridge(
       throw new Error(`Agent ${agentUserId} has no local session-page runtime`)
     },
     deliveryToolNames: agentUserId => localDelivery.deliveryTargetFor(agentUserId)?.deliveryToolNames ?? null,
-    deliveryTiming: (agentUserId) => localDelivery.deliveryTimingForAgent(agentUserId),
     sessionArchival: (agentUserId) => localDelivery.sessionArchivalForAgent(agentUserId),
     sessionMessageRefused: (agentUserId, messageId, createdAt, cloudRevision) => localDelivery.sessionMessageRefusedForAgent(agentUserId, messageId, createdAt, cloudRevision),
     ...sessionpageDeliverySourceFields(localDelivery, options),
-    queuesAgentInbox: (agentUserId: string) => localDelivery.queuesInbox(agentUserId),
     async injectAgentInbox(input) {
       await localDelivery.waitUntilReady()
       if (await options.runtimeRetired?.(input.agentUserId)) return { verdict: 'not-now' }
@@ -580,8 +515,7 @@ export function createSessionpageDeliveryBridge(
           return { verdict: 'not-now' }
         }
       }
-      return localDelivery.injectForAgentWithCompletion(input.agentUserId, {
-        id: randomUUID(),
+      return localDelivery.enqueueInboxForAgent(input.agentUserId, {
         text: input.text,
         ...(input.sources ? { sources: input.sources } : {}),
       })

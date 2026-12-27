@@ -57,6 +57,12 @@ export function holdSentFile(messageId: string, file: Blob, previewUrl: string, 
   sending.set(messageId, { sent, lease: files.acquire(messageId, sent) })
 }
 
+/** The file that goes up in the held one's place (a photo's smaller copy): the committed message's, over the same picture. */
+export function replaceSentFile(messageId: string, file: Blob): void {
+  const pending = sending.get(messageId)
+  if (pending) pending.sent.file = file
+}
+
 /** `sha256`: the revision of a folder file the reader means (its metadata); without it, a folder file has no sent copy. */
 export function sentFileCopy(source: AttachmentSource, sha256?: string | null): Blob | null {
   const key = keyOf(source, sha256)

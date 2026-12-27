@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { DeviceActionsRuntime } from '../../../../apps/desktop/electron/device-actions/runtime'
+import type { WindowDeviceActionsRuntime } from '../../../../apps/desktop/electron/device-actions/runtime'
 import { createPushedRuntimeAuthProvider, type PushedRuntimeAuth } from '../../../../apps/desktop/electron/runtime-auth-provider'
 import type { SshMachine } from '../../../../apps/desktop/electron/server/ssh-machines'
 import { installSshMachines } from '../../../../apps/desktop/electron/ssh-machines-host'
@@ -39,10 +39,11 @@ vi.mock('../../../../apps/desktop/electron/server/ssh-uninstall-ipc', () => ({
 const machine = (deviceId: string, ownerUserId: string): SshMachine => ({
   deviceId, ownerUserId, destination: 'example.invalid', display: deviceId, addedAt: '2026-01-01T00:00:00Z',
 })
-const runtime: DeviceActionsRuntime = {
+const runtime: WindowDeviceActionsRuntime = {
   capability: vi.fn(), rpcHandlers: vi.fn(), callLocal: vi.fn(), setLocalEventSink: vi.fn(),
   readLocal: vi.fn(), ungrantedGroup: vi.fn(), connect: vi.fn(), registerIpc: vi.fn(),
-  macHelper: vi.fn(), onGrantsChanged: vi.fn(), dispose: vi.fn(),
+  macHelper: vi.fn(), onCapabilityChanged: vi.fn(), dispose: vi.fn(),
+  accounts: { answer: vi.fn(), accountGone: vi.fn(), shown: vi.fn() },
 }
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
@@ -53,7 +54,7 @@ describe('SSH links at desktop startup', () => {
       io.open.mockClear()
       let pushed: PushedRuntimeAuth = undefined
       const known = Promise.withResolvers<void>()
-      const provider = createPushedRuntimeAuthProvider(() => pushed)
+      const provider = createPushedRuntimeAuthProvider(() => pushed, { requestRenewal: vi.fn() })
       const deps = {
         serverMode: false,
         sshMachineStore: { list: () => machines, remember: vi.fn(), forget: vi.fn(), onChange: vi.fn() },
@@ -63,9 +64,9 @@ describe('SSH links at desktop startup', () => {
         readAuth: () => provider.getAuth(),
         rendererAccountKnown: known.promise,
         requireAuth: vi.fn(),
-        deviceActionsRuntime: () => runtime,
+        windowDeviceActions: () => runtime,
         crossMachine: vi.fn(),
-        localAccountSocket: null,
+        localAccount: null,
       }
       installSshMachines(deps)
       await nextTurn()

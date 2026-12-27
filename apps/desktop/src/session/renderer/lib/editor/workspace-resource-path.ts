@@ -1,3 +1,4 @@
+import { dropDriveSlash } from '@gugu/session-shared/canonical-path';
 import { splitAbsolutePath, type AbsoluteParts } from '@shared/preview/preview-url';
 
 interface WorkspaceResourcePathArgs {
@@ -24,7 +25,7 @@ interface WorkspaceResourcePathArgs {
  */
 export function resolveWorkspaceResourcePath(args: WorkspaceResourcePathArgs): string | null {
   const { workspacePath, containingFilePath, resourcePath } = args;
-  const trimmed = resourcePath.trim().replace(/\\/g, '/').split('#')[0]?.split('?')[0] ?? '';
+  const trimmed = dropDriveSlash(resourcePath.trim().replace(/\\/g, '/').split('#')[0]?.split('?')[0] ?? '');
   if (!trimmed) return null;
 
   // `file:` 指的就是本机上的一个文件,和 https:/data: 不是一类,别一起拒掉。
@@ -124,19 +125,6 @@ function samePathPart(left: string, right: string, root: AbsoluteParts): boolean
   return root.prefix === '/' ? left === right : left.toLowerCase() === right.toLowerCase();
 }
 
-/** 承载文档是否在工作区之外 —— 调用方据此决定走 readFile 还是 readExternalFile。 */
-export function isOutsideWorkspace(
-  workspacePath: string | undefined,
-  filePath: string
-): boolean {
-  const containing = splitAbsolutePath(filePath);
-  if (!containing) return false;
-  const root = workspacePath ? splitAbsolutePath(workspacePath) : null;
-  // 判断不了就按「在圈里」处理,走那条更保守的读取路径。
-  if (!root) return false;
-  return !isUnderRoot(containing, root);
-}
-
 /**
  * `file:///Users/me/a.png` → `/Users/me/a.png`,`file:///C:/x/a.png` → `C:/x/a.png`。
  * 不是 file: URL 返回 null(调用方据此区分「不认识的协议」和「解析失败」)。
@@ -161,5 +149,5 @@ function parseFileUrl(input: string): string | null {
     decoded = rest;
   }
   // `/C:/x` 这种带盘符的,去掉前导斜杠还原成 `C:/x`。
-  return /^\/[A-Za-z]:\//.test(decoded) ? decoded.slice(1) : decoded;
+  return dropDriveSlash(decoded);
 }

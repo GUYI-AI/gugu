@@ -678,7 +678,7 @@ describe('schedules of agent tasks', () => {
   it('starts when a schedule belongs to an archived task, named by its archived identity', async () => {
     const env = { GUGU_HOME: await mkdtemp(join(tmpdir(), 'scheduler-archived-task-')) };
     try {
-      // A bound task carries no pending-bind name: its one name is the roster identity's, here archived with the task.
+      // The row under it has no name of its own: the task is named by the roster identity, here archived with it.
       await createAgent({ name: 'Archived helper', agent_type: 'claude-code', path: '/w', prompt: '', gugu_user_id: 'agent-archived' }, env);
       await updateAgent({ guguUserId: 'agent-archived' }, {
         cache: { emdash_session_id: 'archived-session', sessionpage_owner_user_id: 'owner-1' },

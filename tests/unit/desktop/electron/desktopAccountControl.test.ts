@@ -2,11 +2,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { followDesktopControl, grantIfSignedOut, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
+import { followDesktopControl, grantIfSignedOut, takingNotices, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, signOutAlone, signOutStored } from '../../../../apps/desktop/electron/server/desktop-account-control'
 
 const serving = Promise.resolve({ ready: true as const, socket: '/run/pty-attach.sock' })
 
 async function* lines(...values: string[]): AsyncGenerator<string> { for (const value of values) yield value }
+
+const answers = {
+  'voice-call': async () => ({ delivered: true }), 'device-slept': async () => ({}), 'host-resumed': async () => ({}),
+  'busy-sessions': async () => ({ sessions: [] }), 'stop-terminals': async () => ({ running: null }),
+}
 
 // The account process stops itself through its own stop, never a signal to itself: on Windows process.kill(own pid) is
 // TerminateProcess(1), which skipped every handler and left the process with exit code 1 where Mac and Linux exit 143.
@@ -17,7 +22,7 @@ describe('the desktop account process control channel', () => {
   it('stops through the process stop when the window closes the channel', async () => {
     const kill = vi.spyOn(process, 'kill')
     const stop = vi.fn()
-    await followDesktopControl(lines(), stop)
+    await followDesktopControl(lines(), stop, answers, () => {})
     expect(stop).toHaveBeenCalledOnce()
     expect(kill).not.toHaveBeenCalled()
   })
@@ -91,10 +96,31 @@ describe('the desktop account process control channel', () => {
     expect(lines).toEqual(['{"event":"ready","socket":"/run/pty-attach.sock"}\n', '{"event":"failed","error":"EADDRINUSE"}\n', '{"event":"device","deviceId":"device-a"}\n'])
   })
 
-  it('refuses any command: a sign-out is no command of a running process', async () => {
+  it('refuses any other command: a sign-out is no command of a running process', async () => {
     const stop = vi.fn()
-    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop)).rejects.toThrow('unknown command sign-out')
+    await expect(followDesktopControl(lines('{"op":"sign-out"}'), stop, answers, () => {}))
+      .rejects.toThrow('unknown command sign-out')
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('hands a command\'s own fields to its answer', async () => {
+    const written: string[] = []
+    const voice = vi.fn(async (_command: object) => ({ delivered: false }))
+    await followDesktopControl(lines('{"op":"voice-call","id":"one","sessionId":"s","active":true,"callId":"c"}'), vi.fn(), { ...answers, 'voice-call': voice }, line => { written.push(line) })
+    await vi.waitFor(() => expect(written).toEqual(['{"event":"voice-call","id":"one","delivered":false}\n']))
+    expect(voice).toHaveBeenCalledWith({ op: 'voice-call', id: 'one', sessionId: 's', active: true, callId: 'c' })
+  })
+
+  it('answers a command on the report channel by its id, a failure as its error', async () => {
+    const written: string[] = []
+    let calls = 0
+    const busy = async () => { calls += 1; if (calls === 2) throw new Error('cannot count'); return { sessions: ['s'] } }
+    await followDesktopControl(lines('{"op":"busy-sessions","id":"one"}', '{"op":"busy-sessions","id":"two"}'), vi.fn(), { ...answers, 'busy-sessions': busy }, line => { written.push(line) })
+    await vi.waitFor(() => expect(written).toHaveLength(2))
+    expect(written.map(line => JSON.parse(line))).toEqual([
+      { event: 'busy-sessions', id: 'one', sessions: ['s'] },
+      { event: 'busy-sessions', id: 'two', error: 'cannot count' },
+    ])
   })
 
   // The window reads nothing in the account's directory (design §15.1): the process says when it needs a grant.
@@ -111,6 +137,21 @@ describe('the desktop account process control channel', () => {
     expect(reports).toHaveLength(1)
   })
 
+  // The window can be drawn differently at any time, also while this process waits (offline) for its grant.
+  it('takes what the window is drawn in wherever it comes, never as the grant or a command', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
+    const taken: unknown[] = [], answered: unknown[] = [], stop = vi.fn()
+    const dark = { locale: 'en-US', dark: true }, light = { locale: 'zh-CN', dark: false }
+    const control = takingNotices(lines(JSON.stringify({ op: 'appearance', appearance: dark }), '{"op":"grant","grant":"device-code-0123456789"}',
+      '{"op":"keys","id":"k1","result":"opened"}', JSON.stringify({ op: 'appearance', appearance: light })), { appearance: appearance => taken.push(appearance), keys: answer => answered.push(answer) })
+    await expect(grantIfSignedOut(control, dir, () => undefined)).resolves.toBe('device-code-0123456789')
+    expect(taken).toEqual([dark])
+    await followDesktopControl(control, stop, answers, () => {})
+    expect(taken).toEqual([dark, light])
+    expect(answered).toEqual([{ op: 'keys', id: 'k1', result: 'opened' }])
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
   it('has nothing to sign in for when the window goes before the grant, and refuses another line in its place', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-control-'))
     await expect(grantIfSignedOut(lines(), dir, () => undefined)).resolves.toBeNull()
@@ -122,12 +163,11 @@ describe('the desktop account process control channel', () => {
     await expect(grantIfSignedOut(lines('{"op":"sign-out"}'), dir, () => undefined)).rejects.toThrow('expected a grant, got sign-out')
   })
 
-  it('reads the window\'s first line: an account process with its key, or a sign-out process that needs none', () => {
+  it('reads the window\'s first line: an account process, or a sign-out process with its generation', () => {
     const directory = path.join(os.tmpdir(), 'userData', 'accounts', 'acct-a')
-    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, key: 'k' }))).toEqual({ account: 'acct-a', directory, key: 'k' })
-    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true, generation: 'g1' }))).toEqual({ account: 'acct-a', directory, key: null, generation: 'g1' })
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, appearance: { locale: 'en-US', dark: true } }))).toEqual({ account: 'acct-a', directory, signOut: null, appearance: { locale: 'en-US', dark: true } })
+    expect(parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true, generation: 'g1' }))).toEqual({ account: 'acct-a', directory, signOut: { generation: 'g1' } })
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory, signOut: true }))).toThrow('names its generation')
-    expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory }))).toThrow('no secret key')
     expect(() => parseDesktopAccountInput(JSON.stringify({ account: 'acct-a', directory: path.join(os.tmpdir(), 'elsewhere', 'acct-a'), signOut: true }))).toThrow('not the account\'s session directory')
   })
 })

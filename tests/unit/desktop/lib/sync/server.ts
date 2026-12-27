@@ -1,5 +1,5 @@
 /**
- * A small model of the server for the table's property tests: the rules of gugu-supabase's list row (my_list, the
+ * A small model of the server for the table's property tests: the rules of gugu-backend's list row (my_list, the
  * per-seat list_v, the group's head_seq) over one person's conversations. Every action returns the events it sends,
  * in the wire shape, so the parsers are under test too.
  */

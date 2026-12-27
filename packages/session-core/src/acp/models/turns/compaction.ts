@@ -29,7 +29,11 @@ export const transcriptCompactionSchema = z.object({
   id: z.string(),
   /** Stable order within the owning turn, assigned once by the reducer. */
   seq: z.number().int(),
-  /** 协议给的那次压缩的 id，续报靠它对上号。 */
+  /**
+   * 这次压缩在 agent 自己记录里的 id,记录和日志都按它对上号(`journal-v2.ts` 的引用、`runtime-turn.ts` 的身份键)。
+   * 协议给的实体 id 只管续报落回同一行(在 `id` 里);agent 说了记录里是哪一行(`recordId`),就换成那一行的 id ——
+   * claude 适配器的实体 id 是 `compacting` 状态帧的 uuid,哪份记录里都没有(gugu-dev#2927)。
+   */
   compactionId: z.string(),
   status: compactionStatusSchema,
   /** 摘要正文，流式补齐；没有也正常（agent 可以只报边界不给摘要）。 */

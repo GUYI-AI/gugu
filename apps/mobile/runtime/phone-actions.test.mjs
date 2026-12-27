@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
+import { setPhoneLocale } from './phone-text.mjs'
+import { buildSessionDirectEnvelope, readDeliveryEnvelope } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 
 async function fixture(nativeOverride) {
   const ownerId = randomUUID()
@@ -12,7 +14,7 @@ async function fixture(nativeOverride) {
   const writes = []
   let revoked = false
   const api = await createPhoneActionRuntime({ ownerId, store,
-    cloud: { rpc: async (_schema, _name, args) => [{ id: args.p_message_id }] }, emit: () => {}, sendSession: async () => {}, getManifest: () => [],
+    cloud: { rpc: async (_schema, _name, args) => [{ id: args.p_message_id }] }, emit: () => {}, deliverAskerNotices: () => {}, getManifest: () => [],
     nativeCall: async (name, args, _signal, metadata) => {
       if (nativeOverride) return nativeOverride(name, args, _signal, metadata)
       if (name === 'permissions.check' || name === 'permissions.preflight') return revoked ? { ok: false, code: 'not_granted', message: '撤权' } : { ok: true }
@@ -25,6 +27,82 @@ async function fixture(nativeOverride) {
   const args = { title: '会议', start: '2026-10-20T20:00:00+08:00', end: '2026-10-20T21:00:00+08:00' }
   return { ownerId, agent, job, state, writes, api, call, args, revoke: () => { revoked = true } }
 }
+
+test('the owner is asked in the App language', async () => {
+  for (const [language, title, until, names] of [
+    ['zh-CN', /^要在手机日历里建「会议」（10月2[01]日 \d\d:00 – \d\d:00）吗？$/, /^确认有效期至 \d+月\d+日 \d\d:\d\d$/, ['允许这一次', '取消']],
+    ['en-US', /^Create "会议" \(Oct 2[01], \d\d:00 – \d\d:00\) in the phone's calendar\?$/, /^You can confirm until [A-Z][a-z]{2} \d+, \d\d:\d\d$/, ['Allow once', 'Cancel']],
+  ]) {
+    setPhoneLocale(language)
+    const f = await fixture()
+    await f.call.execute('ask', { name: 'calendar.events.create', args: f.args })
+    const [asked] = f.api.settlements(f.agent)
+    assert.match(asked.title, title)
+    assert.match(asked.description, until)
+    assert.deepEqual(JSON.parse(asked.detail), f.args) // only what was handed to the action
+    assert.deepEqual(asked.options.map((option) => option.name), names)
+    const remote = await f.api.runDeviceAction('calendar.events.create', f.args, { callId: 'remote' })
+    assert.equal(remote.code, 'needs_confirmation')
+    assert.match(remote.confirm.question, title)
+  }
+  setPhoneLocale('zh-CN')
+})
+
+test('an action without parameters is asked with no command block', async () => {
+  const f = await fixture()
+  await f.call.execute('ask', { name: 'location.current', args: {} })
+  const [asked] = f.api.settlements(f.agent)
+  assert.ok(asked.title)
+  assert.equal(asked.detail, undefined)
+})
+
+test('the agent that asked is owed a sentence a person can read, with the result beside it', async () => {
+  setPhoneLocale('zh-CN')
+  let broken = false
+  const f = await fixture((name) => name !== 'phone.native' ? { ok: true } : broken ? { ok: false, code: 'execution_failed', message: 'calendar is read-only' } : { ok: true, data: { event_id: '42' } })
+  const sourceMessageId = randomUUID() // as a session-direct route holds it
+  f.job.route = { kind: 'session-direct', caller: { sessionId: 'asker' }, sourceMessageId }
+  const ask = async (callId, job = f.job) => {
+    const call = f.api.tools({ agent: f.agent, job }).find((tool) => tool.name === 'phone_call')
+    const asked = await call.execute(callId, { name: 'calendar.events.create', args: f.args })
+    return f.state.confirmations[asked.details.confirmation_id]
+  }
+  const answer = async (pending, optionId) => {
+    let job
+    await f.api.respond(f.agent, { itemId: pending.id, kind: 'permission', optionId }, { kind: 'native-ui', ownerId: f.ownerId }, async (admitted) => { job = admitted })
+    await f.api.runConfirmation(f.agent, job)
+    return job
+  }
+  const owed = (pending, ending, result) => {
+    const { text, context, status } = pending.askerNotice
+    assert.equal(status, 'pending')
+    const read = readDeliveryEnvelope(buildSessionDirectEnvelope({ senderSessionId: f.agent.sessionId, senderTitle: '手机', messageId: randomUUID(), content: text, at: 'now', context }))
+    assert.match(read.body, /^手机上问过：要在手机日历里建「会议」（[^）]+）吗？/)
+    assert.ok(read.body.endsWith(ending), read.body)
+    assert.doesNotMatch(read.body, /[{}]|event_id|Phone action/)
+    assert.match(read.segments[0].facts.messageContext, result)
+  }
+  let answering
+  for (const [callId, optionId, ending, result] of [
+    ['yes', 'approve', '已允许，并已做完。', /"ok":true,.*"event_id":"42"/],
+    ['no', 'cancel', '已拒绝，没有执行。', /"code":"cancelled"/],
+    ['fails', 'approve', '已允许，但没做成。', /"message":"calendar is read-only"/],
+  ]) {
+    broken = callId === 'fails'
+    const pending = await ask(callId)
+    answering = await answer(pending, optionId)
+    owed(pending, ending, result)
+  }
+  broken = false
+  // Asked again while the phone was explaining an answer: still owed to the same agent.
+  const again = await ask('again', answering)
+  await answer(again, 'approve')
+  owed(again, '已允许，并已做完。', /"ok":true/)
+  const late = await ask('late')
+  late.expiresAt = new Date(Date.now() - 1).toISOString()
+  await f.api.reconcile()
+  owed(late, '确认过期了，没有执行。', /"code":"expired"/)
+})
 
 test('models cannot manufacture approval and valid writes create a task settlement without sending a DM', async () => {
   const f = await fixture()

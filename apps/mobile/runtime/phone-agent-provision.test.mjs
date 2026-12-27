@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
+import { setPhoneLocale } from './phone-text.mjs'
 
 const ownerId = '8aa10e91-2d5f-4b8a-bf46-70154795a118'
 const agentId = '59c63835-7f9b-463b-9576-7b54ee14f031'
@@ -37,7 +38,7 @@ function fixture(status) {
     tick: async () => {}, admit: async () => {}, publish: () => {},
     snapshot: (entry) => ({ agent_user_id: entry.agentUserId, birth_group: entry.birthGroup }),
   })
-  return { provision, calls, agent }
+  return { provision, calls, agent, store }
 }
 
 for (const status of ['joined', 'pending_approval']) {
@@ -70,4 +71,27 @@ test('creation outside a group does not request membership', async () => {
   await fx.provision('no-group-1043', { prompt: 'Create task' })
   assert.equal(fx.calls.some(([, name]) => name === 'add_group_agent'), false)
   assert.equal(fx.agent.birthGroup, undefined)
+})
+
+const blueprints = (fx) => fx.calls.filter(([, name]) => name === 'start_agent_provision_operation').map(([, , args]) => args.p_blueprint)
+
+test('the agent greets in the App language of its creation, also when a retry comes after a change', async (t) => {
+  t.after(() => setPhoneLocale('zh-CN'))
+  setPhoneLocale('en-US')
+  const fx = fixture('denied'), action = { prompt: 'Create task' }
+  await fx.provision('greeting', action)
+  delete fx.store.state.requests.greeting.result // The answer was lost before it was saved.
+  setPhoneLocale('zh-CN')
+  await fx.provision('greeting', action)
+  assert.deepEqual(blueprints(fx).map(({ locale }) => locale), ['en-US', 'en-US'])
+  assert.deepEqual(...blueprints(fx))
+})
+
+test('a creation saved before the upgrade is retried exactly as it was sent', async () => {
+  const fx = fixture('denied'), action = { prompt: 'Create task' }
+  await fx.provision('saved-earlier', action)
+  const saved = fx.store.state.requests['saved-earlier']
+  delete saved.result; delete saved.locale
+  await fx.provision('saved-earlier', action)
+  assert.equal(Object.hasOwn(blueprints(fx)[1], 'locale'), false)
 })

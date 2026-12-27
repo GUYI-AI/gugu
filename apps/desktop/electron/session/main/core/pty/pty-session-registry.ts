@@ -11,7 +11,8 @@ import type { ProviderBlocker, ProviderReviewGate } from '@shared/core/sessions/
 
 export interface PtySessionMetadata {
   providerId?: AgentProviderId;
-  title?: string;
+  /** A plain terminal's own name. A session's terminal carries none: its name is read by the listing source (resource-sampler.ts). */
+  terminalName?: string;
   /**
    * 这一发新起了 agent 进程的时刻。接回一个早已在跑的 tmux 会话时不填 —— 那个进程何时起的这边不知道,
    * 它屏幕上的东西(比如提问选择器)都还在。

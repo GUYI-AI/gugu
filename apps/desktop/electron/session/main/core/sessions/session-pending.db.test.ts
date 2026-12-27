@@ -29,10 +29,25 @@ describe('session_pending store', () => {
     fixture.sqlite.exec(`
       INSERT INTO workspaces (id, type, kind, location, path, key) VALUES ('root', 'local', 'project-root', 'local', '/repo', 'root');
       INSERT INTO projects (id, name, path, repository_workspace_id) VALUES ('p', 'P', '/repo', 'root');
-      INSERT INTO sessions (id, project_id, workspace_id, title) VALUES ('s', 'p', 'root', 'T');
+      INSERT INTO sessions (id, project_id, workspace_id, title, runtime) VALUES ('s', 'p', 'root', 'T', 'acp');
     `);
   });
   afterEach(() => { fixture.close(); mocks.db = undefined; });
+
+  it('reads the leg of the session for eager rows: a terminal steers a human DM in, a chat-UI session holds it; no leg throws', () => {
+    fixture.db.update(sessions).set({ runtime: 'pty' }).where(eq(sessions.id, 's')).run();
+    const dm = { agentUserId: 'agent', row: { id: 'dm-1', chatId: 'dm', seq: 1, chatKind: 'dm', senderUserId: 'owner', senderType: 'human' } as never };
+    const { seq } = enqueuePending({ sessionId: 's', text: 'hi', kind: 'inbox-batch', sources: [dm] });
+    expect(lifeStore.pending('s').eager).toEqual([seq]);
+    fixture.db.update(sessions).set({ runtime: 'acp' }).where(eq(sessions.id, 's')).run();
+    expect(lifeStore.pending('s').eager).toEqual([]);
+    // A row that left the runtime out is a fault, not a terminal.
+    fixture.db.update(sessions).set({ runtime: null }).where(eq(sessions.id, 's')).run();
+    expect(() => lifeStore.pending('s')).toThrow(/has no leg/);
+    fixture.db.update(sessions).set({ runtime: 'other' }).where(eq(sessions.id, 's')).run();
+    expect(() => lifeStore.pending('s')).toThrow(/has no leg/);
+    expect(() => lifeStore.pending('missing')).toThrow(/has no leg/);
+  });
 
   it('inserts once; the same message id returns the existing row without a second body', () => {
     const first = enqueuePending({ sessionId: 's', messageId: 'm1', text: 'hello', kind: 'ordinary' });
@@ -45,7 +60,7 @@ describe('session_pending store', () => {
   it.each([2, 3])('gives %i recipients independent local bodies for one cloud message', (count) => {
     const recipients = Array.from({ length: count }, (_, i) => `recipient-${i}`);
     const pending = recipients.map((sessionId, i) => {
-      fixture.sqlite.prepare("INSERT INTO sessions (id, project_id, workspace_id, title) VALUES (?, 'p', 'root', 'Recipient')").run(sessionId);
+      fixture.sqlite.prepare("INSERT INTO sessions (id, project_id, workspace_id, title, runtime) VALUES (?, 'p', 'root', 'Recipient', 'acp')").run(sessionId);
       const input = { sessionId, text: `for agent ${i}`, kind: 'inbox-batch' as const,
         sources: [{ ...source('cloud-message'), agentUserId: `agent-${i}` }] };
       const row = enqueuePending(input);
@@ -108,8 +123,8 @@ describe('session_pending store', () => {
     // Read-only schema inspection of 1131.1 confirmed migration timestamp 1793440000001 (0044).
     fixture = await openFixture('empty', { through: '0044_session_pending' });
     mocks.db = fixture.db;
-    fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('root','local','project-root','local','/repo','root'); INSERT INTO projects (id,name,path,repository_workspace_id) VALUES ('p','P','/repo','root'); INSERT INTO sessions (id,project_id,workspace_id,title) VALUES ('s','p','root','T')");
-    fixture.sqlite.exec("INSERT INTO sessions (id, project_id, workspace_id, title) VALUES ('other', 'p', 'root', 'Other'); INSERT INTO messages (id, session_id, content, sender, metadata) VALUES ('cloud-message', 'other', 'legacy', 'user', '{\"kind\":\"inbox-batch\"}'); INSERT INTO session_pending (session_id, message_id, kind, state) VALUES ('other', 'cloud-message', 'inbox-batch', 'accepted')");
+    fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('root','local','project-root','local','/repo','root'); INSERT INTO projects (id,name,path,repository_workspace_id) VALUES ('p','P','/repo','root'); INSERT INTO sessions (id,project_id,workspace_id,title,runtime) VALUES ('s','p','root','T','acp')");
+    fixture.sqlite.exec("INSERT INTO sessions (id, project_id, workspace_id, title, runtime) VALUES ('other', 'p', 'root', 'Other', 'acp'); INSERT INTO messages (id, session_id, content, sender, metadata) VALUES ('cloud-message', 'other', 'legacy', 'user', '{\"kind\":\"inbox-batch\"}'); INSERT INTO session_pending (session_id, message_id, kind, state) VALUES ('other', 'cloud-message', 'inbox-batch', 'accepted')");
     fixture.sqlite.prepare('UPDATE messages SET metadata = ? WHERE id = ?').run(JSON.stringify({ kind: 'inbox-batch', sources: [source('cloud-message')] }), 'cloud-message');
     fixture.sqlite.exec("INSERT INTO session_pending_source (seq, session_id, source_message_id) SELECT seq, 'other', 'cloud-message' FROM session_pending WHERE session_id = 'other'");
     await initializeDatabase(fixture.sqlite);

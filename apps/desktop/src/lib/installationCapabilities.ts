@@ -40,6 +40,13 @@ export function useCapability(name: InstallationCapability): boolean {
   return useSyncExternalStore(subscribeInstallationCapabilities, () => hasCapability(name))
 }
 
+const NOTHING: ReadonlySet<string> = new Set()
+/** Everything this installation offers, empty until it has answered; re-renders when the answer arrives. */
+export function useCapabilitySet(): ReadonlySet<string> {
+  ensureCapabilitiesRead()
+  return useSyncExternalStore(subscribeInstallationCapabilities, () => installationCapabilities()?.capabilities ?? NOTHING)
+}
+
 /** Whether this installation offers `name`, or null while it has not answered yet; re-renders when the answer arrives. */
 export function useCapabilityAnswer(name: InstallationCapability): boolean | null {
   ensureCapabilitiesRead()

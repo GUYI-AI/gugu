@@ -144,7 +144,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     overrides['@main/core/agents/fork-legs'] = { loadAcpForkHandshakes: async () => record('forks') }
     overrides['../../foundation/egress/harness-proxy'] = { resolveSystemProxy: async () => record('proxy') }
     overrides['@main/core/resource-monitor/resource-sampler'] = { reconcileResourceSampler: async () => record('sampler') }
-    overrides['@main/core/dependencies/mise-installer'] = { warmBundledMise: async () => record('warm') }
     overrides['@main/core/dependencies/dependency-managers'] = { ensureAgentDependenciesProbed: discover }
     overrides['./core/agent-status/resume-host-update'] = { resumeHostUpdate: resume }
     overrides['@main/core/install-database-maintenance'] = {
@@ -244,7 +243,7 @@ describe('real session host boot entry', () => {
     try {
       sqlite.exec(`CREATE TABLE editor_buffers (
         id TEXT PRIMARY KEY, project_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
-        file_path TEXT NOT NULL, content TEXT NOT NULL, updated_at INTEGER NOT NULL
+        file_path TEXT NOT NULL, content TEXT NOT NULL, updated_at INTEGER NOT NULL, base TEXT, base_id TEXT
       )`)
       const db = drizzle(sqlite, { schema })
       const serviceFile = path.resolve(__dirname, '../../../../apps/desktop/electron/session/main/core/editor/editor-buffer-service.ts')
@@ -261,8 +260,8 @@ describe('real session host boot entry', () => {
         require: (id: string) => imports[id] ?? requireBuiltin(id),
       })
       const editor = new serviceModule.exports.EditorBufferService()
-      await editor.saveBuffer('project', 'workspace', 'old.txt', 'unsaved text absent from disk')
-      await editor.saveBuffer('project', 'workspace', 'recent.txt', 'recent unsaved text')
+      await editor.saveBuffer('project', 'workspace', 'old.txt', 'unsaved text absent from disk', null, null)
+      await editor.saveBuffer('project', 'workspace', 'recent.txt', 'recent unsaved text', null, null)
       sqlite.prepare('UPDATE editor_buffers SET updated_at = ? WHERE file_path = ?')
         .run(Date.now() - 8 * 24 * 60 * 60 * 1000, 'old.txt')
 
@@ -271,12 +270,12 @@ describe('real session host boot entry', () => {
       })
 
       expect(await editor.listBuffers('project', 'workspace')).toEqual(expect.arrayContaining([
-        { filePath: 'old.txt', content: 'unsaved text absent from disk' },
-        { filePath: 'recent.txt', content: 'recent unsaved text' },
+        { filePath: 'old.txt', content: 'unsaved text absent from disk', baseId: null, base: null },
+        { filePath: 'recent.txt', content: 'recent unsaved text', baseId: null, base: null },
       ]))
       await editor.clearBuffer('project', 'workspace', 'old.txt')
       expect(await editor.listBuffers('project', 'workspace')).toEqual([
-        { filePath: 'recent.txt', content: 'recent unsaved text' },
+        { filePath: 'recent.txt', content: 'recent unsaved text', baseId: null, base: null },
       ])
     } finally { sqlite.close() }
   })
@@ -321,7 +320,7 @@ describe('real session host boot entry', () => {
         inspect: async () => {
           try {
             await updateStarted.promise
-            expect(order).toEqual(['life', 'names', 'forks', 'proxy', 'rpc', 'sampler', 'warm', 'discover', 'resume'])
+            expect(order).toEqual(['life', 'names', 'forks', 'proxy', 'rpc', 'sampler', 'discover', 'resume'])
           } finally { update.resolve() }
         },
       })

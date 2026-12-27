@@ -31,7 +31,8 @@ vi.mock('@renderer/features/sidebar/with-mounted-session', () => ({ withMountedS
 vi.mock('@renderer/features/sidebar/sidebar-session-item', () => ({ openSidebarSession: () => undefined }))
 vi.mock('@/components/session-watch/StatusGlyph', () => ({ SessionAvatar: () => <span /> }))
 
-import { OneListSessionRow } from '@renderer/features/sidebar/one-list-session-row'
+import { FreshAgentRow } from '@/components/chat/chatList/FreshAgentRow'
+import { OneListSessionMenu, OneListSessionRow } from '@renderer/features/sidebar/one-list-session-row'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
@@ -54,21 +55,23 @@ afterEach(() => {
   host.remove()
 })
 
-async function openMenu(): Promise<HTMLElement[]> {
-  root.render(
-    <SessionLocalizationProvider>
-      <OneListSessionRow projectId="workspace" sessionId="task-1" />
-    </SessionLocalizationProvider>
-  )
-  await until('task row mounted', () => host.querySelector('[data-task-row="task-1"]') !== null)
-  host.querySelector<HTMLElement>('[data-task-row="task-1"]')!
+const row = <OneListSessionRow projectId="workspace" sessionId="task-1" />
+/** The same agent while it is newer than every conversation: the chat list draws it (SidebarFreshAgent). */
+const freshRow = <FreshAgentRow agent={{ sessionId: 'task-1', agentUserId: null, title: 'Task one', time: 0, lit: false, open: () => {},
+  menu: (at, onClose) => <OneListSessionMenu projectId="workspace" sessionId="task-1" at={at} onClose={onClose} /> }} />
+
+async function openMenu(drawn = row): Promise<HTMLElement[]> {
+  root.render(<SessionLocalizationProvider>{drawn}</SessionLocalizationProvider>)
+  const at = '[data-task-row="task-1"], [data-fresh-agent-row="task-1"]'
+  await until('task row mounted', () => host.querySelector(at) !== null)
+  host.querySelector<HTMLElement>(at)!
     .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))
   await until('context menu items render', () => document.querySelectorAll('[role="menuitem"]').length > 0)
   return Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
 }
 
-it('right click offers the session menu this row can act on: rename, archive, copy id, open in a window', async () => {
-  const items = await openMenu()
+it.each([['below the conversations', row], ['newer than every conversation', freshRow]])('right click offers the session menu this row can act on: rename, archive, copy id, open in a window: %s', async (_where, drawn) => {
+  const items = await openMenu(drawn)
   expect(items.map((item) => item.dataset.testid)).toEqual([
     'one-list-task-menu-rename',
     'one-list-task-menu-archive',
@@ -77,8 +80,8 @@ it('right click offers the session menu this row can act on: rename, archive, co
   ])
 })
 
-it('archive runs the one archive flow on this row\'s task, mounting it first', async () => {
-  const items = await openMenu()
+it.each([['below the conversations', row], ['newer than every conversation', freshRow]])('archive runs the one archive flow on this row\'s task, mounting it first: %s', async (_where, drawn) => {
+  const items = await openMenu(drawn)
   await userEvent.click(items.find((item) => item.dataset.testid === 'one-list-task-menu-archive')!)
   expect(withMountedSession).toHaveBeenCalledWith('workspace', 'task-1', expect.any(Function))
   expect(requestArchiveSession).toHaveBeenCalledWith({ sessionId: 'task-1' })

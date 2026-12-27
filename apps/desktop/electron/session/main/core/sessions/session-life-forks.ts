@@ -1,6 +1,7 @@
 import type { Hold, Receipt, Seq } from '@gugu/core/local/session-life/types';
 import type { LifeStore } from './session-life';
-import { pendingView, revisedDelivery, stoppedDelivery, type PendingRow } from './session-life-adapter';
+import { pendingView, revisedDelivery, stoppedDelivery, type LegAdapter, type PendingRow } from './session-life-adapter';
+import { storedRuntime } from './session-row-readers';
 import type { EnqueuePending } from './session-pending';
 
 /**
@@ -54,6 +55,14 @@ export function openRuntimeFork(fork: RuntimeFork): void {
 }
 
 export function runtimeFork(forkId: string): RuntimeFork | null { return records.get(forkId)?.fork ?? null; }
+/** The leg a session runs on, decided here alone: a side chat is always ACP, a persisted session runs on its stored
+ * runtime. Every writer sets it (migration 0066 filled the old rows), so a missing row or column is a fault. */
+export function sessionLeg(sessionId: string): LegAdapter['leg'] {
+  if (runtimeFork(sessionId)) return 'acp';
+  const runtime = storedRuntime(sessionId);
+  if (runtime !== 'acp' && runtime !== 'pty') throw new Error(`Session ${sessionId} has no leg (runtime ${runtime})`);
+  return runtime;
+}
 export function runtimeForkInput(forkId: string, messageId: string): PendingRow | undefined {
   return records.has(forkId) ? rowsOf(forkId).find(row => row.message.id === messageId) : undefined;
 }
@@ -65,7 +74,7 @@ export function runtimeForksOf(parentId: string): readonly string[] {
 export const forkStore: LifeStore = {
   // A side chat always branches from its parent's native session.
   read(forkId) { return { archived: false, hold: record(forkId).hold, resumes: true }; },
-  pending: forkId => pendingView(rowsOf(forkId)),
+  pending: forkId => pendingView(rowsOf(forkId), sessionLeg(forkId)),
   row: (forkId, seq) => entry(forkId, seq).row,
   unaccepted: forkId => rowsOf(forkId).filter(row => row.state !== 'accepted'),
   enqueue(input: EnqueuePending) {

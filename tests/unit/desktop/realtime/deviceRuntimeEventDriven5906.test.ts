@@ -10,7 +10,6 @@ import {
   type DeviceHeartbeatTableClient,
   type DeviceRuntimeIdentityClient,
 } from '@gugu/core'
-import { runDueScheduledTasks, type AgentScheduledTaskRow } from '@gugu/core/cloud/agentScheduledTasks'
 import {
   createTestLocalAgent,
   deviceCommandRow,
@@ -78,7 +77,7 @@ const resolverFor = (env: NodeJS.ProcessEnv, client: CountingClient) => createLo
   deviceKind: 'desktop',
   getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
   heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
-  capabilities: async () => ({ terminals: [], runtimes: [] }),
+  capabilities: () => ({ runtimes: [] }),
   machineIdentifier: () => MACHINE_ID,
   env,
   warn: () => undefined,
@@ -98,13 +97,13 @@ function startedHost(
     // 让孤儿恢复闸每个监督 tick 都开(默认 60 s),否则「放回触发取」那条要等一分钟。
     orphanRecoveryIntervalMs: 0,
     machineIdentifier: () => MACHINE_ID,
-    capabilities: { terminals: [], runtimes: [] },
+    capabilities: { runtimes: [] },
     authProvider: { getAuth: async () => ({ accessToken: 'token', userId: USER_ID }) },
     makeIdentityClient: () => client as unknown as DeviceRuntimeIdentityClient,
     resolveDeviceId: resolverFor(env, client),
     runtimeBridge: {
       create: async () => {},
-      injectAgentInbox: async () => 'accepted' as const,
+      injectAgentInbox: async () => 'enqueued' as const,
       stop: async () => {},
     },
     subscribeCommandWake: ({ onCommand, onSubscribed, onSubscriptionLost }) => {
@@ -166,6 +165,30 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     expect(client.count(LEASE)).toBe(0)
     expect(client.count(FETCH)).toBe(0)
     await expect(host.tickOnce()).resolves.toEqual({ skipped: true })
+  })
+
+  // Q-0166: the product's own relaunch after the first sign-in stops this host while its first tick is still registering
+  // the device. The stop reads the owner and the device once that tick has landed, so the device is marked offline;
+  // ❌ "no device published", with this instance's row left behind keeping the next process from saying offline.
+  test('a stop that comes while the first tick registers the device still marks the device offline', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-stop-registering-')
+    const client = newClient()
+    const resolving = Promise.withResolvers<void>()
+    const registered = Promise.withResolvers<void>()
+    const resolve = resolverFor(env, client)
+    const warn = vi.fn()
+    const { host } = startedHost(env, client, {
+      resolveDeviceId: async (input) => { resolving.resolve(); await registered.promise; return resolve(input) },
+      warn,
+    })
+    host.start()
+    await resolving.promise
+    const stopping = host.stop()
+    registered.resolve()
+    await stopping
+
+    expect(client.offlineUpdates.map(({ deviceId }) => deviceId)).toEqual([DEVICE_ID])
+    expect(warned(warn, 'offline on stop')).toBe(0)
   })
 
   test('quiesces only after owner admission is paused and keeps that owner from renewing', async () => {
@@ -381,12 +404,10 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     const env = await isolatedGuguEnv('gugu-silent-delivery-')
     await createTestLocalAgent(env, {}, { cache: { acp_engine_id: 'codex' }, status: 'active' })
     const client = newClient()
-    const pull = vi.spyOn(inbox, 'pullAgentInbox').mockResolvedValue({ pulled: 1, injected: 1, verdict: 'accepted' })
-    const plan = vi.fn(async () => ({ nextDueAtMs: null }))
+    const pull = vi.spyOn(inbox, 'pullAgentInbox').mockResolvedValue({ pulled: 1, injected: 1, verdict: 'enqueued' })
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     const { host } = startedHost(env, client, {
       superviseIntervalMs: undefined, intervalMs: undefined, orphanRecoveryIntervalMs: undefined,
-      runScheduledTasks: plan,
     })
     try {
       host.start()
@@ -395,7 +416,6 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
       vi.advanceTimersByTime(30_000)
       await waitFor(() => !host.getDebugSnapshot().ticking, 'first empty check')
       expect(client.count(FETCH)).toBe(2)
-      expect(plan).toHaveBeenCalledTimes(2)
       client.add(deviceCommandRow({
         id: 'silent', deviceId: DEVICE_ID, type: 'agent.deliver', createdAt: new Date().toISOString(),
         payload: testAgentDeliverPayload(),
@@ -407,7 +427,6 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
       expect(client.statusOf('silent')).toBe('done')
       expect(pull).toHaveBeenCalledTimes(1)
       expect(host.getDebugSnapshot().commandWakeSubscribed).toBe(true)
-      expect(plan).toHaveBeenCalledTimes(2)
     } finally {
       await host.stop()
       vi.useRealTimers()
@@ -547,20 +566,15 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     expect(() => host.start()).toThrow(/subscribeCommandWake/)
   })
 
-  test('续租不受设备心跳的能力探测闩牵连:探测超时之后 tick 仍被占着,租约照常续', async () => {
-    const env = await isolatedGuguEnv('gugu-5906-lease-latch-')
+  test('tick 被占着的时候,租约照常续', async () => {
+    const env = await isolatedGuguEnv('gugu-5906-lease-occupied-')
     const client = newClient()
-    const warn = vi.fn()
     let release!: () => void
     const occupied = new Promise<void>((resolve) => { release = resolve })
     let occupying = false
-    let hangProbe = false
     const { host } = startedHost(env, client, {
-      warn,
       heartbeatIntervalMs: 20,
       superviseIntervalMs: 60_000,
-      capabilityTimeoutMs: 15,
-      capabilities: () => (hangProbe ? new Promise<never>(() => undefined) : { terminals: [], runtimes: [] }),
       subscribeCommandWake: async () => {
         occupying = true
         await occupied
@@ -570,103 +584,12 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     host.start()
     try {
       await waitFor(() => occupying, 'tick 已被占住')
-      hangProbe = true
-      // 控:闩确实落了 —— 心跳报了能力探测超时;此后心跳那条 flight 不再出门,而 tick 进不来、清不了它。
-      await waitFor(() => warned(warn, 'device capability detection timed out') >= 1, '心跳的能力探测超时')
       const before = client.count(LEASE)
-      await waitFor(() => client.count(LEASE) >= before + 3, '闩落之后租约仍在续')
+      await waitFor(() => client.count(LEASE) >= before + 3, 'tick 占着,租约仍在续')
       expect(host.getDebugSnapshot().ticking).toBe(true)
     } finally {
       release()
       await host.stop()
     }
-  })
-})
-
-describe('#5906 scheduled tasks fire on their due time, not on a tick', () => {
-  const session = (overrides: Partial<AgentScheduledTaskRow>): AgentScheduledTaskRow => ({
-    id: 'task-1',
-    agent_user_id: 'agent-1',
-    owner_user_id: USER_ID,
-    chat_id: 'chat-1',
-    title: null,
-    prompt: 'ping',
-    schedule_kind: 'interval',
-    interval_seconds: 60,
-    enabled: true,
-    next_run_at: null,
-    last_run_at: null,
-    created_at: '2026-09-19T00:00:00.000Z',
-    updated_at: '2026-09-19T00:00:00.000Z',
-    ...overrides,
-  })
-
-  test('到点才扫:挂的是最早到期时刻的一次性定时器', async () => {
-    const env = await isolatedGuguEnv('gugu-5906-sched-')
-    const client = newClient()
-    const runs: number[] = []
-    const startedAt = Date.now()
-    const dueInMs = 120
-    const { host } = startedHost(env, client, {
-      // 监督节拍放到很远,免得它的周期重排混进这条判据。
-      superviseIntervalMs: 60_000,
-      runScheduledTasks: async ({ nowMs }) => {
-        runs.push(nowMs - startedAt)
-        return { nextDueAtMs: runs.length === 1 ? startedAt + dueInMs : null }
-      },
-    })
-    host.start()
-    try {
-      await waitFor(() => runs.length >= 1, '首轮排期')
-      await waitFor(() => runs.length >= 2, '到期时刻的那一轮')
-      expect(runs[1], '不许早于到期时刻').toBeGreaterThanOrEqual(dueInMs - 5)
-      await new Promise((resolve) => setTimeout(resolve, 80))
-      expect(runs, '没有下一个到期时刻 ⇒ 不再扫').toHaveLength(2)
-    } finally {
-      await host.stop()
-    }
-  })
-
-  test('nextDueAtMs 取推进后的排期;到期却没推进成的任务不参与(否则定时器原地空转)', async () => {
-    const nowMs = Date.parse('2026-09-19T12:00:00.000Z')
-    const fired = session({ id: 'fired', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
-    const offline = session({ id: 'offline', agent_user_id: 'agent-offline', next_run_at: '2026-09-19T11:58:00.000Z' })
-    const later = session({ id: 'later', next_run_at: '2026-09-19T12:10:00.000Z' })
-    const result = await runDueScheduledTasks(
-      {
-        listEnabledTasks: async () => [fired, offline, later],
-        resolveAgentDeviceId: async (agentUserId) => (agentUserId === 'agent-offline' ? null : 'device-1'),
-        enqueueAgentDeliver: async () => 'cmd-1',
-        markTaskFired: async () => true,
-      },
-      { ownerUserId: USER_ID, nowMs, newMessageId: () => 'msg-1' },
-    )
-    expect(result.fired).toEqual(['fired'])
-    expect(result.skipped).toEqual([{ taskId: 'offline', reason: 'agent_offline' }])
-    // fired 推进到 12:05,later 在 12:10,offline 仍停在过去 ⇒ 最早的未来时刻是 12:05。
-    expect(result.nextDueAtMs).toBe(Date.parse('2026-09-19T12:05:00.000Z'))
-  })
-
-  test('推进排期是 CAS:别的设备先推进了 ⇒ 这一轮不入队(多台设备在同一个到期时刻醒来)', async () => {
-    const nowMs = Date.parse('2026-09-19T12:00:00.000Z')
-    const due = session({ id: 'due', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
-    const enqueue = vi.fn(async () => 'cmd-1')
-    const seenExpected: Array<string | null> = []
-    const result = await runDueScheduledTasks(
-      {
-        listEnabledTasks: async () => [due],
-        resolveAgentDeviceId: async () => 'device-1',
-        enqueueAgentDeliver: enqueue,
-        markTaskFired: async (_id, _patch, expectedNextRunAt) => {
-          seenExpected.push(expectedNextRunAt)
-          return false
-        },
-      },
-      { ownerUserId: USER_ID, nowMs, newMessageId: () => 'msg-1' },
-    )
-    expect(seenExpected, 'CAS 的期望值就是我们读到的那个排期').toEqual(['2026-09-19T11:59:00.000Z'])
-    expect(result.fired).toEqual([])
-    expect(result.skipped).toEqual([{ taskId: 'due', reason: 'claimed_elsewhere' }])
-    expect(enqueue, '没抢到就不许入队 —— 否则 agent 把同一条定时指令跑两遍').not.toHaveBeenCalled()
   })
 })

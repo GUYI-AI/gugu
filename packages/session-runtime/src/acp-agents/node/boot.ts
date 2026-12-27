@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import os from 'node:os';
 import { acpRuntimeApiContract } from '@gugu/session-core/acp';
-import { AgentPluginHost, type CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
+import { AgentPluginHost, agentHomesHome, type CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
 import {
   createAgentHomeProvisioner,
   createLocalPluginFs,
@@ -61,6 +61,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       const turnCommitted = createEventStreamHost(acpRuntimeApiContract.turnCommitted);
       const promptSteered = createEventStreamHost(acpRuntimeApiContract.promptSteered);
       const forkHandshake = createEventStreamHost(acpRuntimeApiContract.forkHandshake);
+      const agentAsked = createEventStreamHost(acpRuntimeApiContract.agentAsked);
       // #881 Each provider request asks the host for its notice: the host's preparation is in another process.
       const preparationRequested = createEventStreamHost(acpRuntimeApiContract.nativePromptPreparationRequested);
       const preparationSettled = createEventStreamHost(acpRuntimeApiContract.nativePromptPreparationSettled);
@@ -81,7 +82,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
         homeDir,
         // 独立 home:声明了 `configRoot` 的家读写咕咕自己那一份配置根。
         // 没有 GUGU_HOME 时返回 undefined = 整套不启用(❌ 不猜路径)。
-        agentHome: createAgentHomeProvisioner(env.GUGU_HOME, homeDir, env),
+        agentHome: createAgentHomeProvisioner(agentHomesHome(env), homeDir, env),
         resolveProviderEnv: options.resolveProviderEnv,
       });
       const acp = new AcpRuntime({
@@ -105,6 +106,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
         messagePreview: { onChange: event => messagePreviewChanged.emit(undefined, event) },
         onTurnCommitted: (event) => turnCommitted.emit(undefined, event),
         onPromptSteered: (sessionId) => promptSteered.emit(undefined, { sessionId }),
+        onAgentAsked: (sessionId, ask) => agentAsked.emit(undefined, { sessionId, ask }),
         onForkHandshake: (providerId, fork) => forkHandshake.emit(undefined, { providerId, fork }),
       } satisfies AcpRuntimeDeps);
 
@@ -114,11 +116,12 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       scope.add(() => messagePreviewChanged.dispose());
       scope.add(() => promptSteered.dispose());
       scope.add(() => forkHandshake.dispose());
+      scope.add(() => agentAsked.dispose());
       scope.add(() => { preparation.dispose(); preparationRequested.dispose(); preparationSettled.dispose(); });
       scope.add(() => acp.dispose());
       return withValidation(
         acpRuntimeApiContract,
-        createAcpRuntimeController(acp, platformSessionClosed, turnCommitted, conversationActivity, promptSteered, forkHandshake, {
+        createAcpRuntimeController(acp, platformSessionClosed, turnCommitted, conversationActivity, promptSteered, forkHandshake, agentAsked, {
           requested: preparationRequested, settled: preparationSettled, bridge: preparation, messagePreviewChanged,
         }),
         workerValidatePolicy(env)

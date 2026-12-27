@@ -125,8 +125,6 @@ export type ChatView = {
   scrollToItem(id: string, opts?: ScrollToItemOptions): void;
   /** Reveal a loaded item by identity, opening its process and positioning its readable row. */
   revealItem(id: string): boolean;
-  /** Open the folds a loaded item sits in, without moving the reader. */
-  openItem(id: string, opts?: { preserveActivity?: boolean }): boolean;
   /**
    * Prepend older history items without losing scroll position.
    * Pair with `onReachStart` for infinite-scroll pagination.
@@ -157,10 +155,13 @@ export type ChatView = {
   setScrollMode(mode: ScrollMode): void;
   /** Move the internal composer slot without remounting portal contents. */
   setComposerPlacement(placement: ComposerPlacement, opts?: ComposerPlacementOptions): void;
-  /** Find in this conversation, folds included; jumps to the first match from the viewport top down. */
-  find(query: string): ChatFindStatus;
-  /** Next / previous match, wrapping at both ends. */
-  findStep(direction: 'next' | 'prev'): ChatFindStatus;
+  /**
+   * Find in this conversation, folds included; jumps to the first match from the viewport top down.
+   * Reads the rows a few ms at a time between tasks; null when a newer find, step or clear took over first.
+   */
+  find(query: string): Promise<ChatFindStatus | null>;
+  /** Next / previous match, wrapping at both ends; null as for find. */
+  findStep(direction: 'next' | 'prev'): Promise<ChatFindStatus | null>;
   /** Remove the find highlight; folds that find opened stay open. */
   clearFind(): void;
   /**
@@ -241,7 +242,6 @@ export function createChatView(opts: ChatViewOptions): ChatView {
       controls.scrollToItem(id, o);
     },
     revealItem: id => chatFind.revealItem(id),
-    openItem: (id, o) => chatFind.openItem(id, o),
     loadOlder(items) {
       controls.loadOlder(items);
     },

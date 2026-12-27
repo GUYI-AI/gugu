@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb'
-import { emptyConversation } from '../../../../apps/desktop/src/lib/sync/conversation'
+import { emptyConversation } from '@gugu/core/shared/chat-list/conversation'
 import { displayIdentity } from '../../../support/testHarness'
 import { IM_STORE_NAMES, openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { ownDatabases } from '../../../support/ownIndexedDb'

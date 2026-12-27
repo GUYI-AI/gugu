@@ -48,7 +48,8 @@ export interface PromptLibraryActions {
    */
   createPromptFromDraft(draft: PromptFormResult): PromptLibraryPrompt;
   editPrompt(prompt: PromptLibraryPrompt): void;
-  deletePrompt(prompt: PromptLibraryPrompt): void;
+  /** Settles once the library answered; false: it was not deleted, and the person was told. */
+  deletePrompt(prompt: PromptLibraryPrompt): Promise<boolean>;
   /** An App's prompt: edit the person's own version, hide it (with an undo), or go back to the App's. */
   editAppPrompt(prompt: AppPromptRow): void;
   hideAppPrompt(prompt: AppPromptRow): void;
@@ -100,10 +101,14 @@ export function usePromptLibraryActions(store?: Pick<InstalledApps, 'appPrompts'
         onSuccess: (result: PromptFormResult) => save({ ...prompt, ...result }, translate('prompts.updated')),
       });
     },
-    deletePrompt: (prompt) => {
-      deletePrompt(prompt.id)
-        .then(() => showPromptDeleted(prompt, translate('prompts.deleted'), translate('prompts.undo')))
-        .catch((failure: unknown) => toast({ title: String(failure), variant: 'destructive' }));
+    deletePrompt: async (prompt) => {
+      try { await deletePrompt(prompt.id); }
+      catch (failure) {
+        toast({ title: String(failure), variant: 'destructive' });
+        return false;
+      }
+      showPromptDeleted(prompt, translate('prompts.deleted'), translate('prompts.undo'));
+      return true;
     },
     editAppPrompt: (prompt) => {
       showPromptModal({

@@ -15,10 +15,7 @@ export type PendingPrompt = {
   attachments?: ChatAttachment[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
-  /**
-   * 发出的时刻:这一轮唯一的计时起点。真的那一轮开出时带着同一个时刻(`PromptInput.sentAt`),交接时计时不回跳、
-   * 那句话也不跳(同一天)。
-   */
+  /** Position and date of the input, retained when the runtime takes it over. */
   sentAt?: number;
   /** A host queue row: new history (a seed while the session attaches) does not take it, only its own turn does. */
   held?: boolean;
@@ -28,6 +25,7 @@ export type PendingPrompt = {
   delivery?: InputSendStatus;
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
+  /** Where its host's row stands, once this page saw one. */
   hostSequence?: number;
   /** The sender's own copy (a refusal, or an input its host does not hold yet): rebuilt from the outbox, never retained as a host receipt. */
   fromSender?: boolean;
@@ -107,6 +105,17 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
     ? [...turn.items, ...items] : [...items, ...turn.items] };
 }
 
+/**
+ * A page opened during startup or retry may have no sender copy at all. The host already drew its
+ * insert in history. While it is being received, only the untimed header belongs in the live tier.
+ */
+export function startingInsert(turn: TranscriptTurn | undefined): TranscriptTurn | null {
+  const item = turn?.items[0];
+  if (!turn || item?.kind !== 'message' || turn.id !== insertTurnId(item.id)) return null;
+  const delivery = item._meta?.[DELIVERY_META] as InsertDelivery | undefined;
+  return delivery?.state === 'receiving' ? { ...turn, items: [], sending: true } : null;
+}
+
 /** Empty previous process headers must collapse when the pending row first becomes visible, not at native echo. */
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
@@ -153,9 +162,11 @@ export function withPageRows({ committed, active }: { committed: readonly Transc
     const kept = turn === active ? undefined : memory.turns.get(turn);
     if (kept?.incoming === incoming) return kept.turn;
     const items = turn.items.map(item => {
-      const input = incoming.find(one => showsInput(item, one));
+      // One message can carry several deliveries handed over at once: each of their rows is shown by it.
+      const inputs = incoming.filter(one => showsInput(item, one));
+      for (const one of inputs) shown.add(one.id);
+      const [input] = inputs;
       if (!input || item.kind !== 'message') return item;
-      shown.add(input.id);
       return input.delivery && deliveryShownIn(turn, input.id, input.delivery.state) ? { ...item, sendStatus: input.delivery } : item;
     });
     const result = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
@@ -201,16 +212,17 @@ function deliveryShownIn(turn: TranscriptTurn, id: string, state: InputSendStatu
 }
 
 /** The host's word for a held message's delivery, as the page draws it; its failure as the person reads it (`failureText`). */
-function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string) => string = failure => failure): InputSendStatus {
+export function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string) => string = failure => failure): InputSendStatus {
   if (delivery.state === 'failed') return { state: 'failed', retryable: delivery.resendable, error: failureText(delivery.failure) };
   if (delivery.state === 'unknown') return { state: 'unknown', retryable: delivery.resendable, ...(delivery.failure ? { error: failureText(delivery.failure) } : {}) };
-  return { state: delivery.state };
+  return { state: delivery.state, ...(delivery.state === 'awaiting-choice' && delivery.returnable ? { returnable: true } : {}) };
 }
 
 /** 乐观行画成的那一轮:只有人说的那一句。 */
 export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
   return {
     id: insertTurnId(prompt.id),
+    sending: true,
     seq: 0,
     initiator: prompt.received ? 'agent' : 'user',
     ...(prompt.sentAt !== undefined ? { startedAt: prompt.sentAt } : {}),

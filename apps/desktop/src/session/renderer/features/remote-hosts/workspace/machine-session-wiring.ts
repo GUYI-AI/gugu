@@ -8,18 +8,21 @@ import { sessionConversationTabId } from '@renderer/features/sessions/view/sessi
 // 只装一次(启动时)。触发:进出会话页、换任务、那台机器连上 / 断开 —— 都是事件,❌ 定时查。
 import { closeSessionPaneTab, sessionPaneTabs } from '@renderer/features/sessions/stores/session-pane-tabs';
 import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
-import { comparer, reaction } from 'mobx';
+import { comparer, reaction, when } from 'mobx';
+import { raiseWindowOf } from '@renderer/app/screen-layout-actions';
+import { sessionPaneReady } from '@renderer/features/sessions/session-pane-ready';
+import { openSidebarSession } from '@renderer/features/sidebar/sidebar-session-item';
 import { openLink } from '@/lib/guguLinks';
 import type { SessionpagePaneOpenRequest } from '@gugu/session-core/session-record/contract';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { asProvisioned, getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
+import { asProvisioned, getSessionPageStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { invokeOnMachine, onMachineEvent, rpc, rpcOn } from '@renderer/lib/ipc';
 import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { setRemoteLinkTargetProvider } from '@renderer/lib/remote-link-target';
 import { observeCommittedTurns, observePtyOutput } from '@renderer/lib/session-output-observers';
-import { sessionPagesOnScreen } from '@renderer/app/sessions-on-screen';
+import { sessionPageOnScreen, sessionPagesOnScreen } from '@renderer/app/sessions-on-screen';
 import { appState } from '@renderer/lib/stores/app-state';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
@@ -81,6 +84,24 @@ function hasBrowserTab(projectId: string, sessionId: string): boolean {
   return !!view?.paneLayout.groups.some((group) => group.pane.resolvedTabs.some((tab) => tab.kind === 'browser'));
 }
 
+/** The page itself, not one of its tabs popped into a window: a tab added to a page nobody sees looks like nothing happened. */
+function onScreen({ sessionId }: ViewedMachineSession): boolean {
+  return sessionPageOnScreen(sessionId);
+}
+
+/** The person pressed Open for this session, which may have left the screen since: show it, then open the tab. */
+function showInBrowserTab(session: ViewedMachineSession, url: string): Promise<boolean> {
+  const { projectId, sessionId } = session;
+  const kind = sessionViewKind(getSessionPageStore(projectId, sessionId), projectId);
+  if (kind === 'missing' || kind === 'archived') return Promise.resolve(false);
+  if (onScreen(session)) raiseWindowOf({ kind: 'session', projectId, sessionId });
+  else openSidebarSession(projectId, sessionId);
+  return new Promise((resolve) => {
+    when(sessionPaneReady(projectId, sessionId, { reviveArchived: false }), () => resolve(openInBrowserTab(projectId, sessionId, url)),
+      { timeout: 10_000, onError: () => resolve(false) });
+  });
+}
+
 /** 那台机器上的 agent / 程序要开的东西,开进这条会话的工作区(与本机 open_in_tab 同一个动作)。 */
 function openRequested(session: ViewedMachineSession, request: SessionpagePaneOpenRequest): PaneOpenResult | Promise<PaneOpenResult> {
   const browser = hasBrowser(session.deviceId);
@@ -121,10 +142,13 @@ function openRequested(session: ViewedMachineSession, request: SessionpagePaneOp
       {
         deviceId: session.deviceId,
         sessionId: session.sessionId,
-        hasBrowserTab: () => hasBrowserTab(session.projectId, session.sessionId),
+        hasBrowser: () => hasBrowser(session.deviceId),
+        showInBrowserTab: (url) => showInBrowserTab(session, url),
+        // Asked at the click: a tab of a page that has since left the screen would open unseen.
+        hasBrowserTab: () => onScreen(session) && hasBrowserTab(session.projectId, session.sessionId),
         openInBrowserTab: (url) => void openInBrowserTab(session.projectId, session.sessionId, url),
       },
-      { url: target.url, requestId: request.requestId, browser }
+      { url: target.url, requestId: request.requestId }
     );
   }
   // A group's file (摩擦单 F10) is no page for the browser cell: opened in its group, as a chat link is (not in that

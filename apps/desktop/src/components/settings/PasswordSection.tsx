@@ -1,10 +1,10 @@
 import { metadataSeparator } from '@/i18n/format'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { PASSWORD_FILL_EVENT, takePasswordFill, type PasswordBetaUi, type PasswordField, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import { passwordSaveDraft, passwordVault } from '@/lib/passwordBetaNotifications'
+import { PASSWORD_FILL_EVENT, takePasswordFill, takePasswordItem, type PasswordBetaUi, type PasswordField, type PasswordItem, type PasswordSaveDraft, type PasswordSecrets, type PasswordSnapshot, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { passwordSaveDraft, passwordVault, PasswordVaultFailure } from '@/lib/passwordBetaNotifications'
 import { refreshFailure, useReplica, type Reading, retryOf } from '@/lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { ReadingSlot } from '../ui/ReadingSlot'
@@ -12,13 +12,20 @@ import { ChevronRight, Eye, EyeOff, Lock, LockOpen, Plus, Trash, X } from '@/lib
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { Button } from '../ui/Button'
-import { Sheet } from '../ui/Sheet'
 import { Field } from '../ui/Field'
 import { IconButton } from '../ui/IconButton'
 import { SearchField } from '../ui/SearchField'
+import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
-import { usePasswordCommand } from '../password/passwordModel'
-import { PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { isMissing, usePasswordCommand } from '../password/passwordModel'
+import { PasswordsMissing, PasswordUnlockGate } from '../password/PasswordUnlockGate'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { useContactsStore } from '../../store/contactsContext'
+import { Avatar } from '../Avatar'
+import { AgentMenu } from './AgentMenu'
+import { useOwnedAgents } from './channels/channelAgents'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './SettingsSelect'
+import { messageForUser } from '@/lib/userFacingError'
 
 declare global { interface Window { passwordVaultBeta?: PasswordBetaUi } }
 
@@ -44,6 +51,7 @@ function matches(item: PasswordItem, query: string): boolean {
     ...item.fields.map(field => field.value ?? '')].join('\n').toLowerCase()
   return text.includes(query.trim().toLowerCase())
 }
+type PasswordLevel = PasswordItem['grants'][number]['level']
 const LEVEL = { read: 'passwords.levelRead', write: 'passwords.levelWrite' } as const
 /** A row is the field: the value is typed straight into it, and what you can do to it shows when you point at it, edit its
  * field, or the keyboard is on it (❌ after a click on one of its buttons: that focus outlived the pointer). */
@@ -76,14 +84,16 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     const open = () => {
       const requestId = takePasswordFill()
       if (requestId) { clear(); setView({ kind: 'request', requestId }) }
+      const id = takePasswordItem()
+      if (id) { clear(); setView({ kind: 'detail', id }) }
     }
     open()
     window.addEventListener(PASSWORD_FILL_EVENT, open)
     return () => window.removeEventListener(PASSWORD_FILL_EVENT, open)
   }, [clear])
   const item = 'id' in view && view.id ? snapshot?.items.find(value => value.reference.id === view.id) : undefined
-  // A credential deleted elsewhere returns to the list instead of showing a stale page.
-  useEffect(() => { if ('id' in view && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
+  // A credential deleted elsewhere returns to the list instead of showing a stale page. A form being filled in stays, and adds a new one.
+  useEffect(() => { if ('id' in view && view.kind !== 'form' && view.id && snapshot && !item) setView({ kind: 'list' }) }, [view, snapshot, item])
   const go = (next: View) => { clear(); setView(next) }
   const props = { snapshot, busy, run, go, error }
   const offer = <RecoveryOffer snapshot={snapshot} />
@@ -91,14 +101,16 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
     if (view.kind === 'form') return <CredentialForm key={view.id ?? 'new'} item={item} {...props} />
     if (view.kind === 'request') return <RequestedForm key={view.requestId} requestId={view.requestId} {...props} />
     if (view.kind === 'detail' && item) return <CredentialDetail key={item.reference.id} item={item} {...props} />
-    if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} snapshot={snapshot} />
+    if (view.kind === 'grants' && item && snapshot) return <GrantsPage {...props} item={item} actionsHost={actionsHost} />
   })()
   if (screen) return <>{screen}{offer}</>
+  const failure = refreshFailure(vault)
+  const missing = failure instanceof PasswordVaultFailure ? failure.code : ''
+  if (isMissing(missing)) return <PasswordsMissing code={missing} busy={busy} error={error} run={run} clearError={clear} />
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
   const slot = actionsHost?.()
   const hasItems = !!snapshot?.items.length
   const listed = snapshot?.items.filter(value => !query.trim() || matches(value, query))
-  const failure = refreshFailure(vault)
   return <SettingsPage data-testid="password-settings">
     <div className="flex items-center justify-between gap-3">
       <SettingsNote>{t('passwords.intro')}</SettingsNote>
@@ -114,10 +126,7 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
       {hasItems && !listed?.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noMatches')}</span>} />}
       {snapshot && !snapshot.items.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.empty')}</span>} />}
     </SettingsGroup>
-    {failure && <div className="flex items-center gap-2" data-testid="password-vault-failed">
-      <SettingsNote tone="danger" role="alert">{failure.message}</SettingsNote>
-      <Button variant="secondary" size="sm" onClick={retryOf(vault)}>{t('passwords.retry')}</Button>
-    </div>}
+    {failure && <ReadFailed kind="page" data-testid="password-vault-failed" message={messageForUser(failure)} onRetry={retryOf(vault)} />}
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
     {offer}
   </SettingsPage>
@@ -182,7 +191,7 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   const submit = async () => {
     const result = await run({ type: 'save', origin: origin.trim(), name: name.trim(), account, accountSecret, password,
       fields: fields.filter(field => field.name.trim()).map(field => ({ ...field, name: field.name.trim(), secret: field.secret ?? true })), sites, reference: item?.reference, requestId: request?.id })
-    setPassword('')
+    // Not saved: what was typed stays, to be saved again. Leaving the form clears it (above).
     if (!result) return
     const saved = editing ? item : result.snapshot.items.find(value => value.origin === new URL(origin.trim()).origin)
     go(saved ? { kind: 'detail', id: saved.reference.id } : { kind: 'list' })
@@ -222,8 +231,8 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
               secretMark(t, label, secret, value => updateField(index, { secret: value })),
               <IconButton key="remove" size="sm" aria-label={t('passwords.removeField', { name: label })} onClick={() => setFields(list => list.filter((_, at) => at !== index))}><Trash /></IconButton>)} />
         })}
-        <SettingsRow title={<div className="-ml-2 flex gap-1">
-          <Button variant="ghost" size="sm" onClick={() => setFields(list => [...list, { id: crypto.randomUUID(), name: '', value: '', secret: true }])}><Plus size={14} aria-hidden="true" />{t('passwords.addField')}</Button>
+        <SettingsRow title={<div className="flex gap-1">
+          <Button variant="ghost" size="sm" className="ml-[calc(-1*var(--button-inset))]" onClick={() => setFields(list => [...list, { id: crypto.randomUUID(), name: '', value: '', secret: true }])}><Plus size={14} aria-hidden="true" />{t('passwords.addField')}</Button>
           {!login && <Button variant="ghost" size="sm" onClick={() => setLogin(true)}><Plus size={14} aria-hidden="true" />{t('passwords.addLogin')}</Button>}
         </div>} />
       </SettingsGroup>
@@ -236,7 +245,7 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   </SettingsPage>
 }
 
-function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: PasswordItem }) {
+function CredentialDetail({ snapshot, item, busy, run, go, error }: ScreenProps & { item: PasswordItem }) {
   const { t } = useTranslation('settings')
   useSettingsDetail(`password:${item.reference.id}`, title(item), () => go({ kind: 'list' }))
   const [secrets, setSecrets] = useState<PasswordSecrets>()
@@ -252,10 +261,13 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
   const hidden = <span className="tracking-widest text-[var(--text-secondary)]">••••••••</span>
   // Once revealed, keep the eye visible so the person can hide the value again.
   const value = (text: string | undefined, secret?: boolean) => <div className="flex items-center gap-1">
-    {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
+    {secret && snapshot?.canReveal && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
     <span className="select-text">{text ?? hidden}</span></div>
   const named = (name: string, secret: boolean) => secret
     ? <span className="flex items-center gap-1">{name}<Lock size={13} aria-label={t('passwords.secret')} className="text-[var(--text-secondary)]" /></span> : name
+  // Dots with no way to see what is behind them are explained once: at the password, or at the first kept value without one.
+  const explained = snapshot?.canReveal ? undefined : item.hasPassword ? 'password' : item.accountSecret && item.maskedAccount ? 'account' : item.fields.find(field => field.secret)?.id
+  const where = (key: string) => key === explained ? t('passwords.showOnMac') : undefined
   const authorized = item.grants.length
   return <SettingsPage data-testid="password-detail">
     <SettingsGroup>
@@ -264,9 +276,9 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
         control={<Button variant="ghost" size="sm" onClick={() => go({ kind: 'form', id: item.reference.id })}>{t('passwords.edit')}</Button>} />
     </SettingsGroup>
     <SettingsGroup>
-      {(item.account || item.maskedAccount) && <SettingsRow className={ROW} title={named(t('passwords.account'), item.accountSecret)} control={value(item.account ?? secrets?.account ?? item.maskedAccount, item.accountSecret)} />}
-      {item.hasPassword && <SettingsRow className={ROW} title={named(t('passwords.password'), true)} control={value(secrets?.password, true)} />}
-      {item.fields.map(field => <SettingsRow key={field.id} className={ROW} title={named(field.name, field.secret)}
+      {(item.account || item.maskedAccount) && <SettingsRow className={ROW} title={named(t('passwords.account'), item.accountSecret)} description={where('account')} control={value(item.account ?? secrets?.account ?? item.maskedAccount, item.accountSecret)} />}
+      {item.hasPassword && <SettingsRow className={ROW} title={named(t('passwords.password'), true)} description={where('password')} control={value(secrets?.password, true)} />}
+      {item.fields.map(field => <SettingsRow key={field.id} className={ROW} title={named(field.name, field.secret)} description={where(field.id)}
         control={value(field.value ?? secrets?.fields.find(entry => entry.id === field.id)?.value, field.secret)} />)}
     </SettingsGroup>
     <SettingsGroup presentation="navigation">
@@ -278,52 +290,56 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
       <SettingsRow title={<span className="text-[var(--danger)]">{t('passwords.delete')}</span>} onClick={() => setConfirming(true)} />
     </SettingsGroup>
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-    {confirming && <Sheet onClose={() => setConfirming(false)} desktopWidth="400px" mobileFitContent ariaLabel={t('passwords.deleteLabel', { name: title(item) })}
-      testId="password-delete-dialog" zIndex="var(--z-settings-modal)">
-      <div className="flex flex-col gap-3 p-[18px]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('passwords.deleteTitle', { name: title(item) })}</div>
-        <div className="text-[length:var(--font-body)] leading-[1.5] text-[var(--muted-fg)]">{t('passwords.deleteBody')}</div>
-        <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={() => setConfirming(false)}>{t('passwords.cancel')}</Button>
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => { void run({ type: 'delete', reference: item.reference }).then(ok => { setConfirming(false); if (ok) go({ kind: 'list' }) }) }}>{t('passwords.delete')}</Button>
-        </div>
-      </div>
-    </Sheet>}
+    {confirming && <Confirm title={t('passwords.deleteTitle', { name: title(item) })} label={t('passwords.deleteLabel', { name: title(item) })} body={t('passwords.deleteBody')} action={t('passwords.delete')} busy={busy}
+      testId="password-delete-dialog" onClose={() => setConfirming(false)}
+      onConfirm={() => { void run({ type: 'delete', reference: item.reference }).then(ok => { setConfirming(false); if (ok) go({ kind: 'list' }) }) }} />}
   </SettingsPage>
 }
 
-function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { item: PasswordItem; snapshot: PasswordSnapshot }) {
-  const { t } = useTranslation('settings')
+function GrantsPage({ item, busy, run, go, error, actionsHost }: ScreenProps & { item: PasswordItem; actionsHost?: () => HTMLElement | null }) {
+  const { t } = useTranslation(['settings', 'contacts'])
   useSettingsDetail(`password-grants:${item.reference.id}`, t('passwords.authorizedAgents'), () => go({ kind: 'detail', id: item.reference.id }))
-  const [query, setQuery] = useState('')
-  const [adding, setAdding] = useState(false)
-  const candidates = snapshot.candidates
-  const label = (subject: string) => candidates.find(value => value.subject === subject)
-  const set = (subject: string, level?: 'read' | 'write') => {
+  const owned = useOwnedAgents()
+  const { contacts, contactsStatus, refreshContacts } = useContactsStore()
+  const set = (subject: string, level?: PasswordLevel) => {
     const others = item.grants.filter(grant => grant.subject !== subject)
-    if (others.length === item.grants.length) setAdding(false)
     void run({ type: 'grants', reference: item.reference, grants: level ? [...others, { subject, level }] : others })
   }
-  const needle = query.trim().toLowerCase()
-  const granted = item.grants.filter(grant => (label(grant.subject)?.name ?? '').toLowerCase().includes(needle))
-  const available = useMemo(() => candidates.filter(value => !item.grants.some(grant => grant.subject === value.subject) && value.name.toLowerCase().includes(needle)),
-    [candidates, item.grants, needle])
-  const levels = (subject: string, current?: 'read' | 'write') => <div className="flex items-center gap-1" role="radiogroup" aria-label={t('passwords.permission')}>
-    {(['read', 'write'] as const).map(level => <Button key={level} variant="option" size="sm" role="radio" aria-checked={current === level} disabled={busy}
-      onClick={() => set(subject, level)}>{t(LEVEL[level])}</Button>)}
-    {current && <Button variant="ghost" size="sm" disabled={busy} onClick={() => set(subject)}>{t('passwords.revoke')}</Button>}
-  </div>
+  const add = <AgentMenu agents={owned.filter(agent => !item.grants.some(grant => grant.subject === `agent:${agent.id}`))}
+    onPick={id => set(`agent:${id}`, 'read')} label={t('passwords.grantAgent')} empty={contactsStatus === 'ready' ? t('passwords.noCandidates') : t('contacts:common.loading')}
+    testId="password-grant-add" trigger={<Button variant="primary" disabled={busy}><Plus size={14} aria-hidden="true" />{t('passwords.grantAgent')}</Button>} />
+  const slot = actionsHost?.()
   return <SettingsPage data-testid="password-grants">
-    <SearchField aria-label={t('passwords.searchAgents')} placeholder={t('passwords.searchAgentsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
-    <SettingsGroup note={t('passwords.grantsNote')}>
-      {granted.map(grant => <SettingsRow key={grant.subject} title={label(grant.subject)?.name ?? t('passwords.removedAgent')} control={levels(grant.subject, grant.level)} />)}
+    <div className="flex items-center justify-between gap-3">
+      <SettingsNote>{t('passwords.grantsNote')}</SettingsNote>
+      {slot ? createPortal(add, slot) : add}
+    </div>
+    <SettingsGroup>
+      {item.grants.map(grant => {
+        const id = grant.subject.slice('agent:'.length)
+        const agent = contacts.find(contact => contact.id === id)
+        // Gone only once the contacts are read and it is not among them.
+        const name = agent?.display_name ?? (contactsStatus === 'ready' ? t('passwords.removedAgent') : null)
+        return <SettingsRow key={grant.subject} data-testid={`password-grant-${id}`}
+          leading={<Avatar name={name ?? ''} avatarUrl={agent?.avatar} seed={id} size="sm" isAgent />}
+          title={name ?? <Unknown className="w-32" />}
+          control={<GrantLevel name={name ?? ''} level={grant.level} disabled={busy} onChange={level => set(grant.subject, level)} />} />
+      })}
       {!item.grants.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noGrants')}</span>} />}
-      <SettingsRow title={<Button variant="ghost" size="sm" onClick={() => setAdding(value => !value)}><Plus size={14} aria-hidden="true" />{t('passwords.grantAgent')}</Button>} />
     </SettingsGroup>
-    {adding && <SettingsGroup title={t('passwords.chooseSubject')}>
-      {available.map(value => <SettingsRow key={value.subject} title={value.name} control={levels(value.subject)} />)}
-      {!available.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noCandidates')}</span>} />}
-    </SettingsGroup>}
+    {contactsStatus === 'error' && <ReadFailed kind="page" message={t('contacts:common.loadFailed')} onRetry={() => void refreshContacts()} />}
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
   </SettingsPage>
+}
+
+/** What one Agent may do with this credential, and taking that away, in one place. */
+function GrantLevel({ name, level, disabled, onChange }: { name: string; level: PasswordLevel; disabled: boolean; onChange: (level?: PasswordLevel) => void }) {
+  const { t } = useTranslation('settings')
+  return <Select<PasswordLevel | 'revoke'> value={level} disabled={disabled} onValueChange={next => { if (next && next !== level) onChange(next === 'revoke' ? undefined : next) }}>
+    <SelectTrigger aria-label={`${t('passwords.permission')} ${name}`}><SelectValue>{t(LEVEL[level])}</SelectValue></SelectTrigger>
+    <SelectContent align="end" alignItemWithTrigger={false}>
+      {(['read', 'write'] as const).map(value => <SelectItem key={value} value={value}>{t(LEVEL[value])}</SelectItem>)}
+      <SelectItem value="revoke" className="text-[var(--menu-danger)]">{t('passwords.revoke')}</SelectItem>
+    </SelectContent>
+  </Select>
 }

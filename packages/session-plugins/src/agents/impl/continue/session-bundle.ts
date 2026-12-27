@@ -33,6 +33,7 @@ const unverifiedExtension = unverified('extension');
 
 export const continueSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  projectSettings: ['.continue'],
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },

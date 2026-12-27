@@ -1,6 +1,6 @@
 // Build and release-contract analysis must start from the same product entrypoints.
 import { fileURLToPath } from 'node:url'
-import { desktopWorkers } from '../../apps/desktop/electron/session/main/desktop-workers.mts'
+import { desktopWorkers } from '../../apps/desktop/electron/foundation/desktop-workers.mts'
 
 export const rendererHtmlEntries: Record<string, string> = {
   index: fileURLToPath(new URL('../../apps/desktop/index.html', import.meta.url)),

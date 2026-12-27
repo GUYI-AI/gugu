@@ -6,7 +6,7 @@ import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/sh
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
 import { askSourceSpec } from '../asks/sources';
-import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
+import { nativeConversationReadSummary } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
 import { indexFoldedRecord } from '../session-index/session-index';
 import { nativeConversationListActivity } from '../sessions/session-conversation-live';
@@ -234,9 +234,7 @@ function summaryOf(
     nativeInputVersion: 2,
     ...(session.runtime === 'acp' ? { nativeInputIdentity: true as const, nativeInputSteering: true as const } : {}),
     nativeLastMessage: nativeConversationListActivity(session.id),
-    nativeUnreadKeys: nativeConversationUnread(session.id),
-    nativeOwnerNotificationUnreadCount: nativeOwnerNotificationUnread(session.id).length,
-    nativeUnreadAliases: nativeConversationAliases(session.id),
+    ...nativeConversationReadSummary(session.id),
     ...(location.supported ? {} : { unsupportedReason: location.reason, ...notStartedFacts(session) }),
     // 这三项库里早就有,先前没往手机端传 —— 手机上于是既没有置顶区、也认不出未读、
     // 更画不出子 agent 的谱系,而桌面侧栏三样都有。口径与 `sessions/utils.ts`
@@ -797,11 +795,6 @@ export function unsubscribeSessions(subscriptionId: string): void {
   unwatchSessionsWhenIdle();
 }
 
-export function unsubscribeAllSessions(): void {
-  sessionsSubscriptions.clear();
-  unwatchSessionsWhenIdle();
-}
-
 type InputAdmissionResult = SessionTimelineResult<{ accepted: 'started' | 'queued'; clientMessageId?: string; admission: 'accepted' }>;
 const admittingInputs = new Map<string, { input: InputAdmissionPayload; result: Promise<InputAdmissionResult> }>();
 
@@ -898,13 +891,13 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
 
 /** 停掉这条会话正在飞的一轮。受理即返回;停没停下来由时间线自己结算(与发送同一口径)。 */
 export async function cancel(
-  conversationId: string
+  conversationId: string, turnId?: string
 ): Promise<SessionTimelineResult<SessionpageSessionCancelResult>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
-  withdrawAll(conversationId, 'agent-question');
+  if (turnId === undefined) withdrawAll(conversationId, 'agent-question');
   try {
-    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row)) };
+    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row), turnId) };
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
     return fail('cancel_failed', caughtMessage(error));
@@ -1040,7 +1033,7 @@ async function respondOn(
       return { ok: true, value: { accepted: false, settlement: settled.existing } };
     }
     try {
-      await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId });
+      await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId, note: settled.settlement.note });
     } catch (error) {
       timeline.releaseSettlement(input.itemId);
       if (error instanceof SessionWriteError) return fail(error.code, error.message);

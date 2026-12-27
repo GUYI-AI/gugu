@@ -23,7 +23,7 @@ export type ProjectionRemoteAppWatch = { app: string; version: string; session: 
 export type ProjectionRemotePacketEvent = { type: typeof PROJECTION_REMOTE_PACKET; watch: string; packet: ProjectionHostPacket };
 export type ProjectionRemotePageStateEvent = { type: typeof PROJECTION_REMOTE_PAGE_STATE; watch: string; state: SessionAppPageState };
 
-type Viewer = { receive(packet: unknown): Promise<void>; control?(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void };
+type Viewer = { receive(packet: unknown): Promise<void>; control?(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(reason?: string): void };
 export interface ProjectionRemoteSources {
   list?(sessionId: string): Promise<LiveWindowResourceDescriptor[]>;
   observe?(sessionId: string, changed: () => void): () => void;
@@ -33,6 +33,13 @@ export interface ProjectionRemoteSources {
   page(session: string, send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void, presentation?: boolean): Promise<Viewer>;
 }
 
+/**
+ * Realtime's `max_payload_size_in_kb` (3000 on the production tenant, `_realtime.tenants`): a larger broadcast is accepted
+ * (`send` answers ok) and never delivered, so the watcher would wait for that picture forever. Realtime measures the whole
+ * message, envelope included, and whether its kB is 1000 or 1024 bytes is not documented: count 1000, less 64 KB for the
+ * envelope. Base64 is ASCII, so the frame's data length is its size there.
+ */
+export const REALTIME_FRAME_CHARS = 3000 * 1000 - 64 * 1024;
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
 const text = (value: unknown, max = 256): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 const refuse = (code: string, message: string) => ({ error: { code, message } });
@@ -40,12 +47,12 @@ const refuse = (code: string, message: string) => ({ error: { code, message } })
 export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
   const sourceWatches = new Map<string, () => void>();
   const viewers = new Map<string, { viewer: Viewer; stop(): void }>();
-  const end = (watch: string) => {
+  const end = (watch: string, reason?: string) => {
     const entry = viewers.get(watch);
     if (!entry) return;
     viewers.delete(watch);
     entry.stop();
-    entry.viewer.close();
+    entry.viewer.close(reason);
   };
 
   const handlers: DeviceRpcHandlers = {
@@ -103,8 +110,14 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
       let viewer: Viewer;
       try {
         const send = (packet: ProjectionHostPacket) => {
+          const event = { type: PROJECTION_REMOTE_PACKET, watch, packet } satisfies ProjectionRemotePacketEvent;
+          if (packet.type === 'frame' && packet.frame.data.length > REALTIME_FRAME_CHARS) {
+            log.warn('[projection-remote] frame over the broadcast limit', { chars: packet.frame.data.length });
+            end(watch, `This picture (${Math.round(packet.frame.data.length / 1024)} KB) is too large to show on another device`);
+            return;
+          }
           // A picture that cannot be pushed ends this viewer; the page reconnects instead of waiting for an ACK that never comes.
-          void Promise.resolve(ctx.publishEvent({ type: PROJECTION_REMOTE_PACKET, watch, packet } satisfies ProjectionRemotePacketEvent))
+          void Promise.resolve(ctx.publishEvent(event))
             .catch((error: unknown) => { log.warn('[projection-remote] push failed', { error: String(error) }); end(watch); });
           if (packet.type === 'state' && packet.state === 'closed') {
             const entry = viewers.get(watch);

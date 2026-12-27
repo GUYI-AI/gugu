@@ -35,7 +35,7 @@ export const ChangesListItem = forwardRef<HTMLButtonElement, ChangesListItemProp
       <button
         className={cn(
           'group/item w-full flex items-center gap-2 justify-between px-2 py-1 hover:bg-row-hover active:bg-row-press h-7 rounded-md',
-          isActive && `bg-background-2 hover:bg-background-2 active:bg-background-2 ${STATE_LAYERS}`,
+          isActive && `bg-row-selected hover:bg-row-selected active:bg-row-selected ${STATE_LAYERS}`,
           className
         )}
         tabIndex={0}

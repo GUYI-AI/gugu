@@ -1,3 +1,6 @@
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
@@ -32,7 +35,7 @@ vi.mock('@main/lib/events', () => ({
   events: { emit: mocks.emit },
 }));
 
-import { spawnPtySession } from './hydrateSession';
+import { releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
 
 const providerSessionIdOf = (fixture: Awaited<ReturnType<typeof openFixture>>, id: string) =>
   (
@@ -169,5 +172,82 @@ describe('spawnPtySession 的启动认领', () => {
     await expect(spawnPtySession('project-1', 'dangling')).resolves.toBe(true);
     expect(providerSessionIdOf(fixture, 'dangling')).toBe('00000000-0000-4000-8000-000000000369');
     expect(providerSessionStateOf(fixture, 'dangling')).toBeUndefined();
+  });
+
+  describe('an engine that ended before it was up for messages', () => {
+    let root: string;
+    beforeEach(async () => {
+      root = await mkdtemp(join(tmpdir(), 'claim-'));
+      vi.stubEnv('GUGU_HOME', root);
+      vi.stubEnv('HOME', root);
+      vi.stubEnv('CLAUDE_CONFIG_DIR', join(root, 'claude'));
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'claude', config = json_remove(config, '$.initialPrompt') WHERE id = 'started'`);
+    });
+    afterEach(async () => {
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    it('gives the claim back when nothing was said in it and no startup prompt went with it', async () => {
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBeNull();
+      await spawnPtySession('project-1', 'fresh');
+      await releaseUnusedClaim('fresh');
+      expect(providerSessionIdOf(fixture, 'fresh')).toBe('fresh');
+      await releaseUnusedClaim('dangling');
+      expect(providerSessionIdOf(fixture, 'dangling')).toBe('00000000-0000-4000-8000-000000000369');
+    });
+
+    it('keeps the conversation a person already typed in the terminal', async () => {
+      const record = join(root, 'claude', 'projects', '-repo', 'started.jsonl');
+      await mkdir(dirname(record), { recursive: true });
+      await writeFile(record, `${JSON.stringify({ type: 'user', uuid: 'u1', sessionId: 'started', message: { role: 'user', content: 'typed early' } })}\n`);
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    it('keeps the id of a harness whose records are in no file of their own', async () => {
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'hermes' WHERE id = 'started'`);
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    it.each(['opencode', 'kilocode', 'mimocode'])('gives the claim back when %s ended before it reported a session, and the retry carries the startup prompt', async (provider) => {
+      fixture.sqlite.exec(`UPDATE sessions SET provider = '${provider}' WHERE id = 'fresh'`);
+      await spawnPtySession('project-1', 'fresh');
+      await releaseUnreportedClaim('fresh');
+      expect(providerSessionIdOf(fixture, 'fresh')).toBeNull();
+      await spawnPtySession('project-1', 'fresh');
+      expect(mocks.startSession.mock.calls.at(-1)?.slice(2, 4)).toEqual([false, 'hi']);
+    });
+
+    it('keeps the session OpenCode reported before it ended', async () => {
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'opencode' WHERE id = 'fresh'`);
+      await spawnPtySession('project-1', 'fresh');
+      fixture.sqlite.exec(`UPDATE sessions SET provider_session_id = 'ses_1' WHERE id = 'fresh'`);
+      await releaseUnreportedClaim('fresh');
+      expect(providerSessionIdOf(fixture, 'fresh')).toBe('ses_1');
+    });
+
+    it('keeps the id of an engine that takes the one Gugu gives it', async () => {
+      await releaseUnreportedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    it('does not send the startup prompt of a session an earlier version left on its claim', async () => {
+      // Whether that engine ran the prompt before it ended is not on record: doing the work twice is the worse guess.
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'opencode', provider_session_id = 'fresh' WHERE id = 'fresh'`);
+      await spawnPtySession('project-1', 'fresh');
+      expect(mocks.startSession.mock.calls.at(-1)?.slice(2, 4)).toEqual([true, undefined]);
+    });
+
+    // Root reads every folder, whatever its mode.
+    it.skipIf(process.getuid?.() === 0)('keeps the id when a folder its record may be in cannot be read', async () => {
+      const folder = join(root, 'claude', 'projects', '-repo');
+      await mkdir(folder, { recursive: true });
+      await chmod(folder, 0o000);
+      await releaseUnusedClaim('started');
+      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
   });
 });

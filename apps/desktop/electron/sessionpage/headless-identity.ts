@@ -24,7 +24,7 @@ import {
 import { onSessionpageAgentProvisioned } from './emdash-agent-provisioning'
 import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage-birth-group-join'
 import { createSessionpageIdentityHost, type SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host'
-import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceCapabilities, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
+import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { makeIdentityClient } from '../supabase'
 import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
@@ -32,6 +32,8 @@ import { setSessionIdentityHost } from '../session/main/core/sessions/session-id
 import {
   setAccountToolModelsResolver, setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate,
 } from '../session/main/core/agents/platform-model-catalog-hook'
+import { setPlatformDraftResolver } from '../session/main/core/pull-requests/draft/platform-draft-hook'
+import { createPlatformDraftText } from './platform-draft-text'
 import { listAccountToolModels } from './account-tools-ticket'
 import { listCustomModelEffortFacts } from '../model-access'
 import {
@@ -55,7 +57,7 @@ import { adoptLegacySessionNames, emdashPrivateFolder, emdashStartToBind, emdash
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
-import { deviceAgentCommands } from '../device-agent-commands'
+import { installedOfferedAgents, offeredAgentsInventoried } from '../session/main/core/dependencies/dependency-managers'
 
 /** 浏览器推送的登录态,最近一份即真相。 */
 function createSessionpageIdentityAuthStore() {
@@ -97,7 +99,6 @@ function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<Sessionpag
 export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): void } {
   void sweepStalePlatformSettingsFiles('terminal').catch(error => log.error('Terminal settings sweep failed', error))
   const auth = createSessionpageIdentityAuthStore()
-  let capabilities: Promise<DeviceCapabilities> | null = null
   const identity = createSessionpageIdentityHost({
     getAuth: auth.get,
     // 与桌面主进程同一个解析(按 owner 记一次、首次登记心跳);这里没有设备运行时可等。
@@ -105,7 +106,12 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       getAuth: auth.get,
       deviceKind: deviceKind(),
       heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-      capabilities: () => (capabilities ??= detectDeviceCapabilities({ agents: deviceAgentCommands() })),
+      capabilities: () => {
+        const runtimes = installedOfferedAgents()
+        return runtimes ? { runtimes } : {}
+      },
+      // This host registers once and sends no heartbeats: the agents found after that are written as soon as they are.
+      runtimesKnown: offeredAgentsInventoried,
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
@@ -158,6 +164,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   // @@@4972 agent 自己用 `session_list_models` 查到的那一组。装进去的**就是**下面 composer 那条
   // 通道调的同一份实现 —— 只接下拉不接这一口,会让「用户看得到、agent 查不到」在网页版变成常态。
   setPlatformModelCatalogResolver((query) => platform.listModels(query))
+  setPlatformDraftResolver(createPlatformDraftText(() => headlessAuthProvider))
   setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(headlessAuthProvider, ids))
   setAccountToolModelsResolver((modalities) => listAccountToolModels(headlessAuthProvider, modalities))
   setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: headlessAuthProvider }))
@@ -221,6 +228,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       setEmdashPlatformRelease(null)
       setEmdashPlatformCheckpoint(null)
       setPlatformModelCatalogResolver(null)
+      setPlatformDraftResolver(null)
       setCustomModelEffortResolver(null)
       setAccountToolModelsResolver(null)
       setPlatformModelGate(null)

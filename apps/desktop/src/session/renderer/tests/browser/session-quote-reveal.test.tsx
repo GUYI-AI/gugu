@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import { createChatView, createChatContext, createChatState, buildChatTheme, DEFAULT_CONFIG, type ChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
@@ -72,6 +72,23 @@ describe('session quote navigation', () => {
       expect(missing).toHaveBeenCalledOnce();
       expect(loadOlderHistory).not.toHaveBeenCalled();
       expect(scrollToItem).not.toHaveBeenCalled();
+    } finally { root.unmount(); host.remove(); }
+  });
+  it('keeps the flash of a reveal that lands before the mount effects have run', async () => {
+    const store = { sessionId: 'task-a', chatState: { transcript: { state: { committedTurns: [turn('source', 1)], activeTurnSnapshot: null } } }, canLoadOlderHistory: false, olderTurnsShown: () => undefined } as unknown as AcpChatStore;
+    const view = { scrollToItem: vi.fn() } as unknown as ChatView;
+    let actions!: ReturnType<typeof useSessionSourceMessage>;
+    function Harness() {
+      actions = useSessionSourceMessage(store, useRef(view), vi.fn());
+      // A layout effect runs before them every time; on a busy machine a frame after the first render can too.
+      useLayoutEffect(() => actions.reveal('source'), []);
+      return null;
+    }
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    try {
+      root.render(<Harness />);
+      await until('the loaded source receives the flash', () => actions?.flashMessageId === 'source');
     } finally { root.unmount(); host.remove(); }
   });
   it('centers a source after real history rows have been prepended and laid out', async () => {

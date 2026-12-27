@@ -18,7 +18,8 @@ export function startFailureMessage(
   now: number,
 ): string {
   const reason = acpFailureReason(error);
-  if (!progress) return reason;
+  // Said for the person as it is, whichever step met it.
+  if (!progress || (!abandoned && error.cause?.name === 'HarnessStartupError')) return reason;
   const where = START_STAGE_PHRASE[progress.stage]
     + (progress.executable ? ` (${progress.executable})` : '');
   const waited = `${((now - progress.since) / 1000).toFixed(1)}s in this step, `

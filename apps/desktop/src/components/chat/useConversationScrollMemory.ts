@@ -228,13 +228,15 @@ export function useConversationScrollMemory({
   }, [hasSavedOffBottomPosition, isAtBottomRef, setFollowingTail])
 
   const forgetSavedPosition = useCallback(() => {
+    // Only releasing a saved anchor changes the following gate. On an ordinary tail open, signalling a
+    // restore here would detach the live scroller ref and synchronously measure the same viewport again.
+    const ending = isPreservingPosition()
     if (chatId) positions.delete(positionKey)
-    const ending = completedActivationRef.current !== activationKey
     completedActivationRef.current = activationKey
     restoringActivationRef.current = null
     restoreDeadlineRef.current = null
-    if (ending) restoreEnded() // every pin to the bottom forgets; only the first one ends this opening's restore
-  }, [activationKey, chatId, positionKey])
+    if (ending) restoreEnded()
+  }, [activationKey, chatId, positionKey, isPreservingPosition])
 
   const setScrollerRef = useCallback((value: HTMLElement | Window | null) => {
     const element = isDom(value, 'HTMLElement') ? value : null

@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { KeyedMutex } from '@gugu/session-core/lib';
+import { agentHomesHome } from '@gugu/session-core/agents/plugins';
 import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { db } from '@main/db/client';
 import { events } from '@main/lib/events';
@@ -20,7 +21,7 @@ import type { CodexFileSelection, HistorySelection, SelectedRollout } from './co
 export function homeForTasks() {
   const bundle = pluginRegistry.get('codex')?.capabilities.sessionBundle;
   const home = bundle?.configRoot && resolveAgentHome({ providerId: 'codex', injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
+    guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
   if (!home) throw importError('codex-import-unavailable');
   return home;
 }
