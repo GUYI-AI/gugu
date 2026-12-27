@@ -20,8 +20,6 @@ export {
   RECENT_ACTION_MAX_ENTRIES,
   RECENT_ACTION_WINDOW_MS,
   recentActionName,
-  recentActionsFromTurns,
-  type RecentActionSummary,
 } from './recent-actions';
 export { runningBackgroundCommands, type RunningBackgroundCommand } from './background-commands';
 export { ACP_AUTH_REQUIRED_CODE, isAcpAuthRequired, isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, isCodexRoutingRefused } from './sign-in-failure';

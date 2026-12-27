@@ -85,8 +85,7 @@ export function hookAuthExpiryEffect(event: {
 }
 
 /**
- * 这条终端会话的凭据此刻是不是由宿主提供(咕咕平台模型或自定义模型连接)。答案在宿主那边,由宿主注入 ——
- * ❌ 会话页相对 import 宿主模块(跨 bundle 只会拿到一份读不到的复制品,同 setLoginShellEnvProvider)。
+ * 这条终端会话的凭据此刻是不是由宿主提供(咕咕平台模型或自定义模型连接)。答案在宿主那边,由宿主注入。
  * 没注入 = 当作「是」:宁可不学,❌ 把平台那边的 401 说成用户自己的登录失效。
  */
 let hostCredentialsProbe: ((sessionId: string) => boolean) | null = null;

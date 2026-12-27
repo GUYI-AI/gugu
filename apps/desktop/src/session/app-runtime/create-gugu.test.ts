@@ -237,7 +237,7 @@ describe('the gugu object', () => {
     ]);
     expect(Object.keys(gugu.files)).toEqual([
       'showSelection', 'showSelectionBar', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged',
-      'viewPreferences', 'replace', 'copy', 'draft', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
+      'viewPreferences', 'replace', 'copy', 'draft', 'draftWithBase', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
       'download', 'openWith', 'forward', 'reveal', 'openInApps', 'openIn',
     ]);
     expect(Object.isFrozen(gugu)).toBe(true);
@@ -249,7 +249,7 @@ describe('the gugu object', () => {
     expect(Object.keys(gugu)).toEqual(['apiVersion', 'reportError', 'files', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text']);
     expect(Object.keys(gugu.files)).toEqual([
       'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged', 'viewPreferences',
-      'replace', 'copy', 'draft', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
+      'replace', 'copy', 'draft', 'draftWithBase', 'readText', 'exists', 'writeText', 'canDelete', 'upload',
     ]);
   });
 
@@ -434,6 +434,21 @@ describe('gugu.files: straight to the host', () => {
     expect(raw.appFiles.canDelete).toHaveBeenCalledWith({ refs: [REF] });
     expect(raw.appFiles.copy).toHaveBeenCalledWith({ ref: REF, name: 'mine.md' });
     expect(await refused(gugu.files.exists({ name: 'nowhere' }))).toMatchObject({ code: 'invalid' });
+  });
+
+  it('sends a draft with what it was typed against as two calls, the second only while it is not held', async () => {
+    let held = false;
+    const { gugu, raw } = build({ appFiles: { draft: vi.fn(async (args: FileCall<'draft'>) => {
+      if (args.base !== undefined) held = true;
+      return args.text === undefined ? null : !held;
+    }) } });
+    await gugu.files.draft(ENTRY, 'typed', { base: 'file' });
+    await gugu.files.draft(ENTRY, 'typed more', { base: 'file' });
+    const [text, base, more] = raw.appFiles.draft.mock.calls.map(([args]) => args);
+    expect(raw.appFiles.draft).toHaveBeenCalledTimes(3);
+    expect(text).toStrictEqual({ ref: REF, text: 'typed', baseId: expect.any(String) });
+    expect(base).toStrictEqual({ ref: REF, base: 'file', baseId: text!.baseId });
+    expect(more).toStrictEqual({ ref: REF, text: 'typed more', baseId: text!.baseId });
   });
 });
 

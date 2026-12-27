@@ -14,9 +14,10 @@ vi.mock('./session-app-page-host', () => ({
   sessionAppPageForScreen: vi.fn(),
 }));
 
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import { events, nativeSessionScreen } from '../session-extension-services';
 import { liveWindowController } from './live-window-controller';
-import { answerTaskPageRequest, setTaskPageWindow } from './task-page-window';
+import { answerTaskPageRequest } from './task-page-window';
 import { sessionTaskPage } from './session-app-page-host';
 
 it('does not connect a task page if its lease ends while loading the connector', async () => {
@@ -43,7 +44,7 @@ it('does not connect a task page if its lease ends while loading the connector',
 
 it('has the window draw a page the account process does not hold', async () => {
   const asked: string[] = [];
-  setTaskPageWindow(async request => { asked.push(request.op === 'call' ? request.method : request.op); return { value: null, events: [], ended: false }; });
+  windowOverLink({ taskPage: request => { asked.push(request.op === 'call' ? request.method : request.op); return { value: null, events: [], ended: false }; } });
   vi.mocked(sessionTaskPage).mockReturnValue({ id: 'page', signal: new AbortController().signal });
   vi.mocked(nativeSessionScreen).mockClear();
   try {
@@ -52,7 +53,7 @@ it('has the window draw a page the account process does not hold', async () => {
     liveWindowController.unwatchLiveWindow('held-there');
     await vi.waitFor(() => expect(asked).toEqual(['open', 'send', 'release']));
     expect(nativeSessionScreen).not.toHaveBeenCalled();
-  } finally { setTaskPageWindow(null); }
+  } finally { windowOverLink(null); }
 });
 
 it('keeps what a viewer elsewhere is sent for the account process to fetch', async () => {

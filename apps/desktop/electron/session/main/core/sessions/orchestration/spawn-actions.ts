@@ -11,7 +11,7 @@ import { getPlugin } from '../../agents/plugin-registry';
 import { resolveWorkspace } from '@main/core/projects/utils';
 import { otherMachines, resolveSpawnParent } from '../session-family';
 import { sessionPlatformModel } from '../platform-model-selection';
-import { mapSessionRowToSession } from '../utils';
+import { mapSessionRowToSession, recordedSessionModelOption } from '../utils';
 import type { DeliveryEnvelope, SessionAction, SessionCallerContext, SessionMessageRoute, SessionRow, SessionSnapshot } from './types';
 import { sessionModel, snapshot, transportOf } from './rows';
 import { envelopeOf, localEnvelopeSender, remoteEnvelopeSender } from './envelope';
@@ -43,8 +43,8 @@ async function modelForLocalSpawn(
   return {
     provider,
     selectionKind: selection.kind,
-    // Keep the caller's native model unless a harness override chooses its own default.
-    model: selection.kind === 'gugu' ? undefined : selection.model ?? (requestedHarness ? undefined : callerSession.model),
+    // Keep the caller's model, with the added connection it comes through, unless a harness override chooses its own default.
+    model: selection.kind === 'gugu' ? undefined : selection.model ?? (requestedHarness ? undefined : recordedSessionModelOption(callerSession)),
     // The gateway token already pins a platform model. A harness model here could contradict it.
     platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel ? null : undefined,
   };

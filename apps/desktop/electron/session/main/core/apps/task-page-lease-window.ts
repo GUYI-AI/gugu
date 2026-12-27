@@ -7,6 +7,7 @@ import type { SessionAppPagePresentation } from '@shared/extensions/session-app-
 import type { SessionAppPageNative } from './app-session-app-pages';
 import { absent } from './app-window-link';
 import { openInWindow, windowResources, type ResourceRequest } from '../window-resource';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { log } from '@main/lib/logger';
 
 type TaskPage = { appId: string; sessionId: string; browserId: string };
@@ -19,10 +20,7 @@ type Opened = { title: string; url: string; presentation: SessionAppPagePresenta
 type Send = { maintain: boolean; method: string; params?: Record<string, unknown>; frame?: string };
 type LeaseWindow = (request: TaskPageLeaseRequest) => Promise<unknown>;
 
-/** Set in an account's process of this computer only. */
-let leaseWindow: LeaseWindow | null = null;
-export function setTaskPageLeaseWindow(call: LeaseWindow | null): void { leaseWindow = call; }
-export const taskPageLeaseWindow = (): LeaseWindow | null => leaseWindow;
+export const taskPageLeaseWindow = (): LeaseWindow | null => windowAsker('taskPageLease');
 
 /** In the account's process: the page of that tab, leased by the window. */
 export async function borrowTaskPageInWindow(

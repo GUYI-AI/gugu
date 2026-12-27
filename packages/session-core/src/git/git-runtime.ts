@@ -202,10 +202,9 @@ export class GitRuntime implements IGitRuntime {
 
   async dispose(): Promise<void> {
     this.disposeRequested = true;
-    const repositoriesDisposed = this.repositories.dispose();
-    const worktreesDisposed = this.worktrees.dispose();
-    await worktreesDisposed;
-    await repositoriesDisposed;
+    // A worktree is torn down first: it gives back its hold on the repository.
+    await this.worktrees.dispose();
+    await this.repositories.dispose();
     await this.disposeIfIdle();
   }
 

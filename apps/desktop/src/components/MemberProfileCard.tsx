@@ -1,3 +1,4 @@
+import { brand } from '@/lib/brand'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useState, type ReactNode } from 'react'
@@ -250,7 +251,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
     {showShare && shareQrValue ? (
       <SelfOrContactShare
         title={member.displayName}
-        subtitle="咕咕"
+        subtitle={brand().wordmark}
         qrValue={shareQrValue}
         onClose={() => { setShowShare(false) }}
       />

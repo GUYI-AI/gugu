@@ -70,7 +70,7 @@ export const electronPlatform: AppPlatform = {
     resumeAgentsAfterAccountClosure: resumeDesktopAgentsAfterAccountClosure,
   }),
   kind: 'electron',
-  documentTitle: '咕咕 Desktop',
+  documentTitleSuffix: ' Desktop',
   authCallbacks: electronAuthCallbacks,
   watchOpenedLinks: watchElectronOpenedLinks,
   subscribeOpenedLinks: subscribeElectronOpenedLinks,

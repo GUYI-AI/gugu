@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
+import { readsKeyboardInset } from '@gugu/session-ui/react/primitives'
 import { motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft } from '@/lib/icons'
@@ -26,6 +27,7 @@ export function RightPanel({ children, scroll = false, testId, onClose }: { chil
       exit={{ x: '100%' }}
       transition={tween(DUR_SLOW_MS, EASE_SPRING)}
       style={scroll ? mobileScrollPageStyle : rightPanelMobilePageStyle}
+      ref={readsKeyboardInset}
     >
       {children}
     </motion.div>

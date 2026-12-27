@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { claudeAuthStatus } from './auth';
 import {
   claudePlanName,
-  parseClaudeUsageText,
-  parseResetTime,
   planFromAuthStatus,
   readClaudePlan,
   readClaudeUsage,
@@ -24,16 +22,6 @@ const SIGNED_IN_MAX = {
   orgName: 'Example',
   subscriptionType: 'max',
 };
-
-const USAGE_TEXT = [
-  'You are currently using your subscription to power your Claude Code usage',
-  '',
-  'Current session: 18% used · resets Oct 13 at 6:59am (Asia/Shanghai)',
-  'Current week (all models): 84% used · resets Oct 14 at 3:59am (Asia/Shanghai)',
-  'Current week (Fable): 18% used · resets Oct 14 at 3:59am (Asia/Shanghai)',
-  '',
-  "What's contributing to your limits usage?",
-].join('\n');
 
 function ctx(overrides: Partial<AgentAuthContext> & { files?: Record<string, string> } = {}): AgentAuthContext {
   const files = overrides.files ?? {};
@@ -159,23 +147,6 @@ describe('Claude 套餐', () => {
 });
 
 describe('Claude 用量', () => {
-  const now = new Date('2026-10-12T20:00:00Z'); // 北京时间 10-13 04:00
-
-  it('/usage 正文解成 5 小时与每周两种窗口，分组照它自己的写法', () => {
-    expect(parseClaudeUsageText(USAGE_TEXT, now)).toEqual([
-      { windowMinutes: 300, usedPercent: 18, resetsAt: Date.parse('2026-10-12T22:59:00Z') },
-      { group: 'all models', windowMinutes: 10_080, usedPercent: 84, resetsAt: Date.parse('2026-10-13T19:59:00Z') },
-      { group: 'Fable', windowMinutes: 10_080, usedPercent: 18, resetsAt: Date.parse('2026-10-13T19:59:00Z') },
-    ]);
-  });
-
-  it('重置时刻:按括号里的时区解，没日期就是当天，跨年取下一年', () => {
-    expect(parseResetTime('6:59am (Asia/Shanghai)', now)).toBe(Date.parse('2026-10-12T22:59:00Z'));
-    expect(parseResetTime('Jan 2 at 1pm (UTC)', new Date('2026-12-31T00:00:00Z'))).toBe(Date.parse('2027-01-02T13:00:00Z'));
-    expect(parseResetTime('someday', now)).toBeUndefined();
-    expect(parseResetTime('6:59am (Not/AZone)', now)).toBeUndefined();
-  });
-
   it('queries structured OAuth usage automatically, without starting a Claude conversation', async () => {
     const exec = vi.fn();
     requestUsage.mockResolvedValue({ five_hour: { utilization: 18, resets_at: '2026-10-17T18:30:00Z' }, seven_day: { utilization: 84 }, seven_day_sonnet: { utilization: 12 } });

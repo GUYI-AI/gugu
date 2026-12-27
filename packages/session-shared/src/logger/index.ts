@@ -6,10 +6,9 @@ export {
   runWithLogger,
   setLogContextStore,
   setRootLogger,
-  withLogFields,
   type LogContextStore,
 } from './context';
-export { formatMessage, serializeLogValue, stringifyLogValue } from './format';
+export { formatMessage, serializeLogValue } from './format';
 export { isLevelEnabled, LEVEL_ORDER, parseLogLevel, resolveLogLevel } from './level';
 export { noopLogger } from './noop';
 export { prepareFields, normalizePaths, serializeError } from './prepare';

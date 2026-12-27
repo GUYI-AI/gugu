@@ -5,6 +5,7 @@
  * Contract tests cover both source declarations and mounted DOM.
  */
 import { Button } from '@session-ui/react/primitives/button';
+import { useKeyboardInsetRef } from '../../primitives/keyboard-inset';
 import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatClose, PhoneChatCollapse, PhoneChatExpand, Plus, ShieldCheck, type IconComponent } from '../../../icons'
@@ -326,6 +327,7 @@ function useComposerInteraction(props: ChatComposerProps) {
     onFilesDropped, longPasteAsFile = true, onDataDropped, dataDropTypes,
   } = props;
   const rootRef = useRef<HTMLDivElement>(null);
+  const insetRef = useKeyboardInsetRef(rootRef); // the expanded editor ends at the keyboard (phone-chat-draft.css)
   const phoneCapsule = mobile && phoneActions;
   const signedPhoneDraft = !!props.phoneChatActions;
   const editorRef = useRef<PromptEditorRef | null>(null);
@@ -383,7 +385,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const receiveInput = React.useCallback((input: HTMLElement | null) => { inputRef.current = input; hostInputRef?.(input); }, [hostInputRef]);
 
   return {
-    phoneVoice, voiceHint, mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
+    phoneVoice, voiceHint, mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, insetRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
     canSubmit, showStop, showPhoneAttach: !waitingForVoice && showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
@@ -843,7 +845,7 @@ function renderComposerApproval(props: ChatComposerProps, state: ComposerInterac
 
 function renderComposer(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
   const { className, renderPhoneHeader } = props;
-  const { rootRef, mobile, phoneCapsule, signedPhoneDraft, phoneEditor } = state;
+  const { insetRef, mobile, phoneCapsule, signedPhoneDraft, phoneEditor } = state;
   const { queueEdit, finishQueueEdit } = state.queue;
   const menus = composerMenuValues(props);
   const renderHeader = mobile ? renderPhoneHeader : undefined;
@@ -851,7 +853,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const promptEditor = renderComposerPromptEditor(props, state, translate);
   const approval = props.takeover || renderComposerApproval(props, state);
   return (
-    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} {...phoneVoiceAttributes(state.phoneVoice, state.voiceHint, !state.showPhoneAttach, phoneEditor.hasText)} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={insetRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} {...phoneVoiceAttributes(state.phoneVoice, state.voiceHint, !state.showPhoneAttach, phoneEditor.hasText)} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }

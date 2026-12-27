@@ -260,13 +260,6 @@ export function agentSupportsPermissionMode(
   return !!entry && (!leg || !entry.legs || entry.legs.includes(leg));
 }
 
-export function agentSupportsReadOnlyMode(
-  capabilities: AgentCapabilities | undefined | null,
-  leg?: 'acp' | 'tui',
-): boolean {
-  return agentSupportsPermissionMode(capabilities, 'read-only', leg);
-}
-
 // ---------------------------------------------------------------------------
 // Icon asset DTO — mirrors AgentIconAsset from @gugu/session-core/agents/plugins
 // ---------------------------------------------------------------------------

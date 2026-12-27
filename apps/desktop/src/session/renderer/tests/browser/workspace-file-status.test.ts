@@ -107,6 +107,7 @@ it('resets the previous file badge when a pane reuses its editor, and still show
     files: {
       list: async () => [source],
       draft: async () => null,
+      draftWithBase: async () => null,
       onChanged: () => noop,
       readText: async () => ({ entry: source, content: text, exact: true }),
       open: async () => ({

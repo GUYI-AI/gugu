@@ -8,8 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalePreference } from '@/i18n';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { PageHeader } from '@renderer/lib/components/page-header';
-import { DeviceScopeProvider } from './device-scope-picker';
 import { DeviceScopeStore, LOCAL_DEVICE_SCOPE } from './device-scope-store';
 import { MachinePicker } from './machine-picker';
 import { menuRowCheckClassName } from '@/components/ui/Menu';
@@ -244,108 +242,21 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
     expect(onSelect).toHaveBeenCalledWith('ssh1');
   });
 
-  it('模块层挂一份:模块里每一页的标题右边都是同一个选择器、同一份选择', async () => {
-    mocks.hosts.set('d22', { device: host('d22', { hostKind: 'server', directTerminal: true }) });
-    const library = freshScope('gugu.library.device');
-    const automations = freshScope('gugu.automations.device');
-    await render(
-      React.createElement(
-        DeviceScopeProvider,
-        {
-          store: library,
-          children: React.createElement(
-            React.Fragment,
-            null,
-            React.createElement(PageHeader, {
-              title: '提示词',
-            }),
-            React.createElement(PageHeader, {
-              title: '智能体',
-            })
-          ),
-        }
-      ),
-      React.createElement(
-        DeviceScopeProvider,
-        {
-          store: automations,
-          children: React.createElement(PageHeader, {
-            title: '已安排',
-          }),
-        }
-      )
-    );
-
-    const rows = [...container.querySelectorAll('[data-slot="page-title-row"]')];
-    expect(rows).toHaveLength(3);
-    for (const titleRow of rows) {
-      // 标题后面紧跟着选择器,同一行。
-      expect(titleRow.children[0]?.tagName).toBe('H2');
-      expect(titleRow.children[1]?.querySelector('[data-testid="machine-picker"][data-size="title"]')).not.toBeNull();
-    }
-    const selectedOf = (i: number) =>
-      rows[i]?.querySelector('[data-testid="machine-picker"]')?.getAttribute('data-selected-id');
-    expect([selectedOf(0), selectedOf(1), selectedOf(2)]).toEqual([LOCAL_DEVICE_SCOPE, LOCAL_DEVICE_SCOPE, LOCAL_DEVICE_SCOPE]);
-
-    // 在「提示词」页头上切到 d22:整个资源库(两页)都跟着,已安排仍是本机。
-    const d22Row = rows[0]?.parentElement?.parentElement?.querySelector('[data-device-id="d22"]') as HTMLButtonElement;
-    await act(async () => d22Row.click());
-    expect([selectedOf(0), selectedOf(1), selectedOf(2)]).toEqual(['d22', 'd22', LOCAL_DEVICE_SCOPE]);
-  });
-
-  it('资源库:模块层一个选择器在左栏列头下,子页标题旁不画,切换机器仍然生效', async () => {
-    mocks.hosts.set('d22', { device: host('d22') });
-    const library = freshScope('gugu.library.device');
-    const { PageSidebarMenu } = await import('@renderer/lib/components/page-layout');
-    const { DeviceScopePicker } = await import('./device-scope-picker');
-    await render(
-      React.createElement(PageSidebarMenu, {
-        title: '资源库',
-        header: React.createElement(DeviceScopePicker, { store: library, variant: 'sidebar' }),
-        items: [{ id: 'prompts', label: '提示词' }],
-        activeId: 'prompts',
-        onSelect: () => {},
-      }),
-      React.createElement(DeviceScopeProvider, {
-        store: library,
-        inTitle: false,
-        children: React.createElement(PageHeader, {
-          title: '提示词',
-        }),
-      })
-    );
-    const pickers = container.querySelectorAll('[data-testid="machine-picker"]');
-    expect(pickers).toHaveLength(1);
-    expect(pickers[0]?.closest('[data-slot="page-sidebar-header"]')).not.toBeNull();
-    expect(container.querySelector('[data-slot="page-title-row"] [data-testid="machine-picker"]')).toBeNull();
-    // 本机:标题里没有连接状态。
-    expect(container.querySelector('[data-testid="device-scope-status"]')).toBeNull();
-    await act(async () => (container.querySelector('[data-device-id="d22"]') as HTMLButtonElement).click());
-    expect(pickers[0]?.getAttribute('data-selected-id')).toBe('d22');
-    // 选了别的机器:子页标题里说那台的连接状态,标题本身不说是哪台 ⇒ 带上名字。
-    const status = container.querySelector('[data-slot="page-title-row"] [data-testid="device-scope-status"]');
-    expect(status?.getAttribute('data-state')).toBe('online');
-    expect(status?.textContent).toContain('d22');
-  });
-
   it('#2301 Q5:离线那句只在标题里说(「只读缓存」),正文不再画;连不上 / 读取失败照旧带「再试一次」', async () => {
     mocks.hosts.set('d22', { device: host('d22', { isOnline: false, lastSeenAt: new Date(Date.now() - 120_000).toISOString() }) });
     mocks.states.set('d22', 'offline');
     const store = freshScope('gugu.automations.device');
     store.select('d22');
-    const { DeviceScopeNoticeLine } = await import('./device-scope-picker');
+    const { DeviceScopeNoticeLine, DeviceScopeStatus } = await import('./device-scope-picker');
     const base = { retry: false, readOnly: true, inHeading: true };
     const page = (cached: boolean, extra: React.ReactNode = null) =>
-      React.createElement(DeviceScopeProvider, {
-        store,
-        children: [
-          React.createElement(PageHeader, { key: 'h', title: '已安排' }),
-          React.createElement(DeviceScopeNoticeLine, { key: 'n', notice: { ...base, kind: 'offline', text: 'offline line', cached } }),
-          extra,
-        ],
-      });
+      React.createElement(React.Fragment, null,
+        React.createElement(DeviceScopeStatus, { store }),
+        React.createElement(DeviceScopeNoticeLine, { store, notice: { ...base, kind: 'offline', text: 'offline line', cached } }),
+        extra,
+      );
     await render(page(true));
-    const status = () => container.querySelector('[data-slot="page-title-row"] [data-testid="device-scope-status"]');
+    const status = () => container.querySelector('[data-testid="device-scope-status"]');
     expect(status()?.getAttribute('data-state')).toBe('device_offline');
     expect(status()?.textContent).toMatch(/2 分钟前|2 minutes ago/);
     expect(status()?.textContent).toMatch(/只读缓存|Read-only copy/);
@@ -360,7 +271,7 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
     mocks.states.set('d22', 'connected');
     let retried = 0;
     const failed = React.createElement(DeviceScopeNoticeLine, {
-      key: 'f',
+      store,
       notice: { kind: 'unreachable', text: 'unreachable line', retry: true, readOnly: false, inHeading: false, cached: false },
       onRetry: () => { retried += 1; },
     });
@@ -373,7 +284,7 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
   });
 });
 
-describe('每个按机器的页面都挂在模块层、没有第二个选择器(#6264)', () => {
+describe('每个按机器的页面只有一个选择器(#6264)', () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const renderer = resolve(here, '../..');
   const read = (path: string) => readFileSync(resolve(renderer, path), 'utf8');

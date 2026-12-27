@@ -33,7 +33,6 @@ const nodeName = (node: WorkspaceNode) => (typeof node === 'string' ? node : `${
 /** The account whose document is read and written: the one the replica follows. None known (signed out): memory only. */
 const accountNow = () => replicaAccount().id ?? null
 const keyOf = (node: WorkspaceNode, account: string | null) => `workspace:${account ?? '@nobody'}/${nodeName(node)}`
-export const workspacePrefix = (account: string) => `workspace:${account}/`
 
 /** One field of a node; undefined = never written (the reader's default). */
 export function readWorkspace<T>(node: WorkspaceNode, field: string, account: string | null = accountNow()): T | undefined {

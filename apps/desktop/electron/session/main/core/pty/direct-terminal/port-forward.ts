@@ -176,7 +176,10 @@ function spawnForwardChild(
 async function dialForward(context: ForwardDialContext, forward: Forward, sessionId: string, localPort: number): Promise<number> {
   const { deps, now, sleep, readyTimeoutMs, pollMs, publish, open } = context;
   const spec = await deps.resolve({ deviceId: forward.deviceId, sessionId, localPort, remotePort: forward.remotePort });
-  if (!spec || !open(forward)) throw new PortForwardError('not-direct');
+  if (!spec || !open(forward)) {
+    void spec?.askpass?.close().catch(() => undefined);
+    throw new PortForwardError('not-direct');
+  }
   if (spec.mux) return dialShared(context, forward, spec, spec.mux, localPort);
   publish(forward, { label: spec.label });
   const askpass = spec.askpass ?? null;

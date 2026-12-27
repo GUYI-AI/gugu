@@ -6,7 +6,7 @@ import { app } from 'electron'
 import { z } from 'zod'
 import { dataPath } from '@gugu/core/local/state/localData'
 import { invokeRendererImages } from './ipc-bridge'
-import { callWindow } from './server/window-calls'
+import { callWindow } from './foundation/server/window-calls'
 import { IMAGE_PREVIEW, type ScaleImage } from '../shared/image-preview'
 import { sessionDataDirFor } from '../shared/session-layout'
 import { screenOf } from '../shared/device-kind'
@@ -38,6 +38,8 @@ const asked = z.object({
   fit: z.enum(['width', 'edge']), max: z.number().int().positive(), type: z.enum(['image/webp', 'image/jpeg']), quality: z.number().min(0).max(1).optional(),
 })
 const answered = z.object({ base64: z.string(), type: z.string(), width: z.number(), height: z.number() })
+export type ScaleRequest = z.infer<typeof asked>
+export type ScaledByWindow = z.infer<typeof answered>
 
 async function scaledByWindow(bytes: Uint8Array, contentType: string, options: ScaleImage): Promise<MainScaledImage> {
   const folder = folderIn(app.getPath('userData')), file = randomUUID(), path = join(folder, file)
@@ -57,7 +59,7 @@ export function clearPicturesToScale(): void {
 }
 
 /** The window scales a picture the process of `account` left for it. */
-export async function answerScaleImage(params: unknown, account: string): Promise<z.infer<typeof answered>> {
+export async function answerScaleImage(params: unknown, account: string): Promise<ScaledByWindow> {
   const { file, contentType, ...options } = asked.parse(params)
   const folder = folderIn(sessionDataDirFor(app.getPath('userData'), account))
   const { bytes, ...picture } = await invokeRendererImages('scale', { bytes: await pictureIn(folder, file), contentType, ...options }) as MainScaledImage

@@ -81,15 +81,6 @@ const scope = createScope({
 });
 ```
 
-Use `describeScope(scope)` to inspect the live label tree:
-
-```ts
-console.log(describeScope(runtimeScope));
-```
-
-The description contains labels, label paths, disposed state, and child
-descriptions. It does not expose cleanup callbacks.
-
 ## Child Scopes
 
 Use child scopes to model ownership:
@@ -148,7 +139,7 @@ Behavior:
 - `dispose()` force-disposes every active or retained entry.
 - Passing `scope` attaches the source and all keyed entries to a parent scope.
   Disposing that parent scope force-disposes the source and rejects later
-  acquisitions. `label` names the source node in `describeScope()` output.
+  acquisitions. `label` names the source node.
 
 Usage:
 

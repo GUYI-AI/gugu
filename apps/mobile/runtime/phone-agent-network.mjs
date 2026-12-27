@@ -1,5 +1,6 @@
 import { EgressError } from '../../../packages/core/src/shared/egress.ts'
 import { anySignal } from '../../../packages/core/src/shared/anySignal.ts'
+import { phoneText } from './phone-text.mjs'
 
 const transportCodes = new Map([
   ['ENOTFOUND', 'dns'], ['EAI_AGAIN', 'dns'],
@@ -54,9 +55,7 @@ export function phoneRequestOperation(input, init = {}) {
 }
 
 export function phonePreparationFailureText(error) {
-  const failure = phoneRequestFailure(error)
-  const reason = { dns: 'the network address could not be resolved', timeout: 'the network connection kept timing out', connection_reset: 'the network connection kept dropping', unreachable: 'the service could not be reached', network: 'the network was unreachable', service: 'the service was unavailable', authorization: 'the sign-in or authorization expired', quota: 'the available quota ran out' }[failure.category]
-  return reason ? `This phone task could not finish: ${reason}.` : null
+  return phoneText().preparationFailed[phoneRequestFailure(error).category] ?? null
 }
 
 /** One deadline across verification, status reporting and model access; a failure is not retried. */

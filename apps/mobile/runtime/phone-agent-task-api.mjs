@@ -114,7 +114,6 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     }
     if (channel === 'sessions.markSessionSeen') {
       const agent = findSession(args[0])
-      await verifyAgent(agent.agentUserId)
       const previous = agent.agentStatusSeen
       agent.agentStatusSeen = 1
       try { await store.save() }

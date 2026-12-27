@@ -2243,6 +2243,15 @@ describe('session orchestration', () => {
     });
   });
 
+  it('a child of a caller on an added model runs through the same connection', async () => {
+    fixture.sqlite.prepare("UPDATE sessions SET config = json_set(coalesce(config, '{}'), '$.model', 'custom:45385f99-92fe-4a6f-b0a4-3f447e1bc1e7:demo-model') WHERE id = 'caller'").run();
+
+    const { session_id } = (await runSessionAction(context, { action: 'spawn', prompt: 'Sort the inbox.' })) as { session_id: string };
+
+    const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(session_id) as { config: string };
+    expect(JSON.parse(row.config)).toMatchObject({ model: 'custom:45385f99-92fe-4a6f-b0a4-3f447e1bc1e7:demo-model' });
+  });
+
   it('uses an explicit harness and native model, clearing the caller platform decision', async () => {
     await recordSessionPlatformModel('caller', { modelId: 'gpt-5.6-luna' });
 

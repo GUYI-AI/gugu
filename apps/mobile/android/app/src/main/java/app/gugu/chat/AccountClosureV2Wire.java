@@ -92,9 +92,6 @@ final class AccountClosureV2Wire {
         }
         result.validate(); return result;
     }
-    static byte[] body(AccountClosureOperationV2.Metadata operation, String receipt) throws Exception {
-        return encode(new JSONObject().put("local_operation_id", operation.localOperationId).put("receipt_token", receipt));
-    }
     static JSONObject binding(AccountClosureOperationV2.Metadata operation, String receipt) throws Exception {
         return new JSONObject().put("local_operation_id", operation.localOperationId).put("receipt_token", receipt);
     }

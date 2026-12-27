@@ -48,7 +48,6 @@ export type TranscriptTurnTrigger = z.infer<typeof transcriptTurnTriggerSchema>;
  * 底下冒出「复制消息」,轮在活动层/已提交层之间来回跳)。
  */
 export const doneTurnReasonSchema = z.union([stopReasonSchema, z.literal('cycle_end')]);
-export type DoneTurnReason = z.infer<typeof doneTurnReasonSchema>;
 
 /** Cancellation is modeled as its own outcome instead of a successful stop reason. */
 /**
@@ -57,7 +56,6 @@ export type DoneTurnReason = z.infer<typeof doneTurnReasonSchema>;
  * 所以界面上❌ 不给「继续 / 丢弃」。
  */
 export const cancelledTurnReasonSchema = z.enum(['cancelled', 'interrupted_for_message']);
-export type CancelledTurnReason = z.infer<typeof cancelledTurnReasonSchema>;
 
 /**
  * Transcript failure categories. The runtime normalizes its failures here; send_failed is produced only by the
@@ -77,7 +75,6 @@ export const errorTurnReasonSchema = z.enum([
   'set_config_failed',
   'set_mode_failed',
 ]);
-export type ErrorTurnReason = z.infer<typeof errorTurnReasonSchema>;
 
 /**
  * ⚠️ 这里**曾经**还有一支 `interrupted`(reason: `process_closed` / `replaced`)——

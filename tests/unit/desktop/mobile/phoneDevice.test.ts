@@ -50,7 +50,7 @@ import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { createPhoneActionProvider, mergeCallRecord } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider'
 import { getLocaleSnapshot, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { phoneDeviceRow, phoneLabel, tierOfPackage } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRow'
-import { phoneDeviceId, phoneInstallId, phoneSettingsSaved, readPhoneDeviceSettings } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { connectPhoneActionGroupChoice, effectiveGrants, phoneDeviceId, phoneInstallId, phoneSettingsSaved, readPhoneDeviceSettings } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 import { deviceRpcChannelName } from '@gugu/core/cloud/deviceRpcProtocol'
 import { backgroundWatchFacts, claimBackgroundWatch } from '../../../../apps/desktop/src/mobile/backgroundWatchClaims'
 
@@ -448,6 +448,29 @@ describe('安装标识', () => {
     phoneInstallId('key-c', 'registration-key-c')
     expect([phoneSettingsSaved('new-owner'), phoneSettingsSaved('restored-owner')]).toEqual([false, true])
     expect(readPhoneDeviceSettings('restored-owner')).toMatchObject({ enabled: false, hostEnabled: false })
+  })
+})
+
+describe('引导里连上一类', () => {
+  const store = new Map<string, string>()
+  beforeEach(() => {
+    store.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('开一类 → 这一类生效、接任务的开关不动;停用时留下的别的类别不跟着回来,已生效的保留', () => {
+    store.set('gugu.phoneDevice.v1:guide-owner', JSON.stringify({ enabled: false, hostEnabled: true, groups: { contacts: true } }))
+    connectPhoneActionGroupChoice('guide-owner', 'calendar')
+    expect(effectiveGrants(readPhoneDeviceSettings('guide-owner'))).toEqual({ ...ALL_OFF, calendar: true })
+    expect(readPhoneDeviceSettings('guide-owner').hostEnabled).toBe(true)
+
+    connectPhoneActionGroupChoice('guide-owner', 'location')
+    expect(effectiveGrants(readPhoneDeviceSettings('guide-owner'))).toEqual({ ...ALL_OFF, calendar: true, location: true })
+    expect(readPhoneDeviceSettings('guide-owner').hostEnabled).toBe(true)
   })
 })
 

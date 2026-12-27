@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ExtensionBridgeResponse, ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import type { SurfaceBinding } from '../app-pages/bindings';
 import { log } from '@main/lib/logger';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import type { BridgeCaller } from './app-bridge-types';
 
@@ -63,15 +64,14 @@ export async function handBackgroundCall(
 }
 
 type Send = (request: PageRequest) => Promise<unknown>;
-let send: Send | null = null;
-export function setPageLink(call: Send | null): void { send = call; }
-export function pageLink(): Send | null { return send; }
+export const pageLink = (): Send | null => windowAsker('appBridge');
 
 export function postToWindow(request: PageRequest): void {
-  void send?.(request).catch((error: unknown) => log.warn('App page event was not delivered', { error }));
+  void pageLink()?.(request).catch((error: unknown) => log.warn('App page event was not delivered', { error }));
 }
 
 export async function windowPages(): Promise<[number, { extensionId: string; document: string }][]> {
+  const send = pageLink();
   if (!send) return [];
   try {
     const pages = await send({ kind: 'views' }) as { pageId: number; extensionId: string; document: string }[];

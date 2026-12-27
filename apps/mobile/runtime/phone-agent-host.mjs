@@ -953,15 +953,19 @@ function recordPhoneJobError(host, agent, job, error) {
   if (error.cancelled) { agent.status = 'idle'; agent.agentStatusSeen = 1 } else enterAttention(host.store.state, agent, 'error')
   agent.lastError = error.cancelled && error.code !== 'execution_unknown' ? null : job.error
   emit({ type: 'turn_failed', ownerId, sessionId: agent.sessionId, agentUserId: agent.agentUserId, status: job.status, code: job.errorCode, error: job.error })
-  return explanation ?? `Phone task ${error.cancelled ? 'cancelled' : error.interrupted ? 'interrupted' : 'failed'}${!error.cancelled || error.code === 'execution_unknown' ? `: ${error.message}` : ''}`
+  // For the agent that asked: a sentence its owner can read in the record, and the raw error beside it. A classified
+  // failure has its reason in the sentence, and a plain cancellation has nothing to add.
+  const sentence = explanation ?? phoneText().taskNotice[error.code === 'execution_unknown' ? 'interrupted' : job.status]
+  const raw = !explanation && (!error.cancelled || error.code === 'execution_unknown')
+  return { text: sentence, ...(raw ? { context: `Phone task error: ${error.message}` } : {}) }
 }
 
 async function failPhoneJob(host, agent, job, error) {
   const { store } = host
-  const failureText = recordPhoneJobError(host, agent, job, error)
+  const notice = recordPhoneJobError(host, agent, job, error)
   if (job.route?.kind === 'chat' && !job.route.whisper && !job.sent?.length && !error.cancelled) await disclosePhoneJobFailure(host, agent, job, error)
   if (job.route?.kind === 'session-direct' && !job.sent?.length && !host.stopped && !host.signingOut) {
-    job.failureNotice ??= { id: stableId('phone-session-failure', job.id), text: failureText, status: 'pending', createdAt: new Date().toISOString() }
+    job.failureNotice ??= { id: stableId('phone-session-failure', job.id), ...notice, status: 'pending', createdAt: new Date().toISOString() }
     await store.save()
   }
 }

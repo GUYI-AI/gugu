@@ -30,21 +30,30 @@ async function fixture(nativeOverride) {
 
 test('the owner is asked in the App language', async () => {
   for (const [language, title, until, names] of [
-    ['zh-CN', /^要在手机日历里建「会议」（10月2[01]日 \d\d:00 – \d\d:00）吗？$/, /\n确认有效期至 /, ['允许这一次', '取消']],
-    ['en-US', /^Create "会议" \(Oct 2[01], \d\d:00 – \d\d:00\) in the phone's calendar\?$/, /\nYou can confirm until /, ['Allow once', 'Cancel']],
+    ['zh-CN', /^要在手机日历里建「会议」（10月2[01]日 \d\d:00 – \d\d:00）吗？$/, /^确认有效期至 \d+月\d+日 \d\d:\d\d$/, ['允许这一次', '取消']],
+    ['en-US', /^Create "会议" \(Oct 2[01], \d\d:00 – \d\d:00\) in the phone's calendar\?$/, /^You can confirm until [A-Z][a-z]{2} \d+, \d\d:\d\d$/, ['Allow once', 'Cancel']],
   ]) {
     setPhoneLocale(language)
     const f = await fixture()
     await f.call.execute('ask', { name: 'calendar.events.create', args: f.args })
     const [asked] = f.api.settlements(f.agent)
     assert.match(asked.title, title)
-    assert.match(asked.detail, until)
+    assert.match(asked.description, until)
+    assert.deepEqual(JSON.parse(asked.detail), f.args) // only what was handed to the action
     assert.deepEqual(asked.options.map((option) => option.name), names)
     const remote = await f.api.runDeviceAction('calendar.events.create', f.args, { callId: 'remote' })
     assert.equal(remote.code, 'needs_confirmation')
     assert.match(remote.confirm.question, title)
   }
   setPhoneLocale('zh-CN')
+})
+
+test('an action without parameters is asked with no command block', async () => {
+  const f = await fixture()
+  await f.call.execute('ask', { name: 'location.current', args: {} })
+  const [asked] = f.api.settlements(f.agent)
+  assert.ok(asked.title)
+  assert.equal(asked.detail, undefined)
 })
 
 test('the agent that asked is owed a sentence a person can read, with the result beside it', async () => {

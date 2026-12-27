@@ -89,9 +89,12 @@ export async function openWindows(use: ComputerUse, signal: AbortSignal) {
 /** One window of this computer's software, worked by the same actions as a page. */
 export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal: AbortSignal) {
   // Never to the front: the person keeps the window they are in.
-  const windows = windowsIn(await said('name' in wanted
+  const answer = await said('name' in wanted
     ? use('launch_app', { name: wanted.name, ...(process.platform === 'win32' ? { start_minimized: true } : {}) }, signal)
-    : use('list_windows', {}, signal)))
+    : use('list_windows', {}, signal))
+  // Windows' driver names a launched app's process once, beside its windows, and not on each as `list_windows` does.
+  const { pid } = (answer.structuredContent ?? {}) as { pid?: number }
+  const windows = windowsIn(answer).map(window => ({ ...window, pid: window.pid ?? pid! }))
   const found = 'name' in wanted ? windows : windows.filter(window => window.window_id === wanted.windowId)
   const window = found.find(one => one.is_on_screen) ?? found[0]
   if (!window) throw new Error('name' in wanted ? `${wanted.name} has no window yet. Look again with cua.getState().` : 'That window is gone. Look again with cua.getState().')

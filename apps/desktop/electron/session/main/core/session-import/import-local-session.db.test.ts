@@ -68,13 +68,14 @@ import { localizeImportError } from '@renderer/features/session-import/import-er
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from '@renderer/localization/messages-session-workflows';
 
 /**
- * 这条错到用户界面上说的那句:本机 IPC 的外壳 + 渲染层按当前语言查词条(真词条表,{name}/{reason} 插值)。
+ * 这条错到用户界面上说的那句:本机 IPC 的外壳 + 渲染层按当前语言查词条(真词条表,{name}/{reason} 插值;{brand} 是咕咕)。
  * 用它断言「界面上有本地化的原因」,而不是只看主进程抛了什么码。
  */
 function uiSays(error: Error, locale: 'en' | 'zh'): string {
   const catalog = (locale === 'en' ? enUSSessionWorkflowMessages : zhCNSessionWorkflowMessages) as Record<string, string>;
+  const brand = locale === 'en' ? 'Gugu' : '咕咕';
   const translate = ((key: string, values?: Record<string, unknown>) =>
-    (catalog[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(values?.[name] ?? ''))) as never;
+    (catalog[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String({ brand, ...values }[name] ?? ''))) as never;
   const wrapped = new Error(`Error invoking remote method 'sessionImport.importLocalSession': Error: ${error.message}`);
   return localizeImportError(humanizeRpcError(wrapped, 'unknown'), translate);
 }
