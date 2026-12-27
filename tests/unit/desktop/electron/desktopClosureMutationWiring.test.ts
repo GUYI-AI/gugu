@@ -77,8 +77,15 @@ describe('desktop closure auth mutation', () => {
     expect(f.desktopClosureHost).not.toHaveBeenCalled()
   })
 
-  // Account closure guards the sessions this process runs: none when the accounts run in their own processes.
-  it('puts no closure gate on sign-in changes when the accounts run in their own processes', () => {
-    expect(setup(false, true).mutate).toBeUndefined()
+  // The window still writes and erases the sign-in when the accounts run in their own processes: a renewal arriving
+  // after a deletion erased it must not put it back.
+  it('refuses a closed account its sign-in write when the accounts run in their own processes', async () => {
+    const f = setup(false, true)
+    f.boot.resolve()
+    const error = new Error('closure_not_prepared')
+    f.requireAuthWrite.mockRejectedValueOnce(error)
+    await expect(f.mutate('closed', f.operation)).rejects.toBe(error)
+    expect(f.requireAuthWrite).toHaveBeenCalledExactlyOnceWith('closed')
+    expect(f.operation).not.toHaveBeenCalled()
   })
 })

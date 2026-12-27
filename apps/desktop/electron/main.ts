@@ -957,7 +957,8 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     leave: (source, next, qualify) => state.sessionLifeBooted
       ? bootedSessionLife().leaveForAuthChange(source, next, qualify) : qualify(),
   }),
-  mutate: accountProcessHost ? undefined : createDesktopClosureAuthMutation({
+  // A closed account's sign-in is erased here: no write of it is taken once that began, or a late renewal puts it back.
+  mutate: createDesktopClosureAuthMutation({
     serverMode: SERVER_MODE,
     ready: () => desktopClosureReady.promise,
     desktopClosureHost,
