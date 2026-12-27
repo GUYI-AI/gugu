@@ -710,15 +710,15 @@ describe('a topic open as the main conversation', () => {
     expect(rostersRead).not.toHaveBeenCalled()
   })
 
-  async function renderTopicSettings(mobile: boolean) {
+  async function renderTopicSettings(mobile: boolean, viewer = 'owner-1') {
     shell.mobile = mobile
     await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
       activeChat: chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' }), mobile,
       messages: [], onClose: vi.fn(),
-      onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), memberProfiles: [], currentUserId: 'owner-1',
+      onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), memberProfiles: [], currentUserId: viewer,
       groupCollabSnapshot: SNAPSHOT, groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(),
       onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
-    } as never), { auth: { id: 'owner-1' }, contacts: { contacts: [] }, chat: { chats: [chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' })], getImRepository: async () => repository } })
+    } as never), { auth: { id: viewer }, contacts: { contacts: [] }, chat: { chats: viewer === 'owner-1' ? [chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' })] : [], getImRepository: async () => repository } })
     await settle()
   }
 
@@ -738,6 +738,15 @@ describe('a topic open as the main conversation', () => {
     expect(groupSettings.peekValue('topic-1')?.name).toBe('新话题')
     expect(q('[data-testid="group-name-display"]')?.textContent).toContain('新话题')
   })
+
+  // A source-group member reads a topic without a seat in it: nothing of theirs to set there, nothing to leave.
+  it.each([[false, 'owner-1', true], [false, 'member-2', false], [true, 'owner-1', true], [true, 'member-2', false]])(
+    'offers notifications, pin and Leave only to someone in the topic (mobile=%s, viewer %s)', async (mobile, viewer, offered) => {
+      await renderTopicSettings(mobile, viewer)
+      expect(q('[data-testid="group-settings-members"]')).not.toBeNull()
+      const rows = mobile ? ['.gg-room-notification', '.gg-room-pin'] : ['[data-testid="chat-details-notifications"]', '[data-testid="chat-drawer-pin-switch"]']
+      for (const row of [...rows, '[data-testid="topic-details-leave"]']) expect(q(row) !== null, row).toBe(offered)
+    })
 
   it.each([false, true])('its Details read the topic roster, not the source group (mobile=%s)', async (mobile) => {
     await renderTopicSettings(mobile)

@@ -18,6 +18,10 @@
     "how": "derived",
     "why": "No state of its own: the chat list summary and the topic record replica are both looked up by the current chat id in render."
   },
+  "apps/desktop/src/hooks/useHasSeat.ts::useHasSeat": {
+    "how": "derived",
+    "why": "No state of its own: the chat list and the roster cells are both looked up by the current chat id in render."
+  },
   "apps/desktop/src/hooks/useContact.ts::useMyAgent": {
     "how": "keyed-map",
     "why": "The person's cells and the by-id read are looked up by the current id during render; useMemo depends on them."
