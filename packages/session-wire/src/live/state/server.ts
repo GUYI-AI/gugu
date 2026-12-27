@@ -2,6 +2,8 @@ import { Emitter, type Unsubscribe } from '@gugu/session-shared';
 import type { LiveCursor, LiveSnapshot, LiveUpdate } from '../protocol';
 import { type Patch, produceWithPatches } from './immer-setup';
 
+export type Mutator<T> = (draft: T) => void;
+
 export type LiveStateProduceOptions = {
   mutationIds?: string[];
 };

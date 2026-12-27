@@ -56,7 +56,7 @@ const detach = await output.attach((update) => {
 });
 ```
 
-Use `createLiveLogReplica()` when a process wants a retained local buffer that can
+Use `ReplicaLog` when a process wants a retained local buffer that can
 also be served downstream. Without a custom sink, the replica keeps an eager
 bounded `LiveLog` buffer and `text()` remains readable. With a custom `LogSink`,
 the sink owns storage; readable `LogStore`s add `text()`, while write-only sinks
@@ -69,8 +69,8 @@ only missing bytes instead of resetting rendered output. Generation changes or
 evicted gaps still reset the sink from the retained snapshot.
 
 The underlying protocol follower resyncs on update-before-seed, generation
-mismatch, sequence gap, or invalid log delta. Resync events use the same `resync`
-instrumentation hook as live models.
+mismatch, sequence gap, or invalid log delta. Resyncs are logged as for live
+models.
 
 ## API Layer Usage
 

@@ -109,20 +109,6 @@ export interface LiveSettingsCapability {
   fast?: LiveSettingCapability;
 }
 
-const unsupportedLiveSetting: LiveSettingCapability = {
-  channel: 'unsupported',
-  ack: 'none',
-  reloadRequired: false,
-  recovery: 'unsupported',
-};
-
-/** Explicit opt-in value for providers that have measured no safe live channel. */
-export const UNSUPPORTED_LIVE_SETTINGS: LiveSettingsCapability = {
-  model: unsupportedLiveSetting,
-  permission: unsupportedLiveSetting,
-  effort: unsupportedLiveSetting,
-};
-
 const liveSettingSchema = z.object({
   channel: z.enum([
     'acp-config-option',

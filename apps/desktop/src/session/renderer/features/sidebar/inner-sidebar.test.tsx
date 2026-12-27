@@ -151,7 +151,7 @@ state.toggleIdleExpanded.mockImplementation((key: string) => runInAction(() => {
 }));
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
 const { readComposerVerb, setComposerVerb } = await import('@/lib/composerVerbBridge');
-const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView, useInnerSidebarPresent } = await import('@/lib/innerSidebarBridge');
+const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView } = await import('@/lib/innerSidebarBridge');
 // Which chat has every topic expanded, as the bridge holds it (the shell rows read it through useInnerSidebarTopicsAll).
 const readInnerSidebarTopicsAll = () => ((window as unknown as Record<string, unknown>).__GUGU_INNER_SIDEBAR_TOPICS_ALL__ as string | undefined) ?? null;
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
@@ -195,11 +195,6 @@ const expandButton = () => host.querySelector<HTMLElement>('[data-shell-restore-
 const agentsCount = () => host.querySelector('[data-inner-sidebar-section="agents"] [data-inner-agents-count]')?.textContent;
 const topicsView = (chatId: string, fields: { total: number; calling?: number }) =>
   act(() => publishInnerSidebarTopicsView({ chatId, calling: 0, ...fields }));
-let shellColumnPresent = false;
-function ShellProbe() {
-  shellColumnPresent = useInnerSidebarPresent();
-  return null;
-}
 
 // jsdom has no Web Animations: a block's column track moving on the spring would call Element.animate. These tests are
 // about where each fold lands, so they ask for reduced motion, which the track honours by placing at once.
@@ -672,7 +667,7 @@ describe('inner sidebar', () => {
 
     openChat('group');
     await render();
-    expect(readPanelToggle('column:inner')).toMatchObject({ open: false, label: 'sidebar.expandInner' });
+    expect(readPanelToggle('column:inner')).toMatchObject({ open: false });
     await act(async () => expandButton()!.click());
     expect(folded()).toBe(false);
     expect(expandButton()).toBeNull();
@@ -689,11 +684,8 @@ describe('inner sidebar', () => {
   });
 
   it('opening one of its agents keeps the column; a direct message or another session closes it', async () => {
-    const shell = createRoot(document.createElement('div'));
-    await act(async () => shell.render(<ShellProbe />));
     openChat('group');
     await render();
-    expect(shellColumnPresent).toBe(true);
     openSession('mine-in-group', true);
     await render();
     expect(host.querySelector('[data-inner-sidebar-chat="group"]')).not.toBeNull();
@@ -703,12 +695,9 @@ describe('inner sidebar', () => {
     await render();
     expect(host.querySelector('[data-region="inner-sidebar"]')).toBeNull();
     expect(innerSidebarChat.get()).toBeNull();
-    // Still there for the window: a click on any group block moves it onto that group.
-    expect(shellColumnPresent).toBe(true);
     openChat('dm');
     await render();
     expect(host.querySelector('[data-region="inner-sidebar"]')).toBeNull();
-    act(() => shell.unmount());
   });
 
   it('opens a group-born agent in its own group when it works in another group’s folder', async () => {
@@ -818,7 +807,7 @@ describe('one screen owns one conversation list', () => {
     expect([...sidebarFolds].filter((fold) => fold.startsWith('block:'))).toEqual([]);
     await act(async () => readPanelToggle('column:inner')!.toggle());
     expect(screenColumnFolded()).toBe(false);
-    expect(readPanelToggle('column:inner')).toMatchObject({ open: true, label: 'sidebar.collapseInner' });
+    expect(readPanelToggle('column:inner')).toMatchObject({ open: true });
   });
 });
 

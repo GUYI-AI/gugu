@@ -1,5 +1,4 @@
 import { parseHookNotice } from '../acp/models/turns/hook-notice';
-import { hookSpeakerOfNotice, type TranscriptSessionNotice } from '../acp/models/turns/session-notice';
 import type { TranscriptItem } from '../acp/models/turns/turn';
 import { agentSendOf } from './reply-process';
 
@@ -28,10 +27,4 @@ export function replyRoleOf(item: TranscriptItem | { kind: string; role?: string
 export function canBeReply(item: Parameters<typeof replyRoleOf>[0]): boolean {
   const role = replyRoleOf(item);
   return role === 'send' || role === 'spoken';
-}
-
-/** A hook's notice in either form: words a hook put on the assistant channel, or a hook's `session-notice`. */
-export function isHookNoticeItem(item: { kind: string; role?: string; text?: string }): boolean {
-  if (item.kind === 'session-notice') return hookSpeakerOfNotice(item as TranscriptSessionNotice) !== null;
-  return item.kind === 'message' && item.role === 'assistant' && typeof item.text === 'string' && parseHookNotice(item.text) !== null;
 }

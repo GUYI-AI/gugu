@@ -14,7 +14,7 @@ export interface PinoLoggerOptions {
   debugFlag?: boolean;
   bindings?: LogFields;
   /**
-   * pino destination stream (e.g. from createFileTransport or pino.destination).
+   * pino destination stream (e.g. from pino.destination).
    * Omit to use pino's default stdout transport.
    */
   destination?: pinoLib.DestinationStream;

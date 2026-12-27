@@ -7,7 +7,6 @@ import type { Contract, ContractDefinitions } from '../../api/define';
 import { isWireMessage, type WireTransport } from '../../api/protocol';
 import { serve, type ServeOptions } from '../../api/serve';
 import type { ValidatePolicy } from '../../api/with-validation';
-import type { WireInstrumentation } from '../../observability';
 import type { ManagedProcess, ProcessHost, ProcessSpec } from '../../process/types';
 import { createScope, type Scope } from '../scope';
 import { isProductionBuild } from '../production-build';
@@ -44,7 +43,6 @@ export type SpawnRuntimeOptions<Defs extends ContractDefinitions> = {
   scope: Scope;
   readyTimeoutMs?: number;
   shutdownGraceMs?: number;
-  instrumentation?: WireInstrumentation;
   onProcess?: (process: ManagedProcess) => void;
 };
 
@@ -161,7 +159,7 @@ export async function spawnRuntime<Defs extends ContractDefinitions>(
     }
   );
 
-  const connection = connect(transport, { instrumentation: options.instrumentation });
+  const connection = connect(transport);
   const runtimeClient = client(options.contract, connection);
 
   let disposePromise: Promise<void> | undefined;

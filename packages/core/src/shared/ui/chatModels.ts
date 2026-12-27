@@ -199,31 +199,6 @@ export function isChatListed(
   return chat.id === context.activeChatId
 }
 
-/**
- * @@@5856 话题的「沉降」—— product spec「没有开关,只有沉降」。
- *
- * ❌ 没有「关闭 / 完成」按钮:凡是靠人主动维护的状态位,最后都是脏的(同类产品里手动关闭是管理员
- * 工具,日常没人走)。一段时间无活动就自己沉到列表的「更早」,**任何人发一句自己浮回来**。
- *
- * 判据只读 last_message_at ⇒ 不落任何状态位、不需要定时任务、浮回来是免费的。
- * 7 天取自 owner 拍板时指定的参照物(Discord 论坛帖默认 7 天自动归档,发帖即解除归档)。
- *
- * 沉降只影响**列表位置**:可见性、成员、搜索、以及话题里 agent 的死活都不受影响。
- */
-export const TOPIC_SINK_AFTER_DAYS = 7
-
-export function isSunkTopic(
-  chat: Pick<ChatItem, 'kind' | 'last_message_at' | 'created_at' | 'first_unread' | 'calls' | 'is_pinned'>,
-  now: number = Date.now(),
-): boolean {
-  if (chat.kind !== 'topic') return false
-  // 用户自己留过痕的不沉:置顶、有未读 —— 沉降不许吞掉用户的动作,也不许藏起没读的东西。
-  if (chat.is_pinned || chatHasUnread(chat)) return false
-  const last = new Date(chatActivityAt(chat)).getTime()
-  if (!Number.isFinite(last)) return false
-  return now - last >= TOPIC_SINK_AFTER_DAYS * 24 * 60 * 60 * 1000
-}
-
 /** 一样东西「最近动静」的时刻(毫秒):最后一次活动,没有就是创建那一刻(同 chatActivityAt);都没有 = 0,排最后。 */
 export function activityMs(lastAt: string | null | undefined, createdAt: string | null | undefined): number {
   return Date.parse(lastAt ?? createdAt ?? '') || 0

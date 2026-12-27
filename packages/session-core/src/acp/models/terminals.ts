@@ -48,7 +48,6 @@ export const terminalStateSchema = z.object({
   exitStatus: terminalExitSchema.nullable(),
 });
 export type TerminalState = z.infer<typeof terminalStateSchema>;
-export type TerminalSnapshot = TerminalState;
 
 /** Materialize the bounded wire window only at the display boundary. */
 export function terminalPresentation(terminal: TerminalState): TerminalState {
