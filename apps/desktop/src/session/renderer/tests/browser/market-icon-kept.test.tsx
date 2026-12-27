@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryClient } from '@/lib/replica'
 import { keepMarketIcon, marketIcon } from '@/lib/files/webImage'
 import { MarketAppIcon } from '@renderer/features/apps/panel/market-app-icon'
+import { SkillFace } from '@renderer/features/apps/skill-market/SkillMarket'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
@@ -49,6 +50,19 @@ describe('market icons from other sites', () => {
     await keepMarketIcon(address)
     vi.useRealTimers()
     expect(fetched).toHaveBeenCalledTimes(2)
+  })
+
+  it('draws a publisher’s face by the address the market gave, also where only the source is known', async () => {
+    const avatar = `data:image/png;base64,${PNG}#avatar`
+    harness = createReactHarness()
+    await act(async () => harness!.render(<SkillFace skill={{ name: 'one', source: 'o/r', avatar }} />))
+    await until('the icon is drawn', () => drawn() !== null)
+    expect(drawn()!.getAttribute('src')).toMatch(/#avatar$|^blob:/)
+    leave()
+    harness = createReactHarness()
+    await act(async () => harness!.render(<SkillFace skill={{ name: 'two', source: 'o/other' }} />))
+    await until('the icon is drawn', () => drawn() !== null)
+    expect(drawn()!.getAttribute('src')).toMatch(/#avatar$|^blob:/)
   })
 
   it('leaves our own download site’s icons to the page', async () => {
