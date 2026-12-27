@@ -25,7 +25,7 @@ const items = new Map<string, { id: string; chat_id: string; kind?: string; file
   [FOLDER, { id: FOLDER, chat_id: GROUP, kind: 'folder', filename: '合同' }],
   [ITEM_ELSEWHERE, { id: ITEM_ELSEWHERE, chat_id: OTHER_GROUP, filename: 'other.vote.json' }],
 ]);
-let rpcError: { code: string; message: string } | null = null;
+let rpcError: { code: string; hint?: string; message: string } | null = null;
 const rpcs: Array<{ name: string; args: Record<string, unknown> }> = [];
 
 function query(table: string) {
@@ -256,11 +256,11 @@ describe('to a member of a chat: a whisper in the person\'s name, from this App 
   });
 
   it.each([
-    ['GW001', 'membership refusal independent of message text', 'not-found'],
-    ['23514', `A whisper goes to a member of this chat: ${AGENT} is not a member of ${GROUP}`, 'not-found'],
-    ['23514', 'new row violates unrelated check constraint', 'failed'],
-  ])('F78: maps only a membership refusal (%s) to not-found', async (code, message, expected) => {
-    rpcError = { code, message };
+    ['23514', 'recipient_not_member', 'a whisper refused for membership', 'not-found'],
+    ['P0001', 'recipient_not_member', 'a visible send refused for membership', 'not-found'],
+    ['23514', undefined, 'new row violates unrelated check constraint', 'failed'],
+  ])('F78: maps only a membership refusal (%s %s) to not-found', async (code, hint, message, expected) => {
+    rpcError = { code, hint, message };
     await expect(send('dinner-vote', { to: `user:${AGENT}`, text: 'your move' })).rejects.toMatchObject({ code: expected, message });
   });
 

@@ -1388,7 +1388,7 @@ export function withPlatformDeclaration<T extends SessionModelCapability>(
     ...model,
     platformProvider: platform.platformProvider,
     // 这条会话能热切到的整组平台模型 —— codex 的 model catalog 按它逐条声明(#5635)。
-    // 空集合(旧版 edge function)⇒ 不加键,物化器只声明当前这一个。
+    // 空集合 ⇒ 不加键,物化器只声明当前这一个。
     ...(platform.switchableModels?.length ? { platformModels: platform.switchableModels } : {}),
     // 协议表原话是同一份声明的第三格(gemini 的中转两键只从它拿,#4700)—— 嫁接时一并带上,
     // 否则就是本函数抬头说的那种「嫁接了一半」。没有(OpenAI 面方言)就不加键。
@@ -1457,7 +1457,7 @@ export function codexPlatformInjection(input: {
   /** 这条会话可热切到的整组模型(与令牌白名单同一份);空 = 只有 `model` 一个。 */
   switchableModels: readonly PlatformSwitchableModel[]
   /**
-   * 签发响应的 `callable_routes`(#6921);undefined / 空 = 老服务端 = 没有。
+   * 签发响应的 `callable_routes`(#6921);undefined / 空 = 这条会话没有。
    * 键必填(值可 undefined):调用点漏传它时让编译器报,❌ 静默变成「聊天腿永远不能联网搜索」。
    */
   callableRoutes: PlatformCallableRoutes | undefined
@@ -1875,23 +1875,9 @@ async function activatePlatformLaunch(
     reasoningEfforts: entry.reasoningEfforts,
     inputImage: entry.inputImage,
   }))
-  // 空集合 = 服务端没报可切集合(旧版 edge function),于是这条会话退回「只有当前这一个模型」。
-  // 那是**兼容行为、不是故障**,所以❌ 不抛;但它与「功能坏了」在产品面上长得一模一样
-  // (下拉里只有一条、换过去被适配器拒),所以必须留一行 —— 否则排查要从界面一路挖到网关。
-  // 实账:2026-09-07 我自己在 mac1 上就把这个状态误判成了「id 空间不一致」,编了一套不存在的机制。
-  if (switchableModels.length === 0) {
-    // pino 风格:**先字段后消息**(同文件其余 log 调用逐字如此)。写反了 typecheck 放过、
-    // build:renderer 才红 —— 两个门吃的是不同的 tsconfig project。
-    log.info({
-      sessionId: input.sessionId,
-      providerId: input.providerId,
-      designated: launch.access.model,
-    }, 'platform switchable set is empty — server returned no switchable_models; '
-      + 'this session can only use its designated model')
-  }
   // Claude's Auto mode reviewer, armed in the settings document with the allowlist entry the CLI needs to honour it.
   const launchReview = input.providerId === 'claude'
-    ? await platformLaunchReviewer(input.sessionId, selection?.source === 'platform' ? selection.modelId : launch.access.modelId ?? launch.access.model,
+    ? await platformLaunchReviewer(input.sessionId, selection?.source === 'platform' ? selection.modelId : launch.access.modelId,
       launch.access.switchableModels, launch.access.membershipLocked, env)
     : undefined
   const autoReviewModel = launchReview?.model

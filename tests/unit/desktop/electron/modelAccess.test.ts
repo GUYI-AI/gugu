@@ -97,6 +97,7 @@ describe('resolveAgentModelLaunch', () => {
     coreMocks.cachedAgentModelSelection.mockReturnValue({ source: 'platform', modelId: 'glm-5.2', protocol })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'access-session',
+      model_id: 'fixture-model', switchable_models: [], callable_routes: {},
       relay_url: 'https://models.example.test/',
       token: 'short-token',
       model,
@@ -136,6 +137,7 @@ describe('resolveAgentModelLaunch', () => {
     })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'access-session',
+      model_id: 'fixture-model', switchable_models: [], callable_routes: {},
       relay_url: 'https://models.example.test/',
       token: 'short-token',
       model: 'glm-5.2-codex',
@@ -173,6 +175,7 @@ describe('resolveAgentModelLaunch', () => {
       })
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
         session_id: 'access-session',
+        model_id: 'fixture-model', switchable_models: [], callable_routes: {},
         relay_url: 'https://models.example.test/',
         token: 'short-token',
         model: 'glm-5.2-claude',
@@ -206,6 +209,7 @@ describe('issued reviewer model filtering', () => {
     rows.splice(index, 0, { id: 'codex-auto-review', alias: 'reviewer-route', display_name: 'Reviewer', context_window: 400000, reasoning_efforts: [], input_image: false })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model_id: 'fixture-model', callable_routes: {},
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
       context_window: 1000000, reasoning_efforts: [],
       switchable_models: rows,
@@ -225,6 +229,7 @@ describe('issued reviewer model filtering', () => {
   ])('fails loudly when a switchable model comes without its %s model spec value, instead of guessing it', async (missing, spec) => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model_id: 'fixture-model', callable_routes: {},
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
       context_window: 1000000, reasoning_efforts: [],
       switchable_models: [{ id: 'gpt-6-luna', alias: 'luna-route', display_name: 'Luna', ...spec }],
@@ -236,6 +241,7 @@ describe('issued reviewer model filtering', () => {
   it('keeps an all-reviewer switchable list empty', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model_id: 'fixture-model', callable_routes: {},
       model: 'sol-route', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
       context_window: 1000000, reasoning_efforts: [],
       switchable_models: [{ id: 'codex-auto-review', alias: 'reviewer-route' }],
@@ -282,7 +288,7 @@ describe('listPlatformModels', () => {
   });
 
   it('lists the catalog unchanged when the server sends no multipliers at all', async () => {
-    // 倍率是 display-only:老服务端 / 网关问不到 → 空表,目录照常上架。
+    // 倍率是 display-only:网关问不到 → 空表,目录照常上架。
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       models: [{
         id: 'glm-5.2', display_name: 'GLM 5.2', protocols: ['openai-responses'],
@@ -296,7 +302,7 @@ describe('listPlatformModels', () => {
     })])
   })
 
-  // #7056 服务端照列、标 requires_membership 与 hidden(他在设置「模型」页关掉的);只认 true,旧服务端不带 ⇒ 都是 false。
+  // #7056 服务端照列、标 requires_membership 与 hidden(他在设置「模型」页关掉的);只认 true。
   it('carries requires_membership and hidden, reading only true', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       models: [
@@ -337,7 +343,7 @@ describe('reasoning efforts from the directory (#6447)', () => {
     expect(parsePlatformReasoningEfforts(value)).toEqual(expected)
   })
 
-  it('catalog rows carry each model its own levels; an old server without the column reads as null', async () => {
+  it('catalog rows carry each model its own levels; a row without the field reads as null', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       models: [
         { id: 'glm-5.3', display_name: 'GLM-5.3', protocols: ['openai-responses'], enabled: true, reasoning_efforts: ['low', 'high', 'max'] },
@@ -359,6 +365,7 @@ describe('reasoning efforts from the directory (#6447)', () => {
     })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'access-session',
+      model_id: 'fixture-model', callable_routes: {},
       relay_url: 'https://models.example.test/',
       token: 'short-token',
       model: 'glm-5.3',
@@ -395,6 +402,7 @@ describe('reasoning efforts from the directory (#6447)', () => {
     })
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
       session_id: 'access-session',
+      model_id: 'fixture-model', switchable_models: [],
       relay_url: 'https://models.example.test/',
       token: 'short-token',
       model: 'gpt-6-astra',
@@ -423,10 +431,20 @@ describe('reasoning efforts from the directory (#6447)', () => {
     })
   })
 
-  it('an older server without callable_routes issues normally with an empty table, silently', async () => {
+  it('refuses a ticket without switchable_models', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      session_id: 'fixture-access', relay_url: 'https://models.example.test', token: 'fixture-token',
+      model: 'sol-route', model_id: 'gpt-6.1-sol', protocol: 'openai-responses', expires_at: '2026-11-17T00:00:00.000Z',
+      context_window: 1000000, reasoning_efforts: [], callable_routes: {},
+    }))
+    await expect(issuePlatformModelAccess({ authProvider: {} as never, agentUserId: 'fixture-agent',
+      engineId: 'codex', modelId: 'gpt-6.1-sol', protocol: 'openai-responses' })).rejects.toThrow('missing switchable_models')
+  })
+
+  it('reports a ticket without callable_routes and issues it with an empty table', async () => {
     const warn = vi.spyOn(createLogger('model-access'), 'warn').mockImplementation(() => undefined)
     await expect(issuedCallableRoutes(undefined)).resolves.toEqual({})
-    expect(warn).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith({ received: 'undefined' }, expect.stringContaining('callable_routes'))
   })
 
   it('drops malformed routes one by one instead of refusing the session, and says which', async () => {

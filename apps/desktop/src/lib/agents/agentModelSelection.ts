@@ -35,9 +35,9 @@ export interface PlatformCatalogModel {
   displayName: string
   protocols: ModelAccessProtocol[]
   enabled: boolean
-  /** 目录 `requires_membership`(#7056):这一档(免费档)用不了、要开会员。只认 true,旧服务端不带 ⇒ false。 */
+  /** 目录 `requires_membership`(#7056):这一档(免费档)用不了、要开会员。只认 true。 */
   requiresMembership: boolean
-  /** 目录 `hidden`(#7056):他在设置「模型」页关掉了这一条。只认 true,旧服务端不带 ⇒ false。 */
+  /** 目录 `hidden`(#7056):他在设置「模型」页关掉了这一条。只认 true。 */
   hidden: boolean
   /** What a model menu shows and the effort picker intersects (#6447). */
   creditMultiplier?: number | null
@@ -48,7 +48,7 @@ export interface PlatformCatalogModel {
   defaultContextLength?: number
   /** The reasoning levels this model accepts (#6447); null = the catalog does not say. */
   reasoningEfforts?: string[] | null
-  /** The catalog's default level, one of `reasoningEfforts` (gugu-dev#1556); absent from older servers. */
+  /** The catalog's default level, one of `reasoningEfforts` (gugu-dev#1556); absent when the model has none. */
   defaultReasoningEffort?: string
 }
 

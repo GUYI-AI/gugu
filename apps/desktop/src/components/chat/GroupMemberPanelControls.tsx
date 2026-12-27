@@ -75,15 +75,14 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       await onReload()
       return true
     } catch (err) {
-      const unavailable = t('group.memberList.transferOwnerUnavailable')
-      setError(err instanceof Error && err.message === unavailable ? unavailable : groupPanelError(err, 'chat/group-members'))
+      setError(groupPanelError(err, 'chat/group-members'))
       // @@@2247 失败后按权威名册重读:删不掉的幽灵行靠 allow-shrink 自愈,没权限的成员留着、错误显示出来。
       void onReload()
       return false
     } finally {
       setBusy(false)
     }
-  }, [onReload, t])
+  }, [onReload])
 
   const canManage = useCallback((profile: MemberProfileCardModel) => (
     viewerIsManager && (!isGroup || profile.role !== 'owner') && profile.id !== currentUserId

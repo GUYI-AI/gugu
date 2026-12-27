@@ -60,7 +60,7 @@ interface PlatformModelCatalogItem {
   /**
    * @@@2503 C6 —— 该模型的总上下文窗口(token),权威值来自 billing.platform_models。
    *
-   * null = 目录未标窗口(旧服务端不带此字段,或该行未填)。注入侧据此决定注不注入
+   * null = 目录未标窗口(该行未填)。注入侧据此决定注不注入
    * CLAUDE_CODE_AUTO_COMPACT_WINDOW —— null 就不注入,让 harness 用默认。display 侧也可用它标注窗口。
    */
   contextWindow: number | null
@@ -72,11 +72,11 @@ interface PlatformModelCatalogItem {
    * 推理档是平台模型的模型规格,人在中台填;models.dev ❌ 来源(中台只把它当填写时的参考)。
    */
   reasoningEfforts: readonly string[] | null
-  /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;旧服务端不带。 */
+  /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;没定默认档就不带。 */
   defaultReasoningEffort?: string
-  /** 这一档用不了、要开会员(目录 `requires_membership`,#7056)。旧服务端不带 ⇒ false。 */
+  /** 这一档用不了、要开会员(目录 `requires_membership`,#7056)。 */
   requiresMembership: boolean
-  /** 他在设置「模型」页关掉了这一条 —— 不进他的模型下拉(目录 `hidden`,#7056)。旧服务端不带 ⇒ false。 */
+  /** 他在设置「模型」页关掉了这一条 —— 不进他的模型下拉(目录 `hidden`,#7056)。 */
   hidden: boolean
 }
 
@@ -101,9 +101,6 @@ export interface IssuedModelAccess {
    *
    * ⚠️ 唯一真值在服务端:渠道分组只有网关知道,❌ 客户端不得自己从目录推导一份 —— 推出来的那份
    * 会比令牌宽,于是界面上选得中的模型每次调用都被网关拒,而症状离病根隔着一整层。
-   *
-   * 服务端没报这一项(旧版 edge function)时是空数组 = 「只有当前这一个能用」,
-   * 注入侧因此退回单模型形态,行为与改动前逐字一致。
    */
   switchableModels: readonly {
     id: string
@@ -114,20 +111,19 @@ export interface IssuedModelAccess {
     reasoningEfforts: readonly string[]
     inputImage: boolean
   }[]
-  /** Stable platform model id used to reissue an expired Claude lease. Older edge functions omit it. */
-  modelId?: string
+  /** Stable platform model id used to reissue an expired Claude lease. */
+  modelId: string
   /**
    * 这枚会话令牌在每条网关路由上能调哪些模型(#6921,服务端 gugu-supabase#95):键是网关路由原文
    * (`/v1/responses`、`/v1/images/generations`…),值是那条路由上能调的模型。
    *
    * 宿主据此判断这枚令牌能不能用 generate_image(出图路由上给的模型)和联网搜索,
    * ❌ 不进模型选择器 —— 选择器仍只认 `switchableModels`。
-   * 老服务端不带这一项 ⇒ 空表 = 没有任何额外能力,行为与改动前逐字一致;❌ 不因缺席报错。
    */
   callableRoutes: PlatformCallableRoutes
   /**
    * 这一档走不到的网关别名(服务端 `membership_locked`,#7092)。指定了会员模型的免费档会话照常签到票、照常起,
-   * 只是这几个不在票的白名单里:调它们那一轮网关回 403(说明由网关自己给);宿主据此让界面刷新目录。旧服务端不带 ⇒ 空。
+   * 只是这几个不在票的白名单里:调它们那一轮网关回 403(说明由网关自己给);宿主据此让界面刷新目录。服务端只在非空时带。
    */
   membershipLocked: readonly string[]
 }
@@ -440,9 +436,7 @@ export async function issuePlatformModelAccess(input: {
     switchableModels: switchableModels(payload.switchable_models),
     callableRoutes: callableRoutes(payload.callable_routes),
     membershipLocked: membershipLockedAliases(payload.membership_locked),
-    ...(typeof payload.model_id === 'string' && payload.model_id.trim()
-      ? { modelId: payload.model_id.trim() }
-      : {}),
+    modelId: required(payload.model_id, 'model_id'),
   }
   await claim?.settled()
   return issued
@@ -451,12 +445,11 @@ export async function issuePlatformModelAccess(input: {
 /**
  * 服务端报的可切集合。没有别名的条目逐条丢掉;有别名却缺模型规格的整单抛(见 `specWindow`)——
  * 服务端只把模型规格齐全的模型放进来,缺了就是两边对不上,悄悄省略会让 harness 按猜的能力用它。
- * 整项缺席(旧版 edge function)⇒ 空数组 ⇒ 注入侧退回单模型形态。
  */
 function switchableModels(
   value: unknown,
 ): IssuedModelAccess['switchableModels'][number][] {
-  if (!Array.isArray(value)) return []
+  if (!Array.isArray(value)) throw new Error('model access response is missing switchable_models')
   const out: IssuedModelAccess['switchableModels'][number][] = []
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') continue
@@ -490,11 +483,10 @@ function membershipLockedAliases(value: unknown): string[] {
 /**
  * 服务端报的「路由 → 能调的模型」。与 `switchableModels` 同一条纪律:形状不对的**逐条丢掉**,❌ 整单抛 ——
  * 这一项只决定 harness 要不要多开一个内置工具,而抛出去会让一条本来跑得动的会话开不起来。
- * 整项缺席(老服务端)⇒ 空表,不出声;**在场却丢了东西**就记一笔,否则服务端契约坏掉与「老服务端」分不开。
+ * 缺席或丢了东西都记一笔:那是服务端契约坏了。
  */
 function callableRoutes(value: unknown): PlatformCallableRoutes {
-  if (value === undefined || value === null) return {}
-  if (typeof value !== 'object' || Array.isArray(value)) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
     accessLog.warn({ received: typeof value }, 'model access callable_routes is not an object; ignoring it')
     return {}
   }
@@ -785,7 +777,7 @@ export async function checkpointPlatformModelAccess(
  * 也不追加额度(额度的唯一边界是额度窗口)。
  *
  * `membershipLocked`:会员中途到期后,续过的令牌不再放行的那几个网关别名(服务端 `membership_locked`,#7056)。
- * 老服务端不带 ⇒ 空。harness 手里还列着它们 —— 调用方据此在下一轮说清原因,❌ 悄悄换模型。
+ * 没有要拦的别名时服务端不带 ⇒ 空。harness 手里还列着它们 —— 调用方据此在下一轮说清原因,❌ 悄悄换模型。
  */
 export async function renewPlatformModelAccess(
   authProvider: RuntimeAuthProvider,
