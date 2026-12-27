@@ -34,14 +34,18 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
   const mounted = useRef(true);
   const loading = useRef<{ store: SourceStore; promise: Promise<TranscriptTurn[]> } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
+  // A flash belongs to the store it was revealed in.
+  const [flash, setFlash] = useState<{ of: SourceStore; id: string } | null>(null);
+  const flashMessageId = flash && flash.of === store ? flash.id : null;
   useEffect(() => {
     mounted.current = true;
-    setFlashMessageId(null);
     return () => {
       mounted.current = false;
       request.current++;
       if (timer.current) clearTimeout(timer.current);
+      // @@@flash-reset-on-leave - dropped on the way out of a store, never on the way in. An effect's body can run after a
+      // reveal has already set its flash (a frame may come first), and React then applies both before it draws: nothing flashed.
+      setFlash(held => held && held.of === store ? null : held);
     };
   }, [store]);
 
@@ -117,9 +121,10 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
       current: valid,
       missing: () => missing.current(),
       flash: () => {
-        setFlashMessageId(target());
+        const id = target();
+        setFlash(id ? { of: current, id } : null);
         if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setFlashMessageId(null), SOURCE_MESSAGE_FLASH_MS);
+        timer.current = setTimeout(() => setFlash(null), SOURCE_MESSAGE_FLASH_MS);
       },
     });
   }, [loadOlder, view]);

@@ -118,22 +118,8 @@ export class AppProjections {
     });
   }
 
-  /** Internal host authority: resolve the real resource, never treat signaling payloads as a grant. */
-  sourceAccess(principal: ProjectionPrincipal, id: string): { signal: AbortSignal; assertCurrent(): void } {
-    const resource = this.resources.get(id);
-    if (!resource || !same(principal, resource.principal)) throw new Error('Projection is not in this App session');
-    const bound = { ...resource.principal };
-    const assertCurrent = () => {
-      this.authorize(bound);
-      resource.controller.signal.throwIfAborted();
-      if (this.resources.get(id) !== resource) throw new Error('Projection resource was replaced');
-    };
-    assertCurrent();
-    return Object.freeze({ signal: resource.controller.signal, assertCurrent });
-  }
-
   connect(principal: ProjectionPrincipal, id: string, connection: ProjectionConnection): {
-    receive(packet: unknown): Promise<void>; close(reason?: string): void; disconnect(): Promise<void>;
+    receive(packet: unknown): Promise<void>; close(reason?: string): void;
   } {
     this.authorize(principal);
     principal = { ...principal };
@@ -150,7 +136,6 @@ export class AppProjections {
         catch (error) { void this.close(id, resource).catch(() => undefined); throw error; }
       }
     };
-    let disconnected: Promise<void> = Promise.resolve();
     // Behind the inputs already admitted: what a viewer sent before letting go is still sent under that name.
     const release = (driver: string) => {
       resource.disconnected.add(driver);
@@ -160,7 +145,7 @@ export class AppProjections {
     };
     const viewer = new ProjectionViewer(randomUUID(), resource.sequence, { ...connection, sourceId: id }, (gone) => {
       resource.viewers.delete(gone);
-      disconnected = release(gone.driver);
+      void release(gone.driver);
     });
     if (!viewer.abort.signal.aborted) {
       resource.viewers.add(viewer);
@@ -244,9 +229,6 @@ export class AppProjections {
         } finally { signal.removeEventListener('abort', abort); }
       },
       close: (reason = 'Viewer closed') => viewer.close(reason),
-      // The direct-media authority must release held native input before its lease.
-      // Keep the uncaught cleanup result even though the resource queue handles failure.
-      disconnect: async () => { viewer.close('Viewer closed'); await disconnected; },
     };
   }
 

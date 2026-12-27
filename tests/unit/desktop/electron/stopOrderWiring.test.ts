@@ -27,7 +27,7 @@ describe('stop order', () => {
     const stopDesktopOwnedResources = sliceFunction<() => Promise<void>>('main.ts', 'stopDesktopOwnedResources', {
       accountProcessHost: { stopAll: () => accountsStopped.promise },
       runDesktopOwnedShutdown: () => Promise.reject(failed),
-      projectionDeviceRuntime: {}, reportShutdownPhase: {}, setLocalSessionActionDispatcher: {}, state: {},
+      createPrimaryDeviceRpcHandlers: {}, reportShutdownPhase: {}, setLocalSessionActionDispatcher: {}, state: {},
       deviceActionsRuntimeInstance: {}, serverTunnelHost: { currentEndpoint: {} }, AggregateError,
     })
     let settled = false

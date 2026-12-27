@@ -19,12 +19,5 @@ case "$1" in
       -Wl,-z,max-page-size=16384 "$RUNNER_TEMP/gugu-icu-probe.s" -o "$RUNNER_TEMP/gugu-icu-probe.so"
     llvm-readelf -h "$RUNNER_TEMP/gugu-icu-probe.so"
     ;;
-  media)
-    ffmpeg -version
-    ffprobe -version
-    test -x "$(dirname "$(command -v ffmpeg)")/ffprobe"
-    printf '#include <stdlib.h>\nint main(void) { return EXIT_SUCCESS; }\n' | gcc -x c - -o "$RUNNER_TEMP/gugu-c-probe"
-    "$RUNNER_TEMP/gugu-c-probe"
-    ;;
   *) echo "Unknown Linux tool profile: $1" >&2; exit 2 ;;
 esac

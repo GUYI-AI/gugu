@@ -13,7 +13,7 @@ export interface ProjectionConnection {
   onClose(close: () => void): () => void;
 }
 
-/** Local preview only: one outstanding picture and its newest replacement. Not a network video protocol. */
+/** What one viewer is sent: one outstanding picture and its newest replacement. */
 export class ProjectionViewer {
   readonly abort = new AbortController();
   private sent: ProjectionFrame | null = null;
