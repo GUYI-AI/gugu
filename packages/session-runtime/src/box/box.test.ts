@@ -95,6 +95,7 @@ describe('boxed', () => {
     // What a system leaves open is closed in the command that is launched.
     expect(result.args.join(' ').includes('(deny process-info*)')).toBe(process.platform === 'darwin');
     expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
+      + (process.platform === 'darwin' ? `'SSL_CERT_FILE=/etc/ssl/cert.pem' ` : '')
       + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;
@@ -119,6 +120,14 @@ describe('boxed', () => {
     expect(srt.unregisterCommandNetworkLists).toHaveBeenCalledWith(commandId);
     await expect(stat(plan.tmp)).rejects.toThrow('ENOENT');
     await expect(stat(plan.handed)).rejects.toThrow('ENOENT');
+  });
+
+  it('a root certificate file the launch names stays the one inside', async () => {
+    const { srt, load } = fakeSrt();
+    vi.resetModules();
+    const { boxed } = await import('./box');
+    await boxed({ ...launch(), env: { ...launch().env, SSL_CERT_FILE: '/their/own.pem' } }, await sandboxPlan(), createScope(), load);
+    expect(srt.wrapWithSandboxArgv.mock.calls.at(-1)![0]).not.toContain('SSL_CERT_FILE');
   });
 
   it('git inside knows the person\'s name, and has settings of its own to write', async () => {

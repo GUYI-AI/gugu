@@ -23,6 +23,7 @@ export const linux: BoxSystem = {
   bundle: () => undefined,
   prepare: async () => undefined,
   closed: (argv) => argv,
+  defaults: {},
   async whyRefused() {
     const ubuntu = await readFile('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').then((on) => on.trim() === '1', () => false);
     return ubuntu ? { said: 'ubuntu', command: ALLOW_BWRAP } : { said: 'denied' };

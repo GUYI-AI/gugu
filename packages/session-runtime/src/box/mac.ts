@@ -29,5 +29,8 @@ export const mac: BoxSystem = {
     if (at < 0) throw new Error('srt gave no profile to close');
     return argv.with(at, argv[at]!.replace(PROFILE, (profile) => profile + OWN_PROCESSES + NO_KEYCHAIN));
   },
+  // Without the keychain service a program that asks the system for its root certificates gets none, and one built on
+  // rustls then trusts nothing: these are the roots macOS keeps in a file.
+  defaults: { SSL_CERT_FILE: '/etc/ssl/cert.pem' },
   whyRefused: async () => ({ said: 'denied' }),
 };
