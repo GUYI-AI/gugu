@@ -1,3 +1,7 @@
+import { observer } from 'mobx-react-lite'
+import { PhoneExpertPicker } from './PhoneExpertPicker'
+import { expertCatalog, isInstalled } from '@/lib/experts'
+import { expertChoices, pickExpert } from '@renderer/features/sessions/expert-choice'
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
 import { creationMessageId } from '@shared/core/sessions/session-life'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
@@ -233,7 +237,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
 }
 
 /** Device choices change catalogs while retaining the existing composer and native composition. */
-function CreateOnMachine({
+const CreateOnMachine = observer(function CreateOnMachine({
   device,
   cwd,
   draftKey,
@@ -356,7 +360,19 @@ function CreateOnMachine({
   const otherGroupAttempt = agentCardGroup !== null && phoneAttempt !== null && phoneAttempt.chatId !== agentCardGroup.chatId
   // No machine yet asks too: the folder decides it. Still reading the place, or no place at all: nothing to ask.
   const canAskForFolder = !folder.placeReady && !folder.waiting && !folder.unavailable && (online || !device) && !phone && !creating && !otherGroupAttempt
-  const canSubmit = folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !modelNeedsSignIn
+  // The market choice may still be installing. Resolve it against this account's actual
+  // copy. An old computer or a phone host must never silently create a plain agent.
+  const expert = draftKey ? expertChoices.get(draftKey) : null
+  const account = useReplica(expertCatalog, expert ? [] : null)
+  const installed = expert && account.state === 'value' ? account.value.experts.find(row =>
+    expert.marketId ? row.marketId === expert.marketId : row.id === expert.id) : undefined
+  const expertNotice = !expert ? null
+    : submittedAttempt && submittedAttempt.expertId !== installed?.id ? t('phoneMarket.expertPending')
+    : phone || (options && !options.supportsExpert) ? t('phoneMarket.expertComputer')
+    : !installed && account.state === 'value' && isInstalled(expert) ? t('phoneMarket.expertRemoved')
+    : !installed ? translateSessionMessage(account.state === 'error' || refreshFailure(account) ? 'apps.expertsUnavailable' : 'apps.loading')
+    : null
+  const canSubmit = !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !modelNeedsSignIn
   const reloadOptions = () => {
     if (!deviceId) return
     setChosen(null)
@@ -387,8 +403,8 @@ function CreateOnMachine({
       const opened = device ? agentOpensFiles(device) : 'all'
       const unreadFiles = files.some(({ name, file, contentType }) => !opensFile(opened, { name, type: contentType, size: file?.size }))
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
-      if (!device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
-        setCreateError(unreadFiles ? tFlow(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading'))
+      if (expertNotice || !device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
+        setCreateError(expertNotice ?? (unreadFiles ? tFlow(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading')))
         runtime.thread.composer.setText(originalText)
         await submittedDraft?.restore(originalText, files)
         return
@@ -421,6 +437,7 @@ function CreateOnMachine({
           // 手机任务宿主跑它自己报的那个工作区;电脑上不带 = 那台的任务工作区(或 cwd 那个文件夹)。
           ...(phone && options.projects[0] ? { projectId: options.projects[0].id } : {}),
           ...desktopFolder,
+          ...(installed ? { expertId: installed.id } : {}),
           harness: selection.harness!,
           prompt: withFileLinkLines(text, cardFiles),
           // The host admits the first prompt under this id; the page's optimistic first bubble uses the same one.
@@ -428,6 +445,7 @@ function CreateOnMachine({
           ...(selection.model ? { model: selection.model } : {}),
           ...(selection.permissionMode ? { permissionMode: selection.permissionMode } : {}),
           ...(selection.effort ? { effort: selection.effort } : {}),
+          ...(selection.sandbox ? { sandbox: true } : {}),
           ...(creationThinking(models, selection).fastMode !== undefined ? { fastMode: creationThinking(models, selection).fastMode } : {}),
           ...(agentCardGroup ? { chatId: agentCardGroup.chatId, taskChatId: agentCardGroup.chatId } : {}),
           ...(later ? { fileNames: originals.map((file) => file.name || 'file') } : {}),
@@ -451,6 +469,7 @@ function CreateOnMachine({
           firstPrompt = { id: sent.id, text, sentAt }
         }
         submittedDraft?.accepted(originalText, files)
+        if (draftKey && expert && expertChoices.get(draftKey) === expert) expertChoices.set(draftKey, null)
         if (picks) creationDraft?.completeHandoff(picks)
         if (page.active) onCreated(device, result.session, firstPrompt, result)
       } catch (err) {
@@ -518,15 +537,15 @@ function CreateOnMachine({
 
   const composer = runtime.thread.composer
   const { consumePickedForSend } = folder
-  // The send that asked goes with the words and files it was pressed on: changed while a phone starts, they wait for another press.
+  // If the text, files or expert change while picking a folder, wait for another press (an install can fail meanwhile).
   const asked = useRef<readonly unknown[]>([])
   useEffect(() => {
-    if (!canSubmit || creating || !consumePickedForSend() || !unchanged(asked.current, written(composer.getState()))) return
+    if (!canSubmit || creating || !consumePickedForSend() || !unchanged(asked.current, written(composer.getState(), expert?.id))) return
     composer.send()
-  }, [canSubmit, composer, consumePickedForSend, creating])
+  }, [canSubmit, composer, consumePickedForSend, creating, expert?.id])
   const beforeSubmit = () => {
     if (!canAskForFolder) return canSubmit
-    asked.current = written(composer.getState())
+    asked.current = written(composer.getState(), expert?.id)
     folder.askFolder()
     return false
   }
@@ -638,9 +657,13 @@ function CreateOnMachine({
     {lastUsedNotice}
     {groupRecoveryNotice}
     {placeNotice}
-    {/* The new Agent's place and, under it, its agent and model, each a row in words that opens its choice (owner 12-24).
-        The folder's name comes first, then its computer. */}
+    {expertNotice && <p role="status" className="gg-aw-create-blocker">{expertNotice}</p>}
+    {/* Keep the optional expert in the same column as the folder and model. Its portrait shares their icon axis. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
+      {draftKey && <PhoneExpertPicker key={draftKey} choice={expert} onPick={(next, prompt) => {
+        pickExpert(draftKey, next)
+        if (prompt) composer.setText([composer.getState().text, prompt].filter(Boolean).join('\n'))
+      }} disabled={targetBusy} clearDisabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)} />}
       <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
         aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
@@ -680,7 +703,7 @@ function CreateOnMachine({
       <AssistantRuntimeProvider runtime={runtime}>
         <AgentCreationBody testId="agent-watch-create-thread"
           draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
-          prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
+          prompts={(online || !device) && draftKey ? expert?.quickPrompts : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
           <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit} longPasteAsFile={!device || agentOpensFiles(device) !== 'none'}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
@@ -690,7 +713,7 @@ function CreateOnMachine({
       </AssistantRuntimeProvider>
     </AgentWatchScreen>
   )
-}
+})
 
 /** Nothing to start in: no computer online, and no phone agent on this device, or where to set one up. */
 function NoPlaceNotice({ group, phoneAgents }: { group: boolean; phoneAgents: boolean }) {
@@ -709,8 +732,8 @@ function PhoneStartNotice({ error, words }: { error: string | null; words: strin
     : <p className="gg-aw-create-blocker" role="status" data-testid="phone-agent-starting">{words}</p>
 }
 
-/** What a box holds, to tell whether it changed: the words, and each file itself (an edited picture keeps its id). */
-const written = (box: { text: string; attachments: readonly { id: string; file?: File }[] }) => [box.text, ...box.attachments.map((entry) => entry.file ?? entry.id)]
+/** What a box holds, to tell whether it changed: the expert, the words, and each file itself (an edited picture keeps its id). */
+const written = (box: { text: string; attachments: readonly { id: string; file?: File }[] }, expertId?: string) => [expertId, box.text, ...box.attachments.map((entry) => entry.file ?? entry.id)]
 const unchanged = (was: readonly unknown[], now: readonly unknown[]) => was.length === now.length && was.every((part, i) => part === now[i])
 
 /** A place in words: 「computer · folder」 (the folder with its telling parent when names collide); none chosen = null. */

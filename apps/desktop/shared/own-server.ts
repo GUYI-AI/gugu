@@ -1,6 +1,7 @@
 // @@@own-server - what the sign-in screen and the desktop host share: how typed text becomes an address, and why a
 // server could not be used.
 import type { OwnServer } from '@gugu/core/cloud/ownServer'
+import type { StoredLook } from './brand-storage'
 
 export type OwnServerScheme = 'https://' | 'http://'
 export type OwnServerFault =
@@ -12,8 +13,9 @@ export interface OwnServerHost {
   /**
    * Saves the server and relaunches into it. Answers only when the server could not be used. The desktop opens
    * `link`, one of the app's own, once it runs against that server; it is handed over, never saved.
+   * `look` is what that server wears before sign-in: it is on from the first frame there.
    */
-  connect(url: string, link?: string): Promise<OwnServerProbe>
+  connect(url: string, link?: string, look?: StoredLook): Promise<OwnServerProbe>
   /** The agents a relaunch would interrupt; null when that cannot be told. The desktop only. */
   busyAgents?(): Promise<number | null>
   /** Forgets the server and relaunches into the built-in one. */
@@ -25,6 +27,7 @@ export const OWN_SERVER_CONNECT_CHANNEL = 'own-server:connect'
 export const OWN_SERVER_LEAVE_CHANNEL = 'own-server:leave'
 export const OWN_SERVER_BUSY_CHANNEL = 'own-server:busy-agents'
 export const OWN_SERVER_CURRENT_CHANNEL = 'own-server:current'
+export const OWN_SERVER_LOOK_CHANNEL = 'own-server:look'
 
 /** Something worth asking: a domain, an IPv4 address or localhost, with an optional port. */
 export const OWN_SERVER_ADDRESS = /^(localhost|\d{1,3}(\.\d{1,3}){3}|([\p{L}\d-]+\.)+\p{L}{2,})(:\d{1,5})?$/u

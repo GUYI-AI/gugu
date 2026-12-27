@@ -30,7 +30,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
   return {
     write: [join(root, 'project'), join(root, 'config'), tmp],
     read: [handed, join(root, 'packages')],
-    keep: [join(root, 'project/.git/hooks')],
+    denyWrite: [join(root, 'project/.gugu.json')],
     hide: [join(root, 'shared')],
     loopback: ['127.0.0.1:34201'],
     tmp,
@@ -84,8 +84,9 @@ describe('boxed', () => {
     const { srt, load } = fakeSrt();
     const scope = createScope();
     const plan = await sandboxPlan();
-    await mkdir(join(root, 'project/.git/hooks'), { recursive: true });
     await mkdir(join(root, 'shared'));
+    await mkdir(join(root, 'project'), { recursive: true });
+    await writeFile(join(root, 'project/.gugu.json'), '{}');
     const spawn = { ...launch(), release: vi.fn() };
     const result = await boxed(spawn, plan, scope, load);
 
@@ -94,7 +95,8 @@ describe('boxed', () => {
     expect(result.env).toBe(spawn.env);
     // What a system leaves open is closed in the command that is launched.
     expect(result.args.join(' ').includes('(deny process-info*)')).toBe(process.platform === 'darwin');
-    expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
+    const noProxy = process.platform === 'linux' ? "'NO_PROXY=' 'no_proxy=' " : '';
+    expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' ${noProxy}'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
       + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;
@@ -103,7 +105,7 @@ describe('boxed', () => {
       filesystem: { denyRead: string[]; allowRead: string[]; allowWrite: string[]; denyWrite: string[] };
     };
     expect(filesystem.allowWrite).toEqual(plan.write);
-    expect(filesystem.denyWrite).toEqual([join(root, 'project/.git/hooks')]);
+    expect(filesystem.denyWrite).toEqual(plan.denyWrite);
     expect(filesystem.denyRead).toEqual(expect.arrayContaining([tmpdir(), join(root, 'shared')]));
     // Everything at the top of the disk but the system's own folders, whatever it is called there.
     const top = (await readdir('/')).map((name) => `/${name}`);
@@ -151,18 +153,18 @@ describe('boxed', () => {
     for (const tooWide of [version, join(root, 'nvm'), join(root, 'missing'), root]) expect(filesystem.allowRead).not.toContain(tooWide);
   });
 
-  it('makes a git of its own for a folder: every argument arrives as given, and the settings of other agents stay as they are', async () => {
+  it('makes a git of its own for a folder: every argument arrives as given', async () => {
     const project = join(root, 'project'), program = join(root, 'git');
-    await mkdir(join(project, '.claude'), { recursive: true });
+    await mkdir(project);
     await writeFile(program, '#!/bin/sh\npwd\nfor a; do echo "[$a]"; done\n', { mode: 0o755 });
     const { srt, load } = fakeSrt();
     vi.resetModules();
     const { boxedGit } = await import('./box');
-    const launcher = await boxedGit(join(root, 'launcher'), program, { write: [project], read: [join(root, 'elsewhere/.git')], keep: [join(project, '.claude')] }, (await sandboxPlan()).failed, load);
+    const launcher = await boxedGit(join(root, 'launcher'), program, { write: [project], read: [join(root, 'elsewhere/.git')], denyWrite: [] }, (await sandboxPlan()).failed, load);
     const given = ['log', '--format=%H a  b', "it's", '$HOME "x" \\', '', '文件 1.txt', '*'];
     expect(execFileSync(launcher, given, { cwd: project, encoding: 'utf8' })).toBe(`${project}\n${given.map((one) => `[${one}]\n`).join('')}`);
-    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowWrite: string[]; allowRead: string[]; denyWrite: string[] } };
-    expect(filesystem).toMatchObject({ allowWrite: [project], denyWrite: [join(project, '.claude')] });
+    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowWrite: string[]; allowRead: string[] } };
+    expect(filesystem.allowWrite).toEqual([project]);
     expect(filesystem.allowRead).toContain(join(root, 'elsewhere/.git'));
   });
 

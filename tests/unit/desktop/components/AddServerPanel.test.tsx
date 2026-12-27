@@ -9,6 +9,7 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 // The replica follows the signed-in account; every case starts from an empty cache.
 beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); queryClient.clear(); followRendererSession('SIGNED_IN', 'u-1') })
 import type { Device } from '@gugu/core/shared/types/chat'
+import type { MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 // 远程隧道暂不开放(packages/core/src/cloud/remoteTunnel.ts)。它那套界面留着等开放,下面带「远程隧道」的几条照旧守着它,
 // 所以这里把开关做成可拨的、默认拨到「开」;关着时的样子单独一组(「远程隧道暂不开放」)。
 const tunnel = vi.hoisted(() => ({ open: true }))
@@ -22,10 +23,14 @@ const approval = vi.hoisted(() => ({ read: vi.fn(async (code: string) => ({
   code, state: 'pending', machine: { hostname: 'build-box', platform: 'linux', arch: 'x64', user: 'ops' }, requesterIp: null,
 })) }))
 vi.mock('../../../../apps/desktop/src/mobile/server-login/serverLoginApproval', () => ({ readServerLoginRequest: approval.read, decideServerLogin: vi.fn() }))
-const limits = vi.hoisted(() => ({ recent: vi.fn(async (_since: string): Promise<{ limit: 'tunnel'; used: number; max: number; hostname: string | null } | null> => null) }))
+const limits = vi.hoisted(() => ({
+  recent: vi.fn(async (_since: string): Promise<(MachineLimitRefusal & { hostname: string | null }) | null> => null),
+  current: vi.fn(async (_request: { machine_id: string; via: 'ssh' | 'tunnel' }): Promise<MachineLimitRefusal | null> => null),
+}))
 vi.mock('../../../../apps/desktop/src/lib/device-labels', async (original) => ({
   ...await original<object>(),
   recentMachineLimitRefusal: limits.recent,
+  currentMachineLimitRefusal: limits.current,
 }))
 import { AddServerPanel, LANDING_SLOW_MS } from '../../../../apps/desktop/src/components/settings/AddServerPanel'
 import { DevicesSection } from '../../../../apps/desktop/src/components/settings/DevicesSection'
@@ -972,6 +977,8 @@ describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', ()
     const { emit } = installApi()
     const onUpgrade = vi.fn()
     const onClose = vi.fn()
+    const refusal: MachineLimitRefusal = { limit: 'total', used: 10, max: 10, machine_id: 'gpu-machine', via: 'ssh', machines: [] }
+    limits.current.mockResolvedValue(refusal)
     const harness = createReactHarness()
     await harness.render(panel({ onUpgrade, onClose }))
     await act(async () => undefined)
@@ -979,7 +986,7 @@ describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', ()
     await click(buttonNamed('连接'))
     emit(state({
       steps: steps({ connect: 'done', detect: 'done', download: 'done', service: 'done', login: 'failed' }),
-      failure: { step: 'login', reason: 'machineLimit', machineLimit: { limit: 'total', used: 10, max: 10 } },
+      failure: { step: 'login', reason: 'machineLimit', machineLimit: refusal },
       finished: true,
     }))
     const notice = document.querySelector('[data-testid="add-server-machine-limit"]')
@@ -997,7 +1004,7 @@ describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', ()
     installApi()
     const onUpgrade = vi.fn()
     const onRemoveMachine = vi.fn()
-    let answer: { limit: 'tunnel'; used: number; max: number; hostname: string | null } | null = null
+    let answer: (MachineLimitRefusal & { hostname: string | null }) | null = null
     const recentMachineLimitRefusal = limits.recent
     recentMachineLimitRefusal.mockReset()
     recentMachineLimitRefusal.mockImplementation(async () => answer)
@@ -1019,7 +1026,8 @@ describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', ()
       expect(body()).not.toMatch(/\d+ 台/)
       expect(recentMachineLimitRefusal).toHaveBeenCalledTimes(1)
 
-      answer = { limit: 'tunnel', used: 3, max: 3, hostname: 'gpu-9' }
+      answer = { limit: 'tunnel', used: 3, max: 3, machine_id: 'gpu-9-machine', via: 'tunnel', machines: [], hostname: 'gpu-9' }
+      limits.current.mockResolvedValue(answer)
       await act(async () => { vi.advanceTimersByTime(5_000) })
       await act(async () => undefined)
       expect(status()).toContain('远程隧道已达上限（3/3），未添加。')

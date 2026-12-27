@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import type { InstructionsNav } from '@/components/agentsettings/instructionsNav';
 import { AgentDmWebhookPages } from '@/components/chat/AgentDmWebhookPages';
-import { DmWebhookRow } from '@/components/chat/DmWebhookEntry';
+import { WebhookRow } from '@/components/chat/WebhookEntry';
 import { DetailsPage, DetailsRow } from '@/components/details/DetailsParts';
 import type { AgentDetails } from '@/lib/agentDetailsBridge';
 import { agentPageSlotKey, readShellSlots, type AgentPage, type AgentPageSlotElement } from '@/lib/shellSlots';
@@ -37,7 +37,7 @@ export function useSessionDetailsPages({ folderChat, privateChat, agentId, agent
       end={typeof groups !== 'number' ? undefined : groups ? t('details.groups.count', { count: groups }) : t('details.groups.none')}
       onClick={groups === 0 ? undefined : () => setPage('groups')} /> : null}
     {folderChat ? <AgentFoldersRow chatId={folderChat} inPrivateChat={folderChat === privateChat} onOpen={() => setPage('folders')} /> : null}
-    {owned && privateChat ? <DmWebhookRow chatId={privateChat} onOpen={() => setPage('webhooks')} testId="session-details-webhooks-row" /> : null}
+    {owned && privateChat ? <WebhookRow chatId={privateChat} onOpen={() => setPage('webhooks')} testId="session-details-webhooks-row" /> : null}
   </>;
   return { over, rows };
 }

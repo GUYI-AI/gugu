@@ -93,6 +93,11 @@ export type InitialSessionState = {
   /** 三档权限的选中值;下游只认它。 */
   permissionMode: GuguPermissionMode;
   setPermissionMode: (mode: GuguPermissionMode) => void;
+  /** This chat runs in the sandbox. */
+  sandbox: boolean;
+  setSandbox: (on: boolean) => void;
+  /** There is a sandbox to pick: a new chat of an agent tried in it, on this computer. */
+  sandboxOffered: boolean;
   /**
    * 这一刻选中的档能不能无人值守地跑:完全访问,且这家声明了自动批准。
    * 只给「已安排」编辑器判「到点能不能自己开」用;会话记录与启动入参只认 `permissionMode`。
@@ -1131,6 +1136,20 @@ function useInitialSessionControlsFrom(
     started && [started.provider, started.providerChosenByUser, started.model, started.platformModel, started.effort]]);
 }
 
+/** The sandbox is a choice of a new chat of an agent tried in it, on this computer; off until picked. */
+function sandboxChoice(
+  draft: ComposerDraft | undefined,
+  handed: { sandbox?: boolean } | undefined,
+  place: { machine: string | null; view: SessionView; agent: { capabilities: { sandbox?: boolean } } | undefined }
+): Pick<InitialSessionState, 'sandbox' | 'setSandbox' | 'sandboxOffered'> {
+  const sandboxOffered = !!draft && !place.machine && place.view === 'general' && place.agent?.capabilities.sandbox === true;
+  return {
+    sandboxOffered,
+    sandbox: sandboxOffered && (draft.sandbox ?? handed?.sandbox ?? false),
+    setSandbox: (on) => draft?.setSandbox(on),
+  };
+}
+
 export function useInitialSessionState(
   projectId?: string,
   initialProvider?: AgentProviderId,
@@ -1336,6 +1355,7 @@ export function useInitialSessionState(
     pickedEffort,
     setEffort,
     rememberStartedConfiguration,
+    ...sandboxChoice(draft, handed, { machine, view: sessionView, agent: selectedAgent }),
     sessionView,
     setSessionView: setSessionViewOverride,
     sessionViewOffered,

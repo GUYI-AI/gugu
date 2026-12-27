@@ -56,7 +56,7 @@ import type { ResourceContext } from '@shared/resource-actions';
 import { AppShelfRow } from './app-shelf';
 import { VersionHistorySection, shortDate } from './app-version-history';
 import { AppProductBack, AppProductHeader } from './app-product-header';
-import { AppMonogram } from './app-monogram';
+import { MarketAppIcon } from './market-app-icon';
 import type { AppPendingAction } from './app-pending';
 
 /**
@@ -513,7 +513,7 @@ export function AppProductPage({
             ))}
             facts={facts}
             factsTestId="app-product-strip"
-            icon={<span className="mk-icon is-hero"><AppMonogram name={text.name} iconDataUrl={cloud.iconUrl ?? iconDataUrl} /></span>}
+            icon={<MarketAppIcon name={text.name} iconUrl={cloud.iconUrl ?? iconDataUrl} kept={!!cloud.iconUrl} hero />}
           >
             {renderProductActions()}
           </AppProductHeader>

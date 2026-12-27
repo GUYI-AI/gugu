@@ -47,8 +47,8 @@ export interface EnginePidRecord {
  * `<userData>/gugu-home-accounts/<id>` —— 台账于是落进一个 `createReapDeps()` 从不扫描的目录,
  * 那些引擎组既收不到、也不计进 retained,永久泄漏且无人知道。删掉形参 = 这个分叉在类型层面不存在。
  */
-export function enginePidDir(): string {
-  return homePath(resolveGuguHome(process.env), 'engine-pids')
+export function enginePidDir(env: NodeJS.ProcessEnv = process.env): string {
+  return homePath(resolveGuguHome(env), 'engine-pids')
 }
 
 /** 按会话(agent, conversation)哈希出稳定文件名;写/删两侧同源。 */

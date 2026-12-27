@@ -1,23 +1,23 @@
 // @@@task-page-lease-window — accounts in their own processes: an App's program runs in the account's process, the tab it
 // borrows is in the window, and so is its page. The window leases the page with the code a single process uses
 // (session-app-page-host.ts) and draws it inside the App (`pages.mount` is the App page's call, answered there). The
-// account's process holds a `SessionAppPageNative` that stands for it (window-resource.ts carries both ways).
+// account's process holds a `SessionAppPageNative` that stands for it (window-resource.ts carries both ways). This file is
+// the account's half; the window's is task-page-lease-answers.ts.
 import type { PageProtocol } from '../browser/page-protocol';
 import type { SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
 import type { SessionAppPageNative } from './app-session-app-pages';
-import { absent } from './app-window-link';
-import { openInWindow, windowResources, type ResourceRequest } from '../window-resource';
-import { windowAsker } from '../../../../foundation/server/window-calls';
+import { openInWindow, type ResourceRequest } from '../window-resource';
+import { absent, windowAsker } from '../../../../foundation/server/window-calls';
 import { log } from '@main/lib/logger';
 
-type TaskPage = { appId: string; sessionId: string; browserId: string };
+export type TaskPage = { appId: string; sessionId: string; browserId: string };
 export type TaskPageLeaseRequest = ResourceRequest<TaskPage>;
-type LeaseEvent =
+export type LeaseEvent =
   | { type: 'message'; method: string; params: Record<string, unknown>; sessionId?: string }
   | { type: 'presentation'; value: SessionAppPagePresentation | null }
   | { type: 'closed'; reason: string };
-type Opened = { title: string; url: string; presentation: SessionAppPagePresentation | null };
-type Send = { maintain: boolean; method: string; params?: Record<string, unknown>; frame?: string };
+export type Opened = { title: string; url: string; presentation: SessionAppPagePresentation | null };
+export type Send = { maintain: boolean; method: string; params?: Record<string, unknown>; frame?: string };
 type LeaseWindow = (request: TaskPageLeaseRequest) => Promise<unknown>;
 
 export const taskPageLeaseWindow = (): LeaseWindow | null => windowAsker('taskPageLease');
@@ -88,40 +88,3 @@ export async function borrowTaskPageInWindow(
     release: () => { void lease.release().catch(report('A task page was not given back to the window')); },
   };
 }
-
-const lentPages = windowResources<TaskPage, LeaseEvent>('The task page lease ended', async ({ appId, sessionId, browserId }, { id, signal, say }) => {
-  const { appSessionAppPages, desktopTaskPage } = await import('./session-app-page-host');
-  const native = await desktopTaskPage(sessionId, browserId);
-  // The App's own page asks for it by the id its program was given.
-  const unhold = appSessionAppPages.hold({ id, extensionId: appId, sessionId, access: { signal }, native, closed: false });
-  let offMessage: (() => void) | undefined;
-  const offClose = native.protocol.onClose(reason => say({ type: 'closed', reason }));
-  const offPresentation = native.onPresentation?.(value => say({ type: 'presentation', value }));
-  return {
-    value: { title: native.title, url: native.url, presentation: native.presentation?.() ?? null } satisfies Opened,
-    methods: {
-      listen() {
-        offMessage ??= native.protocol.onMessage((method, params, frame) =>
-          say({ type: 'message', method, params, ...(frame === undefined ? {} : { sessionId: frame }) }));
-      },
-      send: ({ maintain, method, params, frame }: Send, call: AbortSignal) => {
-        const { protocol } = native;
-        return (maintain ? protocol.maintain!.bind(protocol) : protocol.send.bind(protocol))(method, params, frame, call);
-      },
-      active: (active: boolean) => native.setActive(active),
-      cleanup: () => native.cleanup?.(),
-    },
-    async close() {
-      unhold(); offMessage?.(); offPresentation?.();
-      try { await native.cleanup?.(); }
-      finally {
-        offClose();
-        native.protocol.close('The task page lease ended');
-        native.release();
-      }
-    },
-  };
-});
-
-/** In the window: what its account's process asks of a page leased to one of its Apps. */
-export const answerTaskPageLeaseRequest = (request: TaskPageLeaseRequest, account: string) => lentPages(request, account);

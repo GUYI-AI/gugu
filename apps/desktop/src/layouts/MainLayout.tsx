@@ -807,7 +807,7 @@ function renderPagerChatList({
 
 function renderPhoneSettingsPage({
   activeTab, appDetail, clearAppDetail, addCustomModel, setAddCustomModel, settingsSection,
-  setSettingsSection, settingsPane, setSettingsPane, shellTab,
+  setSettingsSection, settingsPane, setSettingsPane, shellTab, openAgentCreateDraftFromContacts,
 }: ShellView) {
   return (
     <div className="flex min-h-0 flex-1" data-testid="mobile-settings-layer" data-open={activeTab === 'settings' || undefined}>
@@ -816,6 +816,7 @@ function renderPhoneSettingsPage({
         inline
         appDetail={appDetail}
         onHandledAppDetail={clearAppDetail}
+        onCreateAgent={openAgentCreateDraftFromContacts}
         addCustomModel={addCustomModel}
         onCustomModelDialogClose={() => setAddCustomModel(false)}
         section={settingsSection}
@@ -1129,10 +1130,11 @@ function shellViewportGeometry(mobile: boolean, teamShown: boolean): Pick<NonNul
 
 function renderShellSettings({
   mobile, settingsModalOpen, settingsSection, setSettingsSection, addCustomModel, setAddCustomModel,
-  setSettingsModalOpen, cameraPermissionSheetOpen, setCameraPermissionSheetOpen,
+  setSettingsModalOpen, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openAgentCreateDraftFromContacts,
 }: ShellView) {
   return <>
     {settingsModalOpen && <SettingsPanel mobile={mobile} section={settingsSection} onSectionChange={setSettingsSection}
+      onCreateAgent={() => { setSettingsModalOpen(false); openAgentCreateDraftFromContacts() }}
       addCustomModel={addCustomModel} onCustomModelDialogClose={() => setAddCustomModel(false)}
       onClose={() => { setAddCustomModel(false); setSettingsModalOpen(false) }} />}
     {cameraPermissionSheetOpen && <CameraPermissionSheet onClose={() => setCameraPermissionSheetOpen(false)} />}

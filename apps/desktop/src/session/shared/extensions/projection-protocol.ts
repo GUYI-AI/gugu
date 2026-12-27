@@ -33,7 +33,9 @@ export const isProjectionRelease = (input: ProjectionInput): boolean =>
 /** Pointer coordinates are normalized in the frame's input space, independent of view size and pixel density. */
 export type ProjectionViewerPacket =
   | { type: 'ack'; generation: string; frame: number }
-  | { type: 'input'; generation: string; frame: number; sequence: number; input: ProjectionInput };
+  | { type: 'input'; generation: string; frame: number; sequence: number; input: ProjectionInput }
+  /** The viewer's person looked away: release what it held so another viewer can drive. The pictures go on. */
+  | { type: 'release'; generation: string };
 
 export type ProjectionHostPacket =
   | { type: 'state'; generation: string; state: 'connecting' | 'live' | 'closed'; reason?: string; sourceId?: string }
@@ -118,8 +120,11 @@ export function projectionInput(raw: unknown): ProjectionInput {
 
 export function projectionViewerPacket(raw: unknown): ProjectionViewerPacket {
   const value = record(raw);
-  if (typeof value.generation !== 'string' || !value.generation || value.generation.length > 128
-    || typeof value.frame !== 'number' || !Number.isSafeInteger(value.frame) || value.frame < 1) {
+  if (typeof value.generation !== 'string' || !value.generation || value.generation.length > 128) {
+    throw new Error('Invalid projection viewer packet');
+  }
+  if (value.type === 'release') return { type: value.type, generation: value.generation };
+  if (typeof value.frame !== 'number' || !Number.isSafeInteger(value.frame) || value.frame < 1) {
     throw new Error('Invalid projection viewer packet');
   }
   if (value.type === 'ack') return { type: value.type, generation: value.generation, frame: value.frame };

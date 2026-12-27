@@ -8,8 +8,8 @@ import { codexTerminalUpdate } from './codex-terminals.mjs'
 import { codexFastConfigOptions, codexFastTier, codexTierForTurn } from './codex-fast-mode.mjs'
 
 // The ACP host and the native `codex app-server` each connect to this bridge over stdio.
-import { execFile } from '../../../../packages/core/src/local/childProcess.ts'
 import { randomUUID } from 'node:crypto'
+import { plainCodexPath } from '../../../../packages/core/src/local/codex-rollout-path.ts'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '../../../../packages/core/src/local/codex-spawn-diagnostic.mjs'
 import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -23,10 +23,10 @@ import { joinPromptText, promptInputItems } from './codex-app-server-prompt.mjs'
 import { historyUnknownError, replayHistoryWithinBudget, resumeReplayRequest } from './codex-app-server-history.mjs'
 import { codexForkHandoffItems } from './codex-fork-handoff.mjs'
 import { ROUTE_SWITCH_SUMMARY_NOTICE, routeSwitchHistory } from './codex-route-history.mjs'
-import { memoizeSuccess, writeCodexModelCatalog } from './codex-model-catalog.mjs'
+import { memoizeSuccess, readCodexBundledCatalog, writeCodexModelCatalog } from './codex-model-catalog.mjs'
 // esbuild 把它打进 dist-electron/runtime;单测里 node 直接跑这份源码,所以写 `.ts` 全路径。
 import { spawnOwnedChild } from '../../../../packages/session-core/src/exec/owned-child.ts'
-import { planDirectSpawn } from '../../../../packages/session-core/src/exec/windows-launcher.ts'
+import { execInProcessGroup } from '../../../../packages/session-core/src/exec/process-group.ts'
 import { codexReasoningText, codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
 import { codexQuestionItem } from '../../../../packages/session-core/src/acp/transport/codex-question-item.ts'
@@ -843,24 +843,13 @@ let appStarting = null
 /** @type {Awaited<ReturnType<typeof writeCodexModelCatalog>> | null} */
 let appModelCatalog = null
 process.on('exit', () => appModelCatalog?.dispose())
-// Memoize successful reads of the launcher’s bundled catalog.
-/** @type {() => Promise<string>} */
-const bundledCatalog = memoizeSuccess(() => new Promise((resolve, reject) => {
-  // Windows 的 `.cmd` 启动器与起 app-server 走同一份 planDirectSpawn:能换成 exe 就直接起,换不了才经 cmd 并自己转义。
-  // ❌ `shell: true`:Node 把路径不加引号拼进命令行,`D:\测试 目录\…\codex.cmd` 在空格处被切开。
-  const launch = planDirectSpawn(codexBin, ['debug', 'models', '--bundled'], { env: process.env })
-  execFile(launch.command, launch.args, {
-    env: launch.env ?? process.env,
-    maxBuffer: 64 * 1024 * 1024,
-    ...launch.spawnOverrides,
-  }, (error, stdout, stderr) => {
-    if (error) reject(new Error(`${error.message}${stderr ? `: ${String(stderr).trim()}` : ''}`))
-    else resolve(stdout)
-  })
-}))
+const preparationAbort = new AbortController()
+const bundledCatalog = memoizeSuccess(() =>
+  readCodexBundledCatalog(execInProcessGroup, codexBin, process.env, preparationAbort.signal))
 // @@@catalog-prefetch Overlap the catalog read with the handshake, log failures, and retry on session start.
 if (process.env.GUGU_PLATFORM_MODELS?.trim()) {
   bundledCatalog().catch((error) => {
+    if (preparationAbort.signal.aborted && error === preparationAbort.signal.reason) return
     process.stderr.write(
       `gugu codex-acp: bundled model catalog prefetch failed (session start will report it): ${error?.message ?? error}\n`,
     )
@@ -927,7 +916,6 @@ async function requireCodexAccount() {
   }
 }
 
-const preparationAbort = new AbortController()
 /** @param {import('../../../../packages/core/src/local/codex-initialize.mjs').CodexPreparation | null} value */
 function reportCodexPreparation(value) {
   if (shuttingDown) return
@@ -2672,7 +2660,7 @@ function markThreadEstablished(opened) {
 /** @param {ThreadOpened} opened */
 function nativeRecordMeta(opened) {
   const path = opened?.thread?.path
-  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path } } : {}
+  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path: plainCodexPath(path) } } : {}
 }
 
 /** @param {ThreadOpened} opened */
@@ -3086,6 +3074,7 @@ function failProtocol(error) {
 function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
+  const probe = bundledCatalog.current()
   preparationAbort.abort()
   rejectAppPending(new Error('ACP host connection closed'))
   cancelAcpPending('ACP host connection closed')
@@ -3093,17 +3082,19 @@ function shutdown() {
   promptInsertions.clear()
   reader.close()
   appReader?.close()
-  // Let approval handlers flush their explicit denial before stopping the local server.
-  // Exit only once the app-server tree is down; a tree that will not stop exits non-zero, loud.
-  setTimeout(() => {
-    if (!appServer) process.exit(shutdownExitCode)
-    appServer.stop().then(
-      () => process.exit(shutdownExitCode),
-      (error) => {
-        process.stderr.write(`gugu codex-acp: app-server tree stop failed: ${error.message}\n`)
-        process.exit(1)
-      },
-    )
+  // Let approval handlers flush their explicit denial. The catalog probe owns a separate process
+  // group: let its abort finish stopping that group before this bridge exits.
+  setTimeout(async () => {
+    try {
+      await appServer?.stop()
+      await probe
+    } catch (error) {
+      if (error !== preparationAbort.signal.reason) {
+        process.stderr.write(`gugu codex-acp: shutdown failed: ${error.message}\n`)
+        shutdownExitCode = 1
+      }
+    }
+    process.exit(shutdownExitCode)
   }, 0)
 }
 

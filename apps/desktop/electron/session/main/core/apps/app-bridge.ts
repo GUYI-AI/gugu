@@ -137,31 +137,6 @@ function observeDocument(contents: WebContents): void {
   contents.once('destroyed', () => unbindAppSurface(contents.id));
 }
 
-/** Internal host entry, absent from App verbs: derive all scope from this live webContents. */
-export async function captureSessionpageProjectionViewer(webContentsId: number) {
-  const binding = bindings.get(webContentsId), contents = webContents.fromId(webContentsId);
-  if (!binding || !contents || contents.isDestroyed() || !sessionOfBinding(binding)) throw new Error('Projection viewer page is unavailable');
-  const page = appProjections.viewerPage(pageCaller(binding, webContentsId, false));
-  try {
-    const version = appsService().get(binding.extensionId).manifest.version;
-    const deviceId = knownSessionMachine(page.sessionId)?.deviceId;
-    if (!deviceId) throw new Error('Projection task has no remote host');
-    const assertCurrent = () => {
-      try {
-        page.assertCurrent();
-        const service = appsService();
-        if (contents.isDestroyed() || bindings.get(webContentsId) !== binding || service.get(binding.extensionId).manifest.version !== version
-          || !service.isEnabled(binding.extensionId) || !service.hasCapability(binding.extensionId, 'agents:tools')
-          || knownSessionMachine(page.sessionId)?.deviceId !== deviceId) {
-          throw new Error('Projection viewer App or page changed');
-        }
-      } catch (error) { page.release(); throw error; }
-    };
-    assertCurrent();
-    return Object.freeze({ ...page, deviceId, version, assertCurrent });
-  } catch (error) { page.release(); throw error; }
-}
-
 function backgroundCaller(appId: string, webContentsId: number): BridgeCaller {
   const filePage = () => ({ pageId: webContentsId, extensionId: appId, handed: null });
   return {
@@ -2152,22 +2127,6 @@ const fileDispatchHandlers = {
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
 const surfaceDispatchHandlers = {
-  async projectionMediaOpen(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.acquire(caller, args.sourceId);
-  },
-  async projectionMediaAnswer(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.answer(caller, args);
-  },
-  async projectionMediaSign(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return appProjectionViewers.sign(caller, args);
-  },
-  async projectionMediaClose(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.release(caller, args.id);
-  },
   async appSurfaceScreen(_caller, args) {
     const window = appSurfaceWindow();
     return window ? window({ op: 'screen', args }) : (await import('./app-surface-host')).appSurfaceScreen(args);

@@ -54,7 +54,7 @@ async function start(sessionId: string, start: 'fresh' | 'reattach' = 'fresh') {
 async function quit(live: string[], shutdown = runDesktopOwnedShutdown) {
   vi.mocked(liveTmuxSessionIds).mockResolvedValue(new Set(live))
   await shutdown({
-    projectionDeviceRuntime: { dispose: vi.fn() } as never, reportShutdownPhase: vi.fn(),
+    createPrimaryDeviceRpcHandlers: { dispose: vi.fn() }, reportShutdownPhase: vi.fn(),
     setLocalSessionActionDispatcher: vi.fn(), deviceActionsRuntimeInstance: () => null, tunnelEndpoint: () => null,
     state: { primaryGuguMcpHost: null, sessionpageLocalSessionSource: null, emdashBridge: null, closeTunnelMachines: null },
   })

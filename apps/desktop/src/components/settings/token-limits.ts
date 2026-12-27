@@ -2,8 +2,8 @@ import { CONTEXT_TIERS } from '@gugu/session-core/models/context-threshold';
 import type { CustomModelEntry } from '@gugu/session-core/models/custom-model';
 
 /** The token limits a custom model's form offers, and how a typed limit is read: one copy for one model and for many. */
-export const INPUT_LIMITS = [['32K', 32_768], ['64K', 65_536], ['128K', 131_072], ['256K', 262_144]] as const;
-export const OUTPUT_LIMITS = [['8K', 8_192], ['16K', 16_384], ['32K', 32_768], ['64K', 65_536]] as const;
+export const INPUT_LIMITS = [['128K', 131_072], ['200K', 200_000], ['256K', 262_144], ['400K', 400_000], ['1M', 1_000_000]] as const;
+export const OUTPUT_LIMITS = [['16K', 16_384], ['32K', 32_768], ['64K', 65_536], ['128K', 128_000], ['384K', 393_216]] as const;
 const CONTEXT_LIMITS = CONTEXT_TIERS.map(value => [formatTokenLimit(value), value] as const);
 export type LimitKey = 'contextWindow' | 'maxOutput' | 'maxContext';
 
@@ -14,6 +14,12 @@ export function formatTokenLimit(value: number | undefined): string {
   if (value % 1_000 === 0) return `${value / 1_000}K`;
   if (value % 1_024 === 0) return `${value / 1_024}K`;
   return String(value);
+}
+
+/** A window read from a provider's list, to read and never to parse back: 1048576 is "1M", 1016576 is "1016K". */
+export function formatListedWindow(value: number): string {
+  if (value % 1_048_576 === 0) return `${value / 1_048_576}M`;
+  return value % 1_000 === 0 || value % 1_024 === 0 ? formatTokenLimit(value) : `${Math.floor(value / 1_000)}K`;
 }
 
 /** What a typed limit means: digits, optionally with K (thousand) or M (million). Empty is the provider default. */

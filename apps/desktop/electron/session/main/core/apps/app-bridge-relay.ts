@@ -1,5 +1,4 @@
 import { setAppBridgeHost, type AppBridgeHost } from '../app-pages/bridge-host';
-import { setProjectionViewerOpener, type ProjectionViewerClient } from './projection-viewer-provider';
 import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from '../app-pages/projection-remote-viewer';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import {
@@ -31,8 +30,6 @@ import type { WindowAnswers } from '../../../../server/window-capabilities';
 
 /** What this relay needs from the host process's own renderer channel. */
 export type AppHostWindowChannel = {
-  /** Authenticated outer-host media entry; no proof or key crosses into App HTML. */
-  openProjectionViewer?: (pageId: number) => Promise<ProjectionViewerClient>;
   /** This computer's device connection to another of the person's machines (Gugu cloud or SSH), for App projections there. */
   callMachine?: ProjectionRemoteCaller['call'];
   invokeRendererExtensions: (
@@ -102,7 +99,6 @@ export function setAppHostWindowChannel(
   unsubscribePresentation?.();
   unsubscribePresentation = null;
   hostWindow = channel;
-  setProjectionViewerOpener(channel?.openProjectionViewer);
   setProjectionRemoteCaller(channel?.callMachine ? { call: channel.callMachine } : null);
   if (!channel) return;
   // Fullscreen is read from the window, so nothing else would notice it moved.

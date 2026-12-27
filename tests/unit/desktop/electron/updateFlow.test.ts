@@ -101,6 +101,7 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
     },
     onReady: () => {},
     rejectTarget: () => false,
+    nothingNewerKey: () => 'about.updateUpToDate',
     dmg: { applies: () => false, start: () => {} },
     updateQuit,
     busyAgents: async () => (options.busyAgents ?? (() => 0))(),

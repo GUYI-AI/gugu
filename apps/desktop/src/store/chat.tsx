@@ -26,6 +26,8 @@ import { bindOutboxActions, createOutboxWiring, type OutboxWiring } from './chat
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
 import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftStore } from './chatContext'
 import { attachChatLine } from '../lib/chatLineChannel'
+import { conversationShown } from '../lib/conversationChannel'
+import { prepareUnreadOpen, type OpeningRead } from '../lib/conversationReads'
 import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
 import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
@@ -78,6 +80,15 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // Who reads the account log's events: they outlive the account they are told about.
   const accountListeners = useMemo(() => createAccountListeners(requests), [])
   const imRepositoryScope = useMemo(() => ({ accountId: userId, disposed: false }), [userId])
+  const opening = useRef<OpeningRead | undefined>(undefined)
+  const prepareUnread = useCallback((id: string) => {
+    if (!userId) return
+    const start = prepareUnreadOpen(userId, id)
+    if (!start) return
+    return () => {
+      if (!imRepositoryScope.disposed && !opening.current?.matches(userId, id)) opening.current = start()
+    }
+  }, [userId, imRepositoryScope])
   const outboxRef = useRef<OutboxWiring | null>(null)
   // Live mirrors for the debug bridge; async window reads are fenced by their observer and snapshot epoch.
   const activeChatIdRef = useRef<string | null>(null)
@@ -158,6 +169,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const stopOffering = userId ? provideImRepositoryOpener(userId, { open: getImRepository, now: () => imRepositoryRef.current }) : undefined
     return () => {
       imRepositoryScope.disposed = true
+      opening.current = undefined
       stopOffering?.()
       requests.done('account open')
       accountRef.current?.stop()
@@ -224,7 +236,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const inView = useCallback((chatId: string) => accountRef.current?.inView(chatId), [])
   useEffect(() => onChatsSeen(ids => {
     for (const id of ids) {
-      if (userId) clearUnreadReminder(id, userId)
+      if (userId) {
+        conversationShown(userId, id)
+        clearUnreadReminder(id, userId)
+      }
       inView(id)
     }
   }), [inView, userId])
@@ -308,7 +323,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const openMessageWindow = useCallback(async (chatId: string, observer: WindowObserver) => {
     const epoch = getMessageSnapshotEpoch(chatId)
     const current = () => !imRepositoryScope.disposed && epoch === getMessageSnapshotEpoch(chatId) && observer.current()
-    return openConversationWindow({ chatId, userId: userId!, cache, getRepository: getImRepository, observer: { ...observer, current },
+    const early = opening.current?.chatId === chatId ? opening.current : undefined
+    if (early) opening.current = undefined
+    return openConversationWindow({ chatId, early, userId: userId!, cache, getRepository: getImRepository, observer: { ...observer, current },
       commit: (rows, hasOlder) => { cache.establishTail(chatId, rows); cache.history(chatId).setHasOlder(hasOlder); applyFreshMessageSnapshot(chatId, rows, epoch) } })
   }, [applyFreshMessageSnapshot, cache, getImRepository, getMessageSnapshotEpoch, imRepositoryScope, userId])
   // One read and revision owner per observed chat, shared by every surface.
@@ -347,6 +364,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }
   // ── Actions ────────────────────────────────────────────────────────────────
   const setActiveChatId = useCallback((id: string | null) => {
+    if (opening.current?.chatId !== id) opening.current = undefined
     if (activeChatIdRef.current === id) return
     activeChatIdRef.current = id
     setActiveChatIdState(id)
@@ -537,9 +555,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       readChatWindow(id)
       return cache.view(id, viewport)
     },
-    subscribe: subscribeChatWindow,
+    prepareUnread, subscribe: subscribeChatWindow,
     actions: conversationActions, setFollowingTail, errorOf: messageReadFailureOf,
-  }), [cache, readChatWindow, subscribeChatWindow, conversationActions, setFollowingTail, messageReadFailureOf])
+  }), [cache, readChatWindow, prepareUnread, subscribeChatWindow, conversationActions, setFollowingTail, messageReadFailureOf])
   const line = useChatLine(activeChatId, conversations, chats)
   messagesRef.current = line.messages
   loadingMessagesRef.current = line.loadingMessages

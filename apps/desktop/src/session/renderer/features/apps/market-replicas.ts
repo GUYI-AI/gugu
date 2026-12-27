@@ -1,4 +1,6 @@
-import { refreshTag, ofMachine, replica } from '@/lib/replica';
+import { useMemo } from 'react';
+import { MARKET_INDEX_MAX_AGE_MS } from '@shared/extensions/market-snapshot';
+import { refreshTag, ofMachine, replica, useReplica } from '@/lib/replica';
 import { events } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import type { AppAgentStatus } from '@shared/extensions/agent-status';
@@ -20,7 +22,6 @@ function marketApiOf(hostKey: string): Pick<PhoneStore, 'marketListing' | 'marke
 }
 
 export type MarketShelfFull = {
-  errorKind: 'unreachable' | null;
   items: MarketListItem[];
   invalid: { dirName: string; reason: string }[];
   total: number;
@@ -36,22 +37,26 @@ function withNew(items: MarketListItem[], more: MarketListItem[]): MarketListIte
   return [...items, ...more.filter((item) => !seen.has(item.manifest.id))];
 }
 
+// An unreachable host can answer successfully with an empty page and an error.
+// Reject that read so a refresh cannot replace visible rows with an empty catalog.
+export class MarketUnreachable extends Error {}
+
+async function readMarketPage(hostKey: string, page: number, query: string) {
+  const data = unwrap(await appsApiOf(hostKey).market({ page, query }), 'The market');
+  if (data.errorKind) throw new MarketUnreachable(data.error || 'The market is unreachable');
+  return data;
+}
+
 async function readDesktopShelf(hostKey: string): Promise<MarketShelfFull> {
-  const api = appsApiOf(hostKey);
-  const first = unwrap(await api.market({ page: 0, query: '' }), 'The market');
+  const first = await readMarketPage(hostKey, 0, '');
   for (const entry of first.invalid) log.warn(`extension catalog: ${entry.dirName} could not be listed: ${entry.reason}`);
-  if (first.error) log.warn(`extension market unreachable: ${first.error}`);
   let items = first.extensions;
   let last = first;
   for (let page = 1; last.hasMore; page += 1) {
-    const next = await api.market({ page, query: '' });
-    // The complete catalog is read whole (a page missing would move the rows).
-    if (!next.success || !next.data || next.data.errorKind) throw new Error('The complete market catalog could not be read');
-    items = withNew(items, next.data.extensions);
-    last = next.data;
+    last = await readMarketPage(hostKey, page, '');
+    items = withNew(items, last.extensions);
   }
   return {
-    errorKind: first.errorKind,
     items,
     invalid: first.invalid,
     total: last.total,
@@ -68,32 +73,39 @@ export const marketShelf = replica({
   scope: 'device',
   read: async (_owner: string, hostKey: string): Promise<MarketShelfFull> => {
     const full = await readDesktopShelf(hostKey);
-    if (!full.errorKind) keepShelf(hostKey, full.items, { invalid: full.invalid, total: full.total, page: full.page } satisfies KeptExtra);
+    keepShelf(hostKey, full.items, { invalid: full.invalid, total: full.total, page: full.page } satisfies KeptExtra);
     return full;
   },
   local: (_owner: string, hostKey: string): MarketShelfFull | undefined => {
     const kept = keptShelfItems<MarketListItem, KeptExtra | undefined>(hostKey);
-    return kept?.extra ? { errorKind: null, items: kept.items, ...kept.extra, hasMore: false, fetchedAt: null } : undefined;
+    return kept?.extra ? { items: kept.items, ...kept.extra, hasMore: false, fetchedAt: null } : undefined;
   },
-  // The host's own index is cheap: opening the page reads it again.
-  fresh: 0,
+  // Reuse a complete shelf across mounts. A catalog change still invalidates it immediately.
+  fresh: MARKET_INDEX_MAX_AGE_MS,
 });
 
 /** Recent installs per App (`chat.market_install_ranking`), for the recommended order and the featured row. */
-export const marketInstallRanking = replica({
-  name: 'marketInstallRanking',
+const marketInstallRanking = replica({
+  name: 'marketInstallRankingRows',
   scope: 'account',
-  read: async (): Promise<Map<string, number>> => {
+  // The shelf and its order must both be there for the first frame. Only the rows survive JSON.
+  persist: { maxBytes: 65_536, maxEntries: 1 },
+  read: async (): Promise<[string, number][]> => {
     // Imported lazily: node tests render pages importing this module; the account client is the browser's.
     const { chatDb } = await import('@/lib/supabase');
     const { data, error } = await chatDb.rpc('market_install_ranking');
     if (error) throw error;
-    return new Map(((data ?? []) as { app_id: string; score: number }[]).map(({ app_id, score }) => [app_id, score]));
+    return ((data ?? []) as { app_id: string; score: number }[]).map(({ app_id, score }) => [app_id, score]);
   },
   fresh: 60_000,
 });
 
-type MarketSearch = Pick<MarketShelfFull, 'errorKind' | 'items' | 'invalid' | 'total' | 'page' | 'hasMore'>;
+export function useMarketInstallRanking(enabled = true) {
+  const rows = useReplica(marketInstallRanking, enabled ? [] : null);
+  return useMemo(() => rows.state === 'value' ? { ...rows, value: new Map(rows.value) } : rows, [rows]);
+}
+
+type MarketSearch = Pick<MarketShelfFull, 'items' | 'invalid' | 'total' | 'page' | 'hasMore'>;
 
 /** Loading more is a new key (`pages` + 1): only the next page is asked; a failure leaves the previous key as it is. */
 export const marketSearch = replica({
@@ -101,13 +113,12 @@ export const marketSearch = replica({
   tags: [MARKET],
   scope: 'device',
   read: async (_owner: string, hostKey: string, query: string, pages: number): Promise<MarketSearch> => {
-    const api = appsApiOf(hostKey);
     const before = pages > 1 ? marketSearch.peek(hostKey, query, pages - 1) : null;
-    let found = before?.state === 'value' && before.value.hasMore && !before.value.errorKind ? before.value : null;
-    for (let page = found ? pages - 1 : 0; page < pages && (!found || (found.hasMore && !found.errorKind)); page += 1) {
-      const next = unwrap(await api.market({ page, query }), 'The market');
-      const { extensions, errorKind, invalid, total, hasMore } = next;
-      found = { errorKind, items: found ? withNew(found.items, extensions) : extensions, invalid, total, page: next.page, hasMore };
+    let found = before?.state === 'value' && before.value.hasMore ? before.value : null;
+    for (let page = found ? pages - 1 : 0; page < pages && (!found || found.hasMore); page += 1) {
+      const next = await readMarketPage(hostKey, page, query);
+      const { extensions, invalid, total, hasMore } = next;
+      found = { items: found ? withNew(found.items, extensions) : extensions, invalid, total, page: next.page, hasMore };
     }
     return found!;
   },
@@ -210,7 +221,7 @@ export const appAgentStatus = replica({
 const changedAt = new Map<string, string | null>();
 
 export function marketChanged(hostKey: string, fetchedAt: string | null = null): boolean {
-  if (fetchedAt !== null && changedAt.get(hostKey) === fetchedAt) return false;
+  if (fetchedAt !== null && (changedAt.get(hostKey) === fetchedAt || marketShelf.peekValue(hostKey)?.fetchedAt === fetchedAt)) return false;
   changedAt.set(hostKey, fetchedAt);
   void refreshTag(MARKET, hostKey);
   return true;

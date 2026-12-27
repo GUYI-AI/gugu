@@ -48,7 +48,7 @@ const rig=vi.hoisted(()=>({
 vi.mock('@/lib/identityReadAdapter', async orig => ({ ...await orig<object>(), readDisplayIdentities: async () => [] }))
 vi.mock('@/store/chatOutboxWiring',()=>({createOutboxWiring:()=>({restoreAndWatch:()=>()=>{},dispose:()=>{}}),bindOutboxActions:()=>({})}))
 vi.mock('@/lib/systemPermissions',()=>({requestAlertPermissionOnce:()=>{}}))
-vi.mock('@/lib/conversationReads',()=>({openConversation:vi.fn(),conversationEventsSince:vi.fn(),refreshStoredRange:vi.fn()}))
+vi.mock('@/lib/conversationReads',()=>({openConversation:vi.fn(),conversationEventsSince:vi.fn(),refreshStoredRange:vi.fn(),prepareUnreadOpen:vi.fn()}))
 function Panel({width}:{width:number}){
   const store=useChatStore()
   rig.store=store

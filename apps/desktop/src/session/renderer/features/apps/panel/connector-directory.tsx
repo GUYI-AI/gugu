@@ -21,7 +21,7 @@ import { MarketAppIcon } from './market-app-icon';
 import { MarketDetailCard, MarketDetailDialog, useMarketDetailConfirmation } from './market-detail-dialog';
 import { MarketDevicePicker, useMarketDevicePicker } from './market-detail-devices';
 
-export const DirectoryIcon = ({ entry }: { entry: DirectoryEntry }) => <MarketAppIcon name={entry.name} iconUrl={entry.icon} />;
+export const DirectoryIcon = ({ entry }: { entry: DirectoryEntry }) => <MarketAppIcon name={entry.name} iconUrl={entry.icon} kept />;
 
 export function DirectoryDetail({ entry, onClose }: { entry: DirectoryEntry; onClose: () => void }) {
   const titleId = useId();

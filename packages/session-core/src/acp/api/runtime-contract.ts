@@ -52,7 +52,7 @@ export const acpPlatformInjectionSchema = z.object({
   })).optional(),
   /**
    * 签发响应的 `callable_routes`(#6921):网关路由原文 → 这枚令牌在那条路由上能调的模型。
-   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 老服务端 = 没有。
+   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 没有。
    * ⚠️ 与 `contextWindow` 同一条理由:zod 会静默丢掉没声明的键。
    */
   callableRoutes: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
@@ -296,6 +296,8 @@ export const acpRuntimeApiContract = defineContract({
        * 同一轮里后来签出来了递 null 撤掉。见 SessionCell.noteCredentialRefusal。
        */
       credentialRefusal: z.object({ code: z.string().min(1), said: z.string().min(1) }).nullable().optional(),
+      /** The gateway's refusal body for a request of this turn, told before the harness was answered. See SessionCell.noteGatewayRefusal. */
+      gatewayRefusal: z.string().min(1).optional(),
       voiceCallId: z.uuid().optional(),
       voiceCallActive: z.boolean().optional(),
       voiceCallPrompt: z.string().trim().min(1).max(4_000).optional(),

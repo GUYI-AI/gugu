@@ -51,9 +51,9 @@ describe('a message row with its wakes', () => {
   })
 
   it('my new message\'s ring is drawn from its row, with no further read', async () => {
-    let facts: ReturnType<typeof useMessageDelivery>['recipientFacts'] | null = null
+    let facts: ReturnType<typeof useMessageDelivery> | null = null
     const rows: MessageItem[] = [row('mine', 3, { wakes: ['agent-1'] }), row('unknown', 4), message({ id: 'theirs', chat_id: 'room', seq: 5, sender_user_id: 'peer', is_mine: false, wakes: ['agent-1'] })]
-    function Probe() { facts = useMessageDelivery(rows, {}).recipientFacts; return null }
+    function Probe() { facts = useMessageDelivery(rows, {}); return null }
     const harness = createReactHarness()
     try {
       await harness.render(createElement(Probe))

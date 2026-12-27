@@ -64,11 +64,9 @@ async function saveThroughMainDialog(blob: Blob, filename: string): Promise<{ sa
 
 export const electronPlatform: AppPlatform = {
   accountClosure: nativeDesktopAccountClosure,
-  // Only a window hosting the sessions can hold or release an account for closure.
-  ...(electronApi()?.accountProcessMode ? {} : {
-    accountClosureV2: nativeDesktopAccountClosureV2,
-    resumeAgentsAfterAccountClosure: resumeDesktopAgentsAfterAccountClosure,
-  }),
+  accountClosureV2: nativeDesktopAccountClosureV2,
+  // Only a window hosting the sessions leaves agents paused after a cancel, to be resumed by hand.
+  ...(electronApi()?.accountProcessMode ? {} : { resumeAgentsAfterAccountClosure: resumeDesktopAgentsAfterAccountClosure }),
   kind: 'electron',
   documentTitleSuffix: ' Desktop',
   authCallbacks: electronAuthCallbacks,
@@ -257,7 +255,9 @@ export const electronPlatform: AppPlatform = {
   listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
   describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
   openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
+  forgetPageSignIn: globalThis.window?.electronAPI?.forgetPageSignIn,
   lostPageSignIn: globalThis.window?.electronAPI?.lostPageSignIn,
+  renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
   leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()

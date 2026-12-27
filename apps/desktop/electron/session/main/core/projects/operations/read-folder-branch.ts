@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createBoundExec } from '@gugu/session-core/exec';
 import { NON_INTERACTIVE_GIT_ENV } from '@main/core/execution-context/non-interactive-git-env';
-import { getGitExecutable } from '@main/core/utils/exec';
+import { gitProgram } from '@main/core/acp/sandboxed-git';
 
 const BRANCH_READ_TIMEOUT_MS = 3_000;
 
@@ -21,7 +21,7 @@ export async function readFolderBranch(folderPath: string): Promise<string | nul
   }
   try {
     const git = createBoundExec({
-      file: getGitExecutable(),
+      file: await gitProgram(folderPath),
       cwd: folderPath,
       env: { ...process.env, ...NON_INTERACTIVE_GIT_ENV },
     });

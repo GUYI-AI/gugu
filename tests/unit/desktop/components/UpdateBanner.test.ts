@@ -179,7 +179,7 @@ describe('#1342 replacement download and installation state', () => {
         const published = host.publish(payload, withdrawStaged)
         if (published) window.dispatchEvent(new CustomEvent(UI_EVENTS.updateStatus, { detail: published }))
       },
-      onReady: () => {}, rejectTarget: () => false,
+      onReady: () => {}, rejectTarget: () => false, nothingNewerKey: () => 'about.updateUpToDate',
       dmg: { applies: () => false, start: () => {} },
       updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
       busyAgents: async () => 0, confirmInterrupt: async () => true, logInfo: () => {}, logWarn: () => {},
@@ -237,7 +237,7 @@ describe('#1342 replacement download and installation state', () => {
         const published = host.publish(payload, withdrawStaged)
         if (published) window.dispatchEvent(new CustomEvent(UI_EVENTS.updateStatus, { detail: published }))
       },
-      onReady: () => {}, rejectTarget: () => false,
+      onReady: () => {}, rejectTarget: () => false, nothingNewerKey: () => 'about.updateUpToDate',
       dmg: { applies: () => false, start: () => {} },
       updateQuit: { installAfterDownload: handoff, downloaded: () => false, downloadFailed: () => false },
       busyAgents: async () => 2, confirmInterrupt,

@@ -4,7 +4,7 @@ import { IDBFactory, IDBIndex, IDBKeyRange, IDBObjectStore as FakeStore } from '
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { ImMessageBatch } from '../../../../apps/desktop/src/session/shared/core/im-messages'
 import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
-import { initializeMessages, ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
+import { initializeMessages, ingestMessages, readMessageCoverage } from '../../../../apps/desktop/src/lib/messageIngest'
 import { eraseClosedImAccount } from '../../../../apps/desktop/src/lib/imRepository'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { identityFromRow } from '../../../../apps/desktop/src/lib/displayIdentity'
@@ -206,6 +206,104 @@ describe('trusted deletion of the separate phone message database', () => {
 
 })
 
+
+it('publishes the committed window without rescanning it, but never reuses it after another writer changes the view', async () => {
+  const f = fixture()
+  const store = f.open()
+  await store.ingest(f.a, batch(f.a, 'one'))
+  const scan = vi.fn()
+  const read = IDBIndex.prototype.openCursor
+  vi.spyOn(IDBIndex.prototype, 'openCursor').mockImplementation(function (this: IDBIndex, ...args) {
+    if (f.own(this.objectStore.transaction.db) && this.name === 'chat_sequence') scan()
+    return read.apply(this, args)
+  })
+  const first = await store.windows(f.a, ['room'], 40)
+  expect(first.map(row => row.id)).toEqual(['one'])
+  expect(scan).not.toHaveBeenCalled()
+  first[0]!.content = 'edited in a viewport'
+  expect((await store.windows(f.a, ['room'], 40))[0]!.content).toBe('private cached message')
+  expect((await store.coverage(f.a, 'room')).viewV).toBe(1)
+
+  await f.open().ingest(f.a, { writes: [{ type: 'chatAccess', access: { chatId: 'room', viewV: 2 } }] })
+  scan.mockClear()
+  expect(await store.windows(f.a, ['room'], 40)).toEqual([])
+  expect(scan).toHaveBeenCalled()
+  expect(await store.coverage(f.a, 'room')).toEqual({ viewV: 2, ranges: [] })
+})
+
+it('keeps the committed rows and their overlays separate from callers and in index order', async () => {
+  const f = fixture()
+  const store = f.open()
+  const row = batch(f.a, 'z').writes.find(write => write.type === 'put')!
+  const sender = { id: null, name: 'Original' }
+  const accepted = await store.ingest(f.a, { writes: [
+    row, { type: 'put', message: { ...row.message, id: 'a' } },
+    { type: 'agentSender', chatId: 'room', id: 'z', agent_sender: sender },
+  ] })
+  sender.name = 'modified input'
+  accepted.find(write => write.type === 'put')!.message.content = 'modified output'
+  const cold = f.open()
+  expect(await store.windows(f.a, ['room'], 1)).toEqual(await cold.windows(f.a, ['room'], 1))
+  expect(await store.windows(f.a, ['room'], 2)).toEqual(await cold.windows(f.a, ['room'], 2))
+})
+
+it('orders a coverage read after a failed write without carrying its error into another chat', async () => {
+  const { a } = fixture()
+  initializeMessages(a)
+  await ingestMessages(a, batch(a, 'kept'))
+  const failed = ingestMessages(a, { writes: [], ranges: [{ chatId: 'other', fromSeq: 0, toSeq: 1, ev: 1 }] })
+  const opening = readMessageCoverage(a, 'room')
+  await Promise.all([
+    expect(failed).rejects.toThrow('Invalid message coverage range'),
+    expect(opening).resolves.toMatchObject({ viewV: 1, ranges: [{ fromSeq: 1, toSeq: 1, ev: 1 }] }),
+  ])
+})
+
+it.each([null, 0])('accepts two windows opening from view %s when both return the same new view', async viewV => {
+  const f = fixture()
+  const first = f.open(), second = f.open()
+  const chatId = 'room'
+  if (viewV !== null) await first.ingest(f.a, { writes: [{ type: 'chatAccess', access: { chatId, viewV } }] })
+  const before = await first.coverage(f.a, chatId)
+  expect(before.viewV).toBe(viewV)
+  const opening = { ...batch(f.a, 'same'), openedFrom: { chatId, viewV } }
+  await first.ingest(f.a, opening)
+  await second.ingest(f.a, opening)
+  expect((await f.open().windows(f.a, [chatId], 10)).map(row => row.id)).toEqual(['same'])
+  // A matching answer must never reopen a chat since revoked by another window.
+  await first.ingest(f.a, { writes: [{ type: 'chatAccess', access: { chatId, unreadable: true } }] })
+  await expect(second.ingest(f.a, opening)).rejects.toThrow('Conversation access changed')
+  expect(await f.open().windows(f.a, [chatId], 10)).toEqual([])
+})
+
+it('takes an opening snapshot after an already queued departure, even on an immediate rejoin', async () => {
+  const { a } = fixture()
+  initializeMessages(a)
+  await ingestMessages(a, batch(a, 'previous'))
+  const leave = ingestMessages(a, { writes: [{ type: 'chatAccess', access: { chatId: 'room', unreadable: true } }] })
+  const opening = readMessageCoverage(a, 'room')
+  await leave
+  const current = await opening
+  expect(current).toEqual({ viewV: 1, departed: true, ranges: [] })
+  await ingestMessages(a, { ...batch(a, 'rejoined'), openedFrom: { chatId: 'room', ...current } })
+  expect((await readMessageCoverage(a, 'room')).departed).toBeUndefined()
+})
+
+it.each(['departure', 'new view'])('rejects an older open after a concurrent %s, but accepts a fresh open', async change => {
+  const f = fixture()
+  const store = f.open(), other = f.open()
+  await store.ingest(f.a, batch(f.a, 'initial'))
+  const chatId = 'room'
+  const late = { ...batch(f.a, 'late'), openedFrom: { chatId, viewV: 1 } }
+  const access = change === 'departure' ? { chatId, unreadable: true as const } : { chatId, viewV: 2 }
+  await other.ingest(f.a, { writes: [{ type: 'chatAccess', access }] })
+  await expect(store.ingest(f.a, late)).rejects.toThrow('Conversation access changed')
+  expect(await f.open().windows(f.a, [chatId], 10)).toEqual([])
+  const current = await store.coverage(f.a, chatId)
+  expect(!!current.departed).toBe(change === 'departure')
+  await store.ingest(f.a, { ...batch(f.a, 'fresh'), openedFrom: { chatId, ...current } })
+  expect((await f.open().windows(f.a, [chatId], 10)).map(row => row.id)).toEqual(['fresh'])
+})
 
 it('reads bounded sequence pages across a cold durable store, preserving overlays and coverage', async () => {
   const f = fixture()

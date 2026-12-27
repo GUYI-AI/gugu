@@ -254,7 +254,7 @@ export interface AppPlatform {
   shareToApps: (payload: ShareToAppsPayload) => Promise<void>
   /** 别的 App 分享进来的内容;订阅前收到的那一份在订阅时补发。只有安卓壳有这个口。 */
   subscribeIncomingShares?: (listener: (share: IncomingShare) => void) => () => void
-  /** 系统交给 App 打开的链接(安卓 App Links、桌面 gugu://),登录回调除外;拉起 App 的那一条在第一次订阅时补发。安卓壳和桌面有这个口。 */
+  /** 系统交给 App 打开的链接(手机和桌面的 gugu://,安卓还有 https 的 App Links),登录回调除外;拉起 App 的那一条在第一次订阅时补发。手机壳和桌面有这个口。 */
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
   subscribeNotificationClicks?: (listener: (click: NotificationTap) => void) => () => void
@@ -274,12 +274,14 @@ export interface AppPlatform {
   describePageSignIn?: (accountId: string, space: import('../../shared/account-process-mode').PageSpace) => Promise<void>
   /** Accounts kept signed in: the sign-in kept for that account, for a switch to it; null when there is none. */
   openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+  /** Accounts kept signed in: a kept account not shown had its sign-in renewed; keep the new one in its place. */
+  renewPageSignIn?: (accountId: string, tokens: { access_token: string; refresh_token: string }) => Promise<void>
   /** The phone keeps its sign-ins itself (the desktop's are kept by main as the mirror is written): each sign-in taken. */
   keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
   /** The phone: that account signed out; it leaves this device. */
   forgetPageSignIn?: (accountId: string) => Promise<void>
   /** Accounts kept signed in: the server ended that account's sign-in. It stays listed as signed out. */
-  lostPageSignIn?: (accountId: string) => Promise<void>
+  lostPageSignIn?: (accountId: string, disabled?: boolean) => Promise<void>
   /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
   leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>

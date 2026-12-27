@@ -70,7 +70,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     process.on('exit', () => { if (fs.readFileSync(lockFile(), 'utf8') === String(process.pid)) fs.rmSync(lockFile()) })
     fs.appendFileSync(path.join(input.directory, 'starts.log'), process.pid + '\\n')
     fs.writeFileSync(path.join(input.directory, 'first-line.json'), line)
-    fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME, machineHome: process.env.GUGU_MACHINE_HOME, app: [process.env.GUGU_TASK_HOST_APP_PATH, process.env.GUGU_TASK_HOST_VERSION, process.env.GUGU_TASK_HOST_PACKAGED] }))
+    fs.writeFileSync(path.join(input.directory, 'launch.json'), JSON.stringify({ argv: process.argv.slice(2), runAsNode: process.env.ELECTRON_RUN_AS_NODE, home: process.env.GUGU_SERVER_HOME, machineHome: process.env.GUGU_MACHINE_HOME, app: [process.env.GUGU_TASK_HOST_APP_PATH, process.env.GUGU_TASK_HOST_VERSION, process.env.GUGU_TASK_HOST_PACKAGED], held: process.env.GUGU_ACCOUNT_HELD }))
     if (fs.existsSync(session())) return serve()
     waitingGrant = true
     return fs.writeSync(3, JSON.stringify({ event: 'needs-grant' }) + '\\n')
@@ -642,6 +642,90 @@ describe('the window following its sign-in', () => {
     await vi.waitFor(() => expect(processes.running()).toEqual([]))
     expect(existsSync(session(A))).toBe(true)
     expect(failures).toEqual([])
+  })
+
+  // Closing the account on screen (account-closure-host.ts): its process ends and stays ended, its sign-in kept, until the
+  // closure is cancelled (it runs again) or done (it signs out). Another account is never touched by either.
+  it('ends the account\'s process for a closure, runs it again when cancelled, and signs it out once closed', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    let signedIn: string | null = A
+    let host: ReturnType<typeof createAccountProcessHost> | null = null
+    // Its terminals are in a tmux server of the account's own: a stand-in for tmux records what is asked of it.
+    const tmux = path.join(root, 'tmux'), asked = path.join(root, 'tmux.log')
+    writeFileSync(tmux, `#!/bin/sh\necho "$@" >> '${asked}'\n`, { mode: 0o755 })
+    const ended = () => readFileSync(asked, 'utf8').trim().split('\n')
+    const following = createAccountProcesses({ ...deps, env: { ...deps.env, GUGU_TMUX_BIN: tmux }, deviceReported: () => host?.deviceReported() })
+    host = createAccountProcessHost(following, () => signedIn, () => mint, () => undefined)
+    try {
+      await host.accountChanged()
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toBeTruthy())
+      await host.stopAccount(A)
+      expect(following.running()).toEqual([])
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: true })
+      expect(ended()).toEqual([expect.stringMatching(/^-L \S+-acct-a kill-server$/)])
+      await host.accountChanged()
+      await host.stopAccount(A)
+      expect(following.running()).toEqual([])
+      expect(existsSync(session(A))).toBe(true)
+
+      // Another account's closure changes nothing here.
+      host.restartAccount(B)
+      await host.stopAccount(B)
+      expect(following.running()).toEqual([])
+      host.restartAccount(A)
+      expect(host.home()).toEqual({ accountId: A, deviceId: null, down: false })
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toBeTruthy())
+      host.restartAccount(A)
+      expect(following.running()).toEqual([A])
+
+      await host.stopAccount(A)
+      await host.signOutAccount(A)
+      await vi.waitFor(() => expect(existsSync(session(A))).toBe(false))
+      expect(host.home()).toBeNull()
+      signedIn = null
+      await host.accountChanged()
+      // The sign-out is a process of its own: it removes the sign-in and only then ends.
+      await vi.waitFor(() => expect(following.running()).toEqual([]))
+    } finally {
+      await following.stopAll()
+    }
+  })
+
+  // An app started again between preparing a closure and confirming it: the closure's fence outlived the process.
+  it('starts the process of an account its closure holds as held, and restarts it to work once the closure is cancelled', async () => {
+    const { createAccountProcessHost } = await hostModule()
+    let held: Promise<boolean> = Promise.resolve(true)
+    let host: ReturnType<typeof createAccountProcessHost> | null = null
+    const following = createAccountProcesses({ ...deps, deviceReported: () => host?.deviceReported() })
+    host = createAccountProcessHost(following, () => A, () => mint, () => undefined, undefined, undefined, undefined, undefined, () => held)
+    const launchedHeld = () => (JSON.parse(readFileSync(path.join(dir(A), 'launch.json'), 'utf8')) as { held: string }).held
+    try {
+      await host.accountChanged()
+      expect(launchedHeld()).toBe('1')
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toBeTruthy())
+
+      held = Promise.resolve(false)
+      host.restartAccount(A)
+      await vi.waitFor(() => expect(starts(A)).toHaveLength(2))
+      await vi.waitFor(() => expect(host!.home()?.deviceId).toBeTruthy())
+      expect(launchedHeld()).toBe('0')
+      // One that works is left as it is.
+      host.restartAccount(A)
+      expect(host.home()?.deviceId).toBeTruthy()
+
+      // Stopped while the fence was still being read: nothing starts.
+      await host.stopAccount(A)
+      const read = Promise.withResolvers<boolean>()
+      held = read.promise
+      host.restartAccount(A)
+      await host.stopAccount(A)
+      read.resolve(false)
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(following.running()).toEqual([])
+      expect(starts(A)).toHaveLength(2)
+    } finally {
+      await following.stopAll()
+    }
   })
 
   // The account before could not be killed at first: it runs still, so nothing else starts; the person is told once.

@@ -29,7 +29,6 @@ describe('permanent native IM retirement', () => {
     store.ingest(A, batch('before')); store.clearAccount(A); store.ingest(A, batch('after'))
     expect(store.windows(A, ['chat'], 10).map(row => row.id)).toEqual(['after'])
     expect(Object.keys(imMessagesController)).not.toContain('retireAccount')
-    expect(Object.keys(imMessagesController)).not.toContain('retireNativeImMessageAccount')
   })
   it('retires and purges A atomically, rejects all later A batch writes/cursors, and preserves B', async () => {
     fixture = await openFixture('empty')

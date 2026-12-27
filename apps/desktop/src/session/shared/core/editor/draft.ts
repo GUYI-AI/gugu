@@ -12,7 +12,7 @@ export type Draft = { text: string; base: string | null };
  */
 export type DraftCall = { text?: string | null; baseId?: string; base?: string; withBase?: true };
 
-export type KeptDraft = { text: string; baseId: string | null };
+type KeptDraft = { text: string; baseId: string | null };
 
 export type DraftReply = string | boolean | KeptDraft | null;
 

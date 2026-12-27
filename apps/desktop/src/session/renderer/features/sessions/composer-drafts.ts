@@ -22,7 +22,7 @@ export type UnsentAgent = { projectId: string; sessionId: string };
 export type UnansweredCreation = UnsentAgent & { cardId?: string; words: string | undefined; queued: boolean; files: readonly File[]; createMembers: () => void };
 
 /** What was picked in the box for the task being written. */
-type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'folderSelection'>;
+type DraftPicks = Pick<ComposerDraft, 'sessionView' | 'permissionMode' | 'sandbox' | 'folderSelection'>;
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string; picks: DraftPicks };
 export type DraftContextSelection = { provider: AgentProviderId | null; choice: SessionContextChoice };
 
@@ -41,6 +41,7 @@ type ComposerHandoff = {
     effort: string | null;
     permissionMode: GuguPermissionMode;
     sessionView: SessionView;
+    sandbox?: boolean;
   };
   /** Send it as soon as this box can. Cleared on the first attempt and when the person edits the words. */
   sendWhenReady: boolean;
@@ -64,6 +65,8 @@ export class ComposerDraft {
   /** 「终端 | 通用」, the permission and the folder picked in this box: they outlive the page like the words, so a failed send keeps them. */
   sessionView: SessionView | null = null;
   permissionMode: GuguPermissionMode | null = null;
+  /** Null = not touched: off. */
+  sandbox: boolean | null = null;
   folderSelection: { deviceId: string | null; folder: ComposerFolder | null } | undefined = undefined;
   /**
    * The files a first turn landing as a card put into a chat's folder, by chat id, then by file: kept across a creation
@@ -112,6 +115,7 @@ export class ComposerDraft {
   setContextSelection(selection: DraftContextSelection): void { this.contextSelection = selection; }
   setSessionView(view: SessionView): void { this.sessionView = view; }
   setPermissionMode(mode: GuguPermissionMode): void { this.permissionMode = mode; }
+  setSandbox(on: boolean): void { this.sandbox = on; }
   setFolderSelection(selection: ComposerDraft['folderSelection']): void { this.folderSelection = selection; }
   clearSubmittedContextSelection(selection: DraftContextSelection): void {
     if (this.contextSelection === selection) this.contextSelection = undefined;
@@ -131,12 +135,13 @@ export class ComposerDraft {
     this.handoff = null;
     if (this.sessionView === sent.sessionView) this.sessionView = null;
     if (this.permissionMode === sent.permissionMode) this.permissionMode = null;
+    if (this.sandbox === sent.sandbox) this.sandbox = null;
     if (this.folderSelection === sent.folderSelection) this.folderSelection = undefined;
     this.cardFiles.clear();
   }
 
   get picks(): DraftPicks {
-    return { sessionView: this.sessionView, permissionMode: this.permissionMode, folderSelection: this.folderSelection };
+    return { sessionView: this.sessionView, permissionMode: this.permissionMode, sandbox: this.sandbox, folderSelection: this.folderSelection };
   }
 
   take(): SubmittedComposerDraft {

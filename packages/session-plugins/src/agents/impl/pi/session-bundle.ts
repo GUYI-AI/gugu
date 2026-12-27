@@ -109,7 +109,6 @@ const unverifiedAutonomy: Degradation = {
 
 export const piSessionBundleDescriptor = {
   injectionMode: 'runtime',
-  projectSettings: ['.pi'],
   platform: harnessPlatform,
   shellEnv: {
     passThrough: [

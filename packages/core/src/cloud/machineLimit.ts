@@ -28,10 +28,9 @@ export type MachineLimitRefusal = {
   /** 除了这台之外已经连着几台。 */
   used: number
   max: number
-  /** Older backends omit the request and occupant inventory. */
-  machine_id?: string
-  via?: 'ssh' | 'tunnel'
-  machines?: MachineLimitMachine[]
+  machine_id: string
+  via: 'ssh' | 'tunnel'
+  machines: MachineLimitMachine[]
 }
 
 export const DEVICE_LIMIT_REACHED_PREFIX = 'DEVICE_LIMIT_REACHED'
@@ -57,27 +56,21 @@ export function parseMachineLimitRefusal(value: unknown): MachineLimitRefusal | 
   const limit = record.limit
   const used = count(record.used)
   const max = count(record.max)
-  if ((limit !== 'total' && limit !== 'tunnel') || used === null || max === null) return null
-  let machines: MachineLimitMachine[] | undefined
-  if (record.machines !== undefined) {
-    if (!Array.isArray(record.machines)) return null
-    machines = []
-    for (const value of record.machines) {
-      if (!value || typeof value !== 'object') return null
-      const machine = value as Record<string, unknown>
-      if (typeof machine.machine_id !== 'string' || !machine.machine_id
-        || typeof machine.label !== 'string' || !Array.isArray(machine.device_ids)
-        || machine.device_ids.length === 0
-        || !machine.device_ids.every((id: unknown): id is string => typeof id === 'string' && id.length > 0)) return null
-      machines.push({ machine_id: machine.machine_id, label: machine.label, device_ids: machine.device_ids })
-    }
+  const { machine_id, via } = record
+  if ((limit !== 'total' && limit !== 'tunnel') || used === null || max === null
+    || typeof machine_id !== 'string' || !machine_id || (via !== 'ssh' && via !== 'tunnel')
+    || !Array.isArray(record.machines)) return null
+  const machines: MachineLimitMachine[] = []
+  for (const value of record.machines) {
+    if (!value || typeof value !== 'object') return null
+    const machine = value as Record<string, unknown>
+    if (typeof machine.machine_id !== 'string' || !machine.machine_id
+      || typeof machine.label !== 'string' || !Array.isArray(machine.device_ids)
+      || machine.device_ids.length === 0
+      || !machine.device_ids.every((id: unknown): id is string => typeof id === 'string' && id.length > 0)) return null
+    machines.push({ machine_id: machine.machine_id, label: machine.label, device_ids: machine.device_ids })
   }
-  return {
-    limit, used, max,
-    ...(typeof record.machine_id === 'string' && record.machine_id ? { machine_id: record.machine_id } : {}),
-    ...(record.via === 'ssh' || record.via === 'tunnel' ? { via: record.via } : {}),
-    ...(machines ? { machines } : {}),
-  }
+  return { limit, used, max, machine_id, via, machines }
 }
 
 /** 心跳被拒的那句(`DEVICE_LIMIT_REACHED: {...}`)→ 上限原因;不是这一种错误 = null。 */

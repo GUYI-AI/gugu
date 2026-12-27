@@ -14,7 +14,6 @@ import { openWebLink } from '@renderer/lib/open-web-link'
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host'
 import { librarySkills } from '@renderer/features/apps/installed/use-skill-library'
-import { AppMonogram } from '@renderer/features/apps/panel/app-monogram'
 import { AppProductBack, AppProductHeader } from '@renderer/features/apps/panel/app-product-header'
 import { AppLifecycleButton, type AppLifecycle } from '@renderer/features/apps/panel/app-lifecycle-button'
 import { MarketAppIcon } from '@renderer/features/apps/panel/market-app-icon'
@@ -31,9 +30,8 @@ import './skill-market.css'
 
 type Translate = SessionTranslate
 
-export const SkillFace = ({ skill }: { skill: Pick<MarketSkill, 'name' | 'source'> }) => <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source)} />
-const HeroFace = ({ skill }: { skill: Pick<MarketSkill, 'name' | 'source'> }) =>
-  <span className="mk-icon is-hero"><AppMonogram name={skill.name} iconDataUrl={skillFace(skill.source)} /></span>
+export const SkillFace = ({ skill, hero }: { skill: Pick<MarketSkill, 'name' | 'source' | 'avatar'>; hero?: boolean }) =>
+  <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source, skill.avatar)} hero={hero} kept />
 
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 /** `atLeast`: `n` is the count rounded down. */
@@ -197,11 +195,19 @@ function StopBanner({ detail, stop }: { detail: MarketSkillDetail; stop: Operati
 function UnreadSkillPage({ id, reading, backLabel, onBack }: { id: string; reading: Reading<MarketSkillDetail>; backLabel?: string; onBack: () => void }) {
   const { translate } = useSessionMessages()
   const gone = reading.state === 'error' && reading.error instanceof SkillMarketError && reading.error.kind === 'missing'
+  const source = id.split('/').slice(0, 2).join('/')
   return <div className="mk" data-testid="skill-page" data-skill={id}>
     <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
-    {reading.state === 'unknown' ? <p className="mk-note">{translate('apps.loading')}</p>
+    {reading.state === 'unknown' ? <>
+      {/* What the row already said stands while the skill is read. */}
+      <header className="mk-dh">
+        <AppProductHeader name={id.split('/')[2]!} publisher={source} facts={[]} icon={<SkillFace hero skill={{ name: id.split('/')[2]!, source }} />}
+          links={<><Out href={`https://github.com/${source}`}>GitHub</Out><Out href={`https://skills.sh/${id}`}>skills.sh</Out></>}>{null}</AppProductHeader>
+      </header>
+      <p className="mk-note">{translate('skillMarket.reading')}</p>
+    </>
       : <div className="mk-banner is-warn" role="alert" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source: id.split('/').slice(0, 2).join('/') }) : translate('skillMarket.offline')}</span>
+        <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source }) : translate('skillMarket.offline')}</span>
         {!gone && reading.state === 'error' && <Button type="button" variant="ghost" size="sm" onClick={() => void reading.retry?.()}>{translate('apps.retry')}</Button>}
       </div>}
   </div>
@@ -279,7 +285,7 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
     <div className="mk" data-testid="skill-page" data-skill={id}>
       <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
       <header className="mk-dh">
-        <AppProductHeader name={detail.name} publisher={detail.source} facts={skillFacts(detail, language, translate)} factsTestId="skill-facts" icon={<HeroFace skill={detail} />}
+        <AppProductHeader name={detail.name} publisher={detail.source} facts={skillFacts(detail, language, translate)} factsTestId="skill-facts" icon={<SkillFace hero skill={detail} />}
           links={<><Out href={`https://github.com/${detail.source}`}>GitHub</Out><Out href={`https://skills.sh/${detail.id}`}>skills.sh</Out></>}>
           <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
             {stop === 'risk' && !pending

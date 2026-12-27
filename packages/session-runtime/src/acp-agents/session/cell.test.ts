@@ -185,6 +185,24 @@ describe('SessionCell prompts', () => {
     }
   });
 
+  it('tells the sender a turn was refused for credits when the words do not say so', async () => {
+    const receipt = Promise.withResolvers<SessionPromptReceipt>();
+    const prompt = vi.fn((_params: unknown, dispatch: { requestId: string }) => { void dispatch; return receipt.promise; });
+    const cell = new SessionCell({ mergeEnvelopes: stubMergeEnvelopes, sessionId: 'conv-1', projectId: 'proj-1', providerId: 'claude',
+      acpSessionId: 'session-1', agent: { prompt, cancel: vi.fn(async () => {}) } as unknown as AcpAgentApi,
+      liveSettings: TEST_LIVE_SETTINGS, resolveAttachment: vi.fn(), logger: noopLogger });
+    cell.applySessionReady();
+    const running = cell.prompt({ text: 'hi' });
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    cell.push({ kind: 'message', role: 'user', messageId: 'native', text: 'hi', contentMode: 'replace' });
+    receipt.resolve({ status: 'accepted', requestId: prompt.mock.calls[0]![1].requestId, messageId: 'native' });
+    await receipt.promise;
+    cell.noteGatewayRefusal(JSON.stringify({ error: { type: 'credits_exhausted', message: 'out of credits' } }));
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: { message: 'API Error: 400 out of credits' } });
+    expect(await running).toMatchObject({ success: false, error: { cause: { name: 'ForegroundError', code: 'credits_exhausted' } } });
+  });
+
   it('does not project a non-permission stable modes mirror into session config', () => {
     const { cell } = makeCell(undefined, { sessionModes: 'none' });
     const modes = {

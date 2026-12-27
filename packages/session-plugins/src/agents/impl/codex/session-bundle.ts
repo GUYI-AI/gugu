@@ -183,7 +183,6 @@ const CODEX_SKILLS = {
 
 export const codexSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
-  projectSettings: ['.codex', '.agents'],
   skills: CODEX_SKILLS,
   nativeHome: CODEX_NATIVE_HOME,
   configRoot: {

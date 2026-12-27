@@ -24,14 +24,11 @@ export async function commitManualAgentDesiredStatus(
       throw Object.assign(new Error('Current account changed'), { code: 'wrong_local_owner' })
     }
   }
-  if (platform.accountClosureV2) {
+  if (platform.resumeAgentsAfterAccountClosure) {
     const local = await platform.getLocalDeviceSelfSnapshot?.()
     sameOwner()
     if (!local) throw new LocalDeviceUnidentifiedError()
     if (local.device_id === agent.device_id) {
-      if (!platform.resumeAgentsAfterAccountClosure) {
-        throw Object.assign(new Error('Native account closure resume is unavailable'), { code: 'closure_unavailable' })
-      }
       await platform.resumeAgentsAfterAccountClosure(ownerId)
       sameOwner()
     }

@@ -522,6 +522,7 @@ async function proxyPlatformRequest(
       : '平台中转:连不上网关'),
     streamTiming: timing => log.info({ sessionId, ...timing }, 'platform model stream timing'),
     httpError: diagnostic => log.warn({ sessionId, ...diagnostic }, 'platform model HTTP rejection'),
+    creditsRefused: gatewayBody => deliverRefusal(sessionId, { gatewayBody }),
   })
 }
 
@@ -841,8 +842,9 @@ function credentialUnavailableMessage(error: unknown): string | null {
  * #7103 通用形态的转录是咕咕自己的界面:取票被咕咕拒时,先把原因递进这条会话进行中的那一轮(announceSession),
  * **送到了才回拒绝**(取票脚本 403,转发 402) —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
  * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠回绝正文那一句。
+ * 网关按积分回绝一次请求(`gatewayBody`)走同一条路:先递进这一轮,再把原样的回绝交给 harness。
  */
-type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
+type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | { gatewayBody: string } | null) => Promise<unknown>
 let credentialRefusalSink: CredentialRefusalSink | null = null
 const refusalTold = new Set<string>()
 
@@ -856,14 +858,19 @@ const REFUSAL_DELIVERY_TIMEOUT_MS = 2_000
 async function tellCredentialRefusal(sessionId: string, error: unknown): Promise<void> {
   const refusal = error instanceof PlatformCredentialUnavailableError
     ? { code: guguCatalogReasonCode(error.reason), said: credentialUnavailableMessage(error)! } : null
-  if (!credentialRefusalSink || (refusal === null && !refusalTold.delete(sessionId))) return
+  if (refusal === null && !refusalTold.delete(sessionId)) return
   if (refusal) refusalTold.add(sessionId)
+  await deliverRefusal(sessionId, refusal)
+}
+
+async function deliverRefusal(sessionId: string, refusal: Parameters<CredentialRefusalSink>[1]): Promise<void> {
+  if (!credentialRefusalSink) return
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), REFUSAL_DELIVERY_TIMEOUT_MS) })
   const outcome = await Promise.race([credentialRefusalSink(sessionId, refusal), timedOut]).catch((err: unknown) => err)
   clearTimeout(timer)
   if (outcome === 'timeout' || outcome instanceof Error) {
-    log.error({ sessionId, code: refusal?.code, err: outcome }, '取票被拒的原因没递进会话;照旧回绝')
+    log.error({ sessionId, code: refusal && 'code' in refusal ? refusal.code : undefined, err: outcome }, '拒绝的原因没递进会话;照旧回绝')
   }
 }
 
@@ -1388,7 +1395,7 @@ export function withPlatformDeclaration<T extends SessionModelCapability>(
     ...model,
     platformProvider: platform.platformProvider,
     // 这条会话能热切到的整组平台模型 —— codex 的 model catalog 按它逐条声明(#5635)。
-    // 空集合(旧版 edge function)⇒ 不加键,物化器只声明当前这一个。
+    // 空集合 ⇒ 不加键,物化器只声明当前这一个。
     ...(platform.switchableModels?.length ? { platformModels: platform.switchableModels } : {}),
     // 协议表原话是同一份声明的第三格(gemini 的中转两键只从它拿,#4700)—— 嫁接时一并带上,
     // 否则就是本函数抬头说的那种「嫁接了一半」。没有(OpenAI 面方言)就不加键。
@@ -1457,7 +1464,7 @@ export function codexPlatformInjection(input: {
   /** 这条会话可热切到的整组模型(与令牌白名单同一份);空 = 只有 `model` 一个。 */
   switchableModels: readonly PlatformSwitchableModel[]
   /**
-   * 签发响应的 `callable_routes`(#6921);undefined / 空 = 老服务端 = 没有。
+   * 签发响应的 `callable_routes`(#6921);undefined / 空 = 这条会话没有。
    * 键必填(值可 undefined):调用点漏传它时让编译器报,❌ 静默变成「聊天腿永远不能联网搜索」。
    */
   callableRoutes: PlatformCallableRoutes | undefined
@@ -1875,23 +1882,9 @@ async function activatePlatformLaunch(
     reasoningEfforts: entry.reasoningEfforts,
     inputImage: entry.inputImage,
   }))
-  // 空集合 = 服务端没报可切集合(旧版 edge function),于是这条会话退回「只有当前这一个模型」。
-  // 那是**兼容行为、不是故障**,所以❌ 不抛;但它与「功能坏了」在产品面上长得一模一样
-  // (下拉里只有一条、换过去被适配器拒),所以必须留一行 —— 否则排查要从界面一路挖到网关。
-  // 实账:2026-09-07 我自己在 mac1 上就把这个状态误判成了「id 空间不一致」,编了一套不存在的机制。
-  if (switchableModels.length === 0) {
-    // pino 风格:**先字段后消息**(同文件其余 log 调用逐字如此)。写反了 typecheck 放过、
-    // build:renderer 才红 —— 两个门吃的是不同的 tsconfig project。
-    log.info({
-      sessionId: input.sessionId,
-      providerId: input.providerId,
-      designated: launch.access.model,
-    }, 'platform switchable set is empty — server returned no switchable_models; '
-      + 'this session can only use its designated model')
-  }
   // Claude's Auto mode reviewer, armed in the settings document with the allowlist entry the CLI needs to honour it.
   const launchReview = input.providerId === 'claude'
-    ? await platformLaunchReviewer(input.sessionId, selection?.source === 'platform' ? selection.modelId : launch.access.modelId ?? launch.access.model,
+    ? await platformLaunchReviewer(input.sessionId, selection?.source === 'platform' ? selection.modelId : launch.access.modelId,
       launch.access.switchableModels, launch.access.membershipLocked, env)
     : undefined
   const autoReviewModel = launchReview?.model

@@ -176,6 +176,8 @@ export interface AgentInboxReaderDeps {
   recordAppFailure?: (input: { source: string; agentUserId: string; key: string; state: AppInboxFailure; error: string }) => Promise<void>
   /** injectable:批失败披露(默认稳定 id 直插 system 行;无 lease)。 */
   postDisclosure?: (input: DisclosureRow) => Promise<void>
+  /** injectable: `clearAgentWaits` for one chat (default: `identity.clear_agent_waits` with this reader's token). */
+  clearWaits?: (input: { agentUserId: string; chatId: string }) => Promise<void>
   /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
   readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
   /** The agent's instructions now; default: its file on this machine (`agentInstructions.ts`). */
@@ -234,7 +236,8 @@ async function identityRpc(name: string, body: Record<string, unknown>, accessTo
     body: JSON.stringify(body),
   })
   if (!response.ok) throw new Error(`${name} failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
-  return response.json()
+  // A function returning void answers 204 with no body.
+  return response.status === 204 ? null : response.json()
 }
 
 async function fetchUnreadViaRpc(
@@ -357,14 +360,6 @@ function addressedSenders(agentUserId: string, rows: readonly AgentInboxUnreadRo
     if (asked) bySender.set(row.senderUserId, [...(bySender.get(row.senderUserId) ?? []), row.id])
   }
   return [...bySender].map(([userId, messageIds]) => ({ userId, messageIds }))
-}
-
-/**
- * The failures the agent answers its senders with, as an automatic reply. notAdmitted
- * and undelivered are not answers: the messages are still waiting, and the sender's own bubble says so (systemNotice).
- */
-export function failureAnswersSender(reason: AgentFailureReason): boolean {
-  return reason !== 'notAdmitted' && reason !== 'undelivered' && reason !== 'appUnavailable'
 }
 
 /**
@@ -1064,7 +1059,7 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
   // The agent took the rows (they are read) and the turn it ran for them failed: said as that turn's failure, as a
   // reader-injected unit's failed completion is.
   if (outcome.kind === 'turnFailed') return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, failureReason(outcome.cause))
-  // A start that failed keeps its rows queued for the retry: said as retained (not drawn), left unread for that delivery.
+  // A start that failed keeps its rows queued for the retry: nothing is said, and they stay unread for that delivery.
   // A retry cannot clear a person's refusal, so that one is said in its own words.
   if (outcome.kind === 'retained') {
     return outcome.refusal
@@ -1188,13 +1183,17 @@ async function discloseBatchFailure(
       )
     }
   }
+  // Held for a later delivery: nothing goes into the chat.
+  if (reason === 'notAdmitted' && byChat.size > 0) {
+    await clearAgentWaits(agentUserId, [...byChat.keys()], deps)
+    return { said: false, reason }
+  }
   for (const [chatId, chatMembers] of byChat) {
     const ids = chatMembers.map((member) => beforeAdmission ? member.row.id : encodeTypedId('msg', member.row.id))
     // A failed turn is said as failed, whatever the agent said before it failed: whether it answered is the delivery's
     // fact, never the turn's outcome (owner 11-30: 「失败不就是失败, 和有没有回复有毛线关系」; turn-identity contract C6).
-    // The row is public: saying it about whispers alone would tell the chat who was whispered to (the rule
-    // `discloseUndeliverable` follows). Left unsaid, the chat shows nothing of it: what is only the
-    // owner's is never drawn in a group's conversation (owner 12-17).
+    // The row is public: saying it about whispers alone would tell the chat who was whispered to. Left unsaid, the chat
+    // shows nothing of it: what is only the owner's is never drawn in a group's conversation (owner 12-17).
     if (chatMembers.every((member) => member.row.isWhisper)) {
       said = false
       log.warn({ agentUserId, chatId, messageIds: ids, reason }, 'turn failure on whispers kept out of the public chat')
@@ -1204,7 +1203,8 @@ async function discloseBatchFailure(
     try {
       const publicRows = chatMembers.map(member => member.row).filter(row => !row.isWhisper)
       await post({ agentUserId, chatId, key, reason, error: rawError,
-        addressed: failureAnswersSender(reason) ? addressedSenders(agentUserId, publicRows) : [],
+        // The agent's automatic reply to whoever asked; an App it cannot run here is no answer to them.
+        addressed: reason === 'appUnavailable' ? [] : addressedSenders(agentUserId, publicRows),
       })
       log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure said in the source chat')
     } catch (error) {
@@ -1216,6 +1216,20 @@ async function discloseBatchFailure(
     }
   }
   return { said, reason }
+}
+
+/** This host holds the agent and keeps these chats' messages for later: their senders are no longer told they wait. */
+async function clearAgentWaits(agentUserId: string, chatIds: readonly string[], deps: AgentInboxReaderDeps): Promise<void> {
+  const clear = deps.clearWaits ?? (async (input: { agentUserId: string; chatId: string }) => {
+    await identityRpc('clear_agent_waits', { p_agent_user_id: input.agentUserId, p_chat_id: input.chatId }, deps.accessToken)
+  })
+  for (const chatId of chatIds) {
+    try {
+      await clear({ agentUserId, chatId })
+    } catch (error) {
+      log.error({ agentUserId, chatId, err: errorText(error) }, 'could not clear the waits on a held agent')
+    }
+  }
 }
 
 /** An error's message, also for a serialized one (session-life reports `{ name, message }`, not an Error). */
@@ -1232,6 +1246,8 @@ function failureErrorText(completionError: unknown): string | undefined {
 
 /** 受理后那一轮失败的原因,按上游的错误说。没受理的(notAdmitted / deliveryRejected / outcomeUnknown)由调用处按阶段直接给。 */
 function failureReason(completionError: unknown): AgentFailureReason {
+  // The runtime's own finding, for words that do not say it (claude's).
+  if ((completionError as { code?: unknown } | null)?.code === 'credits_exhausted') return 'creditsQuota'
   return agentFailureReason(errorText(completionError)) ?? 'generic'
 }
 

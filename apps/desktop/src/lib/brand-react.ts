@@ -1,7 +1,12 @@
 import { useSyncExternalStore, type ComponentType, type ReactNode } from "react"
+import { readEffectiveHostTheme, subscribeToHostTheme } from "@renderer/lib/theme/host-theme"
 import { brand, subscribeBrand, type Brand } from "./brand"
 
-export const useBrand = (): Brand => useSyncExternalStore(subscribeBrand, brand)
+/** The brand, rendered again when light and dark change too: its marks are picked per theme while rendering (inTheme). */
+export function useBrand(): Brand {
+  useSyncExternalStore(subscribeToHostTheme, readEffectiveHostTheme)
+  return useSyncExternalStore(subscribeBrand, brand)
+}
 
 /** What the edition layer draws in the places that take an organization picture. */
 export interface BrandViews {

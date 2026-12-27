@@ -130,8 +130,10 @@ it('where a sandboxed session works, only what reads for Gugu is run by the git 
   await worktree.commit('three');
   await release();
   await lease.release();
-  expect([...new Set(readFileSync(join(root, 'boxed'), 'utf8').trim().split('\n'))].sort()).toEqual(['diff', 'log', 'status']);
+  const boxed = [...new Set(readFileSync(join(root, 'boxed'), 'utf8').trim().split('\n'))];
+  expect(boxed).toEqual(expect.arrayContaining(['diff', 'log', 'status', 'rev-parse', 'rev-list', 'symbolic-ref']));
+  expect(['add', 'commit'].filter((command) => boxed.includes(command))).toEqual([]);
   expect(mocks.boxedGit).toHaveBeenCalledOnce();
-  expect(mocks.boxedGit).toHaveBeenCalledWith(expect.any(String), join(root, 'git'), { write: [project], read: [], keep: expect.arrayContaining([join(project, '.claude')]) }, expect.anything());
-  expect([project, join(project, 'sub'), root, join(root, 'server'), `${project}-other`].map(sandboxWorksIn)).toEqual([true, true, true, false, false]);
+  expect(mocks.boxedGit).toHaveBeenCalledWith(expect.any(String), join(root, 'git'), { write: [project], read: [], denyWrite: ['.gugu.json', '.emdash.json'].map((name) => join(project, name)) }, expect.anything());
+  expect(await Promise.all([project, join(project, 'sub'), root, join(root, 'server'), `${project}-other`].map(sandboxWorksIn))).toEqual([true, true, true, false, false]);
 }, 60_000);

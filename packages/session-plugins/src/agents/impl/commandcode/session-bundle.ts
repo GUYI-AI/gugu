@@ -29,7 +29,6 @@ const unverifiedExtension = unverified('extension');
 
 export const commandcodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
-  projectSettings: ['.commandcode', '.mcp.json'],
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },

@@ -1,3 +1,7 @@
+// This is a local, non-interactive command. Allow for a first launch under a Windows virus scan.
+// The limit belongs to this command alone: it never times a thread resume or a history replay.
+export const CODEX_CATALOG_TIMEOUT_MS = 5 * 60_000
+
 export const CODEX_INITIALIZE_PROGRESS_MS = 120_000
 export const CODEX_PREPARATION_PREFIX = '[gugu-codex-preparing] '
 

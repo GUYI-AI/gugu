@@ -27,7 +27,7 @@ export function parseIssueMentionToken(token: string): IssueMentionTarget | null
   return { token, provider, identifier };
 }
 
-export function extractIssueMentionTargets(text: string): IssueMentionTarget[] {
+function extractIssueMentionTargets(text: string): IssueMentionTarget[] {
   const seen = new Set<string>();
   const targets: IssueMentionTarget[] = [];
   let match: RegExpExecArray | null;

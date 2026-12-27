@@ -1,6 +1,7 @@
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { appsAutoUpdatedChannel, marketRefreshedChannel } from '@shared/extensions/marketEvents';
+import { marketChanged } from './market-replicas';
 import { noticeAppsAutoUpdated } from './app-update-notices';
 import { LOCAL_HOST, marketUpdates } from './installed-apps';
 
@@ -11,7 +12,10 @@ import { LOCAL_HOST, marketUpdates } from './installed-apps';
 export function wireMarketRefresh(): void {
   onMachineEvent(null, appsAutoUpdatedChannel, (pass) => noticeAppsAutoUpdated(LOCAL_HOST, pass));
   onMachineEvent(null, marketRefreshedChannel, (refreshed) => {
-    if (refreshed.outcome === 'changed') void marketUpdates.refresh(LOCAL_HOST);
+    if (refreshed.outcome !== 'changed') return;
+    // The catalog can change while no market view is subscribed.
+    marketChanged(LOCAL_HOST, refreshed.fetchedAt);
+    void marketUpdates.refresh(LOCAL_HOST);
   });
   void marketUpdates.refresh(LOCAL_HOST);
   void rpc.extensions.marketRefresh().catch((error: unknown) => {

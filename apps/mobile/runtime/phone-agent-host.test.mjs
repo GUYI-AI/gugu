@@ -809,7 +809,7 @@ test("a stop by the person holds their waiting follow-up until they send it now;
     assert.equal(followUp.held, true)
     await until(() => fx.host.state().execution === null, fx.events)
     assert.deepEqual(prompts, ['产生一份文件'])
-    await fx.host.invoke('sessionTimeline.sessionQueue', [{ conversationId: created.conversationId, action: { kind: 'send-now', id: followUp.id } }], randomUUID())
+    await fx.host.invoke('sessionTimeline.sessionQueue', [{ conversationId: created.conversationId, action: { kind: 'send-now', id: followUp.clientMessageId } }], randomUUID())
     await until(() => prompts.length === 2, fx.events)
     assert.deepEqual(prompts, ['产生一份文件', '追加要求'])
   } finally { releaseTurn(); await fx.close() }
@@ -1365,6 +1365,33 @@ async function seedPhoneAgents({ root, users }, ids) {
 }
 const delegatedCalendarActions = async () => ({ confirmationForMessage: () => null, cancel: async () => undefined, tools: ({ job }) => [{ name: 'fixture_read', execute: async () => { job.usedGroups = ['calendar']; job.permissionRequirements = [structuredClone(delegatedCalendarProof)]; return {} } }] })
 
+// gugu#6779: what the person sends while the phone works on something else was drawn nowhere.
+test('a message sent while another agent holds the phone waits above its composer until its turn', async () => {
+  const otherId = randomUUID()
+  let agents, release, turns = 0
+  const gate = new Promise((resolve) => { release = resolve })
+  const fx = await fixture(async (command, hooks) => {
+    turns += 1
+    if (turns === 1) await gate
+    await recordTurn(command, hooks, '')
+    return { status: 'done', text: '' }
+  }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [agentId, otherId]) } })
+  try {
+    const send = (id, text) => fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[id].sessionId, text }], randomUUID())
+    const snapshot = () => fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[otherId].sessionId }])
+    const items = async () => (await fx.host.invoke('sessions.lifeView', [agents[otherId].sessionId])).pending.items
+    await send(agentId, '占着手机')
+    await until(() => turns === 1, fx.events)
+    await send(otherId, '等它做完')
+    assert.deepEqual((await snapshot()).queuedPrompts.map((prompt) => prompt.text), ['等它做完'])
+    assert.deepEqual((await items()).map((item) => [item.text, item.waits]), [['等它做完', true]])
+    release()
+    await until(() => turns === 2 && fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === otherId)?.lastJobStatus === 'done'), fx.events)
+    assert.deepEqual((await snapshot()).queuedPrompts, [])
+    assert.deepEqual(await items(), [])
+  } finally { release(); await fx.close() }
+})
+
 test('same-phone delegated input and queued timeline retain host proofs and fail before Pi after revocation', async () => {
   const recipientId = randomUUID()
   let agents, delegated = false, recipientTurns = 0, release
@@ -1386,10 +1413,10 @@ test('same-phone delegated input and queued timeline retain host proofs and fail
     const queued = Object.values((await readJournal()).jobs).find((job) => job.agentUserId === recipientId)
     assert.deepEqual(queued.inputDataProof, { groups: ['calendar'], permissionRequirements: [delegatedCalendarProof] })
     assert.equal(queued.status, 'queued')
-    assert.match(JSON.stringify(await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])), /受保护的日历原文/)
+    const held = async () => JSON.stringify((await fx.host.invoke('sessions.lifeView', [agents[recipientId].sessionId])).pending.items)
+    assert.match(await held(), /受保护的日历原文/)
     fx.config.grants.calendar = false
-    const kept = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(kept), /受保护的日历原文/)
+    assert.match(await held(), /受保护的日历原文/)
     release()
     await until(() => fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === recipientId)?.lastJobStatus === 'failed'), fx.events)
     assert.equal(recipientTurns, 0)
@@ -1507,8 +1534,7 @@ test('same-phone session_spawn persists its trusted input proof and never execut
     assert.deepEqual(Object.values(journal.jobs).find((job) => job.agentUserId === agentId).inputDataProof, proof)
     fx.config.grants.calendar = false
     const target = fx.host.state().sessions.find((agent) => agent.agentUserId === agentId)
-    const kept = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: target.sessionId }])
-    assert.match(JSON.stringify(kept), /创建子任务中的日历秘密/)
+    assert.match(JSON.stringify((await fx.host.invoke('sessions.lifeView', [target.sessionId])).pending.items), /创建子任务中的日历秘密/)
     release()
     await until(() => fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === agentId)?.lastJobStatus === 'failed'), fx.events)
     assert.equal(childTurns, 0)

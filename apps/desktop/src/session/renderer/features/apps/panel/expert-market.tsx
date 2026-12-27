@@ -15,7 +15,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { log } from '@renderer/utils/logger';
 import { FEATURED_COUNT } from '@shared/extensions/market';
 import { expertBody, expertInstallKey, installExpert, marketInstallCounts, removeExpert, useExpertMarket } from '../market-experts';
-import { marketInstallRanking } from '../market-replicas';
+import { useMarketInstallRanking } from '../market-replicas';
 import { InstallCount } from '../skill-market/SkillMarket';
 import { MarketDetailCard, MarketDetailDialog, useMarketDetailConfirmation } from './market-detail-dialog';
 import { MarketAppIcon } from './market-app-icon';
@@ -30,6 +30,30 @@ import { AwaitingNetwork } from '@/components/connection/LinkDown';
 type Filter = 'all' | ExpertCategory;
 const HEADING = 'mb-2 text-xs font-medium text-[var(--foreground-passive)]';
 const SOURCE = 'https://github.com/GUYI-AI/gugu-apps/tree/main/experts/';
+
+/** One catalog, ordering and search for the phone and desktop. Installed experts belong to the account. */
+export function useExpertListing(query: string, installedOnly: boolean) {
+  const { translate } = useSessionMessages();
+  const { catalog, account, market } = useExpertMarket();
+  const counts = valueOf(useReplica(marketInstallCounts, []));
+  const [category, setCategory] = useState<Filter>('all');
+  const categoryLabel = (id: ExpertCategory) => translate(`expert.category.${id}` as 'expert.category.engineering');
+  const installs = (expert: Expert) => (expert.marketId ? counts?.get(expertInstallKey(expert.marketId)) : undefined) ?? 0;
+  const listed = useMemo(() => {
+    const experts = (catalog?.experts ?? []).filter((expert) => installedOnly ? isInstalled(expert) : expert.market);
+    // The most installed first; the same count keeps the index's order.
+    return installedOnly ? experts : experts.sort((a, b) => installs(b) - installs(a));
+  }, [catalog, installedOnly, counts]);
+
+  const failed = account.state === 'error' ? account : !installedOnly && market.state === 'error' ? market : null;
+  const categories = [...new Set(listed.map((expert) => expert.category))];
+  const active: Filter = !installedOnly && category !== 'all' && categories.includes(category) ? category : 'all';
+  const cards = catalog ? listed.filter((expert) => (active === 'all' || expert.category === active) && expertMatches(catalog, expert, query, categoryLabel)) : [];
+  const choices = [{ value: 'all' as Filter, label: translate('apps.marketCategoryAll') },
+    ...categories.map((value) => ({ value: value as Filter, label: categoryLabel(value) }))];
+  const loading = !catalog || (!installedOnly && market.state === 'unknown');
+  return { catalog, account, failed, loading, cards, listed, active, choices, setCategory, categoryLabel, installs };
+}
 
 /**
  * The market's 专家 tab: the App market's rows, categories, featured card and detail dialog, for the experts of the same
@@ -46,20 +70,9 @@ export function ExpertMarket({ query, installedOnly, onUse, forging, onForge }: 
   onForge: (next: Forging | null) => void;
 }) {
   const { translate } = useSessionMessages();
-  const { catalog, account, market } = useExpertMarket();
-  const counts = valueOf(useReplica(marketInstallCounts, []));
-  const [category, setCategory] = useState<Filter>('all');
+  const { catalog, account, failed, loading, cards, listed, active, choices, setCategory, categoryLabel, installs } = useExpertListing(query, installedOnly);
   const [openId, setOpenId] = useState<string | null>(null);
   const titleId = useId();
-  const categoryLabel = (id: ExpertCategory) => translate(`expert.category.${id}` as 'expert.category.engineering');
-  const installs = (expert: Expert) => (expert.marketId ? counts?.get(expertInstallKey(expert.marketId)) : undefined) ?? 0;
-  const listed = useMemo(() => {
-    const experts = (catalog?.experts ?? []).filter((expert) => installedOnly ? isInstalled(expert) : expert.market);
-    // The most installed first; the same count keeps the index's order.
-    return installedOnly ? experts : experts.sort((a, b) => installs(b) - installs(a));
-  }, [catalog, installedOnly, counts]);
-
-  const failed = account.state === 'error' ? account : !installedOnly && market.state === 'error' ? market : null;
   if (failed) {
     return (
       <div className="mk-status" role="alert">
@@ -69,22 +82,19 @@ export function ExpertMarket({ query, installedOnly, onUse, forging, onForge }: 
       </div>
     );
   }
-  if (!catalog || (!installedOnly && market.state === 'unknown')) {
+  if (!catalog || loading) {
     return <div className="mk-sec"><AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork></div>;
   }
 
   if (forging) return <ExpertForge catalog={catalog} forging={forging} query={query} onForge={onForge} />;
 
-  const categories = [...new Set(listed.map((expert) => expert.category))];
-  const active = !installedOnly && categories.includes(category as ExpertCategory) ? category : 'all';
-  const cards = listed.filter((expert) => (active === 'all' || expert.category === active) && expertMatches(catalog, expert, query, categoryLabel));
   const open = openId ? catalog.byId[openId] : undefined;
 
   return (
     <div className="min-h-[480px] pb-14" data-testid="expert-market-panel">
       {!installedOnly && (
         <MarketCategoryBar testIdPrefix="expert-market-chip" selected={active} onChange={setCategory}
-          choices={[{ value: 'all' as Filter, label: translate('apps.marketCategoryAll') }, ...categories.map((value) => ({ value: value as Filter, label: categoryLabel(value) }))]} />
+          choices={choices} />
       )}
       <MarketShellSlot slot="tools"><ForgeButton onClick={() => onForge(newForging())} /></MarketShellSlot>
       <RefreshFailed reading={account} />
@@ -115,7 +125,7 @@ export function ExpertMarket({ query, installedOnly, onUse, forging, onForge }: 
 
 /** The most installed lately, then those the index marks; the pictures around them are of the next ones. */
 function FeaturedExperts({ listed, onOpen }: { listed: readonly Expert[]; onOpen: (id: string) => void }) {
-  const ranking = valueOf(useReplica(marketInstallRanking, []));
+  const ranking = valueOf(useMarketInstallRanking());
   const score = (expert: Expert) => ranking?.get(expertInstallKey(expert.marketId!)) ?? 0;
   const scored = listed.filter((expert) => score(expert) > 0).sort((a, b) => score(b) - score(a));
   const picks = [...new Set([...scored, ...listed.filter((expert) => expert.market?.featured)])].slice(0, FEATURED_COUNT);
@@ -154,13 +164,14 @@ function ReturnArrow() {
   );
 }
 
-function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, onForge, onClose }: {
+export function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, onForge, onClose, installLabel }: {
   expert: Expert;
   titleId: string;
   categoryLabel: (id: ExpertCategory) => string;
   installs: number;
-  onUse: (expert: Expert, prompt?: string) => void;
-  onForge: () => void;
+  onUse?: (expert: Expert, prompt?: string) => void;
+  onForge?: () => void;
+  installLabel?: string;
   onClose: () => void;
 }) {
   const { translate, locale } = useSessionMessages();
@@ -169,7 +180,7 @@ function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, onForge
   const [published, setPublished] = useState(false);
   const { market } = expert;
   const update = expertUpdate(expert);
-  const run = (work: Promise<void>, failed: 'expert.updateFailed' | 'expert.removeFailed', done?: () => void) => {
+  const run = (work: Promise<void>, failed: 'expert.installFailed' | 'expert.updateFailed' | 'expert.removeFailed', done?: () => void) => {
     setBusy(true);
     void work.then(done).catch((error: unknown) => {
       log.error(`[expert-market] ${failed}`, { expert: expert.id, error });
@@ -201,13 +212,17 @@ function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, onForge
       notice={update && <WhatsNew version={update} text={market!.whatsNew} />}
       actions={(
         <>
-          <Button type="button" data-testid="expert-market-use" onClick={() => onUse(expert)}>{translate('expert.use')}</Button>
+          {onUse && <Button type="button" disabled={busy} data-testid="expert-market-use" onClick={() => onUse(expert)}>{translate('expert.use')}</Button>}
+          {installLabel && expert.marketId && !isInstalled(expert) && (
+            <Button type="button" variant="outline" disabled={busy} data-testid="expert-market-install"
+              onClick={() => run(installExpert(expert.marketId!), 'expert.installFailed')}>{installLabel}</Button>
+          )}
           {update && (
             <Button type="button" variant="outline" disabled={busy} data-testid="expert-market-update" onClick={() => run(installExpert(expert.marketId!), 'expert.updateFailed')}>
               {translate('apps.updateTo', { version: update })}
             </Button>
           )}
-          <Button type="button" variant="outline" data-testid="expert-market-forge-with" onClick={onForge}>{translate(expert.mine ? 'forge.update' : 'forge.with')}</Button>
+          {onForge && <Button type="button" variant="outline" data-testid="expert-market-forge-with" onClick={onForge}>{translate(expert.mine ? 'forge.update' : 'forge.with')}</Button>}
           {expert.mine && (
             <Button type="button" variant="outline" data-testid="expert-market-publish"
               onClick={() => void copyTextWithFeedback(translate('expert.publishPrompt', { name: expert.name, id: expert.id })).then(() => setPublished(true), () => undefined)}>
@@ -224,9 +239,9 @@ function ExpertDetail({ expert, titleId, categoryLabel, installs, onUse, onForge
       <section>
         <h5 className={HEADING}>{translate('expert.askLike')}</h5>
         {expert.quickPrompts.map((prompt) => (
-          <button key={prompt} type="button" className="-mx-3 flex min-h-9 w-[calc(100%+24px)] items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-row-hover"
-            onClick={() => onUse(expert, prompt)}>
-            <ReturnArrow />
+          <button key={prompt} type="button" disabled={busy || !onUse} className="-mx-3 flex min-h-9 w-[calc(100%+24px)] items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-row-hover"
+            onClick={() => onUse?.(expert, prompt)}>
+            {onUse && <ReturnArrow />}
             {prompt}
           </button>
         ))}

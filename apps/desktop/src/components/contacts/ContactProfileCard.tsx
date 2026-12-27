@@ -117,15 +117,16 @@ function AgentProfileCard({
 export function PersonAliasField({ contact }: { contact: ContactUser }) {
   const { t } = useTranslation('contacts')
   const { updateContactAlias } = useContactsStore()
+  if (contact.alias === undefined) return null
   return (
-    <div className={styles.aliasRow}>
-      <label className={styles.aliasLabel} htmlFor="contact-alias-input">{t('profile.alias')}</label>
-      <div className={styles.aliasBox}>
-        <AliasInput key={contact.id} id="contact-alias-input" data-testid={AUTOMATION_TEST_IDS.contactsDetailAliasInput}
+    <label className={styles.aliasRow}>
+      <span className={styles.aliasLabel}>{t('profile.alias')}</span>
+      <span className={styles.aliasBox}>
+        <AliasInput key={contact.id} data-testid={AUTOMATION_TEST_IDS.contactsDetailAliasInput}
           className={styles.aliasInput} alias={contact.alias} onSave={(alias) => updateContactAlias(contact.id, alias)} />
-        <Pencil size={14} className={styles.aliasPen} />
-      </div>
-    </div>
+        <Pencil aria-hidden size={14} className={styles.aliasPen} />
+      </span>
+    </label>
   )
 }
 

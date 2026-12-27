@@ -3,6 +3,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { PHONE_OWN_SERVER_KEY as STORAGE_KEY, type OwnServer } from '@gugu/core/cloud/ownServer'
 import { probeServer, type OwnServerFault, type OwnServerHost, type OwnServerProbe } from '../../../shared/own-server'
+import { BRAND_KEY, BRAND_POSTER_KEY, forgetLook, storeLook } from '../../../shared/brand-storage'
 
 const native = registerPlugin<{
   set(server: OwnServer): Promise<void>
@@ -24,17 +25,27 @@ async function probe(url: string): Promise<OwnServerProbe> {
 
 export const phoneOwnServerHost: OwnServerHost = {
   probe,
-  async connect(url) {
+  async connect(url, _link, look) {
     const answer = await probe(url)
     if (!answer.ok) return answer
     // Saved first: on iOS the native side answers by rebuilding the page, which reads this.
+    const before = [BRAND_KEY, BRAND_POSTER_KEY].map(key => [key, localStorage.getItem(key)] as const)
+    // A phone's page storage is one for every server: what the last one wore does not go along to the next.
+    if (look) storeLook(localStorage, look)
+    else forgetLook(localStorage)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(answer.server))
-    await native.set(answer.server).catch((error: unknown) => { localStorage.removeItem(STORAGE_KEY); throw error })
+    await native.set(answer.server).catch((error: unknown) => {
+      localStorage.removeItem(STORAGE_KEY)
+      // Still on the server it was on, so still in that one's look.
+      for (const [key, value] of before) if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value)
+      throw error
+    })
     location.reload()
     return answer
   },
   async leave() {
     localStorage.removeItem(STORAGE_KEY)
+    forgetLook(localStorage)
     await native.clear()
     location.reload()
   },
