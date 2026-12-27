@@ -36,6 +36,6 @@ export const phonePageSignInPlatform: Pick<AppPlatform, 'listPageSignIns' | 'des
   renewPageSignIn: (accountId, tokens) => phoneSignInsEntry.get().renewed(accountId, tokens),
   keepPageSignIn: session => phoneSignInsEntry.get().keep(session),
   forgetPageSignIn: accountId => phoneSignInsEntry.get().forget(accountId),
-  lostPageSignIn: accountId => phoneSignInsEntry.get().lost(accountId),
+  lostPageSignIn: (accountId, disabled) => phoneSignInsEntry.get().lost(accountId, disabled),
   leavePageSignIn: session => phoneSignInsEntry.get().leave(session),
 }

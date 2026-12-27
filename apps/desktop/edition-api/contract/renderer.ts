@@ -41,7 +41,8 @@ export interface JoinOptions {
   label: string
   rows: readonly { kind: JoinKind; title: string; subtitle: string }[]
 }
-export type SpaceDialogRequest = { kind: JoinKind } | { kind: 'sign-in'; space: { kind: PageSpace['kind'] } }
+/** `address`: the one the person knows that account by (PageSpace.address), to fill its sign-in in with. */
+export type SpaceDialogRequest = { kind: JoinKind } | { kind: 'sign-in'; space: { kind: PageSpace['kind']; address?: string } }
 
 export interface DirectoryMembers {
   /** People the account can reach through its organization, without being in its address book. */
@@ -139,7 +140,11 @@ export interface RendererEdition {
     /** Null when there is nothing to create or join. */
     useJoinOptions: () => JoinOptions | null
     /** The dialog for a create, join or organization sign-in request; null: the shell signs a personal account in. */
-    SpaceDialog: ComponentType<{ request: SpaceDialogRequest; onPersonal: () => void; onClose: () => void }> | null
+    SpaceDialog: ComponentType<{
+      request: SpaceDialogRequest; onPersonal: () => void; onClose: () => void
+      /** The server answered a sign-in at `address` that the account is disabled: its row says so from now on. */
+      onDisabled: (address: string) => void
+    }> | null
   }
   directory: {
     useMembers: () => DirectoryMembers

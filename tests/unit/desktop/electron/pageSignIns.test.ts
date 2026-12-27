@@ -117,6 +117,22 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     await expect(handlers.get('page-sign-ins:leave')!({ sender: {}, senderFrame: {} }, mirror(B, 1))).rejects.toThrow()
   })
 
+  it('says an account is disabled once told so, and removes one the person removes', async () => {
+    let shown: string | null = A
+    const { call } = await register(() => shown)
+    await call('human-auth-session:write', mirror(A, 1))
+    await call('page-sign-ins:describe', A, { kind: 'organization', name: 'Lab', address: 'me@lab.test' })
+    shown = B
+    await call('page-sign-ins:lost', A, true)
+    await call('page-sign-ins:lost', A)
+    expect(await call('page-sign-ins:list')).toEqual([{ accountId: A, email: `${A.slice(0, 4)}@example.com`,
+      space: { kind: 'organization', name: 'Lab', address: 'me@lab.test' }, signedOut: true, disabled: true }])
+    await call('page-sign-ins:forget', A)
+    expect(await call('page-sign-ins:list')).toEqual([])
+    expect(fs.readdirSync(path.join(userData, 'page-sign-ins'))).toEqual([])
+    await expect(handlers.get('page-sign-ins:forget')!({ sender: {}, senderFrame: {} }, A)).rejects.toThrow()
+  })
+
   it('keeps a renewal of a kept account the page does not show, and makes no sign-in of one it does not keep', async () => {
     let shown: string | null = A
     const { call } = await register(() => shown)

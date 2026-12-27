@@ -59,6 +59,18 @@ it('keeps the row of an account whose sign-in was ended, without its tokens, unt
   expect((await phonePageSignIns.list())[0]!.signedOut).toBe(false)
 })
 
+it('says an account is disabled once told so, until it is signed in again', async () => {
+  await phonePageSignIns.keep(session('a'))
+  await phonePageSignIns.describe('a', { kind: 'organization', name: 'Lab', address: 'me@lab.test' })
+  await phonePageSignIns.lost('a', true)
+  // Found lost again, by a switch that knows no more: it stays said.
+  await phonePageSignIns.lost('a')
+  await expect(phonePageSignIns.list()).resolves.toEqual([{ accountId: 'a', email: 'a@example.test',
+    space: { kind: 'organization', name: 'Lab', address: 'me@lab.test' }, signedOut: true, disabled: true }])
+  await phonePageSignIns.keep(session('a'))
+  expect((await phonePageSignIns.list())[0]).not.toHaveProperty('disabled')
+})
+
 it.each(['ios', 'android'])('keeps an account left on %s, releasing its push registration and then the host', async platform => {
   test.platform = platform
   const release = platform === 'ios' ? test.iosRelease : test.androidRelease
