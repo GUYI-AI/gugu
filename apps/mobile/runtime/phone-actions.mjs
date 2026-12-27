@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { PHONE_ACTIONS, phoneActionByName, phoneConfirmation } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
+import { PHONE_ACTIONS, phoneActionByName, phoneConfirmation, whenText } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
 import { validateToolArguments } from '@earendil-works/pi-ai'
 import { withPhoneNativeContext } from './phone-capacitor.mjs'
 import { stableId } from './phone-agent-store.mjs'
@@ -21,7 +21,8 @@ const confirmationOptions = (text) => [{ optionId: 'approve', name: text.approve
 function phoneConfirmationSettlement(pending, text) {
   const answered = Boolean(pending.respondedAt ?? pending.approvedByMessageId)
   return { itemId: pending.id, kind: 'permission', title: pending.question,
-    detail: `${pending.actionName}\n${JSON.stringify(pending.args)}\n${hostText(text.validUntil, { time: pending.expiresAt })}`,
+    description: hostText(text.validUntil, { time: whenText(Date.parse(pending.expiresAt), text) }),
+    detail: Object.keys(pending.args).length ? JSON.stringify(pending.args) : undefined,
     options: confirmationOptions(text),
     state: answered ? 'resolved' : pending.status === 'pending' ? 'pending' : 'cancelled',
     optionId: answered ? pending.responseOption ?? 'approve' : null,
@@ -29,19 +30,35 @@ function phoneConfirmationSettlement(pending, text) {
     resolvedAt: answered ? Date.parse(pending.respondedAt ?? pending.finishedAt ?? pending.createdAt) : null }
 }
 
-export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sendSession, emit, getManifest }) {
+export async function createPhoneActionRuntime({ ownerId, store, nativeCall, deliverAskerNotices, emit, getManifest }) {
   store.state.confirmations ??= {}
+  // What the agent that asked is owed. It is kept with the confirmation, in the same save that ends it, and sent by the
+  // host's notice retries: an asker that is asleep or offline neither fails the owner's answer nor misses it.
+  // `job` is the turn that read the result, whose data permissions are checked again when it is sent.
+  const tellAsker = (pending, sentence, outcome, job) => {
+    const { kind, caller } = pending.originRoute ?? {}
+    if (kind !== 'session-direct' || !caller?.sessionId) return
+    pending.askerNotice = { id: stableId(pending.id, 'confirmed-result'), text: hostText(sentence, { question: pending.question }), context: `Phone action confirmation handled: ${JSON.stringify(outcome)}`,
+      groups: job?.usedGroups ?? [], permissionRequirements: job?.permissionRequirements ?? [], status: 'pending', createdAt: new Date().toISOString() }
+  }
+  const expire = (pending) => {
+    pending.status = 'expired'; pending.finishedAt = new Date().toISOString()
+    tellAsker(pending, text().resultExpired, { ok: false, action: pending.actionName, code: 'expired', message: 'The confirmation has expired; start the action again.' })
+  }
   for (const pending of Object.values(store.state.confirmations)) {
     // Old DM prompts are historical messages, never an approval transport after upgrade.
     const question = store.state.outbox[pending.messageId]
     if (question?.status === 'pending') question.status = 'superseded'
-    if (pending.status === 'executing') { pending.status = 'interrupted'; pending.error = 'The phone stopped during execution; the result is not confirmed and must not be repeated automatically.' }
+    if (pending.status === 'executing') {
+      pending.status = 'interrupted'; pending.error = 'The phone stopped during execution; the result is not confirmed and must not be repeated automatically.'
+      tellAsker(pending, text().resultUnconfirmed, { ok: false, action: pending.actionName, code: 'execution_unknown', message: pending.error })
+    }
   }
   await store.save()
   const reconcile = async () => {
     let changed = false
     for (const pending of Object.values(store.state.confirmations)) if (pending.status === 'pending' && Date.parse(pending.expiresAt) <= Date.now()) {
-      pending.status = 'expired'; changed = true
+      expire(pending); changed = true
       const question = store.state.outbox[pending.messageId]
       if (question?.status === 'pending') question.status = 'expired'
     }
@@ -110,7 +127,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     if (!pending) {
       const code = randomUUID().slice(0, 8)
       const messageId = stableId(id, 'owner-question')
-      pending = { id, code, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, actionName: action.name, args: structuredClone(args), usedGroups: structuredClone(job.usedGroups ?? []), permissionRequirements: structuredClone(job.permissionRequirements ?? []), originRoute: job.route, question: described.question, messageId, status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }
+      pending = { id, code, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, actionName: action.name, args: structuredClone(args), usedGroups: structuredClone(job.usedGroups ?? []), permissionRequirements: structuredClone(job.permissionRequirements ?? []), originRoute: store.state.confirmations[job.confirmationId]?.originRoute ?? job.route, question: described.question, messageId, status: 'pending', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() }
       store.state.confirmations[id] = pending
       await store.save()
     }
@@ -161,7 +178,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
       if (!pending || pending.ownerId !== ownerId || pending.agentUserId !== agent.agentUserId || pending.sessionId !== agent.sessionId || pending.contextEpoch !== agent.contextEpoch) throw failure('not_granted', text().notThisTask)
       await check(agent, [], undefined)
       if (pending.status !== 'pending') return { accepted: false, settlement: phoneConfirmationSettlement(pending, text()) }
-      if (Date.parse(pending.expiresAt) <= Date.now()) { pending.status = 'expired'; pending.finishedAt = new Date().toISOString(); await store.save(); return { accepted: false, settlement: phoneConfirmationSettlement(pending, text()) } }
+      if (Date.parse(pending.expiresAt) <= Date.now()) { expire(pending); await store.save(); deliverAskerNotices(); return { accepted: false, settlement: phoneConfirmationSettlement(pending, text()) } }
       // Claim before the first asynchronous admission. Pending and its response job are saved
       // together by admit, so a second click cannot enqueue another native operation.
       const responseId = stableId(pending.id, 'task-response')
@@ -185,8 +202,14 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
       const taskSource = source?.kind === 'task' && source.sessionId === agent.sessionId && pending?.respondedBy === ownerId && source.messageId === stableId(pending?.id, 'task-response')
       if (!pending || pending.agentUserId !== agent.agentUserId || pending.ownerId !== ownerId || source?.senderUserId !== ownerId || !taskSource || source?.messageId !== job.id || pending.contextEpoch !== agent.contextEpoch) throw failure('not_granted', '确认来源与当前主人、操作或任务上下文不匹配')
       if (pending.status !== 'approved') return { ok: false, code: pending.status, message: pending.error ?? 'This action has already been handled and cannot run again.' }
-      if (Date.parse(pending.expiresAt) <= Date.now()) { pending.status = 'expired'; await store.save(); return { ok: false, code: 'expired', message: 'The confirmation has expired; start the action again.' } }
-      if (job.confirmationDecision === 'cancel') { pending.status = 'cancelled'; await store.save(); return { ok: false, code: 'cancelled', message: 'The owner cancelled this action.' } }
+      if (Date.parse(pending.expiresAt) <= Date.now()) { expire(pending); await store.save(); deliverAskerNotices(); return { ok: false, code: 'expired', message: 'The confirmation has expired; start the action again.' } }
+      if (job.confirmationDecision === 'cancel') {
+        pending.status = 'cancelled'
+        const declined = { ok: false, action: pending.actionName, code: 'cancelled', message: 'The owner cancelled this action.' }
+        tellAsker(pending, text().resultDeclined, declined, job)
+        await store.save(); deliverAskerNotices()
+        return declined
+      }
       const action = phoneActionByName(pending.actionName)
       if (!action || action.confirm !== 'always') throw failure('invalid_args', '这次确认对应的手机动作已改变')
       await preflight(agent, [action.group], signal)
@@ -205,11 +228,9 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
           : { ok: false, action: action.name, code: error.code ?? 'execution_failed', message: error.message }
         pending.status = unconfirmed ? 'interrupted' : 'failed'; pending.error = outcome.message
       }
-      pending.finishedAt = new Date().toISOString(); await store.save()
-      if (pending.originRoute?.kind === 'session-direct' && pending.originRoute.caller?.sessionId) {
-        await check(agent, job.usedGroups ?? [], undefined, job.permissionRequirements ?? [])
-        await sendSession(agent, [pending.originRoute.caller.sessionId], `Phone action confirmation handled: ${JSON.stringify(outcome)}`, { reply_to_message_id: pending.originRoute.sourceMessageId }, stableId(pending.id, 'confirmed-result'))
-      }
+      pending.finishedAt = new Date().toISOString()
+      tellAsker(pending, outcome.ok ? text().resultDone : outcome.code === 'execution_unknown' ? text().resultUnconfirmed : text().resultFailed, outcome, job)
+      await store.save(); deliverAskerNotices()
       return outcome
     },
 

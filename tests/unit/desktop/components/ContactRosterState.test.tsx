@@ -41,7 +41,7 @@ function setup() {
 
 function renderContact(groupChats = [group], groupChatsStatus: ContactsLoadStatus = 'ready') {
   return renderWithAppProviders(view, createNode(ContactDetail, {
-    contact: agent, humanContacts: [], groupChats, mobile: true, onSetAgentDesiredStatus: vi.fn(), onOpenGroupChat: vi.fn(),
+    contact: agent, groupChats, onBack: vi.fn(), onSetAgentDesiredStatus: vi.fn(), onOpenGroupChat: vi.fn(),
   }), { contacts: { groupChats, groupChatsStatus } })
 }
 const text = () => view.container.textContent
@@ -92,8 +92,8 @@ it.each(['loading', 'error'] as const)('the group list itself is %s, not empty',
 it.each(['row', 'detail'])('group %s counts only a known roster', async (kind) => {
   const cell = setup()
   await renderWithAppProviders(view, kind === 'row'
-    ? createNode(GroupChatRow, { group, selected: false, onSelect: vi.fn() })
-    : createNode(GroupChatDetailPane, { group, mobile: true }))
+    ? createNode(GroupChatRow, { group, onSelect: vi.fn() })
+    : createNode(GroupChatDetailPane, { group }))
   expect(text()).not.toContain('0 位成员')
   expect(view.container.querySelector('[data-unknown]')).not.toBeNull()
   await cell.fail()

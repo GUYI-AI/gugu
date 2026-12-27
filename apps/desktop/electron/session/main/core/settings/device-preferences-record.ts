@@ -1,5 +1,6 @@
 import { appSettings } from '@main/db/schema';
 import { adoptRows, MachineRecord } from '@main/db/machine-record';
+import { screenOf } from '../../../../../shared/device-kind';
 
 /** The stored delta of `devicePreferences` over the factory values (device-preferences.ts), and when the old localStorage keys moved. */
 type DevicePreferencesRecord = { devicePreferences: unknown; localStorageMoved: string };
@@ -16,7 +17,7 @@ const record = new MachineRecord<DevicePreferencesRecord>('device-preferences.js
 // and the process each account runs in) never opens it: it has no screen, so its own start reads the factory values and
 // it refuses a write; what would tell anyone the person's choice asks `devicePreferencesHere` first. Two processes of
 // one computer therefore never adopt or write it at once.
-export const devicePreferencesHere = (): boolean => process.env.GUGU_SERVER_MODE !== '1';
+export const devicePreferencesHere = (): boolean => screenOf() === 'here';
 function refuseOnServer(): void {
   if (!devicePreferencesHere()) throw new Error('A Gugu server has no device preferences: they belong to the desktop window');
 }

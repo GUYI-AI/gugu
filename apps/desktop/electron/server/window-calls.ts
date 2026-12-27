@@ -2,15 +2,16 @@
  * @@@window-calls — design §16.3: an account process (accounts in their own processes) asks the window of this computer
  * what only the screen in front of the person answers, over the window's own link (its hello says `window`, see
  * attach-protocol.ts). The account process sends `{ type: 'window.call', request_id, method, params }`; the window
- * answers `{ type: 'window.reply', request_id, result }` or `{ …, error }` (server/ssh-link-ipc.ts).
+ * answers `{ type: 'window.reply', request_id, result }` or `{ …, error }` (server/ssh-link-ipc.ts). Either one may be any
+ * size (@@@window-pieces).
  *
  * No window link open: the call fails at once with `window_absent`, never queued. The link closing fails what it had not
  * answered the same way. A newer window link takes the place of an older one (the window reconnected).
  */
 import { randomUUID } from 'node:crypto';
-import { WINDOW_CALL } from '../foundation/server/attach-protocol';
+import { WINDOW_CALL, windowPieceJoiner, windowPieces } from '../foundation/server/attach-protocol';
 
-type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appInstallConsent' | 'appInstallConsentClose' | 'appNotification' | 'appMemberFaces' | 'appLink' | 'computerPage' | 'taskPage' | 'appSurface' | 'deviceActions' | 'scaleImage' | 'pagePicture';
+type WindowCallMethod = 'act' | 'listedSession' | 'password' | 'appIcon' | 'appPage' | 'appBridge' | 'appListChanged' | 'appRenderer' | 'appInstallConsent' | 'appInstallConsentClose' | 'appNotification' | 'appMemberFaces' | 'appLink' | 'computerPage' | 'taskPage' | 'taskPageLease' | 'appSurface' | 'deviceActions' | 'scaleImage' | 'pagePicture';
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 type WindowLink = { send(payload: unknown): void; pending: Map<string, Pending> };
@@ -43,11 +44,14 @@ export function attachWindowLink(send: (payload: unknown) => void): { reply(payl
   const previous = current;
   const link: WindowLink = { send, pending: new Map() };
   current = link;
+  const join = windowPieceJoiner();
   queueMicrotask(() => { if (current === link) for (const listener of attached) listener(); });
   if (previous) failAll(previous, windowError('window_absent', 'The window reconnected before it answered'));
   return {
     reply(payload) {
-      const { request_id: id, result, error } = (payload ?? {}) as { request_id?: unknown; result?: unknown; error?: { code?: unknown; message?: unknown } };
+      const whole = join((payload ?? {}) as object);
+      if (!whole) return;
+      const { request_id: id, result, error } = whole as { request_id?: unknown; result?: unknown; error?: { code?: unknown; message?: unknown } };
       if (typeof id !== 'string') return;
       const pending = link.pending.get(id);
       if (!pending) return;
@@ -69,6 +73,6 @@ export function callWindow(method: WindowCallMethod, params: unknown): Promise<u
   const id = `${PROCESS}-${++nextId}`;
   return new Promise((resolve, reject) => {
     link.pending.set(id, { resolve, reject });
-    link.send({ type: WINDOW_CALL, request_id: id, method, params });
+    for (const piece of windowPieces({ type: WINDOW_CALL, request_id: id, method, params })) link.send(piece);
   });
 }

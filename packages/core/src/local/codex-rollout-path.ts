@@ -23,3 +23,10 @@ export function codexRolloutRoot(path: string): string {
   const at = path.lastIndexOf(marker);
   return at < 0 ? dirname(path) : path.slice(0, at + marker.length - 1);
 }
+
+/**
+ * @@@extended-length-paths - On Windows Codex spells paths in its index, and sometimes in its records, in the
+ * extended-length form (`\\?\C:\…`, `\\?\UNC\server\…`). It names the same file; compare and resolve the plain spelling.
+ */
+export const plainCodexPath = <T>(path: T) => typeof path === 'string'
+  ? path.replace(/^\\\\\?\\(UNC\\)?/, (_, unc) => unc ? '\\\\' : '') as T : path;
