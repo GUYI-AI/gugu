@@ -285,6 +285,12 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
 
   function ingest(batch: ImMessageBatch): ImMessageWrite[] {
     return store.transaction(() => {
+      // A reply can arrive after another window has removed the conversation or changed its visibility.
+      // Only an open made after departure can clear it. Reject the whole stale batch, including its ranges.
+      const base = batch.openedFrom
+      if (base && (departed(base.chatId) !== !!base.departed || (store.access(base.chatId)?.viewV ?? null) !== base.viewV)) {
+        throw new Error('Conversation access changed while opening')
+      }
       const applied: ImMessageWrite[] = []
       const channel = batch.channel
       if (channel) {
@@ -358,7 +364,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     },
     coverage(chatId: string): ImMessageCoverage {
       requireId(chatId)
-      return { viewV: store.access(chatId)?.viewV ?? null, ranges: store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
+      return { viewV: store.access(chatId)?.viewV ?? null, ...(departed(chatId) ? { departed: true as const } : {}), ranges: store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
         .map(range => ({ chatId, threadRootId: root || null, fromSeq: range.fromSeq, toSeq: range.toSeq, ev: range.ev }))) }
     },
     clear: () => store.transaction(() => store.clear()),

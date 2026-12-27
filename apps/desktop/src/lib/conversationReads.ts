@@ -77,42 +77,45 @@ function openedTail(chatId: string, sent: readonly ImMessageRange[], latest: Cha
  * No stored view version means no range can be confirmed. Ask directly for the replacement page instead of
  * sending those ranges first and discarding the answer (the server always answers a numeric view version).
  */
-export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
-  const early = opening
-  if (early?.matches(viewerId, chatId)) {
-    opening = undefined
-    return land(viewerId, await early.answer)
-  }
-  return land(viewerId, await askFromStore(viewerId, chatId, readMessageCoverage(viewerId, chatId)))
+export async function openConversation(viewerId: string, chatId: string, early?: OpeningRead): Promise<OpenedConversation> {
+  const answer = early?.matches(viewerId, chatId)
+    ? await early.answer
+    : await askFromStore(viewerId, chatId, readMessageCoverage(viewerId, chatId))
+  return land(viewerId, answer)
 }
 
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
 
 async function askFromStore(viewerId: string, chatId: string, coverage: ReturnType<typeof readMessageCoverage>) {
-  const { ranges, viewV } = await coverage
-  return askOpen(viewerId, chatId, viewV === null ? [] : ranges, viewV)
+  const { ranges, viewV, departed } = await coverage
+  const answer = await askOpen(viewerId, chatId, viewV === null ? [] : ranges, viewV)
+  answer.batch.openedFrom = { chatId, viewV, ...(departed && { departed }) }
+  return answer
 }
 
-// Only an in-flight read, never a second store. A press can be a scroll or a long press: it reads local
-// coverage only. Click capture starts the request before React lays out the old tail. Only the conversation
-// reader can take the answer and publish it; a click abandoned before then leaves no data behind.
-let opening: { matches: (viewer: string, id: string) => boolean; answer: Promise<OpenAnswer> } | undefined
+export type OpeningRead = {
+  chatId: string
+  matches: (viewer: string, id: string) => boolean
+  answer: Promise<OpenAnswer>
+}
 
-export function prepareUnreadOpen(viewerId: string, chatId: string): (() => void) | undefined {
-  if (conversationAttached(viewerId, chatId) || opening?.matches(viewerId, chatId)) return
+/** Reading coverage is local. Only a confirmed click starts open_chat, before laying out the old rows.
+ * The provider hands the result to the conversation's single reader, even if the response beat the mount. */
+export function prepareUnreadOpen(viewerId: string, chatId: string): (() => OpeningRead | undefined) | undefined {
+  if (conversationAttached(viewerId, chatId)) return
   const generation = messageWindowGeneration(viewerId)
   const stamp = messageWindowStamp(viewerId, chatId)
   const matches = (viewer: string, id: string) => viewer === viewerId && id === chatId &&
     generation === messageWindowGeneration(viewer) && stamp === messageWindowStamp(viewer, id)
   const coverage = readMessageCoverage(viewerId, chatId)
-  // Rejections stay on the original promise for the reader. A cancelled gesture has no reader.
+  // A failed local read is still reported to the reader on click. The row can leave without being opened.
   void coverage.catch(() => undefined)
   return () => {
-    if (!matches(viewerId, chatId) || conversationAttached(viewerId, chatId) || opening?.matches(viewerId, chatId)) return
+    if (!matches(viewerId, chatId) || conversationAttached(viewerId, chatId)) return
     const answer = askFromStore(viewerId, chatId, coverage)
-    opening = { matches, answer }
-    const release = () => { if (opening?.answer === answer) opening = undefined }
-    void answer.then(release, release)
+    // A superseded selection has no consumer. The selected one awaits this same promise, including its error.
+    void answer.catch(() => undefined)
+    return { chatId, matches, answer }
   }
 }
 

@@ -247,6 +247,22 @@ it('keeps the committed rows and their overlays separate from callers and in ind
   expect(await store.windows(f.a, ['room'], 2)).toEqual(await cold.windows(f.a, ['room'], 2))
 })
 
+it.each(['departure', 'new view'])('rejects an older open after a concurrent %s, but accepts a fresh open', async change => {
+  const f = fixture()
+  const store = f.open(), other = f.open()
+  await store.ingest(f.a, batch(f.a, 'initial'))
+  const chatId = 'room'
+  const late = { ...batch(f.a, 'late'), openedFrom: { chatId, viewV: 1 } }
+  const access = change === 'departure' ? { chatId, unreadable: true as const } : { chatId, viewV: 2 }
+  await other.ingest(f.a, { writes: [{ type: 'chatAccess', access }] })
+  await expect(store.ingest(f.a, late)).rejects.toThrow('Conversation access changed')
+  expect(await f.open().windows(f.a, [chatId], 10)).toEqual([])
+  const current = await store.coverage(f.a, chatId)
+  expect(!!current.departed).toBe(change === 'departure')
+  await store.ingest(f.a, { ...batch(f.a, 'fresh'), openedFrom: { chatId, ...current } })
+  expect((await f.open().windows(f.a, [chatId], 10)).map(row => row.id)).toEqual(['fresh'])
+})
+
 it('reads bounded sequence pages across a cold durable store, preserving overlays and coverage', async () => {
   const f = fixture()
   const writer = f.open()

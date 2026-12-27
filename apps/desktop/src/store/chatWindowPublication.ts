@@ -6,7 +6,7 @@ import { subscribeRoomChanges } from '../lib/roomChanges'
 import { conversationRoster } from '../lib/conversationChannel'
 import { heldRoster, onRosterCells, rosterVersion, subscribeRosterChanges } from '../lib/rosterChanges'
 import { chatService } from '../lib/chat'
-import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
+import { openConversation, refreshStoredRange, type OpenedConversation, type OpeningRead } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
 import { prefetchMessages, readMessagePage } from '../lib/messageIngest'
 import { conversationOpened, heldConversationEv, reopenConversation } from '../lib/conversationChannel'
@@ -64,6 +64,7 @@ export async function openConversationWindow(options: {
   chatId: string; userId: string; cache: Map<string, MessageItem[]>
   getRepository: () => Promise<AccountImRepository>
   observer: WindowObserver
+  early?: OpeningRead
   commit: (rows: MessageItem[], hasMoreOlder: boolean) => void
 }): Promise<OpenedConversation> {
   const { chatId, userId, cache, observer } = options
@@ -78,7 +79,7 @@ export async function openConversationWindow(options: {
   }
   seedCacheFromDisk(cache, repository, chatId)
   if (cache.get(chatId)?.some(row => row.seq >= 0)) observer.painted()
-  const opened = await openConversation(userId, chatId)
+  const opened = await openConversation(userId, chatId, options.early)
   if (!observer.current()) throw stale()
   const rows = messageWindow(userId, chatId) ?? []
   const hasMoreOlder = (rows[0]?.seq ?? 1) > 1

@@ -585,11 +585,14 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       if (held?.loaded.has(chatId)) return operations(held).coverage(chatId)
       requireId(chatId)
       const rows = new AccountRows(accountId)
-      const access = await getOne<AccessRecord>(db, 'access', [accountId, chatId])
-      if (access) rows.access.set(chatId, access)
       const ranges: RangeRecord[] = []
-      await readPages<RangeRecord>(db, 'ranges', null, chatRange(accountId, chatId), 'next', row => { ranges.push(row); return true })
-      rows.fill(chatId, [], ranges, [], [])
+      const [access, departure] = await Promise.all([
+        getOne<AccessRecord>(db, 'access', [accountId, chatId]),
+        getOne<TombstoneRecord>(db, 'tombstones', [accountId, chatId, '']),
+        readPages<RangeRecord>(db, 'ranges', null, chatRange(accountId, chatId), 'next', row => { ranges.push(row); return true }),
+      ])
+      if (access) rows.access.set(chatId, access)
+      rows.fill(chatId, [], ranges, departure ? [departure] : [], [])
       return operations(rows).coverage(chatId)
     }),
     async clearAccount(accountId: string) {
