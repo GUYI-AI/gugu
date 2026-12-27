@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect, it } from 'vitest';
-import { CONVERTED_CONNECTION_ENV, PLATFORM_MODELS_ENV, codexModelCatalog, writeCodexModelCatalog } from './codex-model-catalog.mjs';
+import { describe, expect, it, vi } from 'vitest';
+import { CONVERTED_CONNECTION_ENV, PLATFORM_MODELS_ENV, codexModelCatalog, memoizeSuccess, readCodexBundledCatalog, writeCodexModelCatalog } from './codex-model-catalog.mjs';
 
 const bundled = [
   { slug: 'gpt-6-luna', tool_mode: 'code_mode_only', use_responses_lite: true, apply_patch_tool_type: 'freeform' },
@@ -22,6 +22,28 @@ async function written(env: Record<string, string>): Promise<Array<Record<string
     catalog.dispose();
   }
 }
+
+it('bounds only the local catalog command, reports a timeout and lets the next caller try once', async () => {
+  const first = Promise.withResolvers<{ stdout: string; stderr: string }>();
+  const run = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ stdout: await readBundled(), stderr: '' });
+  const read = memoizeSuccess(() => readCodexBundledCatalog(run, 'codex', {}));
+  const env = { [PLATFORM_MODELS_ENV]: facts };
+  const prefetch = read();
+  const opening = writeCodexModelCatalog(env, read);
+  expect(read.current()).toBe(prefetch);
+  expect(run).toHaveBeenCalledExactlyOnceWith('codex', ['debug', 'models', '--bundled'], expect.objectContaining({ timeout: 300_000 }));
+  first.reject(Object.assign(new Error('Timed out'), { timedOut: true }));
+  await expect(opening).rejects.toMatchObject({
+    message: expect.stringContaining('codex debug models --bundled'), data: { codexStartupKind: 'timeout' },
+  });
+  expect(read.current()).toBeNull();
+  const retry = await writeCodexModelCatalog(env, read);
+  try {
+    expect(retry.args).toHaveLength(2);
+    expect(await read()).toBe(await readBundled());
+    expect(run).toHaveBeenCalledTimes(2);
+  } finally { retry.dispose(); }
+});
 
 describe('a connection through the format converter', () => {
   it('turns responses-lite off and keeps everything else of each model', async () => {

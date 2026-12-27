@@ -64,15 +64,15 @@ export const profileCardStyles = {
   originalName: 'max-w-[300px] truncate',
   // #5645 备注行:和上面的「咕咕号」同一种行,居中,框跟着字宽。灰底与铅笔都只在悬停/编辑时出现:
   // 灰底的意思是「这块可以点进去改」,平时不该常驻(owner:颜色要有意义)。
-  aliasRow: 'gg-c-cpane-alias mt-1 flex max-w-full items-center',
+  aliasRow: 'gg-c-cpane-alias mt-1 flex max-w-full cursor-text items-center',
   aliasLabel: 'shrink-0 text-sm text-[var(--text-secondary)]',
   aliasBox:
     'group/alias relative -mr-2 flex min-w-0 items-center',
   aliasInput:
     'h-7 max-w-[280px] rounded-[var(--radius-control)] px-2 text-sm text-[var(--fg)] [field-sizing:content] hover:bg-[var(--bg-secondary)]',
-  // owner:铅笔悬停才出现;正在输入时也收起(它只是「可编辑」的提示,不是按钮)
+  // Keep the space before the pencil inside the label hit area so hovering across it keeps the pencil visible.
   aliasPen:
-    'pointer-events-none absolute left-full ml-1 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',
+    'absolute left-full box-content pl-1 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',
   actions: 'gg-c-cpane-acts mt-6 flex gap-1',
   // 2026-09-22 按 design.md:「icons dropped into tinted tiles」在反对清单上 —— 原来是三块 130px 带底色圆角砖。
   // 改成一行文字按钮:图标回到文字左边,8px 矩形、无常驻底色(只在 hover/press 出),层级靠字重与留白。

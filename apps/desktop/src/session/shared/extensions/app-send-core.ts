@@ -239,10 +239,8 @@ async function sendToMember(
   });
   if (error) {
     if (error.code === 'PT429' || /rate-limited/.test(error.message)) throw new AppSendError('rate-limited', error.message);
-    // Only the whisper membership refusal means the App should drop this recipient (F78).
-    const legacyWhisper = !options.visible && error.code === '23514'
-      && /^A whisper goes to a member of this chat: \S+ is not a member of \S+$/.test(error.message);
-    if (error.code === 'GW001' || legacyWhisper) throw new AppSendError('not-found', error.message);
+    // Only the membership refusal means the App should drop this recipient (F78).
+    if (error.hint === 'recipient_not_member') throw new AppSendError('not-found', error.message);
     throw new AppSendError('failed', error.message);
   }
   return { id };

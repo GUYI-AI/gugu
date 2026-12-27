@@ -63,7 +63,7 @@ describe('#4467 平台票结清账本', () => {
   it('records an issued session and drops it only after a successful revoke', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
       session_id: 'access-1', relay_url: 'https://relay.test', token: 'secret-token', model: 'm',
-      protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z', context_window: 1000000, reasoning_efforts: [],
+      protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z', context_window: 1000000, reasoning_efforts: [], model_id: 'm', switchable_models: [], callable_routes: {},
     })).mockResolvedValueOnce(Response.json({ charged_credits: 0 }))
 
     await issuePlatformModelAccess({
@@ -161,13 +161,35 @@ describe('#4467 平台票结清账本', () => {
     expect(existsSync(join(home, 'platform-access', 'broken.json'))).toBe(true)
   })
 
+  it.each([
+    ['switchable_models', 200], ['switchable_models', 429], ['model_id', 200], ['model_id', 429],
+  ] as const)('revokes at once a ticket whose answer lacks %s (revoke answers %i)', async (missing, status) => {
+    const answer: Record<string, unknown> = {
+      session_id: 'partial', relay_url: 'https://relay.test', token: 't', model: 'm', model_id: 'm',
+      protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z', context_window: 1000000, reasoning_efforts: [],
+      switchable_models: [], callable_routes: {},
+    }
+    delete answer[missing]
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(answer))
+      .mockResolvedValueOnce(Response.json(status === 200 ? { charged_credits: 0 } : { error: 'HTTP 429' }, { status }))
+
+    await expect(issuePlatformModelAccess({
+      authProvider, agentUserId: 'agent-1', engineId: 'claude', modelId: 'm', protocol: 'anthropic-messages',
+    })).rejects.toThrow(`model access response is missing ${missing}`)
+
+    expect(revokeCalls(fetchMock.mock.calls)).toEqual(['partial'])
+    // A ticket that is still not revoked stays on the ledger, so the next start settles it.
+    expect(existsSync(ledger('partial'))).toBe(status !== 200)
+  })
+
   it('fails loudly with both errors when a ticket can be neither recorded nor revoked', async () => {
     // 账本目录位置被一个普通文件占住 ⇒ 记不下;当场撤销也失败 ⇒ 这张票无人知晓,必须两个错一起抛。
     writeFileSync(join(home, 'platform-access'), 'occupied')
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json({
         session_id: 'orphan', relay_url: 'https://relay.test', token: 't', model: 'm',
-        protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z', context_window: 1000000, reasoning_efforts: [],
+        protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z', context_window: 1000000, reasoning_efforts: [], model_id: 'm', switchable_models: [], callable_routes: {},
       }))
       .mockResolvedValueOnce(Response.json({ error: 'HTTP 429' }, { status: 429 }))
 

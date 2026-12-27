@@ -1,7 +1,7 @@
 import { Dialog as DrawerPrimitive } from '@base-ui/react/dialog';
 import type { ComponentProps, CSSProperties } from 'react';
 import { UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer, useKeyboardInsetRef } from '@gugu/session-ui/react/primitives';
-import { useProbedRef } from '@/lib/overlayOcclusion';
+import { useOverlayScrimRef, useProbedRef } from '@/lib/overlayOcclusion';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 import { cn } from '@renderer/utils/utils';
 
@@ -22,10 +22,12 @@ export function DrawerContent({
   const zIndex = useUiPopupZIndex();
   const container = useUiPortalContainer();
   const popupRef = useProbedRef('session-drawer', useKeyboardInsetRef(ref));
+  const scrimRef = useOverlayScrimRef<HTMLDivElement>();
 
   return (
     <DrawerPrimitive.Portal data-slot="sheet-portal" container={container}>
       <DrawerPrimitive.Backdrop
+        ref={scrimRef}
         data-slot="sheet-overlay"
         style={{ zIndex }}
         className="fixed inset-0 z-[var(--z-modal)] bg-[var(--bg-overlay-modal)] transition-opacity duration-[var(--dur-med)] data-ending-style:opacity-0 data-starting-style:opacity-0"

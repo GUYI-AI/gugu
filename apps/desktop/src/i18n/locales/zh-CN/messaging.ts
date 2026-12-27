@@ -575,7 +575,6 @@ export default {
       "revokeAdmin": "取消管理员",
       "transferOwner": "转让群主",
       "transferOwnerConfirm": "把群主转让给 {{name}}？转让后 {{name}} 成为群主，你将成为管理员；之后只有新群主能再转让。",
-      "transferOwnerUnavailable": "服务端尚不支持转让群主，请等服务端更新后再试。",
       "search": "搜索成员、主人或引擎",
       "setActive": "改为主动",
       "setPassive": "改为被动",

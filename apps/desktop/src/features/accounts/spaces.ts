@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { edition } from '@gugu/edition/renderer'
 import type { ListedPageSignIn, PageSpace } from '../../../shared/account-process-mode'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { platform } from '@/platform'
 import { rendererLogger } from '@/lib/log'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
@@ -13,10 +14,11 @@ import { sessionCoordinator } from '@/lib/sessionCoordinator'
 export type Space = {
   accountId: string
   kind: PageSpace['kind']
-  /** The organization's name; null for a personal account (and for one whose page has not said yet: its email shows). */
+  /** The organization's name; null for a personal account (and for one whose page has not said yet). */
   name: string | null
+  /** The address the person knows it by, the only one a row shows; null when there is none. */
   email: string | null
-  /** The address the person knows it by, where `email` is not one (PageSpace.address). */
+  /** PageSpace.address as its page said it: what signing this account in again is filled in with. */
   address?: string
   /** The server ended its sign-in (kept with the row): it needs signing in again. */
   signedOut: boolean
@@ -38,7 +40,7 @@ const ordered = (a: Space, b: Space) => (a.kind === b.kind ? 0 : a.kind === 'per
 function publish(): void {
   const rows = new Map<string, Space>(listed.map(row => [row.accountId, {
     accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'organization' ? row.space.name : null,
-    email: row.email, address: row.space?.address, signedOut: row.signedOut, disabled: row.disabled,
+    email: row.space?.address ?? (accountEmail(row.email) || null), address: row.space?.address, signedOut: row.signedOut, disabled: row.disabled,
   }]))
   // What the accounts kept here can enter, one row a space: a sign-in of its own kept here comes first.
   for (const via of edition.me.enterSpace ? listed : []) {

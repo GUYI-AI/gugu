@@ -45,7 +45,7 @@ it('keeps a disabled row disabled, with the address it is known by, until an acc
   const gone: ListedPageSignIn = { ...studio, signedOut: true, disabled: true, space: { kind: 'organization', name: 'Studio', address: 'me@studio.test' } }
   test.listed = [gone]
   await spaces.refresh()
-  expect(spaces.getSnapshot()).toMatchObject([{ email: 'seat@team.invalid', address: 'me@studio.test', signedOut: true, disabled: true }])
+  expect(spaces.getSnapshot()).toMatchObject([{ email: 'me@studio.test', address: 'me@studio.test', signedOut: true, disabled: true }])
   test.listed = [me, gone]
   await spaces.refresh()
   const row = spaces.getSnapshot().find(space => space.accountId === 'studio')!

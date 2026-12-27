@@ -10,7 +10,6 @@ import { ClosureFailure } from './account-closure/receipts'
 import { accountHomeEnv, type ClosureAccounts } from './account-closure/service'
 import { makeIdentityClient } from './supabase'
 import type { PushedRuntimeAuth } from './runtime-auth-provider'
-import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { createNativeFileHost } from './nativeFileHost'
 import type { registerErrorSummaryConsent } from './error-summary-consent-host'
 
@@ -31,7 +30,6 @@ export interface DesktopClosureHostDeps extends ClosureHostContext {
   serverMode: boolean
   state: ClosureHostContext['state'] & { readonly desktopClosureBootReady: boolean; desktopClosureService: DesktopClosureService | undefined }
   errorSummaryConsent: () => ReturnType<typeof registerErrorSummaryConsent>
-  projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
   nativeFiles: ReturnType<typeof createNativeFileHost>
   onHumanAuthSessionChanged: () => void
 }
@@ -60,7 +58,7 @@ async function claimAccountDevice(accounts: ClosureAccounts, ownerId: string, au
 
 export function getDesktopClosureHost({
   serverMode, state, loadEmdashBridge, humanAuthUserId, bootedSessionLife,
-  errorSummaryConsent, projectionDeviceRuntime, nativeFiles,
+  errorSummaryConsent, nativeFiles,
   onHumanAuthSessionChanged, accounts,
 }: DesktopClosureHostDeps): DesktopClosureService {
   if (serverMode || !state.desktopClosureBootReady) throw new ClosureFailure('closure_storage_unavailable')
@@ -96,7 +94,6 @@ export function getDesktopClosureHost({
       state.pushedHumanAuth = null
       state.humanAuthRevision += 1
       errorSummaryConsent().identityChanged()
-      projectionDeviceRuntime.invalidate()
       await nativeFiles.ownerChanged(null)
       onHumanAuthSessionChanged()
       await accounts?.signOut(ownerId)

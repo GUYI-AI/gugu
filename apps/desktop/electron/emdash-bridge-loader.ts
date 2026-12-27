@@ -34,7 +34,6 @@ import { heldPlatformModelForSession } from './sessionpage/sessionpage-platform-
 import { setGuideLookPicture } from './mcp/gugu-guide-tool'
 import { pagePicturesInWindow } from './page-picture-window'
 import type { CrossMachineSessions } from './cross-machine-sessions'
-import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { createNotificationGate } from './linux-notification-service'
 import type { createSelfGuguNumber } from './self-gugu-number'
 
@@ -50,8 +49,6 @@ interface EmdashBridgeLoaderDeps {
   publishSessionHostLocale: () => void
   /** main.ts `const notificationGate`. */
   notificationGate: ReturnType<typeof createNotificationGate>
-  /** main.ts `const projectionDeviceRuntime`. */
-  projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
   crossMachine: () => CrossMachineSessions
   /** main.ts `let crossMachineRequester`: read each time a machine is called, after crossMachine() has run. */
   crossMachineRequester: () => ReturnType<typeof createDeviceRpcRequester> | null
@@ -70,7 +67,7 @@ interface EmdashBridgeLoaderDeps {
 
 export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeModule | null {
   const {
-    emdashBridgeModule, setEmdashBridge, publishSessionHostLocale, notificationGate, projectionDeviceRuntime,
+    emdashBridgeModule, setEmdashBridge, publishSessionHostLocale, notificationGate,
     crossMachine, crossMachineRequester, mainWindow, currentHostLocale, readWindowTone, hostThemeColors,
     selfGuguNumber, hostPresentationListeners, fatalSessionpageBoot,
   } = deps
@@ -109,7 +106,6 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     // 全要走宿主这个 renderer 通道,而通道的实现住在 main.js。传函数不传值,所以此刻窗口还没建
     // 也没关系——调用时才读。
     emdashBridge.setAppHostWindowChannel({
-      openProjectionViewer: pageId => projectionDeviceRuntime.openViewer(pageId),
       callMachine: (deviceId, type, payload, options) => {
         crossMachine()
         if (!crossMachineRequester()) return Promise.reject(new Error('device RPC requester is not ready'))
