@@ -148,6 +148,16 @@ describe('the session composer\'s box', () => {
     const border = 1
     expect(Math.round(box.height)).toBe(sessionComposerEmptyHeightPx)
 
+    // 静止着没有投影:鼠标停在框外(上一个用例可能把它留在这里)、没有焦点、过渡走完,不然读到的是过渡中间的值。
+    const rest = document.createElement('div')
+    rest.style.height = '24px'
+    container!.appendChild(rest)
+    await userEvent.hover(rest)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await until('输入框静止', () => !card()!.matches(':hover') && !card()!.matches(':focus-within') && card()!.getAnimations().length === 0)
+    expect(getComputedStyle(card()!).boxShadow).toBe('none')
+    rest.remove()
+
     const words = document.querySelector<HTMLElement>('[data-slot="composer-bar"] .ProseMirror')!.getBoundingClientRect()
     expect(Math.round(words.left - box.left - border)).toBe(sessionComposerBox.textInsetPx)
     expect(Math.round(box.right - border - words.right)).toBe(sessionComposerBox.textInsetPx)

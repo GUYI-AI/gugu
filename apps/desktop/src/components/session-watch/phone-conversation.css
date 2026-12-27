@@ -64,8 +64,6 @@
   text-align: center;
 }
 
-/* #1036: transcript facts stay readable at phone widths. Child steps keep their own disclosure. */
-
 /* An agent's composer keeps its key row while the keyboard is up (the model and the device stay in view), so the
    row itself rests on the keyboard: the slot's 8px under it gives way to the keyboard (@@@phone-keyboard-inset). */
 .gg-session-transcript--mobile [data-chat-composer-placement]:not([data-chat-composer-placement='center']) > :last-child {

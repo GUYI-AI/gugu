@@ -46,12 +46,9 @@ export function useSelectedRemoteDevice(store: DeviceScopeStore): SelectedRemote
 
 export const DeviceScopePicker = observer(function DeviceScopePicker({
   store,
-  variant = 'inline',
   popup,
 }: {
   store: DeviceScopeStore;
-  /** sidebar = 资源库左栏列头下那一格(TeamSwitcher 形)。 */
-  variant?: 'inline' | 'sidebar';
   popup?: ComponentProps<typeof MachinePicker>['popup'];
 }) {
   const { translate } = useSessionMessages();
@@ -74,7 +71,6 @@ export const DeviceScopePicker = observer(function DeviceScopePicker({
       // Every place this picker is used shows DeviceScopeStatus in the same heading (module title, library sub-page
       // title, settings group title).
       stateInHeading
-      variant={variant}
       popup={popup}
     />
   );
@@ -82,15 +78,8 @@ export const DeviceScopePicker = observer(function DeviceScopePicker({
 
 /**
  * The selected machine's connection state, inline in the heading that scopes the page to it. This computer = nothing.
- * `withName` when the heading does not already show the machine (the library's picker lives in its left column).
  */
-export const DeviceScopeStatus = observer(function DeviceScopeStatus({
-  store,
-  withName = false,
-}: {
-  store: DeviceScopeStore;
-  withName?: boolean;
-}) {
+export const DeviceScopeStatus = observer(function DeviceScopeStatus({ store }: { store: DeviceScopeStore }) {
   const deviceId = store.effective(machineRoster);
   const device = deviceId === null || deviceId === LOCAL_DEVICE_SCOPE ? null : remoteHostsStore.device(deviceId);
   const connection = device ? remoteHostsStore.connectionState(device.id) : null;
@@ -108,7 +97,6 @@ export const DeviceScopeStatus = observer(function DeviceScopeStatus({
       state={state}
       word={headerConnectionWord(connection, translate)}
       lastSeenAt={device.lastSeenAt}
-      subject={withName ? device.label : null}
       detail={detail}
       testId="device-scope-status"
     />
