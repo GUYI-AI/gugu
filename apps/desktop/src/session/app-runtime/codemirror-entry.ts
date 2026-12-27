@@ -20,6 +20,7 @@ import { loadLanguage } from '../renderer/lib/codemirror/languages';
 import { fileLanguage } from '@gugu/session-shared/file-language';
 import { codeHighlighting, findBox } from '../renderer/lib/codemirror/theme';
 import { diffHunks, mergeThreeWay } from './apply-from';
+import { unsavedDraft } from './unsaved-draft';
 import { guguError } from './host';
 import { imeHold, keepCaretAboveKeyboard, sameLineHold } from './ime-hold';
 import { internals } from './open-file';
@@ -72,6 +73,7 @@ export const codemirror = Object.freeze({
   /** What an editor of a whole file merges the disk's changes with: the same merge as the host's text models. */
   mergeThreeWay,
   diffHunks,
+  unsavedDraft,
   /**
    * The host's code editing: `languageFor(path)` the language id, `load(id)` its package (a chunk of its own, fetched when a
    * file in that language opens), `editing({ language, dark, editable, phrases })` the look, find, completion and keys, undo apart; `phrases`

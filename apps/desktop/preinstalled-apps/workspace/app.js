@@ -3377,10 +3377,7 @@ function bufferFile(cm, entry, initial, readOnly, source) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    close: () => {
-      source.flush()
-      source.close()
-    },
+    close: () => source.close(),
     park() {
       parked = view.state
       view = null
@@ -3421,9 +3418,10 @@ function wholeFileCalls(current) {
       write: (text) => gugu.files.writeText(ref(), text),
       // A draft not kept is not a save that failed (its machine may be off): the App's record says so, the page does not.
       draft: {
-        get: () => gugu.files.draft(ref()).catch((error) => { noteDraftFailure(error); return null }),
-        put: (text) => gugu.files.draft(ref(), text).catch(noteDraftFailure),
-        clear: () => gugu.files.draft(ref(), null).catch(noteDraftFailure),
+        get: () => gugu.files.draftWithBase(ref()),
+        put: (text, base) => gugu.files.draft(ref(), text, { base }),
+        clear: () => gugu.files.draft(ref(), null),
+        failed: noteDraftFailure,
       },
     }
   }
@@ -5322,7 +5320,6 @@ function start() {
     if (id === 'gugu.workspace.phone-folder-menu') showPhoneGroupFolderMenu()
     else void answerAboutTab(id)
   })
-  window.addEventListener('pagehide', () => { for (const one of [state.current, ...state.parked.values()]) one?.source?.flush() })
   gugu.onLink(goTo)
   setMode(state.mode)
   const contextFailed = (error) => showDocMessage(failureText(error))

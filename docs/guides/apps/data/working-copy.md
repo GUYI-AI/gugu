@@ -69,11 +69,12 @@ await read()
 
 `files.open` is live up to 1 MiB, on this computer. For a larger text, JSON that is no object, another computer, or a path outside the working copy:
 
-<!-- table: calls files.readText files.writeText files.exists files.draft -->
+<!-- table: calls files.readText files.writeText files.exists files.draft files.draftWithBase -->
 - `gugu.files.readText(file: FileRef, options?: { maxBytes?: number; onProgress?: (done: number, total: number) => void }): AppFileText` (not on a phone): A text whole: up to 20 MiB, or `maxBytes` (at most 100 MiB). `onProgress` on a page.
 - `gugu.files.writeText(file: FileRef, text: string): { entry: Entry }` (not on a phone): Saves over what `readText` read.
 - `gugu.files.exists(file: FileRef): boolean` (not on a phone): Whether it is there now.
-- `gugu.files.draft(file: FileRef, text?: string | null): string | null`: Unsaved edits, kept on the file's machine for after a crash: no `text` reads them, `null` drops them.
+- `gugu.files.draft(file: FileRef, text?: string | null, options?: { base?: string }): string | null`: Unsaved edits, kept on the file's machine for after a crash: no `text` reads them, `null` drops them. `base`: the file's text they were typed against.
+- `gugu.files.draftWithBase(file: FileRef): { text: string; base: string | null } | null` (API 86): The same edits with that text (`base: null` where the writer gave none).
 <!-- /table -->
 <!-- table: fields AppFileText -->
 - `entry`: The file's entry.
