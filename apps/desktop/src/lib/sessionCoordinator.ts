@@ -194,7 +194,8 @@ export class SessionCoordinator {
   /** Sign-ins and sign-outs the person started. A switch waits its turn, and one made after it was asked outranks it. */
   private choices = 0
   private switching: Promise<unknown> = Promise.resolve()
-  /** The account shown whose sign-in the server ended, until it has been said (takeLostAccount). */
+  /** The account shown whose sign-in the server ended, until it has been said (takeLostAccount): by the account shown
+   *  in its place, or by the login page. */
   private lostAccount: string | null = null
   /** Why the window's mirror is cleared: decided where the sign-in ends, read when the queued clear runs. */
   private mirrorEnd: 'lost' | 'signed-out' = 'signed-out'
@@ -899,7 +900,6 @@ export class SessionCoordinator {
     const cleared = this.setMirrorDesired(null, { generation: plan.generation }, true).then(() => true, () => false)
     // After the clear, and outside this flight: taking an account is a sign-in of its own.
     if (others.length) void cleared.then(() => this.showAnother(others, plan.generation))
-    else this.lostAccount = null
     return cleared
   }
 
@@ -931,12 +931,10 @@ export class SessionCoordinator {
       }
     }
     if (!this.generationIsCurrent(generation)) return
-    // The login page says it itself.
-    this.lostAccount = null
     this.setSnapshot({ status: 'expired', session: null, user: null, error: this.deps.getPersistedSessionState().warning })
   }
 
-  /** The account whose sign-in was lost while another took its place; answered once, for the notice. */
+  /** The account whose sign-in was lost; answered once, to whoever says it. */
   takeLostAccount(): string | null {
     const lost = this.lostAccount
     this.lostAccount = null
