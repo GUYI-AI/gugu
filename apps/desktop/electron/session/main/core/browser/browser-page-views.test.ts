@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   windows: [] as any[],
   emitted: [] as any[],
   registered: new Map<string, string>(),
-  adopted: [] as Array<{ browserId: string; placement: { window: () => unknown; origin: () => { x: number; y: number }; mountedInApp: () => boolean } }>,
+  adopted: [] as Array<{ browserId: string; placement: { window: () => unknown; origin: () => { x: number; y: number }; drawnInApp: () => boolean } }>,
   boxes: [] as Array<{ parent: unknown; options: any }>,
   nativeApp: undefined as unknown as EventEmitter,
   nativeSessions: new Map<string, object>(),
@@ -713,30 +713,47 @@ describe('App-native presentation lease', () => {
     const count = changes.mock.calls.length;
     appHost.emit('show'); expect(changes).toHaveBeenCalledTimes(count); off();
   });
-  it('keeps the App viewport despite old tab layout and restores the latest original position when closed', async () => {
+  it('a page has one view: the App draws it while the App is on screen, its own tab while it is not', async () => {
     const { view } = mount('b1'); await settled(view);
-    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    const tab = (mode: 'shown' | 'background', rect = RECT) => layoutBrowserPage({ browserId: 'b1', windowName: '', rect, mode });
+    tab('background');
     const appHost = fakeWindow('gugu-aux:app', 1.5); state.windows.push(appHost);
     const appRect = { x: 30, y: 40, width: 300, height: 200 };
+    const inApp = toDip(appRect, 1.5);
     const { placement } = state.adopted.at(-1)!;
-    expect(placement.mountedInApp()).toBe(false);
+    const expectInApp = (visible = true) => {
+      expect(appHost.children).toContain(view); expect(mainWindow.children).not.toContain(view);
+      expect(view.bounds).toEqual(inApp); expect(view.visible).toBe(visible);
+    };
+    const expectInTab = (rect = RECT) => {
+      expect(mainWindow.children).toContain(view); expect(appHost.children).not.toContain(view);
+      expect(view.bounds).toEqual(rect); expect(view.visible).toBe(true);
+    };
     const lease = leaseBrowserPagePresentation('b1', appHost as any);
-    expect(placement.mountedInApp()).toBe(true);
     lease.layout(appRect);
-    expect(appHost.children).toContain(view); expect(mainWindow.children).not.toContain(view);
-    expect(view.bounds).toEqual(toDip(appRect, 1.5));
-    const drawnAt = toDip(appRect, 1.5);
-    expect(placement.origin()).toEqual({ x: drawnAt.x, y: drawnAt.y });
+    expectInApp(); expect(placement.drawnInApp()).toBe(true);
+    expect(placement.origin()).toEqual({ x: inApp.x, y: inApp.y });
     const updated = { ...RECT, x: 99 };
-    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: updated, mode: 'shown' });
-    expect(view.bounds).toEqual(toDip(appRect, 1.5));
+    tab('background', updated); expectInApp();
     expect(() => leaseBrowserPagePresentation('b1', mainWindow as any)).toThrow('already mounted');
-    lease.layout(null); expect(view.visible).toBe(false);
-    lease.close(); lease.close();
-    expect(placement.mountedInApp()).toBe(false);
-    expect(mainWindow.children).toContain(view); expect(appHost.children).not.toContain(view);
-    expect(view.bounds).toEqual(toDip(updated, 1)); expect(view.visible).toBe(true);
+
+    // The App's tab goes away: hidden with the App until the page's own tab asks for it.
+    lease.layout(null); expectInApp(false);
+    tab('shown', updated); expectInTab(updated);
+    expect(placement.drawnInApp()).toBe(false);
     expect(placement.origin()).toEqual({ x: updated.x, y: updated.y });
+    expect(await snapshotBrowserPage('b1')).not.toBeNull();
+
+    // Both on screen (two panes): the App that mounted it draws it, and no picture of it is taken for the tab.
+    lease.layout(appRect); expectInApp();
+    expect(await snapshotBrowserPage('b1')).toBeNull();
+    tab('background'); expectInApp();
+
+    lease.layout(null); tab('shown'); expectInTab();
+    lease.layout(appRect);
+    lease.close(); lease.close();
+    expect(placement.drawnInApp()).toBe(false);
+    expectInTab();
     expect(view.webContents.loaded).toHaveLength(1);
   });
 });
