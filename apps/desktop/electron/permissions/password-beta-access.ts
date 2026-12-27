@@ -30,9 +30,8 @@ const bindingKeys = Object.keys(fields) as (keyof CredentialUseBinding)[]
 const present = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
 /**
- * Build-channel Beta exception. It does not certify the seven production protections or
- * enable the full PasswordFeatureReadiness path. It never approves, issues a capability or claims
- * submission: the existing native approval authority must still require one person decision/use.
+ * Build-channel Beta access. It certifies no production protection. It never approves, issues a
+ * capability or claims submission: the existing native approval authority must still require one person decision/use.
  */
 export function createBetaPasswordAccess(host: Partial<BetaPasswordHost> = {}) {
   const lifetime = host.signal
