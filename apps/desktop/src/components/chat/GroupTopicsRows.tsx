@@ -1,8 +1,7 @@
 import { Fragment, type ComponentType, type ReactNode } from 'react'
 import { UnreadMark } from '../AvatarUnread'
 import { useTranslation } from 'react-i18next'
-import { TopicMark } from './TopicMark'
-import { MessageSquare } from '@/lib/icons'
+import { TopicHash } from './TopicHash'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { MenuItem, MenuSearch, useMenuSearch } from '../ui/Menu'
@@ -68,14 +67,13 @@ export function GroupTopicsRows({ topics, currentId, lead, onOpen = openTopicCha
 
 type TopicRowProps = { topic: TopicMenuRowModel; checked?: boolean; onOpen: (topicId: string) => void }
 
-/** A row of the shared menu (MenuItem): the topic's icon and name, its mark at the trailing edge (TopicAttention). */
+/** A row of the shared menu (MenuItem): a # and the topic's name, its mark at the trailing edge (TopicAttention). */
 function TopicMenuRow({ topic, chats, ...row }: TopicRowProps & { chats: ChatItem[] }) {
   return topic.chat ? <OwnTopicMenuRow topic={topic} chat={topic.chat} chats={chats} {...row} /> : <TopicMenuItem topic={topic} {...row} />
 }
 
 function TopicMenuItem({ topic, checked, onOpen, row, mark }: TopicRowProps & { row?: React.HTMLAttributes<HTMLDivElement>; mark?: ReactNode }) {
-  const mobile = useMobileShell()
-  return <MenuItem data-testid="group-menu-topic" icon={mobile ? <MessageSquare /> : <TopicMark sourceId={topic.chat?.source_chat_id} size={20} />} checked={checked} onClick={() => onOpen(topic.id)}
+  return <MenuItem data-testid="group-menu-topic" icon={<TopicHash />} checked={checked} onClick={() => onOpen(topic.id)}
     render={<div data-pane-opener="" data-topic-id={topic.id} {...row} />} mark={mark}>{topic.name}</MenuItem>
 }
 

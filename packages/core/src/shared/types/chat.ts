@@ -170,6 +170,8 @@ export interface MessageItem {
   delivery_blocks?: Array<{ agent_user_id: string; reason: MessageDeliveryRefusalReason }>
   /** The agents this message wakes (chat.message_agent_wakes), fixed when it was written. Absent: not known yet; [] wakes none. */
   wakes?: string[]
+  /** The agents it still waits on: no running instance holds them (chat.message_agent_waits, the server's own answer). Absent: not known yet. */
+  waiting_agents?: string[]
   local_send_state?: 'sending' | 'failed' | null
   local_send_error?: string | null
   local_send_retryable?: boolean
@@ -191,7 +193,7 @@ export interface MessageItem {
   edited_at?: string | null
 }
 
-/** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (shared/ui/systemNotice.ts deliveryWaits), said beside the bubble and in the read list. */
+/** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (`waiting_agents`), said beside the bubble and in the read list. */
 export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed'
 
 export interface ReactionGroup {
@@ -411,23 +413,6 @@ export interface CreateAgentOnDeviceResult {
   agent: GroupAgentAccount
   commandId: string
   chatId: string
-}
-
-type AgentRuntimeType = 'terminal' | 'powershell'
-
-export interface CreateAgentOptions {
-  /** Death-bind: every agent is created on exactly one device. */
-  deviceId: string
-  agentType?: AgentType
-  projectPath?: string
-  avatar?: string
-  runtimeType?: AgentRuntimeType
-  // @@@1390 继承记忆开关（DB 落库；runtime 真用待记忆机制，见迁移注释）。缺省 true。
-  inheritMemory?: boolean
-  // 新 agent 选继承哪份全局记忆；来源仅限 Claude Code / Codex 本机 memory。
-  memorySources?: ('claude-code' | 'codex')[]
-  // 已读出的 owner 本机 memory 内容（按来源键），随创建命令交给目标设备。
-  memoryContent?: Record<string, string>
 }
 
 export interface AgentConversationActivity {

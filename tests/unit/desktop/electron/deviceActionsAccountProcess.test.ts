@@ -11,9 +11,9 @@ import type { DeviceRpcHandlerContext } from '@gugu/core/cloud/deviceRpcResponde
 import { createAccountDeviceActionsRuntime, createDeviceActionsRuntime, type DeviceActionsRuntime, type WindowDeviceActionsRuntime } from '../../../../apps/desktop/electron/device-actions/runtime'
 import { createClipboardFamily } from '../../../../apps/desktop/electron/device-actions/families/clipboard'
 import { createPerfFamily } from '../../../../apps/desktop/electron/device-actions/families/perf'
-import { createWindowActions } from '../../../../apps/desktop/electron/device-actions/window-actions'
+import { createWindowActions, type DeviceActionAsk } from '../../../../apps/desktop/electron/device-actions/window-actions'
 import type { ActionFamily, FamilyContext, Outcome } from '../../../../apps/desktop/electron/device-actions/catalog'
-import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/server/window-calls'
+import { callWindow, onWindowAttached } from '../../../../apps/desktop/electron/foundation/server/window-calls'
 import { ACCOUNT, accountProcess, DEVICE, TIMEOUT, windowOf } from './accountWindowRig'
 import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 
@@ -68,7 +68,7 @@ afterEach(() => {
 
 async function attach() {
   const { socketPath, dropLinks } = await accountProcess()
-  const { links } = windowOf(socketPath, (_method, params, of) => window.accounts.answer(params, of), () => shown, undefined, (of) => { window.accounts.accountGone(of); gone(of) })
+  const { links } = windowOf(socketPath, (_method, params, of) => window.accounts.answer(params as DeviceActionAsk, of), () => shown, undefined, (of) => { window.accounts.accountGone(of); gone(of) })
   expect(await links.open(DEVICE)).toEqual({ ok: true })
   await vi.waitFor(() => expect(changed).toHaveBeenCalled())
   return { dropLinks }
@@ -189,6 +189,9 @@ describe('an action still running and a window that does not answer are not the 
     await window.accounts.answer({ op: 'run', run: 'r-1', action: 'slow.do', args: {}, callId: 'c' }, ACCOUNT)
     await vi.waitFor(() => expect(slow).not.toBeNull())
     await expect(window.accounts.answer({ op: 'next', run: 'r-1' }, 'account-b')).rejects.toThrow('No such device action')
+    await window.accounts.answer({ op: 'cancel', run: 'r-1' }, 'account-b')
+    expect(slow!.ctx.signal.aborted).toBe(false)
+    await expect((async () => await window.accounts.answer({ op: 'other' } as never, ACCOUNT))()).rejects.toThrow('unknown device action question')
     slow!.finish({ ok: true, data: 2 })
     await expect(window.accounts.answer({ op: 'next', run: 'r-1' }, ACCOUNT)).resolves.toEqual({ outcome: { ok: true, data: 2 } })
   }, TIMEOUT)

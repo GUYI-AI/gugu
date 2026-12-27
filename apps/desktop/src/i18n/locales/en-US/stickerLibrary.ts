@@ -14,7 +14,6 @@ export default {
   faults: {
     revoked: 'Your current account cannot access this library. Check your sign-in.',
     offline: 'Could not reach your library. No new changes have been confirmed.',
-    requiresMigration: 'This server needs the sticker-library migration. Your existing files have not been changed.',
     invalidResponse: 'The server returned unexpected library data.',
     uncertain: 'Change not confirmed. Refresh the library before trying again.',
     sourceChanged: 'The original changed or is no longer available to copy. Reopen it to continue.',

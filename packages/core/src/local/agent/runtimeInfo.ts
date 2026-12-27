@@ -5,8 +5,3 @@ export interface JsonlSearchResult {
   files_scanned: number
   titles_found?: string[]
 }
-
-export interface RuntimeInfoOptions {
-  homeDir?: string
-  env?: NodeJS.ProcessEnv
-}

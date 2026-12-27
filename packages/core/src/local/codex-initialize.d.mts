@@ -1,3 +1,4 @@
+export declare const CODEX_CATALOG_TIMEOUT_MS: number
 export declare const CODEX_INITIALIZE_PROGRESS_MS = 120000
 export declare const CODEX_PREPARATION_PREFIX: string
 export type CodexPreparation = { phase: 'preparing' | 'history'; startedAt: number; attempt: number }

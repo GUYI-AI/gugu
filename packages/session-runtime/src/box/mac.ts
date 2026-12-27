@@ -27,5 +27,7 @@ export const mac: BoxSystem = {
     if (at < 0) throw new Error('srt gave no profile to close');
     return argv.with(at, argv[at]!.replace(PROFILE, (profile) => profile + OWN_PROCESSES));
   },
+  // srt's NO_PROXY stands: `allowLocalBinding` lets a program connect to local ports itself, Gugu's among them.
+  env: [],
   whyRefused: async () => ({ said: 'denied' }),
 };

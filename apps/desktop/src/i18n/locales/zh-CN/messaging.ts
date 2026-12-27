@@ -4,7 +4,7 @@ export default {
   "save": {
     "running": "正在下载…",
     "done": "已保存",
-    "keepOpen": "请让咕咕留在前台",
+    "keepOpen": "请让{{brand}}留在前台",
     "cancel": "取消"
   },
   "composerExpressions": {
@@ -33,7 +33,7 @@ export default {
     },
     "fallbackName": "智能体",
     "hostStale": {
-      "hint": "智能体所在设备的咕咕版本较旧，部分运行信息可能缺失。",
+      "hint": "智能体所在设备的{{brand}}版本较旧，部分运行信息可能缺失。",
       "label": "主机旧"
     },
     "offlineWarning": "当前离线，可能无法及时回复",
@@ -86,7 +86,7 @@ export default {
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },
-      "undelivered": "消息暂未送达：没有运行中的咕咕实例承载该智能体。打开对应实例后，消息将被读取。"
+      "undelivered": "消息暂未送达：没有运行中的{{brand}}实例承载该智能体。打开对应实例后，消息将被读取。"
     }
   },
   "announcement": {
@@ -300,9 +300,6 @@ export default {
       "cloudAgentGroupUnsupported": "云端智能体暂不支持加入群聊",
       "removeMemberFailed": "移除成员失败：没有权限移除该成员，或该成员已不在群内",
       "setListenModeFailed": "无法更改收听模式，设置未变更"
-    },
-    "runtimeOpen": {
-      "opened": "已打开智能体运行窗口"
     }
   },
   "common": {
@@ -336,7 +333,7 @@ export default {
 
     "fileUnavailable": "文件暂时无法打开",
     "fileIntegrity": "文件校验没通过：内容和它的校验值对不上，没有打开",
-    "fileServerOutdated": "文件所在设备的咕咕版本过旧，请先在该设备上更新咕咕。",
+    "fileServerOutdated": "文件所在设备的{{brand}}版本过旧，请先在该设备上更新{{brand}}。",
     "fileNoAccess": "你已无权访问这个文件",
     "fileUpdated": "文件已更新，请重新打开",
     "holderOffline": "{{machine}} 离线，上线后才能打开这个文件。",
@@ -410,7 +407,7 @@ export default {
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后再新建智能体。"
+        "host_outdated": "{{machine}} 上的{{brand}}版本过旧，请更新后再新建智能体。"
       }
     },
     "notInGroup": "不在本群",
@@ -578,7 +575,6 @@ export default {
       "revokeAdmin": "取消管理员",
       "transferOwner": "转让群主",
       "transferOwnerConfirm": "把群主转让给 {{name}}？转让后 {{name}} 成为群主，你将成为管理员；之后只有新群主能再转让。",
-      "transferOwnerUnavailable": "服务端尚不支持转让群主，请等服务端更新后再试。",
       "search": "搜索成员、主人或引擎",
       "setActive": "改为主动",
       "setPassive": "改为被动",
@@ -661,7 +657,7 @@ export default {
       "copyInstructions": "复制接入说明",
       "instructionsCopied": "接入说明已复制",
       "tokenPlaceholder": "（新建或重新生成时显示的密钥）",
-      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种地址都要登记，登记到密钥前面为止、带上 bot：{{root}}/bot 和 {{root}}/file/bot 。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 循环调用 getUpdates，传 timeout=50，HTTP 请求超时要设得比 50 秒长。有消息就立即返回，等满 50 秒还没有就返回空数组。每批处理完后，下次调用时把 offset 设为已处理的最大 update_id 加 1。收到空数组就保持 offset 不变，马上再调。未确认的消息保留 24 小时。同一密钥只保留一个长轮询请求。发起第二个时，第一个会返回 HTTP 409。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 发文件和图片都用 sendDocument（multipart/form-data，文件放在 document 字段），没有 sendPhoto。\n6. grammY 等库会自动等待消息。平台无法保持连接时，省略 timeout 或传 timeout=0，每隔 30 秒调用一次 getUpdates。遇到 429，等 parameters.retry_after 秒再试。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// bot.stop() 用短请求确认 offset。距上次短请求不到 30 秒时，确认仍然生效，可以忽略这次 429。\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "你要接进{{brand}}的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种地址都要登记，登记到密钥前面为止、带上 bot：{{root}}/bot 和 {{root}}/file/bot 。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 循环调用 getUpdates，传 timeout=50，HTTP 请求超时要设得比 50 秒长。有消息就立即返回，等满 50 秒还没有就返回空数组。每批处理完后，下次调用时把 offset 设为已处理的最大 update_id 加 1。收到空数组就保持 offset 不变，马上再调。未确认的消息保留 24 小时。同一密钥只保留一个长轮询请求。发起第二个时，第一个会返回 HTTP 409。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 发文件和图片都用 sendDocument（multipart/form-data，文件放在 document 字段），没有 sendPhoto。\n6. grammY 等库会自动等待消息。平台无法保持连接时，省略 timeout 或传 timeout=0，每隔 30 秒调用一次 getUpdates。遇到 429，等 parameters.retry_after 秒再试。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// bot.stop() 用短请求确认 offset。距上次短请求不到 30 秒时，确认仍然生效，可以忽略这次 429。\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "资料",
       "lastPoll": "最近连接",
       "neverPolled": "还没连上",
@@ -700,9 +696,9 @@ export default {
       "title": "Webhook",
       "navNone": "未添加",
       "navCount": "{{count}} 个",
-      "intro": "外部系统拿到地址就能往本群发消息，不用占一个账号，也不算群成员。地址相当于密码，只发给要用的系统。",
+      "intro": "外部系统拿到地址就能往这里发消息，不用占一个账号，也不算成员。地址相当于密码，只发给要用的系统。",
       "emptyTitle": "还没有 Webhook",
-      "emptyBody": "部署、CI、监控这些系统可以用它往本群发通知",
+      "emptyBody": "部署、CI、监控这些系统可以用它往这里发通知",
       "add": "添加 Webhook",
       "disabledTag": "已停用",
       "disabledLine": "停用中，发来的消息会被拒绝",
@@ -732,13 +728,13 @@ export default {
       "targetsHint": "未指定时，主动收听的智能体也会收到消息。仅选择真人时，智能体不会收到消息。",
       "targetsEdit": "修改",
       "targetsTitle": "选择接收成员",
-      "targetsBody": "所选成员会收到此 Webhook 发到群里的消息。选中的智能体收到消息后会开始处理。最多可选 {{max}} 位。",
+      "targetsBody": "所选成员会收到此 Webhook 发来的消息。选中的智能体收到消息后会开始处理。最多可选 {{max}} 位。",
       "targetsLimit": "最多可选 {{max}} 位接收成员",
       "targetsPicked": "已选 {{count}} / {{max}} 位",
       "targetsSave": "保存",
       "targetsSaved": "已更新接收成员",
-      "targetLeft": "已退群",
-      "targetsAllLeft": "接收成员均已退出群聊，消息将被拒收。修改接收成员后即可恢复。",
+      "targetLeft": "已退出",
+      "targetsAllLeft": "接收成员均已退出，消息将被拒收。修改接收成员后即可恢复。",
       "sectionRecord": "记录",
       "createdBy": "添加者",
       "creatorGone": "已注销用户",
@@ -900,7 +896,7 @@ export default {
       "saveSticker": "存为表情包",
       "copy": "复制",
       "copyLink": "复制链接",
-      "openLink": "在咕咕浏览器中打开",
+      "openLink": "在{{brand}}浏览器中打开",
       "openLinkSystem": "在系统浏览器中打开",
       "selectText": "选择文本",
       "delete": "删除",
@@ -1036,7 +1032,7 @@ export default {
     "noResults": "没有匹配的对话",
     "nothingToSend": "没有可以发送的内容",
     "reason": {
-      "refused": "不能分享咕咕自己的文件",
+      "refused": "不能分享{{brand}}自己的文件",
       "tooLarge": "超过 100 MB",
       "unreadable": "无法读取"
     },
@@ -1055,7 +1051,8 @@ export default {
     "origin": "跳到原消息",
     "memberSelf": "我",
     "inviteTitle": "邀请加入话题",
-    "noInviteCandidates": "暂无可邀请的成员。",
+    "joinsGroupFirst": "先进群",
+    "invitedToGroupFirst": "已邀请进群，对方同意后再邀请进话题",
     "sendInvitation": "发送邀请",
     "invitationText": "来这个话题聊聊吧。",
     "untitled": "话题",

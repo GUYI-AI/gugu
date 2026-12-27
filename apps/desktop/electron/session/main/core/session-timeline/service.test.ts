@@ -2530,7 +2530,7 @@ describe('session timeline service', () => {
         manifestDigest: 'digest-r', revokedPermissions: [], given: { first: true },
       } as never, { name: 'Agent', agentUserId: null }, {
         timeline: async () => ({ ask: asks.ask, respond: service.respond }),
-        idleSeconds: () => 999, window: null, closeWindow: async () => undefined,
+        window: null, closeWindow: async () => undefined,
       });
       try {
         await flush();

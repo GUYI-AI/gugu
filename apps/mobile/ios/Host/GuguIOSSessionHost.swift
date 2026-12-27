@@ -4,13 +4,13 @@ import Foundation
 /// windows opened over the device link (`taskhost.open / frame / close`, as device-session-host.ts takes them) or over
 /// the plugin by this phone's own page; the same one the Android runtime keeps (phone-session-host.mjs). A window asks
 /// (`invoke`) and is pushed what it subscribed to: a session's timeline from its cursor on, read again whenever the
-/// host's tasks changed (`changed`), the one reader contract every host keeps.
+/// host's tasks changed (`changed`), and what waits on it (the life view), the one reader contract every host keeps.
 final class GuguIOSSessionHost {
     /// One host call (channel, args, request UUID), answered `{result}` or `{error}` as the adapter answers it.
     typealias Invoke = (String, [Any], String, @escaping ([String: Any]) -> Void) -> Void
     typealias Publish = ([String: Any]) -> Void
     private static let heartbeat: TimeInterval = 20, stale: TimeInterval = 40, pieceChars = 200_000, wireVersion = 4
-    private static let timelinePush = "session-timeline:push", recordStatus = "session-record:status"
+    private static let timelinePush = "session-timeline:push", recordStatus = "session-record:status", lifeView = "session:life-view"
     private enum Answer { case value(Any), failed([String: Any]) }
     private final class Subscription {
         let id: String, conversationId: String, options: [String: Any]
@@ -180,6 +180,17 @@ final class GuguIOSSessionHost {
             let moved = !ok || next["epoch"] as? String != held["epoch"] as? String || (next["seq"] as? Int) != (held["seq"] as? Int)
             if moved { self.event(window, "\(Self.timelinePush).\(subscription.id)", ["subscriptionId": subscription.id, "result": result]) }
             if subscription.again { self.pull(window, subscription) }
+            self.pushLifeView(window, subscription)
+        } }
+    }
+    /// After the timeline: an input that left the queue is already in it.
+    private func pushLifeView(_ window: Window, _ subscription: Subscription) {
+        guard window.subscribed.contains(Self.lifeView) else { return }
+        let conversationId = subscription.conversationId
+        invoke("sessions.lifeView", [conversationId.hasPrefix("session:") ? String(conversationId.dropFirst(8)) : conversationId], UUID().uuidString.lowercased()) { reply in self.queue.async {
+            guard window.subscriptions[subscription.id] === subscription else { return }
+            // A refused read ends the subscription at its next pull, which says why.
+            if let view = reply["result"] as? [String: Any] { self.event(window, Self.lifeView, view) }
         } }
     }
     private func event(_ window: Window, _ channel: String, _ data: Any) {

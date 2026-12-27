@@ -52,8 +52,9 @@ export function turnFailureReason(msg: NoticeRow): AgentFailureReason | null {
   return notice?.kind === 'turn-failure' ? notice.reason : null
 }
 
-/** A row saying the host holds messages for an agent that has not taken them yet (`agentInboxReader` notAdmitted,
- * `deviceCommandRuntime` undelivered). Not drawn: an undelivered one is said on the sender's own bubbles (deliveryWaits). */
+/** A row an older host wrote to say it holds messages for an agent that has not taken them yet; never drawn or counted.
+ * Hosts write none now (the server records the wait, `waiting_agents`). Delete this and what leaves these rows out once
+ * the backend has soft-deleted the stored ones and refuses the two reasons (R-glue-03, third step). */
 export function isPendingDelivery(msg: NoticeRow): boolean {
   const reason = turnFailureReason(msg)
   return reason === 'notAdmitted' || reason === 'undelivered'
@@ -61,65 +62,3 @@ export function isPendingDelivery(msg: NoticeRow): boolean {
 
 export const visibleDeliveryMessages = <T extends MessageItem>(messages: readonly T[]): T[] =>
   messages.filter(msg => !isPendingDelivery(msg))
-
-type WaitLine = Pick<MessageItem, 'id' | 'seq' | 'is_mine' | 'retracted_at' | 'thread_root_id' | 'content_type' | 'sender_user_id' | 'client_message_id' | 'readers' | 'delivery_blocks'>
-/** undelivered: no running instance holds the agent, so waiting alone will not bring it. */
-export type HeldMessage = { wait: 'undelivered'; undeliveredTo: readonly string[] }
-type Waiting = { message: WaitLine; agentId: string; rowSeq: number }
-type DeliveryRow = { seq: number; undelivered: boolean }
-
-function latestDeliveryRows(messages: readonly WaitLine[]) {
-  const rowsByThread = new Map<string | null, Map<string, DeliveryRow>>()
-  for (const msg of messages) {
-    const reason = turnFailureReason(msg)
-    if (!msg.sender_user_id || !reason) continue
-    const thread = msg.thread_root_id ?? null
-    const rows = rowsByThread.get(thread) ?? new Map<string, DeliveryRow>()
-    // The agent's newest row is what is true of it now.
-    if ((rows.get(msg.sender_user_id)?.seq ?? 0) < msg.seq) rows.set(msg.sender_user_id, { seq: msg.seq, undelivered: reason === 'undelivered' })
-    rowsByThread.set(thread, rows)
-  }
-  return rowsByThread
-}
-
-function waitingLines(messages: readonly WaitLine[], memberReadSeqs: Readonly<Record<string, number>>, wakes: ReadonlyMap<string, ReadonlySet<string>>) {
-  const rowsByThread = latestDeliveryRows(messages)
-  const byLine = new Map<string, Waiting[]>()
-  for (const message of messages) {
-    if (!message.is_mine || message.seq <= 0 || message.retracted_at || message.content_type === 'system') continue
-    const thread = message.thread_root_id ?? null
-    for (const [agentId, row] of rowsByThread.get(thread) ?? []) {
-      if (!row.undelivered || !wakes.get(message.id)?.has(agentId)) continue
-      if (message.readers?.includes(agentId) || (memberReadSeqs[agentId] ?? 0) >= message.seq) continue
-      if (message.delivery_blocks?.some((block) => block.agent_user_id === agentId)) continue
-      const key = JSON.stringify([thread, agentId])
-      const line = byLine.get(key) ?? []
-      line.push({ message, agentId, rowSeq: row.seq })
-      byLine.set(key, line)
-    }
-  }
-  return byLine.values()
-}
-
-/**
- * My messages still waiting on an agent: it has a pending-delivery row in their line that still holds one of its unread
- * messages from before the row, and this message wakes it (`wakes` = chat.message_agent_wakes, the host's own answer).
- * A bot is never waited for (gugu-dev#2745): no instance holds it, it reads when it connects.
- * Reading a message takes it out; once the agent has read everything the row held, the row holds nothing more.
- */
-export function deliveryWaits(
-  messages: readonly WaitLine[],
-  memberReadSeqs: Readonly<Record<string, number>>,
-  wakes: ReadonlyMap<string, ReadonlySet<string>>,
-  bots: ReadonlySet<string>,
-): Map<string, HeldMessage> {
-  const held = new Map<string, HeldMessage>()
-  for (const waits of waitingLines(messages, memberReadSeqs, wakes)) {
-    if (!waits.some((wait) => wait.message.seq < wait.rowSeq)) continue
-    for (const { message, agentId } of waits) {
-      if (bots.has(agentId)) continue
-      held.set(message.id, { wait: 'undelivered', undeliveredTo: [...(held.get(message.id)?.undeliveredTo ?? []), agentId] })
-    }
-  }
-  return held
-}

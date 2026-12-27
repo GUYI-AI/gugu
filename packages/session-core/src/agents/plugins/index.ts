@@ -141,17 +141,15 @@ export type {
   LiveSettingDimension,
   LiveSettingsCapability,
 } from './capabilities/acp';
-export { UNSUPPORTED_LIVE_SETTINGS, liveSettingsCapabilitySchema, guguBridgeRevert, guguBridgeRevertSince, guguRevertPoint } from './capabilities/acp';
+export { liveSettingsCapabilitySchema, guguBridgeRevert, guguBridgeRevertSince, guguRevertPoint } from './capabilities/acp';
 export type {
   AgentAuthContext,
   AgentAuthDescriptor,
-  AgentAuthMethod,
   AgentAuthStatus,
   HarnessModelCredentialStatus,
   IAgentAuthBehavior,
 } from './capabilities/auth';
 
-export { apiKeyConnectionEndpoint } from './capabilities/api-key-connection';
 export type { HarnessPresence, HarnessPresenceFile, HarnessPresenceStatus, HooksDescriptor, IHooksBehavior } from './capabilities/hooks';
 export type {
   ISubscriptionBehavior,
@@ -182,10 +180,7 @@ export type {
   AgentMemoryScope,
 } from './capabilities/memory';
 export {
-  memoryChannelsForScope,
   memoryEntriesForScope,
-  memorySourceToProviderId,
-  PERSISTED_MEMORY_SOURCE_IDS,
   readAgentMemoryDocuments,
 } from './capabilities/memory';
 export type {

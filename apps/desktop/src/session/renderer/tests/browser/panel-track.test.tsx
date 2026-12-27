@@ -94,7 +94,7 @@ it('the fill going to nothing is a sheet too: its open size kept, fading, laid o
   track.jump({ a: { size: 300, reflows: true } });
   expect(width(fill.place)).toBe(600);
   expect(fill.window.inert).toBe(false);
-  expect(fill.content.style.width).toBe('');
+  expect(fill.content.style.width).toBe('600px');
 });
 
 it('a jump is there in the same frame, at nothing too, and a move taken over starts where it is drawn, resting where it is told from where it last rested', async () => {

@@ -1,17 +1,30 @@
 // @@@vitest-environment node
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { describe, expect, it } from 'vitest'
+import { awaitFact } from '../../../support/awaitFact'
 import { CODEX_PREPARATION_PREFIX, parseCodexPreparation } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
 const bridge = resolve('apps/desktop/electron/runtime/codex-app-server-acp.mjs')
 const native = cachedFixtureExecutable('codex-account-preparation.cjs', `#!/usr/bin/env node
 const fs = require('node:fs')
+if (process.argv.slice(2).join(' ') === 'debug models --bundled') {
+  const record = method => fs.appendFileSync(process.env.FIXTURE_RECORD, JSON.stringify({ method, pid: process.pid }) + '\\n')
+  if (process.env.FIXTURE_CATALOG === 'stuck') {
+    process.on('SIGTERM', () => {})
+    setInterval(() => {}, 1000)
+  } else {
+    process.stdin.once('end', () => process.stdout.write('{"models":[]}'))
+    process.stdin.resume()
+  }
+  record('catalog')
+  return
+}
 const rl = require('node:readline').createInterface({ input: process.stdin })
 const out = message => process.stdout.write(JSON.stringify(message) + '\\n')
 let reads = 0
@@ -35,12 +48,13 @@ rl.on('line', line => {
 
 type Answer = { result?: unknown; error?: { code: number; message: string } }
 
-function start(failure = '', timeouts = 2) {
+function start(failure = '', timeouts = 2, catalog?: 'stdin' | 'stuck') {
   const root = mkdtempSync(join(tmpdir(), 'codex-account-preparation-'))
   const record = join(root, 'rpc.jsonl')
   const child = spawn(process.execPath, [bridge], { env: {
     PATH: process.env.PATH ?? '', GUGU_CODEX_BIN: native, CODEX_HOME: join(root, 'codex'),
     GUGU_HOME: join(root, 'home'), GUGU_USER_DATA_DIR: join(root, 'user-data'),
+    ...(catalog && { FIXTURE_CATALOG: catalog, GUGU_PLATFORM_MODELS: JSON.stringify([{ id: 'model', efforts: [] }]) }),
     FIXTURE_RECORD: record, FIXTURE_TIMEOUTS: String(timeouts), FIXTURE_FAILURE: failure,
   }, stdio: ['pipe', 'pipe', 'pipe'] })
   const exited = once(child, 'exit')
@@ -68,11 +82,38 @@ function start(failure = '', timeouts = 2) {
     if (!closing) { child.stdin.end(); closing = exited }
     return closing
   },
+    started: () => awaitFact('Codex recorded the local catalog request', () =>
+      existsSync(record) && readFileSync(record, 'utf8').endsWith('\n') ? true : undefined, { producer: child }),
     records: () => readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { method: string; pid: number }),
     dispose: () => rmSync(root, { recursive: true, force: true }) }
 }
 
 describe('Codex account preparation through the ACP bridge', () => {
+  it('closes the catalog launcher input and resumes the original thread once, sharing the prefetched read', async () => {
+    const h = start('', 0, 'stdin')
+    try {
+      await h.request('initialize', { protocolVersion: 2 })
+      expect(await h.request('session/resume', { cwd: tmpdir(), mcpServers: [], sessionId: 'thread' }))
+        .toMatchObject({ result: expect.anything() })
+      const methods = h.records().map(row => row.method)
+      expect(methods.filter(method => ['catalog', 'initialize', 'thread/start', 'thread/resume'].includes(method)))
+        .toEqual(['catalog', 'initialize', 'thread/resume'])
+    } finally { await h.close(); h.dispose() }
+  })
+
+  it('joins a hung catalog probe on shutdown even when the launcher ignores SIGTERM', async () => {
+    const h = start('', 0, 'stuck')
+    try {
+      await h.request('initialize', { protocolVersion: 2 })
+      void h.request('session/resume', { cwd: tmpdir(), mcpServers: [], sessionId: 'thread' })
+      await h.started()
+      await h.close()
+      const rows = h.records()
+      expect(rows).toEqual([{ method: 'catalog', pid: expect.any(Number) }])
+      expect(() => process.kill(rows[0]!.pid, 0)).toThrow()
+    } finally { await h.close(); h.dispose() }
+  })
+
   it.each(['session/new', 'session/resume', 'session/fork'])('%s retries only the account read before opening the thread once', async method => {
     const h = start()
     try {

@@ -2,13 +2,15 @@ import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { labelOfDisplayStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
-import { useMobileShell } from '../hooks/useMobileShell'
-import { desktopGroupAvatarColors, groupAvatarColorIndex, groupAvatarSvg, groupAvatarThemeColors } from '@gugu/core/shared/ui/groupAvatar'
+import { groupAvatarColors, groupAvatarSvg, topicBadgeMarkup } from '@gugu/core/shared/ui/groupAvatar'
+import { topicSourceOf, useChatSummariesSelect } from '../lib/chatSummariesBridge'
+import { MessageSquare } from '../lib/icons'
 import { faceImageUrl, identityFace } from '../lib/identityFace'
 import { useAvatarTheme } from '../lib/avatarTheme'
 import { AgentContactStatusMark } from './AgentContactStatusMark'
 import { agentStatusHasMark } from '@/lib/agentStatusMark'
 import { useAvatarIdentity } from '../lib/avatarIdentity'
+import { useCapability } from '../lib/installationCapabilities'
 
 export interface AvatarProps {
   name: string
@@ -46,7 +48,49 @@ function AgentStatusCorner({ status, avatarSize }: { status: AgentDisplayStatus;
   )
 }
 
-export function Avatar({
+// @@@ai-content-mark - where the installation declares `ai_content_label`, an agent's face says "AI生成" beside what it
+// wrote (《人工智能生成合成内容标识办法》 art. 4; GB 45438-2025 5.6: words naming both AI and generation, shown with the
+// content). Faces smaller than a message's are inline indicators, too small to read it on.
+function AiContentMark() {
+  const { t } = useTranslation('common')
+  return useCapability('ai_content_label') ? <span className="av-ai">{t('aiContentMark')}</span> : null
+}
+
+/** A face by identity. A topic's chat id is no identity of its own: it is drawn as its TopicMark. */
+export function Avatar(props: AvatarProps) {
+  const { variant, seed } = props
+  const topicOf = useChatSummariesSelect(rows => variant === 'group' && seed ? topicSourceOf(rows, seed) : null)
+  return topicOf ? <TopicMark sourceId={topicOf} size={props.size} /> : <Face {...props} />
+}
+
+/** A topic wears its source conversation's face with a # in the corner; a source this window does not know of leaves the
+ *  plain message disc. */
+export function TopicMark({ sourceId, size = 'sm', glyph }: { sourceId?: string | null; size?: AvatarProps['size']; glyph?: number }) {
+  const theme = useAvatarTheme()
+  const source = useChatSummariesSelect(rows => sourceId ? rows.get(sourceId) : undefined)
+  const px = typeof size === 'number' ? size : AVATAR_PX[size]
+  const direct = source?.kind === 'dm'
+  const seed = direct ? source.peerUserId : sourceId
+  // A 1:1 carries no picture of its own: it is the peer's.
+  const peer = useAvatarIdentity(direct ? source.peerUserId ?? '' : '')
+  if (!source || !seed) {
+    // The viewBox pads the glyph's 24 units, so it sits `glyph` px wide (half the disc unless told) in the middle.
+    const pad = 12 * (px / (glyph ?? px / 2) - 1)
+    return <MessageSquare size={px} viewBox={`${-pad} ${-pad} ${24 + 2 * pad} ${24 + 2 * pad}`} className="shrink-0 rounded-full bg-[var(--topic-mark-bg)] text-[var(--topic-mark-fg)]" />
+  }
+  return (
+    <span aria-hidden data-topic-face="" className="relative inline-flex shrink-0">
+      <Face variant={direct ? 'default' : 'group'} seed={seed} name={source.alias || source.name || ''} avatarUrl={direct ? peer?.avatar : source.avatar} size={px} />
+      {/* In a box of its own: a surface that sizes its icon's own svg (a tab's) would blow the badge up over the face. */}
+      <span className="absolute bottom-0 right-0 size-2/5 min-h-2 min-w-2">
+        <svg data-topic-badge="" viewBox="0 0 24 24" className="block size-full"
+          dangerouslySetInnerHTML={{ __html: topicBadgeMarkup(groupAvatarColors(seed, theme).badge) }} />
+      </span>
+    </span>
+  )
+}
+
+function Face({
   name,
   avatarUrl,
   seed,
@@ -95,6 +139,7 @@ export function Avatar({
   return (
     <div style={frameStyle} data-agent={agent ? '' : undefined}>
       {renderPortrait()}
+      {agent && px >= AVATAR_PX.sm ? <AiContentMark /> : null}
       {agentStatus ? (
         <AgentStatusCorner status={agentStatus} avatarSize={px} />
       ) : null}
@@ -118,7 +163,7 @@ export function Avatar({
         ? <span data-avatar-matte style={matteStyle}>{img}</span>
         : img
     }
-    if (groupFace) return <DefaultGroupFace id={identityKey} name={name} px={px} />
+    if (groupFace) return <DefaultGroupFace id={identityKey} name={name} px={px} theme={theme} />
     // 外层悬停卡已说名字，再加原生 title 会叠出两个浮层。头像把读屏名字放在 alt。
     // 没设头像是正常空态，只有已设头像加载失败或无效才进错误态。
     const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
@@ -131,13 +176,9 @@ export function Avatar({
   }
 }
 
-function DefaultGroupFace({ id, name, px }: { id: string; name: string; px: number }) {
-  const mobile = useMobileShell()
+function DefaultGroupFace({ id, name, px, theme }: { id: string; name: string; px: number; theme: ReturnType<typeof useAvatarTheme> }) {
   // Replacing the SVG during a press loses the click.
-  const markup = useMemo(() => {
-    const colors = mobile ? groupAvatarThemeColors(groupAvatarColorIndex(id)) : desktopGroupAvatarColors(id)
-    return { __html: groupAvatarSvg({ ...colors, text: name, px, label: name }) }
-  }, [id, name, px, mobile])
+  const markup = useMemo(() => ({ __html: groupAvatarSvg({ ...groupAvatarColors(id, theme), text: name, px, label: name }) }), [id, name, px, theme])
   return <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }} dangerouslySetInnerHTML={markup} />
 }
 

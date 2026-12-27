@@ -31,11 +31,6 @@
   },
   {
     "rule": "cast-any",
-    "file": "packages/session-chat-ui/src/tests/perf/harness.tsx",
-    "count": 4
-  },
-  {
-    "rule": "cast-any",
     "file": "packages/session-chat-ui/src/tests/row-slot-after-commit.contract.test.tsx",
     "count": 2
   },
@@ -172,11 +167,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/permissions/password-beta-access.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/permissions/password-execution.ts",
     "count": 1
   },
   {
@@ -332,11 +322,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/apps/session-file-payloads.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/apps/test-support/projection-media-electron.ts",
     "count": 1
   },
   {
@@ -523,16 +508,6 @@
     "rule": "complexity",
     "file": "apps/desktop/electron/typing-stall-capture.ts",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/native/projection-media/node/host.mjs",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/native/projection-media/web/viewer.mjs",
-    "count": 1
   },
   {
     "rule": "complexity",
@@ -1618,11 +1593,6 @@
     "rule": "explicit-any",
     "file": "packages/session-chat-ui/src/tests/markdown-rows.contract.test.tsx",
     "count": 1
-  },
-  {
-    "rule": "explicit-any",
-    "file": "packages/session-shared/src/result/index.ts",
-    "count": 6
   },
   {
     "rule": "renderer-main-import",

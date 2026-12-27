@@ -15,7 +15,6 @@ import {
   handleAgentStopDeviceCommand,
   handleAgentSetModelDeviceCommand,
   createDeviceCommandHoldingResolver,
-  isDisclosedUndeliverableAgentCommand,
   resolveGuguIds,
   type AgentRuntimeBridgeOptions
 } from '../local/agent/deviceCommandRuntime'
@@ -912,15 +911,6 @@ export async function runDeviceRuntimeTick(
         const payload = (command.payload ?? {}) as Record<string, unknown>
         const agentUserId = deviceCommandAgentUserId(command)
         const chatId = typeof payload.chat_id === 'string' ? payload.chat_id : ''
-        // #5041 — 无人持有的 agent:handler 已向来源 chat 落了用户可见的披露;不计入 #2175 的异常回合
-        // (agent 没在这台机器上跑,不是它的回合异常)。
-        if (isDisclosedUndeliverableAgentCommand(failure)) {
-          log.error(
-            { commandId: command.id, agentUserId, chatId },
-            'agent.deliver undeliverable: no live instance on this device holds the agent; disclosed in the source chat',
-          )
-          return
-        }
         // The command row keeps the failure (reason + error, `deviceCommands`).
         log.error(
           { commandId: command.id, agentUserId, chatId, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },

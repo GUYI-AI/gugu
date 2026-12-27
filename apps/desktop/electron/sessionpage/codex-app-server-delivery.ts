@@ -30,14 +30,13 @@ import {
   SessionRuntimeCompatibilityError,
   versionProbeEnv,
 } from '@main/core/agents/session-runtime-compatibility'
-import { onErrorEvents, type SerializedError } from '@gugu/session-shared'
+import { onErrorEvents, withAbort, type SerializedError } from '@gugu/session-shared'
 import { codexQuestionItem, isSignInFailure, type HarnessAsk } from '@gugu/session-core/acp'
 import { loginShellPathDiagnosis } from '../shellPath'
 import type { ChildProcess } from 'node:child_process'
-import { execFile } from '@gugu/core/local/childProcess'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '@gugu/core/local/codex-spawn-diagnostic.mjs'
 import { statSync } from 'node:fs'
-import { writeCodexModelCatalog } from '../runtime/codex-model-catalog.mjs'
+import { readCodexBundledCatalog, writeCodexModelCatalog } from '../runtime/codex-model-catalog.mjs'
 import {
   deleteEnginePidfile,
   markEngineSpawned,
@@ -122,7 +121,6 @@ interface CodexAppServerRuntimeOptions {
   handshakeTimeoutMs?: number
   turnCompletionTimeoutMs?: number
   sessionId?: string
-  onThreadIdChanged?: (threadId: string) => Promise<void>
   /**
    * #6264 这条会话的 TUI 住在 tmux 里时,app-server 也住进 tmux(会话名见 tmux-backend.backendSessionNameFor),
    * 活过宿主进程重启;缺席 = 照旧做宿主的子进程。只对 posix 生效。
@@ -788,8 +786,8 @@ const codexBundledCatalogs = new Map<string, Promise<string>>()
 
 function codexBundledCatalog(
   codexBin: string,
-  platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
 ): Promise<string> {
   let mtime = ''
   try {
@@ -798,22 +796,15 @@ function codexBundledCatalog(
     // A bare name resolved through PATH: key on the name alone.
   }
   const key = [codexBin, env.PATH ?? '', mtime].join('\0')
-  const cached = codexBundledCatalogs.get(key)
-  if (cached) return cached
-  const launch = resolveCodexAppServerSpawn(codexBin, ['debug', 'models', '--bundled'], platform, env)
-  const read = new Promise<string>((resolve, reject) => {
-    execFile(launch.command, launch.args, {
-      env: launch.env ?? env,
-      maxBuffer: 64 * 1024 * 1024,
-      windowsVerbatimArguments: launch.windowsVerbatimArguments,
-    }, (error, stdout, stderr) => {
-      if (error) reject(new Error(`${error.message}${stderr ? `: ${String(stderr).trim()}` : ''}`))
-      else resolve(stdout)
-    })
-  })
-  codexBundledCatalogs.set(key, read)
-  read.catch(() => codexBundledCatalogs.delete(key))
-  return read
+  signal?.throwIfAborted()
+  let read = codexBundledCatalogs.get(key)
+  if (!read) {
+    read = readCodexBundledCatalog(runProgram, codexBin, env)
+    codexBundledCatalogs.set(key, read)
+    read.catch(() => codexBundledCatalogs.delete(key))
+  }
+  // The host owns this read. One session cancelling its wait must not stop another's probe.
+  return signal ? withAbort(read, signal) : read
 }
 
 /**
@@ -1148,7 +1139,6 @@ export class CodexAppServerSession {
   private readonly handshakeTimeoutMs: number
   private readonly turnCompletions: CodexTurnCompletionTracker
   private readonly turnStarts = new CodexTurnStartTracker()
-  private readonly onThreadIdChanged?: (threadId: string) => Promise<void>
   private readonly onThreadName?: CodexAppServerRuntimeOptions['onThreadName']
   private readonly onAsked?: CodexAppServerRuntimeOptions['onAsked']
   private readonly onTerminalInput?: CodexAppServerRuntimeOptions['onTerminalInput']
@@ -1236,7 +1226,6 @@ export class CodexAppServerSession {
     this.startupTimeoutMs = runtimeOptions.startupTimeoutMs ?? 15_000
     this.handshakeTimeoutMs = runtimeOptions.handshakeTimeoutMs ?? this.startupTimeoutMs
     this.turnCompletions = new CodexTurnCompletionTracker(runtimeOptions.turnCompletionTimeoutMs)
-    this.onThreadIdChanged = runtimeOptions.onThreadIdChanged
     this.onThreadName = runtimeOptions.onThreadName
     this.onAsked = runtimeOptions.onAsked
     this.onTerminalInput = runtimeOptions.onTerminalInput
@@ -1741,8 +1730,9 @@ export class CodexAppServerSession {
     this.modelCatalog?.dispose()
     this.modelCatalog = await writeCodexModelCatalog(
       childEnv,
-      () => codexBundledCatalog(this.codexBin, this.platform, childEnv),
+      () => codexBundledCatalog(this.codexBin, childEnv, opts?.signal),
     )
+    opts?.signal?.throwIfAborted()
     if (this.modelCatalog.windowUnknown.length > 0) {
       deliveryLog.warn(
         { sessionId: this.sessionId, models: this.modelCatalog.windowUnknown },

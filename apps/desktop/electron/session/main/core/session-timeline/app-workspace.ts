@@ -28,6 +28,6 @@ export async function accountAppWorkspace(input: AppAccountRequest) {
   if (input.kind !== 'draft') throw new Error('Invalid App workspace request');
   const ref = fileRefOf({ workspace: input.workspace, id: input.id });
   if (!isWorkspace(ref) || !('id' in ref) || typeof ref.id !== 'string') throw new Error('Expected a workspace file');
-  const { draftHere } = await import('../apps/app-files');
-  return draftHere(ref, input.text);
+  const { draftCall, draftHere } = await import('../apps/app-files');
+  return draftHere(ref, draftCall(input.call));
 }

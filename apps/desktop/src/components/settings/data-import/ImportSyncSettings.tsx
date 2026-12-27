@@ -1,16 +1,18 @@
 import { ENVIRONMENT_IMPORT_CATEGORIES, type EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
 import { categoryLabelKey } from './environment-import-view'
-import { Checkbox } from '@base-ui/react/checkbox'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
-import { Check, X } from '@/lib/icons'
+import { X } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { notify } from '@/lib/notices'
+import { Checkbox } from '@renderer/lib/ui/checkbox'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
 import { Sheet } from '@/components/ui/Sheet'
 import { Switch } from '@/components/ui/Switch'
+import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
+import { useTheme } from '@/store/theme'
 import { SettingsGroup, SettingsRow } from '../SettingsPrimitives'
 import { importSettingsForOwner, updateImportSettings } from './import-sync-preferences'
 import { cancelAutomaticImports } from './import-queue'
@@ -38,6 +40,7 @@ function ReadyImportSyncSettings({ ownerId, reading }: {
   reading: ReturnType<typeof importSettingsForOwner>
 }) {
   const { t } = useTranslation('main')
+  const { theme } = useTheme()
   const available = reading.sources.length > 0
   const [customizing, setCustomizing] = useState(false)
   const [categories, setCategories] = useState<EnvironmentImportCategory[]>([...ENVIRONMENT_IMPORT_CATEGORIES])
@@ -76,11 +79,12 @@ function ReadyImportSyncSettings({ ownerId, reading }: {
             {(['all', ...ENVIRONMENT_IMPORT_CATEGORIES] as const).map((category) => (
               <label key={category} className="gg-import-checkbox">
                 <span>{category === 'all' ? t('settings.dataImport.scopeAll') : t(categoryLabelKey(category))}</span>
-                <Checkbox.Root checked={category === 'all' ? categories.length === ENVIRONMENT_IMPORT_CATEGORIES.length : categories.includes(category)}
-                  onCheckedChange={checked => setCategories(before => category === 'all' ? checked ? [...ENVIRONMENT_IMPORT_CATEGORIES] : []
-                    : checked ? [...new Set([...before, category])] : before.filter(item => item !== category))}>
-                  <Checkbox.Indicator><Check size={12} /></Checkbox.Indicator>
-                </Checkbox.Root>
+                {/* the shared checkbox takes its colours from the session page's theme */}
+                <SessionUiTheme theme={theme}>
+                  <Checkbox checked={category === 'all' ? categories.length === ENVIRONMENT_IMPORT_CATEGORIES.length : categories.includes(category)}
+                    onCheckedChange={checked => setCategories(before => category === 'all' ? checked ? [...ENVIRONMENT_IMPORT_CATEGORIES] : []
+                      : checked ? [...new Set([...before, category])] : before.filter(item => item !== category))} />
+                </SessionUiTheme>
               </label>
             ))}
             <div className="gg-import-scope-actions">

@@ -5,19 +5,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, expect, it, vi } from 'vitest'
 import { ownServer, OWN_SERVER_ENV } from '@gugu/core/cloud/ownServer'
-import { OWN_SERVER_CONNECT_CHANNEL } from '../../../apps/desktop/shared/own-server'
+import { OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_LOOK_CHANNEL } from '../../../apps/desktop/shared/own-server'
 
 const mocks = vi.hoisted(() => ({ root: '', handlers: new Map<string, (...args: unknown[]) => unknown>(), env: [] as NodeJS.ProcessEnv[], fetch: vi.fn() }))
 vi.mock('electron', () => ({
   app: { getPath: () => mocks.root, setPath: vi.fn(), quit: vi.fn(), relaunch: () => { mocks.env.push({ ...process.env }) } },
-  ipcMain: { on: vi.fn(), handle: (channel: string, run: (...args: unknown[]) => unknown) => { mocks.handlers.set(channel, run) } },
+  ipcMain: { on: (channel: string, run: (...args: unknown[]) => unknown) => { mocks.handlers.set(channel, run) }, handle: (channel: string, run: (...args: unknown[]) => unknown) => { mocks.handlers.set(channel, run) } },
 }))
 vi.mock('@gugu/edition/shared', async original => {
   const actual = await original<typeof import('@gugu/edition/shared')>()
   return { ...actual, edition: { ...actual.edition, isAccountLink: (link: string) => link.includes('invitation_token') } }
 })
 vi.mock('@gugu/core/shared/egress', async original => ({ ...await original<typeof import('@gugu/core/shared/egress')>(), egress: { fetch: mocks.fetch } }))
-const { configureOwnServer, linkHandedOver } = await import('../../../apps/desktop/electron/own-server-host')
+vi.mock('../../../apps/desktop/electron/installed-server', async original => ({
+  ...await original<typeof import('../../../apps/desktop/electron/installed-server')>(),
+  installedServerPath: () => join(mocks.root, 'server.txt'),
+}))
+const host = await import('../../../apps/desktop/electron/own-server-host')
+const { configureOwnServer, linkHandedOver } = host
 
 mocks.root = mkdtempSync(join(tmpdir(), 'own-server-'))
 const file = join(mocks.root, 'own-server.json'), link = 'gugu://team/invite?region=cn#invitation_token=secret'
@@ -37,16 +42,45 @@ const connect = (...args: unknown[]) => {
 
 it('hands the link to the restart and saves only the server', async () => {
   isGugu()
-  await expect(connect(link)).resolves.toMatchObject({ ok: true })
+  const look = { brand: { name: 'Example' }, poster: null }
+  await expect(connect(link, look)).resolves.toMatchObject({ ok: true })
   await vi.waitFor(() => expect(mocks.env).toHaveLength(1))
   expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ url: 'https://own.example', anonKey: 'own-key' })
   // The app started again with that environment: it has the link, once, and its children do not.
   process.env = { ...mocks.env[0] }
   configureOwnServer()
   expect(linkHandedOver()).toBe(link)
+  const readLook = () => {
+    const event = { returnValue: undefined }
+    mocks.handlers.get(OWN_SERVER_LOOK_CHANNEL)!(event)
+    return event.returnValue
+  }
+  expect(readLook()).toEqual(look)
+  expect(readLook()).toBeNull()
   expect(Object.values(process.env)).not.toContain(link)
   configureOwnServer()
   expect(linkHandedOver()).toBeUndefined()
+})
+
+it('connects from the installer once without carrying over another server’s look', async () => {
+  const hint = join(mocks.root, 'server.txt')
+  const look = join(mocks.root, 'own-server-look.json')
+  writeFileSync(hint, 'own.example')
+  writeFileSync(look, JSON.stringify({ url: 'https://other.example', look: { brand: {}, poster: null } }))
+  isGugu()
+  await expect(host.startOnInstalledServer()).resolves.toBe(true)
+  await vi.waitFor(() => expect(mocks.env).toHaveLength(1))
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ url: 'https://own.example', anonKey: 'own-key' })
+  expect(existsSync(look)).toBe(false)
+  expect(existsSync(hint)).toBe(false)
+  expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  process.env = { ...mocks.env[0] }
+  configureOwnServer()
+  writeFileSync(hint, 'other.example')
+  await expect(host.startOnInstalledServer()).resolves.toBe(false)
+  expect(existsSync(hint)).toBe(false)
+  expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  expect(ownServer()?.url).toBe('https://own.example')
 })
 
 it('changes the environment for the new process only', async () => {
@@ -71,4 +105,12 @@ it('stays where it is when the address is no Gugu, or the link is not one for th
   await expect(connect('https://example.com/')).rejects.toThrow('account link')
   expect(mocks.env).toEqual([])
   expect(existsSync(file)).toBe(false)
+})
+
+it('starts again after a damaged hand-over of the server’s look', () => {
+  const look = join(mocks.root, 'own-server-look.json')
+  writeFileSync(look, '{')
+  expect(() => configureOwnServer()).toThrow(SyntaxError)
+  expect(existsSync(look)).toBe(false)
+  expect(() => configureOwnServer()).not.toThrow()
 })

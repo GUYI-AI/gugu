@@ -3,24 +3,22 @@ import { canInviteHumansToGroup, groupInviteAccess, isGroupManagerRole } from '.
 
 describe('shared toolbar and member-panel invitation access', () => {
   it('lets ordinary members add their own Agent even when human invitations are disabled', () => {
-    expect(groupInviteAccess('group', { my_role: 'member', can_manage: false, allow_member_invite: false })).toEqual({ showInvite: true, canInviteHumans: false })
+    expect(groupInviteAccess({ my_role: 'member', can_manage: false, allow_member_invite: false })).toEqual({ showInvite: true, canInviteHumans: false })
   })
 
   it.each(['owner', 'admin', 'member'])('a group with mounted folders applies the normal invitation rule for %s', (my_role) => {
-    expect(groupInviteAccess('group', { my_role, can_manage: true, allow_member_invite: true })).toEqual({ showInvite: true, canInviteHumans: true })
+    expect(groupInviteAccess({ my_role, can_manage: true, allow_member_invite: true })).toEqual({ showInvite: true, canInviteHumans: true })
   })
 
   it('retains authoritative manager/member human invitation rules for ordinary groups', () => {
-    expect(groupInviteAccess('group', { my_role: 'admin', can_manage: true, allow_member_invite: false }).canInviteHumans).toBe(true)
-    expect(groupInviteAccess('group', { my_role: 'member', can_manage: false, allow_member_invite: true }).canInviteHumans).toBe(true)
+    expect(groupInviteAccess({ my_role: 'admin', can_manage: true, allow_member_invite: false }).canInviteHumans).toBe(true)
+    expect(groupInviteAccess({ my_role: 'member', can_manage: false, allow_member_invite: true }).canInviteHumans).toBe(true)
   })
 
-  // A topic's 「+」 (title card, details, members page) names source-line members in it; the group invitation stays the group's.
-  it('gives a topic seat the topic\'s 「+」 but never the group invitation, and a nonmember neither', () => {
-    expect(groupInviteAccess('topic', { my_role: 'member', can_manage: false, allow_member_invite: false }).showInvite).toBe(true)
-    expect(groupInviteAccess('topic', { my_role: 'admin', can_manage: true, allow_member_invite: true }).canInviteHumans).toBe(false)
-    expect(groupInviteAccess('topic', null).showInvite).toBe(false)
-    expect(groupInviteAccess('group', null).showInvite).toBe(false)
+  // A topic's 「+」 (title card, details, members page) opens its group's picker; inviting people from outside follows the group's settings there.
+  it('gives any seat the 「+」 and a nonmember none', () => {
+    expect(groupInviteAccess({ my_role: 'member', can_manage: false, allow_member_invite: false }).showInvite).toBe(true)
+    expect(groupInviteAccess(null).showInvite).toBe(false)
   })
 })
 

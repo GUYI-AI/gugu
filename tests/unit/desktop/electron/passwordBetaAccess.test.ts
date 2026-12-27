@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createBetaPasswordAccess, type BetaPasswordContext, type BetaPasswordHost } from '../../../../apps/desktop/electron/permissions/password-beta-access'
 import type { PasswordPermissionCheck, PasswordPermissionTarget } from '../../../../apps/desktop/electron/permissions/password-execution'
-import { PasswordFeatureReadiness } from '../../../../apps/desktop/electron/permissions/password-readiness'
 import { defaultPermissionPolicy } from '../../../../apps/desktop/electron/permissions/rules'
 import type { CredentialUseBinding } from '../../../../apps/desktop/electron/password-vault/credential/credential-use-contract'
 
@@ -34,10 +33,9 @@ function fixture() {
 const unavailable = { code: 'password_permission_unavailable', message: 'password_permission_unavailable' }
 
 describe('build-channel password Beta access', () => {
-  it('defaults both operations closed and leaves full production readiness closed', async () => {
+  it('defaults both operations closed without a bound host', async () => {
     for (const operation of ['save', 'use'] as const) {
       expect((await createBetaPasswordAccess().acquireFeatureGuard(operation, new AbortController().signal)).status).toBe('unavailable')
-      expect((await new PasswordFeatureReadiness().check(operation, new AbortController().signal)).status).toBe('unavailable')
     }
   })
 
@@ -83,6 +81,19 @@ describe('build-channel password Beta access', () => {
     f[change]()
     resolve(f.policy)
     await expect(result).rejects.toMatchObject(unavailable)
+  })
+
+  it('cancels a pending policy read without waiting for its late rejection', async () => {
+    const f = fixture(), check = f.input('before_fill'), controller = new AbortController()
+    let reject!: (reason: unknown) => void, start!: () => void
+    const started = new Promise<void>(yes => { start = yes })
+    f.host.readPolicy = () => { start(); return new Promise((_yes, no) => { reject = no }) }
+    const port = await createBetaPasswordAccess(f.host).createPermission(f.native, f.target)
+    const result = port.revalidate(check, controller.signal)
+    await started
+    controller.abort()
+    await expect(result).rejects.toMatchObject(unavailable)
+    reject(new Error('PRIVATE_LATE_FAILURE'))
   })
 
   it.each(['account', 'grant'] as const)('aborts eligibility immediately on actual %s lifetime cancellation', async key => {

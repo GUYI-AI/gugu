@@ -33,25 +33,50 @@ export function parseInstallationCapabilities(payload: unknown): InstallationCap
   return { release: body.release, capabilities: new Set(body.capabilities as string[]) }
 }
 
+type CapabilitiesFetch = (input: string, init: RequestInit) => Promise<Response>
+const overEgress: CapabilitiesFetch = (input, init) => egress.fetch(input, init)
+
+async function askCapabilities(fetchImpl: CapabilitiesFetch): Promise<unknown> {
+  const url = getSupabaseUrl()
+  const anonKey = getSupabaseAnonKey()
+  const response = await fetchImpl(`${url.replace(/\/+$/, '')}/rest/v1/rpc/capabilities`, {
+    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15_000),
+    headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  const payload: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const message = payload && typeof (payload as { message?: unknown }).message === 'string' ? (payload as { message: string }).message : ''
+    throw new Error(`capabilities() failed with HTTP ${response.status}${message ? ': ' + message : ''}`)
+  }
+  return payload
+}
+
+/**
+ * @@@client-limit - the newest client version this installation supports (`max_client_version`), asked anew on every
+ * call and never kept, so an upgraded server lets go at the next update check. null when it names none, and also when it
+ * cannot be asked or its answer does not read: a client that gets ahead is better than one that is held for good.
+ */
+export async function readMaxClientVersion(onError: (error: unknown) => void, fetchImpl: CapabilitiesFetch = overEgress): Promise<string | null> {
+  try {
+    const payload = await askCapabilities(fetchImpl)
+    parseInstallationCapabilities(payload)
+    const version = (payload as { max_client_version?: unknown }).max_client_version ?? null
+    if (version !== null && (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version))) {
+      throw new Error('capabilities() named a client version that is not x.y.z')
+    }
+    return version
+  } catch (error) {
+    onError(error)
+    return null
+  }
+}
+
 /** Reads this installation's capabilities once; concurrent callers share one request, a failure lets the next retry. */
-export function loadInstallationCapabilities(fetchImpl: (input: string, init: RequestInit) => Promise<Response> = (input, init) => egress.fetch(input, init)): Promise<InstallationCapabilities> {
+export function loadInstallationCapabilities(fetchImpl: CapabilitiesFetch = overEgress): Promise<InstallationCapabilities> {
   if (known) return Promise.resolve(known)
   if (reading) return reading
-  const promise = (async () => {
-    const url = getSupabaseUrl()
-    const anonKey = getSupabaseAnonKey()
-    const response = await fetchImpl(`${url.replace(/\/+$/, '')}/rest/v1/rpc/capabilities`, {
-      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15_000),
-      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
-    })
-    const payload: unknown = await response.json().catch(() => null)
-    if (!response.ok) {
-      const message = payload && typeof (payload as { message?: unknown }).message === 'string' ? (payload as { message: string }).message : ''
-      throw new Error(`capabilities() failed with HTTP ${response.status}${message ? ': ' + message : ''}`)
-    }
-    return parseInstallationCapabilities(payload)
-  })()
+  const promise = askCapabilities(fetchImpl).then(parseInstallationCapabilities)
   reading = promise
   promise.then(value => {
     if (reading !== promise) return

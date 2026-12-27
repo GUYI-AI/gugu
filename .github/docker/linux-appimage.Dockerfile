@@ -27,7 +27,7 @@
 #    列出 18 个缺失 .so,下面这组就是它们对应的 Debian 12 包。装完复验:ldd 缺失为空,
 #    `ELECTRON_RUN_AS_NODE=1 electron -e …` 打出 modules=119 electron=28.3.3(mac1 实测)。
 #    ⚠️ 这些库只在**构建期**被用来跑那道闸,不进 AppImage 产物,也不改原生模块的 glibc 地板。
-ARG NODE_VERSION=24.14.0
+ARG NODE_VERSION=24.24.0
 FROM node:${NODE_VERSION}-bookworm
 ARG PNPM_VERSION
 

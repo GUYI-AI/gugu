@@ -1,3 +1,4 @@
+import { AI_PLATE_FILL, AI_PLATE_OPACITY, AI_WORDS, AI_WORDS_FILL, aiImageMark } from '../../../shared/ai-image-mark'
 import { IMAGE_PREVIEW, type ScaleImage, type ScaledImage } from '../../../shared/image-preview'
 import { svgPixelSize } from '@gugu/core/shared/imagePixelSize'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
@@ -25,6 +26,33 @@ export async function scaleBitmap(bitmap: ImageBitmap, { fit, max, type, quality
   context.drawImage(bitmap, Math.floor((canvas.width - width) / 2), Math.floor((canvas.height - height) / 2), width, height)
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Image scaling is unavailable')), type, quality))
   return { blob, width: canvas.width, height: canvas.height }
+}
+
+/**
+ * A generated picture with the AI mark on it (shared/ai-image-mark.ts), in the same format and size, upright. Main asks
+ * (electron/imagePreview.ts rendererMarkPicture) and writes the file's records back itself.
+ */
+export async function markAiPicture(file: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(file)
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width; canvas.height = bitmap.height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('This window cannot draw on the picture')
+    context.drawImage(bitmap, 0, 0)
+    const { plate, words, scale } = aiImageMark(bitmap.width, bitmap.height)
+    context.beginPath()
+    context.roundRect(plate.x, plate.y, plate.width, plate.height, plate.radius)
+    context.fillStyle = AI_PLATE_FILL
+    context.globalAlpha = AI_PLATE_OPACITY
+    context.fill()
+    context.globalAlpha = 1
+    context.translate(words.x, words.y)
+    context.scale(scale, scale)
+    context.fillStyle = AI_WORDS_FILL
+    context.fill(new Path2D(AI_WORDS))
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('This window cannot encode the picture')), file.type, 0.95))
+  } finally { bitmap.close() }
 }
 
 type ImageSize = { width: number; height: number }
@@ -83,5 +111,10 @@ export const imageCommandHandlers = {
     const { bytes, contentType, ...options } = params as { bytes: Uint8Array; contentType: string } & ScaleImage
     const scaled = await scaleImage(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType }), options)
     return { bytes: new Uint8Array(await scaled.blob.arrayBuffer()), type: scaled.blob.type, width: scaled.width, height: scaled.height }
+  },
+  mark: async (params: unknown) => {
+    const { bytes, contentType } = params as { bytes: Uint8Array; contentType: string }
+    const marked = await markAiPicture(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType }))
+    return { bytes: new Uint8Array(await marked.arrayBuffer()) }
   },
 }

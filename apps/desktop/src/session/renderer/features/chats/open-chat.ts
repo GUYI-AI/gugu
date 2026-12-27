@@ -13,7 +13,7 @@ export function openChatOnScreen(chatId: string, beside: boolean, purpose?: 'res
   if (within) return screenLayout.withinEntry(() => openChatOnScreen(chatId, beside, purpose));
   if (openOwnedAgentEntry(chatId, undefined, undefined, undefined, purpose, beside ? 'beside' : undefined)) return;
   const content: ScreenBlockContent = { kind: 'chat', chatId };
-  (beside && isScreenView(appState.navigation.currentViewId) ? showBesideOnScreen : showOnScreen)(content);
+  appState.history.step(() => (beside && isScreenView(appState.navigation.currentViewId) ? showBesideOnScreen : showOnScreen)(content));
   // A group reopens on what was left open in it, so the keyboard goes to that one's message box.
   const left = screenLayout.currentEntry === contentKey(content) ? screenLayout.focusedSession : undefined;
   requestComposerEntryFocus(purpose ? null : left ? 'session:' + left.sessionId : 'chat:' + chatId);

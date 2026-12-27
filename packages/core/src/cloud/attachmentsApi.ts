@@ -100,10 +100,8 @@ export class AttachmentsError extends Error {
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
     readonly currentUpdatedAt?: string, readonly limitBytes?: number) {
     super(`attachments/${route}: ${reason}`)
-    // Older functions also returned not_configured for temporary storage failures. Only the database's
-    // exact missing-row message is unambiguous on those versions. Newer ones preserve its hint.
-    if (status === 503 && code === 'not_configured' &&
-      (details === TRANSFER_NOT_CONFIGURED || (details === undefined && reason === 'File transfer is not configured'))) {
+    // not_configured also covers storage failures; only the database's missing-row hint means transfer is not set up.
+    if (status === 503 && code === 'not_configured' && details === TRANSFER_NOT_CONFIGURED) {
       this.code = TRANSFER_NOT_CONFIGURED
     }
   }
@@ -972,11 +970,6 @@ export interface ForwardArgs {
   /** #2581 Files forwarded together land as one send: the same group on each copy, and how many copies it holds. */
   send_group_id?: string
   send_group_size?: number
-}
-
-/** Forwards an attachment message of the new kind (its own item in the target's folder, the same bytes): the new message row. */
-export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: ForwardArgs): Promise<Record<string, unknown>> {
-  return (await sendAttachments(endpoint, 'forward', [args]))[0]!
 }
 
 export interface ShareArgs {

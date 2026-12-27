@@ -21,7 +21,7 @@ function row(id: string, seq: number, extra: Partial<MessageItem> = {}): ChatLis
 function rowPropsFor(rows: ChatListRowItem[]): MessageListRowProps {
   return {
     rows, messages: rows.map(({ message }) => message), mobile: false, memberReadSeqs: {},
-    deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
+    recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
     isRoomChat: false, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop,
     selectMode: false, selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: undefined,
     flashMessageId: null, readReceiptHandle: undefined, memberProfileOpener: undefined,

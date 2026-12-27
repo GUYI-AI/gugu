@@ -50,11 +50,6 @@
 .gg-import-scope-header h3 { font-size: var(--font-body); font-weight: var(--font-weight-semibold); }
 .gg-import-checkbox { padding: var(--spacing-sm); border-radius: var(--radius-control); cursor: pointer; }
 .gg-import-checkbox:hover { background: var(--hover); }
-.gg-import-checkbox [role="checkbox"] {
-  display: grid; place-items: center; width: 16px; height: 16px;
-  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-}
-.gg-import-checkbox [data-checked] { background: var(--primary); color: var(--primary-fg); }
 .gg-import-scope-actions { justify-content: end; margin-top: var(--spacing-sm); }
 
 @media (prefers-reduced-motion: reduce) {

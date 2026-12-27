@@ -450,7 +450,7 @@ export function startPhoneDevice(options: {
       releaseNotice = null
       syncCollecting()
       if (activeProvider?.provider === provider) activeProvider = null
-      // A WebView/root remount is not a request to cancel native agents. Explicit disconnect,
+      // A WebView/root remount is not a request to cancel native agents. An explicit stop,
       // logout or an account switch revokes the host; a same-owner remount reuses it.
       const remainsEnabled = readPhoneDeviceSettings(userId).hostEnabled && getRendererSession()?.user.id === userId
       if (embeddedHost && !remainsEnabled && !closureOwnsNativeStop) {
@@ -544,34 +544,7 @@ export async function restartPhoneAgentHost(userId: string): Promise<void> {
   await enablePhoneAgentHost(userId)
 }
 
-/**
- * 断开:停掉。没有任务历史时删除设备行;已有 Agent 的手机保留离线地址,不再公布可运行能力。
- * 删不掉(没网)照样停:心跳一停,2 分钟后库会判它离线。
- */
-export async function disconnectPhoneDevice(userId: string): Promise<{ removed: boolean; retainedForHost?: true }> {
-  if (readPhoneDeviceSettings(userId).hostEnabled) {
-    // Turning off phone data access revokes all groups, while an independently enabled
-    // task host keeps its device identity and message endpoint.
-    await refreshPhoneDevice()
-    return { removed: false, retainedForHost: true }
-  }
-  const deviceId = thisPhoneDeviceId(userId)
-  const current = session
-  current?.stop()
-  if (current) await current.drain()
-  else await ensurePhoneAgentHostStopped(userId)
-  if (!deviceId) return { removed: false }
-  try {
-    if (await retainPhoneAgentDevice(userId, deviceId)) return { removed: false, retainedForHost: true }
-    await chatService.removeDevice(deviceId)
-    return { removed: true }
-  } catch (error) {
-    log.warn({ error: errorText(error) }, 'phone device row not removed')
-    return { removed: false }
-  }
-}
-
-/** Closure needs a strict, owner-scoped drain instead of disconnect's best effort. */
+/** Closure needs a strict, owner-scoped drain. */
 export async function quiescePhoneForAccountClosure(ownerId: string): Promise<void> {
   const sameOwner = () => {
     if (getRendererSession()?.user.id !== ownerId) throw Object.assign(new Error('Local phone owner changed'), { code: 'wrong_local_owner' })

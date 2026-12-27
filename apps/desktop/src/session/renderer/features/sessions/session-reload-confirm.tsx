@@ -1,5 +1,7 @@
 import { useRef } from 'react';
-import { ConfirmationDialog } from '@gugu/session-ui/react/components';
+import { Ask } from '@/components/ui/Ask';
+import { Button } from '@/components/ui/Button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 /**
@@ -99,16 +101,27 @@ export function SessionReloadConfirm({
   const body = permission
     ? translate('chat.reloadConfirmBodyPermission', { agentName })
     : translate('chat.reloadConfirmBody');
+  const cancel = () => {
+    onCancel?.();
+    onOpenChange(false);
+  };
+  const confirm = async () => {
+    await onConfirm();
+    onOpenChange(false);
+  };
   return (
-    <ConfirmationDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={title}
-      description={body}
-      confirmLabel={translate(ACTION_KEYS[reason])}
-      isConfirming={isReloading}
-      onConfirm={onConfirm}
-      {...(onCancel ? { onCancel } : {})}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[400px]">
+        <Ask
+          title={<DialogTitle className="gg-askbox-title">{title}</DialogTitle>}
+          actions={<>
+            <Button data-testid="confirmation-dialog-cancel" disabled={isReloading} onClick={cancel}>{translate('common.cancel')}</Button>
+            <Button data-testid="confirmation-dialog-confirm" variant="primary" disabled={isReloading} onClick={() => void confirm()}>{translate(ACTION_KEYS[reason])}</Button>
+          </>}
+        >
+          <DialogDescription className="leading-[inherit]">{body}</DialogDescription>
+        </Ask>
+      </DialogContent>
+    </Dialog>
   );
 }

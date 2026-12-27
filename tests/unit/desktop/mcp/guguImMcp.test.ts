@@ -3272,83 +3272,25 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(2)
     expect(upgraded).toEqual({ messageId: String((h.calls.inserts[1][1] as Record<string, unknown>).id), alreadyThere: false, differs: false })
   })
-  test('sticker reuse fails explicitly on an older backend or ordinary DM without a substitute send', async () => {
+  test('sticker reuse from an ordinary DM fails without a substitute send', async () => {
     const h = harness(['agent-1', 'peer-1'])
-    const chat_id = '00000000-0000-4000-8000-000000000001'
     const dm = '00000000-0000-4000-8000-000000000002'
-    const source = '10000000-0000-4000-8000-000000000001'
     const dmSource = '10000000-0000-4000-8000-000000000002'
     replyHistory(h, [
-      { id: source, chat_id, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null, content_type: 'attachment', file_item_id: W_FILE },
       { id: dmSource, chat_id: dm, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null, content_type: 'attachment', file_item_id: W_FILE },
     ])
     const ordinary = h.deps.restRpc
-    const attempted: string[] = []
-    let reportedFunction = ''
-    let status = 404
-    let code: string | undefined = 'PGRST202'
-    const missing = (name: string) => `Could not find the function chat.${reportedFunction || name}(p_chat_id) in the schema cache`
-    const response = (name: string) => new Response(code ? JSON.stringify({ code, message: missing(name) }) : missing(name), {
-      status, headers: { 'Content-Type': code ? 'application/json' : 'text/plain' },
-    })
-    h.deps.restRpc = async (name, body, profile) => {
-      if (name === 'chat_facts' && body.p_chat_id === dm) return [{ id: dm, kind: 'dm', group_prompt: null }]
-      if (name !== 'sticker_reshare_as') return ordinary(name, body, profile)
-      attempted.push(name)
-      return restRpcImpl(TEST_CONTEXT, name, body, profile, async () => response(name))
-    }
+    h.deps.restRpc = async (name, body, profile) => name === 'chat_facts' && body.p_chat_id === dm
+      ? [{ id: dm, kind: 'dm', group_prompt: null }]
+      : ordinary(name, body, profile)
     const client = await connect(h.deps)
-    const { expressionBackendError } = await import('@gugu/core/shared/ui/agentExpressionCompatibility')
-    // @ts-expect-error — the native Pi runtime is executable .mjs without a declaration.
-    const { createPhoneAgentCloud } = await import('../../../../apps/mobile/runtime/phone-agent-cloud.mjs')
-    const phone = createPhoneAgentCloud({
-      supabaseUrl: TEST_CONTEXT.supabaseUrl, supabaseAnonKey: 'fixture-anon', ownerId: chat_id,
-    }, async () => undefined, async (input: string | URL | Request) => {
-      const url = new URL(input instanceof Request ? input.url : String(input))
-      expect(url.origin).toBe(TEST_CONTEXT.supabaseUrl)
-      expect(url.pathname).toBe('/rest/v1/rpc/sticker_reshare_as')
-      return response('sticker_reshare_as')
-    })
-    const phoneFault = () => phone.rpc('chat', 'sticker_reshare_as', {}).catch((error: unknown) => error)
-    const reuse = (room = chat_id) => client.callTool({ name: 'message_send',
-      arguments: { chat_id: room, reuse_sticker_from: `msg:${room === dm ? dmSource : source}`, text: 'Caption is not a substitute', to_user_ids: [] } })
     try {
-      const missingReuse = await reuse()
-      expect(missingReuse.isError).toBe(true)
-      expect(text(missingReuse)).toMatch(/Agent sticker reuse is unavailable.*No sticker or plain message was sent/)
-      expect(text(await reuse(dm))).toMatch(/same ordinary group/)
-      reportedFunction = 'sticker_reshare_as_v2'
-      const otherFailure = await reuse()
-      expect(otherFailure.isError).toBe(true)
-      expect(text(otherFailure)).toContain('sticker_reshare_as_v2')
-      expect(text(otherFailure)).not.toContain('sticker reuse is unavailable')
-      reportedFunction = ''
-      for (const alternative of [{ status: 404 }, { status: 404, code: 'PGRST205' }]) {
-        code = alternative.code
-        status = alternative.status
-        const original = await reuse()
-        expect(original.isError).toBe(true)
-        expect(text(original)).toContain(`command RPC HTTP ${status}: ${missing('sticker_reshare_as')}`)
-        expect(text(original)).not.toContain('sticker reuse is unavailable')
-      }
-      status = 500
-      code = 'PGRST202'
-      expect(JSON.parse(text(await reuse()))).toMatchObject({ status: 'uncertain' })
-      status = 404
-      const genuinePhoneFault = await phoneFault()
-      expect(genuinePhoneFault).toHaveProperty('expressionRpcFault', { status: 404, code: 'PGRST202',
-        rpc: 'sticker_reshare_as', message: missing('sticker_reshare_as') })
-      expect(expressionBackendError(genuinePhoneFault, 'sticker_reshare_as')).toMatchObject({
-        message: expect.stringContaining('Agent sticker reuse is unavailable'),
-      })
-      code = 'PGRST205'
-      const unrelatedPhoneFault = await phoneFault()
-      expect(unrelatedPhoneFault).toBeInstanceOf(Error)
-      expect(expressionBackendError(unrelatedPhoneFault, 'sticker_reshare_as')).toBe(unrelatedPhoneFault)
-      expect(attempted).toEqual(Array(7).fill('sticker_reshare_as'))
+      const result = await client.callTool({ name: 'message_send',
+        arguments: { chat_id: dm, reuse_sticker_from: `msg:${dmSource}`, text: 'Caption is not a substitute', to_user_ids: [] } })
+      expect(text(result)).toMatch(/same ordinary group/)
       expect(h.calls.inserts).toHaveLength(0)
       expect(h.attachmentRequests).toHaveLength(0)
-    } finally { await Promise.all([client.close(), phone.close()]) }
+    } finally { await client.close() }
   })
 
   test('retired built-in sticker requests cannot fall back to a send', async () => {
@@ -4827,10 +4769,8 @@ describe('message_send whisper (#6835)', () => {
   })
 
   // 普通发送的非成员拒绝(#849,#2383 起由库判)对悄悄话照样生效 —— 这是所有发送的规矩,不是悄悄话另加的。
-  test.each([
-    { code: 'GW001', message: 'whisper membership refusal without the recipient in its text', details: 'carol' },
-    { code: '23514', message: 'A whisper goes to a member of this chat: carol is not a member of 00000000-0000-4000-8000-000000000001' },
-  ])('whisper membership refusal ($code) names the recipient', async (error) => {
+  test('whisper membership refusal names the recipient', async () => {
+    const error = { code: '23514', hint: 'recipient_not_member', details: 'carol', message: 'whisper membership refusal without the recipient in its text' }
     const h = harness(['agent-1', 'alice'])
     h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify(error)) }
     const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })

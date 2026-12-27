@@ -60,6 +60,12 @@ export function waitingMessage(row: LifeView['pending']['items'][number], hold: 
   return row.state === 'queued' && (row.waits === true || row.held === true) && !lifeHoldIsFailure(hold);
 }
 
+/** What the queue above the composer lists of a session's view: every host feeds its timeline's queue with this. */
+export function waitingPrompts(view: Pick<LifeView, 'pending' | 'hold'>) {
+  return view.pending.items.filter(row => waitingMessage(row, view.hold))
+    .map(row => ({ id: row.messageId, text: row.text, origin: 'manual' as const, ...(row.queueEdit ? { queueEdit: row.queueEdit } : {}) }));
+}
+
 /**
  * The rows the conversation draws (`SessionTimeline.syncInserts`), oldest first: every row the host holds but the ones
  * waiting in the queue above the composer (`waitingMessage`), which are not sent yet.

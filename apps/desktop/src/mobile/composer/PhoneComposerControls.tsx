@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { readsKeyboardInset } from '@gugu/session-ui/react/primitives'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { IconButton } from '@/components/ui/IconButton'
@@ -46,7 +47,7 @@ export function PhoneComposerControlRow({ children, conversationKey, hideWithKey
   // hardware keyboard leaves the row; and the draft's focus, so a menu's search field keeps the row its menu grows from.
   const keyboardUp = useContext(PhoneViewportContext)?.keyboardVisible === true
   const drafting = useDraftFocus(hideWithKeyboard)
-  return <div className="gg-phone-composer-controls" data-phone-composer-controls="" hidden={empty || hideWithKeyboard && keyboardUp && drafting}>
+  return <div ref={readsKeyboardInset} className="gg-phone-composer-controls" data-phone-composer-controls="" hidden={empty || hideWithKeyboard && keyboardUp && drafting}>
     <div key={conversationKey} ref={row} className="gg-phone-composer-controls-items">{children}{draftKeys}</div>
   </div>
 }

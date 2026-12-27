@@ -1,6 +1,6 @@
 import { action, makeObservable, observable } from 'mobx';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ancestorsOf } from '@renderer/lib/layout/follow-box';
 import { onPanelRest, panelRest } from '@renderer/lib/layout/panel-track';
 
@@ -64,6 +64,11 @@ export function PaneDimensionProvider({
   // sits in changes with whatever is shown instead (an App page has no task list), and measuring that would
   // resize this page's terminals for a layout nobody sees. It measures again the moment it is shown.
   const shown = useContext(SurfaceShownContext);
+  // @@@decided-before-placed - resize observers are told in the order they were made, and one made in this render comes
+  // before those of the cuts under it: the tree is narrow or not before a cut is placed at its new width. ❌ made in the
+  // effect (after theirs): the root cut went side by side at that width first, and the page that then folded away kept it.
+  const resized = useRef<(entry: ResizeObserverEntry) => void>(() => {});
+  const [observer] = useState(() => new ResizeObserver(([entry]) => { if (entry) resized.current(entry); }));
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -90,9 +95,9 @@ export function PaneDimensionProvider({
     };
     // the size it is given, ❌ read again: an observer before it wrote styles this pass, so a read is a forced layout
     // per frame
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry && toCome() === null) commitMeasurement((last = entry.contentRect).width, last.height);
-    });
+    resized.current = (entry) => {
+      if (toCome() === null) commitMeasurement((last = entry.contentRect).width, last.height);
+    };
     observer.observe(el);
 
     // 初次测量发生在子组件 passive effect 之前；额外等待两帧，覆盖 provider 挂载后

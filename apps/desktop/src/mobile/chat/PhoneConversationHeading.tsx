@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CapsuleHalo } from '@renderer/features/tabs/tab-bar/capsule-halo'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { Avatar } from '@/components/Avatar'
+import { Avatar, TopicMark } from '@/components/Avatar'
 import { ChatManagementActions } from '@/components/chat/ChatManagementActions'
 import { Button } from '@/components/ui/Button'
 import { Popover } from '@/components/ui/Popover'
@@ -76,7 +76,7 @@ function ConversationChip({ name, label, identity, onOpen }: HeadingProps & { id
       <Popover.Positioner align={topic ? 'start' : 'center'} sideOffset={8} collisionPadding={12}>
         <Popover.Popup aria-label={label} className="gg-room-card">
           <div className="flex items-center gap-3">
-            {portrait(52)}
+            {topic ? <TopicMark sourceId={chat.source_chat_id} size={52} /> : portrait(52)}
             <div className="min-w-0">
               <strong className="block truncate">{title}</strong>
               {sourceName && <span className="block truncate text-xs text-[var(--muted-fg)]">{sourceName}</span>}

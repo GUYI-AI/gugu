@@ -1,0 +1,68 @@
+// Connecting to a typed server brings along what that server wears before sign-in.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import { BRAND_KEY, BRAND_POSTER_KEY, type StoredLook } from '../../../../../shared/brand-storage'
+import type { OwnServerHost } from '../../../../../shared/own-server'
+import { phoneOwnServerHost } from '@/mobile/own-server/installPhoneOwnServer'
+import { leaveAddress, openAddress, submitAddress, typeAddress } from '@/pages/login/ownServerStore'
+
+const seam = vi.hoisted(() => ({ serverLook: undefined as undefined | ((server: unknown) => Promise<unknown>), native: vi.fn(async () => {}) }))
+vi.mock('@gugu/edition/renderer', async original => {
+  const { edition } = await original<typeof import('@gugu/edition/renderer')>()
+  return { edition: { ...edition, login: { ...edition.login, get serverLook() { return seam.serverLook } } } }
+})
+vi.mock('@capacitor/core', async original => ({ ...await original<object>(), registerPlugin: () => ({ set: seam.native, clear: async () => {} }) }))
+
+const server = { url: 'https://gugu.example.com', anonKey: 'key' }
+const look: StoredLook = { brand: { name: 'Example', slogan: '', sloganEn: '', word: '', logo: null, logoDark: null, accent: null, emptyBare: false }, poster: 'data:image/webp;base64,AA==' }
+const probe = vi.fn<OwnServerHost['probe']>(async () => ({ ok: true, server }))
+const connect = vi.fn<OwnServerHost['connect']>(async () => ({ ok: true, server }))
+const host = globalThis as { guguOwnServerHost?: OwnServerHost }
+
+beforeEach(() => { host.guguOwnServerHost = { probe, connect, leave: vi.fn(async () => {}) } })
+afterEach(() => {
+  leaveAddress()
+  delete host.guguOwnServerHost
+  seam.serverLook = undefined
+  vi.clearAllMocks()
+  localStorage.clear()
+})
+
+/** The person types an address and presses connect. */
+async function join() {
+  openAddress()
+  typeAddress('gugu.example.com')
+  submitAddress()
+  await until('the server is connected to', () => connect.mock.calls.length === 1)
+}
+
+it('reads the server\u2019s look only once connect is pressed, and hands it over', async () => {
+  const read = vi.fn(async () => look)
+  seam.serverLook = read
+  openAddress()
+  typeAddress('gugu.example.com')
+  await until('the address has been checked', () => probe.mock.calls.length === 1)
+  expect(read).not.toHaveBeenCalled()
+  submitAddress()
+  await until('the server is connected to', () => connect.mock.calls.length === 1)
+  expect(read).toHaveBeenCalledExactlyOnceWith(server)
+  expect(connect).toHaveBeenCalledExactlyOnceWith(server.url, undefined, look)
+})
+
+it.each([
+  ['has no look', async () => null],
+  ['cannot be read', async () => { throw new Error('refused') }],
+])('connects all the same to a server that %s', async (_case, read) => {
+  seam.serverLook = read
+  await join()
+  expect(connect).toHaveBeenCalledExactlyOnceWith(server.url)
+})
+
+it('is stored by the phone before the page is loaded again, and taken back if the switch fails', async () => {
+  vi.spyOn(window, 'fetch').mockResolvedValue(Response.json({ service: 'gugu', anonKey: 'key' }))
+  localStorage.setItem(BRAND_KEY, '"before"')
+  seam.native.mockRejectedValueOnce(new Error('native refused'))
+  await expect(phoneOwnServerHost.connect(server.url, undefined, look)).rejects.toThrow('native refused')
+  expect(localStorage.getItem(BRAND_KEY)).toBe('"before"')
+  expect(localStorage.getItem(BRAND_POSTER_KEY)).toBeNull()
+})

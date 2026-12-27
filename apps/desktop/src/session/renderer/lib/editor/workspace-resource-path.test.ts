@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOutsideWorkspace, resolveWorkspaceResourcePath } from './workspace-resource-path';
+import { resolveWorkspaceResourcePath } from './workspace-resource-path';
 
 const workspacePath = '/repo';
 
@@ -192,18 +192,5 @@ describe('resolveWorkspaceResourcePath · 工作区内的文档不受影响', ()
         resourcePath: 'file:///repo/assets/a.png',
       })
     ).toBe('/repo/assets/a.png');
-  });
-});
-
-describe('isOutsideWorkspace', () => {
-  it('分得清圈里圈外', () => {
-    expect(isOutsideWorkspace('/repo', '/repo/a.html')).toBe(false);
-    expect(isOutsideWorkspace('/repo', '/tmp/a.html')).toBe(true);
-    // 前缀像但不是同一个目录 —— `/repo2` 不在 `/repo` 里。
-    expect(isOutsideWorkspace('/repo', '/repo2/a.html')).toBe(true);
-  });
-
-  it('工作区未知时按圈内处理,走更保守的读取路径', () => {
-    expect(isOutsideWorkspace(undefined, '/tmp/a.html')).toBe(false);
   });
 });

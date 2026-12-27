@@ -8,57 +8,31 @@ one of four shapes:
 - Stream directly: use a client `snapshot()`/`attach()` handle with no local store,
   for example PTY output written straight into xterm.
 - Forward: pass client handles or subtrees to `createController()` so a hop stays stateless.
-- Replica: wrap a client handle to hold local state, share upstream subscriptions, and
-  serve downstream clients.
+- Replica: wrap a client handle to hold local state and serve it downstream.
 
-Every replica manager has the same lifecycle shape:
+## State Replicas
 
-```ts
-const lease = replica.acquire(key);
-const instance = await lease.ready();
-await lease.release();
-await replica.dispose();
-```
-
-`acquire()` increments the ref count for that key. The first lease opens the
-upstream subscription, concurrent leases share it, and the last release starts
-the optional `retentionMs` timer. `peek(key)` returns a warm instance while it is
-retained.
-
-## Model Replicas
-
-Live models are exposed only through `liveModel()`. A
-`LiveModelReplica` follows a live model client handle and yields a `ReplicaInstance`:
+`ReplicaState` follows one live model member through its client handle:
 
 ```ts
+import { ReplicaState } from '@gugu/session-wire';
 import { createImmutableMobxStore } from '@gugu/session-wire/util/mobx';
 
-const conversations = createLiveModelReplica(api.conversation, contractClient.conversation, {
-  retentionMs: 30_000,
-  stores: {
-    state: () => createImmutableMobxStore(),
-  },
-  onChange: {
-    state: (value, meta) => console.log(value, meta.kind),
-  },
+const state = new ReplicaState(contractClient.conversation.state({ conversationId: 'demo' }, 'state'), {
+  store: createImmutableMobxStore(),
+  onChange: (value, meta) => console.log(value, meta.kind),
 });
 
-const lease = sessions.acquire({ conversationId: 'demo' });
-const conversation = await lease.ready();
-
-const updated = await conversation.mutations.setTitle({ title: 'Replicated' });
-await updated.settled;
-console.log(conversation.states.state.current());
+await state.ready;
+console.log(state.current());
+await state.dispose();
 ```
 
-`ReplicaInstance.states` contains one `ReplicaState` per contract member.
-`ReplicaState` follows upstream snapshots and updates, stores current state in a
-pluggable `StateStore`, and re-emits updates in a replica-local cursor space. If
-no store is supplied, the replica uses the plain immutable store.
-MobX consumers can pass stores per liveState through `stores`. Use
+It follows upstream snapshots and updates, stores current state in a pluggable
+`StateStore`, and re-emits updates in a replica-local cursor space. If no store is
+supplied, the replica uses the plain immutable store. MobX consumers can pass
 `createImmutableMobxStore()` for snapshot/reference consumers such as
-`useSyncExternalStore`, or `createReactiveMobxStore()` for `observer` components
-that benefit from property-level MobX tracking.
+`useSyncExternalStore`.
 
 A `ReplicaState` or `ReplicaLog` whose `ready` rejects (the snapshot failed —
 `NOT_FOUND` for a keyed instance that does not exist yet or any more,
@@ -70,33 +44,27 @@ reconnect and start delivering to a replica nobody reads. To retry, construct a
 new replica. A caller that builds several replicas at once still owns disposing
 the ones that did become ready when it gives up on the set.
 
-Mutation helpers return `{ result, settled }`. On success, the replica translates
-upstream cursors to local cursors before returning them to downstream clients, so
-both local UI and served clients settle against the same local state.
-
 ## Log Replicas
 
-Use a `LiveLogReplica` when a process needs a local retained text buffer or wants
+Use a `ReplicaLog` when a process needs a local retained text buffer or wants
 to serve log output downstream:
 
 ```ts
-import { createMobxLogStore } from '@gugu/session-wire/util/mobx';
+import { ReplicaLog } from '@gugu/session-wire';
 
-const outputs = createLiveLogReplica(api.ptyOutput, contractClient.ptyOutput, {
-  retentionMs: 10_000,
+const output = new ReplicaLog(contractClient.ptyOutput.handle({ sessionId }), {
   maxBufferBytes: 1024 * 1024,
-  store: () => createMobxLogStore(),
 });
 
-const lease = outputs.acquire({ sessionId });
-const output = await lease.ready();
+await output.ready;
 output.onAppend((chunk) => index(chunk));
 console.log(output.text());
+await output.dispose();
 ```
 
 Without a custom sink, the log replica keeps an eager internal `LiveLog` buffer
 that is readable through `text()` and can serve downstream clients. With a custom
-sink, the sink owns storage: readable `LogStore`s expose `text()`, while
+`store`, the sink owns storage: readable `LogStore`s expose `text()`, while
 write-only `LogSink`s (for example xterm scrollback) support reset/append without
 allocating a duplicate string buffer.
 
@@ -110,49 +78,15 @@ const detach = await output.attach((update) => {
 });
 ```
 
-## Job Replicas
-
-`LiveJobReplica` wraps a live job client handle. It forwards `start()` and `cancel()`,
-materializes job state by `jobId`, and keeps terminal state readable under lease
-or retention:
-
-```ts
-import { createImmutableMobxStore } from '@gugu/session-wire/util/mobx';
-
-const jobs = createLiveJobReplica(api.build, contractClient.build, {
-  retentionMs: 30_000,
-  store: () => createImmutableMobxStore(),
-});
-
-const lease = await jobs.start({ target: 'desktop' });
-const job = await lease.ready();
-job.onProgress((progress) => console.log(progress.step));
-console.log(await job.result);
-
-await lease.release();
-
-const late = jobs.acquire(job.jobId);
-console.log((await late.ready()).getState());
-```
-
-When a job reaches `succeeded`, `failed`, or `cancelled`, the replica detaches
-from the upstream live topic but retains the local terminal state while leases or
-`retentionMs` keep it warm.
-The job replica also supports a pluggable reset/current `JobStore`, so
-`getState()` can be observable. The internal `LiveState` used for downstream
-serving is created only if `snapshot()` or `subscribe()` is requested.
-
 ## Serving Replicas
 
-Replicas can be passed directly into `createController()`:
+`ReplicaState` and `ReplicaLog` are `LiveSource`s, so a live log resolver can
+return one:
 
 ```ts
-const upstream = client(api, connect(sshTransport));
-
 const controller = createController(api, {
-  session: createLiveModelReplica(api.conversation, upstream.conversation),
-  ptyOutput: upstream.ptyOutput, // forward bytes without buffering
-  build: createLiveJobReplica(api.build, upstream.build),
+  ptyOutput: (key) => outputs.get(key.sessionId),
+  build: upstream.build, // forward without local state
 });
 ```
 

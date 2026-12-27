@@ -4,11 +4,13 @@ import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, isValidExtensionId } from '@shared/extensions/manifest';
 import { isWorkspace, workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { appSessionPane, log, notificationFocus, notificationPreferences, sessionActions, sessionHostLocale } from '../session-extension-services';
 import { systemNotificationsUsable } from '../agent-hooks/system-notifications';
 import { appsService, windowAppSelection } from './apps-root';
 import { parse, showAgentBanner, showAppBanner, type BannerOpen } from './app-notifications';
 import type { deliverToApp } from './app-surface-events';
+import { screenOf } from '../../../../../shared/device-kind';
 
 const id = z.string().min(1);
 const target = z.discriminatedUnion('kind', [
@@ -28,12 +30,6 @@ const agentBanner = banner.pick({ title: true, body: true, silent: true });
 type AgentBanner = z.infer<typeof agentBanner>;
 type Deliver = (...args: Parameters<typeof deliverToApp>) => void;
 type Selection = ReturnType<typeof windowAppSelection>;
-type Call = (input: unknown) => Promise<unknown>;
-let remote: Call | null = null;
-
-export function setNotificationWindow(call: Call): void {
-  remote = call;
-}
 
 const byTag = new Map<string, ReturnType<typeof showAppBanner>>();
 
@@ -120,6 +116,8 @@ const request = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('clicked'), id }),
 ]);
 
+export type NotificationRequest = z.infer<typeof request>;
+
 export async function answerNotificationWindow(input: unknown, account: string): Promise<unknown> {
   const selection = windowAppSelection();
   if (!selection || !account || selection.accountId !== account) throw new Error('This window is not showing that account');
@@ -141,9 +139,9 @@ export async function answerNotificationWindow(input: unknown, account: string):
 }
 
 async function notifyInWindow(input: Banner, deliver: Deliver) {
-  const call = remote;
+  const call = windowAsker('appNotification');
   if (!call) {
-    if (process.env.GUGU_SERVER_MODE === '1' || accountProcessModeOn()) throw new Error('No window is serving App notifications');
+    if (screenOf() !== 'here' || accountProcessModeOn()) throw new Error('No window is serving App notifications');
     return { ...await show(input, windowAppSelection(), deliver), remote: false };
   }
   const result = receipt.parse(await call({ kind: 'show', banner: input }));
@@ -156,12 +154,12 @@ async function notifyInWindow(input: Banner, deliver: Deliver) {
  * caller opens the session then: the account knows it, not the window. Nothing on a Gugu server, which has no screen.
  */
 export async function agentBannerClicked(input: AgentBanner): Promise<boolean> {
-  const call = remote;
+  const call = windowAsker('appNotification');
   if (call) {
     const { id: shown } = receipt.parse(await call({ kind: 'agent', banner: input }));
     return z.boolean().parse(await call({ kind: 'clicked', id: shown }));
   }
-  if (process.env.GUGU_SERVER_MODE === '1') return false;
+  if (screenOf() !== 'here') return false;
   return (await raiseAgent(input, windowAppSelection())).clicked;
 }
 

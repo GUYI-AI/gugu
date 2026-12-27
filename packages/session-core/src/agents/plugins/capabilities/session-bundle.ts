@@ -644,7 +644,6 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
    *    就算托管」的隐式推导,而 tsc 与测试全绿 —— 那正是本票要根除的形状。
    */
   injectionMode: z.enum(['runtime', 'managed-config-root']),
-  projectSettings: z.array(z.string().min(1)),
 }).superRefine((descriptor, ctx) => {
   // 两个声明不得互相矛盾。建在 schema 上而不是只放考卷里:每一家 definePlugin 的必经之路。
   const managed = descriptor.injectionMode === 'managed-config-root';

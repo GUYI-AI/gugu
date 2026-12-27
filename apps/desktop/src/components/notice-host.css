@@ -214,7 +214,7 @@
   background: color-mix(in srgb, var(--fg) 6%, transparent);
   color: var(--text-secondary);
 }
-.gg-notification-mark > img { width: 100%; height: 100%; border-radius: 50%; }
+.gg-notification-mark > img { width: 100%; height: 100%; object-fit: contain; border-radius: 50%; }
 /* 咕咕的黑底标志在深色下分不出边。 */
 [data-theme='dark'] .gg-notification-mark[data-gugu] { box-shadow: 0 0 0 1px var(--border); }
 /* 几个智能体合起来的脸:两张小的,占一个头像的位置,前一张用所在的底色隔开。 */

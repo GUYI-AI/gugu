@@ -3,6 +3,7 @@ import { posix } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { screenOf } from '../../../../apps/desktop/shared/device-kind'
 
 function install(options: { packaged?: boolean; profile?: boolean; platform?: string; env?: Record<string, string> } = {}) {
   const showMessageBox = vi.fn(async () => ({ response: 1 }))
@@ -27,6 +28,7 @@ function install(options: { packaged?: boolean; profile?: boolean; platform?: st
     webAuthnKeychainGroup: (value: string | null) => value ? 'app.keychain.group' : null,
     process: { platform: options.platform ?? 'darwin', execPath: '/app/MacOS/Gugu', env: options.env ?? {} },
     createLogger: () => ({ info: vi.fn(), warn: vi.fn() }),
+    screenOf: () => screenOf({ GUGU_DEVICE_KIND: 'server', ...options.env }),
     hostCopy: () => ({ webAuthn: { touchIdReason: reason, chooseAccount: reason } }),
     loadEmdashBridge: () => ({ emdashVisibleHostOfPage }),
     BrowserWindow: { fromWebContents },

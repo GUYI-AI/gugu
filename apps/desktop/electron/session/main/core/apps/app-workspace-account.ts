@@ -1,6 +1,7 @@
 import type { PageCall } from './app-page-link';
 import type { AgentSessionContext } from './app-agent-context';
 import { windowAppSelection } from './apps-root';
+import type { DraftCall, DraftReply } from '@shared/core/editor/draft';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 
 export type AppAccountRequest =
@@ -13,7 +14,7 @@ export type AppAccountRequest =
   | { kind: 'folder'; accountId: string; deviceId: string; path: string }
   | { kind: 'session'; accountId: string; sessionId: string; includeAgent: boolean }
   | { kind: 'passwordRun'; accountId: string; requestId: string; sessionId: string; start: boolean }
-  | { kind: 'draft'; accountId: string; workspace: string; id: string; text?: string | null };
+  | { kind: 'draft'; accountId: string; workspace: string; id: string; call: DraftCall };
 
 type Request = (request: AppAccountRequest) => Promise<unknown>;
 let request: Request | null = null;
@@ -50,7 +51,7 @@ export function windowWorkspaceRequest() {
     /** Why this session may not run the password_run it asked for, or null (password-vault/account-runs.ts). */
     passwordRun: (run: { requestId: string; sessionId: string; start: boolean }) =>
       ask({ kind: 'passwordRun', accountId, ...run }) as Promise<string | null>,
-    draft: (workspace: string, id: string, text: unknown) =>
-      ask({ kind: 'draft', accountId, workspace, id, ...(text === undefined ? {} : { text: text === null ? null : String(text) }) }) as Promise<string | null | void>,
+    draft: (workspace: string, id: string, call: DraftCall) =>
+      ask({ kind: 'draft', accountId, workspace, id, call }) as Promise<DraftReply>,
   };
 }

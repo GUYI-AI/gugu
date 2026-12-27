@@ -265,22 +265,6 @@ export const isErr = <T, E>(r: Result<T, E>): r is Err<E> => !r.success;
 // Promise<Result>, or a function returning either. Single source of truth.
 // ---------------------------------------------------------------------------
 
-export type DataOf<R> = R extends (...args: any[]) => infer Ret
-  ? DataOf<Ret>
-  : R extends Promise<infer V>
-    ? DataOf<V>
-    : R extends Ok<infer T>
-      ? T
-      : never;
-
-export type ErrorOf<R> = R extends (...args: any[]) => infer Ret
-  ? ErrorOf<Ret>
-  : R extends Promise<infer V>
-    ? ErrorOf<V>
-    : R extends Err<infer E>
-      ? E
-      : never;
-
 // ---------------------------------------------------------------------------
 // Free-function combinators — operate on plain objects, identical before and
 // after IPC, no wrapper overhead.
@@ -298,22 +282,12 @@ export const mapErr = <T, E, F>(r: Result<T, E>, f: (e: E) => F): Result<T, F> =
 export const andThen = <T, U, E, F>(r: Result<T, E>, f: (v: T) => Result<U, F>): Result<U, E | F> =>
   r.success ? f(r.data) : r;
 
-/** Chain a fallible async operation. Short-circuits on the first Err. */
-export const andThenAsync = async <T, U, E, F>(
-  r: Result<T, E>,
-  f: (v: T) => Promise<Result<U, F>>
-): Promise<Result<U, E | F>> => (r.success ? f(r.data) : r);
-
 /** Recover from an error by providing an alternative Result. */
 export const orElse = <T, E, F>(r: Result<T, E>, f: (e: E) => Result<T, F>): Result<T, F> =>
   r.success ? r : f(r.error);
 
 /** Unwrap the success value or return a fallback. */
 export const unwrapOr = <T, E>(r: Result<T, E>, fallback: T): T => (r.success ? r.data : fallback);
-
-/** Unwrap the success value or compute a fallback from the error. */
-export const unwrapOrElse = <T, E>(r: Result<T, E>, f: (e: E) => T): T =>
-  r.success ? r.data : f(r.error);
 
 /** Run a side-effect on success without altering the Result. */
 export const tap = <T, E>(r: Result<T, E>, f: (v: T) => void): Result<T, E> => {
@@ -325,31 +299,6 @@ export const tap = <T, E>(r: Result<T, E>, f: (v: T) => void): Result<T, E> => {
 export const tapErr = <T, E>(r: Result<T, E>, f: (e: E) => void): Result<T, E> => {
   if (!r.success) f(r.error);
   return r;
-};
-
-// ---------------------------------------------------------------------------
-// Aggregation
-// ---------------------------------------------------------------------------
-
-/** Fail-fast: returns the first Err encountered, otherwise all data as an array. */
-export const sequence = <T, E>(results: readonly Result<T, E>[]): Result<T[], E> => {
-  const data: T[] = [];
-  for (const r of results) {
-    if (!r.success) return r;
-    data.push(r.data);
-  }
-  return ok(data);
-};
-
-/** Collect-all: gathers every error instead of stopping at the first. */
-export const sequenceAll = <T, E>(results: readonly Result<T, E>[]): Result<T[], E[]> => {
-  const data: T[] = [];
-  const errors: E[] = [];
-  for (const r of results) {
-    if (r.success) data.push(r.data);
-    else errors.push(r.error);
-  }
-  return errors.length > 0 ? err(errors) : ok(data);
 };
 
 // ---------------------------------------------------------------------------
@@ -377,47 +326,6 @@ export const tryCatchAsync = async <T, E = SerializedError>(
     return err(onError(e));
   }
 };
-
-// ---------------------------------------------------------------------------
-// Generator do-notation — write happy-path code that auto-short-circuits.
-//
-// Usage:
-//   const result = gen(function* () {
-//     const a = yield* unwrapGen(stepOne());
-//     const b = yield* unwrapGen(stepTwo(a));
-//     return { a, b };
-//   });
-// ---------------------------------------------------------------------------
-
-export function* unwrapGen<T, E>(r: Result<T, E>): Generator<Err<E>, T, any> {
-  if (r.success) return r.data;
-  yield r;
-  // Unreachable: the generator is never resumed after yielding an Err.
-  throw new Error('unreachable');
-}
-
-export function gen<T, E>(body: () => Generator<Err<E>, T, any>): Result<T, E> {
-  const it = body();
-  const step = it.next();
-  return step.done ? ok(step.value) : step.value;
-}
-
-export async function* unwrapGenAsync<T, E>(
-  r: Result<T, E> | Promise<Result<T, E>>
-): AsyncGenerator<Err<E>, T, any> {
-  const awaited = await r;
-  if (awaited.success) return awaited.data;
-  yield awaited;
-  throw new Error('unreachable');
-}
-
-export async function genAsync<T, E>(
-  body: () => AsyncGenerator<Err<E>, T, any>
-): Promise<Result<T, E>> {
-  const it = body();
-  const step = await it.next();
-  return step.done ? ok(step.value) : step.value;
-}
 
 // ---------------------------------------------------------------------------
 // Opt-in fluent wrappers — local chaining sugar; never appear in wire/return
@@ -549,12 +457,5 @@ export function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<
     const onAbort = () => reject(signal.reason);
     signal.addEventListener('abort', onAbort, { once: true });
     promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
-}
-
-export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Operation timed out after ${ms}ms`)), ms);
-    promise.then(resolve, reject).finally(() => clearTimeout(timer));
   });
 }

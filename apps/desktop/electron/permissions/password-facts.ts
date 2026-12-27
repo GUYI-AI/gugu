@@ -1,5 +1,4 @@
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { canonicalJson } from './operation'
 
 /** Host-owned generation and live revocation. A boolean or serialized assertion cannot qualify. */
 export interface LivePasswordFact<T> {
@@ -8,7 +7,7 @@ export interface LivePasswordFact<T> {
   readonly signal: AbortSignal
   assertCurrent(): void
 }
-type Code = 'password_permission_unavailable' | 'password_permission_denied' | 'password_target_invalid'
+type Code = 'password_permission_unavailable' | 'password_permission_denied'
 export class PasswordPermissionError extends Error {
   constructor(readonly code: Code) { super(code); this.name = 'PasswordPermissionError' }
 }
@@ -34,20 +33,6 @@ export class PasswordFactWindow {
     }
   }
   bind(check: () => void): void { this.checks.push(check); this.assertCurrent() }
-
-  capture<T>(fact: LivePasswordFact<T>): T {
-    if (!fact.generation.trim()) throw passwordUnavailable()
-    const generation = fact.generation, revoked = fact.signal, verify = fact.assertCurrent.bind(fact)
-    const value = canonicalJson(fact.value)
-    this.currentSignal = anySignal([this.currentSignal, revoked])
-    const matches = () => fact.generation === generation && fact.signal === revoked && !revoked.aborted && canonicalJson(fact.value) === value
-    this.bind(() => {
-      if (!matches()) throw passwordUnavailable()
-      verify()
-      if (!matches()) throw passwordUnavailable()
-    })
-    return fact.value
-  }
 
   async read<T>(reader: (signal: AbortSignal) => Promise<T>): Promise<T> {
     this.assertCurrent()

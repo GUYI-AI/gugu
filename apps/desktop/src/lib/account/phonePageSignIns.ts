@@ -4,6 +4,7 @@ import type { ListedPageSignIn, PageSpace } from '../../../shared/account-proces
 import { androidPushReleaseEntry, iosPushReleaseEntry, phoneSignInsEntry } from '@/platform/mobileRuntimeRegistry'
 import { phoneSignInSecrets } from '../supabase'
 import { rendererLogger } from '../log'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { releasePhoneHost } from './phoneHostAuth'
 
 /**
@@ -15,7 +16,7 @@ import { releasePhoneHost } from './phoneHostAuth'
  */
 const INDEX = 'gugu.phoneSignIns.v1'
 /** `email` is there once a sign-in is kept; a space can be said before that. */
-type Row = { email?: string | null; space?: PageSpace; signedOut?: true }
+type Row = { email?: string | null; space?: PageSpace; signedOut?: true; disabled?: true }
 const log = rendererLogger('accounts/phone-sign-ins')
 
 const rows = (): Record<string, Row> => JSON.parse(localStorage.getItem(INDEX) ?? '{}') as Record<string, Row>
@@ -25,7 +26,7 @@ async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  next[id] = { space: next[id]?.space, email: session.user.email ?? null }
+  next[id] = { space: next[id]?.space, email: accountEmail(session.user.email) || null }
   save(next)
 }
 
@@ -38,20 +39,29 @@ export const phonePageSignIns = {
     save(next)
   },
   async list(): Promise<ListedPageSignIn[]> {
-    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null, signedOut: row.signedOut === true }])
+    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null, signedOut: row.signedOut === true, ...(row.disabled ? { disabled: row.disabled } : {}) }])
   },
-  /** The server ended this account's sign-in: its tokens go, its row stays and says so (a new `keep` clears that). */
-  async lost(accountId: string): Promise<void> {
+  /**
+   * The server ended this account's sign-in: its tokens go, its row stays and says so, and says `disabled` when the server
+   * answered that about the account (a new `keep` clears both).
+   */
+  async lost(accountId: string, disabled = false): Promise<void> {
     await phoneSignInSecrets.remove(accountId)
     const next = rows()
     if (next[accountId]?.email === undefined) return
-    next[accountId] = { ...next[accountId], signedOut: true }
+    next[accountId] = { ...next[accountId], signedOut: true, ...(disabled ? { disabled } : {}) }
     save(next)
   },
   async describe(accountId: string, space: PageSpace): Promise<void> {
     const next = rows()
     next[accountId] = { ...next[accountId], space }
     save(next)
+  },
+  /** The sign-in of a kept account not shown was renewed (sessionCoordinator.enterThrough). */
+  async renewed(accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> {
+    // One signed out or forgotten meanwhile stays so.
+    if (await phoneSignInSecrets.get(accountId) === null) return
+    await phoneSignInSecrets.write(accountId, JSON.stringify({ access_token: tokens.access_token, refresh_token: tokens.refresh_token }))
   },
   async open(accountId: string): Promise<{ access_token: string; refresh_token: string } | null> {
     const kept = await phoneSignInSecrets.get(accountId)

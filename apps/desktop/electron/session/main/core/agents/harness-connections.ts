@@ -593,11 +593,10 @@ export async function codexTerminalSignedIn(env: Record<string, string | undefin
   return Boolean(usableCodexIdentity(auth)) || typeof auth?.OPENAI_API_KEY === 'string' && auth.OPENAI_API_KEY.trim() !== '';
 }
 
-function codexSlotPaths(_env?: Record<string, string | undefined>): CodexAuthSlotPaths {
+function codexSlotPaths(): CodexAuthSlotPaths {
   return {
     nativeRoot: managedConfigRoot('codex'),
     vaultRoot: (id) => vaultRoot('codex', id),
-    backupDir: dataPath(app.getPath('userData'), 'harness-connections', 'codex', 'unrecognized-sign-ins'),
     liveStateFile: dataPath(app.getPath('userData'), 'harness-connections', 'codex', 'managed-live-account.json'),
   };
 }

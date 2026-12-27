@@ -241,7 +241,10 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // page's session's; one the sheet does not list ticks nothing. Refused with `to`, with a draft of `refs` and without `my-agent`
 // offered. `gugu.pickAgent({ preselect })` now refuses an empty or non-string one it used to ignore. An older host ignores
 // `dispatch`'s and ticks the session's agent.
-export const EXTENSION_API_VERSION = 85;
+// 86 (unsaved-draft.ts): `files.draft(file, text, { base })` keeps the file's text the edits were typed against,
+// `files.draftWithBase(file)` reads both, and `codemirror.unsavedDraft` is how gugu's own editors keep a draft. An older host
+// has neither member.
+export const EXTENSION_API_VERSION = 86;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -928,10 +931,6 @@ export const BRIDGE_VERBS = {
   projectionClosed: { needs: 'agents:tools', hosts: ['program'] },
   projectionInputResult: { needs: 'agents:tools', hosts: ['program'] },
   projectionWatch: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaOpen: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaAnswer: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaSign: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaClose: { needs: 'agents:tools', hosts: ['page'] },
   projectionUnwatch: { needs: 'agents:tools', hosts: ['page'] },
   projectionSend: { needs: 'agents:tools', hosts: ['page'] },
   /** The App's own sandboxed page, in the host's dialog shell. No new authority or per-call consent. */

@@ -70,7 +70,7 @@ export const electronPlatform: AppPlatform = {
     resumeAgentsAfterAccountClosure: resumeDesktopAgentsAfterAccountClosure,
   }),
   kind: 'electron',
-  documentTitle: '咕咕 Desktop',
+  documentTitleSuffix: ' Desktop',
   authCallbacks: electronAuthCallbacks,
   watchOpenedLinks: watchElectronOpenedLinks,
   subscribeOpenedLinks: subscribeElectronOpenedLinks,
@@ -257,7 +257,9 @@ export const electronPlatform: AppPlatform = {
   listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
   describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
   openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
+  forgetPageSignIn: globalThis.window?.electronAPI?.forgetPageSignIn,
   lostPageSignIn: globalThis.window?.electronAPI?.lostPageSignIn,
+  renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
   leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()

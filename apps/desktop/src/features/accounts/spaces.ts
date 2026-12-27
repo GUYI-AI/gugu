@@ -1,5 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { edition } from '@gugu/edition/renderer'
 import type { ListedPageSignIn, PageSpace } from '../../../shared/account-process-mode'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { platform } from '@/platform'
 import { rendererLogger } from '@/lib/log'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
@@ -12,11 +14,18 @@ import { sessionCoordinator } from '@/lib/sessionCoordinator'
 export type Space = {
   accountId: string
   kind: PageSpace['kind']
-  /** The organization's name; null for a personal account (and for one whose page has not said yet: its email shows). */
+  /** The organization's name; null for a personal account (and for one whose page has not said yet). */
   name: string | null
+  /** The address the person knows it by, the only one a row shows; null when there is none. */
   email: string | null
+  /** PageSpace.address as its page said it: what signing this account in again is filled in with. */
+  address?: string
   /** The server ended its sign-in (kept with the row): it needs signing in again. */
   signedOut: boolean
+  /** Signing it in again was answered that the account is disabled: the row says so and can only be removed. */
+  disabled?: true
+  /** This device has no sign-in for it that works, and another account kept here can enter it: which, and by what word. */
+  through?: { accountId: string; key: string }
 }
 
 const log = rendererLogger('accounts/spaces')
@@ -29,10 +38,21 @@ const ordered = (a: Space, b: Space) => (a.kind === b.kind ? 0 : a.kind === 'per
   || (a.name ?? a.email ?? a.accountId).localeCompare(b.name ?? b.email ?? b.accountId)
 
 function publish(): void {
-  snapshot = listed.map(row => ({
+  const rows = new Map<string, Space>(listed.map(row => [row.accountId, {
     accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'organization' ? row.space.name : null,
-    email: row.email, signedOut: row.signedOut,
-  })).sort(ordered)
+    email: row.space?.address ?? (accountEmail(row.email) || null), address: row.space?.address, signedOut: row.signedOut, disabled: row.disabled,
+  }]))
+  // What the accounts kept here can enter, one row a space: a sign-in of its own kept here comes first.
+  for (const via of edition.me.enterSpace ? listed : []) {
+    if (via.signedOut) continue
+    for (const { accountId, name, key } of via.space?.reach ?? []) {
+      const through = { accountId: via.accountId, key }
+      const own = rows.get(accountId)
+      if (!own) rows.set(accountId, { accountId, kind: 'organization', name, email: null, signedOut: false, through })
+      else if (own.signedOut) rows.set(accountId, { ...own, signedOut: false, disabled: undefined, through })
+    }
+  }
+  snapshot = [...rows.values()].sort(ordered)
   for (const listener of [...listeners]) listener()
 }
 
@@ -48,12 +68,23 @@ export const spaces = {
   subscribe(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener) },
   getSnapshot: (): readonly Space[] => snapshot,
   /**
-   * Shows that account (sessionCoordinator.switchAccount): the one shown now stays signed in. 'kept' when the person stays; 'needs-sign-in' when this
-   * device can no longer sign it in; its row says so until it is signed in again.
+   * Shows that account (sessionCoordinator.switchAccount, or enterThrough for one this device has no sign-in for): the
+   * one shown now stays signed in. 'kept' when the person stays; 'needs-sign-in' when this device can no longer sign in
+   * the account it would use (the row's own, or the one it is entered through), whose row then says so.
    */
   async switchTo(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
-    const result = await sessionCoordinator.switchAccount(accountId)
+    const through = () => snapshot.find(space => space.accountId === accountId)?.through
+    const enter = ({ accountId: via, key }: NonNullable<Space['through']>) =>
+      sessionCoordinator.enterThrough(via, accessToken => edition.me.enterSpace!(key, accessToken))
+    const before = through()
+    let result = before ? await enter(before) : await sessionCoordinator.switchAccount(accountId)
     await spaces.refresh()
+    // Its own sign-in turned out to be over on this very click, and another account kept here can enter it.
+    const after = through()
+    if (result === 'needs-sign-in' && !before && after) {
+      result = await enter(after)
+      await spaces.refresh()
+    }
     return result
   },
   /** The shown account's page says what it is, for its row while another is shown. */

@@ -89,8 +89,6 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
     };
   },
   asMounted: (store: { mountedProject?: unknown } | undefined) => store?.mountedProject,
-  mountedProjectData: (store: { mountedProject?: { data?: unknown } } | undefined) =>
-    store?.mountedProject?.data ?? null,
   projectDisplayName: (store: { name?: string } | undefined) => store?.name,
   projectViewKind: () => 'ready',
   getProjectManagerStore: () => ({ projects: new Map() })

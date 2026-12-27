@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { ListColumnToggle } from '@/components/PanelToggleButtons';
-import { publishPanelToggle } from '@/lib/panelToggles';
 import { TITLEBAR_ACTION_ICON_SIZE_PX } from '@/lib/window-chrome';
 import { InnerHeadRowLayout, InnerSidebarFoldButton } from '@renderer/features/sidebar/inner-sidebar-parts';
 import { ShellRestoreLane } from '@renderer/lib/components/titlebar/shell-restore-lane';
@@ -20,7 +18,6 @@ import '@renderer/index.css';
  */
 
 let harness: ReturnType<typeof createReactHarness>;
-let unpublish: () => void = () => {};
 beforeEach(async () => {
   await page.viewport(1000, 400);
   document.documentElement.dataset.platform = 'mac';
@@ -28,13 +25,11 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness?.cleanup();
-  unpublish();
   delete document.documentElement.dataset.platform;
   delete document.documentElement.dataset.theme;
 });
 
 it('the collapse and expand buttons sit on one line, the head band\'s middle, and are the same size', async () => {
-  unpublish = publishPanelToggle('column:inner', { open: false, label: '展开内层栏', toggle: () => {} });
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'flex-start' }}>
@@ -50,7 +45,7 @@ it('the collapse and expand buttons sit on one line, the head band\'s middle, an
           <TabStripShell reserveShellRestoreLane>
             <TabSlot><TabChip isActive isFocusedPane label="产品讨论群" /></TabSlot>
           </TabStripShell>
-          <ShellRestoreLane><ListColumnToggle slot="column:inner" /></ShellRestoreLane>
+          <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={() => {}} /></ShellRestoreLane>
         </div>
       </SessionLocalizationProvider>
     </div>

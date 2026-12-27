@@ -1,4 +1,4 @@
-import { changePhoneConversationQueue } from './phone-conversation-queue.mjs'
+import { changePhoneConversationQueue, phoneAgentLifeView } from './phone-conversation-queue.mjs'
 import { randomUUID } from 'node:crypto'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { SessionInputAdmissionError } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
@@ -69,7 +69,7 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
         await verifyAgent(agent.agentUserId)
         // The person's words; the files sent with them are linked in them (`fileLinkLines`).
         fresh = true
-        await admit({ id, agentUserId: agent.agentUserId, clientMessageId: clientId, inputFingerprint: fingerprint, prompt: text.trim(), ...(annotations.length ? { annotations: structuredClone(annotations) } : {}), route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
+        await admit({ id, agentUserId: agent.agentUserId, clientMessageId: clientId, inputFingerprint: fingerprint, prompt: text.trim(), ...(annotations.length ? { annotations: structuredClone(annotations) } : {}), route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' }, ...(input.steerIfBusy ? { steerIfBusy: true } : {}) })
       }
       return { accepted: true, messageId: id, admission: 'accepted' }
     })()
@@ -79,12 +79,12 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     // An insert: the phone agent takes nothing mid-reply, so its running turn stops and this input goes next (send now on
     // the waiting input it just became). It is already in custody, so a failed stop is logged, not reported as a failed send.
     // Once, on its first admission: a retry of the same input confirms custody and stops nothing (as the iOS host).
-    if (fresh && input.steerIfBusy) await interruptForInsert(sessionId, id)
+    if (fresh && input.steerIfBusy) await interruptForInsert(sessionId, id, clientId)
     return admitted
   }
-  const interruptForInsert = async (sessionId, id) => {
+  const interruptForInsert = async (sessionId, id, messageId) => {
     if (store.state.jobs[id]?.status !== 'queued') return
-    await changePhoneConversationQueue({ store, agent: findSession(sessionId), action: { kind: 'send-now', id }, interrupt, publish })
+    await changePhoneConversationQueue({ store, agent: findSession(sessionId), action: { kind: 'send-now', id: messageId }, interrupt, publish })
       .catch(error => console.error('phone task: interrupt for an insert failed', error))
   }
   const options = async (agent) => {
@@ -114,14 +114,15 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     }
     if (channel === 'sessions.markSessionSeen') {
       const agent = findSession(args[0])
-      await verifyAgent(agent.agentUserId)
       const previous = agent.agentStatusSeen
       agent.agentStatusSeen = 1
       try { await store.save() }
       catch (error) { if (agent.agentStatusSeen === 1) agent.agentStatusSeen = previous; throw error }
       publish()
-      return { value: undefined }
+      return { value: null }
     }
+    // What waits, read like the timeline: the owner's own record, whatever the live identity is now.
+    if (channel === 'sessions.lifeView') return { value: phoneAgentLifeView(store, findSession(args[0])).view }
     const method = channel.replace(/^sessionTimeline\./, '')
     if (!channel.startsWith('sessionTimeline.') || !methods.has(method)) return null
     const input = args[0]
