@@ -7,6 +7,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { ChevronRight } from '@/lib/icons'
 import { PhoneWorkGlyph } from '@/mobile/composer/PhoneSessionGlyphs'
 import { Button } from '@/components/ui/Button'
+import { Switch } from '@/components/ui/Switch'
 import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '../../mobile/composer/PhoneComposerControls'
 import type { ChatComposerProps, ComposerModelOption } from '@gugu/session-ui/react/components'
 import { ModelChoices } from './ModelChoices'
@@ -117,6 +118,11 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
           value={existingModel?.detachedPermissionLabel?.name ?? existingModel?.permissionModeOptions?.[existingModel.selectedPermissionMode ?? '']?.name ?? t('permission')}
           disabled={busy} onClick={() => setView('permission')} />}
         {!phone && !!selectedHarness?.permissionModes.length && <Summary dimension="permission" title={t('permission')} value={configuration?.selection.permissionMode ? tm(`agentWatch.create.permission.${configuration.selection.permissionMode}.name`) : tm('agentWatch.create.modelDefault')} onClick={() => setView('permission')} />}
+        {!existingSession && configuration && selectedHarness?.sandbox && <div className="gg-phone-composer-choice" data-testid="phone-sandbox-option">
+          <span>{translateSessionMessage('composer.sandbox')}</span>
+          <Switch aria-label={translateSessionMessage('composer.sandbox')} checked={!!configuration.selection.sandbox} disabled={busy}
+            onCheckedChange={sandbox => configuration.onChange({ ...configuration.selection, sandbox })} />
+        </div>}
         {nativeSkills}
       </>}
       {!existingSession && view === 'harness' && configuration?.options && <div role="radiogroup">

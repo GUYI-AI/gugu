@@ -41,6 +41,7 @@ export async function handTeamToNewGroup({ draftKey, input, team, folder, userId
         effort: input.effort,
         permissionMode: input.permissionMode,
         sessionView: input.sessionView,
+        sandbox: input.sandbox,
       },
       sendWhenReady: true,
     });

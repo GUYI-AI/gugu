@@ -24,14 +24,16 @@ describe('ComposerDraft', () => {
     const folder = (path: string) => ({ deviceId: 'this-device', folder: { projectId: path, workspaceId: path, path } }) as NonNullable<ComposerDraft['folderSelection']>;
     draft.setSessionView('general');
     draft.setPermissionMode('full-access');
+    draft.setSandbox(true);
     draft.setFolderSelection(folder('/work/one'));
     const sent = draft.take();
     const next = folder('/work/two');
     draft.setSessionView('code');
     draft.setPermissionMode('read-only');
+    draft.setSandbox(false);
     draft.setFolderSelection(next);
     draft.completeHandoff(sent.picks);
-    expect(draft.picks).toEqual({ sessionView: 'code', permissionMode: 'read-only', folderSelection: next });
+    expect(draft.picks).toEqual({ sessionView: 'code', permissionMode: 'read-only', sandbox: false, folderSelection: next });
   });
 });
 

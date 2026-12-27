@@ -32,12 +32,14 @@ export type CreateSelection = {
   /** 推理档 id(目录 efforts 里的);null = 引擎默认。换 harness 必清。 */
   effort: string | null
   fastMode?: boolean
+  /** Absent = not in the sandbox; never carried over from the last session. */
+  sandbox?: boolean
 }
 
 /** An unconfirmed task keeps its submitted options; a new default/catalog cannot rewrite that intent. */
 export function submittedCreationSelection(request: SessionpageSessionCreateRequest): CreateSelection {
   return { harness: request.harness, model: request.model ?? null, permissionMode: request.permissionMode ?? null,
-    effort: request.effort ?? null, ...(request.fastMode !== undefined ? { fastMode: request.fastMode } : {}) }
+    effort: request.effort ?? null, ...(request.fastMode !== undefined ? { fastMode: request.fastMode } : {}), ...(request.sandbox ? { sandbox: true } : {}) }
 }
 
 /**
@@ -139,7 +141,7 @@ export function selectHarness(
     selection.permissionMode && option?.permissionModes.includes(selection.permissionMode)
       ? selection.permissionMode
       : null
-  return { ...selection, harness, permissionMode, model: null, effort: null, ...(selection.fastMode !== undefined ? { fastMode: false } : {}) }
+  return { ...selection, harness, permissionMode, sandbox: undefined, model: null, effort: null, ...(selection.fastMode !== undefined ? { fastMode: false } : {}) }
 }
 
 /**
