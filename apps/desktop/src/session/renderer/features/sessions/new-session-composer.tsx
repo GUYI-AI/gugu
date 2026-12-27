@@ -22,10 +22,9 @@ import { useSessionSettings, type NewSessionSettings } from '@renderer/features/
 import { Unknown } from '@/components/ui/Unknown';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
-import { SessionField } from '@renderer/features/sessions/session-config/session-field';
-import type { ComposerVerbLook, InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
+import { InitialSessionField, type ComposerVerbLook } from '@renderer/features/sessions/session-config/initial-session-field';
+import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
 import { useInitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
-import { SessionStateProvider } from '@renderer/features/sessions/session-config/session-state-context';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
 import { sessionComposerFrameClassName } from './session-composer-styles';
@@ -163,7 +162,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     // runInProjectDir: 会话直接跑在项目目录,不额外开 worktree(owner 定调:session 就是 task)。
     { requireGeneratedName: true, runInProjectDir: true }
   );
-  const { autoApproveByDefault, includeIssueContextByDefault } = sessionSettings;
+  const { autoApproveByDefault } = sessionSettings;
   const draft = useMemo(() => draftKey ? composerDrafts.forKey(draftKey) : undefined, [draftKey]);
   // Only the group whose create button still has focus should receive the first composition.
   useLayoutEffect(() => {
@@ -245,8 +244,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     initialSession.modelKnown &&
     !initialSession.providerError &&
     !initialSession.engineOutdated &&
-    hasTurnContent &&
-    !initialSession.issueContextEditorOpen;
+    hasTurnContent;
   const canSend = (sendWithoutProject ? Boolean(initialSession.provider) : canCreate) && unblocked && !askFolder;
   // With no folder there is no project to create in yet (canCreate needs one): words and an agent are enough to ask.
   const canAsk = Boolean(askFolder) && Boolean(initialSession.provider) && unblocked;
@@ -282,24 +280,17 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   //    卡的形状归 session-ui 的 composerShell 一处管,这里再画一层就会在四角露出第二条线。
   return (
     <div ref={composerRef} className={sessionComposerFrameClassName}>
-      <SessionStateProvider
-        workspaceConfig={state.workspaceConfig}
-        initialSession={initialSession}
-        projectId={projectId}
-        hasPR={false}
-        includeIssueContextByDefault={includeIssueContextByDefault}
-      >
-          <SessionField
-            placeholder={placeholder ?? translate('composer.messagePlaceholder')}
-            verb={verb}
-            // Permission profiles are capability-backed and apply to both task and message-page
-            // creation. The surface only changes where the created session lands; it must not
-            // hide the user's pre-dispatch permission choice.
-            showAutoApproveToggle
-            onSubmit={submit}
-            canSubmit={canSend || canAsk}
-          />
-      </SessionStateProvider>
+      <InitialSessionField
+        state={initialSession}
+        placeholder={placeholder ?? translate('composer.messagePlaceholder')}
+        verb={verb}
+        // Permission profiles are capability-backed and apply to both task and message-page
+        // creation. The surface only changes where the created session lands; it must not
+        // hide the user's pre-dispatch permission choice.
+        showAutoApproveToggle
+        onSubmit={submit}
+        canSubmit={canSend || canAsk}
+      />
       {/* gugu #2525: 颜色走 --em-* arbitrary value,不用 text-foreground-destructive 这类 color key ——
           session-composer-styles.ts 里实测记过:嵌进 gugu 的会话页子树里 --color-* 家族解析为空,
           Tailwind v4 对未定义 color key 直接不出规则 → 报错文案会**无声**变成普通正文色。

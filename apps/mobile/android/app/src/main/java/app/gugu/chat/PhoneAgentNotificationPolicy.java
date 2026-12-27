@@ -3,7 +3,7 @@ package app.gugu.chat;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Notification copy and stop identity contain only runtime facts, never task content. */
+/** The running task the notification can stop: only runtime facts, never task content. */
 final class PhoneAgentNotificationPolicy {
     static final class Execution {
         final String ownerId;
@@ -33,33 +33,6 @@ final class PhoneAgentNotificationPolicy {
         return current != null && !"stopping".equals(current.phase)
             && current.ownerId.equals(ownerId) && current.hostNonce.equals(hostNonce)
             && current.sessionId.equals(sessionId) && current.jobId.equals(jobId);
-    }
-
-    /** A string resource: Android words it in the phone's language. */
-    static int title(String hostStatus, boolean ready, Execution execution, int waitingTasks) {
-        if (execution != null) {
-            switch (execution.phase) {
-                case "preparing": return R.string.phone_agent_preparing;
-                case "model": return R.string.phone_agent_replying;
-                case "tool": return R.string.phone_agent_using_tool;
-                case "stopping": return R.string.phone_agent_stopping;
-                default: return R.string.phone_agent_running;
-            }
-        }
-        if ("failed".equals(hostStatus)) return R.string.phone_agent_failed;
-        if ("stopped".equals(hostStatus)) return R.string.phone_agent_stopped;
-        if (ready) return waitingTasks > 0 ? R.string.phone_agent_waiting : R.string.phone_agent_connected;
-        return R.string.phone_agent_connecting;
-    }
-
-    /** A string resource; the waiting one takes how many agents wait. */
-    static int detail(String hostStatus, boolean ready, Execution execution, int waitingTasks) {
-        if (execution != null) return R.string.phone_agent_return_hint;
-        if ("failed".equals(hostStatus)) return R.string.phone_agent_failed_hint;
-        if ("stopped".equals(hostStatus)) return R.string.phone_agent_stopped_hint;
-        if (ready && waitingTasks > 0) return R.string.phone_agent_waiting_hint;
-        if (ready) return R.string.phone_agent_idle_hint;
-        return R.string.phone_agent_status_hint;
     }
 
     private static boolean validId(String value) {

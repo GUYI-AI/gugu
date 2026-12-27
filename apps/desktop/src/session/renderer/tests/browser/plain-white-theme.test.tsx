@@ -44,18 +44,15 @@ it.each([
   await page.viewport(width, 844)
   await i18n.changeLanguage(locale)
   await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection /></ThemeProvider></LocalizationProvider>)
-  const mobile = width === 390
-  const group = harness.container.querySelector(`[role="${mobile ? 'tablist' : 'radiogroup'}"][aria-label="${label}"]`)!
-  const options = [...group.querySelectorAll<HTMLButtonElement>(`[role="${mobile ? 'tab' : 'radio'}"]`)]
-  const selected = mobile ? 'aria-selected' : 'aria-checked'
-  expect(group.classList.contains('gg-segtabs-pill')).toBe(mobile)
+  const group = harness.container.querySelector(`[role="tablist"][aria-label="${label}"]`)!
+  const options = [...group.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
   const preferences = ['light', 'dark', 'system'] as const
   const labels = locale === 'zh-CN' ? ['浅色', '深色', '跟随系统'] : ['Light', 'Dark', 'System']
   expect(options.map(button => button.textContent)).toEqual(labels)
   for (const [index, preference] of preferences.entries()) {
     await act(async () => { await userEvent.click(options[index]!) })
-    expect(options[index]!.getAttribute(selected)).toBe('true')
-    expect(options.filter(button => button.getAttribute(selected) === 'true')).toHaveLength(1)
+    expect(options[index]!.getAttribute('aria-selected')).toBe('true')
+    expect(options.filter(button => button.getAttribute('aria-selected') === 'true')).toHaveLength(1)
     expect(readThemePreference()).toBe(preference)
   }
 })

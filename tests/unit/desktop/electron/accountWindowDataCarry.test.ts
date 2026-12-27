@@ -852,7 +852,7 @@ describe('the terminals the window had started', () => {
         for (const [pid, session] of Object.entries(groups)) if (session === name && ![...how.stays ?? [], ...how.forever ?? []].includes(Number(pid))) alive.delete(Number(pid))
         return ''
       },
-      isPidAlive: (pid: number) => alive.has(-pid),
+      isPidAlive: (pid: number) => alive.has(pid), isGroupAlive: (pgid: number) => alive.has(pgid),
       signalGroup: (pid: number, signal: string) => { said.push(`${signal} ${pid}`); if (!how.forever?.includes(pid)) alive.delete(pid) },
       scratchDir: () => root, sleep: async () => undefined,
     } }

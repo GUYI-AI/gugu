@@ -1726,7 +1726,7 @@ export class SessionManager implements InboundRouter {
     voiceCallId?: string;
     voiceCallActive?: boolean;
     voiceCallPrompt?: string;
-    credentialRefusal?: string | null;
+    credentialRefusal?: { code: string; said: string } | null;
   }): { delivered: boolean } {
     const record = this.cells.get(input.sessionId);
     if (!record || record.phase === 'lost') return { delivered: false };
@@ -1793,6 +1793,7 @@ export class SessionManager implements InboundRouter {
   private createCellCallbacks(input: AcpStartInput, record: SessionRecord): SessionCellCallbacks {
     return {
       onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
+      onAsked: (ask) => this.deps.onAgentAsked?.(input.sessionId, ask),
       onSessionStateChanged: () => this.syncRecord(record),
       onTranscriptChanged: () => {
         // Queue the durable turn before an empty active-turn snapshot can release its list preview.
@@ -1828,7 +1829,7 @@ export class SessionManager implements InboundRouter {
       acpSessionId,
       billingRoute: input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
       ...(usesHostCredentials(input) ? { hostCredentials: true } : {}),
-      ...(input.runContext.customModel ? { customModelKey: true } : {}),
+      ...(input.runContext.customModel ? { customModelKey: true, modelCheckedAt: input.runContext.customModel.checkedAt } : {}),
       ...(input.runContext.sandbox ? { sandboxed: true } : {}),
       ...(provider?.capabilities.acp.liveSettings
         ? { liveSettings: provider.capabilities.acp.liveSettings }

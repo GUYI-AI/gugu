@@ -16,7 +16,7 @@ const idle = { phase: 'idle', busy: false };
 const { LoginPage } = await import('@/pages/LoginPage');
 
 const LOGO = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>';
-const own: OrganizationBrand = { name: 'Northwind', slogan: 'Ship it together', word: '', logo: LOGO, logoDark: null, accent: null, emptyBare: false };
+const own: OrganizationBrand = { name: 'Northwind', slogan: 'Ship it together', sloganEn: '', word: '', logo: LOGO, logoDark: null, accent: null, emptyBare: false };
 
 let host: HTMLElement, root: Root;
 function mount(node: React.ReactNode) {

@@ -199,7 +199,7 @@ function dayText([year, month, day]: readonly [number, number, number], text: Ph
 const localDayText = (d: Date, text: PhoneQuestions) => dayText([d.getFullYear(), d.getMonth(), d.getDate()], text)
 
 /** A moment on the phone's clock: "Dec 28, 15:00". */
-function whenText(ms: number, text: PhoneQuestions): string {
+export function whenText(ms: number, text: PhoneQuestions): string {
   const d = new Date(ms)
   return hostText(text.dayTime, { day: localDayText(d, text), time: clock(d) })
 }

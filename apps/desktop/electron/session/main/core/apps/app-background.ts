@@ -11,6 +11,7 @@ import type { AppBundle } from '../app-pages/partitions';
 import { backgrounds, type BackgroundRuntime } from './app-background-registry';
 import { postToWindow } from './app-page-link';
 import { tellWindowBackgrounds, windowRunsBackgrounds } from './app-window-link';
+import { screenOf } from '../../../../../shared/device-kind';
 
 export type { BackgroundRuntime } from './app-background-registry';
 export { appBackgroundWebContentsId, runningAppBackgrounds } from './app-background-registry';
@@ -103,7 +104,7 @@ function startAppBackground(manifest: ExtensionManifest, bundle: AppBundle): voi
     return;
   }
 
-  if (process.env.GUGU_SERVER_MODE === '1') {
+  if (screenOf() !== 'here') {
     backgrounds.set(manifest.id, serverAppBackground(bundle, backgroundEntry));
     return;
   }

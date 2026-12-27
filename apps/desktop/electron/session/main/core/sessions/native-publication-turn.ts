@@ -6,8 +6,8 @@ import { personalConversationMessages } from '@gugu/session-core/session-record/
 import { bindNativePublicationMessage, nativeInputPublication, queueNativePublication, readPublicationValue, writePublicationValue, type NativePublicationContext, type PublicationDb } from './native-publication-journal';
 
 type TurnJournal = { context: NativePublicationContext | null; messages: Record<string, { id: string; at: string; context: NativePublicationContext }> };
-const visible = (item: TranscriptMessage) => item.text.trim() !== '[NO_REPLY]'
-  && Boolean(item.text.trim() || item.attachments?.length || item.annotations?.length || item.ownerNotification?.files?.length);
+const visible = (item: TranscriptMessage) =>
+  Boolean(item.text.trim() || item.attachments?.length || item.annotations?.length || item.ownerNotification?.files?.length);
 
 /**
  * A UUID is generated once at durable live admission. The immutable turn reference and reducer item

@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Search } from '@/lib/icons'
@@ -14,16 +14,12 @@ import { useBackLayer } from './sheetStack'
  * 盖而不换:页头留在原处只是看不见,几何不变(各页页头高矮不一,换掉会让列表跳一下),页头自己登记的返回层也还在下面。
  * 只管框放在哪:搜索词仍是页面自己那份(value / onChange),过滤与结果一处不改。桌面不走这里:
  * mobile 为假时只交出 null,页面照旧画自己的常驻框。
- * 有搜索词就一直展开:页面卸载再挂回(联系人从结果点进详情再返回)时,框跟着词一起回来。
+ * 有搜索词就一直展开:页面卸载再挂回时,框跟着词一起回来。
  */
-export function HeaderSearch({ mobile, active = true, value, onChange, onKeyDown, placeholder, testId, children }: {
+export function HeaderSearch({ mobile, value, onChange, placeholder, testId, children }: {
   mobile: boolean
-  /** 这一页此刻在屏上。被别的 tab / 整页盖住时它还挂着,返回键不能归一个看不见的框。 */
-  active?: boolean
   value: string
   onChange: (value: string) => void
-  /** 页面自己那份框上的键盘处理(联系人的 ↑↓ / 回车开结果),原样接到这个框上。 */
-  onKeyDown?: KeyboardEventHandler<HTMLInputElement>
   placeholder: string
   /** 展开后搜索框的 testid:沿用页面原来那颗常驻框的。 */
   testId?: string
@@ -44,7 +40,7 @@ export function HeaderSearch({ mobile, active = true, value, onChange, onKeyDown
     setOpened(false)
     onChange('')
   }
-  useBackLayer(close, open && active)
+  useBackLayer(close, open)
 
   if (!mobile) return children(null)
   return (
@@ -62,7 +58,6 @@ export function HeaderSearch({ mobile, active = true, value, onChange, onKeyDown
             data-testid={testId}
             value={value}
             onChange={(event) => onChange(event.target.value)}
-            onKeyDown={onKeyDown}
             placeholder={placeholder}
             clearLabel={t('chatList.clearSearch')}
             onClear={() => onChange('')}

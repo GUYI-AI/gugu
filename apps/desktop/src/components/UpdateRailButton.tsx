@@ -23,6 +23,7 @@ export function UpdateRailButton({ label, description, progress, busy, failed, o
         aria-busy={busy || undefined}
         data-failed={failed || undefined}
         data-progress={progress !== undefined || undefined}
+        data-sidebar-foot-rider=""
         onClick={busy ? undefined : onClick}
       >
         {failed ? <AlertTriangle aria-hidden="true" /> : <Download aria-hidden="true" />}

@@ -63,7 +63,8 @@ function entriesOf(jobs, accessChanged) {
     if (!ended && ['failed', 'cancelled', 'interrupted'].includes(job.status)) {
       if (job.status !== 'interrupted') entries.push({ key: `native-status:${jobId}`, event: { kind: 'session_notice', code: 'provider-notice',
         title: job.error || `Native task ${job.status}`, detail: job.error || `Native task ${job.status}` } })
-      entries.push(boundaryEntry(`native-status:${jobId}`, undefined, { kind: job.status === 'cancelled' ? 'turn_aborted' : 'turn_failed' }))
+      // With no message of this task saved yet, a stop time would be counted from the task before it.
+      entries.push(boundaryEntry(`native-status:${jobId}`, began ? job.cancelledAtMs : undefined, { kind: job.status === 'cancelled' ? 'turn_aborted' : 'turn_failed' }))
     }
     if (!ended && job.status === 'done') throw fail('record_unreadable', 'Completed native task has no Pi completion record')
     const epoch = job.context.contextEpoch

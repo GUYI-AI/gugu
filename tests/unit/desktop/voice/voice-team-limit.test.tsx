@@ -42,7 +42,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-// What model-access answers a team account (gugu-cloud `loginTicketDatabaseError`): the generic reason, and which limit.
+// What model-access answers a team account: the generic reason, and which limit. The client has to recognise both codes.
 it.each([
   ['zh-CN', 'team_member_monthly_cap_reached', '你本月的积分额度已用完，仅暂停你的 AI 使用。请联系管理员调高上限。'],
   ['zh-CN', 'team_credits_exhausted', null],

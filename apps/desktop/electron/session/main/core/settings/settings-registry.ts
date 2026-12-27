@@ -15,9 +15,6 @@ type SettingsDefaultsMap = {
 const SETTINGS_DEFAULTS = {
   autoReviewModel: null,
   contextThresholds: {},
-  project: {
-    tmuxByDefault: false
-  },
   localProject: () => ({
     defaultProjectsDirectory: join(homedir(), 'Documents'),
     writeAgentConfigToGitIgnore: true

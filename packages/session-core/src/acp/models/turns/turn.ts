@@ -131,6 +131,11 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      */
     guguReason: z.string().optional(),
     /**
+     * 同一件事,咕咕照宿主界面语言说的那句:只收得到文字的地方(来源聊天、发话的人、会话行)说它;
+     * 「回合失败」那一行照旧按 `guguReason` 说。老版本剥掉它。
+     */
+    guguSaid: z.string().optional(),
+    /**
      * 上游(网关 / provider)回给 harness 的那一句,一行(#7103「谁拒绝谁说话」):「回合失败」那一行直接说它,
      * 原文照旧在 `detail`。只在 harness 把上游的 HTTP 错误体原样递上来、自己不另说一遍时才有(codex 的 turn.error);
      * 由 session-runtime 的 `classifyTurnFailure` 定。老版本剥掉它,照旧显示「回合未能完成」。
