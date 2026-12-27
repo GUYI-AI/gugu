@@ -55,7 +55,7 @@ export const connectionUnlistedReasonSchema = z.enum(['no-list', 'unauthorized',
  * `no-list` 这个地址不报模型清单;`unauthorized` 地址拒了这把 key;`unreachable` 连不上这个地址。
  */
 export const connectionModelListSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('listed'), models: z.array(z.string()) }),
+  z.object({ kind: z.literal('listed'), models: z.array(z.string()), windows: z.record(z.string(), z.number()).optional() }),
   z.object({ kind: z.literal('connected') }),
   z.object({ kind: z.literal('model-refused'), reason: z.enum(['model-not-found', 'refused']), models: z.array(z.string()) }),
   z.object({ kind: z.literal('unlisted'), reason: connectionUnlistedReasonSchema }),

@@ -27,7 +27,7 @@ export type ConnectionModelSource =
 export type ModelList =
   | { kind: 'waiting' }
   | { kind: 'reading'; models?: string[] }
-  | { kind: 'listed'; models: string[]; endpoints?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
+  | { kind: 'listed'; models: string[]; windows?: Record<string, number>; endpoints?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'unlisted'; reason: Extract<ConnectionModelList, { kind: 'unlisted' }>['reason']; endpoints?: CustomModelMeta['endpoints']; refused?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'failed'; message: string }
 
@@ -36,13 +36,18 @@ export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
   const { models, failures, endpoints } = probe
   const undecided = failures.flatMap(({ step, reason }) => step !== 'models' && reason !== 'refused' && reason !== 'unauthorized' && reason !== 'model-not-found' ? [step] : [])
   const undecidedField = undecided.length ? { undecided } : {}
-  if (models.length) return { kind: 'listed', models, endpoints, ...undecidedField }
+  if (models.length) return { kind: 'listed', models, windows: probe.windows, endpoints, ...undecidedField }
   if (failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'unlisted', reason: 'unauthorized', endpoints, refused: probe.refused ?? [], ...undecidedField }
   // The address answered, just without a list (or only that it does not offer the model it was asked about): the person
   // names the model and the check reruns with it on save.
   if (endpoints.length || probe.unserved?.length || failures.some(({ step, reason }) => step === 'models' && reason === 'no-list')) return { kind: 'unlisted', reason: 'no-list', endpoints, ...undecidedField }
   const reason = failures.map(failure => failure.reason).find(reason => reason !== 'no-list' && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found')
   return { kind: 'unlisted', reason: reason ?? 'unreachable', endpoints, ...undecidedField }
+}
+
+/** The context windows stated for a connection's models: what was saved with it, then each later reading. */
+export function statedWindows(saved: Record<string, number> | undefined, ...lists: (ModelList | undefined)[]): Record<string, number> {
+  return Object.assign({}, saved, ...lists.map(list => list?.kind === 'listed' ? list.windows : undefined))
 }
 
 /** The models a list names so far: the read's answer, or what the address listed while its protocols are still asked. */
@@ -87,7 +92,7 @@ export function useConnectionModelList(machine: string | null, source: Connectio
         const result = await client.testCustomModel(input)
         if (cancelled) return
         const list: ModelList = !result.success ? { kind: 'failed', message: errorText(result.error) }
-          : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models }
+          : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models, windows: result.data.windows }
           : { kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' }
         publish(list)
       } catch (error) {

@@ -36,6 +36,8 @@ export const customModelProtocolProbeSchema = z.object({
   endpoints: z.array(modelEndpointSchema),
   /** Models the address lists, when it lists any. */
   models: z.array(z.string()),
+  /** The context window the list states, by model id, for those it states one for. */
+  windows: z.record(z.string(), z.number()).optional(),
   /** What each step that failed reported, in the order tried. */
   failures: z.array(z.object({
     step: z.union([z.literal('models'), modelProtocolSchema]),

@@ -22,6 +22,19 @@ function endpointRequest(input: Endpoint) {
   return { root, headers };
 }
 
+/** What the providers that state a model's window call it: DeepSeek, Kimi, Anthropic, Gemini. */
+const WINDOW_FIELDS = ['context_window', 'context_length', 'max_input_tokens', 'inputTokenLimit'];
+
+/** The context windows a model list states, by model id; nothing for a list that states none. */
+function listedWindows(entries: readonly { id: string }[], name: (id: string) => string): { windows?: Record<string, number> } {
+  const windows = entries.flatMap((entry) => {
+    const window = WINDOW_FIELDS.map((field) => Reflect.get(entry, field) as unknown)
+      .find((value): value is number => Number.isSafeInteger(value) && (value as number) > 0);
+    return window ? [[name(entry.id), window] as const] : [];
+  });
+  return windows.length ? { windows: Object.fromEntries(windows) } : {};
+}
+
 /**
  * The live picker only reads provider metadata. An explicit connection test can also check a named model.
  * https://platform.claude.com/docs/en/api/models/list
@@ -47,16 +60,13 @@ export async function listEndpointModels(
     const gemini = input.protocol === 'gemini-generate-content';
     const data = gemini ? content?.models : content?.data;
     if (!Array.isArray(data)) return { kind: 'unlisted', reason: 'no-list' };
-    const models = [
-      ...new Set(
-        data
-          .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
-            entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
-          .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry))
-          .map(({ id }) => gemini ? id.trim().replace(/^models\//, '') : id.trim())
-      ),
-    ].sort((a, b) => a.localeCompare(b));
-    return models.length > 0 ? { kind: 'listed', models } : { kind: 'unlisted', reason: 'no-list' };
+    const offered = data
+      .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
+        entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
+      .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry));
+    const name = (id: string) => gemini ? id.trim().replace(/^models\//, '') : id.trim();
+    const models = [...new Set(offered.map(({ id }) => name(id)))].sort((a, b) => a.localeCompare(b));
+    return models.length > 0 ? { kind: 'listed', models, ...listedWindows(offered, name) } : { kind: 'unlisted', reason: 'no-list' };
   }, trace);
   return result.ok ? result.value : { kind: 'unlisted', reason: result.reason };
 }
@@ -161,7 +171,10 @@ export async function probeEndpointProtocols(
   // What the last OpenAI-shaped list said is the reported reason, as before Gemini lists were read.
   const lastOpenAi = listed[openaiBases.length - 1];
   if (!models.length) failures.push({ step: 'models', reason: lastOpenAi?.kind === 'unlisted' ? lastOpenAi.reason : 'no-list' });
-  if (input.listOnly) return { endpoints: [], models, failures };
+  // An address can list on several of its shapes and state windows on one; the first to state a model's is kept.
+  const windows: Record<string, number> = Object.assign({}, ...listed.map(list => list.kind === 'listed' ? list.windows : undefined).reverse());
+  const stated = Object.keys(windows).length ? { windows } : {};
+  if (input.listOnly) return { endpoints: [], models, ...stated, failures };
   const modelId = input.modelId ?? models[0];
   if (!modelId) {
     for (const protocol of order) failures.push({ step: protocol, reason: 'no-model' });
@@ -172,7 +185,7 @@ export async function probeEndpointProtocols(
   // asked one after another and the asking stopped there. A protocol that did carry it is never hidden by another's word.
   const firstUnserved = all.findIndex((answer) => answer.unserved);
   const answers = firstUnserved >= 0 && !all.some((answer) => answer.connected) ? all.slice(0, firstUnserved + 1) : all;
-  return probeOutcome(answers, models, failures);
+  return { ...probeOutcome(answers, models, failures), ...stated };
 }
 
 async function probeProtocol(

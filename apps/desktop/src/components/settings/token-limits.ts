@@ -16,6 +16,9 @@ export function formatTokenLimit(value: number | undefined): string {
   return String(value);
 }
 
+/** A window as a provider states it, to read and never to parse back: DeepSeek's 1048576 is its "1M". */
+export const formatListedWindow = (value: number) => value % 1_048_576 === 0 ? `${value / 1_048_576}M` : formatTokenLimit(value);
+
 /** What a typed limit means: digits, optionally with K (thousand) or M (million). Empty is the provider default. */
 export function parseTokenLimit(text: string): number | undefined | null {
   if (!text.trim()) return undefined;

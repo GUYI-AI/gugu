@@ -419,6 +419,19 @@ it('missing local credentials remain visible and fail on the running device', as
   session('missing-key', 'codex', customModelOptionId({ connectionId: record.id, modelId: 'm' }));
   await expect(resolveCustomModel('codex', 'missing-key')).rejects.toThrow('missing-key');
 });
+it('runs a model with no input limit set on the window its provider lists, and a set limit still wins', async () => {
+  const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'listed' }, { id: 'declared', contextWindow: 64_000 }, { id: 'unstated' }] });
+  stubTransport(vi.fn(async () => Response.json({ data: [{ id: 'listed', context_window: 1_048_576 }, { id: 'declared', context_length: 256_000 }, { id: 'unstated' }] })));
+  const windows = { listed: 1_048_576, declared: 256_000 };
+  expect(await testCustomModel({ connectionId: record.id })).toMatchObject({ kind: 'listed', windows });
+  // Kept with the connection for the form's placeholder; the saved models stay as the person set them.
+  expect(await storedCustomModel(record.id)).toMatchObject({ catalogWindows: windows, models: [{ id: 'listed' }, { id: 'declared', contextWindow: 64_000 }, { id: 'unstated' }] });
+  expect((await storedCustomModel(record.id))?.models[0]).not.toHaveProperty('contextWindow');
+  for (const [id, window] of [['listed', 1_048_576], ['declared', 64_000], ['unstated', undefined]] as const) {
+    session(id, 'codex', customModelOptionId({ connectionId: record.id, modelId: id }));
+    expect((await resolveCustomModel('codex', id))?.capabilities?.contextWindow).toBe(window);
+  }
+});
 it('tests an edited address using its saved key only in the host request', async () => {
   const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm' }] });
   const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ data: [{ id: 'b' }, { id: 'a' }, { id: 'a' }] }));

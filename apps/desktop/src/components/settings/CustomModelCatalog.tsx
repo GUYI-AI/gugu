@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { contextTierChoice } from '@gugu/session-core/models/context-threshold';
-import { INPUT_LIMITS, OUTPUT_LIMITS, capMaxContext, contextPresets, formatTokenLimit, leftForSave, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
+import { INPUT_LIMITS, OUTPUT_LIMITS, capMaxContext, contextPresets, formatListedWindow, formatTokenLimit, leftForSave, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
 import { CUSTOM_MODEL_EFFORT_LEVELS, customModelAcceptsImages, customModelCatalogLevels, customModelThinks, type CustomModelEffortLevel, type CustomModelEntry } from '@gugu/session-core/models/custom-model';
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, useComboboxAnchor } from '@renderer/lib/ui/combobox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
@@ -146,7 +146,8 @@ export function CustomModelCatalog({ list, available, enabled, entries, onChange
 /** The same three token fields edit a single model or the selected catalog models. */
 export function ModelTokenLimits({ input, field, choose, settle, adjusted, catalog, hint }: {
   input: number | undefined;
-  field: (key: LimitKey) => { value: number | undefined; text: string; placeholder?: string };
+  /** `listed`: the window the provider's list states, which an empty input limit runs with. */
+  field: (key: LimitKey) => { value: number | undefined; text: string; placeholder?: string; listed?: number };
   choose: (key: LimitKey, text: string, value: number | undefined | null) => void;
   settle: (input?: number) => void;
   adjusted?: string;
@@ -162,7 +163,7 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
       : translate('customModels.maxContextHint');
   };
   const limitField = (key: LimitKey, presets: readonly (readonly [string, number])[]) => {
-    const { value, text, placeholder = translate('customModels.limitDefault') } = field(key);
+    const { value, text, listed, placeholder = listed ? translate('customModels.limitListed', { value: formatListedWindow(listed) }) : translate('customModels.limitDefault') } = field(key);
     const help = description(key);
     return <label className="gg-model-field">
       <span className="gg-model-field-label">{translate(labels[key])}</span>
@@ -186,8 +187,10 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
   </>;
 }
 
-export function CatalogModelFields({ entries, onChange, fastSupported, persistentSupported, limitDrafts, onLimitDraft }: {
+export function CatalogModelFields({ entries, windows, onChange, fastSupported, persistentSupported, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
+  /** The stated window of each of those models, in the same order. */
+  windows: readonly (number | undefined)[];
   /** Fast is a request field of the OpenAI protocols: off and disabled when the address speaks neither (as in one model's form). */
   fastSupported: boolean;
   /** As `fastSupported`, for Persistent; absent = not offered on that computer. */
@@ -245,7 +248,9 @@ export function CatalogModelFields({ entries, onChange, fastSupported, persisten
   };
   const field = (key: LimitKey) => {
     const { value, differs } = sameValue(entry => key === 'maxContext' ? maxContextOf(entry) : entry?.[key]);
-    return { value, text: limitDrafts[key] ?? formatTokenLimit(value), placeholder: differs && limitDrafts[key] === undefined ? mixed : undefined };
+    // Named only when every model these fields apply to states the same one.
+    const listed = key === 'contextWindow' && windows.every(window => window === windows[0]) ? windows[0] : undefined;
+    return { value, text: limitDrafts[key] ?? formatTokenLimit(value), listed, placeholder: differs && limitDrafts[key] === undefined ? mixed : undefined };
   };
 
   return <>
