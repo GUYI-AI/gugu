@@ -63,11 +63,7 @@ function makeLocalProvider(
 
 vi.mock('@main/core/settings/settings-service', () => ({
   appSettingsService: {
-    get: vi.fn().mockImplementation((key: string) => {
-      return Promise.resolve({
-        defaultWorktreeDirectory: '/tmp/emdash/worktrees',
-      });
-    }),
+    get: vi.fn().mockResolvedValue({ defaultWorktreeDirectory: '/tmp/emdash/worktrees' }),
   },
 }));
 
