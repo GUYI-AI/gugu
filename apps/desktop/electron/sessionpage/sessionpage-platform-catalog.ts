@@ -74,7 +74,7 @@ function empty(
  * 下面两条是**这道门自己的定性**,不是外部失败的转述。
  *
  * ⚠️ 为什么必须有:原因码是 composer 唯一能说话的口子 ——
- * `initial-session-section.tsx` 的 `platformNotice` 在会话页里就由它翻译而来
+ * `initial-session-notices.ts` 的 `platformNotice` 在会话页里就由它翻译而来
  * (`guguCatalogNotice(catalogError)`)。门关着却返回 `null`,界面上的样子与
  * 「咕咕本来就一个模型都没有」**逐像素相同** —— 用户看到分组消失、一句话没有,
  * 只能理解成界面坏了。owner 2026-08-21 对同一形状拍过板:分组不在时要补一句定性。

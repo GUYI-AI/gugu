@@ -65,6 +65,15 @@ describe('session-life source wiring', () => {
     expect(f.emdashAgentRegistry.settleInbox.mock.invocationCallOrder[0]).toBeLessThan(f.markInboxRowsRead.mock.invocationCallOrder[0])
   })
 
+  it('hands a person-only refusal on with the rows that stay queued', async () => {
+    const f = install()
+    const queued = row('queued', 'c')
+    const refusal = { said: 'needs a membership', reason: 'modelUnavailable' }
+    await f.host.reportFailure([queued], { message: 'gugu-models:membership-required', data: refusal })
+    expect(f.discloseInboxRowsFailed).toHaveBeenCalledExactlyOnceWith('c', queued.sources, f.deps, { kind: 'retained', refusal })
+    expect(f.emdashAgentRegistry.settleInbox).not.toHaveBeenCalled()
+  })
+
   it('discloses failed, unknown and retained rows in order and settles only final outcomes', async () => {
     const f = install()
     const cause = { message: 'runtime error' }

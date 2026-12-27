@@ -60,7 +60,7 @@ import { GOAL_TOKENS_FLAG, commandToken, goalAcceptsTokenBudget, invokesCommand,
 import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
-import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
+import { classifyTurnFailure, refusedTurnOutcome, type CredentialRefusal } from './turn-failure';
 import {
   type Command,
   type DomainEvent,
@@ -257,8 +257,8 @@ export class SessionCell {
   private providerStderrFailure: string | null = null;
   /** 那一家自己的报错说明是凭据不能用(见 `acp.turnFailure.fromStderrLine`)。 */
   private providerTurnSignIn = false;
-  /** 这一轮来要票、咕咕没签出来的原因码(见 `noteCredentialRefusal`)。 */
-  private credentialRefusal: string | null = null;
+  /** 这一轮来要票、咕咕没签出来(见 `noteCredentialRefusal`)。 */
+  private credentialRefusal: CredentialRefusal | null = null;
   private turnHadAgentOutput = false;
   /** Live settings and prompt admission share this barrier. */
   private readonly liveSettings: LiveSettingsCapability | undefined;
@@ -267,10 +267,6 @@ export class SessionCell {
   private readonly settingsBlockedReasons = new Map<LiveSettingDimension, string>();
   private get settingsBlockedReason(): string | null {
     return [...this.settingsBlockedReasons.values()].join('; ') || null;
-  }
-  /** A setting is still being confirmed, or one was not: waiting messages stay in the queue until it is. */
-  private get settingsHoldQueue(): boolean {
-    return this.settingsInFlight > 0 || this.settingsBlockedReason !== null;
   }
   /**
    * 刚落定的那一轮**还能不能被改口** —— 只由 `classifyTurnFailure` 在 prompt 边界上打开,
@@ -313,7 +309,8 @@ export class SessionCell {
     this.supportsSteering = deps.supportsSteering === true;
     this.liveSettings = deps.liveSettings;
     this.pendingSessionContext = deps.sessionContext?.trim() || null;
-    this.machine = new SessionMachine(deps.sessionId);
+    // A setting is still being confirmed, or one was not: waiting messages stay in the queue until it is.
+    this.machine = new SessionMachine(deps.sessionId, () => this.settingsInFlight > 0 || this.settingsBlockedReason !== null);
     this.transcript = new AcpTranscriptParser({ sessionId: deps.sessionId, newTurnReference: () => `source:${crypto.randomUUID()}` });
     this.rawLog = new RawAcpLog({
       sessionId: deps.sessionId,
@@ -550,8 +547,7 @@ export class SessionCell {
     this.transcript.replaceHistory(this.recordedDeliveryIds instanceof Set ? [] : withoutReplayedContext(this.transcript.history));
     this.reconcileReplayedQueue();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
-    this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete',
-      dequeueQueuedPrompt: !this.settingsHoldQueue });
+    this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete' });
     this.emitTranscriptChanged();
   }
 
@@ -630,7 +626,7 @@ export class SessionCell {
   }
 
   applySessionReady(meta?: SessionMeta): void {
-    this.applyEvent({ type: 'SessionReady', dequeueQueuedPrompt: !this.settingsHoldQueue });
+    this.applyEvent({ type: 'SessionReady' });
     this.seedTranscriptMeta(meta);
   }
 
@@ -809,7 +805,7 @@ export class SessionCell {
       this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
         sessionId: this.sessionId,
         providerId: this.deps.providerId,
-        refusal: this.credentialRefusal,
+        refusal: this.credentialRefusal.code,
         text: event.text,
       });
       return true;
@@ -1422,7 +1418,11 @@ export class SessionCell {
       }
       // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
       const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
-      this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
+      const reason = causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`;
+      // "Model 'x' not found" alone reads as a wrong name; where it was asked tells a wrong path from a missing model.
+      const { modelCheckedAt } = this.deps;
+      this.settingsBlockedReasons.set(dimension, dimension === 'model' && modelCheckedAt
+        ? reason.replace(/Model '[^']*' not found/, (refusal) => `${refusal} at ${modelCheckedAt}`) : reason);
       return result;
     }
     this.recordLiveSettingConfirmation(dimension, startupOnly, result.data);
@@ -1783,7 +1783,7 @@ export class SessionCell {
       // ⇒ 人排的话凭空没了(2026-10-28 07:34:06)。关的时候不出队,队列原样留给关闭那一侧决定去留。
       // A turn that ended before running still records its outcome (machine: WorkEnded in ready).
       if (working || this.machine.phase.kind === 'ready') this.applyEvent({ type: 'WorkEnded', outcome: machineOutcome(outcome),
-        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.settingsHoldQueue || this.closeRequested)
+        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.closeRequested)
           ? { dequeueQueuedPrompt: false } : {}) });
       // Commands can finish without ever reporting running. Their explicit completion releases
       // the same lane; WorkEnded in ready records the outcome but does not itself drain it.
@@ -2033,7 +2033,7 @@ export class SessionCell {
   }
 
   private applyEvent(event: DomainEvent): void {
-    if (event.type === 'AdmissionReady' && (this.context().dispatchPending || this.settingsHoldQueue)) return;
+    if (event.type === 'AdmissionReady' && this.context().dispatchPending) return;
     this.interpretEffects(this.machine.apply(event));
   }
 
@@ -2154,10 +2154,10 @@ export class SessionCell {
    * 结算时按原因说(`guguReason`);在它之后这一家自己写进回复的那块报错(claude 的「apiKeyHelper is failing」)
    * 不是拒绝方的话,❌ 进转录。`null` = 同一轮里后来签出来了,撤掉。只在回合进行中认,回合结束时清。
    */
-  noteCredentialRefusal(code: string | null): void {
+  noteCredentialRefusal(refusal: CredentialRefusal | null): void {
     const phase = this.machine.phase.kind;
     if (phase !== 'working' && phase !== 'cancelling') return;
-    this.credentialRefusal = code;
+    this.credentialRefusal = refusal;
   }
 
   /** 见 `acp.turnFailure.fromStderrLine`:只在回合进行中认;记下,结算时这一轮一个字都没出才算(见 `providerStderrFailure`)。 */
@@ -2911,7 +2911,7 @@ export class SessionCell {
     ).length;
     if (nextRunningAgentCount === previousRunningAgentCount) return;
     this.lastRunningAgentCount = nextRunningAgentCount;
-    this.applyEvent({ type: 'AgentsChanged', runningCount: nextRunningAgentCount, dequeueQueuedPrompt: !this.context().dispatchPending && !this.settingsHoldQueue });
+    this.applyEvent({ type: 'AgentsChanged', runningCount: nextRunningAgentCount, dequeueQueuedPrompt: !this.context().dispatchPending });
   }
 
   /**

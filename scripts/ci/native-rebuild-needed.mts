@@ -21,7 +21,7 @@ export const NATIVE_REBUILD_INPUTS: RegExp[] = [
   /^\.npmrc$/,
   /^\.node-version$/,
   /^patches\//,
-  /^scripts\/(?:build\/(?:rebuild-native(?:-isolated)?|native-addon-[^/]+|verify-dev-native[^/]*)|ci\/(?:electron-launch-failure|ci-native-probe|native-rebuild-needed))\.(?:cjs|mjs|mts|js)$/,
+  /^scripts\/(?:build\/(?:rebuild-native|native-addon-[^/]+|verify-dev-native[^/]*)|ci\/(?:electron-launch-failure|ci-native-probe|native-rebuild-needed))\.(?:cjs|mjs|mts|js)$/,
   /^\.github\/docker\/linux-appimage\.Dockerfile$/,
   /^\.github\/actions\/(?:setup-ci-slot|setup-desktop-toolchain)\//,
 ]
