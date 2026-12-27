@@ -35,6 +35,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
     loopback: ['127.0.0.1:34201'],
     tmp,
     handed,
+    roots: join(handed, 'roots.pem'),
     tmpEnv: ['CLAUDE_CODE_TMPDIR'],
     failed: { missing: 'MISSING {missing}', ubuntu: 'NOT ALLOWED {command}', denied: 'NOT ALLOWED', linkedFolder: 'LINKED {file}' },
   };
@@ -95,7 +96,7 @@ describe('boxed', () => {
     // What a system leaves open is closed in the command that is launched.
     expect(result.args.join(' ').includes('(deny process-info*)')).toBe(process.platform === 'darwin');
     expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' 'NO_PROXY=' 'no_proxy=' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
-      + (process.platform === 'darwin' ? `'SSL_CERT_FILE=/etc/ssl/cert.pem' ` : '')
+      + (process.platform === 'darwin' ? `'SSL_CERT_FILE=${plan.roots}' ` : '')
       + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;

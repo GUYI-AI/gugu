@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, realpath } from 'node:fs/promises';
+import { mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
@@ -14,6 +14,7 @@ import { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { projectGuard } from './project-guard';
 import { sessionHostCopy } from '@main/core/host-copy';
+import { trustedCaPem } from '../../../../foundation/egress/certificates';
 import { SANDBOX_STAYS_ON, sandboxServices } from '../../../../foundation/session-sandbox';
 import { hostText } from '../../../../../shared/host-localization';
 
@@ -90,6 +91,8 @@ export async function planSandbox(
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
   const config = await sessionConfigRoot(input, bring);
   const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
+  const roots = join(handed!, 'roots.pem');
+  await writeFile(roots, trustedCaPem());
   const sandbox: AgentSandboxPlan = {
     write: [project, config, tmp!],
     // The person's skills and instructions, and what Gugu wrote for this start.
@@ -99,6 +102,7 @@ export async function planSandbox(
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,
+    roots,
     tmpEnv: [...(declared.tmpEnv ?? [])],
     failed: { ...sessionHostCopy().sandbox.start },
   };

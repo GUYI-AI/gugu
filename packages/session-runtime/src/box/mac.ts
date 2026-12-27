@@ -30,7 +30,7 @@ export const mac: BoxSystem = {
     return argv.with(at, argv[at]!.replace(PROFILE, (profile) => profile + OWN_PROCESSES + NO_KEYCHAIN));
   },
   // Without the keychain service a program that asks the system for its root certificates gets none, and one built on
-  // rustls then trusts nothing: these are the roots macOS keeps in a file.
-  defaults: { SSL_CERT_FILE: '/etc/ssl/cert.pem' },
+  // rustls then trusts nothing: OpenSSL's variable names them a file, rustls and Homebrew's programs read it too.
+  defaults: ({ roots }) => ({ SSL_CERT_FILE: roots }),
   whyRefused: async () => ({ said: 'denied' }),
 };

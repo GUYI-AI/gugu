@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import tls from 'node:tls';
 import { openFixture } from '@tooling/utils/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -166,9 +167,19 @@ describe('what a sandboxed start may write', () => {
   const start = async (input: object, files: string[] | null = null) => {
     const { planSandbox } = await import('../acp/sandbox-plan');
     const made = await planSandbox({ providerId: 'codex', cwd, sessionId: 'boxed', ...input }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CODEX_HOME: shared } } as never, files);
+    const roots = await readFile(made.sandbox!.roots, 'utf8');
     await Promise.all([made.sandbox!.tmp, made.sandbox!.handed].map((folder) => rm(folder, { recursive: true })));
-    return { ...made, sandbox: made.sandbox! };
+    return { ...made, sandbox: made.sandbox!, roots };
   };
+
+  it('hands over the roots Gugu trusts, those the computer was told to among them, in a folder the session cannot write', async () => {
+    const trusted = vi.spyOn(tls, 'getCACertificates').mockImplementation((type) => [type === 'system' ? 'THE-OWNERS-ROOT' : 'A-NODE-ROOT']);
+    const { sandbox, roots } = await start({});
+    trusted.mockRestore();
+    expect(roots).toBe('A-NODE-ROOT\nTHE-OWNERS-ROOT\n');
+    expect(dirname(sandbox.roots)).toBe(sandbox.handed);
+    expect(sandbox.write).not.toContain(sandbox.handed);
+  });
 
   it('is the project, the session\'s own config folder and a temp folder: never the config folder other sessions use', async () => {
     const { sandbox, configRootEnv } = await start({});

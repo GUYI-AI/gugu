@@ -38,6 +38,8 @@ export const agentSandboxPlanSchema = z.object({
   tmp: z.string(),
   /** Files Gugu hands this session go here, read-only inside: writable, it could be swapped for a link before Gugu writes. */
   handed: z.string(),
+  /** A file in `handed` of the root certificates Gugu trusts, for programs that cannot ask the system inside. */
+  roots: z.string(),
   /** Variables besides TMPDIR this harness takes its temp folder from. */
   tmpEnv: z.array(z.string()),
   /** What a person reads when the sandbox does not start, in the host's language; `{name}` is filled in where it fails. */

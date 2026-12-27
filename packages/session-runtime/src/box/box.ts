@@ -41,7 +41,7 @@ export interface BoxSystem {
   /** srt's command, with what srt leaves open here closed. */
   closed(argv: readonly string[]): readonly string[];
   /** Variables set inside where the launch has none of its own. */
-  defaults: Readonly<Record<string, string>>;
+  defaults(plan: AgentSandboxPlan): Readonly<Record<string, string>>;
   whyRefused(): Promise<{ said: 'ubuntu' | 'denied'; command?: string }>;
 }
 
@@ -217,7 +217,7 @@ export async function boxed(
   // Node and electron's installer use a proxy only when told to.
   const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=', 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
     `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`,
-    ...Object.entries(here().defaults).filter(([name]) => spawn.env[name] === undefined).map(([name, value]) => `${name}=${value}`)];
+    ...Object.entries(here().defaults(plan)).filter(([name]) => spawn.env[name] === undefined).map(([name, value]) => `${name}=${value}`)];
   const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '), spawn.cwd,
     { ...plan, read: [...plan.read, ...programs, ...await toolFolders(spawn.env.PATH ?? '', home)] }, commandId);
   return {
