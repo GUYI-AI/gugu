@@ -266,16 +266,11 @@ final class GuguIOSTaskScheduler {
         queue.async {
             do {
                 let host = try self.host(agent), context = try self.selector(agent, host: host)
-                let journal = try self.lifecycle.journal(binding: self.binding), jobs = try journal.jobs(in: context, everyEpoch: true)
-                var pending: [[String: Any]] = []
-                for job in jobs {
-                    guard let raw = job["context"] as? [String: Any], let id = raw["jobId"] as? String else { throw Self.failure("invalid_journal", "Native task context is missing") }
-                    let view = try host.viewTask(jobId: id)
-                    for call in view["nativeCalls"] as? [[String: Any]] ?? [] where call["status"] as? String == "needs_confirmation" {
-                        guard let request = call["requestId"] as? String, let asked = call["confirmation"] as? [String: String], let title = asked["title"], let detail = asked["detail"] else { throw Self.failure("invalid_journal", "Native permission parameters are missing") }
-                        pending.append(["itemId": request, "kind": "permission", "title": title, "detail": detail,
-                            "options": [["optionId": "approve", "name": GuguPhoneText.say("approveOnce"), "kind": "allow_once"], ["optionId": "cancel", "name": GuguPhoneText.say("cancel"), "kind": "reject_once"]]])
-                    }
+                let record = try host.timelineRecord(context)
+                let pending = try record.confirmations.map { call -> [String: Any] in
+                    guard let request = call["requestId"] as? String, let asked = call["confirmation"] as? [String: String], let title = asked["title"], let detail = asked["detail"] else { throw Self.failure("invalid_journal", "Native permission parameters are missing") }
+                    return ["itemId": request, "kind": "permission", "title": title, "detail": detail,
+                        "options": [["optionId": "approve", "name": GuguPhoneText.say("approveOnce"), "kind": "allow_once"], ["optionId": "cancel", "name": GuguPhoneText.say("cancel"), "kind": "reject_once"]]]
                 }
                 let approvals = try self.store.snapshot()["requests"] as? [String: [String: Any]] ?? [:]
                 let settlements = approvals.values.filter { $0["sessionId"] as? String == context.sessionId }.compactMap { $0["settlement"] as? [String: Any] }
@@ -288,7 +283,8 @@ final class GuguIOSTaskScheduler {
                     interruptedInputs: rows.values.filter { $0["sessionId"] as? String == context.sessionId && $0["status"] as? String == "interrupted" }.map { row in
                         ["id": row["id"]!, "prompt": row["prompt"]!, "status": "interrupted", "clientMessageId": row["clientMessageId"] ?? NSNull()]
                     }, inputOrder: rows.values.filter { $0["sessionId"] as? String == context.sessionId }
-                        .sorted { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }.compactMap { $0["id"] as? String }) { reply in self.queue.async {
+                        .sorted { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }.compactMap { $0["id"] as? String },
+                    jobs: record.jobs) { reply in self.queue.async {
                         do { try self.check(); completion(reply) } catch { completion(Self.envelope(error)) }
                     } }
             } catch { completion(Self.envelope(error)) }

@@ -61,6 +61,19 @@ final class GuguHostJournal {
     private let ownerId: String
     private let installationId: String
     private var state: [String: Any]
+    private var parsed: Stamp?
+
+    /// @@@parsed-journal - `state` is what the file said at `parsed`. The file is only ever replaced whole, so a file
+    /// with the same identity holds the same words, whoever wrote it: it is read and parsed again only when it changed.
+    private struct Stamp: Equatable {
+        let inode: UInt64, size: Int64, seconds: Int, nanoseconds: Int
+        init?(_ url: URL) {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            inode = UInt64(info.st_ino); size = Int64(info.st_size)
+            seconds = Int(info.st_mtimespec.tv_sec); nanoseconds = Int(info.st_mtimespec.tv_nsec)
+        }
+    }
 
     init(root: URL, ownerId: String, installationId: String) throws {
         guard UUID(uuidString: ownerId) != nil, UUID(uuidString: installationId) != nil else {
@@ -353,6 +366,25 @@ final class GuguHostJournal {
         return matching.sorted { ($0["admissionSequence"] as! Int) < ($1["admissionSequence"] as! Int) }
     }
 
+    /// What a session's timeline is drawn from, every context of it, and the confirmations it still asks. Never the
+    /// transcript a turn continues from: the timeline draws the finished messages among a turn's events, and the other
+    /// events only hold their places.
+    func timelineRecord(in context: GuguHostContext) throws -> (jobs: [[String: Any]], confirmations: [[String: Any]]) {
+        try lock.lock(); defer { lock.unlock() }
+        let jobs = try jobs(in: context, everyEpoch: true)
+        let calls = (state["calls"] as? [String: [String: Any]] ?? [:]).values.filter { $0["status"] as? String == "needs_confirmation" }
+        var confirmations: [[String: Any]] = []
+        let views = jobs.map { job -> [String: Any] in
+            let id = (job["context"] as? [String: Any])?["jobId"] as? String
+            confirmations += calls.filter { $0["jobId"] as? String == id }
+            var view = job
+            view["messages"] = nil
+            view["events"] = (job["events"] as? [[String: Any]])?.map { $0["type"] as? String == "message_end" ? $0 : [:] }
+            return view
+        }
+        return (views, confirmations)
+    }
+
     func invalidateCalendarContexts() throws -> [GuguHostContext] {
         try update { next in
             var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
@@ -495,12 +527,16 @@ final class GuguHostJournal {
     /// Called only with the shared transaction lock held. Missing/corrupt files
     /// fail closed; an existing handle must never recreate an empty journal.
     private func readLatest() throws -> [String: Any] {
+        // Taken before the read: a file replaced in between is read again next time.
+        let found = Stamp(url)
+        if let found, found == parsed { return state }
         let data = try Data(contentsOf: url)
         guard let saved = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               saved["version"] as? Int == 1, saved["ownerId"] as? String == ownerId,
               saved["installationId"] as? String == installationId else {
             throw Self.failure("stale_context", "Journal owner, installation or version mismatch")
         }
+        state = saved; parsed = found
         return saved
     }
 
@@ -515,6 +551,7 @@ final class GuguHostJournal {
         let file = try FileHandle(forWritingTo: url)
         try file.synchronize()
         try file.close()
+        state = next; parsed = Stamp(url)
     }
 
     static func object(_ context: GuguHostContext) throws -> [String: Any] {
