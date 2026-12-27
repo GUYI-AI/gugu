@@ -307,6 +307,11 @@ const HOST_CATALOG = {
         // The person's answer as their line in the chat.
         confirmationApproved: '允许：{question}',
         confirmationDeclined: '拒绝：{question}',
+        // What the agent that asked for the action is sent back, in its own conversation.
+        resultDone: '手机上问过：{question}已允许，并已做完。',
+        resultDeclined: '手机上问过：{question}已拒绝，没有执行。',
+        resultFailed: '手机上问过：{question}已允许，但没做成。',
+        resultUnconfirmed: '手机上问过：{question}已允许，但不确定做没做成，请到手机上看一下。',
         notThisTask: '这条手机操作不属于当前主人和任务上下文',
       },
     },
@@ -824,6 +829,10 @@ const HOST_CATALOG = {
         invalidOption: 'That is not one of the answers to this phone action.',
         confirmationApproved: 'Allowed: {question}',
         confirmationDeclined: 'Declined: {question}',
+        resultDone: 'Asked on the phone: {question} Allowed, and done.',
+        resultDeclined: 'Asked on the phone: {question} Declined, so nothing was done.',
+        resultFailed: 'Asked on the phone: {question} Allowed, but it did not work.',
+        resultUnconfirmed: 'Asked on the phone: {question} Allowed, but it is not certain that it happened. Check the phone.',
         notThisTask: 'This phone action belongs to another account or task.',
       },
     },

@@ -747,7 +747,7 @@ async function sendFromPhoneSession(host, agent, ids, content, said, sendId) {
       const inputDataProof = host.delegationProof(agent, host.activeJob?.agentUserId === agent.agentUserId ? host.activeJob : null)
       await host.authorizeReply(inputDataProof.groups, { sessionId: agent.sessionId, permissionRequirements: inputDataProof.permissionRequirements })
       const note = agentReceiptNote(local.status)
-      await host.admit({ id: messageId, agentUserId: local.agentUserId, inputDataProof, prompt: buildSessionDirectEnvelope({ senderSessionId: agent.sessionId, senderTitle: agent.displayName, messageId, content, at: formatDeliveryTimestamp(said.delivery_at ?? new Date().toISOString()), then: said.then, inReplyTo: said.reply_to_message_id }), route: { kind: 'session-direct', caller: host.ownCaller(agent), sourceMessageId: messageId } })
+      await host.admit({ id: messageId, agentUserId: local.agentUserId, inputDataProof, prompt: buildSessionDirectEnvelope({ senderSessionId: agent.sessionId, senderTitle: agent.displayName, messageId, content, at: formatDeliveryTimestamp(said.delivery_at ?? new Date().toISOString()), then: said.then, inReplyTo: said.reply_to_message_id, context: said.context }), route: { kind: 'session-direct', caller: host.ownCaller(agent), sourceMessageId: messageId } })
       recipients.push({ to: `session:${id}`, status: 'delivered', message_id: messageId, ...(note ? { recipient_note: note } : {}) })
       continue
     }
@@ -1083,7 +1083,7 @@ async function deliverPhoneSessionMessages(host, caller, action, requestId, sour
     const id = action.client_message_id ? uuid(action.client_message_id,'client_message_id') : stableId('phone-session-message', requestId, agent.sessionId)
     agent.knownSessions ??= {}; agent.knownSessions[caller.sessionId] = caller.deviceId
     const note = agentReceiptNote(agent.status)
-    await host.admit({ id, agentUserId: agent.agentUserId, ...(inputDataProof ? { inputDataProof } : {}), prompt: buildSessionDirectEnvelope({ senderSessionId: caller.sessionId, senderTitle: caller.name, messageId: id, content, at: formatDeliveryTimestamp(action.client_message_at ?? new Date().toISOString()), then: action.then, inReplyTo: action.reply_to_message_id }), route: { kind: 'session-direct', caller, sourceMessageId: id } },source.signal)
+    await host.admit({ id, agentUserId: agent.agentUserId, ...(inputDataProof ? { inputDataProof } : {}), prompt: buildSessionDirectEnvelope({ senderSessionId: caller.sessionId, senderTitle: caller.name, messageId: id, content, at: formatDeliveryTimestamp(action.client_message_at ?? new Date().toISOString()), then: action.then, inReplyTo: action.reply_to_message_id, context: action.context }), route: { kind: 'session-direct', caller, sourceMessageId: id } },source.signal)
     recipients.push({ to: `session:${agent.sessionId}`, status: 'delivered', message_id: id, ...(note ? { recipient_note: note } : {}) })
   }
   return { recipients }
