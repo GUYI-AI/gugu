@@ -234,11 +234,11 @@ const GUGU_SKIN_BRIDGE_CSS = `
 /* Home 入口的「卡片式」行(ActionListItem:rounded-lg + bg-background + p-4)以及仓库里
    同款「卡片行」惯用法(设置页各行、GitHub 连接卡等同一 rounded-lg+bg-background 组合)
    统一放大到 gugu 的卡片圆角 + 1px 描边,读出「卡片」而不是「按钮」的质感。 */
-.gugu-skin .rounded-lg.bg-background {
+.gugu-skin .rounded-lg.bg-background:not(.gg-settings-detail:not([data-mobile]) *) {
   border-radius: var(--radius-xl);
   border: 1px solid var(--border-color);
 }
-.gugu-skin .rounded-lg.bg-background:hover {
+.gugu-skin .rounded-lg.bg-background:not(.gg-settings-detail:not([data-mobile]) *):hover {
   background-color: var(--hover);
 }
 `

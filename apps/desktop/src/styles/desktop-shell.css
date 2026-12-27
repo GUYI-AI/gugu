@@ -92,7 +92,7 @@
  */
 [data-desktop-shell] .gg-session-frame,
 [data-desktop-shell] .gg-session-frame-host > .gugu-skin {
-  background: var(--shell-bg);
+  background: transparent;
 }
 
 /* 正文不再单独画第二层外框。它与侧栏之间的分隔、用户保存的栏宽仍归原布局。

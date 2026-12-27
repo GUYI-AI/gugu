@@ -91,7 +91,7 @@ function readable(text: string): string {
 }
 
 /** Text on its way to a model or to other people, redacted. Cut it to what is told after, never before. */
-export function redactForStatus(text: string): string {
+function redactForStatus(text: string): string {
   // Invisible characters go first: one inside a secret would hide it from every rule below.
   const visible = readable(text).replace(/(?!\s)\p{Cc}|\p{Cf}/gu, '');
   return redactAll(WRITTEN_SECRETS.reduce((done, [pattern, to]) => done.replace(pattern, to), visible))

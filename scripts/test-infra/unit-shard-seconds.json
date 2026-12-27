@@ -36,7 +36,6 @@
     "gugu:tests/unit/desktop/components/DispatchSheet.test.ts": 2.7,
     "gugu:tests/unit/desktop/components/ExtensionBundleCardMachine.test.tsx": 2.3,
     "gugu:tests/unit/desktop/components/ExtensionConsentSheetDevices.test.tsx": 2.5,
-    "gugu:tests/unit/desktop/components/FeatureTour.test.tsx": 1.1,
     "gugu:tests/unit/desktop/components/FirstRunGate7348.test.tsx": 2.7,
     "gugu:tests/unit/desktop/components/FirstRunHints446.test.tsx": 1.7,
     "gugu:tests/unit/desktop/components/FirstRunProductLifetime.test.tsx": 2.7,

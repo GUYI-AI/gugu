@@ -157,6 +157,7 @@ export default {
   "account": {
     "switch": "Switch account",
     "switchNote": "Sign out and sign in with another account.",
+    "switchKeptNote": "Use another account. This one stays signed in.",
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",
@@ -442,7 +443,10 @@ export default {
         "failed": "Phone Agent could not start",
         "waiting": "Verifying this phone",
         "retryHint": "Try restarting the phone Agent.",
-        "interruptedHint": "The last run was interrupted. Continue in the original agent."
+        "interruptedHint": "The last run was interrupted. Continue in the original agent.",
+        "turnOnTitle": "Turn on the phone agent?",
+        "turnOnHint": "It is off now. Once it is on, your message is sent.",
+        "turnOn": "Turn on"
       },
       "notificationsAndDnd": "Notifications and Do Not Disturb",
       "readFailed": "Could not read system permissions",
@@ -1118,7 +1122,7 @@ export default {
     "submitted": "Report submitted. Thank you for your report.",
     "submitting": "Submitting...",
     "thanks": {
-      "reply": "Smart Support will reply in Messages.",
+      "reply": "Gugu Official will reply in Messages.",
       "done": "Done",
       "title": "Thank you for the report"
     },

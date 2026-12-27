@@ -1,6 +1,9 @@
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 
+/** An avatar's count; past three digits it no longer fits the face. */
+export const unreadLabel = (count: number) => count > 999 ? '…' : count
+
 /** What a line's mark reads of a conversation: the chat list's own rows, or the session page's summaries of them (summaryLineRow). */
 export type LineRow = Pick<ChatItem, 'id' | 'kind' | 'source_chat_id' | 'first_unread' | 'calls' | 'is_muted' | 'hidden'>
 

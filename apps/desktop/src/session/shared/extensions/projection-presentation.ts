@@ -10,7 +10,7 @@ export type ProjectionPresentation = {
 /** An App's own words for what it is doing, or one of the host's browser page actions, which the viewer writes in its language. */
 export type ProjectionAction = { id: string; label: string; phase: 'running' | 'done' | 'failed' | 'paused' } | ProjectionHostAction;
 export type ProjectionHostAction = { id: string; page: ProjectionPageAction; phase: 'running' | 'done' };
-export const PROJECTION_PAGE_ACTIONS = ['operate', 'move', 'scroll', 'click', 'type', 'key', 'navigate', 'reload', 'view'] as const;
+const PROJECTION_PAGE_ACTIONS = ['operate', 'move', 'scroll', 'click', 'type', 'key', 'navigate', 'reload', 'view'] as const;
 export type ProjectionPageAction = typeof PROJECTION_PAGE_ACTIONS[number];
 export type ProjectionPresentationPacket = {
   type: 'presentation';

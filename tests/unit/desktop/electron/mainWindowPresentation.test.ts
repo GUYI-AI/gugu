@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(options: { devUrl?: string; devTools?: boolean; testMode?: boolean; themeBg?: string } = {}) {
+function setup(options: { devUrl?: string; devTools?: boolean; testMode?: boolean; ground?: string } = {}) {
   let state: Record<string, unknown> = { previous: 'preserved' }
   const window = {
     isDestroyed: vi.fn(() => false), setBackgroundColor: vi.fn(),
@@ -16,7 +16,7 @@ function setup(options: { devUrl?: string; devTools?: boolean; testMode?: boolea
     readAppState: () => state,
     writeAppState,
     tellHostPresentationChanged: vi.fn(),
-    hostThemeColors: options.themeBg ? { '--em-background': options.themeBg } : undefined,
+    hostGround: options.ground,
     BrowserWindow: { getAllWindows: () => [window] },
     mainWindow: window,
     IS_TEST_MODE: options.testMode ?? false,
@@ -38,7 +38,7 @@ function setup(options: { devUrl?: string; devTools?: boolean; testMode?: boolea
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
     readWindowTone, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes, contentsRequested,
   })`, { compilerOptions })
-  const presentation = runInNewContext(outputText, { ...globals, state: { mainWindow: window, hostThemeColors: globals.hostThemeColors }, createMainWindowPresentation }) as {
+  const presentation = runInNewContext(outputText, { ...globals, state: { mainWindow: window, hostGround: globals.hostGround }, createMainWindowPresentation }) as {
     readWindowTone: () => string
     syncWindowTone: (value: unknown) => void
     loadMainWindowContents: () => void
@@ -56,19 +56,19 @@ describe('main window presentation', () => {
     f.presentation.syncWindowTone('dark')
     expect(f.writeAppState).toHaveBeenCalledExactlyOnceWith({ previous: 'preserved', windowTone: 'dark' })
     expect(f.tellHostPresentationChanged).toHaveBeenCalledTimes(1)
-    expect(f.mainWindow.setBackgroundColor.mock.calls).toEqual([['#0f0f0f'], ['#0f0f0f']])
+    expect(f.mainWindow.setBackgroundColor.mock.calls).toEqual([['#141821'], ['#141821']])
     f.presentation.syncWindowTone('invalid')
     expect(f.presentation.readWindowTone()).toBe('light')
-    expect(f.mainWindow.setBackgroundColor).toHaveBeenLastCalledWith('#ffffff')
+    expect(f.mainWindow.setBackgroundColor).toHaveBeenLastCalledWith('#e9edf4')
   })
 
-  it("a theme pack's own --bg is the windows' background; a value Electron cannot take falls back to the tone's", () => {
-    const themed = setup({ themeBg: '#0d1117' })
+  it("a theme pack's own ground is the windows' background; a value Electron cannot take falls back to the tone's", () => {
+    const themed = setup({ ground: '#0d1117' })
     themed.presentation.syncWindowTone('dark')
     expect(themed.mainWindow.setBackgroundColor).toHaveBeenLastCalledWith('#0d1117')
-    const odd = setup({ themeBg: 'color-mix(in oklab, red, blue)' })
+    const odd = setup({ ground: 'color-mix(in oklab, red, blue)' })
     odd.presentation.syncWindowTone('dark')
-    expect(odd.mainWindow.setBackgroundColor).toHaveBeenLastCalledWith('#0f0f0f')
+    expect(odd.mainWindow.setBackgroundColor).toHaveBeenLastCalledWith('#141821')
   })
 
   it('requests contents only for a live window and suppresses DevTools in test mode', () => {

@@ -6,11 +6,11 @@ import type { CrashDialogChoice } from './renderer-crash-recovery'
 
 // @@@window-tone Paint the last known renderer tone before the page draws. First launch uses the light default.
 // ❌ Keep renderer theme authoritative. Using the system appearance, or the old hardcoded dark background, flashes the wrong color on launch or resize for users with a light app theme.
-export const WINDOW_TONE_BG = { light: '#ffffff', dark: '#0f0f0f' } as const // = tokens.css --bg
+export const WINDOW_TONE_BG = { light: '#e9edf4', dark: '#141821' } as const // = tokens.css --ground-base
 type WindowTone = keyof typeof WINDOW_TONE_BG
 
 interface MainWindowPresentationDeps {
-  state: Readonly<{ mainWindow: BrowserWindow | null; hostThemeColors: Record<string, string> | undefined }>
+  state: Readonly<{ mainWindow: BrowserWindow | null; hostGround: string | undefined }>
   IS_TEST_MODE: boolean
   readAppState: () => Record<string, unknown>
   writeAppState: (state: Record<string, unknown>) => void
@@ -23,11 +23,11 @@ export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
   // An account's process of the desktop is told its window's (foundation/window-appearance.ts); the window keeps its own.
   const readWindowTone = (): WindowTone => (windowAppearance()?.dark ?? readAppState().windowTone === 'dark') ? 'dark' : 'light'
 
-  // Theme CSS can supply a background Electron cannot use; keep the saved tone as the fallback.
-  // A pack's own dark background can differ from the default, for example #0d1117.
+  // The window's ground (tokens.css --ground-base) as the page last told it: a theme pack has its own. Before the page
+  // speaks, and for a value Electron cannot use, the default ground of the saved tone.
   function windowBackground(): string {
-    const bg = state.hostThemeColors?.['--em-background']
-    return bg && /^(#[0-9a-f]{3,8}|rgba?\([^)]*\))$/i.test(bg) ? bg : WINDOW_TONE_BG[readWindowTone()]
+    const ground = state.hostGround
+    return ground && /^#[0-9a-f]{6}$/i.test(ground) ? ground : WINDOW_TONE_BG[readWindowTone()]
   }
 
   function syncWindowTone(value: unknown): void {
