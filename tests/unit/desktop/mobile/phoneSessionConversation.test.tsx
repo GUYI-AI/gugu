@@ -12,6 +12,9 @@ import { installOutboxCore } from '../../../helpers/sessionInputOutbox'
 const transcript = vi.hoisted(() => ({ commands: undefined as ChatCommands | undefined, pendingMessages: undefined as unknown }))
 vi.mock('../../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class SessionpageRpcError extends Error {}, machineAppVersion: () => null,
+  // A phone host's page reads the host's waiting messages (`useSessionLifeView`); this one holds none.
+  machineRpc: () => ({ sessions: { lifeView: () => new Promise(() => undefined) } }),
+  onMachineEvent: () => () => undefined, onLinkChange: () => () => undefined,
   fetchSessionOptions: vi.fn(() => new Promise(() => undefined)), setSessionOption: vi.fn(),
 }))
 

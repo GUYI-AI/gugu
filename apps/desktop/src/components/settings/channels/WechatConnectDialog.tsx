@@ -11,24 +11,17 @@ import { ChannelAgentPicker } from './ChannelAgentPicker'
 import { useOwnedAgents } from './channelAgents'
 import { platform } from '../../../platform'
 import { ChannelBrandIcon } from './ChannelBrandIcon'
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 
 const body = 'text-[length:var(--font-body)] leading-[1.5]'
 
-function Spinner() {
-  return (
-    <span
-      aria-hidden
-      className="inline-block size-6 rounded-full border-[3px] border-[var(--border-color)] border-t-[var(--primary)] animate-[spin_0.8s_linear_infinite]"
-    />
-  )
-}
-
 function QrImage({ text, alt }: { text: string; alt: string }) {
+  const { t } = useTranslation('settings')
   const qr = useQrCode(text, 200)
   const dataUrl = qr.state === 'value' ? qr.value : null
   return (
-    <div className="flex size-[200px] items-center justify-center overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--color-white)]">
-      {dataUrl ? <img src={dataUrl} alt={alt} width={200} height={200} data-testid="wechat-connect-qr" /> : <Spinner />}
+    <div className="flex size-[200px] items-center justify-center overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--color-white)] text-[var(--qr-ink)]">
+      {dataUrl ? <img src={dataUrl} alt={alt} width={200} height={200} data-testid="wechat-connect-qr" /> : <LoadingIndicator ariaLabel={t('channels.dialog.loading')} />}
     </div>
   )
 }
@@ -188,7 +181,7 @@ export function WechatConnectDialog({
   } else if (!view || view.phase === 'loading') {
     content = (
       <div className="flex flex-col items-center gap-3 py-6">
-        <Spinner />
+        <LoadingIndicator ariaLabel={t('channels.dialog.loading')} />
         <div className={`${body} text-[var(--muted-fg)]`}>{t('channels.dialog.loading')}</div>
       </div>
     )
@@ -204,7 +197,7 @@ export function WechatConnectDialog({
   } else if (view.phase === 'scanned') {
     content = (
       <div className="flex flex-col items-center gap-3 py-6" data-testid="wechat-connect-scanned">
-        <Spinner />
+        <LoadingIndicator ariaLabel={t('channels.dialog.scanned')} />
         <div className={`${body} text-center text-[var(--fg)]`}>{t('channels.dialog.scanned')}</div>
       </div>
     )

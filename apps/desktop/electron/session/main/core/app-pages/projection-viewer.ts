@@ -13,13 +13,14 @@ export interface ProjectionConnection {
   onClose(close: () => void): () => void;
 }
 
-/** Local preview only: one outstanding picture and its newest replacement. Not a network video protocol. */
+/** What one viewer is sent: one outstanding picture and its newest replacement. */
 export class ProjectionViewer {
   readonly abort = new AbortController();
   private sent: ProjectionFrame | null = null;
   private pending: ProjectionFrame | null = null;
   private visible: ProjectionFrame | null = null;
   private inputSequence = 0;
+  private turn = 0;
   private off: () => void = () => {};
 
   constructor(readonly generation: string, private readonly baseline: number, readonly connection: ProjectionConnection,
@@ -28,6 +29,18 @@ export class ProjectionViewer {
     const off = connection.onClose(() => this.close('Connection closed'));
     if (this.abort.signal.aborted) off();
     else this.off = off;
+  }
+
+  /** This viewer's name to its source while it drives: a new one each time it lets go, as after a new connection. */
+  get driver(): string { return this.turn ? `${this.generation}:${this.turn}` : this.generation; }
+
+  /** Returns the name whose held input the source must release. The pictures go on. */
+  letGo(generation: string): string {
+    this.abort.signal.throwIfAborted();
+    if (generation !== this.generation) throw new Error('Stale projection input');
+    const was = this.driver;
+    this.turn += 1;
+    return was;
   }
 
   private post(packet: ProjectionHostPacket): void {
@@ -51,7 +64,9 @@ export class ProjectionViewer {
 
   ack(packet: Extract<ProjectionViewerPacket, { type: 'ack' }>): void {
     this.abort.signal.throwIfAborted();
-    if (packet.generation !== this.generation || packet.frame !== this.sent?.sequence) throw new Error('Stale projection frame');
+    // Sent to the connection this one replaced under the same watch, and still on its way: nothing is left to acknowledge.
+    if (packet.generation !== this.generation) return;
+    if (packet.frame !== this.sent?.sequence) throw new Error('Stale projection frame');
     this.visible = this.sent;
     this.sent = null;
     this.post({ type: 'state', generation: this.generation, state: 'live' });

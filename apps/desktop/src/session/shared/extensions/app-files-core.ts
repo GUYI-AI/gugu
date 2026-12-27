@@ -194,7 +194,7 @@ interface ItemRow {
   is_mine?: boolean | null;
   /** `workspace_list_as` only: when the group's cloud copy was cleared at its expiry and no live copy replaced it. */
   copy_expired_at?: string | null;
-  /** Whole-file availability across authorized sources; omitted by older services. */
+  /** Whole-file availability across authorized sources. */
   availability?: AppFileEntry['availability'];
   expired_at?: string | null;
   /** `workspace_list_as` only (gugu-supabase 20261112030000): how many items are directly in a folder; null for a file. */
@@ -610,12 +610,8 @@ async function itemById(token: string, itemId: string, actor: string): Promise<I
   if (!UUID.test(itemId)) return null;
   // This reader uses metadata only. The live document is read by file sync, never from inline_text.
   const columns = 'id,chat_id,kind,filename,content_type,size_bytes,pointer,source_message_ids,created_by,updated_by,read_only,created_at,updated_at,epoch,parent_id,system_role,path,metadata';
-  const read = (fields: string) => chatClient(token).rpc('workspace_get_as', { p_item_id: itemId, p_as_user_id: actor }).select(fields);
-  let { data, error, status } = await read(`${columns},availability,expired_at`);
-  // Rolling deployments: retry metadata only when the older RPC lacks these two new columns. Never retry a denial.
-  if (error && ['42703', 'PGRST204'].includes(error.code) && /availability|expired_at/.test(error.message)) {
-    ({ data, error, status } = await read(columns));
-  }
+  const { data, error, status } = await chatClient(token).rpc('workspace_get_as', { p_item_id: itemId, p_as_user_id: actor })
+    .select(`${columns},availability,expired_at`);
   if (error) {
     if (codeOf(error) === 'not-found') return null;
     throw dbFailure({ error, status }, codeOf(error));

@@ -4,8 +4,9 @@ import { htmlRenderPageServer } from '@/components/preview/html-render-page';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { readsKeyboardInset } from '@gugu/session-ui/react/primitives';
 import { ChatTranscript, type ChatTranscriptProps } from './chat-transcript';
 import { ConversationCreditNotice } from '@/components/chat/ConversationCreditNotice';
 import type { ChatView } from '@gugu/session-chat-ui';
@@ -167,6 +168,8 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
   const view = useRef<ChatView | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // The composer's slot gives its own bottom room to the keyboard (phone-conversation.css).
+  useLayoutEffect(() => readsKeyboardInset(slot), [slot]);
   const hostCommands = props.commands;
   // Composer-only renders must not republish commands and remeasure history.
   const commands = useMemo(() => conversationCommands(hostCommands), [hostCommands]);

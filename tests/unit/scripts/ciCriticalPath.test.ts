@@ -137,8 +137,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const common = jobs.filter(([id]) => !['changes', 'gate', 'unit', 'unit-mac'].includes(id))
     .reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
   // Fork PRs use three hosted shards. Internal PRs use one hosted route and run the shards on mac1.
-  expect(common + units.length).toBe(17)
-  expect(common + 1).toBe(15)
+  expect(common + units.length).toBe(16)
+  expect(common + 1).toBe(14)
   const peak = Math.max(common + units.length, common + 1)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
@@ -179,6 +179,12 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
         name: 'Compile the Swift mac helper', if: "${{ inputs.native-required == 'true' }}", run: 'node scripts/build/build-mac-native.mjs',
       })
     } else {
+      // The remote screen's direct-video helper is gone: no Go toolchain, no helper build, none of its tests.
+      const gone = ['Prepare native projection factory tools', 'Native image factory through H264 and actual Chromium']
+      previous.jobs.session.steps = previous.jobs.session.steps.filter((step: Step) =>
+        !step.uses?.startsWith('actions/setup-go@') && !gone.includes(step.name ?? ''))
+      const handoff = previous.jobs.session.steps.find((step: Step) => step.name === 'Native browser handoff and page protocol in real Electron')!
+      handoff.run = handoff.run!.replace(' apps/desktop/electron/session/main/core/extensions/projection-image.real-electron.test.ts', '')
       for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
       // The pull request tests read the job's own empty home; the runner's home comes back right after them.
       const steps = current.jobs.session.steps

@@ -4,12 +4,14 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness, renderWithAppProviders } from '../../support/testHarness'
 
 /** The approval sheet reads the request the link names through a replica; deciding is its own command. */
-const api = vi.hoisted(() => ({ read: vi.fn(), decide: vi.fn(), mobile: false }))
+const api = vi.hoisted(() => ({ read: vi.fn(), decide: vi.fn(), toast: vi.fn(), mobile: false, opened: null as ((url: string) => void) | null }))
+vi.mock('../../../apps/desktop/src/components/toastContext', async original => ({ ...await original<object>(), useToast: () => ({ toast: api.toast }) }))
+vi.mock('../../../apps/desktop/src/store/chatContext', async original => ({ ...await original<object>(), useChatStore: () => ({ chatsRead: true }) }))
 vi.mock('../../../apps/desktop/src/mobile/server-login/serverLoginApproval', () => ({ readServerLoginRequest: api.read, decideServerLogin: api.decide }))
 vi.mock('../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => api.mobile }))
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>()
-  return { ...actual, platform: { ...actual.platform, kind: 'electron' } }
+  return { ...actual, platform: { ...actual.platform, kind: 'electron', subscribeOpenedLinks: (listener: (url: string) => void) => { api.opened = listener; return () => undefined } } }
 })
 const { ServerLoginApproveHost } = await import('../../../apps/desktop/src/mobile/server-login/ServerLoginApproveHost')
 const { SERVER_LOGIN_APPROVE_EVENT } = await import('@/lib/inAppLinks')
@@ -103,4 +105,17 @@ it('only the active desktop accepts a login link and waits for the person to dec
   expect(state()).toBe('request')
   expect(document.querySelector('[data-testid="server-login-approve"]')?.textContent).toContain(request.machine.hostname)
   expect(api.decide).not.toHaveBeenCalled()
+})
+
+it('on a phone leaves an invite link to the referral field and opens a share link', async () => {
+  api.mobile = true
+  const onScanRoute = vi.fn()
+  const harness = createReactHarness()
+  await renderWithAppProviders(harness, createNode(ServerLoginApproveHost, { active: true, onScanRoute }))
+  await act(async () => { api.opened!('gugu-beta://gugu.nextmind.space/j/?r=ABCDEF012345&channel=beta') })
+  expect(api.toast).not.toHaveBeenCalled()
+  expect(onScanRoute).not.toHaveBeenCalled()
+  await act(async () => { api.opened!('gugu-beta://open/j/?108369') })
+  expect(onScanRoute).toHaveBeenCalledWith({ nav: 'add_friend', query: '108369' })
+  harness.cleanup()
 })

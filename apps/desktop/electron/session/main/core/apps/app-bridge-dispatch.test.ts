@@ -99,7 +99,6 @@ const hooks = vi.hoisted(() => ({
   isThisDevice: vi.fn<(deviceId: string) => Promise<boolean>>(),
   approved: [] as string[],
   runScript: vi.fn(),
-  projection: { acquire: vi.fn(), answer: vi.fn(), sign: vi.fn(), release: vi.fn() },
   screens: vi.fn(),
   surfaces: { open: vi.fn(), update: vi.fn(), release: vi.fn(), post: vi.fn() },
   sessionAppPages: {
@@ -214,10 +213,6 @@ vi.mock('./app-agent-context', () => ({ agentSessionContext: hooks.agentSessionC
 vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
 vi.mock('@main/core/sessions/session-birth-group', () => ({ sessionBirthGroup: hooks.birthGroup }));
 vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: hooks.isThisDevice, runScript: hooks.runScript }) }));
-vi.mock('./projection-viewer-host', async (load) => ({
-  ...await load<typeof import('./projection-viewer-host')>(),
-  appProjectionViewers: hooks.projection,
-}));
 vi.mock('./app-surface-host', async (load) => ({
   ...await load<typeof import('./app-surface-host')>(),
   appSurfaceScreen: hooks.screens,
@@ -724,7 +719,6 @@ describe('dispatch at the App host boundary', () => {
     expect(await ask('appSurfacePost', { message: { action: 'stop' } })).toMatchObject({ ok: true });
     expect(hooks.surfaces.post).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'page', pageId: PAGE }), { action: 'stop' });
     expect(await ask('projectionWatch', { id: 'none', watchId: 'v' })).toMatchObject({ ok: false, message: expect.stringContaining('not in this App session') });
-    expect(await ask('projectionMediaOpen', { sourceId: 'none' })).toMatchObject({ ok: false, message: expect.stringContaining('drawing window') });
   });
 
   it('keeps the group and members supplied by the drawing window for account-side dispatch', async () => {
@@ -1079,10 +1073,6 @@ describe('extension host method routing', () => {
   });
 
   it.each([
-    ['projectionMediaOpen', { sourceId: 'source' }, hooks.projection.acquire, ['source']],
-    ['projectionMediaAnswer', { id: 'projection', sdp: 'answer' }, hooks.projection.answer, [{ id: 'projection', sdp: 'answer' }]],
-    ['projectionMediaSign', { id: 'projection', frame: 5 }, hooks.projection.sign, [{ id: 'projection', frame: 5 }]],
-    ['projectionMediaClose', { id: 'projection' }, hooks.projection.release, ['projection']],
     ['appSurfacePost', { message: { selected: 3 } }, hooks.surfaces.post, [{ selected: 3 }]],
     ['taskPageMount', { id: 'task-page' }, hooks.sessionAppPages.mount, [{ id: 'task-page' }]],
     ['taskPageUnmount', { id: 'task-page' }, hooks.sessionAppPages.unmount, ['task-page']],

@@ -472,3 +472,7 @@ div.gg-settings-identity {
 .gg-about-status { margin-top: var(--spacing-sm); }
 .gg-about-credit { margin-top: calc(var(--spacing-2xl) + var(--spacing-sm)); }
 .gg-about-credit-link { color: inherit; text-decoration: underline; }
+
+.gg-account-phone { display: flex; align-items: center; gap: 8px; }
+.gg-account-phone > span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.gg-account-phone input.gg-settings-input { flex: 1; min-width: 0; }

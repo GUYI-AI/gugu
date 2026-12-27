@@ -12,6 +12,7 @@
  *
  * ⚠️ 这个文件要能进浏览器与主进程两边:❌ import 任何带 node / electron 依赖的模块。
  */
+import { dropDriveSlash } from '@gugu/session-shared/canonical-path';
 import { PREVIEW_SCHEME, previewUrl, resolvePreviewRequest, splitAbsolutePath, type PreviewRoot } from './preview-url';
 
 /**
@@ -34,8 +35,7 @@ export function fileUrlToMachinePath(url: string): string | null {
     return null;
   }
   // Windows 形状 `/C:/x` → `C:/x`;POSIX 原样。
-  const path = /^\/[A-Za-z]:\//.test(decoded) ? decoded.slice(1) : decoded;
-  const parts = splitAbsolutePath(path);
+  const parts = splitAbsolutePath(dropDriveSlash(decoded));
   if (!parts) return null;
   return parts.prefix + parts.segments.join('/');
 }

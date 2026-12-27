@@ -112,6 +112,7 @@ export function shallowEqualMessage(a: MessageItem, b: MessageItem): boolean {
     sameRecipientIds(a.readers ?? null, b.readers ?? null) &&
     // Unknown (absent) and woke none ([]) differ: the row that says which is a change to draw.
     sameRecipientIds(a.wakes ?? null, b.wakes ?? null) &&
+    sameRecipientIds(a.waiting_agents ?? null, b.waiting_agents ?? null) &&
     a.is_mine === b.is_mine &&
     a.delivered === b.delivered &&
     a.delivery_status === b.delivery_status &&

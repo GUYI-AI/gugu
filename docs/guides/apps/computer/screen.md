@@ -96,7 +96,7 @@ An input is `pointer` (`move`, `down`, `up`, with `x`, `y`, `button`), `wheel`, 
 - `view.discardPendingText(id: number)`: Lets one go.
 <!-- /table -->
 
-`state`: `connecting`, `live`, `input-paused`, `closed`. Input works from the first picture painted, and stops when the focus leaves. `painted` tells which picture is on screen, or `null`: match anything you draw over it by its `sequence`. Before you close, offer `pendingText()` to the person.
+`state`: `connecting`, `live`, `input-paused`, `closed`. Input works from the first picture painted. When the focus leaves, your driver gets `disconnect` for that viewer and the picture goes on; a viewer that comes back has a new `viewer` name. `painted` tells which picture is on screen, or `null`: match anything you draw over it by its `sequence`. Before you close, offer `pendingText()` to the person.
 A session on another computer uses the same call, over a direct connection.
 
 Pictures go only this way: never through a tool's answer or a notification. The picture ends with the task, the permission or the program, not when nobody watches.

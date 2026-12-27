@@ -12,11 +12,11 @@ import { personPickRow } from './forwardMessageUtils'
 import { pickSections } from '@/lib/pick/pickSections'
 
 // #3934 Webhook 的「指向」(owner 11-26 21:28):建时设、存在 Webhook 上,可选;调地址的一方改不了。
-// 只能选本群现在的成员(人或 agent),最多 20 位;已退群的指向灰着标「已退群」,全退了发来的消息会被拒收(409)。
+// 只能选这个对话(群或话题)现在的成员(人或 agent),最多 20 位;已退出的指向灰着标「已退出」,全退了发来的消息会被拒收(409)。
 
 const captionClass = 'text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]'
 
-/** Who a webhook points at, picked from the group's current members as every pick is (ChatPickSheet); picking stops at GROUP_WEBHOOK_TARGET_MAX. */
+/** Who a webhook points at, picked from the chat's current members as every pick is (ChatPickSheet); picking stops at GROUP_WEBHOOK_TARGET_MAX. */
 export function WebhookTargetSheet({ members, initial, actionLabel, busy = false, error, onSave, onClose }: {
   members: readonly WebhookMember[]
   initial: readonly string[]

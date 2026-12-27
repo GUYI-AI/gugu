@@ -58,10 +58,14 @@ async function fetchRegistry(): Promise<Server[]> {
 }
 
 /** A project's own logo, else its organisation's avatar. A person's photo would read as a contact: monogram instead. */
-function iconOf(github: Server['gh'], repo: string): string | undefined {
+function iconOf(github: Server['gh']): string | undefined {
   const image = github?.preferredImage
   if (image && image !== github.ownerAvatarUrl && !image.includes('avatars.githubusercontent.com')) return image
-  return github?.isInOrganization ? `https://github.com/${repo.split('/')[0]}.png?size=96` : undefined
+  if (!github?.isInOrganization || !github.ownerAvatarUrl) return undefined
+  // The avatar's own address, which another origin may read: `github.com/<owner>.png` redirects to it without saying so.
+  const avatar = new URL(github.ownerAvatarUrl)
+  avatar.searchParams.set('s', '96')
+  return avatar.href
 }
 
 /** What the launch of a local server asks for: what the registry marks required or secret, and what review found it needs. */
@@ -114,7 +118,7 @@ async function main(): Promise<void> {
       license: server.gh?.license || undefined,
       pushed: server.gh?.pushedAt?.slice(0, 10),
       repo,
-      icon: iconOf(server.gh, repo),
+      icon: iconOf(server.gh),
       login: review.login,
       ...remote,
       ...(review.command ? { command: review.command, env: envOf(server, review.env ?? []) } : {})

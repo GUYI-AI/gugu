@@ -63,6 +63,7 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
     reactions: incoming.reactions ?? existing.reactions,
     delivery_blocks: incoming.delivery_blocks ?? existing.delivery_blocks,
     wakes: incoming.wakes ?? existing.wakes,
+    waiting_agents: incoming.waiting_agents ?? existing.waiting_agents,
     delivered: existing.delivered || incoming.delivered || deliveryStatus !== null,
     delivery_status: deliveryStatus,
     readers: mergeReaders(existing, incoming),
@@ -107,6 +108,12 @@ export interface MessageRecipientFacts {
   wakes: MessageAgentWakes
   /** Where members joined, where it is known: a message at or below it was sent before them and is not theirs. */
   joins?: Readonly<Record<string, number>>
+}
+
+/** The agents a message still waits for: the server's `waiting_agents` without those that refused it. The server leaves a
+ * wait in place when the refusal arrives after it (a session archived while its host was offline). */
+export function stillWaitingAgents({ waiting_agents, delivery_blocks }: Pick<MessageItem, 'waiting_agents' | 'delivery_blocks'>): string[] {
+  return (waiting_agents ?? []).filter((id) => !delivery_blocks?.some((block) => block.agent_user_id === id))
 }
 
 function messageRecipientIds(message: MessageItem, memberIds: readonly string[], facts: MessageRecipientFacts): string[] | null {

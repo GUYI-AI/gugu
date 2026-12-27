@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { readsKeyboardInset } from '@gugu/session-ui/react/primitives'
 import { useTranslation } from 'react-i18next'
 import {
   PhoneChatChevronLeft, PhoneChatEllipsis, PhoneMessageCopy, PhoneMessageDelete, PhoneMessageDownload, PhoneMessageForward,
@@ -29,7 +30,7 @@ export function PhoneMessageMenu({ open, bubble, touchY, mine, top, more, reacti
 }) {
   const { t } = useTranslation('messaging')
   return <Menu open={open} x={0} y={0} ariaLabel={t('message.actions.more')} onClose={onClose}
-    popupClassName="gg-phone-menu" backdropClassName="gg-phone-menu-scrim">
+    popupClassName="gg-phone-menu" popupRef={readsKeyboardInset} backdropClassName="gg-phone-menu-scrim">
     <PhoneMenuBody bubble={bubble} touchY={touchY} mine={mine} top={top} more={more} reactionsDisabled={reactionsDisabled} onReact={onReact} onClose={onClose} />
   </Menu>
 }

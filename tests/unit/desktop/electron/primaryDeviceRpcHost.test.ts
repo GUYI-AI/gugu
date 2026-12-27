@@ -10,7 +10,6 @@ type PreviewOptions = {
     resolveSessionId: (agent: string) => Promise<string | undefined>
     openPublisher: (topic: string) => unknown
   }
-  projection: object
 }
 
 function loadDeviceRpcWiring() {
@@ -24,7 +23,6 @@ function loadDeviceRpcWiring() {
   const globals = {
     createLogger: () => ({ warn: vi.fn() }),
     loadEmdashBridge: () => state.bridgeReady ? { createSessionpageSessionDeviceRpcHandlers, passwordBetaRemoteHandlers } : null,
-    projectionDeviceRuntime: { track: vi.fn((handlers: typeof base) => handlers), options: {} },
     readSessionpageOpenTarget,
     emdashAgentRegistry: { boundSessionIdByAgent },
     serverUpdateRpcHandlers: () => ({ upgrade: vi.fn() }),
@@ -45,9 +43,9 @@ function loadDeviceRpcWiring() {
     exports: {},
     process: globals.process,
     options: globals,
-  }) as (
+  }) as ((
     io?: { openTopicPublisher: (topic: string, event: string) => unknown },
-  ) => typeof base
+  ) => typeof base) & { dispose: () => void }
   return { createHandlers, createSessionpageSessionDeviceRpcHandlers, passwordBetaRemoteHandlers, boundSessionIdByAgent, base, state, device, ...globals }
 }
 
@@ -59,13 +57,11 @@ describe('primary device RPC wiring', () => {
     expect(f.desktopFiles.handlers).not.toHaveBeenCalled()
   })
 
-  it('uses realtime preview and projection, resolves the persisted session first and keeps the base lifetime', async () => {
+  it('uses realtime preview and resolves the persisted session first', async () => {
     const f = loadDeviceRpcWiring()
     const openTopicPublisher = vi.fn()
     const result = f.createHandlers({ openTopicPublisher })
     const options = f.createSessionpageSessionDeviceRpcHandlers.mock.calls[0]![0]!
-    expect(options.projection).toBe(f.projectionDeviceRuntime.options)
-    expect(result.dispose).toBe(f.base.dispose)
     expect(Object.keys(result.handlers)).toEqual(['session', 'upgrade', 'action', 'tunnel', 'file', 'vault'])
     expect(f.desktopFiles.handlers).toHaveBeenCalledExactlyOnceWith('realtime')
     f.readSessionpageOpenTarget.mockResolvedValueOnce({ sessionId: 'persisted' })
@@ -75,6 +71,20 @@ describe('primary device RPC wiring', () => {
     expect(f.boundSessionIdByAgent).toHaveBeenCalledExactlyOnceWith('agent')
     options.preview.openPublisher('topic')
     expect(openTopicPublisher).toHaveBeenCalledExactlyOnceWith('topic', MESSAGE_PREVIEW_EVENT)
+  })
+
+  // What a table holds for other computers (watched pictures, previews) closes with it, or with the app.
+  it('disposes each table once, the ones still open at shutdown, and hands out none after that', () => {
+    const f = loadDeviceRpcWiring()
+    const first = f.createHandlers()
+    f.createHandlers()
+    first.dispose(); first.dispose()
+    expect(f.base.dispose).toHaveBeenCalledTimes(1)
+    f.createHandlers.dispose()
+    expect(f.base.dispose).toHaveBeenCalledTimes(2)
+    first.dispose(); f.createHandlers.dispose()
+    expect(f.base.dispose).toHaveBeenCalledTimes(2)
+    expect(() => f.createHandlers()).toThrow('Device RPC handlers are shut down')
   })
 
   it('keeps SSH dispatch independent of realtime and does not register a vault on servers', () => {

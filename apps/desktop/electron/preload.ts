@@ -138,11 +138,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   describePageSignIn: accountProcessModeOn()
     ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
     : undefined,
+  forgetPageSignIn: accountProcessModeOn()
+    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:forget', accountId)
+    : undefined,
   lostPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId)
+    ? (accountId: string, disabled?: boolean): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId, disabled)
     : undefined,
   openPageSignIn: accountProcessModeOn()
     ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
+    : undefined,
+  renewPageSignIn: accountProcessModeOn()
+    ? (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens)
     : undefined,
   leavePageSignIn: accountProcessModeOn()
     ? (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next)

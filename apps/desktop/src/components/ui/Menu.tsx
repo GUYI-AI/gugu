@@ -20,7 +20,7 @@ import * as menu from '@gugu/session-ui/styles/recipes/menu'
 import { useBackLayer } from './sheetStack'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { useUiPortalContainer, useUiPopupZIndex, OpenLayer, menuShowsSearch } from '@gugu/session-ui/react/primitives'
-import { useProbedRef } from '@/lib/overlayOcclusion'
+import { useOverlayScrimRef, useProbedRef } from '@/lib/overlayOcclusion'
 import { IconButton } from './IconButton'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from './Tooltip'
 
@@ -103,6 +103,7 @@ type MenuProps = MenuAnchorProps & {
   open?: boolean
   /** Replaces the default menu surface: the caller draws its own popup (the phone long-press layer). */
   popupClassName?: string
+  popupRef?: (popup: HTMLDivElement | null) => void
   /** Renders a backdrop beneath the popup; a press on it is an outside press. */
   backdropClassName?: string
 }
@@ -121,11 +122,13 @@ export function Menu({
   ariaLabel,
   open = true,
   popupClassName,
+  popupRef,
   backdropClassName,
 }: MenuProps) {
   const portalContainer = useUiPortalContainer()
   const layerStyle = useMenuLayerStyle(zIndexProp)
-  const probe = useProbedRef<HTMLDivElement>('app-menu')
+  const probe = useProbedRef<HTMLDivElement>('app-menu', popupRef)
+  const scrim = useOverlayScrimRef<HTMLDivElement>()
   const pointAnchor = useMemo(() => (
     elementAnchor || x === undefined || y === undefined
       ? null
@@ -152,7 +155,7 @@ export function Menu({
     >
       <MenuPrimitive.Trigger nativeButton={false} render={<span hidden />} />
       <MenuPrimitive.Portal container={portalContainer}>
-        {backdropClassName && <MenuPrimitive.Backdrop className={backdropClassName} />}
+        {backdropClassName && <MenuPrimitive.Backdrop ref={scrim} className={backdropClassName} />}
         <MenuPrimitive.Positioner
           className="gg-menu-positioner outline-none"
           anchor={elementAnchor ?? pointAnchor}
@@ -471,9 +474,10 @@ export function DropdownMenuContent({
 }: DropdownMenuContentProps) {
   const portalContainer = useUiPortalContainer()
   const layerStyle = useMenuLayerStyle(zIndexProp)
+  const scrimRef = useOverlayScrimRef(backdropRef)
   return (
     <MenuPrimitive.Portal container={portalContainer}>
-      {backdropClassName && <MenuPrimitive.Backdrop ref={backdropRef} className={backdropClassName} style={layerStyle} />}
+      {backdropClassName && <MenuPrimitive.Backdrop ref={scrimRef} className={backdropClassName} style={layerStyle} />}
       <MenuPrimitive.Positioner
         className="gg-menu-positioner"
         positionMethod="fixed"

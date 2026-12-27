@@ -4,6 +4,8 @@
 // 两边各写一份,迟早一边放行另一边拒绝,而那种分叉不报错。
 // 这里只有纯函数:❌ 不认识任何地址(feed 在 electron/updateFeeds.json)、❌ 不碰任何宿主 API。
 
+import semver from 'semver'
+
 type BuildDistribution = 'local' | 'published'
 
 export type UpdaterPolicy =
@@ -58,6 +60,33 @@ export function resolveUpdaterPolicy(input: {
     }
   }
   return { enabled: true }
+}
+
+/**
+ * @@@client-limit - whether `version` is newer than the newest client the server supports (`limit`, from
+ * public.capabilities(); null holds nothing back). Such a version is never an update target. A client that is already
+ * past the limit stays where it is.
+ */
+export function beyondClientLimit(version: string, limit: string | null): boolean {
+  return limit !== null && semver.gt(version, limit)
+}
+
+/**
+ * Which release an update check looks at, when the feed's newest is `latest`: the limit's own release while this client
+ * is still below it, otherwise the feed as usual. Updating to the older of the two is the whole rule.
+ */
+export function releaseToFollow(installed: string, latest: string, limit: string): string | null {
+  return semver.gt(latest, limit) && semver.gt(limit, installed) ? limit : null
+}
+
+/** What "nothing to update to" says, when the feed's newest is `latest`: held back by the server, or simply current. */
+export function nothingNewerKey(installed: string, latest: string, limit: string | null): string {
+  return semver.gt(latest, installed) && beyondClientLimit(latest, limit) ? 'about.updateHeldByServer' : 'about.updateUpToDate'
+}
+
+/** The server's numbers count stable releases, so only the stable channel asks for a limit. */
+export function channelHasClientLimit(channel: UpdateChannel): boolean {
+  return channel === 'stable'
 }
 
 /** 一个包跟哪条更新通道。none = 不自动更新(手递手的验收包)。 */

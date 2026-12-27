@@ -10,6 +10,10 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { translateSessionMessage as t } from '@renderer/localization/locale-store';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
 import { currentAppsLocation } from '@renderer/features/apps/apps-location';
+import { PhoneExpertMarket, PhoneExpertShelf } from '@/mobile/market/PhoneExpertMarket';
+import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft';
+import { composerDrafts } from '@renderer/features/sessions/composer-drafts';
+import { expertChoices } from '@renderer/features/sessions/expert-choice';
 import { ExpertMarket } from './expert-market';
 import type { MarketExpert } from '@shared/extensions/market-experts';
 import type { Forging } from './expert-forge';
@@ -30,6 +34,9 @@ const offer = (id: string, values: Partial<MarketExpert> = {}): MarketExpert => 
 // Only the database's replies and the download site's are fixtures; the catalog, its search and the page are real.
 const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], counts: [] as unknown[], body: '', refused: null as null | Record<string, unknown>, calls: [] as [string, Record<string, unknown>][] }));
 const site = vi.hoisted(() => ({ experts: [] as unknown[], down: false }));
+vi.mock('@/store/auth', async (original) => ({
+  ...await original<object>(), useAuth: () => ({ user: { id: 'expert-market-fixture' } }),
+}));
 vi.mock('@/components/appSlot/hereHost', () => ({ HERE_HOST: 'local' }));
 vi.mock('../apps-api', async (original) => ({
   ...await original<object>(),
@@ -240,6 +247,53 @@ it('installed with nothing installed and nothing searched says so in one line, w
   expect(host.textContent).not.toContain(t('expert.tryOther'));
 });
 
+it('installs from phone details, then takes a quick prompt from the account to the phone draft', async () => {
+  const key = mobileCreationDraftKey('expert-market-fixture');
+  const start = vi.fn();
+  const phone = (installedOnly: boolean) => act(async () => root.render(
+    <QueryClientProvider client={queryClient}><SessionLocalizationProvider>
+      <PhoneExpertMarket installedOnly={installedOnly} onCreateAgent={start} />
+    </SessionLocalizationProvider></QueryClientProvider>));
+  const reviewer = () => host.querySelector('[data-testid=phone-expert-reviewer] button');
+  await phone(false);
+  await until('phone market', () => !!reviewer());
+  await click(reviewer());
+  db.experts = [copy('reviewer')];
+  await click(dialog()!.querySelector('[data-testid=expert-market-install]'));
+  await until('account updated', () => !dialog()!.querySelector('[data-testid=expert-market-install]'));
+  expect(db.calls).toMatchObject([['install_market_expert', { p_market_id: 'reviewer' }]]);
+  expect(start).not.toHaveBeenCalled();
+  await phone(true);
+  expect(host.querySelector('[data-testid=phone-expert-designer]')).toBeNull();
+  await click(reviewer());
+  composerDrafts.set(key, 'My draft');
+  try {
+    await click([...dialog()!.querySelectorAll('button')].find((button) => button.textContent === 'reviewer two'));
+    expect(start).toHaveBeenCalledOnce();
+    expect(expertChoices.get(key)?.id).toBe('copy-reviewer');
+    expect(composerDrafts.get(key)).toBe('My draft\nreviewer two');
+    expect(db.calls).toHaveLength(1);
+  } finally {
+    expertChoices.set(key, null);
+    composerDrafts.set(key, '');
+  }
+});
+
+it('hands a market prompt to the open phone draft without replacing the standalone choice', async () => {
+  const key = mobileCreationDraftKey('expert-market-fixture');
+  const take = vi.fn();
+  await act(async () => root.render(
+    <QueryClientProvider client={queryClient}><SessionLocalizationProvider>
+      <PhoneExpertShelf installedOnly={false} onUse={take} />
+    </SessionLocalizationProvider></QueryClientProvider>));
+  const reviewer = () => host.querySelector('[data-testid=phone-expert-reviewer] button');
+  await until('phone market', () => !!reviewer());
+  await click(reviewer());
+  await click([...dialog()!.querySelectorAll('button')].find((button) => button.textContent === 'reviewer two'));
+  expect(take).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ marketId: 'reviewer' }), 'reviewer two');
+  expect(expertChoices.get(key)).toBeNull();
+});
+
 it('a card opens in a dialog; its button and its quick prompts use it', async () => {
   await render();
   await until('the experts are listed', () => cards().length > 0);
@@ -389,7 +443,10 @@ it('one of the account\'s own experts is updated; a market expert is a reference
   await until('the dialog is closed', () => !dialog());
   expect(prompt()).toMatch(/^帮我更新专家「发版文案」（expert_id: own）。/);
   expect(prompt()).not.toContain('参考这些专家');
-  await click(host.querySelector('[data-testid=expert-forge-page] button'));
+  const back = host.querySelector('[data-testid=expert-forge-back]')!;
+  expect(back.textContent).toBe('返回专家列表');
+  expect(back.closest('[data-testid=expert-forge-page]')).toBeNull();
+  await click(back);
   expect(cards()).toEqual(['own', 'reviewer']);
   expect(dialog()).toBeNull();
 });

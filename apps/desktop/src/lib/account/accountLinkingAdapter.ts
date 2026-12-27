@@ -10,6 +10,7 @@ import { authBoundedFetch } from '../authBoundedFetch'
 import { AccountLinking, AccountLinkingError, LOGIN_METHOD_NOTICE_KEY, type LoginMethodChange, type LoginMethodNotice } from '../accountLinking'
 import { GoogleLoginFlow } from './googleLoginFlow'
 import { sessionCoordinator } from '../sessionCoordinator'
+import { smsError } from '../phoneAuth'
 import { supabase } from '../supabase'
 import { logout } from '../authLogout'
 import { accountUnlinkRecovery } from './accountUnlinkRecovery'
@@ -60,6 +61,7 @@ async function revokeTemporary(session: Session): Promise<void> {
 function accountError(error: unknown): unknown {
   const code = (error as { code?: string } | null)?.code
   if (code && ['email_exists', 'user_already_exists', 'identity_already_exists'].includes(code)) return new AccountLinkingError('occupied')
+  if (code === 'phone_exists') return new AccountLinkingError('phoneOccupied')
   if (code === 'manual_linking_disabled') return new AccountLinkingError('linkingUnavailable')
   return error
 }
@@ -160,17 +162,34 @@ export function createAccountLinking(userId: string): AccountLinking {
       if (error) throw error
       return data.user
     },
-    requestEmailOtp: email => exclusively(async () => {
-      const { error } = await accountAuth().signInWithOtp({ email, options: { shouldCreateUser: false } })
-      if (error) throw error
+    requestOtp: to => exclusively(async () => {
+      const { error } = await accountAuth().signInWithOtp({ ...to, options: { shouldCreateUser: false } })
+      if (error) throw 'phone' in to ? smsError(error) : error
     }),
-    verifyEmailOtp: (email, token) => exclusively(async () => {
-      const { data, error } = await accountAuth().verifyOtp({ email, token, type: 'email' })
+    verifyOtp: (to, token) => exclusively(async () => {
+      const { data, error } = await accountAuth().verifyOtp('phone' in to ? { ...to, token, type: 'sms' } : { ...to, token, type: 'email' })
       if (error) throw error
       if (!data.session) throw new AccountLinkingError('verifyRequired')
       // Revoke only this newly issued verification session, including a wrong-account result.
       try { sameOwner(userId, data.session.user); return data.session.user }
       finally { await revokeTemporary(data.session) }
+    }),
+    changePhone: phone => exclusively(async () => {
+      await seed(userId)
+      const { data, error } = await accountAuth().updateUser({ phone })
+      if (error) throw smsError(accountError(error))
+      sameOwner(userId, data.user)
+    }),
+    confirmPhone: (phone, token) => exclusively(async () => {
+      const { data, error } = await accountAuth().verifyOtp({ phone, token, type: 'phone_change' })
+      if (error) throw accountError(error)
+      if (!data.user?.id) throw new AccountLinkingError('verifyRequired')
+      // Auth opens another session for the texted code. This device stays on the one it signed in with.
+      try { sameOwner(userId, data.user) }
+      finally { if (data.session) await revokeTemporary(data.session) }
+      // Renewed, so that it carries the number.
+      await sessionCoordinator.refresh()
+      return data.user
     }),
     reverifyGoogle: () => googleAccountFlow(userId, false),
     linkGoogle: () => googleAccountFlow(userId, true),

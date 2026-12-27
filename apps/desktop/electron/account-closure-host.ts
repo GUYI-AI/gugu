@@ -8,7 +8,6 @@ import type { createDesktopClosureV2Service } from './account-closure/v2-service
 import { ClosureFailure } from './account-closure/receipts'
 import type { createDesktopClosureService } from './account-closure/service'
 import type { PushedRuntimeAuth } from './runtime-auth-provider'
-import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { createNativeFileHost } from './nativeFileHost'
 import type { registerErrorSummaryConsent } from './error-summary-consent-host'
 
@@ -27,7 +26,6 @@ export interface DesktopClosureHostDeps extends ClosureHostContext {
   serverMode: boolean
   state: ClosureHostContext['state'] & { readonly desktopClosureBootReady: boolean; desktopClosureService: DesktopClosureService | undefined }
   errorSummaryConsent: () => ReturnType<typeof registerErrorSummaryConsent>
-  projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
   nativeFiles: ReturnType<typeof createNativeFileHost>
   onHumanAuthSessionChanged: () => void
 }
@@ -36,7 +34,7 @@ const profileBinding = () => JSON.stringify([app.getPath('userData'), resolveGug
 
 export function getDesktopClosureHost({
   serverMode, state, loadEmdashBridge, humanAuthUserId, bootedSessionLife,
-  errorSummaryConsent, projectionDeviceRuntime, nativeFiles,
+  errorSummaryConsent, nativeFiles,
   onHumanAuthSessionChanged,
 }: DesktopClosureHostDeps): DesktopClosureService {
   if (serverMode || !state.desktopClosureBootReady) throw new ClosureFailure('closure_storage_unavailable')
@@ -66,7 +64,6 @@ export function getDesktopClosureHost({
       state.pushedHumanAuth = null
       state.humanAuthRevision += 1
       errorSummaryConsent().identityChanged()
-      projectionDeviceRuntime.invalidate()
       await nativeFiles.ownerChanged(null)
       onHumanAuthSessionChanged()
     },

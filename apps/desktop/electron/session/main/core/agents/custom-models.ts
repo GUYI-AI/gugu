@@ -272,6 +272,22 @@ async function readCustomModelForSave(id: string, apiUrl: string): Promise<Store
   return existing;
 }
 
+/** The provider's list kept with the connection: what was read before stays while the address and key do. */
+function savedCatalog(input: SaveCustomModel, apiUrl: string, prior: CustomModelMeta | undefined) {
+  const kept = prior && !input.apiKey && customModelApiUrl(prior) === apiUrl ? prior : undefined;
+  // A list and its windows are one reading: what this computer last read wins over what an open form still holds.
+  const { catalogModels, catalogWindows } = kept?.catalogModels ? kept : input;
+  return { catalogModels, catalogWindows };
+}
+
+/** A model with no input limit set runs with the input window from the provider's list, else what the engine assumes. */
+function withListedWindows<Meta extends CustomModelMeta>(meta: Meta): Meta {
+  return { ...meta, models: meta.models.map((entry) => {
+    const listed = meta.catalogWindows?.[entry.id];
+    return entry.contextWindow || !listed ? entry : { ...entry, contextWindow: listed };
+  }) };
+}
+
 function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prior: CustomModelMeta | undefined): CustomModelMeta {
   const unverified = input.unverified ?? prior?.unverified;
   return customModelMetaSchema.parse({
@@ -282,9 +298,7 @@ function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prio
     // The reason travels with the mark: a save that says it is unverified says why, one the address answered clears both.
     unverifiedReason: unverified ? (input.unverified ? input.unverifiedReason : prior?.unverifiedReason) : undefined,
     disabledModels: (input.disabledModels ?? prior?.disabledModels)?.filter(entry => !input.models.some(model => model.id === entry.id)),
-    catalogModels: prior && !input.apiKey && customModelApiUrl(prior) === apiUrl
-      ? prior.catalogModels ?? input.catalogModels
-      : input.catalogModels,
+    ...savedCatalog(input, apiUrl, prior),
   });
 }
 
@@ -371,7 +385,7 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
   const target = { endpoint: endpoint.baseUrl, apiKey: key, protocol: endpoint.protocol, env: connectionProbeEnv() };
   const result = await listEndpointModels(target);
   if (result.kind === 'listed' && input.connectionId && !input.apiKey) {
-    await rememberModelCatalog(input.connectionId, key, result.models, meta =>
+    await rememberModelCatalog(input.connectionId, key, result, meta =>
       meta.endpoints.some(({ protocol, baseUrl }) => protocol === target.protocol && baseUrl === target.endpoint));
   }
   // A list says nothing about the named model: Volcengine Ark's coding plan lists models the plan then refuses.
@@ -392,21 +406,22 @@ export async function detectCustomModelProtocols(input: DetectCustomModelProtoco
     baseUrl, apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
   });
   if (probe.models.length && input.connectionId && !input.apiKey) {
-    await rememberModelCatalog(input.connectionId, apiKey, probe.models, meta => customModelApiUrl(meta) === baseUrl);
+    await rememberModelCatalog(input.connectionId, apiKey, probe, meta => customModelApiUrl(meta) === baseUrl);
   }
   const normalized = (endpoints: CustomModelMeta['endpoints']) => endpoints.map((endpoint) => ({ ...endpoint, baseUrl: normalizeModelBaseUrl(endpoint.baseUrl) }));
   return { ...probe, endpoints: normalized(probe.endpoints), ...(probe.refused ? { refused: normalized(probe.refused) } : {}) };
 }
 
-async function rememberModelCatalog(connectionId: string, key: string, models: string[], sameAddress: (meta: CustomModelMeta) => boolean) {
+async function rememberModelCatalog(connectionId: string, key: string, { models, windows }: { models: string[]; windows?: Record<string, number> }, sameAddress: (meta: CustomModelMeta) => boolean) {
   // A request that finished after removal or a credential/address change cannot update the saved catalog.
   await serializeCustomModelWrite(async () => {
     const row = await registry.getAccount(namespace, connectionId);
     const meta = row?.meta?.customModel;
     if (!row || !meta || !isActive(row) || !sameAddress(meta)) return;
-    if (meta.catalogModels?.length === models.length && models.every((model, index) => model === meta.catalogModels?.[index])) return;
+    if (meta.catalogModels?.length === models.length && models.every((model, index) => model === meta.catalogModels?.[index]
+      && meta.catalogWindows?.[model] === windows?.[model])) return;
     if (await registry.resolveSecret(namespace, connectionId) !== key) return;
-    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models } } });
+    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models, catalogWindows: windows } } });
   }).catch(() => log.warn('[custom-models] could not remember the model list', { connectionId }));
 }
 
@@ -518,7 +533,7 @@ async function listPiCustomModelProviders(): Promise<PiCustomModelProvider[]> {
     // A key that cannot be read leaves out its own models only.
     const key = await readConnectionSecret(row.accountId, secretOf);
     if (!key || key === UNREADABLE_KEY) continue;
-    providers.push(...piProvidersForRecord(root, row.accountId, row.meta?.displayName || row.accountId, meta, bound));
+    providers.push(...piProvidersForRecord(root, row.accountId, row.meta?.displayName || row.accountId, withListedWindows(meta), bound));
   }
   return providers;
 }
@@ -577,8 +592,9 @@ function selectedModelEntry(meta: CustomModelMeta, modelId: string | undefined, 
 
 async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, selection: 'new' | 'bound') {
   const row = await registry.getAccount(namespace, ref.connectionId);
-  const meta = row?.meta?.customModel;
-  if (!meta) throw new Error('Confirm this model configuration in Settings before using it');
+  const stored = row?.meta?.customModel;
+  if (!stored) throw new Error('Confirm this model configuration in Settings before using it');
+  const meta = withListedWindows(stored);
   if (selection === 'new' && (meta.removed || meta.mergedInto)) throw new Error('The custom model no longer exists');
   if (meta.removed) throw new Error(`Custom model unavailable: this connection was deleted. Switch to another model and try again. (${guguCatalogReasonCode('connection-removed')})`);
   const model = selectedModelEntry(meta, ref.modelId, selection);

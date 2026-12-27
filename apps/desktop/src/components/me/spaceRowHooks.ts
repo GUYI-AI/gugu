@@ -7,16 +7,24 @@ import { useAuth } from '@/store/auth'
 import { useToast } from '@/components/toastContext'
 import { spaces, useSpaces, type Space } from '@/features/accounts/spaces'
 
+/** What a row whose sign-in is over says; null for one that signs in. */
+export function useEndedSpaceWords(): (space: Space) => string | null {
+  const { t } = useTranslation('main')
+  return space => space.disabled ? t('shell.spaceDisabled', { kind: t(edition.settings.organizationLabelKey) })
+    : space.signedOut ? t('shell.spaceSignInAgain') : null
+}
+
 /** Every account signed in here, each with the words its row says. */
 export function useSpaceRows(shownId: string | null): { space: Space; title: string; subtitle: string | null }[] {
   const { t } = useTranslation('main')
+  const ended = useEndedSpaceWords()
   const all = useSpaces(shownId)
   const personalCount = all.filter(space => space.kind === 'personal').length
   return all.map(space => ({
     space,
     title: space.kind === 'personal' ? t('shell.spacePersonal') : space.name ?? space.email ?? '',
     // Several personal accounts here: each says which one by its email.
-    subtitle: space.signedOut ? t('shell.spaceSignInAgain') : space.kind === 'organization' ? t(edition.settings.organizationLabelKey) : personalCount > 1 ? space.email : null,
+    subtitle: ended(space) ?? (space.kind === 'organization' ? t(edition.settings.organizationLabelKey) : personalCount > 1 ? space.email : null),
   }))
 }
 
@@ -33,7 +41,9 @@ export function useSpaceSwitch(onSignInAgain: (space: Space) => void): (space: S
   return space => {
     if (space.accountId === user?.id) return
     if (space.signedOut) { onSignInAgain(space); return }
-    spaces.switchTo(space.accountId).then(result => { if (result === 'needs-sign-in') onSignInAgain(space) }, (error: unknown) => {
+    // What needs the person again is the account whose sign-in was used: for a space entered through another, that one.
+    const used = () => spaces.getSnapshot().find(row => row.accountId === space.through?.accountId) ?? space
+    spaces.switchTo(space.accountId).then(result => { if (result === 'needs-sign-in') onSignInAgain(used()) }, (error: unknown) => {
       rendererLogger('actions/MeMenu').error({ error }, 'account switch failed')
       toast(t('shell.spaceSwitchFailed'), 'error', messageForUser(error))
     })

@@ -12,7 +12,6 @@ function handler() {
     wakeQuestions: vi.fn(async () => undefined),
     notifyExternalImport: vi.fn(),
     resumeDeclaredUploads: vi.fn(),
-    invalidateProjection: vi.fn(),
     accountId: () => account.id,
     adoptCloudSessionNames: vi.fn(async () => undefined),
     notifyNativeFiles: vi.fn(async () => undefined),
@@ -39,6 +38,6 @@ it('tells native publication a token refresh of the same account apart from a ch
 it('still hands every refreshed token to what needs it', () => {
   const { account, effects, changed } = handler()
   account.id = 'user-a'; changed(); changed()
-  for (const effect of [effects.refreshRealtimeAuth, effects.notifyDevice, effects.notifyTunnels, effects.invalidateProjection,
+  for (const effect of [effects.refreshRealtimeAuth, effects.notifyDevice, effects.notifyTunnels,
     effects.resumeDeclaredUploads, effects.refreshPlatformCredentials, effects.wakeQuestions]) expect(effect).toHaveBeenCalledTimes(2)
 })

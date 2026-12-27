@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/shared'
 import { isOAuthCallback } from './oauth-callback'
 
 /** The OS has one URL stream. Keep login callbacks separate from post-login navigation without
@@ -14,7 +15,9 @@ export class OpenedLinkInbox {
     if (!this.watchers.size) this.pending.watch.push(url)
     else for (const watcher of this.watchers) watcher(url)
     const kind = isOAuthCallback(url) ? 'auth' : 'navigation'
-    if (kind === 'navigation' && !this.retainNavigation) return
+    // As on the desktop (electron/opened-link-mailbox.ts): an account link is its watcher's alone. ❌ Also keeping it for
+    // after sign-in: an invitation accepted on the sign-in screen was opened again and answered as no longer valid.
+    if (kind === 'navigation' && (!this.retainNavigation || edition.isAccountLink(url))) return
     const listeners = this.listeners[kind]
     if (!listeners.size) this.pending[kind].push(url)
     else for (const listener of listeners) listener(url)

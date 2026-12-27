@@ -214,7 +214,7 @@ test('lost phone access keeps the record for the owner with one line where the a
         row('done-private', 't-private', at + 3, assistant('private-assistant-result')),
       ])
       const id = randomUUID()
-      const queued = { id, agentUserId: f.agent.agentUserId, contextEpoch, prompt: 'private-queued-prompt', status: 'queued', createdAt: stamp(at + 4), inputDataProof: { groups: ['photos'], permissionRequirements: [{ mediaRefs: [{ id: 'private-photo-id' }] }] } }
+      const queued = { id, agentUserId: f.agent.agentUserId, contextEpoch, prompt: 'private-queued-prompt', status: 'queued', held: true, route: { kind: 'task', senderUserId: f.ownerId, personalAdmission: 'owner-input' }, createdAt: stamp(at + 4), inputDataProof: { groups: ['photos'], permissionRequirements: [{ mediaRefs: [{ id: 'private-photo-id' }] }] } }
       f.store.state.jobs[id] = queued
       f.settlements([{ itemId: 'private-confirmation-id', kind: 'permission', title: 'private-approval-title', detail: 'private-approval-args', options: [{ optionId: 'approve', name: '允许', kind: 'allow_once' }], state: 'pending' }])
       const original = await f.api.snapshot(f.agent, {})
@@ -330,7 +330,7 @@ test('queued admissions and pre-Pi failures are real host facts; a missing compl
   const f = await fixture()
   const id = randomUUID()
   try {
-    f.store.state.jobs[id] = { id, agentUserId: f.agent.agentUserId, prompt: '还未开始的真实输入', status: 'queued', createdAt: stamp(1_700_000_000_000) }
+    f.store.state.jobs[id] = { id, agentUserId: f.agent.agentUserId, prompt: '还未开始的真实输入', status: 'queued', held: true, route: { kind: 'task', senderUserId: f.ownerId, personalAdmission: 'owner-input' }, createdAt: stamp(1_700_000_000_000) }
     assert.deepEqual((await f.api.snapshot(f.agent, {})).queuedPrompts, [{ id, text: '还未开始的真实输入' }])
     Object.assign(f.store.state.jobs[id], { status: 'failed', startedAt: stamp(1_700_000_000_001), finishedAt: stamp(1_700_000_000_002), error: '模型票申请失败' })
     const failure = await f.api.snapshot(f.agent, {})
@@ -392,14 +392,14 @@ test('client identity survives real Pi snapshot, incremental, older and reopened
   const f = await fixture(), at = 1_700_000_000_000
   const job = (record, client, status = 'done') => ({ id: randomUUID(), clientMessageId: client, inputRecordId: record,
     agentUserId: f.agent.agentUserId, contextEpoch: f.agent.contextEpoch, prompt: 'same words', status, createdAt: stamp(at) })
-  const a = job('user-a', 'client-a'), b = job('user-b', 'client-b'), c = job(null, 'client-c', 'queued')
+  const a = job('user-a', 'client-a'), b = job('user-b', 'client-b'), c = { ...job(null, 'client-c', 'queued'), held: true, route: { kind: 'task', senderUserId: f.ownerId, personalAdmission: 'owner-input' } }
   f.store.state.jobs = Object.fromEntries([a, b, c].map(job => [job.id, job]))
   const clients = turns => turns.flatMap(turn => turn.items.filter(item => item.kind === 'message' && item.role === 'user').map(item => item._meta?.guguClientMessageId))
   try {
     await f.write([row('user-a', null, at, { role: 'user', content: 'same words' }), row('answer-a', 'user-a', at + 1, assistant('first'))])
     const first = await f.api.snapshot(f.agent, { limit: 1, trim: true })
     assert.deepEqual(clients(first.turns), ['client-a'])
-    assert.equal(first.queuedPrompts[0].clientMessageId, 'client-c')
+    assert.deepEqual(first.queuedPrompts.map(prompt => prompt.id), ['client-c'])
     await f.append([row('user-b', 'answer-a', at + 2, { role: 'user', content: 'same words' }), row('answer-b', 'user-b', at + 3, assistant('second'))])
     const after = await f.api.after(f.agent, { cursor: first.cursor, trim: true })
     assert.equal(after.ok, true)

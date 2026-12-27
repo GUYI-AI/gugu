@@ -178,7 +178,7 @@ export function subscribeBrand(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-/** The drawing for the theme in use. */
+/** The drawing for the theme in use. A component takes `mark` from useBrand(), so a theme change draws it again. */
 export const inTheme = (mark: Themed): string => mark[document.documentElement.dataset.theme === "dark" ? "dark" : "light"]
 
 /** The words in the reader's language. */

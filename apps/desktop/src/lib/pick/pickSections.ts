@@ -11,6 +11,8 @@ export interface PickItem {
   /** Other names a search finds it by. */
   also?: readonly (string | null | undefined)[]
   face: (size?: AvatarProps['size']) => ReactNode
+  /** What its row leads with where it stands, when that is not the face that names it elsewhere. */
+  lead?: (size?: AvatarProps['size']) => ReactNode
   /** After the name: the other device, 「项目」. */
   badge?: ReactNode
   /** On the right: 「6 人」. */
