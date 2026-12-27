@@ -27,7 +27,7 @@ import { observeLiveWindowSources } from '@main/core/app-pages/live-window-sourc
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
 import { takeBack } from '@main/core/lent-to-account'
 import { windowOverLink } from '../../../support/windowOverLink'
-import { answerComputerPageRequest, browserOfTab, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { answerComputerPageRequest, browserOfTab } from '@main/core/browser/computer-tabs'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 
 const request = () => new AbortController().signal
