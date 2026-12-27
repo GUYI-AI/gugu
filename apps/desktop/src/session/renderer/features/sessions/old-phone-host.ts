@@ -13,13 +13,13 @@ export function hostHasNoLifeView(error: unknown): boolean {
 }
 
 /**
- * The queue of a phone that gave no view also lists what others sent it, in the words they travel in. Those are received
- * messages, ❌ the person's to send, edit or delete: the conversation draws them (`deliveries`). A host that gave a view
- * says what waits itself, so its queue is passed on as it is.
+ * The queue of an earlier phone build also lists what others sent it, in the words they travel in. Those are received
+ * messages, ❌ the person's to send, edit or delete: the conversation draws them (`deliveries`). A current phone's queue
+ * holds only the person's own (a delivery neither waits nor is held there), so none of its rows is taken out.
  */
-export function oldPhoneQueue<T extends { id: string; text: string }>(sessionId: string, phoneWithoutView: boolean, prompts: T[]):
+export function oldPhoneQueue<T extends { id: string; text: string }>(sessionId: string, phoneHost: boolean, prompts: T[]):
 { queued: T[]; deliveries: LifeView | null } {
-  if (!phoneWithoutView) return { queued: prompts, deliveries: null }
+  if (!phoneHost) return { queued: prompts, deliveries: null }
   const items = prompts.flatMap((input, seq) => readDeliveryEnvelope(input.text)
     ? [{ seq, messageId: input.id, text: input.text, preview: input.text, kind: 'session-direct' as const, state: 'queued' as const, failure: null }] : [])
   return {
