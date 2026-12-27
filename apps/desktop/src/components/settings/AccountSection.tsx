@@ -221,7 +221,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const avatarField = () => <SettingsGroup className="gg-account-profile-photo" presentation="summary">
     <SettingsRow
       title={user?.nickname ?? t('account.avatar')}
-      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : undefined}
+      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span>
+        : region ? <span data-testid="settings-account-ip-region">{region.label} {region.value}</span> : undefined}
       leading={(
         // 头像即按钮:ui/Button 的 ghost(键盘可达、读屏读得出),盒子与侧栏头像按钮同一组数。
         <Button
@@ -277,7 +278,6 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
         control={<AccountBioField mobile={mobile} value={bio} placeholder={t('account.bioPlaceholder')}
           onChange={value => updateDraft({ bio: value })} onKeyDown={saveOnEnter} />}
       />
-      {region ? <SettingsRow title={region.label} control={<span data-testid="settings-account-ip-region">{region.value}</span>} /> : null}
       {/* 保存:表单的最后一行,靠右;状态(失败 / 已保存)在按钮左边。 */}
       <div className="gg-settings-actions">
         {saveError && <span role="alert" className="gg-settings-actions-note" data-tone="danger">{saveError}</span>}

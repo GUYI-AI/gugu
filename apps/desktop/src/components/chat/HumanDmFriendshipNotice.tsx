@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { Identity } from '@/lib/displayIdentity'
@@ -9,6 +9,8 @@ import { useToast } from '../toastContext'
 import { useReplica, valueOf } from '@/lib/replica'
 import { messageForUser } from '@/lib/userFacingError'
 import { myBlocks, setBlocked } from '@/lib/safety/safety'
+import { useAuth } from '@/store/auth'
+import { useActiveChatIdentity, useChatStore } from '@/store/chatContext'
 import '@/i18n/registerSafetyCatalog'
 import './system-message-notice.css'
 
@@ -23,6 +25,17 @@ type Props = {
 export function HumanDmFriendshipNotice({ chatId, kind, currentUserId, peer }: Props) {
   if (kind !== 'dm' || !currentUserId || peer?.type !== 'human') return null
   return <PeerNotice key={currentUserId + ':' + chatId + ':' + peer.id} peer={peer} currentUserId={currentUserId} />
+}
+
+/** What a chat with nothing to show says: `children`, or in a direct chat with somebody I blocked, that I did. */
+export function EmptyChatWords({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const chat = useActiveChatIdentity()
+  const { identitiesById } = useChatStore('identitiesById')
+  const peer = identitiesById[chat?.peer_user_id ?? '']
+  const blocks = valueOf(useReplica(myBlocks, user ? [] : null))
+  if (chat?.kind !== 'dm' || !user || !peer || !blocks?.some((block) => block.user_id === peer.id)) return children
+  return <PeerNotice peer={peer} currentUserId={user.id} />
 }
 
 /** Somebody I blocked: nothing of theirs shows above, which this says; else the offer to be friends. */
