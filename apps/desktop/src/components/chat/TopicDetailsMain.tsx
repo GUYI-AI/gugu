@@ -35,6 +35,15 @@ function topicWebhookRoute(source: ChatItem | undefined, manager: boolean, page:
   return { available: true, open: page === 'webhooks' || selected !== null, selected }
 }
 
+function TopicWebhookEntry({ phone, onOpen }: { phone: boolean; onOpen: () => void }) {
+  const { t } = useTranslation('messaging')
+  const title = t('group.webhooks.title')
+  const entry = { testId: 'topic-settings-webhooks', onClick: onOpen }
+  return phone
+    ? <SettingsNavRow title={title} {...entry} />
+    : <DetailsRow icon={<Plug />} label={title} chevron {...entry} />
+}
+
 const OPENS_ON_MAIN = ['main'] as const
 
 /**
@@ -72,10 +81,7 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
 
   const canManage = settings?.can_manage === true
   const route = topicWebhookRoute(source, canManage, page)
-  const entry = { testId: 'topic-settings-webhooks', onClick: () => push('webhooks') }
-  const webhooks = route.available && (onClose
-    ? <SettingsNavRow title={t('group.webhooks.title')} {...entry} />
-    : <DetailsRow icon={<Plug />} label={t('group.webhooks.title')} chevron {...entry} />)
+  const webhooks = route.available && <TopicWebhookEntry phone={Boolean(onClose)} onOpen={() => push('webhooks')} />
   if (route.open) {
     return <TopicWebhookPages topicId={chat.id} topicName={name} members={roster} selected={route.selected}
       onOpen={(id) => push(webhookPage(id))} onBack={() => pop()} />
