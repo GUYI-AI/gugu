@@ -1,16 +1,16 @@
 import { act, useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { userEvent } from '@vitest/browser/context'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { useFlowList, type FlowListHandle, type ListLanding } from '@/lib/flowList'
 import { GroupAvatarSlot } from '@/components/chat/StickyGroupAvatar'
 import { MessageRow } from '@/components/chat/MessageRow'
 import '@renderer/index.css'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 
 let root: Root, host: HTMLDivElement
 const ids = (count: number) => Array.from({ length: count }, (_, i) => `r${i}`)
-function Scene({ landing, rowHeight = 100, jumpAtMount = false }: { landing: ListLanding; rowHeight?: number; jumpAtMount?: boolean }) {
+function Scene({ landing, rowHeight = 100, height = 300, jumpAtMount = false }: { landing: ListLanding; rowHeight?: number; height?: number; jumpAtMount?: boolean }) {
   const [rows, setRows] = useState(ids(120))
   const [prepended, setPrepended] = useState(false)
   const scrollerRef = useRef<HTMLDivElement>(null), contentRef = useRef<HTMLDivElement>(null), api = useRef<FlowListHandle>(null)
@@ -22,7 +22,7 @@ function Scene({ landing, rowHeight = 100, jumpAtMount = false }: { landing: Lis
     <button onClick={() => api.current!.autoscrollToBottom()}>Latest</button>
     <button onClick={() => { setPrepended(true); setRows(previous => [...Array.from({ length: 4 }, (_, i) => `old${i}`), ...previous]) }}>Prepend</button>
     <button onClick={() => setRows(ids(124).slice(4))}>Trim head</button>
-    <div ref={scrollerRef} data-flow-view="" tabIndex={0} style={{ height: 300, width: 500, overflowY: 'auto', overflowAnchor: 'auto', position: 'relative' }}>
+    <div ref={scrollerRef} data-flow-view="" tabIndex={0} style={{ height, width: 500, overflowY: 'auto', overflowAnchor: 'auto', position: 'relative' }}>
       <div ref={contentRef}>{rows.slice(start, end).map((id, offset) => {
         const index = start + offset
         return <MessageRow key={id} messageId={id}>
@@ -92,6 +92,30 @@ it('does not expand a compact tail when the data window trims an unmounted prefi
   expect((await frames(() => y('r123'))).every(top => Math.abs(top - 274) < 1)).toBe(true)
   expect(row('r119')).toBe(kept)
   expect(count()).toBe(initial + 4)
+})
+
+it.each(['wheel', 'PageUp'])('takes the first large %s step through cached rows before the reply', async input => {
+  await page.viewport(1000, 900)
+  await act(async () => root.render(<Scene landing={{ index: 'LAST', align: 'end' }} height={710} rowHeight={46} />))
+  const list = view(), tail = row('r119')
+  const start = y('r119')
+  expect(start).toBe(664)
+  list.focus()
+  if (input === 'wheel') {
+    const box = list.getBoundingClientRect()
+    const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight }
+    await cdp().send('Input.dispatchMouseEvent', { type: 'mouseWheel', deltaX: 0, deltaY: -600,
+      x: frame.left + (box.left + 100) * frame.width / innerWidth, y: frame.top + (box.top + 100) * frame.height / innerHeight })
+  } else {
+    await userEvent.keyboard('{PageUp}')
+  }
+  await until('the first input scrolls the list', () => y('r119') > start)
+  await untilStable('the first step settles', () => y('r119'))
+  expect(y('r119') - start).toBeGreaterThanOrEqual(600)
+  expect(row('r119')).toBe(tail)
+  if (input === 'wheel') expect(y('r119') - start).toBe(600)
+  await click('Latest')
+  await until('back at the same tail', () => y('r119') === start)
 })
 
 it('mounts an omitted jump target before positioning it and can return to the real tail', async () => {

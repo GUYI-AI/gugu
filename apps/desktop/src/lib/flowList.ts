@@ -12,7 +12,7 @@ import { isDom } from '@shared/dom-realm'
  * 就是一次回跳(owner:「往上滚看历史 ui 有点震荡」)。文档流 + 原生锚定由浏览器在同一次排版里改位置,画出来已经对了;
  * 我们自己动位置的地方(落点、贴底、翻页)也都放在布局之后、绘制之前(layout effect / ResizeObserver 回调)。
  *
- * 先铺满落点附近的视口。读者离开末尾后,距边缘不足一屏就沿同一切片补行,不卸载已挂的行:
+ * 首帧就挂够视口和原生翻页需要的真实行。滚到边缘再沿同一切片补行,不卸载已挂的行:
  * 一次排出整窗 markdown(代码块、表格)会把第一帧拖慢几十毫秒。补在上方的行由头部插行那一步把正看着的行钉在原处。
  */
 
@@ -129,24 +129,32 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     key: Slice['key']; id?: string; align: 'start' | 'center' | 'end'; offset: number; behavior?: ScrollBehavior
   } | null>(null)
   const paintedRef = useRef<Slice['key'] | null>(null)
-  // 已挂区域也是真实文档流;沿同一份 ID 切片扩展,不估高、不加占位。
+  // Grow the same slice of real rows. Keep a page of native scroll travel before the first input.
   const grow = useCallback((scroller: HTMLElement, top = scroller.scrollTop) => {
     const range = rangeRef.current
     const height = scroller.clientHeight
     const gap = scroller.scrollHeight - height - top
-    // At the latest message, leave enough room to scroll out of the follow threshold. Mount the
-    // extra screen above only once the reader moves up, so its layout cannot delay a new tail.
     const atEnd = range.end === range.rowIds.length && gap <= 0.5
-    const above = range.start > 0 && top < height && (!atEnd || top <= atBottomThreshold)
+    // A page up leaves an eighth of the viewport in common. An anchor in history gets the full buffer.
+    const reserve = atEnd ? height * 7 / 8 : height
+    const above = range.start > 0 && top < reserve
     const below = range.end < range.rowIds.length && gap < height
     if (!above && !below) return false
+    // Use the first slice's actual height to batch compact rows. The next layout checks the real
+    // scroll distance again, so a tall row amongst short ones never leaves the viewport underfilled.
+    let prepend = GROW_ROWS
+    const content = contentRef.current
+    if (above && atEnd && range.end - range.start === FIRST_FRAME_ROWS && content?.firstElementChild && content.lastElementChild) {
+      const span = content.lastElementChild.getBoundingClientRect().bottom - content.firstElementChild.getBoundingClientRect().top
+      if (span > 0) prepend = Math.max(1, Math.ceil((height + reserve) * FIRST_FRAME_ROWS / span) - FIRST_FRAME_ROWS)
+    }
     setSlice(s => s.key !== range.key ? s : {
       ...s,
-      fromId: above ? range.rowIds[Math.max(0, range.start - GROW_ROWS)] : s.fromId,
+      fromId: above ? range.rowIds[Math.max(0, range.start - prepend)] : s.fromId,
       toId: below ? range.end + GROW_ROWS >= range.rowIds.length ? undefined : range.rowIds[range.end - 1 + GROW_ROWS] : s.toId,
     })
     return true
-  }, [atBottomThreshold])
+  }, [contentRef])
   const headKey = rowIds[start]
   // @@@anchor-at-head-change - The anchor only matters when the window's head changes. This render is the last moment the old
   // rows are still on screen, so measure it here — once per head change — instead of on every scroll event.
