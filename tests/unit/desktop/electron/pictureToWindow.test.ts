@@ -11,7 +11,7 @@ const f = vi.hoisted(() => ({ userData: '', renderer: vi.fn(), window: vi.fn() }
 vi.mock('electron', () => ({ app: { getPath: () => f.userData } }))
 vi.mock('../../../../apps/desktop/electron/ipc-bridge', () => ({ invokeRendererImages: f.renderer }))
 vi.mock('../../../../apps/desktop/electron/foundation/server/window-calls', async original => ({ ...await original<object>(), callWindow: f.window }))
-const { answerScaleImage, clearPicturesToScale, rendererScaleImage } = await import('../../../../apps/desktop/electron/imagePreview')
+const { answerMarkPicture, answerScaleImage, clearPicturesToScale, rendererMarkPicture, rendererScaleImage } = await import('../../../../apps/desktop/electron/imagePreview')
 
 const edge = { fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 } as const
 const small = { bytes: new Uint8Array([7, 8, 9]), type: 'image/webp', width: 256, height: 192 }
@@ -107,4 +107,17 @@ it('a window with its account in one process hands the picture to its renderer a
   expect(f.renderer).toHaveBeenCalledExactlyOnceWith('scale', { bytes: new Uint8Array([1, 2]), contentType: 'image/png', ...edge })
   expect(f.window).not.toHaveBeenCalled()
   expect(existsSync(folder)).toBe(false)
+})
+
+it('hands a picture to mark to the window the same way, and leaves nothing', async () => {
+  const marked = new Uint8Array([4, 5, 6])
+  f.renderer.mockResolvedValue({ bytes: marked })
+  f.window.mockImplementation(async (method: string, params: unknown) => {
+    expect(method).toBe('markPicture')
+    f.userData = root
+    try { return JSON.parse(JSON.stringify(await answerMarkPicture(JSON.parse(JSON.stringify(params)), 'a'))) } finally { f.userData = account }
+  })
+  await expect(rendererMarkPicture(new Uint8Array([1, 2, 3]), 'image/png')).resolves.toEqual(marked)
+  expect(f.renderer).toHaveBeenCalledExactlyOnceWith('mark', { bytes: new Uint8Array([1, 2, 3]), contentType: 'image/png' })
+  expect(readdirSync(folder)).toEqual([])
 })

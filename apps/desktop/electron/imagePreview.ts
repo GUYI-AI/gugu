@@ -42,15 +42,45 @@ export type ScaleRequest = z.infer<typeof asked>
 export type ScaledByWindow = z.infer<typeof answered>
 
 async function scaledByWindow(bytes: Uint8Array, contentType: string, options: ScaleImage): Promise<MainScaledImage> {
+  return await leftForWindow(bytes, async file => {
+    const { base64, ...picture } = answered.parse(await callWindow('scaleImage', { file, contentType, ...options }))
+    return { bytes: new Uint8Array(Buffer.from(base64, 'base64')), ...picture }
+  })
+}
+
+/** The picture lies in the account's folder, under a name only, while `ask` has the window work on it. */
+async function leftForWindow<T>(bytes: Uint8Array, ask: (file: string) => Promise<T>): Promise<T> {
   const folder = folderIn(app.getPath('userData')), file = randomUUID(), path = join(folder, file)
   await mkdir(folder, { recursive: true, mode: 0o700 })
   try {
     await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
-    const { base64, ...picture } = answered.parse(await callWindow('scaleImage', { file, contentType, ...options }))
-    return { bytes: new Uint8Array(Buffer.from(base64, 'base64')), ...picture }
+    return await ask(file)
   } finally {
     await rm(path, { force: true })
   }
+}
+
+const marking = z.object({ file: z.string().uuid(), contentType: z.string() })
+const marked = z.object({ base64: z.string() })
+export type MarkRequest = z.infer<typeof marking>
+export type MarkedByWindow = z.infer<typeof marked>
+
+/**
+ * A generated picture with the AI mark drawn on it, by the window's canvas (src/lib/files/imagePreview.ts
+ * markAiPicture): the desktop package ships no decoder of its own for main to draw with.
+ */
+export async function rendererMarkPicture(bytes: Uint8Array, contentType: string): Promise<Uint8Array> {
+  if (screenOf() === 'here') return (await invokeRendererImages('mark', { bytes, contentType }) as { bytes: Uint8Array }).bytes
+  return await leftForWindow(bytes, async file =>
+    new Uint8Array(Buffer.from(marked.parse(await callWindow('markPicture', { file, contentType })).base64, 'base64')))
+}
+
+/** The window marks a picture the process of `account` left for it. */
+export async function answerMarkPicture(params: unknown, account: string): Promise<MarkedByWindow> {
+  const { file, contentType } = marking.parse(params)
+  const folder = folderIn(sessionDataDirFor(app.getPath('userData'), account))
+  const { bytes } = await invokeRendererImages('mark', { bytes: await pictureIn(folder, file), contentType }) as { bytes: Uint8Array }
+  return { base64: Buffer.from(bytes).toString('base64') }
 }
 
 /** An account's process starts: what an earlier one was still having scaled when it ended. */
