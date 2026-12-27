@@ -59,7 +59,9 @@ const skillPage = replica({
       : ask<Page>({ op: 'list', category, offset: String(page * SKILL_PAGE), limit: String(SKILL_PAGE) }, server),
 })
 export const marketSkillDetail = replica({
-  name: 'skillMarketDetail', scope: 'device', fresh: 10 * 60_000, keep: 5 * 60_000,
+  name: 'skillMarketDetail', scope: 'device', fresh: 10 * 60_000,
+  // A skill's page opened before is drawn at once and offline. Most are under 10 kB, long SKILL.md files about 40 kB.
+  persist: { maxBytes: 65_536, maxEntries: 16 },
   read: (_owner: string, id: string): Promise<MarketSkillDetail> => ask<MarketSkillDetail>({ op: 'skill', id }),
 })
 
