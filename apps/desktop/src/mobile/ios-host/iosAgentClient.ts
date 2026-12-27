@@ -33,7 +33,7 @@ export type IOSHostChannel =
     | 'sessionSnapshot' | 'sessionAfter' | 'sessionOlder' | 'sessionOptions'
     | 'sessionCreate' | 'sessionSend' | 'sessionRespond' | 'sessionQueue' | 'sessionCancel'
     | 'sessionSetOption' | 'sessionReloadModel'}`
-  | 'sessions.markSessionSeen' | 'sessions.attentionEvents'
+  | 'sessions.markSessionSeen' | 'sessions.attentionEvents' | 'sessions.lifeView'
   /** This page's session-host window on the iOS host (`GuguIOSSessionHost`), as on any other machine. */
   | `taskhost.${'open' | 'frame' | 'close' | 'call'}`
 export type IOSHostReply<T> = { result: T } | { error: { code: string; message: string; admission: 'rejected' | 'uncertain' } }

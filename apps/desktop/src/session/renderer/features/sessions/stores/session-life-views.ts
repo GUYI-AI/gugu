@@ -13,6 +13,7 @@ import type { Readable } from '@/lib/selectStore';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { resendNativeInputByPerson } from '@/lib/nativeInputResend';
+import { hostHasNoLifeView } from '@renderer/features/sessions/old-phone-host';
 
 // Versions only compare within one machine and one link epoch (a restarted host counts from 1 again), so a link coming
 // back drops that machine's views.
@@ -105,7 +106,8 @@ export async function readLifeVia(route: LifeRoute, sessionId: string): Promise<
     if (machines.get(route.key)?.epoch === epoch) accept(route.key, view);
     return views.get(key) ?? view;
   } catch (error) {
-    if (machines.get(route.key)?.epoch === epoch) runInAction(() => { failures.set(key, error instanceof Error ? error.message : String(error)); });
+    const unread = !hostHasNoLifeView(error) && machines.get(route.key)?.epoch === epoch;
+    if (unread) runInAction(() => { failures.set(key, error instanceof Error ? error.message : String(error)); });
     throw error;
   }
 }

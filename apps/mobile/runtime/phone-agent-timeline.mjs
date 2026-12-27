@@ -6,6 +6,7 @@ import { PHONE_TOOL_NAMES } from '../../../packages/session-core/src/acp/transpo
 import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTransport } from '../../../packages/session-core/src/session-record/transport-trim.ts'
 import { createPhoneLiveProjection } from './phone-agent-live.mjs'
 import { phoneInputIdentity } from './phone-input-identity.mjs'
+import { phoneAgentLifeView } from './phone-conversation-queue.mjs'
 import { phoneInterruptionRevision } from './phone-task-outcomes.mjs'
 import { phoneText } from './phone-text.mjs'
 
@@ -179,7 +180,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     cached.timeline.syncPendingRequests(pending.map(asRequest))
     for (const settlement of pending) if (settlement.state === 'resolved') cached.settle(settlement)
     cached.timeline.syncPendingRequests(pending.filter((settlement) => settlement.state !== 'cancelled').map(asRequest))
-    cached.timeline.syncQueuedPrompts(Object.values(store.state.jobs).filter((job) => job.status === 'queued' && job.agentUserId === agent.agentUserId && epochOf(agent, job) === agent.contextEpoch).map((job) => ({ id: job.id, text: job.prompt, ...(job.clientMessageId ? { clientMessageId: job.clientMessageId } : {}), ...(job.annotations?.length ? { annotations: job.annotations } : {}), ...(job.queueEdit ? { queueEdit: job.queueEdit } : {}) })))
+    cached.timeline.syncQueuedPrompts(phoneAgentLifeView(store, agent).queue)
     return cached.timeline
   }
   const serialized = async (agent, work) => {

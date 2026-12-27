@@ -169,8 +169,9 @@ final class GuguIOSTaskScheduler {
         try store.enterAttention(agentId: id, status: "error") { $0["lastJobStatus"] = jobStatus }
     }
 
+    /// `steer`: sent to go in while the agent works (`steerIfBusy`).
     func admit(agent: [String: Any], text: String, id: String, clientMessageId: String? = nil, delivery: GuguIOSInboxDelivery? = nil,
-               completion: @escaping (Result<Void, Error>) -> Void) {
+               steer: Bool = false, completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
             do {
                 try self.check(); guard !self.stopped, UUID(uuidString: id) != nil, !text.isEmpty else { throw Self.failure("invalid_args", "Native task input is unavailable or invalid") }
@@ -195,10 +196,18 @@ final class GuguIOSTaskScheduler {
                         guard existing["agentId"] as? String == agent["agentUserId"] as? String,
                               existing["sessionId"] as? String == agent["sessionId"] as? String, same else { throw Self.failure("duplicate_conflict", "Original input ID has different custody or content") }; return
                     }
+                    // Decided once, as it is taken (`phoneWaits`), before it joins what is queued.
+                    let waits = try delivery == nil && self.projection.waits(["sessionId": agent["sessionId"]!, "steer": steer,
+                        "running": self.running?.sessionId as Any? ?? NSNull(),
+                        "queued": rows.values.filter { $0["status"] as? String == "queued" }.map { row -> [String: Any] in
+                            var value: [String: Any] = ["sessionId": row["sessionId"]!, "held": row["held"] as? Bool == true]
+                            if let edit = row["queueEdit"] { value["queueEdit"] = edit }
+                            return value
+                        }])
                     let sequence = (state["nextInputSequence"] as? Int ?? 0) + 1; state["nextInputSequence"] = sequence
                     rows[id] = ["id": id, "fingerprint": fingerprint, "agentId": agent["agentUserId"]!, "sessionId": agent["sessionId"]!,
                         "contextEpoch": agent["contextEpoch"]!, "prompt": text, "clientMessageId": clientMessageId as Any? ?? NSNull(), "status": "queued", "sequence": sequence,
-                        "admittedAt": GuguServerClock.shared.now().timeIntervalSince1970]
+                        "waits": waits, "admittedAt": GuguServerClock.shared.now().timeIntervalSince1970]
                     if let delivery {
                         var agents = state["agents"] as? [String: [String: Any]] ?? [:]
                         guard var current = agents[agent["agentUserId"] as! String], current["agentUserId"] as? String == agent["agentUserId"] as? String,
@@ -271,10 +280,7 @@ final class GuguIOSTaskScheduler {
                 let approvals = try self.store.snapshot()["requests"] as? [String: [String: Any]] ?? [:]
                 let settlements = approvals.values.filter { $0["sessionId"] as? String == context.sessionId }.compactMap { $0["settlement"] as? [String: Any] }
                 let rows = try self.store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
-                let queued = rows.values.filter { $0["sessionId"] as? String == context.sessionId && $0["status"] as? String == "queued" }.sorted { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }.map { row -> [String: Any] in
-                    var value: [String: Any] = ["id": row["id"]!, "text": row["prompt"]!]
-                    if let client = row["clientMessageId"] as? String { value["clientMessageId"] = client }; return value
-                }
+                guard let queued = try self.waiting(agent: agent, rows: rows)["queue"] as? [[String: Any]] else { throw Self.failure("invalid_journal", "Waiting inputs could not be read") }
                 try host.readTimeline(context: context, method: method, cursor: input["cursor"] as? [String: Any], limit: input["limit"] as? Int,
                     beforeTurnId: input["beforeTurnId"] as? String, trim: input["trim"] as? Bool ?? true,
                     pendingRequests: pending, queuedPrompts: queued, settlements: settlements,
@@ -288,6 +294,28 @@ final class GuguIOSTaskScheduler {
             } catch { completion(Self.envelope(error)) }
         }
     }
+    /// The session's `LifeView`: what waits on it, as every host tells a page.
+    func lifeView(agent: [String: Any]) throws -> [String: Any] {
+        try sync {
+            try check()
+            let rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
+            guard let view = try waiting(agent: agent, rows: rows)["view"] as? [String: Any] else { throw Self.failure("invalid_journal", "Waiting inputs could not be read") }
+            return view
+        }
+    }
+    private func waiting(agent: [String: Any], rows: [String: [String: Any]]) throws -> [String: Any] {
+        let queued = rows.values.filter { $0["status"] as? String == "queued" }.sorted { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }.map { row -> [String: Any] in
+            let route = row["route"] as? [String: Any]
+            var value: [String: Any] = ["sessionId": row["sessionId"]!, "messageId": Self.messageId(row), "text": row["prompt"]!,
+                "from": route == nil ? "owner" : route?["kind"] as? String == "chat" ? "chat" : "session",
+                "sentAt": Int64((row["admittedAt"] as? TimeInterval ?? 0) * 1000), "waits": row["waits"] as? Bool == true, "held": row["held"] as? Bool == true, "inserted": row["inserted"] as? Bool == true]
+            if let edit = row["queueEdit"] { value["queueEdit"] = edit }
+            return value
+        }
+        return try projection.lifeView(["sessionId": agent["sessionId"]!, "archived": agent["status"] as? String == "archived", "rows": queued])
+    }
+    /// The identity a reader knows a queued input by: the message the person sent, where there is one.
+    static func messageId(_ row: [String: Any]) -> String { row["clientMessageId"] as? String ?? row["id"] as! String }
     func respond(agent: [String: Any], requestId: String, option: String, completion: @escaping (Result<[String: Any], Error>) -> Void) {
         queue.async {
             do {
@@ -348,7 +376,7 @@ final class GuguIOSTaskScheduler {
                     // The person's stop holds their own waiting words, queued for them to send now or delete (drain skips them);
                     // a delivery (it has a route) is not theirs to send or delete and is cancelled.
                     for id in queuedIds where rows[id]?["sessionId"] as? String == sessionId && rows[id]?["status"] as? String == "queued" {
-                        if rows[id]?["route"] == nil { rows[id]?["held"] = true } else { rows[id]?["status"] = "cancelled" }
+                        if rows[id]?["route"] == nil { rows[id]?["held"] = true; rows[id]?.removeValue(forKey: "inserted") } else { rows[id]?["status"] = "cancelled" }
                     }
                     state["inputs"] = rows
                 }
@@ -378,10 +406,17 @@ final class GuguIOSTaskScheduler {
                     var rows = state["inputs"] as? [String: [String: Any]] ?? [:]
                     let queued = rows.values.filter { $0["sessionId"] as? String == session && $0["contextEpoch"] as? String == epoch && $0["status"] as? String == "queued" }.sorted { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }
                     var ordered = queued.compactMap { $0["id"] as? String }
+                    let named = Dictionary(queued.map { (Self.messageId($0), $0["id"] as! String) }, uniquingKeysWith: { first, _ in first })
                     if kind == "reorder" {
-                        guard let ids = action["ids"] as? [String], Set(ids) == Set(ordered), ids.count == ordered.count else { throw Self.failure("queue_update_failed", "Native queue changed before reorder") }; ordered = ids
+                        // The queued messages in their new order, among the places they hold now; the others keep theirs.
+                        guard let messages = action["ids"] as? [String], Set(messages).count == messages.count else { throw Self.failure("queue_update_failed", "Native queue changed before reorder") }
+                        var moved = try messages.map { message -> String in
+                            guard let id = named[message] else { throw Self.failure("queue_update_failed", "Native queue changed before reorder") }; return id
+                        }
+                        let places = Set(moved)
+                        ordered = ordered.map { places.contains($0) ? moved.removeFirst() : $0 }
                     } else {
-                        guard let id = action["id"] as? String, ordered.contains(id) else { throw Self.failure("queue_update_failed", "Input is no longer queued") }
+                        guard let message = action["id"] as? String, let id = named[message] else { throw Self.failure("queue_update_failed", "Input is no longer queued") }
                         if kind == "edit" {
                             guard let text = action["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Self.failure("queue_update_failed", "Queued input cannot be empty") }
                             if ["/compact", "/clear"].contains(String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isWhitespace })) { throw Self.failure("queue_update_failed", GuguPhoneText.say("commandUnsupported")) }
@@ -393,6 +428,7 @@ final class GuguIOSTaskScheduler {
                         else {
                             guard rows[id]?["queueEdit"] == nil else { throw Self.failure("queue_update_failed", "Finish queued editing before sending now") }
                             rows[id]?.removeValue(forKey: "held")
+                            rows[id]?["inserted"] = true
                             ordered = [id] + ordered.filter { $0 != id }; interrupt = true
                             originalTarget = self.running?.sessionId == session ? self.running?.jobId : nil
                         }
@@ -526,7 +562,7 @@ final class GuguIOSTaskScheduler {
         do {
             try check()
             var rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
-            let waiting = rows.values.filter({ $0["status"] as? String == "queued" && $0["held"] as? Bool != true }).sorted(by: { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) })
+            let waiting = rows.values.filter({ $0["status"] as? String == "queued" && $0["held"] as? Bool != true && $0["queueEdit"] == nil }).sorted(by: { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) })
             guard let first = waiting.first else { return }
             let input = try gather(first, waiting)
             rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
