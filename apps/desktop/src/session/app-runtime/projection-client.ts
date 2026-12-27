@@ -35,6 +35,11 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     try { return await bridge.send({ watchId, packet }) ?? { status: 'applied' }; }
     catch { return { status: 'unknown', reason: PROJECTION_UNCONFIRMED }; }
   };
+  /** An ACK or a release. The phone and remote live-picture transports answer a refusal instead of throwing it. */
+  const deliver = async (packet: Extract<ProjectionViewerPacket, { type: 'ack' | 'release' }>) => {
+    const outcome = await bridge.send({ watchId, packet });
+    if (outcome && outcome.status !== 'applied') throw new Error(outcome.reason);
+  };
   const state = (value: 'connecting' | 'live' | 'closed', reason?: string) => {
     ready = value === 'live';
     if (!ready) { paintEpoch++; shown(null); driving = false; }
@@ -85,7 +90,7 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       // @@@live-on-ack-sent - The view is live once this picture is shown and its ACK is on its way: input sent from now
       // follows it. Not on the ACK's answer: the next picture, sent because of this ACK, often arrives first, and over a
       // slow link that happens every time, leaving the view "connecting" with input disabled.
-      const answered = bridge.send({ watchId, packet: { type: 'ack', generation: packet.generation, frame: packet.frame.sequence } });
+      const answered = deliver({ type: 'ack', generation: packet.generation, frame: packet.frame.sequence });
       if (!closed && packet.generation === generation) state('live');
       await answered;
     } catch (error) {
@@ -131,11 +136,8 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       if (closed || !driving) return;
       driving = false;
       const current = generation;
-      try {
-        // The phone and remote live-picture transports answer a refusal instead of throwing it.
-        const outcome = await bridge.send({ watchId, packet: { type: 'release', generation: current } });
-        if (outcome && outcome.status !== 'applied') throw new Error(outcome.reason);
-      } catch (error) { if (!closed && current === generation) throw error; }
+      try { await deliver({ type: 'release', generation: current }); }
+      catch (error) { if (!closed && current === generation) throw error; }
     },
     async close() {
       if (closed) return;

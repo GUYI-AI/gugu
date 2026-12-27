@@ -98,6 +98,17 @@ describe('painted frame and reconnect input routing', () => {
     await client.close();
   });
 
+  it('fails an ACK the other computer refuses, also when the transport answers the refusal', async () => {
+    const h = host(), error = vi.fn();
+    vi.mocked(h.projection.send).mockResolvedValue({ status: 'rejected', reason: 'refused there' });
+    const client = await projectionClient(h, 'source', { paint: async () => {}, error });
+    h.emit({ type: 'state', generation: 'a', state: 'connecting' });
+    h.emit({ type: 'frame', generation: 'a', frame });
+    await flush();
+    expect(error).toHaveBeenCalledWith(new Error('refused there'));
+    await client.close();
+  });
+
   it('fails a release the other computer refuses, also when the transport answers the refusal', async () => {
     const h = host();
     vi.mocked(h.projection.send).mockImplementation(async ({ packet }) => packet.type === 'release'
