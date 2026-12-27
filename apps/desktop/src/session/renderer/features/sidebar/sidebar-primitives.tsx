@@ -33,19 +33,14 @@ const sidebarGroupInsetX = 'px-3';
 export const sidebarRowContentInsetX = 'pl-2';
 
 /**
- * 分区头(置顶 / 项目 / 任务)的外框。
+ * 内侧栏分区头的外框。
  *
  * `pl-5` = 内容列(list body 12 + 8);`pr-2` 让右侧那枚 size-6 小钮里的 16px 字形右缘
  * 落在 12px 上 —— 与搜索行右端的 ⌘K 键帽、设置行右端的键帽同一条竖线(8 + (24-16)/2 = 12)。
- * 三个分区头引用同一个常量,❌ 各写一遍。`group/ghdr` 是分区头的 hover 组名:折叠箭头(SidebarGroupToggle)悬停整条头才出现。
  */
-export const sidebarGroupHeaderClass = 'group/ghdr flex h-8 items-center justify-between pr-2 pl-5';
+export const sidebarGroupHeaderClass = 'flex h-8 items-center justify-between pr-2 pl-5';
 
-/**
- * 分区头标题(置顶 / 项目 / 任务)的角色 —— MicroLabel 自带 text-xs,咕咕字阶只有 14/12,
- * 这里落在 14 档(text-sm)。三个分区头引用同一个常量,❌ 各写一遍手抄同一串覆盖类:
- * 手抄三份正是「项目」曾经掉队成 12px、和「任务」的 14px 不一致的成因。
- */
+/** The two collapsible section titles share the same typography and contrast. */
 export const sidebarGroupTitleClass = 'font-medium text-sm text-foreground-muted';
 
 /** 标题旁的数量(状态分组「需要你 3」、收起的分区头「置顶 3」)。@@@sidebar-type-scale — 归 12(text-xs)。 */
