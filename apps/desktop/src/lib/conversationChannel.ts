@@ -187,10 +187,11 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       held = null
       if (current === true) current = false
       pending.clear()
+      // The failure callback can release an off-screen channel. Its stop must cancel this retry too.
+      at.clock.failed(retryKey, () => void read())
       // An answer older than a roster already heard is no failure of the conversation: it is read again on the clock.
       if (error instanceof OlderAnswer) log.warn({ chatId, roster: error.message }, 'an open answered from before a roster it had heard')
       else ports.failed(error)
-      at.clock.failed(retryKey, () => void read())
     })
     return work
   }

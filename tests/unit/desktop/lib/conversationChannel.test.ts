@@ -61,11 +61,20 @@ function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async
     read: vi.fn(), room: vi.fn(), failed: vi.fn(), current: vi.fn(),
   }
   const link = { breaks: () => 0, onLook: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } } }
-  const { stop, reopen } = attachConversationChannel(CHAT, B, { ...bus, link, clock: createClock(() => !down) }, ports)
-  return { bus, ports, landed, stop, reopen, wakes, wake: () => { for (const listener of wakes) listener() },
+  const clock = createClock(() => !down)
+  const { stop, reopen } = attachConversationChannel(CHAT, B, { ...bus, link, clock }, ports)
+  return { bus, clock, ports, landed, stop, reopen, wakes, wake: () => { for (const listener of wakes) listener() },
     join: () => bus.stood(topic), answer: bus.settled, subscribed: () => { bus.stood(topic); bus.settled(topic) },
     emit: (event: string, payload: unknown) => bus.emit(topic, event, payload) }
 }
+
+it('does not leave a retry when the previous room is released on failure', async () => {
+  const r = rig(undefined, undefined, { down: true })
+  r.ports.failed.mockImplementation(r.stop)
+  await settle()
+  expect(r.ports.failed).toHaveBeenCalledOnce()
+  expect(r.clock.waiting(`conversation:${CHAT}`)).toBe(false)
+})
 
 describe('roster deltas (@@@roster-delta)', () => {
   const came = (id: string, read = 0, joined: number | null = 9) => ({ user_id: id, type: 'human', left: false, role: 'member', listen_mode: 'active', last_read_seq: read, joined_seq: joined })

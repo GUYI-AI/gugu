@@ -60,3 +60,18 @@ it('a private chat, of whose topics nothing tells: once when the link is back', 
   expect(topicReads()).toBe(1)
   expect(await breakAndReturn()).toBe(1)
 })
+
+it('keeps the same head across a group and its topic, then revalidates after leaving both', async () => {
+  await show('g1')
+  await wait(1_000)
+  expect(topicReads()).toBe(1)
+  await renderWithAppProviders(harness, <Topics key="topic" of="g1" />, { auth: { id: ME } })
+  await wait(1_000)
+  expect(topicReads()).toBe(0)
+  await show('dm1')
+  await wait(1_000)
+  expect(topicReads()).toBe(1)
+  await show('g1')
+  await wait(1_000)
+  expect(topicReads()).toBe(1)
+})

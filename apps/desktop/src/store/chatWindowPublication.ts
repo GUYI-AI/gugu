@@ -3,7 +3,8 @@ import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { AccountImRepository } from '../lib/imRepository'
 import { subscribeRoomChanges } from '../lib/roomChanges'
-import { conversationRoster } from '../lib/conversationChannel'
+import { isAppActive, subscribeAppActive } from '../lib/onScreenChat'
+import { conversationRoster, isConversationCurrent } from '../lib/conversationChannel'
 import { heldRoster, onRosterCells, rosterVersion, subscribeRosterChanges } from '../lib/rosterChanges'
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
@@ -36,15 +37,20 @@ export function useChatWindowCache(accountId: string | null, chats: { current: r
       if (!accountId) return { known: -1 }
       const held = heldRoster(accountId, id)
       return { known: rosterVersion(accountId, id), ...(held ? { held } : {}) }
+    }, id => {
+      if (!accountId || !isAppActive() || !isConversationCurrent(accountId, id)) return false
+      const chat = chats.current.find(row => row.id === id)
+      return chat?.kind === 'group' || (chat?.kind === 'topic' && chats.current.some(group => group.id === chat.source_chat_id))
     }), [accountId, chats])
   useEffect(() => {
     const stops = [
+      subscribeAppActive(() => { if (!isAppActive()) cache.releasePrevious() }),
       subscribeRoomChanges((viewer, chatId, kind, v, seats) => { if (viewer === accountId && kind === 'roster') cache.rosterSaid(chatId, v, seats) }),
       // The roster cell moved some other way (a whole read): seeds behind it follow, or are not drawn.
       subscribeRosterChanges((viewer, changes) => { if (viewer === accountId) for (const chatId of new Set(changes.map(change => change.chatId))) cache.rosterMoved(chatId) }),
       onRosterCells((viewer, chatIds) => { if (viewer === accountId) for (const chatId of chatIds) cache.rosterMoved(chatId) }),
     ]
-    return () => { for (const stop of stops) stop(); cache.clearReadSeeds() }
+    return () => { for (const stop of stops) stop(); cache.releasePrevious(); cache.clearReadSeeds() }
   }, [accountId, cache])
   return { cache, subscribeChatWindow: cache.subscribe }
 }

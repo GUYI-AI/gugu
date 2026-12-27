@@ -10,7 +10,7 @@ let appActive = false
 const listeners = new Set<() => void>()
 let stopWatching: (() => void) | null = null
 
-function subscribe(listener: () => void): () => void {
+export function subscribeAppActive(listener: () => void): () => void {
   listeners.add(listener)
   if (listeners.size === 1) {
     let current = true
@@ -35,7 +35,7 @@ const seen = new Set<(chatIds: readonly string[]) => void>()
 /** These conversations just came before the person: put on screen, or the app came to the front with them on it. */
 export function onChatsSeen(listener: (chatIds: readonly string[]) => void): () => void {
   seen.add(listener)
-  const stop = subscribe(() => { if (appActive) listener([...shownByReporter.values()].map(shown => shown.chatId)) })
+  const stop = subscribeAppActive(() => { if (appActive) listener([...shownByReporter.values()].map(shown => shown.chatId)) })
   return () => { stop(); seen.delete(listener) }
 }
 
@@ -79,12 +79,12 @@ function watchAppActive(listener: (active: boolean) => void): () => void {
 }
 
 export function useAppActive(): boolean {
-  return useSyncExternalStore(subscribe, isAppActive)
+  return useSyncExternalStore(subscribeAppActive, isAppActive)
 }
 
 /** Keep the host's answer coming for isAppActive / chatOnScreen readers, without re-rendering on it. */
 function useWatchAppActive(): void {
-  useEffect(() => subscribe(() => {}), [])
+  useEffect(() => subscribeAppActive(() => {}), [])
 }
 
 /** 壳报此刻摆在屏幕上的会话。只报,不订前后台:要「人此刻在看吗」的组件自己 useAppActive —— 壳根一订,

@@ -5,12 +5,11 @@
 //
 // 可见继承来源、参与靠说话:这个 hook 只负责把服务端算好的 is_participant 端上来,
 // ❌ 不在客户端二次判断谁看得见谁被通知(那归 RLS 与数据库触发器,客户端再判一遍就是第二个属主)。
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { replica, useReplica } from '../lib/replica'
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { topicService } from '../lib/topics'
 import { rendererLogger } from '../lib/log'
-import { useAuth } from '../store/auth'
 import { ingestMessages } from '../lib/messageIngest'
 import { subscribeTopicLineChanges } from '../lib/topicLineChanges'
 import { readChatSummary } from '../lib/chatSummariesBridge'
@@ -89,6 +88,7 @@ const wholeReads = new Map<string, number>()
 export const topicsOfChat = replica({
   name: 'topicsOfChat',
   scope: 'account',
+  watch: { group: (sourceChatId: string) => sourceChatId, start: followTopics, shareDuringCommit: true },
   // Only a group has a head channel; nothing tells of the topics of another line.
   toldBy: (sourceChatId: string) => (readChatSummary(sourceChatId)?.kind === 'group' ? 'head' : undefined),
   read: async (owner: string, sourceChatId: string): Promise<TopicSummary[]> => {
@@ -100,13 +100,59 @@ export const topicsOfChat = replica({
   },
 })
 
+// A group, its open topic and the topic picker can all show the same list. Count each head once across them.
+function followTopics(userId: string, sourceChatId: string): () => void {
+  const reload = () => { void topicsOfChat.refresh(sourceChatId) }
+  let active = true
+  // A later read of the same topic supersedes an earlier one still in flight.
+  const latest = new Map<string, number>()
+  // Each message counts once, however often its head arrives (a channel re-delivers after a reconnect).
+  const counted = new Set<string>()
+  let reads = 0
+  const refresh = async (topicChatId: string) => {
+    const read = ++reads
+    latest.set(topicChatId, read)
+    const current = () => active && latest.get(topicChatId) === read
+    // Bound before the awaits: a topic read for this account lands in it (❌ the next one's line).
+    const entry = topicsOfChat.at(sourceChatId)
+    try {
+      const { rows, record } = await readTopics(userId, sourceChatId, topicChatId)
+      if (!current()) return
+      record()
+      entry.set((shown) => shown ? withTopic(shown, topicChatId, rows[0]) : shown)
+    } catch (err) {
+      if (!current()) return
+      // One topic could not be read: read the whole line again (I1).
+      topicsLog.error({ error: err, sourceChatId, topicChatId }, 'read topic failed; reading the line again')
+      reload()
+    }
+  }
+  const unsubscribe = subscribeTopicLineChanges((viewerId, groupId, change) => {
+    if (viewerId !== userId || groupId !== sourceChatId) return
+    // The whole-line read still in flight may predate this change: read the line again instead.
+    if (change.kind === 'all' || topicsOfChat.isFetching(sourceChatId)) { reload(); return }
+    if (change.kind === 'row') { void refresh(change.topicId); return }
+    if (counted.has(change.messageId)) return
+    counted.add(change.messageId)
+    topicsOfChat.at(sourceChatId).set((shown) => {
+      const topic = shown?.find(item => item.chat_id === change.topicId)
+      // A topic not on the list yet is read with its own row event.
+      return shown && topic ? withTopic(shown, change.topicId, { ...topic, message_count: topic.message_count + 1,
+        last_message_at: change.createdAt || topic.last_message_at }) : shown
+    })
+  })
+  return () => {
+    active = false
+    unsubscribe()
+  }
+}
+
 /**
  * A line's topics, read once when shown (list_topics_of_chat), then kept by the group's head channel (@@@topic-lines):
  * a new message in a topic moves its last message time and count; a topic that changed is read again alone; a gap in
  * the head channel reads the whole list again.
  */
 export function useTopicsOfChat(sourceChatId: string | null): UseTopicsOfChatResult {
-  const userId = useAuth().user?.id ?? null
   // Keyed by the line: switching lines never hands out the previous line's topics, and a line seen before has its topics
   // on the first frame (#6519) while it is read again.
   const reading = useReplica(topicsOfChat, sourceChatId ? [sourceChatId] : null)
@@ -116,52 +162,6 @@ export function useTopicsOfChat(sourceChatId: string | null): UseTopicsOfChatRes
   const loading = !!sourceChatId && reading.state === 'unknown'
 
   const reload = useCallback(() => { if (sourceChatId) void topicsOfChat.refresh(sourceChatId) }, [sourceChatId])
-
-  useEffect(() => {
-    if (!sourceChatId || !userId) return
-    let active = true
-    // A later read of the same topic supersedes an earlier one still in flight.
-    const latest = new Map<string, number>()
-    // Each message counts once, however often its head arrives (a channel re-delivers after a reconnect).
-    const counted = new Set<string>()
-    let reads = 0
-    const refresh = async (topicChatId: string) => {
-      const read = ++reads
-      latest.set(topicChatId, read)
-      const current = () => active && latest.get(topicChatId) === read
-      // Bound before the awaits: a topic read for this account lands in it (❌ the next one's line).
-      const entry = topicsOfChat.at(sourceChatId)
-      try {
-        const { rows, record } = await readTopics(userId, sourceChatId, topicChatId)
-        if (!current()) return
-        record()
-        entry.set((shown) => shown ? withTopic(shown, topicChatId, rows[0]) : shown)
-      } catch (err) {
-        if (!current()) return
-        // One topic could not be read: read the whole line again (I1).
-        topicsLog.error({ error: err, sourceChatId, topicChatId }, 'read topic failed; reading the line again')
-        reload()
-      }
-    }
-    const unsubscribe = subscribeTopicLineChanges((viewerId, groupId, change) => {
-      if (viewerId !== userId || groupId !== sourceChatId) return
-      // The whole-line read still in flight may predate this change: read the line again instead.
-      if (change.kind === 'all' || topicsOfChat.isFetching(sourceChatId)) { reload(); return }
-      if (change.kind === 'row') { void refresh(change.topicId); return }
-      if (counted.has(change.messageId)) return
-      counted.add(change.messageId)
-      topicsOfChat.at(sourceChatId).set((shown) => {
-        const topic = shown?.find(item => item.chat_id === change.topicId)
-        // A topic not on the list yet is read with its own row event.
-        return shown && topic ? withTopic(shown, change.topicId, { ...topic, message_count: topic.message_count + 1,
-          last_message_at: change.createdAt || topic.last_message_at }) : shown
-      })
-    })
-    return () => {
-      active = false
-      unsubscribe()
-    }
-  }, [sourceChatId, reload, userId])
 
   const bySourceMessageId = useMemo(() => topics && topicsBySourceMessage(topics), [topics])
 
