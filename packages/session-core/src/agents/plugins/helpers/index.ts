@@ -3,7 +3,6 @@ export * from './command-builder';
 export * from './directory-link';
 export * from './host-dependency';
 export * from './file-drop';
-export * from './hierarchical';
 export * from './hook-config';
 export * from './hooks';
 export * from './local-plugin-fs';

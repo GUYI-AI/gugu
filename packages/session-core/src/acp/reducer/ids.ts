@@ -94,14 +94,6 @@ export function makeToolGroupId(firstChildId: string): string {
 }
 
 /**
- * Stable parent id for nested tool calls, scoped to the same turn.
- * Returns undefined when parentToolCallId is null (no parent).
- */
-export function makeParentId(turnId: string, parentToolCallId: string | null): string | undefined {
-  return parentToolCallId != null ? makeToolId(turnId, parentToolCallId) : undefined;
-}
-
-/**
  * Stable plan item id — one plan per turn.
  * Format: `${turnId}:plan`
  */

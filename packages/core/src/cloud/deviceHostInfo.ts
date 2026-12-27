@@ -23,8 +23,6 @@ import { dataPath } from '../local/state/localData'
  */
 export const SERVER_UPDATE_STATE_FILE = 'server-update.json'
 
-/** #6264 升级看门狗把「新版本没站稳、已退回」写在这里(apps/desktop/electron/server/server-upgrade-guard.ts)。 */
-export const SERVER_ROLLBACK_FILE = 'server-rollback.json'
 /** 退回这件事报多久:一周内还值得让人知道一声,再久就是旧闻。 */
 const SERVER_ROLLBACK_REPORT_MS = 7 * 24 * 60 * 60 * 1000
 /**

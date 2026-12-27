@@ -14,10 +14,7 @@ import {
   type OpencodeServeOptions,
   type OpencodeTurnLifecycle,
 } from './opencode-serve-attach-transport'
-import { backendSessionNameFor, findTmuxBackend, type TmuxBackendDeps } from './tmux-backend'
-
-/** 测试缝:tmux 调用与进程探测。生产用默认那一份。 */
-let tmuxBackendDepsForTest: TmuxBackendDeps | undefined
+import { backendSessionNameFor, findTmuxBackend } from './tmux-backend'
 
 const serveLogger = () => createLogger('sessionpage/opencode-serve')
 
@@ -285,7 +282,6 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       sessionCreatePatch: binding.sessionCreatePatch,
       onTurnLifecycle: binding.onTurnLifecycle,
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
-      ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onSessionTitle: binding.onSessionTitle,
     }
     const adopted = tmuxBackendName
@@ -314,7 +310,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     resumeProviderSessionId: string | null,
     options: OpencodeServeOptions,
   ): Promise<OpencodeServeSession | null> {
-    const survivor = await findTmuxBackend(name, 'opencode-serve', tmuxBackendDepsForTest)
+    const survivor = await findTmuxBackend(name, 'opencode-serve')
     if (!survivor) return null
     const port = loopbackPort(survivor.endpoint)
     if (port === null || !resumeProviderSessionId) {

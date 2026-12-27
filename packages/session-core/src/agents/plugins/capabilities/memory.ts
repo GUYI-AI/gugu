@@ -145,14 +145,6 @@ export function memoryEntriesForScope(
   return descriptor.entries.filter((entry) => entry.scope === scope);
 }
 
-/** 这一家在该作用域下接通了哪些通道 —— `coexistence.memory` 的 channel 只能取自这里。 */
-export function memoryChannelsForScope(
-  descriptor: AgentMemoryDescriptor,
-  scope: AgentMemoryScope
-): readonly AgentMemoryChannel[] {
-  return [...new Set(memoryEntriesForScope(descriptor, scope).map((entry) => entry.channel))];
-}
-
 /**
  * 按声明把该作用域下的记忆文件读回来。
  *
