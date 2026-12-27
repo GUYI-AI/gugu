@@ -42,6 +42,7 @@ import {
   type ToolItemView
 } from '../test-support';
 import { questionAnswerDelivery } from '@gugu/core/shared/questionAnswer';
+import { humanToolResultText } from '@gugu/core/shared/humanToolResult';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/claude-session.jsonl', import.meta.url));
 const SESSION_ID = 'f1b2c3d4-0000-4000-8000-000000000001';
@@ -356,6 +357,30 @@ describe('claude jsonl 记录源', () => {
     ]);
     const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(answer);
+  });
+
+  it('keeps an App install result typed into the terminal, which the transcript draws as a receipt', async () => {
+    const installed = humanToolResultText({ tool: 'app_install', request_id: 'r1', result: { installed: true, name: 'Lunch board' } });
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'install-user', timestamp: '2026-09-07T10:00:00.000Z', sessionId: SESSION_ID,
+        message: { role: 'user', content: installed } }),
+    ]);
+    const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(installed);
+  });
+
+  it('keeps each receipt a message of its own when Claude took it in on one line with typed words', async () => {
+    const answer = questionAnswerDelivery({ state: 'answered', answers: [{ selected: ['Noodles'] }] }, 'The owner answered.');
+    const installed = humanToolResultText({ tool: 'app_install', request_id: 'r1', result: { installed: true, name: 'Lunch board' } });
+    const sent = [answer, 'and add tea', installed, installed];
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'merged-receipts', timestamp: '2026-09-07T10:00:00.000Z', sessionId: SESSION_ID,
+        message: { role: 'user', content: sent.map((text) => ({ type: 'text', text })) } }),
+    ]);
+    const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const events = entries.map((entry) => entry.event as { text?: string; messageId?: string });
+    expect(events.map((event) => event.text)).toEqual(sent);
+    expect(new Set(events.map((event) => event.messageId)).size).toBe(sent.length);
   });
 
   // The real line shape (claude record, 12-05): a delivery queued while the agent worked and the person's words typed

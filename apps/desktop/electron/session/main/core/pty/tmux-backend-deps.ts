@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { getConfiguredTmuxSocketLabel, tmuxExecArgs } from './tmux-session-name'
+import { isProcessGroupAliveReal, killWindowsProcessTreeReal } from '../../../../foundation/enginePidReap'
 import { ensurePrivateSocketDir } from '../../utils/private-socket-dir'
 
 const execFileAsync = promisify(execFile)
@@ -15,6 +16,7 @@ export type TmuxBackendDeps = {
   /** 挂不挂 session-closed 钩子:只在咕咕自己的 tmux 服务器(有套接字标签)上挂,❌ 动用户自己的 tmux。 */
   ownServer: () => boolean
   isPidAlive: (pid: number) => boolean
+  isGroupAlive: (pgid: number) => boolean
   signalGroup: (pgid: number, signal: NodeJS.Signals) => void
   scratchDir: () => string
   sleep: (ms: number) => Promise<void>
@@ -34,11 +36,15 @@ export const defaultTmuxBackendDeps: TmuxBackendDeps = {
       return (error as NodeJS.ErrnoException).code === 'EPERM'
     }
   },
+  isGroupAlive: isProcessGroupAliveReal,
   signalGroup: (pgid, signal) => {
     try {
-      process.kill(-pgid, signal)
+      // Windows has no process groups: a negative pid is only ever "no such process" there.
+      if (process.platform === 'win32') {
+        if (signal !== 'SIGHUP') killWindowsProcessTreeReal(pgid)
+      } else process.kill(-pgid, signal)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      if (isProcessGroupAliveReal(pgid)) throw error
     }
   },
   scratchDir: () => {

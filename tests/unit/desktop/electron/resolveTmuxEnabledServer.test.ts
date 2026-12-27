@@ -19,11 +19,4 @@ describe('tmux in server processes', () => {
     setPlatform('darwin');
     await expect(resolveTmuxEnabled(settings, undefined, { ...server, GUGU_DEVICE_KIND: 'desktop' })).resolves.toBe(true);
   });
-
-  it('follows the setting in a Linux desktop account process, whose bundled tmux may not start', async () => {
-    setPlatform('linux');
-    const env = { ...server, GUGU_DEVICE_KIND: 'desktop' };
-    await expect(resolveTmuxEnabled(settings, undefined, env)).resolves.toBe(false);
-    await expect(resolveTmuxEnabled({ get: async () => ({ tmux: true }) } as never, undefined, env)).resolves.toBe(true);
-  });
 });

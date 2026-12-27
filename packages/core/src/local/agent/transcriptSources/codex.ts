@@ -3,12 +3,12 @@ import {
   asRecord,
   cleanText,
   entryTimestamp,
+  isReceiptTurn,
   nonEmptyString,
   type JsonlTranscriptSourceSpec,
   type TranscriptFrame
 } from '../transcriptSource'
 import { isDeliveryEnvelope } from '../deliveryEnvelope'
-import { readQuestionAnswerDelivery } from '../../../shared/questionAnswer'
 import { contextText, contextToolRefs, type ContextFrame } from './contextProjection'
 
 function codexContext(entry: Record<string, unknown>, record: CodexRecord): ContextFrame {
@@ -91,8 +91,8 @@ const INJECTED_USER_PREFIXES = ['# AGENTS.md instructions']
 /** 「是不是用户说的话」的唯一判据。 */
 function isUserText(text: string): boolean {
   const trimmed = text.trim()
-  // What the host types for the person is theirs: a delivery, or their answer to the agent's question.
-  if (trimmed.startsWith('<')) return isDeliveryEnvelope(trimmed) || readQuestionAnswerDelivery(trimmed) !== undefined
+  // What the host types for the person is theirs: a delivery, or what the timeline draws as a receipt.
+  if (trimmed.startsWith('<')) return isDeliveryEnvelope(trimmed) || isReceiptTurn(trimmed)
   return !INJECTED_USER_PREFIXES.some((prefix) => trimmed.startsWith(prefix))
 }
 

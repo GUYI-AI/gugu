@@ -32,6 +32,7 @@ function setup(options: {
     homedir: () => '/user',
     existsSync: (file: string) => options.files?.includes(file) ?? false,
     mkdirSync: vi.fn(),
+    copyFileSync: vi.fn(),
     renameSync: vi.fn(),
     resolveGuguHome: () => '/user/.gugu',
     tierSuffix: (tier: string) => tier === 'production' ? '' : `-${tier}`,
@@ -100,6 +101,38 @@ describe('desktop startup environment', () => {
       GUGU_HOME: '/already-set', GUGU_TMUX_BIN: '/explicit', GUGU_TMUX_SOCKET_LABEL: 'dedicated', GUGU_TIER: 'override',
       GUGU_APP_VERSION: '1.2.3', GUGU_BUILD_DISTRIBUTION: 'published',
     })
+  })
+
+  it('runs the Linux tmux from a copy under the Gugu home, put in place by rename', () => {
+    const f = setup({ platform: 'linux', env: { GUGU_HOME: '/already-set' }, files: ['/resources/tmux-bundle/tmux'] })
+    const copy = '/already-set/tmux-bundle/tmux'
+    expect(f.process.env.GUGU_TMUX_BIN).toBe(copy)
+    const [[from, temporary]] = f.copyFileSync.mock.calls
+    expect(from).toBe('/resources/tmux-bundle/tmux')
+    expect(temporary).not.toBe(copy)
+    expect(f.renameSync).toHaveBeenCalledExactlyOnceWith(temporary, copy)
+  })
+
+  // "Restart to update" hands the new version the old one's environment: a released build's mount path, or our copy's.
+  it('works out its own app paths in the window when the run before left some in the environment', () => {
+    for (const left of ['/old-mount/resources/tmux-bundle/tmux', '/already-set/tmux-bundle/tmux']) {
+      const f = setup({ platform: 'linux', files: ['/resources/tmux-bundle/tmux'], env: {
+        GUGU_HOME: '/already-set', GUGU_TMUX_BIN: left, GUGU_MCP_STDIO_RELAY_ENTRY: '/old-mount/relay.mjs',
+      } })
+      expect(f.process.env.GUGU_TMUX_BIN).toBe('/already-set/tmux-bundle/tmux')
+      expect(f.copyFileSync).toHaveBeenCalledExactlyOnceWith('/resources/tmux-bundle/tmux', expect.any(String))
+      expect(f.process.env).not.toHaveProperty('GUGU_MCP_STDIO_RELAY_ENTRY')
+    }
+  })
+
+  it('leaves a server-mode process the paths it was handed', () => {
+    const handed = {
+      GUGU_SERVER_MODE: '1', GUGU_HOME: '/account', GUGU_TMUX_BIN: '/window/tmux-bundle/tmux',
+      GUGU_MCP_STDIO_RELAY_ENTRY: '/app/relay.mjs',
+    }
+    const f = setup({ server: true, platform: 'linux', env: handed, files: ['/resources/tmux-bundle/tmux'] })
+    expect(f.process.env).toMatchObject(handed)
+    expect(f.copyFileSync).not.toHaveBeenCalled()
   })
 
   // shuxue msg:11249262: every build shows the account switcher, and an explicit value wins.
