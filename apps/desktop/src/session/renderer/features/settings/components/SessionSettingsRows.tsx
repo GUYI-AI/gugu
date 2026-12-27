@@ -1,4 +1,3 @@
-import { refreshFailure } from '@/lib/replica';
 import React from 'react';
 import { SettingsInfoTitle } from '@/components/settings/SettingsInfoTitle';
 import { Unknown } from '@/components/ui/Unknown';
@@ -17,7 +16,6 @@ import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-sess
 import { SESSION_STATUS_DEFAULT_MODEL } from '@shared/core/sessions/session-status-line';
 import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { DeviceSettingsNotice } from './DeviceSettingsScope';
 import { ResetToDefaultButton } from './ResetToDefaultButton';
 import { SettingSwitch, SettingValue } from './SettingControls';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
@@ -269,24 +267,5 @@ export const IdleCompactionRow: React.FC = () => {
       description={translate('sessionDefaults.idleCompactionDescription')}
       control={<SettingSwitch api={sessions} field="idleCompaction" resetLabel={translate('reset.on')} />}
     />
-  );
-};
-
-export const EnableTmuxRow: React.FC = () => {
-  const project = useAppSettingsKey('project');
-  const { translate } = useSessionMessages();
-  return (
-    <>
-      <SettingsRow
-        title={translate('sessionDefaults.enableTmux')}
-        description={translate('sessionDefaults.enableTmuxDescription')}
-        control={<SettingSwitch api={project} field="tmuxByDefault" resetLabel={translate('reset.off')} />}
-      />
-      <DeviceSettingsNotice
-        setting="project"
-        error={refreshFailure(project.settings)}
-        hasData={project.settings.state === 'value'}
-      />
-    </>
   );
 };

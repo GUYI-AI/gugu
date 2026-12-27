@@ -87,7 +87,7 @@ const mocks = vi.hoisted(() => ({
   listInstalled: vi.fn(),
   /** 开着的项目(按 id);没在里面 = 项目没打开。 */
   openProjects: new Set<string>(),
-  tmuxEnabled: vi.fn(async () => true),
+  tmuxEnabled: vi.fn(() => true),
   tmuxSessionNames: new Set<string>(),
   listTmuxSessionNames: vi.fn(async (): Promise<Iterable<string>> => []),
   killTmuxSession: vi.fn(async (_ctx: unknown, _name: string): Promise<void> => undefined),
@@ -1604,7 +1604,7 @@ describe('session orchestration', () => {
           )
           .run();
         mocks.openProjects = new Set(['project-1']);
-        mocks.tmuxEnabled.mockImplementation(async () => true);
+        mocks.tmuxEnabled.mockImplementation(() => true);
         mocks.tmuxSessionNames = new Set();
         mocks.listTmuxSessionNames.mockImplementation(async () => mocks.tmuxSessionNames);
         mocks.killTmuxSession.mockClear().mockImplementation(async (_, name) => { mocks.tmuxSessionNames.delete(name); });
@@ -1647,7 +1647,7 @@ describe('session orchestration', () => {
       });
 
       it('stops the surviving engine even if the project now runs without tmux', async () => {
-        mocks.tmuxEnabled.mockImplementation(async () => false);
+        mocks.tmuxEnabled.mockImplementation(() => false);
         mocks.tmuxSessionNames.add(coldTmuxName);
 
         await expect(stopExactSessionpageSession(cold)).resolves.toBe(true);

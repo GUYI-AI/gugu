@@ -73,7 +73,7 @@ export class DeviceScopeStore {
 }
 /** 已安排:进来只列本机的,别的机器在页上的选择器里切过去;没选中的机器不去读、也不报它离线。 */
 export const automationsDeviceStore = new DeviceScopeStore('gugu.automations.device');
-/** 设置(通用 → 默认 tmux、仓库):左栏列头下一个选择,整个设置一起跟;界面、浏览器两页跟着这个窗口。 */
+/** 设置(通用 → 仓库):左栏列头下一个选择,整个设置一起跟;界面、浏览器两页跟着这个窗口。 */
 export const settingsDeviceStore = new DeviceScopeStore('gugu.settings.device');
 
 /**

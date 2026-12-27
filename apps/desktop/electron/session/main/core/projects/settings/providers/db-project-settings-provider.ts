@@ -1,6 +1,5 @@
 import type { IFileSystem } from '@gugu/session-core/files';
 import { err, ok, type Result } from '@gugu/session-shared';
-import { appSettingsService } from '@main/core/settings/settings-service';
 import { log } from '@main/lib/logger';
 import { remoteNameFromQualifiedRef } from '@shared/core/git/utils';
 import {
@@ -47,11 +46,9 @@ export abstract class DbProjectSettingsProvider implements ProjectSettingsProvid
 
   protected async initialBaseProjectSettings(): Promise<BaseProjectSettings> {
     const defaultBranch = this.defaultBranchFallback.trim() || 'main';
-    const projectDefaults = await appSettingsService.get('project');
     return {
       defaultBranch,
       baseRemote: remoteNameFromQualifiedRef(defaultBranch) ?? 'origin',
-      tmux: projectDefaults.tmuxByDefault,
     };
   }
 
