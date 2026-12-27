@@ -1,3 +1,4 @@
+import { fetchPhoneWebImage } from './capacitorWebImage'
 import { androidPushConfirmed, suppressAndroidLocalPushNotification } from '../mobile/android-push/androidPushState'
 import { readPhoneFreeCreditsStatus } from '../mobile/phone-free-credits/phoneFreeCreditsStatus'
 import { nativeAndroidAccountClosure } from './androidAccountClosure'
@@ -206,6 +207,7 @@ function tidyNotificationChannels(): Promise<void> {
 export const capacitorPlatform: AppPlatform = {
   ...base,
   ...phonePageSignInPlatform,
+  fetchWebImage: fetchPhoneWebImage,
   accountClosure: nativeAndroidAccountClosure,
   accountClosureV2: nativeAndroidAccountClosureV2,
   textSelection: nativeTextSelection,
