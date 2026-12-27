@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BRAND_KEY, BRAND_POSTER_KEY, DEFAULT_BRAND, brand, dressBrand, inLanguage, inTheme, organizationBrand, setBrand, setBrandAside, spell, subscribeBrand, type OrganizationBrand } from '../../../apps/desktop/src/lib/brand'
 
-const own: OrganizationBrand = { name: '青澜工作台', slogan: '', word: '', logo: 'data:light', logoDark: null, accent: null, emptyBare: false }
+const own: OrganizationBrand = { name: '青澜工作台', slogan: '', sloganEn: '', word: '', logo: 'data:light', logoDark: null, accent: null, emptyBare: false }
 
 afterEach(() => { setBrand(null); delete document.documentElement.dataset.theme })
 
@@ -24,7 +24,7 @@ describe('organization brand', () => {
 
   it('lays what was set over the app own brand, field by field', () => {
     setBrand({ ...own, logo: null })
-    expect(brand()).toEqual({ ...DEFAULT_BRAND, name: { 'zh-CN': '青澜工作台', 'en-US': '青澜工作台' }, wordmark: '青澜工作台', word: '青澜',
+    expect(brand()).toEqual({ ...DEFAULT_BRAND, name: { 'zh-CN': '青澜工作台', 'en-US': '青澜工作台' }, wordmark: '青澜工作台', word: '青澜工作台',
       posterDot: false, repo: null,
       subtitle: { 'zh-CN': '你想做的，青澜工作台帮你做到。', 'en-US': 'What you want to do, 青澜工作台 helps you get done.' } })
     setBrand({ ...own, name: '', slogan: '一起交付' })
@@ -33,6 +33,17 @@ describe('organization brand', () => {
     expect(inLanguage(brand().slogan, 'en-US')).toBe('一起交付')
     expect(inLanguage(brand().tagline, 'en-US')).toBe('一起交付')
     expect(inLanguage(brand().subtitle, 'en-US')).toBe('')
+  })
+
+  it.each([
+    [{ slogan: '一起交付', sloganEn: 'Ship it together.' }, '一起交付', 'Ship it together.'],
+    [{ slogan: '', sloganEn: 'Ship it together.' }, 'Ship it together.', 'Ship it together.'],
+  ])('says the line of each language: %o', (lines, chinese, english) => {
+    const worn = dressBrand({ ...own, ...lines })
+    for (const line of [worn.slogan, worn.tagline]) {
+      expect(inLanguage(line, 'zh-CN')).toBe(chinese)
+      expect(inLanguage(line, 'en-US')).toBe(english)
+    }
   })
 
   it('shows the app own brand while the organization one is put aside, until a brand is set again', () => {
@@ -64,9 +75,10 @@ describe('organization brand', () => {
   it.each([
     [{ word: ' ACME ', name: 'x' }, 'ACME'],
     [{ word: '', name: '' }, ''],
-    [{ word: '', name: '青澜工作台' }, '青澜'],
-    [{ word: '', name: '青澜科技' }, '青澜科技'],
-    [{ word: '', name: 'Northwind Traders' }, 'Northwin'],
+    [{ word: '', name: '青澜跨境服务集团' }, '青澜跨境服务集团'],
+    [{ word: '', name: '青澜跨境电商服务集团' }, '青澜'],
+    [{ word: '', name: 'Northwind Traders' }, 'Northwind'],
+    [{ word: '', name: 'Internationalization Partners' }, 'Internationaliza'],
   ])('spells %o as %s', (input, word) => {
     expect(spell(input)).toBe(word)
   })

@@ -43,6 +43,8 @@ export interface OrganizationBrand {
   name: string
   /** The line on the sign-in page, under the startup wordmark and in About. */
   slogan: string
+  /** The same line for English; "" shows `slogan` in every language. */
+  sloganEn: string
   /** The dot letters at startup, as typed; see spell(). */
   word: string
   /** Small data URLs, so the first frame and the poster need no file. */
@@ -84,7 +86,8 @@ export const BRAND_KEY = "gugu.brand"
 export const BRAND_POSTER_KEY = "gugu.brand.poster"
 
 const WIDE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60\u{20000}-\u{3ffff}]/u
-export const WORD_MAX = 8
+/** Room for the dot letters: eight Chinese characters. */
+export const WORD_MAX = 16
 /** A wide character (Chinese, Japanese, Korean) takes the room of two. */
 export const wordWidth = (word: string): number => Array.from(word).reduce((sum, char) => sum + (WIDE.test(char) ? 2 : 1), 0)
 
@@ -106,12 +109,15 @@ export function dressBrand(own: OrganizationBrand | null): Brand {
   // One uploaded mark serves both themes.
   const light = own.logo ?? own.logoDark, dark = own.logoDark ?? own.logo
   const mark = light && dark ? { light, dark } : null
+  // A line written in one language only is shown in both.
+  const line = own.slogan || own.sloganEn
+    ? { "zh-CN": own.slogan || own.sloganEn, "en-US": own.sloganEn || own.slogan } : null
   return {
     name,
     wordmark: own.name || base.wordmark,
-    slogan: own.slogan ? everywhere(own.slogan) : base.slogan,
-    subtitle: own.slogan ? everywhere("") : offer(name),
-    tagline: own.slogan ? everywhere(own.slogan) : base.tagline,
+    slogan: line ?? base.slogan,
+    subtitle: line ? everywhere("") : offer(name),
+    tagline: line ?? base.tagline,
     word: spell(own) || base.word,
     icon: mark ?? base.icon,
     iconSmall: mark ?? base.iconSmall,
