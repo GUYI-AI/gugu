@@ -33,7 +33,7 @@ describe('the calendar card on an iPhone', () => {
     for (const [name, args] of [['calendar.events.create', lunch], ['calendar.events.update', { event_id: '7', start: lunch.start }], ['calendar.events.delete', { event_id: '7' }]] as const) {
       const { card } = await asked(name, args)
       expect(phoneConfirmation(phoneActionByName(name), args, phoneText().questions)).toMatchObject({ message: card?.title })
-      expect(card?.detail).toBe(`${name}\n${JSON.stringify(args)}`)
+      expect(card?.detail).toBe(JSON.stringify(args))
     }
     expect((await asked('calendar.events.create', lunch)).native).toMatchObject({ start_ms: Date.parse(lunch.start), location: 'Cafe' })
   })
