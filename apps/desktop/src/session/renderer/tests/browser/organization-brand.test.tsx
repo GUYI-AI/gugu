@@ -74,6 +74,21 @@ describe('organization brand', () => {
     expect(q('[data-own-side]')).toBeNull();
   });
 
+  it('draws the mark for the theme in use, also when the theme changes under an open page', async () => {
+    const rootTheme = document.documentElement.dataset.theme, dark = `${LOGO}#dark`;
+    document.documentElement.dataset.theme = 'light';
+    setBrand({ ...own, logoDark: dark });
+    mount(<LoginPage />);
+    const mark = () => q<HTMLImageElement>('img.gugu-auth-logo, img.gugu-auth-phone-logo')?.getAttribute('src');
+    await until('the light mark is up', () => mark() === LOGO);
+    document.documentElement.dataset.theme = 'dark';
+    await until('the dark mark follows', () => mark() === dark);
+    document.documentElement.dataset.theme = 'light';
+    await until('and back', () => mark() === LOGO);
+    if (rootTheme) document.documentElement.dataset.theme = rootTheme;
+    else delete document.documentElement.dataset.theme;
+  });
+
   it('replaces or hides an empty page picture', async () => {
     mount(<Illustration name="no-agents" />);
     await until('our drawing is up', () => q('canvas') !== null);
