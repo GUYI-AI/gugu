@@ -164,6 +164,19 @@ function forConverter(model) {
   return { ...model, use_responses_lite: false }
 }
 
+// This is a local, non-interactive command. Allow for a first launch under a Windows virus scan.
+// The limit belongs to this command alone: it never times a thread resume or a history replay.
+export const CODEX_CATALOG_TIMEOUT_MS = 5 * 60_000
+
+/** Both launchers use the owned process group runner (off the main thread in the desktop host). */
+export async function readCodexBundledCatalog(run, cli, env, signal) {
+  signal?.throwIfAborted()
+  const { stdout } = await run(cli, ['debug', 'models', '--bundled'], {
+    env, signal, timeout: CODEX_CATALOG_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024,
+  })
+  return stdout
+}
+
 /**
  * Write this launcher's catalog and return the config override that points codex at it, plus the
  * models whose window the directory did not state (the caller logs them).
@@ -180,6 +193,12 @@ export async function writeCodexModelCatalog(env, readBundledCatalog) {
     bundled = JSON.parse(await readBundledCatalog()).models
     if (!Array.isArray(bundled)) throw tagCodexStartupFailure(new Error('no "models" array'), 'protocol')
   } catch (error) {
+    if (error?.timedOut) {
+      throw tagCodexStartupFailure(new Error(
+        `Codex did not return its local model list within ${CODEX_CATALOG_TIMEOUT_MS / 60_000} minutes. Check that "codex debug models --bundled" finishes, then retry.`,
+        { cause: error },
+      ), 'timeout')
+    }
     // Without it every model codex does know would lose its own metadata.
     throw tagCodexStartupFailure(new Error(
       `Codex bundled model catalog (codex debug models --bundled) failed: ${error?.message ?? error}`,
@@ -212,7 +231,7 @@ export async function writeCodexModelCatalog(env, readBundledCatalog) {
  */
 export function memoizeSuccess(read) {
   let pending = null
-  return () => {
+  const get = () => {
     if (!pending) {
       const attempt = read()
       pending = attempt
@@ -222,4 +241,6 @@ export function memoizeSuccess(read) {
     }
     return pending
   }
+  // Shutdown joins an existing probe without starting one.
+  return Object.assign(get, { current: () => pending })
 }

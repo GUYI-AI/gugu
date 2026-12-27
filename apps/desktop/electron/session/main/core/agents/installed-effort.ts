@@ -2,6 +2,7 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { agentCapabilitiesChangedChannel } from '@shared/core/agents/agentEvents';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
+import { CODEX_CATALOG_TIMEOUT_MS } from '../../../../runtime/codex-model-catalog.mjs';
 import { readCodexModelMetadata } from './platform-fast-mode';
 
 type Effort = AgentPayload['capabilities']['effort'] | undefined;
@@ -9,8 +10,6 @@ type Binary = { path: string | null | undefined; version: string | null | undefi
 
 /** How long callers wait for the first read of a binary, all of them against the same deadline. */
 const ANSWER_MS = 10_000;
-/** The read itself goes on long after that (a first launch on Windows waits for a virus scan); this only ends a hung one. */
-const HUNG_MS = 5 * 60_000;
 
 type Table = {
   /** Set when codex answers, however late. */
@@ -23,7 +22,7 @@ type Table = {
 
 /** By installed binary (path and version): the levels its model table names. */
 const tables = new Map<string, Table>();
-const askCodex = () => readCodexModelMetadata(HUNG_MS);
+const askCodex = () => readCodexModelMetadata(CODEX_CATALOG_TIMEOUT_MS);
 
 async function namedLevels(read: () => Promise<string>): Promise<ReadonlySet<string>> {
   const { models } = JSON.parse(await read()) as { models: { supported_reasoning_levels?: { effort: string }[] }[] };
