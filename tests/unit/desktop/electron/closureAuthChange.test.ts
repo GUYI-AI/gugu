@@ -1,14 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { sessionLifeOwnerFixture } from '../sessionLife/owner-cases'
 import { createDesktopClosureService } from '../../../../apps/desktop/electron/account-closure/service'
 import { createClosureAuthChange } from '../../../../apps/desktop/electron/account-closure/auth-change'
 import { createHumanAuthSessionIpc, type HumanAuthChangePermit } from '../../../../apps/desktop/electron/runtime-auth-provider'
-import { createProjectionHostIdentity } from '../../../../apps/desktop/electron/projection-host-identity'
 
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', D = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
-const identities = new Set<ReturnType<typeof createProjectionHostIdentity>>()
-afterEach(() => { for (const identity of identities) identity.dispose(); identities.clear() })
 async function fixture(initial = B, erasing = true) {
   let current: string | null = A, generation = 0
   const secrets = new Map<string, string>(), life = sessionLifeOwnerFixture()
@@ -27,10 +24,7 @@ async function fixture(initial = B, erasing = true) {
     source: () => ({ ownerId: current, generation }), leave: async (source, next, qualify) => {
       await beforeLeave?.(); await life.owner.leaveForAuthChange(source, next, qualify); await afterLeave?.()
     } })
-  const projection = createProjectionHostIdentity({ auth: async () => current ? { userId: current, accessToken: 'controlled' } : null,
-    runtime: () => current ? { ownerId: current, deviceId: 'controlled-device', runtimeInstanceId: 'controlled-runtime' } : null })
-  identities.add(projection)
-  const persist = vi.fn(async (_mirror: { access_token: string }) => {}), revoke = vi.fn(), changed = vi.fn(() => projection.invalidate())
+  const persist = vi.fn(async (_mirror: { access_token: string }) => {}), revoke = vi.fn(), changed = vi.fn()
   const enter = vi.fn(async () => { if (current) await life.owner.signIn(current) })
   const set = vi.fn((auth: unknown) => { current = auth && typeof auth === 'object' && 'userId' in auth ? String(auth.userId) : null; generation += 1 })
   const ipc = createHumanAuthSessionIpc({ toAuth: tokens => ({ userId: tokens.accessToken, accessToken: 'controlled' }),
@@ -38,7 +32,7 @@ async function fixture(initial = B, erasing = true) {
     leaveIfChanging: async next => { if (current && current !== next) await life.owner.signOut() },
     mutate: (next, operation) => closure.underAuth(async () => { if (next) await closure.requireAuthWrite(next); return operation() }),
   })
-  return { life, closure, scope, ipc, persist, set, revoke, changed, enter, prepareChange, projection,
+  return { life, closure, scope, ipc, persist, set, revoke, changed, enter, prepareChange,
     beforeLeave: (value: () => Promise<void>) => { beforeLeave = value }, current: () => current,
     afterLeave: (value: () => Promise<void>) => { afterLeave = value },
     resumeCurrent: async () => {
@@ -105,7 +99,7 @@ describe('native closure auth permit with the real lifecycle owner', () => {
     expect(f.persist).not.toHaveBeenCalled(); expect(f.life.owner.read('d').kind).toBe('ready')
     await f.life.owner.signOut()
   })
-  it('keeps B real projection lease and fork intact when the old A IPC commit is refused', async () => {
+  it('keeps B and its fork intact when the old A IPC commit is refused', async () => {
     const f = await fixture(A, false), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
     let calls = 0
     f.afterLeave(async () => { if (++calls === 1) { entered.resolve(); await release.promise } })
@@ -113,13 +107,13 @@ describe('native closure auth permit with the real lifecycle owner', () => {
     await entered.promise; await f.closure.prepare(f.scope); await f.closure.native.eraseLocal(f.scope)
     f.life.session('new-b', B); await f.ipc.write({ access_token: B }); f.life.fork('g', 'new-b')
     f.life.owner.start('new-b'); f.life.owner.start('g'); await f.life.owner.quiescent('new-b'); await f.life.owner.quiescent('g')
-    const lease = await f.projection.capture(new AbortController().signal), trace = [...f.life.trace]
+    const trace = [...f.life.trace]
     const changed = f.changed.mock.calls.length, enteredB = f.enter.mock.calls.length, revoked = f.revoke.mock.calls.length
     release.resolve(); expect(await old).toMatchObject({ code: 'scope_conflict' })
     expect(f.changed).toHaveBeenCalledTimes(changed); expect(f.enter).toHaveBeenCalledTimes(enteredB); expect(f.revoke).toHaveBeenCalledTimes(revoked)
-    expect(f.current()).toBe(B); expect(lease.signal.aborted).toBe(false); expect(() => lease.assertCurrent()).not.toThrow()
+    expect(f.current()).toBe(B)
     expect(f.life.trace).toEqual(trace); expect(f.life.owner.read('new-b').kind).toBe('ready'); expect(f.life.owner.read('g').kind).toBe('ready')
-    lease.release(); await f.life.owner.signOut()
+    await f.life.owner.signOut()
   })
   it('invalidates a permit which drained before a separate explicit resume starts new work', async () => {
     const f = await fixture(), permit = await f.prepareChange(C)

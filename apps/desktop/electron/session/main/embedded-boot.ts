@@ -71,7 +71,7 @@ export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  captureSessionpageProjectionViewer, notifyAppAgentsChanged,
+  notifyAppAgentsChanged,
 } from '@main/core/apps/app-bridge' // also loads app-program-surface for ./boot-prepare
 import '@main/core/apps/app-agent-actions' // load order only: used by ./core/apps/host-app-management
 import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
@@ -623,7 +623,6 @@ export { emdashSessionpageSessionFacts, sessionpageSessionDigest } from './core/
  * 会话后端只由 main.ts 在 app.whenReady 里按需加载,静态 import 会让整条 session-timeline 链在窗口起来之前就跑。
  */
 export { createSessionpageSessionDeviceRpcHandlers } from './core/session-timeline/device-rpc'
-export { captureSessionpageProjectionViewer }
 /** #6264 经云端中转的附件:这台机器取中转桶的实现(宿主按自己的登录态拼好交回给上面那组处理器)。 */
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'

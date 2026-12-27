@@ -326,11 +326,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/apps/test-support/projection-media-electron.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/automations/actions/deliverToAgent.ts",
     "count": 1
   },
@@ -513,16 +508,6 @@
     "rule": "complexity",
     "file": "apps/desktop/electron/typing-stall-capture.ts",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/native/projection-media/node/host.mjs",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/native/projection-media/web/viewer.mjs",
-    "count": 1
   },
   {
     "rule": "complexity",

@@ -263,8 +263,6 @@ import { setScriptDeviceTarget } from './server/run-script'
 import { createDeviceHeartbeatHost } from './device-heartbeat-host'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
 import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown } from './desktop-owned-shutdown'
-import './projection-device-runtime' // load order only: used by ./desktop-projection-host
-import './projection-device-transport' // load order only: used by ./desktop-projection-host
 import './update-quit' // load order only: used by ./update-host
 import './update-flow' // load order only: used by ./update-host
 import './update-check' // load order only: used by ./update-host
@@ -326,7 +324,6 @@ import { createDesktopHostPresentation } from './desktop-host-presentation'
 import { createDesktopLocalDeliveryHost } from './sessionpage/desktop-local-delivery-host'
 import './sessionpage/desktop-owner-connections' // load order only: used by ./sessionpage-ready-stages
 import './sessionpage/desktop-project-host' // load order only: used by ./sessionpage-ready-stages
-import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { createAccountRestart, scheduleDesktopRelaunch } from './desktop-relaunch'
 import { OWN_SERVER_BUSY_CHANNEL } from '../shared/own-server'
@@ -483,13 +480,8 @@ const {
   accountId, auth: readAuth, provider: desktopAuthProvider, requireAuth, sessionpageAuth: getSessionpageAuth, signedIn,
 } = mainAccount
 // server 模式下没有渲染进程可问:登录态由主进程持有,四处 `state.authProvider ??= …` 因此直接拿到它。
-const projectionDeviceRuntime = createDesktopProjectionHost({
-  readAuth,
-  getDeviceRuntimeHost: () => state.deviceRuntimeHost,
-  loadEmdashBridge,
-})
 if (SERVER_MODE) {
-  state.serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
+  state.serverAuth = createDesktopServerAuth()
   mainAccount.adoptSource(state.serverAuth)
   serveAccountWindowCalls({
     announceVoiceCall: ({ sessionId, active, callId, prompt }) => announceVoiceCallHere(sessionId, active, callId, prompt),
@@ -815,7 +807,7 @@ const voiceCallRpc = deviceKind() === 'server' ? {} : registerAgentVoiceCall(
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   voiceCallRpc,
-  loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
+  loadEmdashBridge, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
   recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
     directory: dataPath(app.getPath('userData'), 'recordings'),
     ownerId: async () => (await readAuth())?.userId ?? null,
@@ -852,7 +844,6 @@ const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
   wakeQuestions: () => questionCardSync.wake(),
   notifyExternalImport: () => externalImport?.ownerChanged(),
   resumeDeclaredUploads,
-  invalidateProjection: () => projectionDeviceRuntime.invalidate(),
   accountId,
   adoptCloudSessionNames: () => state.adoptCloudSessionNames?.(),
   notifyNativeFiles: (owner) => nativeFiles.ownerChanged(owner),
@@ -881,7 +872,6 @@ function desktopClosureHost() {
     humanAuthUserId: signedIn.accountId,
     bootedSessionLife,
     errorSummaryConsent: () => errorSummaryConsent,
-    projectionDeviceRuntime,
     nativeFiles,
     onHumanAuthSessionChanged,
   })
@@ -931,7 +921,6 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     void accountProcessHost?.accountChanged()
   },
   revoke: () => {
-    projectionDeviceRuntime.invalidate()
     editionHost.identityChanged(state.pushedHumanAuth && typeof state.pushedHumanAuth === 'object' ? state.pushedHumanAuth : null)
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
@@ -1054,7 +1043,6 @@ app.on('before-quit', createRuntimeBeforeQuitHandler({
     state.isQuitting = value
     if (value) holdProxyAnswersForQuit()
     if (value) noteQuitIntent()
-    if (value) projectionDeviceRuntime.invalidate()
     // @@@5793 停机已经开始,看门狗的使命结束 —— 别在停机中途再捅一次 app.quit()。
     if (value) updateQuit.noteShutdownStarted()
   },
@@ -1287,7 +1275,6 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
     },
     publishSessionHostLocale,
     notificationGate,
-    projectionDeviceRuntime,
     crossMachine,
     crossMachineRequester: () => state.crossMachineRequester,
     mainWindow: () => state.mainWindow,
@@ -1304,7 +1291,7 @@ function stopDesktopOwnedResources(): Promise<void> {
   // Every stop runs to its end before the quit goes on (the account processes are stopped even when another part
   // fails); then what failed is reported.
   return Promise.allSettled([accountProcessHost?.stopAll(), runDesktopOwnedShutdown({
-    projectionDeviceRuntime,
+    createPrimaryDeviceRpcHandlers,
     reportShutdownPhase,
     setLocalSessionActionDispatcher,
     state,
