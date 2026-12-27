@@ -65,7 +65,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
 import { MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
-import { ChevronDown, Folder } from '@/lib/icons'
+import { ChevronDown, Folder, X } from '@/lib/icons'
 import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
 import { Unknown } from '@/components/ui/Unknown'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
@@ -656,17 +656,17 @@ const CreateOnMachine = observer(function CreateOnMachine({
     {lastUsedNotice}
     {groupRecoveryNotice}
     {placeNotice}
-    {expert && draftKey && <>
-      <Button variant="ghost" size="sm" className="max-w-full gap-2" data-testid="phone-create-expert"
-        aria-label={translateSessionMessage('expert.none')} disabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)}
-        onClick={() => expertChoices.set(draftKey, null)}>
-        <ExpertAvatar expert={expert} size={20} /><span className="truncate">{expert.name}</span><span aria-hidden>×</span>
-      </Button>
-      {expertNotice && <p role="status" className="gg-aw-create-blocker">{expertNotice}</p>}
-    </>}
-    {/* The new Agent's place and, under it, its agent and model, each a row in words that opens its choice (owner 12-24).
-        The folder's name comes first, then its computer. */}
+    {expertNotice && <p role="status" className="gg-aw-create-blocker">{expertNotice}</p>}
+    {/* Keep the optional expert in the same column as the folder and model. Its portrait shares their icon axis. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
+      {expert && draftKey && <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-create-expert"
+        aria-label={`${translateSessionMessage('expert.none')} · ${expert.name}`}
+        disabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)}
+        onClick={() => expertChoices.set(draftKey, null)}>
+        <span className="flex w-3 shrink-0 justify-center"><ExpertAvatar expert={expert} size={18} /></span>
+        <span className="truncate">{expert.name}</span>
+        <X aria-hidden />
+      </ButtonPrimitive>}
       <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
         aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}

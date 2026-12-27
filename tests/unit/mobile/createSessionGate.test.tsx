@@ -215,8 +215,10 @@ describe('phone first-send host readiness', () => {
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))
     await write('Keep this text')
     await until('host capabilities read', () => rpc.models.mock.calls.length > 0)
-    const choice = form().querySelector<HTMLButtonElement>('[data-testid="phone-create-expert"]')!
+    const targets = form().querySelector('[data-testid="phone-task-target-caption"]')!
+    const choice = targets.querySelector<HTMLButtonElement>('[data-testid="phone-create-expert"]')!
     expect(choice.textContent).toContain('Reviewer')
+    expect(choice.getAttribute('aria-label')).toContain('Reviewer')
     expect(send().disabled).toBe(true)
     await clickElement(choice)
     await until('ready without the expert', () => !send().disabled)
