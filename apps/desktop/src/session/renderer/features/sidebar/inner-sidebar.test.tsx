@@ -49,6 +49,7 @@ type Live = {
   viewParamsStore: Record<string, unknown>;
   shownMore: Set<string>;
   navigate: (view: string, params: Record<string, unknown>) => void;
+  navigateTransient: (view: string, params: Record<string, unknown>) => void;
 };
 vi.hoisted(() => {
   vi.stubEnv('GUGU_SUPABASE_URL', 'http://127.0.0.1:9');
@@ -61,7 +62,9 @@ const state = vi.hoisted(() => ({
   placementReads: 0,
   openChatOnScreen: vi.fn(),
   navigateToGroupRoot: vi.fn(),
-  showGroupOnScreen: vi.fn(),
+  /** Inside `history.step`: the back stack records what moves the window there as the person's own step. */
+  inStep: false,
+  showGroupOnScreen: vi.fn((..._args: unknown[]) => state.inStep),
   openInfoTab: vi.fn(),
   closeInfoTab: vi.fn(),
   infoShown: false,
@@ -89,7 +92,7 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
 }));
 // The sample project's column has its own file (sample-inner-sidebar.test.tsx); here no account shows the sample.
 vi.mock('@renderer/lib/stores/app-state', () => ({
-  appState: { get navigation() { return state.live; } },
+  appState: { get navigation() { return state.live; }, history: { step: (go: () => void) => { state.inStep = true; try { go(); } finally { state.inStep = false; } }, follow: () => {} } },
   sidebarStore: {
     get placement() {
       state.placementReads += 1;
@@ -126,6 +129,10 @@ state.live = observable({
     this.currentViewId = view;
     this.pageViewId = view;
     this.viewParamsStore = { [view]: params };
+  },
+  // The window following the screen: the same arrival (the real one differs only in the back stack).
+  navigateTransient(view: string, params: Record<string, unknown>) {
+    this.navigate(view, params);
   },
 });
 // The sessions and their agents are observable too (the sidebar store and the bindings are mobx).
@@ -473,6 +480,7 @@ describe('inner sidebar', () => {
     // Creating shows the group without going back to its timeline (that would leave the creation it just opened).
     expect(state.navigateToGroupRoot).toHaveBeenCalledTimes(2);
     expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('group', false, undefined);
+    expect(state.showGroupOnScreen, 'a step of its own: Back returns to where the person pressed it').toHaveLastReturnedWith(true);
 
     openChat('shop-chat');
     await render();
