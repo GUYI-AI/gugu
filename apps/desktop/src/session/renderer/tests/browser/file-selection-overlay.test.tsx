@@ -2,7 +2,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import { runFileSelection } from '@renderer/features/sessions/annotations/file-selection-overlay'
+import { runAppFileMenu, runFileSelection } from '@renderer/features/sessions/annotations/file-selection-overlay'
 import { SelectionLineLayer } from '@renderer/features/sessions/annotations/selection-line'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import type { FileSelectionAsk } from '@shared/extensions/file-selection'
@@ -82,4 +82,34 @@ it('Comment opens the numbered box at the selection; saved, the comment joins th
   await until('a press elsewhere dismisses it', () => !line())
   expect(draft.items).toHaveLength(1)
   draft.clear()
+})
+
+it('the file context menu drafts every selected place and can annotate a chart without text', async () => {
+  const conversation = { kind: 'chat', chatId } as const
+  const file = { name: 'Review.pptx', target: `gugu-file://${crypto.randomUUID()}` }
+  const chart = { at: { slide: '3', shape: '12' }, label: 'Slide 3 · Chart' }
+  const slide = { at: { slide: '5' }, label: 'Slide 5' }
+  const drafts: unknown[] = []
+  const take = (event: Event) => drafts.push((event as CustomEvent).detail)
+  const draft = sessionAnnotations.forConversation(conversation)
+  draft.clear()
+  document.addEventListener(APP_COMPOSE_EVENT, take)
+  try {
+    await act(async () => runAppFileMenu({ action: 'cite-selection', conversation, file, link: null, pick: { places: [chart, slide] } }))
+    expect(drafts).toMatchObject([{ chatId, text: '', refs: [
+      { label: 'Review.pptx (Slide 3 · Chart)', link: `${file.target}#slide=3&shape=12` },
+      { label: 'Review.pptx (Slide 5)', link: `${file.target}#slide=5` },
+    ] }])
+    expect(line()).toBeNull()
+    await act(async () => runAppFileMenu({ action: 'comment-selection', conversation, file, link: null, pick: { places: [chart] } },
+      { guest, container: null, x: 40, y: 60 }))
+    await until('the chart comment is open', () => !!line())
+    await act(async () => { await userEvent.keyboard('Check totals{Enter}') })
+    await until('the chart comment joins the draft', () => draft.items.length === 1)
+    expect(draft.items[0]).toMatchObject({ kind: 'file', file, places: [chart], annotation: 'Check totals' })
+    expect(drafts).toHaveLength(1)
+  } finally {
+    document.removeEventListener(APP_COMPOSE_EVENT, take)
+    draft.clear()
+  }
 })

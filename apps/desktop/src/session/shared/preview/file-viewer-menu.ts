@@ -1,3 +1,4 @@
+import type { SelectionPlace } from '../extensions/file-selection';
 import type { Hotkey } from '@tanstack/hotkeys';
 import type { TextContextMenu } from '../text-context-menu';
 import type { ContentMenuEntry } from '../content-context-menu';
@@ -25,7 +26,8 @@ export type FileViewerMenuAction = 'cite-selection' | 'comment-selection' | 'quo
 export interface FileViewerMenuRequest {
   action: 'snapshot' | FileViewerMenuAction;
   requestId: string;
-  selection: FileViewerSelection;
+  /** A range or slide can be selected without any text to copy. */
+  selection: FileViewerSelection & { places?: SelectionPlace[] };
   editable?: boolean;
   commentable?: boolean;
   /** The selection can be cited into the conversation's draft from this menu (an App's file being edited has no selection menu to do it). */
@@ -51,13 +53,14 @@ export interface FileViewerMenuLabels {
 }
 
 /**
- * A file's menu, as a person reading it wants it (owner 11-29): what is selected — Copy or Comment —
+ * A file's menu, as a person reading it wants it (owner 11-29): what is selected — Copy, Cite or Comment —
  * or, with nothing selected, Quote File; an editor's Cut and Paste beside them. The rare rows say `fold` and go under 更多
  * by the one menu rule (content-context-menu.ts @@@content-menu-layout): Undo, Redo, the file's links, Select All. A row that
  * cannot be used is not drawn; an App's own rows (`appItems`) follow as the App gave them.
  */
 export function fileViewerMenuItems(context: FileViewerMenuRequest, labels: FileViewerMenuLabels, run: (action: FileViewerMenuAction | 'copy') => void | Promise<void>, history?: TextContextMenu['editorHistory'], appItems: ContentMenuEntry[] = []): ContentMenuEntry[] {
-  const selected = context.selection.text.length > 0;
+  const hasText = context.selection.text.length > 0;
+  const selected = hasText || !!context.selection.places?.length;
   const editing = !!context.editable;
   const can = (action: keyof NonNullable<TextContextMenu['enabled']>) => context.enabled?.[action] !== false;
   const undoable = (action: 'undo' | 'redo') => editing && (history ? history.enabled[action] : can(action));
@@ -65,8 +68,8 @@ export function fileViewerMenuItems(context: FileViewerMenuRequest, labels: File
     shown ? [{ id, label, click, ...more }] : [];
   const quotable = context.quotable !== false;
   return [
-    ...row(editing && selected && can('cut'), 'cut', labels.cut, () => run('cut'), { hotkey: 'Mod+X' }),
-    ...row(selected, 'copy', labels.copy, () => run('copy'), { hotkey: 'Mod+C', icon: 'copy' }),
+    ...row(editing && hasText && can('cut'), 'cut', labels.cut, () => run('cut'), { hotkey: 'Mod+X' }),
+    ...row(hasText, 'copy', labels.copy, () => run('copy'), { hotkey: 'Mod+C', icon: 'copy' }),
     ...row(selected && !!context.citable, 'cite-selection', labels.cite, () => run('cite-selection'), { icon: 'quote' }),
     ...row(selected && !!context.commentable, 'comment-selection', labels.comment, () => run('comment-selection'), { icon: 'comment' }),
     ...row(editing && can('paste'), 'paste', labels.paste, () => run('paste'), { hotkey: 'Mod+V' }),

@@ -78,8 +78,10 @@ An item: `{ id, label }` with any of `enabled`, `checked`, `danger`, `title`, `h
 `fold` (under More) and `alone` (its label in place of a submenu of one row); or `{ type: 'separator' }`.
 
 A right click on a file you show gets gugu's file menu: pass `file` (its entry), `selection` (the person's real one, never one made
-for the press) and `place` (`{ at }` under the pointer, where its link points). gugu draws Copy, Quote, the link, and an editor's Cut
-and Paste, then your `items`. Never draw a file's menu yourself.
+for the press) and `place` (`{ at }` under the pointer, where its link points). A selection can contain just `places`, such
+as an empty range or a chart on a slide. In a conversation, gugu offers Cite and Comment for the selection, or Quote File
+when nothing is selected. Copy needs text. The host also provides links and editing actions before your `items`.
+Never draw a file's menu yourself.
 
 ## Dialogs, toasts, the clipboard
 
