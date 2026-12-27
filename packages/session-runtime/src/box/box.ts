@@ -145,12 +145,12 @@ async function toolFolders(path: string, home: string): Promise<string[]> {
 
 /**
  * git's own settings inside: the person's are hidden with their home folder, so the name for a commit comes along; what keeps
- * their passwords stays out.
+ * their passwords stays out. `git config --global` writes them, so they are in the temp folder this start made.
  */
 async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
   const own = (key: string) => promisify(execFile)('git', ['-C', plan.write[0]!, 'config', key]).then(({ stdout }) => stdout.trim(), () => '');
   const [name, email] = await Promise.all([own('user.name'), own('user.email')]);
-  const file = join(plan.handed, 'gitconfig');
+  const file = join(plan.tmp, 'gitconfig');
   await writeFile(file, `[credential]\nhelper =\n[user]\n${name && `name = ${JSON.stringify(name)}\n`}${email && `email = ${JSON.stringify(email)}\n`}`);
   return file;
 }
