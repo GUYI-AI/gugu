@@ -6,6 +6,7 @@ import { Avatar } from '../Avatar'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import { SettingsChoice } from './SettingsChoice'
 import { Button } from '../ui/Button'
+import { LoadingIndicator } from '../../lib/loading/LoadingIndicator'
 import { LogOut } from '@/lib/icons'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { useTranslation } from 'react-i18next'
@@ -234,7 +235,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
             <Avatar name={resolveOrLoud(user?.nickname, `account nickname ${user?.id}`)} avatarUrl={user?.avatarUrl} seed={user?.id} isAgent={false} size={mobile ? 44 : 'md'} />
             {avatarUploading && (
               <span className="gg-avatar-upload-busy">
-                <span className="gg-avatar-upload-spinner" />
+                <LoadingIndicator size="inline" />
               </span>
             )}
           </span>
