@@ -24,10 +24,13 @@ export function contains(parent: string, child: string): boolean {
 
 const real = (p: string) => realpathSync.native(p);
 
-/** The absolute path `input` names. Only Windows has drives; elsewhere `/C:/x` is a folder called `C:`. */
+/** `input` as this computer reads it. Only Windows has drives; elsewhere `/C:/x` is a folder called `C:`. */
+export const localPath = (input: string): string => (process.platform === 'win32' ? dropDriveSlash(input) : input);
+
+/** The absolute path `input` names. */
 function absoluteOf(input: string): string {
   if (input.includes('\0') || !path.isAbsolute(input)) throw new Error(`Not an absolute path: ${input}`);
-  return path.resolve(process.platform === 'win32' ? dropDriveSlash(input) : input);
+  return path.resolve(localPath(input));
 }
 
 /**

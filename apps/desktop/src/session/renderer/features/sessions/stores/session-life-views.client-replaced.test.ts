@@ -88,7 +88,7 @@ vi.stubGlobal('electronAPI', { invoke: async () => undefined, eventSend: () => {
 const { machineRegistry } = await import('@renderer/lib/machine-routing');
 const { closeMachineClient, machineClient, onEachMachine } = await import('@renderer/lib/machine-clients');
 const { onMachineEvent } = await import('@renderer/lib/ipc');
-const { sessionLifeView } = await import('./session-life-views');
+const { lifeReadable, readLifeVia, sessionLifeView } = await import('./session-life-views');
 const { hostTimeline } = await import('@/components/session-watch/host-timeline');
 
 function view(sessionId: string, version: number, kind: LifeView['kind']): LifeView {
@@ -193,5 +193,18 @@ describe('a per-machine setup (onEachMachine) across a replaced client', () => {
     stop();
     client.emit('probe.notified', {});
     expect(heard, 'after teardown').toBe(2);
+  });
+});
+
+describe('a host without the view read (a phone that has not updated)', () => {
+  const refusing = (key: string, code: string) => ({ key, listen: () => () => {},
+    read: async (): Promise<LifeView> => { throw Object.assign(new Error('The phone host does not support sessions.lifeView yet'), { code }); } });
+
+  it('has no view and says no failure; any other refusal is still said', async () => {
+    for (const [key, code, said] of [['old-phone', 'unknown_method', null], ['refusing-phone', 'forbidden', 'The phone host does not support sessions.lifeView yet']] as const) {
+      const route = refusing(key, code);
+      await expect(readLifeVia(route, 'task')).rejects.toThrow();
+      expect(lifeReadable(route, 'task').get()).toEqual({ view: null, error: said });
+    }
   });
 });

@@ -129,7 +129,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
         <PickList sections={sections} onMore={(id) => setExpanded((open) => new Set([...open, id]))} row={(row) => (
           // Only the read's rows are dimmed while stale: the names and the search-messages row are the current words'.
           <div className={stale && row.id.startsWith('task:') ? 'gg-stale' : undefined}>
-            <ResultRow id={row.id} testId="go-to-row" face={row.face()} title={row.id === 'search-messages' ? row.name : <Highlighted text={row.name} query={search} />} accessory={row.badge} subtitle={row.hint} selected={row.id === keys.active}
+            <ResultRow id={row.id} testId="go-to-row" face={(row.lead ?? row.face)()} title={row.id === 'search-messages' ? row.name : <Highlighted text={row.name} query={search} />} accessory={row.badge} subtitle={row.hint} selected={row.id === keys.active}
               onSelect={() => { if (row.id !== keys.active) keys.setActive(row.id); }} onOpen={(beside) => open(row, beside)} />
           </div>
         )} />

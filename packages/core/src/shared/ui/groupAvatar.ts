@@ -10,6 +10,13 @@ export function groupAvatarColors(id: string, theme: AvatarTheme) {
   return { color: groupText, strokeColor: groupStroke, disc: theme === 'light' ? '#fff' : '#1b202b', badge: background }
 }
 
+/** The # a topic adds to its conversation's face, as a 24-unit square: that hue's deep disc under a white #. The face in
+ *  the app and the bitmap an OS notification holds both draw this. */
+export function topicBadgeMarkup(badge: string): string {
+  return `<circle cx="12" cy="12" r="12" fill="${badge}"/>`
+    + '<path fill="none" stroke="#fff" stroke-width="2.16" stroke-linecap="round" d="M6.24 9.84h11.52M6.24 14.16h11.52M10.56 5.52 9.12 18.48M14.88 5.52l-1.44 12.96"/>'
+}
+
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
 /** At most two visible graphemes; multiword English names use the first two initials. */

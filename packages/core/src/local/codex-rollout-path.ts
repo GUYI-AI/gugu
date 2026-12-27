@@ -27,6 +27,10 @@ export function codexRolloutRoot(path: string): string {
 /**
  * @@@extended-length-paths - On Windows Codex spells paths in its index, and sometimes in its records, in the
  * extended-length form (`\\?\C:\…`, `\\?\UNC\server\…`). It names the same file; compare and resolve the plain spelling.
+ *
+ * @@@one-file-one-path - Codex names a rollout it resumes in that form and a new one plainly; read as two files, one record
+ * was folded twice. Plain it where Codex reports the path, not where a stored one is read: that would read its record again.
+ * A volume with no drive letter (`\\?\Volume{…}\`) has no plain form: kept as named.
  */
 export const plainCodexPath = <T>(path: T) => typeof path === 'string'
-  ? path.replace(/^\\\\\?\\(UNC\\)?/, (_, unc) => unc ? '\\\\' : '') as T : path;
+  ? path.replace(/^\\\\\?\\(?!Volume\{)(UNC\\)?/, (_, unc) => unc ? '\\\\' : '') as T : path;

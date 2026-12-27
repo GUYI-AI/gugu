@@ -10,6 +10,7 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { collapseSystemMessages, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript'
 import { getSystemMessageText } from '@earendil-works/pi-ai'
 import { readNativeTimeline } from './timeline.mjs'
+import { phoneLifeView, phoneWaits } from '../phone-life-view.mjs'
 import { nativeChatDelivery } from './delivery.mjs'
 import { mergeDeliveryEnvelopes } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
@@ -216,6 +217,8 @@ globalThis.GuguIOSRuntime = Object.freeze({
     )
   },
   mergeDeliveries: envelopes => mergeDeliveryEnvelopes(envelopes),
+  lifeView: json => JSON.stringify(phoneLifeView(JSON.parse(json))),
+  waits: json => JSON.stringify({ waits: phoneWaits(JSON.parse(json)) }),
   // The chat's failure notice for a failed turn, the row Android and desktop post (`deliveryDisclosureMessage`), or for a
   // message the phone could not read (`reason: deliveryRejected`); Swift derives its stable id and posts it.
   failureNotice(id, json) {

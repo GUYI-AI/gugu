@@ -15,7 +15,6 @@
 }
 .gg-room-name { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; }
 .gg-room-name > :last-child { flex: 1; justify-content: flex-start; }
-.gg-room-topic-mark { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--muted); }
 .gg-room-identity small { display: block; margin-block: 4px; font-size: .75rem; line-height: 1rem; color: var(--muted-fg); }
 /* The first face sits on the text line: a 52 px cell holds a 32 px face, so the row starts 10 px early. */
 .gg-room-faces { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0 16px -10px; }

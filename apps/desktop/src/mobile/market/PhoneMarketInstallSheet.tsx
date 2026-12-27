@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { PhoneSheetHandle } from '../PhoneSheetHandle'
-import { Check } from '@/lib/icons'
+import { SelectionCheckbox } from '@/components/contacts/ContactSearch'
 import { messageForUser } from '@/lib/userFacingError'
 import { rendererLogger } from '@/lib/log'
 import { PhoneAgentInstallUnconfirmed } from './phoneAgentInstall'
@@ -91,9 +91,7 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
             <Button role="checkbox" aria-checked={checked} variant="ghost"
               className="phone-market-install-device" disabled={!!running || !row.install || installed}
               data-testid={`phone-market-install-device-${row.id}`} onClick={() => toggle(row.id)}>
-              <span className="phone-market-check" data-checked={checked || undefined} aria-hidden>
-                {checked && <Check size={14} />}
-              </span>
+              <SelectionCheckbox checked={checked} />
               <span className="phone-market-install-name">{row.name}</span>
               {state && <span className="phone-market-status">{t(`phoneMarket.deviceState.${state}`)}</span>}
             </Button>

@@ -1,5 +1,6 @@
 import { observer } from 'mobx-react-lite';
-import { Avatar } from '@/components/Avatar';
+import { Avatar, TopicMark } from '@/components/Avatar';
+import { useTopicSourceId } from '@/hooks/useTopicSourceId';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 
@@ -10,7 +11,9 @@ import { useChatSummaries } from '@/lib/chatSummariesBridge';
 export const ChatSummaryAvatar = observer(function ChatSummaryAvatar({ chatId, size }: { chatId: string; size: number }) {
   const summary = useChatSummaries().get(chatId) ?? null;
   const peer = useAvatarIdentity(summary?.kind === 'group' ? '' : summary?.peerUserId ?? '');
-  if (!summary || summary.kind === 'group' || summary.kind === 'topic') {
+  const topicOf = useTopicSourceId(chatId);
+  if (topicOf) return <TopicMark sourceId={topicOf} size={size} />;
+  if (!summary || summary.kind === 'group') {
     return <Avatar name={summary?.name ?? ''} avatarUrl={summary?.avatar} seed={chatId} size={size} variant="group" />;
   }
   return <Avatar name={summary.name ?? ''} avatarUrl={peer?.avatar} seed={summary.peerUserId ?? chatId} size={size} isAgent={peer?.type === 'agent'} />;
