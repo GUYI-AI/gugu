@@ -1,10 +1,10 @@
 import { Button } from '@/components/ui/Button'
 import type { CloudComputerTalk } from './talk'
 
-/** 输入框上方那一句。`floating`:浮在输入框上沿,不占对话的高度。 */
-export function CloudComputerTalkLine({ talk, floating }: { talk: CloudComputerTalk; floating?: boolean }) {
+/** 输入框上方那一句。 */
+export function CloudComputerTalkLine({ talk }: { talk: CloudComputerTalk }) {
   return (
-    <div className={`flex justify-center px-4 pb-1 ${floating ? 'pointer-events-none absolute inset-x-0 bottom-full' : ''}`}>
+    <div className="flex justify-center px-4 pb-1">
       <div role="status" data-testid="cloud-computer-talk" data-kind={talk.kind}
         className="pointer-events-auto flex items-center gap-2 rounded-full bg-[var(--chat-bg)] px-2 text-center text-xs text-foreground-muted">
         <span className="size-[7px] flex-none rounded-full bg-[var(--warn)]" aria-hidden />
