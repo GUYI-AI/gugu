@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { ChevronLeft, LogOut, MessageSquare } from '@/lib/icons'
+import { ChevronLeft, LogOut, MessageSquare, Plug } from '@/lib/icons'
 import { Avatar } from '../Avatar'
 import { groupInviteAccess } from '@/lib/groupMemberPermissions'
 import { SettingsNavRow } from './groupSettingsUi'
@@ -72,7 +72,10 @@ export function TopicDetailsMain({ chat, opening, currentUserId, membersPage, on
 
   const canManage = settings?.can_manage === true
   const route = topicWebhookRoute(source, canManage, page)
-  const webhooks = route.available && <SettingsNavRow title={t('group.webhooks.title')} testId="topic-settings-webhooks" onClick={() => push('webhooks')} />
+  const entry = { testId: 'topic-settings-webhooks', onClick: () => push('webhooks') }
+  const webhooks = route.available && (onClose
+    ? <SettingsNavRow title={t('group.webhooks.title')} {...entry} />
+    : <DetailsRow icon={<Plug />} label={t('group.webhooks.title')} chevron {...entry} />)
   if (route.open) {
     return <TopicWebhookPages topicId={chat.id} topicName={name} members={roster} selected={route.selected}
       onOpen={(id) => push(webhookPage(id))} onBack={() => pop()} />

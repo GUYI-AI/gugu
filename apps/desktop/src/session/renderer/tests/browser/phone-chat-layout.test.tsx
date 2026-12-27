@@ -632,6 +632,18 @@ it('owner 12-19: a long topic name and a long group name end before the keys', a
   expect(header.offsetHeight).toBe(47)
 })
 
+it('aligns the desktop topic webhook label with the pin row and opens the list', async () => {
+  settings.settings = { ...groupPolicy, id: 'topic' }
+  await mount('topic', 'details', false, 'zh-CN')
+  const entry = page.getByTestId('topic-settings-webhooks')
+  const pin = page.getByTestId(ids.chatDrawerPinSwitch)
+  expect(entry.getByText('Webhook').element().getBoundingClientRect().left)
+    .toBe(pin.getByText('置顶对话').element().getBoundingClientRect().left)
+  expect(entry.element().querySelectorAll('svg')).toHaveLength(2)
+  await entry.click()
+  await expect.element(page.getByTestId('group-webhook-list')).toBeVisible()
+})
+
 it('opens a group topic webhook with its own destination and recipient controls', async () => {
   settings.settings = { ...groupPolicy, id: 'topic' }
   await mountLaneB('topic', 'details')
