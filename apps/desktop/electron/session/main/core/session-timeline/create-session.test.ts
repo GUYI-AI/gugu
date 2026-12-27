@@ -260,6 +260,16 @@ describe('createSession reasoning effort validation', () => {
     }
   });
 
+  it('uses the installed expert when the agent is created, without changing its prompt', async () => {
+    const request = { projectId: 'proj-1', harness: 'codex', model: 'gpt-6-astra', prompt: 'hi' };
+    expect((await createSession({ ...request, expertId: 'market:designer' })).ok).toBe(false);
+    expect(state.createParams).toHaveLength(0);
+    const expertId = 'dc478abd-cc19-488b-a0e7-5076bf83acff';
+    expect((await createSession({ ...request, expertId })).ok).toBe(true);
+    expect(state.createParams[0]).toMatchObject({ birthExpert: { expertId } });
+    expect(state.lifeEnqueued).toMatchObject([{ text: request.prompt }]);
+  });
+
   it('keeps a harness-advertised level, including names outside any static list', async () => {
     probe.efforts = ['native-level'];
     const result = await createSession({ projectId: 'proj-1', harness: 'codex', model: 'gpt-6-astra', prompt: 'hi', effort: 'native-level' });

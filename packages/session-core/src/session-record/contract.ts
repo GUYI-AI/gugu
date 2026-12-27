@@ -1093,6 +1093,8 @@ export type SessionpageSessionCreateLastUsed = {
 
 /** 新建会话前的选项：项目 + harness + 上次用的那一套。都从**那台机器**上现读。 */
 export type SessionpageSessionCreateOptions = {
+  /** The host can attach an account expert before admitting the first turn. */
+  supportsExpert?: boolean;
   projects: SessionpageProjectSummary[];
   harnesses: SessionpageHarnessOption[];
   /** 这台机器上一条新建过的会话都没有 = null。 */
@@ -1271,6 +1273,8 @@ export function guguReasonInText(text: string | null | undefined): GuguCatalogRe
 }
 
 export type SessionpageSessionCreateRequest = {
+  /** The installed account copy, never a market slug or an instruction supplied by the client. */
+  expertId?: string;
   /** 支持持久创建重试的宿主使用同一个请求 id，避免回复丢失后重复建身份。 */
   clientRequestId?: string;
   /** 可选的预设名字；不提供时由宿主命名。 */

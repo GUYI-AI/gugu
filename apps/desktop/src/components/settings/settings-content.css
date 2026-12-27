@@ -357,16 +357,19 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 :is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch-thumb'][data-checked] { translate: 16px 0; }
 [dir='rtl'] :is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch-thumb'][data-checked] { translate: -16px 0; }
 
+/* All five market tabs fit at 320px. Larger text can scroll within the strip. */
 .phone-market .phone-market-tabs [role='tablist'] {
-  justify-content: flex-start;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-xs);
   background: transparent;
   padding: 0;
 }
 .phone-market :is(.phone-market-tabs, .phone-market-categories) [role='tab'] {
-  flex: 0 0 auto;
   border-radius: var(--radius-capsule);
   min-height: 36px;
+}
+.phone-market .phone-market-tabs [role='tab'] { padding-inline: var(--spacing-xs); }
+.phone-market .phone-market-categories [role='tab'] {
+  flex: 0 0 auto;
   padding-inline: var(--spacing-md);
 }
 .phone-market .phone-market-search[data-slot='search-field'] {
