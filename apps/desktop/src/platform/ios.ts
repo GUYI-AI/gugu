@@ -1,4 +1,3 @@
-import { fetchPhoneWebImage } from './capacitorWebImage'
 import { nativeIOSAccountClosure } from './iosAccountClosure'
 import { saveStreamToDevice, saveToDevice, shareToApps } from './capacitorShare'
 import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
@@ -31,7 +30,6 @@ const lifecycleError = (error: unknown) => rendererLogger('ios/lifecycle').error
 export const iosPlatform: AppPlatform = {
   ...base,
   ...phonePageSignInPlatform,
-  fetchWebImage: fetchPhoneWebImage,
   accountClosure: nativeIOSAccountClosure,
   textSelection: nativeTextSelection,
   capabilities: { ...base.capabilities, appVersion: true, clipboard: true, shareToApps: true, get notifications() { return Capacitor.isPluginAvailable('GuguPushNotifications') },

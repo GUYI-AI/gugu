@@ -48,7 +48,7 @@ const ICON_STALE_MS = 7 * 24 * 3600_000
 const ICON_KEPT_AT = 'x-gugu-kept-at'
 const iconLog = rendererLogger('market-icons')
 const iconKey = async (url: string) => `${attachmentCacheOrigin}/icon/${await sha256Hex(url)}`
-/** Addresses being kept, or that could not be this run (a page without a host process reads only what CORS allows). */
+/** Addresses being kept, or that could not be this run (phones and the web build read only sites that allow it, CORS). */
 const keeping = new Set<string>()
 const iconStale = (kept: Response) => Date.now() - Number(kept.headers.get(ICON_KEPT_AT)) > ICON_STALE_MS
 
