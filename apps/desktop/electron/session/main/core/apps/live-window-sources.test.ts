@@ -46,7 +46,9 @@ it('hands a viewer elsewhere what the window draws, until the watch ends', async
   const send = vi.fn(), state = vi.fn();
 
   const viewer = (await watchTaskPageInWindow('away', 'task', { presentation: true, send, state }))!;
-  await vi.waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith(frame));
+  // The window gives the watch up (another account is shown): the viewer is told the picture ended.
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls).toEqual([[frame], [{ type: 'state', generation: 'g1', state: 'closed' }]]);
   expect(state).toHaveBeenCalledExactlyOnceWith(toolbar);
   expect(window).toHaveBeenCalledWith({ op: 'open', id: 'away', what: { sessionId: 'task', elsewhere: { presentation: true } } });
   expect(await viewer.control({ action: 'reload' })).toBe('done');

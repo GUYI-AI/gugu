@@ -58,12 +58,14 @@ export async function watchTaskPageInWindow(watchId: string, sessionId: string, 
     closed = true;
     void watch.release().catch(() => { /* The window is gone, and its picture with it. */ });
   };
-  if (elsewhere) void watch.ended().catch((error: unknown) => {
-    if (closed) return;
-    log.warn('A task page picture stopped coming from the window', { error: String(error) });
-    // The viewer is told: a picture that only stops looks like a page that stands still.
-    if (generation) elsewhere.send({ type: 'state', generation, state: 'closed' });
-  });
+  if (elsewhere) {
+    // The window gave the picture up, or is gone: the viewer is told, as one that only stops looks like a still page.
+    const over = () => { if (!closed && generation) elsewhere.send({ type: 'state', generation, state: 'closed' }); };
+    void watch.ended().then(over, (error: unknown) => {
+      if (!closed) log.warn('A task page picture stopped coming from the window', { error: String(error) });
+      over();
+    });
+  }
   return {
     receive: async (packet: unknown) => {
       // No answer at all: the window may have acted before its link went.
