@@ -4,6 +4,7 @@ import type {
   QueuedPrompt,
   TranscriptTurn,
 } from '@gugu/session-core/acp';
+import type { HarnessAsk } from '@gugu/session-core/acp';
 import type { AcpProcessHost } from '@gugu/session-core/acp/node';
 import type { AgentPluginHost, ResolvedAcpProvider } from '@gugu/session-core/agents/plugins';
 import type { Logger } from '@gugu/session-shared/logger';
@@ -35,6 +36,7 @@ export interface AcpRuntimeDeps {
     onChange: (event: { sessionId: string; preview: import('@gugu/session-core/session-record/personal-conversation').PersonalConversationPreview | null }) => void;
   };
   onPromptSteered?: (sessionId: string) => void;
+  onAgentAsked?: (sessionId: string, ask: HarnessAsk) => void;
   /** Every acquired connection reports whether its `initialize` advertised `sessionCapabilities.fork`. */
   onForkHandshake?: (providerId: string, fork: boolean) => void;
   agentHost: AgentPluginHost;

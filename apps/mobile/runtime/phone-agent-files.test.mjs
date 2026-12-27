@@ -142,6 +142,45 @@ for (const kind of ['group', 'topic']) {
   }
 }
 
+test('message_send: a reply keeps the whisper setting of the message it replies to', async t => {
+  const fx = await fixture()
+  t.after(fx.close)
+  const toMe = 'b1111111-1111-4111-8111-111111111111', mine = 'b2222222-2222-4222-8222-222222222222', notMine = 'b3333333-3333-4333-8333-333333333333'
+  const sources = {
+    [toMe]: { sender_user_id: ownerId, to_user_ids: [agent.agentUserId] },
+    [mine]: { sender_user_id: agent.agentUserId, to_user_ids: [ownerId] },
+    [notMine]: { sender_user_id: ownerId, to_user_ids: ['c4444444-4444-4444-8444-444444444444'] },
+  }
+  const rpc = fx.cloud.rpc, writes = []
+  fx.cloud.rpc = async (schema, name, args) => {
+    if (name === 'chat_facts') return [{ kind: 'group' }]
+    if (name === 'messages_by_id_as') return [{ id: args.p_id, chat_id: chatId, thread_root_id: null, is_whisper: true, ...sources[args.p_id] }]
+    if (name === 'send_message_idempotent') {
+      writes.push({ whisper: args.p_is_whisper, to: args.p_to_user_ids })
+      return [{ id: args.p_message_id }]
+    }
+    assert.notEqual(name, 'sticker_reshare_as')
+    return rpc(schema, name, args)
+  }
+  const tool = phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, emit: () => {}, authorize: async () => {} })
+    .find(item => item.name === 'message_send')
+  const send = (call, args) => tool.execute(call, { chat_id: chatId, text: call, ...args })
+  const reply = async (call, source, extra) => { await send(call, { reply_to_message_id: `msg:${source}`, ...extra }); return writes.at(-1) }
+
+  assert.deepEqual(await reply('to the agent', toMe), { whisper: true, to: [ownerId] })
+  assert.deepEqual(await reply('to its own whisper', mine), { whisper: true, to: [ownerId] })
+  await assert.rejects(reply('between others', notMine), /cannot resolve the participants of this whisper reply/)
+  assert.deepEqual(await reply('published', toMe, { whisper: false, to_user_ids: [`user:${ownerId}`] }), { whisper: false, to: [ownerId] })
+  assert.equal(writes.length, 3)
+
+  const file = { file_path: fx.artifact.data.file_path, reply_to_message_id: `msg:${toMe}` }
+  await assert.rejects(send('private file', file), /send it openly/)
+  await assert.rejects(send('private sticker', { reuse_sticker_from: `msg:${toMe}` }), /public image/)
+  assert.equal(fx.requests.length, 0)
+  await send('open file', { ...file, whisper: false, to_user_ids: [`user:${ownerId}`] })
+  assert.equal(fx.requests.filter(([url]) => route(url) === 'share').length, 1)
+})
+
 test('native chunks become an owner-scoped complete artifact and private permission proof never reaches Pi text', async () => {
   const fx = await fixture()
   try {
@@ -568,6 +607,9 @@ test('task text reads only its registered intact artifact, with explicit Unicode
     assert.equal(first.text + next.text, text)
     assert.equal(next.eof, true)
     assert.equal(next.total_chars, Array.from(text).length)
+    // phone_table reads through the same tool, so the same file and the same permission proof.
+    const table = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async (groups, file) => { checked.push([groups, file.permissionRequirements]) }, emit: () => undefined }).find((tool) => tool.name === 'phone_table')
+    assert.deepEqual(JSON.parse((await table.execute('table', { file_path: registered.file_path })).content[0].text).columns, ['手机😀任务附件'])
     assert.ok(checked.length >= 4)
     assert.deepEqual(checked[0][1], [proof])
     assert.deepEqual(fx.job.permissionRequirements, [proof])

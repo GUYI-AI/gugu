@@ -442,6 +442,7 @@ const state = {
   sessionpageArchival: undefined as ReturnType<typeof startSessionpageAgentArchivalSync> | undefined,
   sessionpageLocalSessionSource: null as HostLocalSessionSource | null,
   hostThemeColors: undefined as Record<string, string> | undefined,
+  hostGround: undefined as string | undefined,
   sshLinks: null as ReturnType<typeof registerSshLinkIpc> | null,
   tunnelMachines: null as TunnelMachines | null,
   closeTunnelMachines: null as (() => void) | null,
@@ -505,7 +506,7 @@ function sessionBridge() {
   return bridge
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
-// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (Beta and dev builds by default): the signed-in account's sessions in a
+// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (the default): the signed-in account's sessions in a
 // process of its own (account-process/account-processes.ts). That process is the account's device; the window then
 // starts no device runtime of its own, so no two processes write one device row.
 const accountProcessHost = createDesktopAccountProcessHost({
