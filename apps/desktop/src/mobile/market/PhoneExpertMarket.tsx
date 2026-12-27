@@ -49,7 +49,7 @@ export function PhoneExpertShelf({ installedOnly, onUse }: {
   const { account, catalog, failed, loading, cards, choices, active, setCategory, categoryLabel, installs } = useExpertListing(query, installedOnly)
   const open = openId ? catalog?.byId[openId] : undefined
   const close = () => setOpenId(null)
-  const takeExpert = onUse && open?.kind === 'expert' ? (expert: Expert, prompt?: string) => {
+  const takeExpert = onUse && open ? (expert: Expert, prompt?: string) => {
     close()
     onUse(expert, prompt)
   } : undefined

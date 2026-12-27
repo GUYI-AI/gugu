@@ -43,6 +43,7 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
     deleteChat: vi.fn(),
     patchChat: vi.fn(),
     identitiesById,
+    identitiesRead: true,
     profilesById: {},
     setAlias: setAliasMock,
     getImRepository: getImRepositoryMock,

@@ -54,7 +54,7 @@ const send = () => h.container.querySelector<HTMLButtonElement>(`button[aria-lab
 /** As a first-screen card leaves it. */
 const card = () => {
   const draft = composerDrafts.forKey(KEY)
-  draft.setHandoff({ hiddenContext: '', sendWhenReady: false, words: '做一个主页' })
+  draft.setHandoff({ sendWhenReady: false, words: '做一个主页' })
   draft.setPrompt('做一个主页')
   draft.setFolderSelection({ deviceId: PHONE, folder: null })
 }

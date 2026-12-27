@@ -98,6 +98,8 @@ export interface ChatContextValue {
   /** `resync`: the revisions were skipped (a snapshot replaced the replay) — read again what the listener keeps besides the account's models. */
   subscribeAccountRevision: (events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync?: AccountRevisionResync) => () => void
   identitiesById: Readonly<Record<string, Identity>>
+  /** The identity library has been read: before that an empty `identitiesById` says nothing about who is held. */
+  identitiesRead: boolean
   /** Profile cells held (@@@profile-cell): people whose full row was read. */
   profilesById: Readonly<Record<string, Profile>>
   chats: ChatItem[]
@@ -203,6 +205,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   getImRepository: async () => { throw new Error('ChatProvider repository is unavailable') },
   subscribeAccountRevision: () => () => undefined,
   identitiesById: {},
+  identitiesRead: false,
   profilesById: {},
   chats: [],
   activeChatId: null,

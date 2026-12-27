@@ -636,13 +636,11 @@ function useInitialSessionOrigin(
   // 新会话默认通用。设置里开着「允许以终端（TUI）模式启动 agent」时,框里给「终端 | 通用」由人选(owner 10-30);
   // 编辑一条已存的自动化时,先由那条记录自己的展示播种。两者都只覆盖这一个框(`setSessionView`,❌ 写回任何全局设置)。
   const terminalEnabled = terminalShown(useTerminalEnabled());
-  // #2569 a draft handed over from another box (an expert team handoff) opens with what was picked there.
-  const handed = draft?.handoff?.picked;
   const [localContextSelection, setLocalContextSelection] = useState<DraftContextSelection>();
   const contextSelection = draft ? draft.contextSelection : localContextSelection;
   // The box's draft holds the pick (it outlives the page); only a box without one (an automation form) keeps it here.
   const [localSessionView, setLocalSessionView] = useState<SessionView | null>(null);
-  const sessionViewOverride = (draft ? draft.sessionView : localSessionView) ?? handed?.sessionView ?? null;
+  const sessionViewOverride = draft ? draft.sessionView : localSessionView;
   const setSessionViewOverride = draft ? draft.setSessionView : setLocalSessionView;
   const sessionViewPreference = sessionViewOverride ?? DEFAULT_SESSION_VIEW;
   // #6264 远端创建框:只经云端连着的机器只有聊天界面那条腿(终端画面走不了云端消息通道),
@@ -672,7 +670,7 @@ function useInitialSessionOrigin(
   const agents = agentsReading.state === 'value' ? agentsReading.value : undefined;
   return {
     memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
-    terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
+    terminalEnabled, setLocalContextSelection, contextSelection, setSessionViewOverride,
     remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, providerOverride, setProviderOverride,
     providerError, providerChosenByUser, providerKnown, agentsReading, agents,
   };
@@ -681,7 +679,6 @@ function useInitialSessionOrigin(
 function useInitialSessionDraftSettings(
   draft: InitialSessionStateOptions['draft'],
   initialPrompt: string,
-  handed: ReturnType<typeof useInitialSessionOrigin>['handed'],
 ) {
   const [localPrompt, setLocalPrompt] = useState(initialPrompt);
   const prompt = draft ? draft.prompt : localPrompt;
@@ -692,22 +689,17 @@ function useInitialSessionDraftSettings(
   const [mentionContext, setMentionContext] = useState<string | undefined>();
   // Kept where the session view is, for the same reason: a new folder, another computer or a visit elsewhere keeps the pick.
   const [localPermissionMode, setLocalPermissionMode] = useState<GuguPermissionMode | null>(null);
-  const permissionModeOverride = (draft ? draft.permissionMode : localPermissionMode) ?? handed?.permissionMode ?? null;
+  const permissionModeOverride = draft ? draft.permissionMode : localPermissionMode;
   const setPermissionModeOverride = draft ? draft.setPermissionMode : setLocalPermissionMode;
-  const [modelOverrides, setModelOverrides] = useState<Record<string, string>>(
-    () => (handed?.model ? { [handed.provider]: handed.model } : {})
-  );
+  const [modelOverrides, setModelOverrides] = useState<Record<string, string>>({});
   const [fastModeDraft, setFastModeDraft] = useState(false);
   // 每个 provider 一格三态:平台模型 id / null(明确选了 harness)/ 缺席(还没表过态)。
   // 缺席与 null 必须分得开 —— 前者才轮得到 agent 级默认值说话。
   const [platformModelOverrides, setPlatformModelOverrides] = useState<
     Record<string, string | null>
-  >(() => (handed ? { [handed.provider]: handed.platformModel } : {}));
+  >({});
   // Keyed by `${provider}:${model}` — see resolveInitialEffort for why effort is per-model.
-  const [effortOverrides, setEffortOverrides] = useState<Record<string, string | null>>(() => {
-    const key = handed ? effortKeyOf(handed.provider, handed.model, handed.platformModel) : null;
-    return key ? { [key]: handed!.effort } : {};
-  });
+  const [effortOverrides, setEffortOverrides] = useState<Record<string, string | null>>({});
   // gugu-dev#1579 The level picked by hand on this box: undefined = not touched here (the start memory speaks), null = reset.
   const [pickedEffortOverride, setPickedEffortOverride] = useState<string | null | undefined>(undefined);
   return {
@@ -1139,13 +1131,12 @@ function useInitialSessionControlsFrom(
 /** The sandbox is a choice of a new chat of an agent tried in it, on this computer; off until picked. */
 function sandboxChoice(
   draft: ComposerDraft | undefined,
-  handed: { sandbox?: boolean } | undefined,
   place: { machine: string | null; view: SessionView; agent: { capabilities: { sandbox?: boolean } } | undefined }
 ): Pick<InitialSessionState, 'sandbox' | 'setSandbox' | 'sandboxOffered'> {
   const sandboxOffered = !!draft && !place.machine && place.view === 'general' && place.agent?.capabilities.sandbox === true;
   return {
     sandboxOffered,
-    sandbox: sandboxOffered && (draft.sandbox ?? handed?.sandbox ?? false),
+    sandbox: sandboxOffered && (draft.sandbox ?? false),
     setSandbox: (on) => draft?.setSandbox(on),
   };
 }
@@ -1166,7 +1157,7 @@ export function useInitialSessionState(
   const { translate } = useSessionMessages();
   const {
     memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
-    terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
+    terminalEnabled, setLocalContextSelection, contextSelection, setSessionViewOverride,
     remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, providerOverride, setProviderOverride,
     providerError, providerChosenByUser, providerKnown, agentsReading, agents,
   } = useInitialSessionOrigin(initialProvider, options, draft);
@@ -1175,7 +1166,7 @@ export function useInitialSessionState(
     permissionModeOverride, setPermissionModeOverride,
     modelOverrides, setModelOverrides, fastModeDraft, setFastModeDraft, platformModelOverrides, setPlatformModelOverrides,
     effortOverrides, setEffortOverrides, pickedEffortOverride, setPickedEffortOverride,
-  } = useInitialSessionDraftSettings(draft, initialPrompt, handed);
+  } = useInitialSessionDraftSettings(draft, initialPrompt);
   const {
     attachments, attachmentEditSeq, enqueueAttachments, pendingAttachmentFiles, dropAttachment,
     placeAttachments, retryAttachment, setAttachments, takeDraft,
@@ -1355,7 +1346,7 @@ export function useInitialSessionState(
     pickedEffort,
     setEffort,
     rememberStartedConfiguration,
-    ...sandboxChoice(draft, handed, { machine, view: sessionView, agent: selectedAgent }),
+    ...sandboxChoice(draft, { machine, view: sessionView, agent: selectedAgent }),
     sessionView,
     setSessionView: setSessionViewOverride,
     sessionViewOffered,

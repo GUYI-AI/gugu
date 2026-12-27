@@ -247,11 +247,9 @@ describe('task locale resources', () => {
     );
   });
 
-  it('keeps failed member and skill names in Chinese notices', async () => {
+  it('keeps failed skill names in Chinese notices', async () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('zh-CN');
-    expect.soft(translateSessionMessage('expert.teamCreateFailed', { names: '甲、乙' })).toBe('以下成员创建失败：甲、乙');
-    expect.soft(translateSessionMessage('expert.teamGroupFailed')).toContain('消息已保留在输入框中');
     expect.soft(translateSessionMessage('transcript.sessionNotice.skillUnmounted', { skills: 'PDF' })).toBe('以下技能未能加载：PDF（悬停查看原因）');
   });
 

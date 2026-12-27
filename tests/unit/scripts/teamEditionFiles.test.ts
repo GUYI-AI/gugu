@@ -28,7 +28,6 @@ describe('the organization edition file guard', () => {
 
   it('leaves the product\'s own team features and edition seam alone', () => {
     expect(findTeamEditionFiles([
-      'apps/desktop/src/session/renderer/features/sessions/expert-team-members.ts',
       'apps/desktop/src/lib/teamProvisionSaga.ts',
       'apps/desktop/src/lib/presetTeams.ts',
       'apps/desktop/src/assets/team-banners/flora.webp',

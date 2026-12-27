@@ -1033,28 +1033,6 @@ describe('useInitialSessionState', () => {
     expect(mocks.createSession).toHaveBeenCalledOnce();
   });
 
-  it('a moved in-flight draft keeps its lock and returns both captions after unmounted failure', async () => {
-    const key = 'moving-creation';
-    const destination = 'moving-destination';
-    composerDrafts.set(key, 'original');
-    composerDrafts.set(destination, '');
-    const pending = deferCreation();
-    await renderCreation(key);
-    await act(async () => latestCreation?.handleCreateSession());
-    await act(async () => composerDrafts.moveToEmpty(key, destination));
-    await remountCreation(destination);
-    await act(async () => latestState?.setPrompt('new words'));
-    expect(latestCreation?.canCreate).toBe(false);
-    await act(async () => latestCreation?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledOnce();
-    await act(async () => pending.reject());
-    expect(container.querySelector('textarea')?.value).toBe('original\nnew words');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('fixture-create-failed');
-    expect(latestCreation?.canCreate).toBe(true);
-    await act(async () => latestState?.setPrompt('edited after failure'));
-    expect(latestCreation?.deliveryError).toBeNull();
-  });
-
   it('a remounted sender cannot create a second task even if send is invoked directly', async () => {
     const key = 'remount-duplicate';
     composerDrafts.set(key, 'one task');
@@ -1680,7 +1658,6 @@ describe('useInitialSessionState', () => {
 
   it('keeps a context choice with its draft and clears it once the new task exists', async () => {
     const key = 'context-choice-creation';
-    const destination = 'context-choice-destination';
     const choice = { model: 'platform:glm-5.2', window: 200_000 };
     platformCatalog({ models: [GLM], agentDefault: { modelId: 'glm-5.2' } });
     composerDrafts.set(key, 'first turn');
@@ -1689,8 +1666,7 @@ describe('useInitialSessionState', () => {
 
     await act(async () => latestState?.setPlatformModel('glm-5.2'));
     await act(async () => latestState?.setContextChoice?.(choice));
-    await act(async () => composerDrafts.moveToEmpty(key, destination));
-    await remountCreation(destination);
+    await remountCreation(key);
     await act(async () => latestState?.setPlatformModel('glm-5.2'));
     expect(latestState?.contextChoice).toEqual(choice);
 

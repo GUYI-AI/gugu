@@ -16,7 +16,6 @@ export type ExpertCategory = 'product_design' | 'engineering' | 'data_ai' | 'mar
 
 export type Expert = {
   id: string
-  kind: 'expert' | 'team'
   name: string
   profession: string
   category: ExpertCategory
@@ -27,8 +26,6 @@ export type Expert = {
   summary: string | null
   /** Its picture (a public URL); null: the default face. */
   avatar: string | null
-  teamLeadId: string | null
-  teamMemberIds: string[]
   /** The account's own (saved by its agents), not the market's. */
   mine: boolean
   /** The market's expert this is, and the version the account has of it; null: the account's own, or not installed. */
@@ -47,13 +44,13 @@ export type ExpertCatalog = {
   experts: Expert[]
   // Plain records, not Maps: the catalog is kept across restarts as JSON.
   byId: Readonly<Record<string, Expert>>
-  /** When the account last used each expert or team (picked it for a new agent). */
+  /** When the account last used each expert (picked it for a new agent). */
   usedAt: Readonly<Record<string, string>>
 }
 
 type ExpertRow = {
-  id: string; kind: 'expert' | 'team'; name: string; profession: string; category: ExpertCategory
-  description: string; tags: string[]; quick_prompts: string[]; summary: string | null; avatar: string | null; team_lead_id: string | null; team_member_ids: string[] | null
+  id: string; name: string; profession: string; category: ExpertCategory
+  description: string; tags: string[]; quick_prompts: string[]; summary: string | null; avatar: string | null
   market_id: string | null; market_version: string | null
   localized: Partial<Record<SupportedLocale, { name: string; profession: string; description: string; tags: string[]; quick_prompts: string[]; summary: string | null }>>
 }
@@ -65,7 +62,7 @@ export const expertCatalog = replica({
   networkRead: async ({ signal }): Promise<ExpertCatalog> => {
     const [experts, uses] = await Promise.all([
       dataClient.schema('identity').from('experts')
-        .select('id,kind,name,profession,category,description,tags,quick_prompts,summary,avatar,team_lead_id,team_member_ids,market_id,market_version,localized')
+        .select('id,name,profession,category,description,tags,quick_prompts,summary,avatar,market_id,market_version,localized')
         // The account's own list. The platform's presets, from before the market, stay in the table for released clients
         // and for the agents carrying them; an expert taken out of the list stays for its agents too.
         .not('owner_user_id', 'is', null).is('retired_at', null)
@@ -75,9 +72,9 @@ export const expertCatalog = replica({
     if (experts.error) throw experts.error
     if (uses.error) throw uses.error
     const list = (experts.data as ExpertRow[]).map((row): Expert => ({
-      id: row.id, kind: row.kind, name: row.name, profession: row.profession, category: row.category,
-      description: row.description, tags: row.tags, quickPrompts: row.quick_prompts, summary: row.summary, avatar: row.avatar, teamLeadId: row.team_lead_id,
-      teamMemberIds: row.team_member_ids ?? [], mine: row.market_id === null,
+      id: row.id, name: row.name, profession: row.profession, category: row.category,
+      description: row.description, tags: row.tags, quickPrompts: row.quick_prompts, summary: row.summary, avatar: row.avatar,
+      mine: row.market_id === null,
       marketId: row.market_id, installedVersion: row.market_version, market: null,
       localized: Object.fromEntries(Object.entries(row.localized).map(([locale, texts]) => [locale, {
         name: texts.name, profession: texts.profession, description: texts.description, tags: texts.tags,
@@ -123,9 +120,9 @@ export function withMarket(catalog: ExpertCatalog, market: readonly MarketExpert
   const offered = market.map((entry): Expert => {
     const copy = copies.get(entry.id)
     return {
-      id: copy?.id ?? marketExpertId(entry.id), kind: 'expert', name: entry.name, profession: entry.profession,
+      id: copy?.id ?? marketExpertId(entry.id), name: entry.name, profession: entry.profession,
       category: entry.category as ExpertCategory, description: entry.description, tags: entry.tags, quickPrompts: entry.quickPrompts,
-      summary: entry.summary, avatar: entry.avatarUrl, teamLeadId: null, teamMemberIds: [], mine: false,
+      summary: entry.summary, avatar: entry.avatarUrl, mine: false,
       marketId: entry.id, installedVersion: copy?.installedVersion ?? null, market: entry, localized: entry.localized,
     }
   })
@@ -148,17 +145,11 @@ export function expertUpdate(expert: Expert): string | null {
   return expert.installedVersion && expert.market && expert.market.version !== expert.installedVersion ? expert.market.version : null
 }
 
-/** What the search box matches: name, profession, author, category, description, tags, and a team's members by name and profession. */
-export function expertMatches(catalog: ExpertCatalog, expert: Expert, query: string, categoryLabel: (category: ExpertCategory) => string): boolean {
+/** What the search box matches: name, profession, author, category, description and tags. */
+export function expertMatches(expert: Expert, query: string, categoryLabel: (category: ExpertCategory) => string): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return true
-  const members = expert.kind === 'team'
-    ? [expert.teamLeadId, ...expert.teamMemberIds].flatMap((id) => {
-      const member = id ? catalog.byId[id] : undefined
-      return member ? [member.name, member.profession] : []
-    })
-    : []
-  const hay = [expert.name, expert.profession, categoryLabel(expert.category), expert.description, expert.market?.author ?? '', ...expert.tags, ...members]
+  const hay = [expert.name, expert.profession, categoryLabel(expert.category), expert.description, expert.market?.author ?? '', ...expert.tags]
     .join(' ').toLowerCase()
   return words.every((word) => hay.includes(word))
 }
