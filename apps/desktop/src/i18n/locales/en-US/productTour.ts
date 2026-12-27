@@ -4,15 +4,7 @@ export default {
   "previous": "Back",
   "next": "Next",
   "done": "Done",
-  "featureHeader": "Three common features",
-  "featuresProgress": "Feature films ({{current}}/{{total}})",
-  "filmProgress": "Film progress",
-  "featureSteps": "Feature film steps",
-  "play": "Play",
-  "pause": "Pause",
-  "replay": "Replay",
   "retry": "Retry",
-  "close": "Close",
   "interface": {
     "chapter": "Get to know the interface",
     "interfaceChats": {
@@ -86,41 +78,5 @@ export default {
     "resume": "Continue the tour {{current}} / {{total}}",
     "restart": "Start the tour over",
     "group": "Group tour"
-  },
-  "feature": {
-    "split": {
-      "title": "Drag agents into split panes",
-      "body": "Drag an agent from the list or a tab to the edge of your workspace.",
-      "captions": {
-        "0": "Hold an agent in the left-hand list",
-        "1": "Drag it to the right edge of the workspace",
-        "2": "Release to open a split pane",
-        "3": "Compare both agents side by side",
-        "4": "You can also drag an agent tab",
-        "5": "Release the tab to open another pane"
-      }
-    },
-    "contacts": {
-      "title": "Add a collaborator",
-      "body": "Search, check their identity, then send a contact request with a short note.",
-      "captions": {
-        "0": "Open Add contact",
-        "1": "Enter a name, email, or Gugu ID",
-        "2": "Check the search result and choose Add",
-        "3": "Write a note stating who you are",
-        "4": "Send the request and wait for acceptance"
-      }
-    },
-    "report": {
-      "title": "@Agent: report progress to a colleague",
-      "body": "Let an Agent summarize project files, ask a colleague for help, and bring back their feedback and the next step.",
-      "captions": {
-        "0": "@Agent: name the source files and colleague",
-        "1": "The Agent reviews project files and identifies coordination needs",
-        "2": "The Agent reports findings and asks for specific help",
-        "3": "The colleague provides the dataset version and baseline file",
-        "4": "The Agent summarizes new information and proposes the next step"
-      }
-    }
   }
 }

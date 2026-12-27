@@ -71,9 +71,10 @@ const buttonVariants = cva(
       },
       // @@@ui-ruler 控件高只取 tokens 的 --control-h-*(sm 28 / md 32 / lg 36 / xl 40,触控 44),与 SearchField /
       // Field / IconButton 同一把尺子;原来 30/34/40 与输入框 34/36 错开 2px,同一行里按钮和输入框对不齐。
+      // --button-inset: from the button's outer edge to its words (edge + padding), for a borderless button whose words stand on a line.
       size: {
-        sm: 'min-h-[var(--control-h-sm)] px-3 max-[719px]:min-h-[var(--control-h-touch)]',
-        md: 'min-h-[var(--control-h-md)] px-3 max-[719px]:min-h-[var(--control-h-touch)]',
+        sm: '[--button-inset:13px] min-h-[var(--control-h-sm)] px-3 max-[719px]:min-h-[var(--control-h-touch)]',
+        md: '[--button-inset:13px] min-h-[var(--control-h-md)] px-3 max-[719px]:min-h-[var(--control-h-touch)]',
         lg: 'min-h-[var(--control-h-lg)] px-4 max-[719px]:min-h-[var(--control-h-touch)]',
         xl: 'min-h-[var(--control-h-xl)] px-5 max-[719px]:min-h-[var(--control-h-touch)]',
         icon: 'min-h-[var(--control-h-md)] w-[var(--control-h-md)] px-0 max-[719px]:min-h-[var(--control-h-touch)] max-[719px]:w-[var(--control-h-touch)]',

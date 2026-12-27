@@ -31,8 +31,8 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   const options = async () => ({ projects: [{ id: 'phone-project', name: 'Phone', path: '/p' }], lastUsed: null,
     harnesses: [{ id: 'pi', name: 'Pi', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['read-only'] }] })
   const models = async () => ({ harness: 'pi', models: [], efforts: [], selected: null, selectedEffort: null })
-  return { SessionpageRpcError: class extends Error { readonly code = 'test' }, fetchCreateOptions: options, fetchPhoneCreateOptions: options,
-    fetchCreateModels: models, fetchPhoneCreateModels: models, createSession: io.create, createPhoneSession: io.create, machineRpc: () => ({}) }
+  return { SessionpageRpcError: class extends Error { readonly code = 'test' }, fetchCreateOptions: options,
+    fetchCreateModels: models, createSession: io.create, machineRpc: () => ({}) }
 })
 
 const { CreateSessionPage } = await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage')
@@ -83,7 +83,7 @@ it('a card, then send: turned on once, sent once, with nothing more to press', a
   await phoneReady()
   await until('sent', () => made.mock.calls.length === 1)
   expect([io.enable.mock.calls.length, io.create.mock.calls.length]).toEqual([1, 1])
-  expect(io.create.mock.calls[0]).toMatchObject([PHONE, { prompt: '做一个主页' }])
+  expect(io.create.mock.calls[0]).toMatchObject([PHONE, { prompt: '做一个主页' }, true])
   expect(io.modal).not.toHaveBeenCalled()
 })
 

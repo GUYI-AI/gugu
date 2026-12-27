@@ -13,8 +13,9 @@ import { sessionProtocolText } from '@gugu/core/shared/ui/taskProtocolText';
 import { parseHookNotice } from '@session-chat/lib/hook-notice';
 import { PASSWORD_REQUEST_PREFIX, passwordRunResultOf, type PasswordRequestView, type PasswordRunResult } from '@gugu/core/shared/passwordBetaProtocol';
 import { safeDeliveredBody, type DeliveryMessagePresentation } from './delivery-presentation';
-import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
+import { questionAnswerText, readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
+import type { ChatTranslator } from '@session-chat/localization';
 
 export function messageBlocks(item: ChatMessage, caches: Pick<ParseCaches, 'parseBlocks' | 'parseBlocksStreaming'>) {
   if (!item.streaming) return caches.parseBlocks(item.id, item.text);
@@ -45,9 +46,15 @@ export function messageReceipt(item: ChatMessage): Receipt | undefined {
   if (item.role !== 'user') return undefined;
   const reading = readQuestionAnswerDelivery(item.text);
   if (!reading) return toolReceipt(item.text);
-  return reading.answer === null
-    ? { kind: 'question-answer', key: 'transcript.questionWithdrawn' }
-    : { kind: 'question-answer', key: 'transcript.questionAnswered', values: { answer: reading.answer } };
+  const kind = 'question-answer';
+  if (reading.state === 'withdrawn') return { kind, key: 'transcript.questionWithdrawn' };
+  if (reading.state === 'discuss') return { kind, key: 'transcript.questionDiscussed' };
+  return { kind, key: 'transcript.questionAnswered', answers: reading.words };
+}
+
+/** The receipt's one line in the reader's language, the word for a skipped question included. */
+export function receiptText({ key, values, answers }: Receipt, translate: ChatTranslator): string {
+  return translate(key, answers ? { answer: questionAnswerText(answers, translate('transcript.questionSkipped')) } : values);
 }
 
 export function passwordRequest(item: ChatMessage): PasswordRequestView | null {

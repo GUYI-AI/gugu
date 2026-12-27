@@ -105,7 +105,6 @@ const initialSession = {
   promptCapability: undefined,
   prompt: 'make one task',
   mentionContext: undefined,
-  issueContext: null,
   // 替身要说真话:真 composer(useInitialSessionState)**一定**解析出一个档,所以这一格照它写 ——
   // buildInitialSession 不在替身背后替它做决定(#5597 的病根)。
   permissionMode: 'full-access',
@@ -116,7 +115,6 @@ const initialSession = {
   setSessionView: () => {},
   sessionViewOffered: true,
   sessionViewLock: null,
-  issueMentionContexts: {},
   attachments: [],
   attachmentEditSeq: 0,
   placeAttachments: async () => [],

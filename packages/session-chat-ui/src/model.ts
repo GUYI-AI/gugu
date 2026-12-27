@@ -179,6 +179,8 @@ export type ChatMessage = {
     kind: 'question-answer' | 'human-tool-result';
     key: import('./localization').ChatTranslationKey;
     values?: import('./localization').ChatTranslationValues;
+    /** A question's answers, `null` where skipped: worded when drawn. */
+    answers?: import('@gugu/session-core/session-record/question-answer').QuestionAnswerWords;
   };
 };
 

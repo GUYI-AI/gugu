@@ -151,6 +151,27 @@ export async function selectValue(select: HTMLSelectElement, value: string) {
   })
 }
 
+/** The select a person would call `name`: by its aria-label, or by the label that points at it. */
+export function selectNamed(name: string): HTMLElement {
+  const found = [...document.querySelectorAll<HTMLElement>('[role="combobox"]')].filter((element) =>
+    (element.getAttribute('aria-label') ?? document.querySelector(`label[for="${element.id}"]`)?.textContent) === name)
+  if (found.length !== 1) throw new Error(`${found.length} selects named "${name}"`)
+  return found[0]!
+}
+
+/** Opens the named select and picks the option with this text, by keyboard as a person would. */
+export async function chooseOption(name: string, option: string) {
+  const press = (element: Element, key: string) => act(async () => { element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
+  const trigger = selectNamed(name)
+  await act(async () => { trigger.focus() })
+  await press(trigger, 'ArrowDown')
+  const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+  await waitForCondition(() => options().some((element) => element.textContent === option), `option "${option}" of "${name}"`)
+  const chosen = options().find((element) => element.textContent === option)!
+  await act(async () => { chosen.focus() })
+  await press(chosen, 'Enter')
+}
+
 export async function clickElement(element: HTMLElement) {
   await act(async () => {
     element.click()
@@ -366,7 +387,6 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     groupChatsStatus: 'ready',
     sendRequest: vi.fn(async () => {}),
     refreshContacts: vi.fn(async () => {}),
-    refreshGroups: vi.fn(async () => {}),
     refreshRequests: vi.fn(async () => {}),
     createGroup: vi.fn(async () => null),
     renameGroup: vi.fn(async () => {}),

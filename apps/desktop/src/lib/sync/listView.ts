@@ -8,6 +8,7 @@ import type { ChatCallPreview, ChatItem } from '@gugu/core/shared/types/chat'
 import { compareChatsByActivityDesc, fallbackChatName } from '@gugu/core/shared/ui/chatModels'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { shownActivity } from '@gugu/core/shared/chat-list/attention'
+import { readNotice } from '@/features/support/customerSupport'
 import { composerCardLine } from '../composerCardCopy'
 import { sendGroupPreview } from '../sendGroupPreview'
 import type { CellTable } from './cells'
@@ -28,7 +29,7 @@ type Quotes = ReadonlyMap<string, string | null>
 /** The last thing that happened in it: a message, or my own turn with an agent of mine, which shows no words. A sticker
  * is said as an image, not by its file's name: the server marks it (`is_sticker`). */
 function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): Pick<ChatItem,
-  'last_message_at' | 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size' | 'last_message_is_sticker' | 'native_personal_activity_at'> {
+  'last_message_at' | 'last_message_preview' | 'last_message_notice' | 'last_message_support_notice' | 'last_message_send_group_size' | 'last_message_is_sticker' | 'native_personal_activity_at'> {
   const { own, shown, at } = shownActivity(c, preview)
   if (!shown && own) {
     return { last_message_at: at, last_message_preview: null, last_message_notice: null, last_message_send_group_size: null, native_personal_activity_at: own }
@@ -37,6 +38,7 @@ function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): P
     last_message_at: at, last_message_preview: shown && messageLine(shown, quotes.get(shown.id)),
     // A system row says itself in the viewer's language.
     last_message_notice: shown && parseSystemNotice(shown as unknown as Parameters<typeof parseSystemNotice>[0]),
+    last_message_support_notice: shown && !shown.retracted_at && shown.sender_user_id === c.peer_user_id ? readNotice(shown.id, word(shown, 'client_message_id'))?.kind : null,
     last_message_send_group_size: shown && number(shown, 'send_group_size'), native_personal_activity_at: own,
     ...(shown?.is_sticker === true ? { last_message_is_sticker: true } : {}),
   }

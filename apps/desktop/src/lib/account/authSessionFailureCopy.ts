@@ -11,15 +11,14 @@ export function authSessionFailureCopy(error: unknown): string | null {
   // Said by its code: the sign-in service's own words are English.
   if (code === 'user_banned') return i18n.t('auth.accountSuspended', { ns: 'main' })
   if ((PERMANENT_AUTH_CODES.has(code) && code !== 'user_not_found') || detail.name === 'AuthSessionMissingError' || ['jwt_expired', 'auth_expired'].includes(code)
-    || /\bjwt\s+(?:has\s+)?expired\b|Committed access token has expired/i.test(message)) {
+    || /\bjwt\s+(?:has\s+)?expired\b/i.test(message)) {
     return i18n.t('auth.sessionExpired', { ns: 'main' })
   }
   if (['bad_jwt', 'auth_check_failed', 'auth_identity_mismatch', 'auth_session_invalid', 'pgrst301', 'pgrst303'].includes(code)
-    || /No suitable key or wrong key type|Cannot verify the current native login/i.test(message)) {
+    || /No suitable key or wrong key type/i.test(message)) {
     return i18n.t('auth.sessionUnverified', { ns: 'main' })
   }
-  if (['auth_storage_invalid', 'auth_retirement_failed'].includes(code)
-    || /Cannot retire the previous native login|Session storage cleanup failed|Persisted auth session changed before cleanup/i.test(message)) {
+  if (['auth_storage_invalid', 'auth_retirement_failed'].includes(code)) {
     return i18n.t('auth.sessionStorageFailed', { ns: 'main' })
   }
   return null
