@@ -88,7 +88,7 @@ it.each([['zh-CN', '别自己做，让 AI 来。'], ['en-US', "Don't do it yours
   expect(boot.querySelector('[data-startup-slogan]')!.textContent).toBe(line)
 })
 
-for (const [word, label] of [['', '青澜'], ['ACME Apps', 'ACME Apps'], ['Qygj', 'Qygj'], ['</script><b>', '</script><b>']] as const)
+for (const [word, label] of [['', '青澜工作台'], ['ACME Apps', 'ACME Apps'], ['Qygj', 'Qygj'], ['</script><b>', '</script><b>']] as const)
   it(`spells the team word in dots with the team slogan: ${label}`, async () => {
     await page.viewport(1280, 840); await reducedMotion(true)
     setBrand({ ...team, word })
