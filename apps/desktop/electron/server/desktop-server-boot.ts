@@ -69,11 +69,10 @@ export function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: 
   }
 }
 
-export function createDesktopServerAuth(invalidateProjection: () => void): ServerAuthProvider {
+export function createDesktopServerAuth(): ServerAuthProvider {
   return createServerAuthProvider({
     supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(),
     onAuthExpired: (message) => {
-      invalidateProjection()
       createLogger('server/auth').error({ message }, `登录已失效,需要重新登录:${SERVER_LOGIN_ACTION}`)
       // Once this account's auth is gone, the supervisor leaves it stopped until the user signs in again.
       setTimeout(stopAccountProcess, 1_000)

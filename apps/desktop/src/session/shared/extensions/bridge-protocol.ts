@@ -931,10 +931,6 @@ export const BRIDGE_VERBS = {
   projectionClosed: { needs: 'agents:tools', hosts: ['program'] },
   projectionInputResult: { needs: 'agents:tools', hosts: ['program'] },
   projectionWatch: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaOpen: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaAnswer: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaSign: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaClose: { needs: 'agents:tools', hosts: ['page'] },
   projectionUnwatch: { needs: 'agents:tools', hosts: ['page'] },
   projectionSend: { needs: 'agents:tools', hosts: ['page'] },
   /** The App's own sandboxed page, in the host's dialog shell. No new authority or per-call consent. */

@@ -176,7 +176,7 @@ describe('PR macOS path classification', () => {
     ['apps/desktop/session-tooling/node-deps/package-lock.json', 'false'],
     ['apps/desktop/native/mac-helper/Sources/GuguMacHelper/main.swift', 'true'],
     ['apps/desktop/native/mac-window-controls/window-controls.mm', 'true'],
-    ['apps/desktop/native/projection-media/encoder.go', 'false'], ['apps/desktop/native/projection-media/node/host.mjs', 'false'],
+    ['apps/desktop/native/linux-helper/helper.c', 'false'], ['apps/desktop/native/linux-helper/host.mjs', 'false'],
     ['scripts/build/build-mac-native.mjs', 'true'],
     ['scripts/build/build-mac-window-controls.mjs', 'true'],
   ])('%s is a full run that requires Mac without adding Android (native helpers compiled: %s)', (file, native) => {
@@ -208,9 +208,9 @@ describe('PR macOS path classification', () => {
   it('keeps the per-file build rules on a full run', () => {
     expect(classify(['apps/mobile/src/main.ts', 'scripts/ci/check-verdict.mts']))
       .toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'true', android: 'true', tests: 'true', full: 'true', db: 'true', contract: 'true', native: 'false' })
-    expect(classify(['apps/desktop/native/projection-media/flv.go', 'tests/e2e/ci/local/next.spec.ts']))
+    expect(classify(['apps/desktop/native/linux-helper/helper.c', 'tests/e2e/ci/local/next.spec.ts']))
       .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true', db: 'true', contract: 'true', native: 'false' })
-    expect(classify(['apps/desktop/native/projection-media/flv.go', 'apps/desktop/native/mac-helper/Package.swift']))
+    expect(classify(['apps/desktop/native/linux-helper/helper.c', 'apps/desktop/native/mac-helper/Package.swift']))
       .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true', db: 'true', contract: 'true', native: 'true' })
   })
 
@@ -222,7 +222,7 @@ describe('PR macOS path classification', () => {
       .toEqual({ ...noBuilds, tests: 'true', full: 'false', db: 'false', contract: 'false' })
     expect(classify(['apps/desktop/src/App.tsx', 'apps/mobile/src/main.ts', '.github/README.md', 'apps/desktop/native/README.md']))
       .toEqual({ ...noBuilds, tests: 'true', full: 'false', db: 'false', contract: 'false' })
-    expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/projection-media/flv.go', 'apps/mobile/src/main.ts']))
+    expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/linux-helper/helper.c', 'apps/mobile/src/main.ts']))
       .toEqual({ ...allBuilds, tests: 'true', full: 'true', db: 'true', contract: 'true', native: 'false' })
   })
 

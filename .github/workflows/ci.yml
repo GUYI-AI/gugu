@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
   actions: read
-# Also constrain built-in caches in setup-go/setup-java and immutable reusable callees.
+# Also constrain built-in caches in setup-java and immutable reusable callees.
 cache-mode: read
 concurrency:
   group: community-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
@@ -457,46 +457,6 @@ jobs:
     uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b
     with:
       tests-required: ${{ needs.changes.outputs.db }}
-  projection-media:
-    name: Projection native media
-    needs: changes
-    if: needs.changes.outputs.browser == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      CGO_ENABLED: '1'
-    # Use the hosted C toolchain and the same pinned Chromium, without installing into a container.
-    defaults:
-      run:
-        working-directory: apps/desktop/native/projection-media
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-vendor-node
-        with:
-          node-version-file: .node-version
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version: '1.26.0'
-          cache-dependency-path: apps/desktop/native/projection-media/go.sum
-      - uses: ./.github/actions/setup-linux-tools
-        with:
-          profile: media
-      - name: Extract pinned Chromium for native browser regressions
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/extract-playwright-browser.sh"
-      - name: Test native IPC, direct media and actual Chromium decoding
-        shell: bash
-        run: |
-          git -C "$GITHUB_WORKSPACE" status --porcelain
-          test -z "$(gofmt -l .)"
-          go build -race -o "$RUNNER_TEMP/projection-media" ./cmd/projection-media
-          export GUGU_TEST_MEDIA_HELPER="$RUNNER_TEMP/projection-media"
-          test -x "$GUGU_TEST_CHROMIUM"
-          # One pass each: repeating identical inputs inside one run adds no coverage.
-          go test -race -tags 'browser helper' -count=1 -timeout=5m ./...
-          go vet -tags 'browser helper' ./...
-          export GUGU_PROJECTION_FFMPEG
-          GUGU_PROJECTION_FFMPEG=$(command -v ffmpeg)
-          node --test node/*.node-test.mjs
   session-browser:
     name: Session browser project (${{ matrix.shard }}/4)
     needs: changes
@@ -645,7 +605,7 @@ jobs:
   gate:
     name: Typecheck, lint, and test
     if: ${{ always() }}
-    needs: [changes, policy, unit, unit-mac, tooling, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, projection-media, web-smoke, supabase-contract]
+    needs: [changes, policy, unit, unit-mac, tooling, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, web-smoke, supabase-contract]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every due test job to have passed
@@ -689,12 +649,10 @@ jobs:
           case "${{ needs.changes.outputs.browser }}" in
             true)
               test "${{ needs.session-browser.result }}" = success
-              test "${{ needs.projection-media.result }}" = success
               if [ "${{ needs.web-smoke.result }}" != "success" ]; then exit 1; fi
               ;;
             false)
               not_due "${{ needs.session-browser.result }}"
-              not_due "${{ needs.projection-media.result }}"
               not_due "${{ needs.web-smoke.result }}"
               ;;
             *) exit 1 ;;

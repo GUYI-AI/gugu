@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AccountWindowCalls } from '../../../../apps/desktop/electron/account-ready'
 
 function setup(SERVER_MODE: boolean) {
-  const invalidate = vi.fn()
   const error = vi.fn()
   const createLogger = vi.fn(() => ({ error }))
   const provider = { label: 'server provider' }
@@ -24,7 +23,7 @@ function setup(SERVER_MODE: boolean) {
   const globals = {
     serveAccountWindowCalls, powerMonitor, announceVoiceCallHere, recordDeviceSleep,
     SERVER_MODE, createServerAuthProvider, getSupabaseUrl, getSupabaseAnonKey, SERVER_LOGIN_ACTION,
-    createLogger, projectionDeviceRuntime: { invalidate }, process, setTimeout, stopAccountProcess: vi.fn(), readAuth: vi.fn(),
+    createLogger, process, setTimeout, stopAccountProcess: vi.fn(), readAuth: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('if (SERVER_MODE) {\n  state.serverAuth =')
@@ -44,7 +43,7 @@ function setup(SERVER_MODE: boolean) {
     exports: {}, require: () => globals, process, setTimeout,
   })
   const bindings = runInNewContext(outputText, { ...globals, createDesktopServerAuth }) as { authProvider: unknown; serverAuth: unknown }
-  return { ...globals, ...bindings, provider, invalidate, error }
+  return { ...globals, ...bindings, provider, error }
 }
 
 describe('desktop server authentication wiring', () => {
@@ -70,19 +69,16 @@ describe('desktop server authentication wiring', () => {
     expect(f.powerMonitor.emit).toHaveBeenCalledExactlyOnceWith('resume')
   })
 
-  it('adopts the provider and invalidates device projections before the delayed expiry exit', () => {
+  it('adopts the provider and reports an expired login before the delayed exit', () => {
     const f = setup(true)
     expect(f.authProvider).toBe(f.provider)
     expect(f.serverAuth).toBe(f.provider)
     const [options] = f.createServerAuthProvider.mock.calls[0]
     expect(options).toMatchObject({ supabaseUrl: 'https://test.invalid', anonKey: 'test-key' })
-    expect(f.invalidate).not.toHaveBeenCalled()
     expect(f.setTimeout).not.toHaveBeenCalled()
     options.onAuthExpired('expired')
-    expect(f.invalidate).toHaveBeenCalledTimes(1)
     expect(f.createLogger).toHaveBeenCalledExactlyOnceWith('server/auth')
     expect(f.error).toHaveBeenCalledExactlyOnceWith({ message: 'expired' }, '登录已失效,需要重新登录:signed-out-help')
-    expect(f.invalidate.mock.invocationCallOrder[0]).toBeLessThan(f.error.mock.invocationCallOrder[0])
     expect(f.error.mock.invocationCallOrder[0]).toBeLessThan(f.setTimeout.mock.invocationCallOrder[0])
     const [exit, delay] = f.setTimeout.mock.calls[0]
     expect(delay).toBe(1_000)

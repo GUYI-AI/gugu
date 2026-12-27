@@ -20,7 +20,7 @@ const profiles = deriveCheckProfiles([{
   changedPaths: ['README.md'], inventoryRef: 'fixture',
   workflows: [{ path: '.github/workflows/ci.yml', source, reusableWorkflows }],
 }])
-const browserJobs = ['session-browser', 'projection-media', 'web-smoke']
+const browserJobs = ['session-browser', 'web-smoke']
 const fullRunTests = ['session-db', 'supabase-contract']
 const dueTests = ['unit', 'unit-mac', ...fullRunTests, ...browserJobs]
 // `db` and `contract` follow `full` unless given: the classifier turns both on whenever full is.
@@ -188,7 +188,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(0)
     expect(Object.values(filtered).filter(filter => filter.output === 'db')).toHaveLength(2)
     expect(Object.values(filtered).filter(filter => filter.output === 'contract')).toHaveLength(1)
-    expect(Object.values(filtered).filter(filter => filter.output === 'browser')).toHaveLength(6)
+    expect(Object.values(filtered).filter(filter => filter.output === 'browser')).toHaveLength(5)
     expect(evaluateCheckSnapshots(profiles, [runsFor('false'), runsFor('false')]).verdict).toBe('GREEN')
     expect(evaluateCheckSnapshots(profiles, [runsFor('true'), runsFor('true')]).verdict).toBe('RED')
   })
