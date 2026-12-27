@@ -69,7 +69,7 @@ export function chatLayoutOf(chatId: string): ChatLayout {
   reaction(() => layout.focusedPane.resolvedActiveTabId, (tabId) => {
     const kind = tabId ? layout.focusedPane.entries.get(tabId)?.kind : undefined;
     if (!tabId || !kind || kind === CHAT_TAB_KIND || !layout.narrow) return;
-    if (groupParticipantPanes.hide(chatId)) returnToScreen();
+    if (groupParticipantPanes.hide(chatId)) returnToScreen('navigateTransient');
   });
   return layout;
 }

@@ -75,7 +75,8 @@ function mainArea(): string {
 export function openSidebarPin(sessionId: string, homeChatId: string): void {
   const projectId = sidebarProjectOf(sessionId);
   if (projectId === null) return;
-  openChatOnScreen(homeChatId, false);
+  // One click, one step: the home is opened on the way, the agent is where the person went.
+  openChatOnScreen(homeChatId, false, undefined, false, 'navigateTransient');
   const home = mainArea();
   when(
     () => mainArea() !== home || innerSidebarChat.get()?.chatId === homeChatId,

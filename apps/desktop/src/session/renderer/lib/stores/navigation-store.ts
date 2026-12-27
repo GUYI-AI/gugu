@@ -151,9 +151,9 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
   }
 
   /**
-   * behavior session-page「键盘导航」: ↑↓ take the main area with them, so those are not navigations
-   * the user should have to walk back through — arrowing past ten projects must not leave ten
-   * entries in the back stack. (`navigate('session')` already skips history for the same reason.)
+   * @@@one-step - `navigate` is the person going somewhere: a step of the back stack. This is the same arrival without
+   * one, for the window following what is already on screen (focus moved, a block or a window closed). The caller says
+   * which it is; nothing is guessed from where it lands.
    */
   navigateTransient<T extends ViewId>(viewId: T, params?: WrapParams<T>): void {
     this._applyNavigation(viewId, params);

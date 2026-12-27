@@ -3,8 +3,11 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '@/lib/chatRemovalBridge';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { appState } from '@renderer/lib/stores/app-state';
+import { auxWindows } from './aux-windows';
 import { screenLayout } from './screen-layout';
-import { ensureScreenLayoutSync, showOnScreen } from './screen-layout-actions';
+import {
+  closeScreenBlock, ensureScreenLayoutSync, focusScreenBlock, openInWindow, showOnScreen, showSessionBeside, windowFocused,
+} from './screen-layout-actions';
 import { setupNavigationGuards } from './view-registry';
 
 vi.mock('@/lib/replica', async (original) => ({ ...(await original<object>()), replicaAccount: () => ({ id: 'me', live: true }) }));
@@ -82,6 +85,53 @@ describe('each chat is a step of the back stack', () => {
     open('a');
     navigation.navigate('new-session');
     publishChatRemovalFacts('me', () => false);
+    back();
+    expect(at()).toBe('a');
+  });
+});
+
+describe('the window following what is on screen is no step', () => {
+  const session = (sessionId: string) => ({ projectId: 'p', sessionId });
+  const visit = (sessionId: string) => {
+    screenLayout.show({ kind: 'session', ...session(sessionId) });
+    navigation.navigate('session', session(sessionId));
+  };
+  const sessionAt = () => navigation.viewParamsStore.session?.sessionId;
+
+  beforeEach(() => {
+    setupNavigationGuards();
+    navigation.forgetAccount();
+    history.forgetAccount();
+    screenLayout.replaceWith(null);
+    for (const id of [...auxWindows.windows.keys()]) auxWindows.remove(id);
+    ensureScreenLayoutSync();
+  });
+
+  it('focus moving between the blocks of a split, and closing one, add no step', () => {
+    open('a');
+    visit('s');
+    showSessionBeside(session('t'));
+    const [first, second] = screenLayout.order;
+    for (const block of [first!, second!, first!]) focusScreenBlock(block);
+    closeScreenBlock(first!);
+    expect(sessionAt()).toBe('t');
+    back();
+    expect(sessionAt()).toBe('s');
+    back();
+    expect(at()).toBe('a');
+  });
+
+  it('a session in a window of its own: going to it and back any number of times adds no step', () => {
+    open('a');
+    visit('s');
+    openInWindow({ kind: 'session', ...session('t') });
+    const id = auxWindows.windowOfSession('t')!.id;
+    for (let i = 0; i < 3; i += 1) {
+      windowFocused(id);
+      expect(sessionAt()).toBe('t');
+      window.dispatchEvent(new Event('focus'));
+      expect(sessionAt()).toBe('s');
+    }
     back();
     expect(at()).toBe('a');
   });
