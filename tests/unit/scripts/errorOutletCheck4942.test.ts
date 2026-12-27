@@ -133,7 +133,7 @@ describe('error-outlet guard (#4942)', () => {
     // 这条钉的是那个有意的取舍本身 —— 排除是写下来的决定,不是某天悄悄漂移的结果。
     expect(isScannedFile('apps/desktop/electron/main.ts')).toBe(true);
     expect(isScannedFile('packages/session-wire/src/process/supervisor.test.ts')).toBe(false);
-    expect(isScannedFile('packages/session-wire/src/process/node/fixtures/echo-child.mjs')).toBe(false);
+    expect(isScannedFile('packages/session-shared/src/logger/node/fixtures/parent-disconnect.ts')).toBe(false);
     expect(isScannedFile('docs/notes.md')).toBe(false);
   });
 });

@@ -54,7 +54,6 @@ export const acpSessionMetaSchema = z.object({
   guguCodex: acpCodexSessionMetaSchema.optional(),
   systemPrompt: z.record(z.string(), z.unknown()).optional(),
 }).passthrough();
-export type AcpSessionMeta = z.infer<typeof acpSessionMetaSchema>;
 
 export const acpStartInputSchema = z.object({
   sessionId: z.string(),
@@ -106,7 +105,6 @@ export const acpStartInputSchema = z.object({
    */
   sessionPromptCarrier: z.enum(['system', 'session-context']).optional(),
 });
-export type AcpStartInputWire = z.infer<typeof acpStartInputSchema>;
 
 export const sendPromptResponseSchema = z.object({ queued: z.boolean() });
 

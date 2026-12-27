@@ -1620,11 +1620,6 @@
     "count": 1
   },
   {
-    "rule": "explicit-any",
-    "file": "packages/session-shared/src/result/index.ts",
-    "count": 6
-  },
-  {
     "rule": "renderer-main-import",
     "file": "apps/desktop/src/session/renderer/features/sessions/view/session-timeline-outline.test.tsx",
     "count": 1

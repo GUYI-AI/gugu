@@ -45,10 +45,6 @@ export class FileReadRevokedError extends Error {
 export function isFileReadRefusal(error: unknown): boolean {
   return error instanceof FileReadRevokedError || error instanceof MissingFileObjectError || isFileIntegrityError(error)
 }
-/** Of those, the ones that refuse this reader the file (access withdrawn, the file gone or expired): it is forgotten. */
-export function isFileAccessRefusal(error: unknown): boolean {
-  return error instanceof FileReadRevokedError && error.reason !== 'revision'
-}
 /** Across a process or native boundary (Electron invoke, a Capacitor plugin) only the message arrives: it carries the code. */
 export function isFileIntegrityError(error: unknown): boolean {
   return error instanceof FileIntegrityError || error instanceof Error && error.message.includes('integrity_failed')
