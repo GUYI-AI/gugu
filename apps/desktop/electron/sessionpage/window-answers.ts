@@ -8,7 +8,7 @@ import { answerTaskPageLeaseRequest } from '@main/core/apps/task-page-lease-wind
 import { answerTaskPageRequest } from '@main/core/apps/task-page-window'
 import { answerComputerPageRequest } from '@main/core/browser/computer-tabs'
 import { takeBack } from '@main/core/lent-to-account'
-import { answerScaleImage } from '../imagePreview'
+import { answerMarkPicture, answerScaleImage } from '../imagePreview'
 import { answerPasswordWindowCall, passwordAccountProcessLost } from '../password-vault/beta-host'
 import type { WindowAnswers } from '../server/window-capabilities'
 
@@ -25,5 +25,6 @@ export const windowAnswers: Omit<WindowAnswers, 'deviceActions' | 'pagePicture'>
   appSurface: { answer: answerAppSurfaceRequest, gone: takeBack },
   appIcon: { answer: answerAppIconCall, gone: null },
   scaleImage: { answer: answerScaleImage, gone: null },
+  markPicture: { answer: answerMarkPicture, gone: null },
   password: { answer: answerPasswordWindowCall, gone: passwordAccountProcessLost },
 }
