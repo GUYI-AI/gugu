@@ -161,6 +161,10 @@ if (jsdom) {
 const { toast } = await import('sonner')
 afterAll(() => { toast.dismiss() })
 
+// A module a file's code is still loading when it ends would arrive in the next file, bound to the real modules that file
+// mocks (app-draft-attach asked the real backend for a client loaded this way). Waited for by the file that started it.
+afterAll(() => vi.dynamicImportSettled())
+
 // The file's own module instances and mocks.
 vi.resetModules()
 ;(globalThis as { __vitest_mocker__?: { reset(): void } }).__vitest_mocker__?.reset()
