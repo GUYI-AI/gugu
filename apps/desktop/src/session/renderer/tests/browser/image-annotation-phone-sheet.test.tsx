@@ -10,6 +10,7 @@ import '@/i18n/registerMainCatalog'
 import '@/i18n/registerMessagingCatalog'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
+import { setKeyboardInset } from '@gugu/session-ui/react/primitives'
 
 async function onPhone(run: (canvas: HTMLCanvasElement) => Promise<void>) {
   await page.viewport(390, 844)
@@ -31,7 +32,7 @@ async function onPhone(run: (canvas: HTMLCanvasElement) => Promise<void>) {
     root.unmount()
     host.remove()
     URL.revokeObjectURL(url)
-    document.documentElement.style.removeProperty('--phone-keyboard-inset')
+    setKeyboardInset(null)
   }
 }
 
@@ -79,7 +80,7 @@ it('stands each editor sheet on the bottom edge or the keyboard without scrollin
     await dismiss('.ia-completion-sheet')
 
     viewer().scrollTop = 0
-    document.documentElement.style.setProperty('--phone-keyboard-inset', '300px')
+    setKeyboardInset(300)
     await addMarker(canvas)
     expect.soft(Math.round((await settled('.ia-note-sheet')).bottom)).toBe(window.innerHeight - 300)
   }))
@@ -88,7 +89,7 @@ it.each([['full-screen', true], ['85dvh', false]])('keeps the top of a %s sheet 
   await page.viewport(390, 844)
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
-  document.documentElement.style.setProperty('--phone-keyboard-inset', '336px')
+  setKeyboardInset(336)
   try {
     flushSync(() => root.render(
       <Sheet fullScreenMobile={fullScreenMobile} onClose={() => {}} ariaLabel="tall"><input className="tall-field" /></Sheet>))
@@ -98,6 +99,6 @@ it.each([['full-screen', true], ['85dvh', false]])('keeps the top of a %s sheet 
   } finally {
     root.unmount()
     host.remove()
-    document.documentElement.style.removeProperty('--phone-keyboard-inset')
+    setKeyboardInset(null)
   }
 })

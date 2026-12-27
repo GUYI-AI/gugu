@@ -1,6 +1,6 @@
 import { Dialog as DrawerPrimitive } from '@base-ui/react/dialog';
 import type { ComponentProps, CSSProperties } from 'react';
-import { UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
+import { UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer, useKeyboardInsetRef } from '@gugu/session-ui/react/primitives';
 import { useProbedRef } from '@/lib/overlayOcclusion';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 import { cn } from '@renderer/utils/utils';
@@ -21,7 +21,7 @@ export function DrawerContent({
 }: DrawerPrimitive.Popup.Props & { side?: 'top' | 'right' | 'bottom' | 'left' }) {
   const zIndex = useUiPopupZIndex();
   const container = useUiPortalContainer();
-  const popupRef = useProbedRef('session-drawer', ref);
+  const popupRef = useProbedRef('session-drawer', useKeyboardInsetRef(ref));
 
   return (
     <DrawerPrimitive.Portal data-slot="sheet-portal" container={container}>

@@ -103,6 +103,7 @@ type MenuProps = MenuAnchorProps & {
   open?: boolean
   /** Replaces the default menu surface: the caller draws its own popup (the phone long-press layer). */
   popupClassName?: string
+  popupRef?: (popup: HTMLDivElement | null) => void
   /** Renders a backdrop beneath the popup; a press on it is an outside press. */
   backdropClassName?: string
 }
@@ -121,11 +122,12 @@ export function Menu({
   ariaLabel,
   open = true,
   popupClassName,
+  popupRef,
   backdropClassName,
 }: MenuProps) {
   const portalContainer = useUiPortalContainer()
   const layerStyle = useMenuLayerStyle(zIndexProp)
-  const probe = useProbedRef<HTMLDivElement>('app-menu')
+  const probe = useProbedRef<HTMLDivElement>('app-menu', popupRef)
   const pointAnchor = useMemo(() => (
     elementAnchor || x === undefined || y === undefined
       ? null
