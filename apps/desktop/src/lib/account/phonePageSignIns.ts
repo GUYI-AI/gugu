@@ -54,6 +54,12 @@ export const phonePageSignIns = {
     next[accountId] = { ...next[accountId], space }
     save(next)
   },
+  /** The sign-in of a kept account not shown was renewed (sessionCoordinator.enterThrough). */
+  async renewed(accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> {
+    // One signed out or forgotten meanwhile stays so.
+    if (await phoneSignInSecrets.get(accountId) === null) return
+    await phoneSignInSecrets.write(accountId, JSON.stringify({ access_token: tokens.access_token, refresh_token: tokens.refresh_token }))
+  },
   async open(accountId: string): Promise<{ access_token: string; refresh_token: string } | null> {
     const kept = await phoneSignInSecrets.get(accountId)
     return kept === null ? null : JSON.parse(kept) as { access_token: string; refresh_token: string }

@@ -23,7 +23,12 @@ export const ACCOUNT_PROCESS_HOME_CHANNEL = 'account-process:home'
 export type AccountProcessHome = { accountId: string; deviceId: string | null; down: boolean; moving?: true }
 
 /** What a signed-in account is, as its page said while it showed it: the switcher's row for it. Not a secret. */
-export type PageSpace = { kind: 'personal' | 'organization'; name: string | null }
+export type PageSpace = { kind: 'personal' | 'organization'; name: string | null; reach?: ReachableSpace[] }
+/**
+ * A space an account can enter though this device holds no sign-in for it: the account it signs in as, its name, and the
+ * edition's own word for it (edition.me.enterSpace).
+ */
+export type ReachableSpace = { accountId: string; name: string; key: string }
 /**
  * An account kept on this device (account-process/page-sign-ins.ts list): null `space` until its page has said;
  * `signedOut` once the server ended its sign-in, until it is signed in again.
