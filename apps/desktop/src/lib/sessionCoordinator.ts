@@ -188,6 +188,8 @@ export class SessionCoordinator {
   /** @@@4395 本代已请求过登出;用来认领那条迟到的 SIGNED_OUT(见 logout / handleAuthChange)。 */
   private signOutRequested: Work | null = null
   private interactiveAttempt = 0
+  /** Sign-ins and sign-outs the person started. A switch waits its turn, and one made after it was asked outranks it. */
+  private choices = 0
   private switching: Promise<unknown> = Promise.resolve()
   /** The account shown whose sign-in the server ended, until it has been said (takeLostAccount). */
   private lostAccount: string | null = null
@@ -271,7 +273,7 @@ export class SessionCoordinator {
     })
   }
 
-  beginInteractiveLogin(): number { return ++this.interactiveAttempt }
+  beginInteractiveLogin(): number { this.choices += 1; return ++this.interactiveAttempt }
   /** Rejects with AccountKeptError when the account shown is not left. */
   async acceptInteractiveSession(attempt: number, session: Session): Promise<void> {
     if (!this.active || attempt !== this.interactiveAttempt) return
@@ -292,8 +294,7 @@ export class SessionCoordinator {
    */
   async switchAccount(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
     const pageSignIns = this.keptSignIns()
-    return this.inTurn(async () => {
-      const attempt = this.beginInteractiveLogin()
+    return this.inTurn(async attempt => {
       const kept = await pageSignIns.open(accountId)
       const session = kept && await this.restoredAs(this.deps.restoreSession, kept, accountId)
       if (!session) { await pageSignIns.lost(accountId); return 'needs-sign-in' as const }
@@ -310,8 +311,7 @@ export class SessionCoordinator {
    */
   async enterThrough(viaAccountId: string, issue: (accessToken: string) => Promise<{ access_token: string; refresh_token: string }>): Promise<'switched' | 'kept' | 'needs-sign-in'> {
     const pageSignIns = this.keptSignIns()
-    return this.inTurn(async () => {
-      const attempt = this.beginInteractiveLogin()
+    return this.inTurn(async attempt => {
       let accessToken = this.snapshot.session?.user.id === viaAccountId ? this.snapshot.session.access_token : null
       if (!accessToken) {
         const kept = await pageSignIns.open(viaAccountId)
@@ -332,9 +332,14 @@ export class SessionCoordinator {
     return this.deps.pageSignIns
   }
 
-  /** Switches go one at a time: each renews or takes over sign-ins the next one reads. */
-  private inTurn<T>(work: () => Promise<T>): Promise<T> {
-    const run = this.switching.then(work)
+  /**
+   * Switches go one at a time: each renews or takes over sign-ins the next one reads. 'kept', nothing done, for one the
+   * person has since overtaken by signing in or out: ❌ its attempt taken only when its turn came, it replaced the account
+   * just chosen.
+   */
+  private inTurn<T>(work: (attempt: number) => Promise<T>): Promise<T | 'kept'> {
+    const asked = this.choices
+    const run = this.switching.then(async () => asked === this.choices ? work(++this.interactiveAttempt) : 'kept' as const)
     this.switching = run.catch(() => {})
     return run
   }
@@ -360,6 +365,7 @@ export class SessionCoordinator {
   logout(): Promise<{ success: boolean }> {
     const owner = this.snapshot.session?.user.id
     if (owner && this.logoutFlight?.owner === owner) return this.logoutFlight.done
+    this.choices += 1
     const release = this.beginAuthHandoff()
     const done = this.performLogout().finally(() => { release(); if (this.logoutFlight?.done === done) this.logoutFlight = null })
     if (owner) this.logoutFlight = { owner, done }

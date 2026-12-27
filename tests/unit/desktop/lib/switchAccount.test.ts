@@ -183,3 +183,21 @@ it('takes switches one at a time, so one kept sign-in is never renewed twice at 
   await expect(second).resolves.toBe('switched')
   expect(h.deps.pageSignIns!.open).toHaveBeenCalledTimes(2)
 })
+
+it('leaves alone a sign-in made while a switch waited its turn', async () => {
+  let open!: () => void
+  const h = harness()
+  await h.login()
+  const opened = new Promise<void>(resolve => { open = resolve })
+  vi.mocked(h.deps.pageSignIns!.open).mockImplementationOnce(async () => { await opened; return null })
+  const slow = h.coordinator.switchAccount('account-c'), queued = h.coordinator.switchAccount('account-b')
+  const c = session('account-c')
+  // The first is under way, the second waits behind it.
+  await vi.waitFor(() => expect(h.deps.pageSignIns!.open).toHaveBeenCalled())
+  await h.coordinator.acceptInteractiveSession(h.coordinator.beginInteractiveLogin(), c)
+  open()
+  await expect(slow).resolves.toBe('needs-sign-in')
+  await expect(queued).resolves.toBe('kept')
+  expect(h.coordinator.getSnapshot().session?.user.id).toBe('account-c')
+  expect(h.deps.restoreSession).not.toHaveBeenCalled()
+})
