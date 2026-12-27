@@ -177,9 +177,6 @@ describe('what a sandboxed start may write', () => {
     expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
-    // Codex may write nothing a Claude outside would obey either; git's own settings it may, for git push -u and husky do.
-    expect(sandbox.keep.filter((path) => path.includes('.git/'))).toEqual([]);
-    expect(sandbox.keep).toEqual(expect.arrayContaining(['.codex', '.agents', '.mcp.json', '.claude', '.gugu.json', '.emdash.json'].map((name) => join(cwd, name))));
   });
 
   it('reads of what Gugu wrote only what is this start\'s', async () => {

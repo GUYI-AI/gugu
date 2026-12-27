@@ -34,7 +34,6 @@ const unverifiedTui = (unit: string): Degradation => ({
 
 export const cursorSessionBundleDescriptor = {
   injectionMode: 'runtime',
-  projectSettings: ['.cursor'],
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['CURSOR_API_KEY'] },
   surfaces: ['acp', 'tui'],

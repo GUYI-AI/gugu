@@ -20,7 +20,6 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
-  projectSettings: ['.zero'],
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
