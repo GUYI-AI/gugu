@@ -27,6 +27,13 @@ type IndexedTask = { id: string; title: string; cwd: string; rollout_path: strin
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+/**
+ * @@@extended-length-paths - On Windows Codex spells paths in its index, and sometimes in its records, in the
+ * extended-length form (`\\?\C:\…`, `\\?\UNC\server\…`). It names the same file; compare and resolve the plain spelling.
+ */
+const plainPath = <T>(path: T) => typeof path === 'string'
+  ? path.replace(/^\\\\\?\\(UNC\\)?/, (_, unc) => unc ? '\\\\' : '') as T : path;
+
 /** A database path is not authority to read outside the source's live sessions tree. */
 async function transcript(root: string, path: string, allowArchived = false, logicalRoot = root) {
   const allowed = (part: string) => !isAbsolute(part) && ['sessions', ...(allowArchived ? ['archived_sessions'] : [])].includes(part.split(sep)[0]) && !part.split(sep).includes('..');
@@ -143,6 +150,7 @@ async function readSessionIndex(path: string, managedIds?: string[]): Promise<In
   try { await input.read(header, 0, header.length, 0); } finally { await input.close(); }
   let temporary: string | undefined;
   let database: Database.Database | undefined;
+  const plain = (rows: IndexedTask[]) => rows.map(row => ({ ...row, cwd: plainPath(row.cwd), rollout_path: plainPath(row.rollout_path) }));
   try {
     let readable = path;
     if (header[18] === 2 && header[19] === 2 && !await hasWal()) {
@@ -160,9 +168,9 @@ async function readSessionIndex(path: string, managedIds?: string[]): Promise<In
     // A provider fork can be a live thread with a null thread_source. The user-task filter only applies to discovery.
     if (managedIds) {
       const query = database.prepare('SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE id = ?');
-      return managedIds.flatMap(id => query.all(id) as IndexedTask[]);
+      return plain(managedIds.flatMap(id => query.all(id) as IndexedTask[]));
     }
-    return database.prepare("SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id").all() as IndexedTask[];
+    return plain(database.prepare("SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id").all() as IndexedTask[]);
   } finally {
     database?.close();
     if (temporary) await rm(temporary, { recursive: true, force: true });
@@ -200,10 +208,10 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
       if (!file) throw Object.assign(new Error('Missing primary rollout'), { code: 'ENOENT' });
       if (wanted) {
         const pick = wanted.get(file.path) ?? wanted.get(resolve(sourceRoot, file.relativePath));
-        if (!pick || pick.id !== row.id || pick.cwd !== row.cwd) return;
+        if (!pick || pick.id !== row.id || plainPath(pick.cwd) !== row.cwd) return;
       }
       const meta = await sessionMeta(file);
-      if (meta.id !== row.id || meta.cwd !== row.cwd) throw new Error('Index and rollout disagree');
+      if (meta.id !== row.id || plainPath(meta.cwd) !== row.cwd) throw new Error('Index and rollout disagree');
       const files: CodexTaskHistoryFile[] = [];
       const revisions: unknown[] = [];
       const stamps: string[] = [];
