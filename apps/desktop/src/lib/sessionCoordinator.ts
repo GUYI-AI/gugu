@@ -908,7 +908,10 @@ export class SessionCoordinator {
     try {
       // @@@deleted-account-shows-no-other A sign-in the server ended by deleting the account: what it left here is
       // cleared only while no other account is signed in (operation-record.ts discover), so none takes its place.
-      if (this.lostAccount && await this.deps.pageSignIns?.deleting?.(this.lostAccount)) return []
+      if (this.lostAccount && await this.deps.pageSignIns?.deleting?.(this.lostAccount)) {
+        this.lostAccount = null // nor is the login page to name it as a sign-in that ended
+        return []
+      }
       const kept = await this.deps.pageSignIns?.list() ?? []
       return kept.filter(row => !row.signedOut && row.accountId !== this.lostAccount)
         .sort((a, b) => Number(a.space?.kind === 'organization') - Number(b.space?.kind === 'organization'))
