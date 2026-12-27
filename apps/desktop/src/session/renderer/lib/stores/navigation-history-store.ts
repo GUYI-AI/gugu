@@ -37,7 +37,7 @@ function flatten(entries: HistoryEntry[]): HistoryEntry[] {
  *   future entity-cleanup; it is not called in the initial iteration.
  */
 export class NavigationHistoryStore {
-  /** Pruning may remove the forward tail without moving the cursor. Observe replacement only, not individual entries. */
+  /** Observed by reference: every change replaces the array, never edits it, or a watched canGoBack stays stale. */
   entries: HistoryEntry[] = [];
   index = -1;
 
@@ -103,21 +103,18 @@ export class NavigationHistoryStore {
       if (entry.tabId === undefined) return;
       // The visit now has its first tab: the same step.
       if (current.tabId === undefined) {
-        this.entries[this.index] = entry;
+        this._setCurrent(entry);
         return;
       }
     }
 
-    // Truncate forward stack
-    this.entries.splice(this.index + 1);
-    this.entries.push(entry);
+    // The forward steps are dropped; over the size limit, the oldest one too.
+    this.entries = [...this.entries.slice(0, this.index + 1), entry].slice(-MAX_STACK_SIZE);
+    this.index = this.entries.length - 1;
+  }
 
-    // Bound to max size: drop oldest entry when over limit
-    if (this.entries.length > MAX_STACK_SIZE) {
-      this.entries.shift();
-    } else {
-      this.index++;
-    }
+  private _setCurrent(entry: HistoryEntry): void {
+    this.entries = this.entries.map((old, index) => (index === this.index ? entry : old));
   }
 
   /** A session came on screen: a step, whether or not it has been on screen before. */
@@ -144,7 +141,7 @@ export class NavigationHistoryStore {
     if (this.navigating) return;
     const current = this.entries[this.index];
     if (current?.kind !== 'view' || entry.kind !== 'view' || current.viewId !== entry.viewId) return;
-    this.entries[this.index] = entry;
+    this._setCurrent(entry);
   }
 
   back(apply: (entry: HistoryEntry) => void): void {

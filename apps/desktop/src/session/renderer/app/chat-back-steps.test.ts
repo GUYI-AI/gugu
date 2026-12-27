@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { autorun } from 'mobx';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '@/lib/chatRemovalBridge';
 import { navigateBack, navigateForward } from '@renderer/lib/components/nav-buttons';
@@ -151,6 +152,15 @@ describe('the window following what is on screen is no step', () => {
     expect(history.canGoBack).toBe(true);
     navigation.navigateTransient('session', session('a'));
     expect(history.canGoBack).toBe(false);
+  });
+
+  it('a Back button watching since before the first step turns on with it', () => {
+    const seen: boolean[] = [];
+    const stop = autorun(() => seen.push(history.canGoBack));
+    visit('a');
+    visit('b');
+    stop();
+    expect(seen.at(-1)).toBe(true);
   });
 
   it('a session in a window of its own: going to it and back any number of times adds no step', () => {
