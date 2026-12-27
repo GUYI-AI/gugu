@@ -52,6 +52,8 @@ export interface ChatItem {
   last_message_is_sticker?: boolean
   /** The last message is a system row with a marker: the list says it in the viewer's language, not as stored. */
   last_message_notice?: SystemNotice | null
+  /** The last message is the peer's and marked as a support notice: only in my conversation with support does that count. */
+  last_message_support_notice?: 'credits' | 'expired' | 'fixed' | null
   /** The last message is several files sent at once (#2581): the list says how many, in the viewer's language. */
   last_message_send_group_size?: number | null
   /** The first unread message after my read position (delivery contract §2); null = nothing unread. */

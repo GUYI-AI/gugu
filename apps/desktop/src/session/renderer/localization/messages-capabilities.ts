@@ -789,7 +789,6 @@ export const enUSCapabilityMessages = {
   'mcpSession.empty': 'No MCP servers to turn off',
   'mcpSession.apply': 'Apply',
   'mcpSession.commandDescription': 'Turn MCP servers on or off for this agent',
-  'mcpSession.applyTarget': 'turning off {count}',
   'mcpSession.groupLabel': '{harness} config ({count})',
   'mcpSession.builtIn': 'built-in, always connected',
   'mcpSession.notInThisTask': 'Off',
@@ -1733,7 +1732,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'mcpSession.skillsTitle': '技能',
   'mcpSession.apply': '应用',
   'mcpSession.commandDescription': '为此智能体开启或关闭 MCP server',
-  'mcpSession.applyTarget': '关闭 {count} 台',
   'mcpSession.unsupported': '{harness} 暂不支持关闭 MCP server',
 
   // ── 提示词库 ────────────────────────────────────────────────────────────────

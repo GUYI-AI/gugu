@@ -4,12 +4,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
-import { deriveCheckProfiles } from '../../../scripts/ci/check-verdict.mts'
 import { CONTRACT_RUN_PATTERNS, DB_RUN_PATTERNS, FULL_RUN_PATTERNS, contractRunDue, dbRunDue, fullRunDue } from '../../../scripts/ci/docs-filter-contract.mts'
 
 const ci = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
-const devLinuxSource = readFileSync('.github/workflows/ci-dev-linux.yml', 'utf8')
-const devLinux = YAML.parse(devLinuxSource)
 const classifyScript = ci.jobs.changes.steps.find((step: { id?: string }) => step.id === 'classify').run
 
 function classifyRun(files: string[], env: Record<string, string> = {}, contents: Record<string, string> = {}) {
@@ -189,7 +186,7 @@ describe('PR macOS path classification', () => {
 
   it.each([
     'scripts/ci/check-verdict.mts', 'scripts/test-infra/vitest-browser-shards.mjs', 'scripts/checks/example.mjs',
-    'scripts/build-provenance.mjs', 'tests/unit/scripts/ciMacWorkflow.test.ts', '.github/workflows/ci-dev-linux.yml',
+    'scripts/build-provenance.mjs', 'tests/unit/scripts/ciMacWorkflow.test.ts', '.github/workflows/ci-cache.yml',
     'vitest.config.ts', 'playwright.config.mts', 'tests/e2e/ci/local/next.spec.ts',
   ])('%s is a full run that still builds Linux/web without requiring PR Mac', file => {
     expect(classify([file])).toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true', db: 'true', contract: 'true', native: 'false' })
@@ -294,53 +291,5 @@ describe('PR macOS path classification', () => {
     })).toEqual({ ...noBuilds, tests: 'false', full: 'false', db: 'false', contract: 'false' })
     expect(classify(['README.md'], { PR_HEAD_REF: 'Integration/beta-20261103' }))
       .toEqual({ ...noBuilds, tests: 'false', full: 'false', db: 'false', contract: 'false' })
-  })
-})
-
-describe('dev verification workflow contracts', () => {
-  it('keeps Linux manual-only (the cache seeder runs its shards on push), and never lets a newer run displace an older commit verdict', () => {
-    expect(devLinux.on).toEqual({ workflow_dispatch: null })
-    // Manual-only is safe because the dev cache seeder runs the very same unit shards on every dev push.
-    const shardRun = (workflow: { jobs: Record<string, { steps: Array<{ run?: string }> }> }) =>
-      Object.values(workflow.jobs).flatMap(seeded => seeded.steps.map(step => step.run)).find(run => run?.startsWith('pnpm exec vitest run --project gugu'))
-    expect(shardRun(devLinux)).toContain('--shard=${{ matrix.shard }}/3')
-    expect(shardRun(YAML.parse(readFileSync('.github/workflows/ci-cache.yml', 'utf8')))).toBe(shardRun(devLinux))
-    expect(ci.on).not.toHaveProperty('push')
-    expect(devLinux.concurrency).toBeUndefined()
-    expect(Object.keys(devLinux.jobs)).toEqual(['linux-checks', 'typecheck'])
-    expect((Object.values(devLinux.jobs) as Array<{ concurrency?: unknown }>).every((job) => job.concurrency === undefined))
-      .toBe(true)
-  })
-
-  it('copies the same three Linux unit shards and runs typecheck once in its own job', () => {
-    const original = ci.jobs.unit
-    const linux = devLinux.jobs['linux-checks']
-    expect(linux['runs-on']).toBe(original['runs-on'])
-    expect(linux.strategy).toEqual(original.strategy)
-    expect(linux.env).toEqual(original.env)
-    expect(linux.steps).toEqual(original.steps)
-    expect(linux.permissions).toEqual({ contents: 'read', actions: 'read' })
-    const typecheck = devLinux.jobs.typecheck
-    expect(typecheck['runs-on']).toBe('ubuntu-24.04')
-    expect(typecheck.strategy).toBeUndefined()
-    expect(typecheck.steps.filter((step: { run?: string }) => step.run).map((step: { run: string }) => step.run))
-      .toEqual(['pnpm typecheck'])
-    expect(ci.jobs.policy.steps.some((step: { run?: string }) => step.run === 'pnpm typecheck')).toBe(true)
-    expect(typecheck.permissions).toEqual({ contents: 'read', actions: 'read' })
-    expect(devLinux.env).toEqual(ci.env)
-    expect(devLinux.permissions).toEqual({ contents: 'read', actions: 'read' })
-  })
-
-  it('canonical derives nothing on dev push and all seven checks on manual runs', () => {
-    const workflows = [{ path: '.github/workflows/ci-dev-linux.yml', source: devLinuxSource }]
-    const event = { id: 'push:dev', type: 'push', ref: 'refs/heads/dev', changedPaths: ['README.md'], inventoryRef: 'candidate', workflows }
-    expect(deriveCheckProfiles([event])[0].checks).toEqual([])
-    const manual = deriveCheckProfiles([{ ...event, id: 'manual', type: 'workflow_dispatch' }])
-    expect(manual.flatMap(profile => profile.checks).sort()).toEqual([
-      ...Array.from({ length: 3 }, (_, i) => `Dev Linux checks (${i + 1}/3)`),
-      'Dev typecheck',
-    ].sort())
-    expect(deriveCheckProfiles([{ ...event, id: 'push:main', ref: 'refs/heads/main' }])[0].checks).toEqual([])
-    expect(deriveCheckProfiles([{ ...event, id: 'pr', type: 'pull_request', ref: 'refs/pull/1/merge', baseRef: 'dev' }])[0].checks).toEqual([])
   })
 })

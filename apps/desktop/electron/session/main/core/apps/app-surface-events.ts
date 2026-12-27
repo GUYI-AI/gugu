@@ -134,7 +134,7 @@ export function deliverToAppPages(appId: string, event: ExtensionHostEvent, open
  * of that chat (复核 71c15165 要改 1). Held as a page still opening holds a gugu link's `link` event, handed over when a
  * page of that file binds there (or is moved to it).
  */
-export function deliverToOpeningPage(appId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
+function deliverToOpeningPage(appId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
   queuedSurfaceEvents.push({ selection: windowAppSelection(), extensionId: appId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
 }
 

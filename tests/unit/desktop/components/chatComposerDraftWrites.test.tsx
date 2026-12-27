@@ -197,7 +197,7 @@ describe('chat editor draft writes', () => {
       const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
       await act(async () => { writeComposer(sheet.querySelector<HTMLElement>('[contenteditable="true"]')!, 'phone task draft') })
       await clickElement(sheet.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!)
-      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }))
+      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }), false)
       expect(document.querySelector('[data-testid="agent-watch-create-page"]')).toBeNull()
       expect(input()).toBe(chatInput)
       expect(readComposer(chatInput)).toBe('group message draft')

@@ -473,6 +473,20 @@ describe('an enqueuing host (session-life)', () => {
     expect(marked).toEqual([])
   })
 
+  it('a start refused until a person acts is said in the chat in the refusal\'s words, and the message stays unread', async () => {
+    const cloud = cloudWith(1)
+    const said: Array<{ reason: string; error?: string; addressed?: unknown }> = []
+    const marked: string[] = []
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, error: row.error, addressed: row.addressed }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
+    const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
+      notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
+      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow }
+    const disclosure = await discloseInboxRowsFailed(AGENT, [source], deps, { kind: 'retained', refusal: { said: 'needs a membership', reason: 'modelUnavailable' } })
+    expect(disclosure).toEqual({ said: true, reason: 'modelUnavailable' })
+    expect(said).toEqual([{ reason: 'modelUnavailable', error: 'needs a membership', addressed: [{ userId: row(1).senderUserId, messageIds: [row(1).id] }] }])
+    expect(marked).toEqual([])
+  })
+
   // A desktop session agent's rows are read once it accepts them; the turn it then ran failing is that turn's failure.
   it('a turn that failed after its rows were accepted is said as failed, with the reason the runtime gave, and touches no read marker', async () => {
     const cloud = cloudWith(1)

@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useDevicesStore } from '../../../store/devicesContext'
 import { useChatStore } from '../../../store/chatContext'
 import { useToast } from '../../toastContext'
@@ -35,7 +36,11 @@ export function BatchModelMenu({ agents, trigger, disabled }: {
     setMenu(null)
     const targets: BatchModelAgent[] = agents.flatMap(({ id, name }) => {
       const deviceId = profilesById[id]?.device_id
-      return deviceId ? [{ id, name, deviceId, local: devices.some((device) => device.device_id === deviceId && device.is_current_device) }] : []
+      if (!deviceId) return []
+      const device = devices.find((one) => one.device_id === deviceId)
+      // A phone's models are its task host's to list: it answers no computer link.
+      const via = device && isPhoneDevice(device) ? 'phone' : device?.is_current_device ? 'local' : 'machine'
+      return [{ id, name, deviceId, via }]
     })
     void readBatchModelMenu(targets).then(show, (error: unknown) => {
       log.error({ error: String(error) }, 'batch model menu read failed')

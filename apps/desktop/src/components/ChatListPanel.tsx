@@ -26,7 +26,7 @@ import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { useNewAccount } from '../lib/ownedAgents'
-import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
+import { openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
 import { PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
@@ -34,7 +34,6 @@ import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-
 import { phoneRunningRows, useGroupAgentSeats } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { PhoneFirstScreen } from '@/mobile/chat/PhoneFirstScreen'
-import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
@@ -58,6 +57,7 @@ import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
+import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { useConversationSelection } from './chat/selection/useConversationSelection'
 import { ConversationSelectionBar, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
@@ -166,6 +166,7 @@ export function ChatListPanel({
   const sidebarView = useSidebarChatView()
   const { t } = useTranslation('messaging')
   const { t: tMain } = useTranslation('main')
+  const support = useSupport()
   const { chats: imChats, identitiesById, profilesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, chatsRead, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'chatsRead', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
   // The list read failed with nothing to show: that is a failure, not "no conversations" (same rule as the contacts sections).
   const listReadFailed = chatsLoadFailed && imChats.length === 0
@@ -249,7 +250,7 @@ export function ChatListPanel({
   const selectedRowId = rowIdOf(selectedChatId)
   const hasSearchQuery = listQuery.trim().length > 0
   const found = hasSearchQuery ? rankPickMatches(chats, listQuery, chat => [
-    chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name), chat.name, chatPreviewText(chat),
+    chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name), chat.name, supportNoticeTitle(chat, support) ?? chatPreviewText(chat),
   ], { recentAt: activityOf }) : null
   const matchIds = found && new Set(found.map(chat => chat.id))
   const matchesSearch = (chat: ChatItem) => !matchIds || matchIds.has(chat.id)
@@ -295,18 +296,6 @@ export function ChatListPanel({
   // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
   const listAway = hidden || (mobile && !chatsShown)
   useEffect(() => { if (listAway) exitSelection() }, [listAway, exitSelection])
-
-  useEffect(() => {
-    if (!mobile || inSidebar) return
-    const visible = new Set(visibleChatIds), source = new Map(imChats.map(chat => [chat.id, chat]))
-    mobileListDiagnostics.rows(chats.map(chat => ({ id: chat.id, facts: {
-      kind: chat.kind, listed: isListed(chat), rendered: visible.has(chat.id), searchMatch: matchesSearch(chat),
-      owned: agentConversationOf(chat.kind, chat.peer_user_id) !== null, imActivity: !!source.get(chat.id)?.last_message_at,
-      projectedActivity: !!chat.last_message_at, selected: chat.id === selectedChatId, draft: !!drafts[chat.id]?.trim(),
-    } })), loadingChats)
-    // Read the exact render predicates; the diagnostic never changes their decisions.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobile, inSidebar, imChats, chats, visibleChatIds, loadingChats, selectedChatId, drafts, listQuery, shownAsLead])
 
   useEffect(() => {
     if (focusedChatId && visibleChatIds.includes(focusedChatId)) return

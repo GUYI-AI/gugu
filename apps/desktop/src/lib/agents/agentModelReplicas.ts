@@ -1,5 +1,5 @@
 import type { SessionpageSessionCreateOptions, SessionpageSessionView } from '@gugu/session-core/session-record/contract'
-import { fetchCreateOptions, fetchPhoneCreateOptions } from '@/components/session-watch/sessionpage-rpc'
+import { fetchCreateOptions } from '@/components/session-watch/sessionpage-rpc'
 import { fetchPlatformModelCatalog, fetchSessionCreateModels, readAgentModelSelection, type SessionCreateVia } from '../agentModelSelection'
 import { replica } from '../replica'
 import { rendererLogger } from '../log'
@@ -76,5 +76,5 @@ export const sessionCreateOptions = replica({
   scope: 'account',
   networkMode: 'always',
   read: (_owner, deviceId: string, via: 'machine' | 'phone'): Promise<SessionpageSessionCreateOptions> =>
-    via === 'phone' ? fetchPhoneCreateOptions(deviceId) : fetchCreateOptions(deviceId),
+    fetchCreateOptions(deviceId, via === 'phone'),
 })

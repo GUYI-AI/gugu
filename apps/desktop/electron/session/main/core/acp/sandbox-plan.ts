@@ -28,7 +28,7 @@ export async function sessionSandboxed(...sessionIds: readonly (string | null | 
 export const harnessSandbox = (providerId: string): HarnessSandbox | undefined =>
   boxSupported() ? getPlugin(providerId).capabilities.sessionBundle.sandbox : undefined;
 
-export function requireHarnessSandbox(providerId: string): HarnessSandbox {
+function requireHarnessSandbox(providerId: string): HarnessSandbox {
   const declared = harnessSandbox(providerId);
   if (!declared) throw new HarnessStartupError(hostText(sessionHostCopy().sandbox.untested, { agent: getPlugin(providerId).metadata.name }));
   if (asRoot()) throw new HarnessStartupError(sessionHostCopy().sandbox.root);

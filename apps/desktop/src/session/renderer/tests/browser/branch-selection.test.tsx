@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { i18n } from '@/i18n';
+import { ComboboxTrigger } from '@renderer/lib/ui/combobox';
 import { BranchSelector } from '@renderer/lib/components/branch-selector';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 
@@ -13,11 +14,9 @@ it('uses the app language for search, refresh and empty results in the pull requ
     await i18n.changeLanguage('zh-CN');
     const refresh = vi.fn();
     root.render(<SessionLocalizationProvider>
-      <BranchSelector remoteOnly branches={[]} onValueChange={() => {}} onRefresh={refresh} />
+      <BranchSelector trigger={<ComboboxTrigger aria-label="base">main</ComboboxTrigger>} remoteOnly branches={[]} onValueChange={() => {}} onRefresh={refresh} />
     </SessionLocalizationProvider>);
-    const trigger = page.getByRole('combobox');
-    await expect.element(trigger).toBeVisible();
-    expect(trigger.element().textContent).toContain('选择分支');
+    const trigger = page.getByRole('combobox', { name: 'base' });
     await trigger.click();
     await expect.element(page.getByPlaceholder('搜索分支')).toBeVisible();
     const button = page.getByRole('button', { name: '刷新分支', exact: true });

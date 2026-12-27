@@ -94,10 +94,10 @@ final class GuguIOSInboxPump {
             let agent = try self.agent(agentId)
             guard let chat = row["chat_id"] as? String, UUID(uuidString: chat) != nil,
                   let source = row["id"] as? String, UUID(uuidString: source) != nil,
-                  let epoch = agent["contextEpoch"] as? String, let session = agent["sessionId"] as? String else {
+                  let session = agent["sessionId"] as? String else {
                 throw Self.failure("cloud_protocol_error", "Native inbox source identity is incomplete")
             }
-            sources.authorizeSession(agentId: agentId, sessionId: session, contextEpoch: epoch, extraChats: [chat]) { allowed in self.queue.async {
+            sources.authorizeSession(agentId: agentId, sessionId: session, extraChats: [chat]) { allowed in self.queue.async {
                 do {
                     _ = try allowed.get(); try self.require(agent, id: agentId)
                     let projection: [String: Any] = ["ownerId": self.store.binding.ownerId, "agentUserId": agentId, "row": row]
@@ -122,7 +122,7 @@ final class GuguIOSInboxPump {
                                             _ = try result.get(); try self.require(agent, id: agentId)
                                             // Source access is rechecked after persistence. A failed/lost
                                             // ACK re-pulls the same recipient/source job, never executes it again.
-                                            self.sources.authorizeSession(agentId: agentId, sessionId: session, contextEpoch: epoch, extraChats: [chat]) { checked in self.queue.async {
+                                            self.sources.authorizeSession(agentId: agentId, sessionId: session, extraChats: [chat]) { checked in self.queue.async {
                                                 do {
                                                     _ = try checked.get(); try self.require(agent, id: agentId)
                                                     self.broker.perform(.markRead(agentId: agentId, chatId: chat, messageId: source), binding: self.store.binding) { ack in self.queue.async {
@@ -173,8 +173,7 @@ final class GuguIOSInboxPump {
     }
     private func require(_ original: [String: Any], id: String) throws {
         let latest = try agent(id)
-        guard latest["sessionId"] as? String == original["sessionId"] as? String,
-              let epoch = original["contextEpoch"] as? String, GuguIOSSourceAccess.context(epoch, belongsTo: latest) else {
+        guard latest["sessionId"] as? String == original["sessionId"] as? String else {
             throw Self.failure("stale_context", "Native inbox session changed during delivery")
         }
     }

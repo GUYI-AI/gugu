@@ -19,12 +19,6 @@ registerLocaleNamespace('mobileTaskFlow', {
     noOnlineComputer: '没有在线电脑。可以连接电脑，或设置这台手机来运行智能体。',
     connectComputer: '没有在线电脑。在电脑上打开咕咕并登录同一账号，就能在这里新建。',
     noMachine: '没有可用的机器',
-    draftRecovery: {
-      readFailed: '读取上次发送的原稿失败，未重新发送。请保留本机记录后重试。',
-      retryFailed: '尚未确认接收，请重试原消息。',
-      pending: '上次发送尚未确认，请先重试原消息。已输入的新内容会保留。',
-      viewOriginal: '查看原消息', retrying: '正在重试', retryOriginal: '重试原消息',
-    },
     errors: {
       signInToCreate: '请先登录后创建智能体',
       sendOriginalFirst: '上次创建尚未确认，请先发送原来的任务以继续同一次创建',
@@ -44,12 +38,6 @@ registerLocaleNamespace('mobileTaskFlow', {
       groupJoinUnconfirmed: '智能体的入群结果尚未确认，请继续同一次创建',
       createUnconfirmed: '手机尚未确认此次创建，请使用原内容继续同一次创建。',
       noResult: '手机尚未返回操作结果，请重试。',
-      sendRecordIncomplete: '上次任务发送记录不完整，请保留记录后重试',
-      accountChanged: '当前账号已改变，未重新发送原稿',
-      pendingDraftChanged: '待确认原稿已改变，请查看当前任务后再试',
-      sessionRequired: '请填写任务内容',
-      sendPending: '上条任务尚未确认，请先重试原消息，再发送新的内容',
-      sendUnconfirmed: '手机尚未确认接收任务，请重试原消息',
     },
   },
   'en-US': {
@@ -70,12 +58,6 @@ registerLocaleNamespace('mobileTaskFlow', {
     noOnlineComputer: 'No computers are online. Connect a computer or set up this phone to run agents.',
     connectComputer: 'No computers are online. Open Gugu on a computer with the same account to start here.',
     noMachine: 'No machine available',
-    draftRecovery: {
-      readFailed: 'Could not read the previously sent text, so it was not sent again. Keep the local record and try again.',
-      retryFailed: 'Receipt is not confirmed. Retry the original message.',
-      pending: 'The previous message is not confirmed. Retry the original message first. New text you entered is kept.',
-      viewOriginal: 'View original message', retrying: 'Retrying', retryOriginal: 'Retry original message',
-    },
     errors: {
       signInToCreate: 'Sign in to create an agent.',
       sendOriginalFirst: 'The previous creation is not confirmed. Send the original task to continue the same creation.',
@@ -95,12 +77,6 @@ registerLocaleNamespace('mobileTaskFlow', {
       groupJoinUnconfirmed: 'The agent’s group join result is not confirmed. Continue the same creation.',
       createUnconfirmed: 'The phone has not confirmed this creation. Continue the same creation with the original content.',
       noResult: 'The phone has not returned a result. Try again.',
-      sendRecordIncomplete: 'The previous task send record is incomplete. Keep the record and try again.',
-      accountChanged: 'The current account has changed. The original text was not sent again.',
-      pendingDraftChanged: 'The unconfirmed text has changed. Check the current task, then try again.',
-      sessionRequired: 'Enter the task.',
-      sendPending: 'The previous task is not confirmed. Retry the original message before sending new content.',
-      sendUnconfirmed: 'The phone has not confirmed receipt of the task. Retry the original message.',
     },
   },
 })

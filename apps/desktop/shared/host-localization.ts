@@ -552,6 +552,16 @@ const HOST_CATALOG = {
         unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
         serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
       },
+      /**
+       * 启动被拒、只有主人能解决时,发在来源聊天里的那一句。消息留着、能启动后自己送达,所以 ❌ 叫人重发;
+       * 群里人人看得到,所以点明要谁处理。`allowance` 的 {said} 是版本自己说的那句(`funding.stop`),那里的「你」指主人。
+       */
+      startHeld: {
+        membership: '咕咕:这个智能体用的咕咕模型需要开通会员。请它的主人开通会员或换一个模型。消息已保留，能启动后自动送达，不用重发',
+        membershipUnbuyable: '咕咕:这个智能体主人的账号无法使用它用的咕咕模型。请主人换一个模型，如有需要请联系管理员。消息已保留，能启动后自动送达，不用重发',
+        modelUnavailable: '咕咕:这个智能体用的模型当前不可用。请它的主人换一个模型。消息已保留，能启动后自动送达，不用重发',
+        allowance: '咕咕:这个智能体要它的主人处理：{said}消息已保留，能启动后自动送达，不用重发',
+      },
     },
   },
   'en-US': {
@@ -1049,6 +1059,12 @@ const HOST_CATALOG = {
         membershipUnbuyable: 'Gugu: the current account cannot use this Gugu model. Switch models and send again. Contact your administrator if you need it.',
         unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
         serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
+      },
+      startHeld: {
+        membership: "Gugu: the Gugu model this agent uses needs a membership. Its owner needs to get one or switch models. The message is kept and will be delivered once the agent can start; no need to resend",
+        membershipUnbuyable: "Gugu: the account of this agent's owner cannot use its Gugu model. The owner needs to switch models, and can contact their administrator. The message is kept and will be delivered once the agent can start; no need to resend",
+        modelUnavailable: "Gugu: the model this agent uses is currently unavailable. Its owner needs to switch models. The message is kept and will be delivered once the agent can start; no need to resend",
+        allowance: "Gugu: this agent needs its owner: {said} The message is kept and will be delivered once the agent can start; no need to resend",
       },
     },
   },
