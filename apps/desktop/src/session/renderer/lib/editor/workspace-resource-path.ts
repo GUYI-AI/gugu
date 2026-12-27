@@ -1,3 +1,4 @@
+import { dropDriveSlash } from '@gugu/session-shared/canonical-path';
 import { splitAbsolutePath, type AbsoluteParts } from '@shared/preview/preview-url';
 
 interface WorkspaceResourcePathArgs {
@@ -148,5 +149,5 @@ function parseFileUrl(input: string): string | null {
     decoded = rest;
   }
   // `/C:/x` 这种带盘符的,去掉前导斜杠还原成 `C:/x`。
-  return /^\/[A-Za-z]:\//.test(decoded) ? decoded.slice(1) : decoded;
+  return dropDriveSlash(decoded);
 }
