@@ -267,7 +267,7 @@ export function allDirectoryRows(): SessionDirectoryRow[] {
  * 记录状态(新宿主,spec session-always-openable)。离线机器的行来自心跳摘要,两样都没有 ⇒ 点不开。
  */
 export function rowOpens(session: SessionpageSessionSummary): boolean {
-  return session.supported || session.recordState !== undefined || (session.nativeInputVersion === 1 || session.nativeInputVersion === 2)
+  return session.supported || session.recordState !== undefined || !!session.nativeInputVersion
 }
 
 /**
