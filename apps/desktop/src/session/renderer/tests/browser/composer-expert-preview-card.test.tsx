@@ -5,9 +5,9 @@ import { until, waitForEntranceSettled } from '../../../../../../../tests/suppor
 import type { Expert, ExpertCatalog } from '@/lib/experts'
 
 const expert = (id: string, name: string): Expert => ({
-  id, slug: id, kind: 'expert', name, profession: 'Interface design', category: 'product_design', description: 'High-fidelity mocks',
+  id, kind: 'expert', name, profession: 'Interface design', category: 'product_design', description: 'High-fidelity mocks',
   tags: [], quickPrompts: ['Draw this as three screens', 'Set rules for buttons', 'How does this page lay out on a phone'],
-  summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: false, localized: {},
+  summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: false, marketId: null, installedVersion: null, market: null, localized: {},
 })
 const EXPERTS = [expert('ui', 'UI designer'), expert('ux', 'User researcher')]
 const CATALOG: ExpertCatalog = { experts: EXPERTS, byId: Object.fromEntries(EXPERTS.map((e) => [e.id, e])), usedAt: {} }
@@ -15,7 +15,8 @@ const CATALOG: ExpertCatalog = { experts: EXPERTS, byId: Object.fromEntries(EXPE
 // The catalog is a backend read; what is judged here is where its card is drawn.
 vi.mock('@/lib/replica', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/replica')>(),
-  useReplica: () => ({ state: 'value', value: CATALOG, stale: false, error: null }),
+  // The account's experts; the market has none more.
+  useReplica: (source: { name: string }) => ({ state: 'value', value: source.name.startsWith('expertCatalog') ? CATALOG : [], stale: false, error: null }),
 }))
 
 import { ComposerExpertPicker } from '@renderer/features/sessions/composer-expert-picker'

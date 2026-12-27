@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import '@/lib/connection-copy'
 import { useTranslation } from 'react-i18next'
 import type { rpc } from '@renderer/lib/ipc'
-import { replica, useReplica } from '@/lib/replica'
+import { ofMachine, replica, useReplica } from '@/lib/replica'
 import { Progress } from '@/components/ui/Progress'
 
 type CliDownloadProgress = Awaited<ReturnType<typeof rpc.integrations.cliLoginProgress>>
@@ -13,7 +13,7 @@ const readers = new Map<string, () => Promise<CliDownloadProgress>>()
 /** Someone else's progress: a read, not a command. A failed read is logged by the replica. */
 const cliInstallProgress = replica({
   name: 'cliInstallProgress',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner: string, source: string): Promise<CliDownloadProgress> => {
     const read = readers.get(source)
     if (!read) throw new Error(`no install progress reader for ${source}`)

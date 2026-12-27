@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile, mkdir, writeFile, appendFile, rename, utimes, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,11 +7,13 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
+import { runTurn } from './pi-session.mjs'
 import { admitPhoneJob, openPhoneAgentStore } from './phone-agent-store.mjs'
 import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { bindAgentEntry, createAgentEntry } from './agent-entry.mjs'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
+import { PHONE_GUIDE_RULE } from './phone-guides.mjs'
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const installId = '22a953e8-e021-4789-9fc9-e41ecb37295b'
@@ -193,7 +196,7 @@ test('reconfiguring the same host with recording sync disabled cancels its activ
 
 test('host start drops file-cache chunks older than an hour and keeps fresh ones', async () => {
   const cache = (root) => join(root, 'hosts', ownerId, 'file-cache')
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }), { prepare: async ({ root }) => {
+  const fx = await fixture(async () => ({ status: 'done', text: '' }), { prepare: async ({ root }) => {
     const stale = join(cache(root), `open-${'a'.repeat(64)}`), fresh = join(cache(root), `open-${'b'.repeat(64)}`)
     await mkdir(stale, { recursive: true }); await writeFile(join(stale, '0'), 'x')
     await mkdir(fresh, { recursive: true }); await writeFile(join(fresh, '0'), 'x')
@@ -203,6 +206,28 @@ test('host start drops file-cache chunks older than an hour and keeps fresh ones
   try {
     await until(async () => !(await readdir(cache(fx.root))).includes(`open-${'a'.repeat(64)}`), fx.events)
     assert.deepEqual(await readdir(cache(fx.root)), [`open-${'b'.repeat(64)}`])
+  } finally { await fx.close() }
+})
+
+test('the owner reads and writes a phone agent’s instructions and its next turn is told them', async () => {
+  const prompts = []
+  const fx = await fixture(async (_job, { systemPrompt }) => { prompts.push(systemPrompt); return { status: 'done', text: '' } })
+  try {
+    const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'first' }], randomUUID())
+    await until(() => prompts.length === 1 && !fx.host.state().execution, fx.events)
+    const agent = fx.host.state().sessions[0].agentUserId
+    // Its turn was told there are none: none are in effect, as on a computer.
+    assert.deepEqual(await fx.host.invoke('agents.readInstructions', [agent]), { text: '', hash: '', inEffect: true })
+    assert.deepEqual(await fx.host.invoke('agents.instructionFiles', [agent]), { state: 'ready', project: [], global: [] })
+    const { hash } = await fx.host.invoke('agents.writeInstructions', [agent, 'Answer in one line.', ''])
+    // Edited from a text that is no longer there: refused, with the text that is.
+    assert.equal((await fx.host.invoke('agents.writeInstructions', [agent, 'other', ''])).current.text, 'Answer in one line.')
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'second', clientRequestId: randomUUID() }], randomUUID())
+    await until(() => prompts.length === 2 && !fx.host.state().execution, fx.events)
+    assert.doesNotMatch(prompts[0], /owner_instructions/)
+    assert.match(prompts[1], /<owner_instructions>\nAnswer in one line\.\n<\/owner_instructions>/)
+    assert.deepEqual(await fx.host.invoke('agents.readInstructions', [agent]), { text: 'Answer in one line.', hash, inEffect: true })
+    await assert.rejects(fx.host.invoke('agents.readInstructions', [randomUUID()]), /does not run that agent/)
   } finally { await fx.close() }
 })
 
@@ -231,6 +256,8 @@ test('a read phone failure stays an error and the next real failed turn becomes 
     assert.notEqual(page.events[0].event_id, page.events[1].event_id)
     assert.ok(page.events[0].at <= page.events[1].at)
     assert.deepEqual([page.cursor, page.more], [2, false])
+    // While it stays in the error, the session's time is that row's: the bell reads its entry by the two being the same.
+    assert.equal(Date.parse((await summary()).lastInteractedAt), page.events[1].at)
     assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [1])).events.map(event => event.seq), [2])
     assert.deepEqual((await fx.host.invoke('sessions.attentionEvents', [2])).events, [])
     await assert.rejects(fx.host.invoke('sessions.attentionEvents', [3]), /attention_cursor_ahead/)
@@ -253,7 +280,7 @@ test('the phone session list carries the owner exchange\'s latest words, as the 
 })
 
 test('phone presence budget does not rewrite an unchanged agent on a healthy heartbeat', async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  const fx = await fixture(async () => ({ status: 'done', text: '' }))
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'presence budget' }], randomUUID())
     await until(() => fx.host.state().execution === null && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
@@ -267,7 +294,7 @@ test('phone presence budget does not rewrite an unchanged agent on a healthy hea
 })
 
 test('phone presence budget closing an already idle host withdraws capability without a retired runtime-status write', async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  const fx = await fixture(async () => ({ status: 'done', text: '' }))
   const reports = () => fx.calls.filter(([name]) => name === 'set_agent_runtime_state')
   try {
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'close after idle' }], randomUUID())
@@ -296,7 +323,7 @@ for (const fails of [false, true]) test(`phone presence budget joins an in-fligh
   const idleGate = new Promise(resolve => { finishIdle = resolve })
   const fx = await fixture(async () => {
     if (++turns > 1) { beginTurn(); await turnGate }
-    return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'done', text: '' }
   }, { prepare: ({ cloud }) => {
     const rpc = cloud.identity.rpc
     cloud.identity.rpc = async (name, args) => {
@@ -338,12 +365,12 @@ test('phone presence budget coalesces a tool burst and publishes its final actio
   const running = new Promise(resolve => { began = resolve })
   const gate = new Promise(resolve => { release = resolve })
   const fx = await fixture(async (_command, hooks) => {
-    if (++turns === 1) return { status: 'done', text: '[NO_REPLY]' }
+    if (++turns === 1) return { status: 'done', text: '' }
     for (let i = 0; i < 30; i += 1) hooks.emit({ type: 'tool_start', name: `budget_tool_${i}` })
     await new Promise(resolve => setImmediate(resolve))
     began()
     await gate
-    return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'done', text: '' }
   })
   const reports = () => fx.calls.filter(([name]) => name === 'set_agent_runtime_state')
   try {
@@ -365,11 +392,11 @@ test('phone presence budget coalesces a tool burst and publishes its final actio
 test('phone presence budget includes the last tool on idle after a short turn with only two writes', async (t) => {
   let at = Date.now(), turns = 0
   const fx = await fixture(async (_command, hooks) => {
-    if (++turns === 1) return { status: 'done', text: '[NO_REPLY]' }
+    if (++turns === 1) return { status: 'done', text: '' }
     for (let i = 0; i < 30; i += 1) hooks.emit({ type: 'tool_start', name: `budget_tool_${i}` })
     await new Promise(resolve => setImmediate(resolve))
     at += 9_000
-    return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'done', text: '' }
   })
   const reports = () => fx.calls.filter(([name]) => name === 'set_agent_runtime_state')
   try {
@@ -415,7 +442,7 @@ test('a preparation failure is disclosed once; a lost delivery acknowledgment su
     assert.equal(turns, 0)
     assert.equal(fx.sessionReplies.length, 1)
     original = fx.sessionReplies[0].args[1]
-    assert.equal(original.text, 'This phone task could not finish: the network connection kept dropping.')
+    assert.equal(original.text, '手机上的任务没做成：网络连接总是断开。')
     assert.doesNotMatch(original.text, /job|fetch|重发|[\da-f]{8}-/)
     journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
     const job = Object.values(journal.jobs)[0]
@@ -436,6 +463,69 @@ test('a preparation failure is disclosed once; a lost delivery acknowledgment su
     await until(async () => Object.values(JSON.parse(await readFile(join(recovered.root, 'hosts', ownerId, 'host.json'), 'utf8')).jobs)[0].failureNotice.status === 'sent', recovered.events)
     assert.equal(recovered.sessionReplies.length, 1)
   } finally { await recovered.close() }
+})
+
+// A computer asks for a calendar event, and the owner answers on the phone while that computer cannot be reached.
+async function answeredWhileAskerAway(optionId) {
+  const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
+  const nativeCall = async (name) => name === 'phone.native' ? { ok: true, data: { event_id: '42' } } : { ok: true }
+  let turns = 0, journal, unsent
+  const fx = await fixture(async (command, hooks) => {
+    if (++turns === 1) await hooks.extraTools.find((tool) => tool.name === 'phone_call').execute('ask-write', { name: 'calendar.events.create', args: { title: '周会', start: '2026-10-21T14:00:00+08:00' } })
+    await recordTurn(command, hooks, '好的')
+    return { status: 'done', text: '好的' }
+  }, { actionFactory: createPhoneActionRuntime, nativeCall, onSessionReply: () => { throw new Error('computer asleep') } })
+  try {
+    const spawned = await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '建个周会' }], 'answered-offline')
+    await until(() => fx.host.state().sessions[0]?.status === 'needs_user', fx.events)
+    const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: spawned.session_id }])
+    assert.match(snapshot.settlements[0].description, /^确认有效期至 /) // what the task page is given, not only what the actions say
+    await fx.host.handle({ type: 'host_call', ownerId, source: 'native-ui', id: randomUUID(), channel: 'sessionTimeline.sessionRespond', args: [{ conversationId: spawned.session_id, itemId: snapshot.settlements[0].itemId, kind: 'permission', optionId }] })
+    await until(async () => {
+      journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+      return Object.values(journal.confirmations)[0].askerNotice?.nextAttemptAt && Object.values(journal.jobs).every((job) => job.status === 'done')
+    }, fx.events)
+    unsent = fx.sessionReplies.at(-1).args[1]
+    Object.values(journal.confirmations)[0].askerNotice.nextAttemptAt = new Date(0).toISOString() // The retry interval has elapsed on restart.
+  } finally { await fx.close() }
+  // The computer is back when the phone's host restarts.
+  const restart = async (native = nativeCall) => {
+    const recovered = await fixture(async () => { throw new Error('nothing is left to run') }, { actionFactory: createPhoneActionRuntime, nativeCall: native, prepare: async ({ root }) => {
+      const directory = join(root, 'hosts', ownerId)
+      await mkdir(directory, { recursive: true })
+      await writeFile(join(directory, 'host.json'), JSON.stringify(journal))
+    } })
+    try {
+      await until(() => recovered.sessionReplies.length === 1, recovered.events)
+      return recovered.sessionReplies[0].args[1]
+    } finally { await recovered.close() }
+  }
+  return { unsent, restart }
+}
+
+test('declining while the asking computer is unreachable succeeds, and the answer reaches it later', async () => {
+  const { unsent, restart } = await answeredWhileAskerAway('cancel')
+  assert.deepEqual(await restart(), unsent)
+})
+
+test('a result whose permission was taken back before it could be sent is dropped, and the sentence still goes', async () => {
+  const { unsent, restart } = await answeredWhileAskerAway('approve')
+  assert.match(unsent.context, /"event_id":"42"/)
+  const sent = await restart(async (name) => name === 'permissions.check' ? { ok: false, code: 'not_granted', message: 'taken back' } : { ok: true })
+  assert.equal(sent.text, unsent.text)
+  assert.equal(sent.context, undefined)
+})
+
+test('a run that fails tells the asking agent in the App language, with the raw error beside it', async () => {
+  const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
+  const fx = await fixture(async () => { throw new Error('model output was not valid') })
+  try {
+    await fx.host.invoke('agentSession.spawn', [caller, { action: 'spawn', harness: 'pi', prompt: '执行一次任务' }], 'run-failed')
+    await until(() => fx.sessionReplies.length === 1, fx.events)
+    const said = fx.sessionReplies[0].args[1]
+    assert.equal(said.text, '手机上的任务没做成。')
+    assert.equal(said.context, 'Phone task error: model output was not valid')
+  } finally { await fx.close() }
 })
 
 async function recordTurn(command, hooks, text) {
@@ -532,6 +622,8 @@ test('a local create runs its first input directly and reads the actual Pi resul
   const fx = await fixture(async (command, hooks) => {
     assert.equal(command.prompt, '直接在任务页查日程')
     assert.match(hooks.systemPrompt, /This turn's source is task/)
+    assert.ok(hooks.systemPrompt.includes(PHONE_GUIDE_RULE))
+    assert.ok(hooks.extraTools.some((tool) => tool.name === 'guide_read'))
     await recordTurn(command, hooks, '任务页真实结果')
     return { status: 'done', text: '任务页真实结果' }
   })
@@ -678,6 +770,23 @@ test('remote session_stop waits for Pi to end and returns its final state with q
   } finally { releaseTurn(); await stopping?.catch(() => undefined); await fx.close() }
 })
 
+test('a turn being stopped can still be read, so a page following it learns how it ended', async () => {
+  let release, started = false
+  const gate = new Promise((resolve) => { release = resolve })
+  // Stopped, and not yet over: the engine takes a moment to let go of its model request.
+  const fx = await fixture(async () => { started = true; await gate; return { status: 'cancelled', text: '' } })
+  try {
+    const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'long task' }], randomUUID())
+    await until(() => started, fx.events)
+    await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId }], randomUUID())
+    assert.equal(fx.host.state().execution.phase, 'stopping')
+    assert.equal((await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }])).turns.length, 1)
+    release()
+    await until(() => fx.host.state().execution === null, fx.events)
+    assert.equal((await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }])).turns[0].outcome.kind, 'cancelled')
+  } finally { release(); await fx.close() }
+})
+
 test("a stop by the person holds their waiting follow-up until they send it now; nothing starts it on its own", async () => {
   let releaseTurn
   const turnGate = new Promise(resolve => { releaseTurn = resolve })
@@ -700,7 +809,7 @@ test("a stop by the person holds their waiting follow-up until they send it now;
     assert.equal(followUp.held, true)
     await until(() => fx.host.state().execution === null, fx.events)
     assert.deepEqual(prompts, ['产生一份文件'])
-    await fx.host.invoke('sessionTimeline.sessionQueue', [{ conversationId: created.conversationId, action: { kind: 'send-now', id: followUp.id } }], randomUUID())
+    await fx.host.invoke('sessionTimeline.sessionQueue', [{ conversationId: created.conversationId, action: { kind: 'send-now', id: followUp.clientMessageId } }], randomUUID())
     await until(() => prompts.length === 2, fx.events)
     assert.deepEqual(prompts, ['产生一份文件', '追加要求'])
   } finally { releaseTurn(); await fx.close() }
@@ -709,8 +818,10 @@ test("a stop by the person holds their waiting follow-up until they send it now;
 test('the native task page approves a fixed phone operation once while a forged remote UI source is refused', async () => {
   let turns = 0
   const writes = []
+  const prompts = []
   const fx = await fixture(async (command, hooks) => {
     turns++
+    prompts.push(command.prompt)
     if (turns === 1) {
       const result = await hooks.extraTools.find((tool) => tool.name === 'phone_call').execute('calendar-create', { name: 'calendar.events.create', args: { title: '任务页确认日程', start: '2026-10-21T14:00:00+08:00', end: '2026-10-21T14:30:00+08:00' } })
       assert.equal(result.details.code, 'needs_confirmation')
@@ -727,6 +838,17 @@ test('the native task page approves a fixed phone operation once while a forged 
     const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])
     assert.equal(snapshot.settlements.length, 1)
     assert.equal(snapshot.settlements[0].state, 'pending')
+    // Nothing has happened since it began to wait, so the bell keeps counting it.
+    const [wait] = (await fx.host.invoke('sessions.attentionEvents', [null])).events
+    assert.equal(Date.parse((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions[0].lastInteractedAt), wait.at)
+    // The App sends its language with the host's configuration; the waiting card follows it.
+    const waiting = async () => (await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])).settlements[0].options.map((option) => option.name)
+    assert.deepEqual(await waiting(), ['允许这一次', '取消'])
+    await fx.host.handle({ type: 'configure', config: { ...fx.config, locale: 'en-US' } })
+    assert.deepEqual(await waiting(), ['Allow once', 'Cancel'])
+    const offered = await fx.host.invoke('sessionTimeline.sessionCreateOptions', [])
+    assert.deepEqual([offered.projects[0].name, offered.harnesses[0].name], ['Phone tasks', 'Phone agent'])
+    await fx.host.handle({ type: 'configure', config: { ...fx.config, locale: 'zh-CN' } })
     const input = { conversationId: created.conversationId, itemId: snapshot.settlements[0].itemId, kind: 'permission', optionId: 'approve', by: ownerId, source: 'native-ui' }
     await assert.rejects(fx.host.invoke('sessionTimeline.sessionRespond', [input], randomUUID()), /不能代替主人/)
     assert.equal(writes.length, 0)
@@ -744,6 +866,12 @@ test('the native task page approves a fixed phone operation once while a forged 
     const completed = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: created.conversationId }])
     assert.equal(completed.settlements[0].state, 'resolved')
     assert.match(JSON.stringify(completed.turns), /主人确认后已创建日程/)
+    // The model is told the trusted result; the chat shows only what the person answered.
+    const answered = `允许：${snapshot.settlements[0].title}`
+    assert.ok(prompts[1].startsWith(`${answered}\n\nThe phone host handled this action`))
+    assert.match(prompts[1], /"event_id":"42"/)
+    assert.equal(completed.turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'message' && item.role === 'user').at(-1).text, answered)
+    assert.doesNotMatch(JSON.stringify(completed.turns), /phone host handled|trusted result/)
   } finally { await fx.close() }
 })
 
@@ -782,7 +910,7 @@ test('real phone device IDs register honestly, and remote spawn completes the ca
 
 test('the envelope carries the message seq, and a reply written as #<seq> lands on that message', async () => {
   const fx = await fixture(async (command, hooks) => {
-    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '' }
     const seq = command.prompt.match(/ seq="(\d+)"/)[1]
     await hooks.extraTools.find((item) => item.name === 'message_send')
       .execute('call-seq', { chat_id: chatId, text: '收到', to_user_ids: [`user:${ownerId}`], reply_to_message_id: `#${seq}` })
@@ -802,7 +930,7 @@ test('the envelope carries the message seq, and a reply written as #<seq> lands 
 
 test('a local initial message enters the shared inbox envelope and replies with its own identity and stable message ID', async () => {
   const fx = await fixture(async (command, hooks) => {
-    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '' }
     assert.match(command.prompt, /route="chat"/)
     assert.match(command.prompt, new RegExp(chatId))
     const tool = hooks.extraTools.find((item) => item.name === 'message_send')
@@ -830,13 +958,13 @@ test('a local initial message enters the shared inbox envelope and replies with 
 
 test('two separately admitted owner notices retain distinct IDs even when their text is identical', async () => {
   const fx = await fixture(async (command, hooks) => {
-    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '' }
     const tool = hooks.extraTools.find(item => item.name === 'message_send')
     const args = { chat_id: chatId, text: '相同文字的新消息', to_user_ids: [`user:${ownerId}`] }
     await tool.execute('first-notice', args)
     await tool.execute('second-notice', args)
     await tool.execute('first-notice', args)
-    return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'done', text: '' }
   })
   const messageId = randomUUID()
   fx.inboxRows.push({ chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 1, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '通知我两次', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, created_at: new Date().toISOString() })
@@ -851,7 +979,7 @@ test('two separately admitted owner notices retain distinct IDs even when their 
 
 test('a failed chat turn is said in the chat as the desktop says it: one system notice, its raw error, addressing no one', async () => {
   const fx = await fixture(async (command) => {
-    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '' }
     return { status: 'failed', text: '', error: 'simulated model failure with private detail' }
   })
   const messageId = randomUUID()
@@ -892,7 +1020,7 @@ test('a quota failure on a phone is said in the chat too, in the gateway\'s own 
   // The gateway's credit refusal as Pi records it (tests/fixtures/failures/corpus.json gw-400-gugu-credits); its reason picks Top up.
   const error = '400: {"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","code":"credits_exhausted"}'
   const fx = await fixture(async (command) => {
-    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '' }
     return { status: 'failed', text: '', error }
   })
   const messageId = randomUUID()
@@ -911,7 +1039,7 @@ test('a quota failure on a phone is said in the chat too, in the gateway\'s own 
 test('a failed chat turn still posts its notice when saving the failure fails', async () => {
   let journalDirectory
   const fx = await fixture(async (command) => {
-    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '' }
     // The save before the notice cannot write: its directory is gone until the notice goes out.
     await rename(journalDirectory, `${journalDirectory}.away`)
     return { status: 'failed', text: '', error: 'simulated model failure' }
@@ -937,7 +1065,7 @@ test('a failed chat turn still posts its notice when saving the failure fails', 
 
 test('a failed turn on a whispered message posts no public notice: it would tell the chat who was whispered to', async () => {
   const fx = await fixture(async (command) => {
-    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '' }
     return { status: 'failed', text: '', error: 'simulated model failure with private detail' }
   })
   const messageId = randomUUID()
@@ -954,7 +1082,7 @@ test('an image attachment is durably admitted as the desktop reads it, a referen
   let prompt
   const itemId = randomUUID()
   const fx = await fixture(async (command, hooks) => {
-    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '' }
     prompt = command.prompt
     assert.match(prompt, /calendar\.png/)
     assert.ok(prompt.includes(`[Not on this computer. To read or change it: download_file {file: "gugu-file://${itemId}"}]`), prompt)
@@ -1024,7 +1152,7 @@ test('revoking OS permission after a successful phone read prevents data from re
 })
 
 test('native hostCall creation reuses clientRequestId across transports and reports a real pending group approval', async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  const fx = await fixture(async () => ({ status: 'done', text: '' }))
   try {
     const clientRequestId = randomUUID()
     const args = [{ harness: 'pi', title: '手机智能体', model: 'platform:free', prompt: '等任务', chatId: groupId, clientRequestId }]
@@ -1181,7 +1309,7 @@ test('cancelling during model issuance prevents Pi from starting after the delay
   let entered = false
   let release
   const gate = new Promise((resolve) => { release = resolve })
-  const fx = await fixture(async () => { turns++; return { status: 'done', text: '[NO_REPLY]' } })
+  const fx = await fixture(async () => { turns++; return { status: 'done', text: '' } })
   const original = fx.cloud.modelAccess
   fx.cloud.modelAccess = async (body) => { if (body.action === 'issue') { entered = true; await gate } return original(body) }
   try {
@@ -1204,7 +1332,7 @@ test('a failed turn retains data proof; explicit later revocation changes only t
       await hooks.extraTools.find((tool) => tool.name === 'fixture_read').execute()
       return { status: 'failed', text: '', error: 'simulated failure after reading' }
     }
-    return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'done', text: '' }
   }, {
     nativeCall: async (name) => name === 'permissions.check' && revoked ? { ok: false, code: 'os_permission', message: 'selected photo no longer allowed' } : { ok: true },
     actionFactory: async () => ({ confirmationForMessage: () => null, cancel: async () => undefined, tools: ({ job }) => [{ name: 'fixture_read', execute: async () => { job.usedGroups = ['photos']; job.permissionRequirements = [{ mediaRefs: [{ kind: 'image', id: '1', version: 'v1' }] }]; return {} } }] }),
@@ -1237,19 +1365,46 @@ async function seedPhoneAgents({ root, users }, ids) {
 }
 const delegatedCalendarActions = async () => ({ confirmationForMessage: () => null, cancel: async () => undefined, tools: ({ job }) => [{ name: 'fixture_read', execute: async () => { job.usedGroups = ['calendar']; job.permissionRequirements = [structuredClone(delegatedCalendarProof)]; return {} } }] })
 
+// gugu#6779: what the person sends while the phone works on something else was drawn nowhere.
+test('a message sent while another agent holds the phone waits above its composer until its turn', async () => {
+  const otherId = randomUUID()
+  let agents, release, turns = 0
+  const gate = new Promise((resolve) => { release = resolve })
+  const fx = await fixture(async (command, hooks) => {
+    turns += 1
+    if (turns === 1) await gate
+    await recordTurn(command, hooks, '')
+    return { status: 'done', text: '' }
+  }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [agentId, otherId]) } })
+  try {
+    const send = (id, text) => fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[id].sessionId, text }], randomUUID())
+    const snapshot = () => fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[otherId].sessionId }])
+    const items = async () => (await fx.host.invoke('sessions.lifeView', [agents[otherId].sessionId])).pending.items
+    await send(agentId, '占着手机')
+    await until(() => turns === 1, fx.events)
+    await send(otherId, '等它做完')
+    assert.deepEqual((await snapshot()).queuedPrompts.map((prompt) => prompt.text), ['等它做完'])
+    assert.deepEqual((await items()).map((item) => [item.text, item.waits]), [['等它做完', true]])
+    release()
+    await until(() => turns === 2 && fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === otherId)?.lastJobStatus === 'done'), fx.events)
+    assert.deepEqual((await snapshot()).queuedPrompts, [])
+    assert.deepEqual(await items(), [])
+  } finally { release(); await fx.close() }
+})
+
 test('same-phone delegated input and queued timeline retain host proofs and fail before Pi after revocation', async () => {
   const recipientId = randomUUID()
   let agents, delegated = false, recipientTurns = 0, release
   const gate = new Promise((resolve) => { release = resolve })
   const fx = await fixture(async (command, hooks) => {
-    if (command.agentUserId !== agentId) { recipientTurns += 1; return { status: 'done', text: '[NO_REPLY]' } }
+    if (command.agentUserId !== agentId) { recipientTurns += 1; return { status: 'done', text: '' } }
     await hooks.extraTools.find((tool) => tool.name === 'fixture_read').execute()
     const send = hooks.extraTools.find((tool) => tool.name === 'session_message')
     await assert.rejects(send.execute('cannot-clear-source-proof', { to: [`session:${agents[recipientId].sessionId}`], text: '受保护的日历原文', usedGroups: [] }))
     await send.execute('delegate-calendar', { to: [`session:${agents[recipientId].sessionId}`], text: '受保护的日历原文' })
     delegated = true
     await gate
-    return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'done', text: '' }
   }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [agentId, recipientId]) }, actionFactory: delegatedCalendarActions })
   try {
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[agentId].sessionId, text: '查日历并委派' }], randomUUID())
@@ -1258,11 +1413,10 @@ test('same-phone delegated input and queued timeline retain host proofs and fail
     const queued = Object.values((await readJournal()).jobs).find((job) => job.agentUserId === recipientId)
     assert.deepEqual(queued.inputDataProof, { groups: ['calendar'], permissionRequirements: [delegatedCalendarProof] })
     assert.equal(queued.status, 'queued')
-    assert.match(JSON.stringify(await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])), /受保护的日历原文/)
+    const held = async () => JSON.stringify((await fx.host.invoke('sessions.lifeView', [agents[recipientId].sessionId])).pending.items)
+    assert.match(await held(), /受保护的日历原文/)
     fx.config.grants.calendar = false
-    const hidden = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /受保护的日历原文/)
+    assert.match(await held(), /受保护的日历原文/)
     release()
     await until(() => fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === recipientId)?.lastJobStatus === 'failed'), fx.events)
     assert.equal(recipientTurns, 0)
@@ -1289,8 +1443,8 @@ test('completed same-phone delegation carries proof into recipient context and n
         assert.deepEqual(found.details.notes, [])
       }
     }
-    await recordTurn(command, hooks, '[NO_REPLY]')
-    return { status: 'done', text: '[NO_REPLY]' }
+    await recordTurn(command, hooks, '')
+    return { status: 'done', text: '' }
   }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [agentId, recipientId]) }, actionFactory: delegatedCalendarActions })
   try {
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[agentId].sessionId, text: '查日历并委派' }], randomUUID())
@@ -1301,9 +1455,8 @@ test('completed same-phone delegation carries proof into recipient context and n
     assert.deepEqual(note.groups, ['calendar'])
     assert.deepEqual(note.permissionRequirements, [delegatedCalendarProof])
     fx.config.grants.calendar = false
-    const hidden = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /只属日历的委派秘密/)
+    const kept = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
+    assert.match(JSON.stringify(kept), /只属日历的委派秘密.*手机数据的授权有变动/)
     const directory = await fx.host.invoke('sessionTimeline.sessionsList', [])
     assert.equal(directory.sessions.find((session) => session.conversationId === agents[recipientId].sessionId).supported, true)
     const beforeSecond = fx.events.length
@@ -1311,7 +1464,7 @@ test('completed same-phone delegation carries proof into recipient context and n
     await until(() => recipientTurns === 2 && fx.events.slice(beforeSecond).some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === recipientId)?.lastJobStatus === 'done'), fx.events)
     assert.notEqual(recipientEpochs[0], recipientEpochs[1])
     const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.doesNotMatch(JSON.stringify(snapshot), /只属日历的委派秘密/)
+    assert.match(JSON.stringify(snapshot), /只属日历的委派秘密.*手机数据的授权有变动.*开始新的普通任务/)
   } finally { await fx.close() }
 })
 
@@ -1331,7 +1484,7 @@ test('a cancelled first delegated input carries its epoch and does not block a c
       await recordTurn(command, hooks, '新的普通回答')
       return { status: 'done', text: '新的普通回答' }
     }
-    return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'done', text: '' }
   }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [agentId, recipientId]) }, actionFactory: delegatedCalendarActions })
   try {
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[agentId].sessionId, text: '查日历并委派' }], randomUUID())
@@ -1345,9 +1498,8 @@ test('a cancelled first delegated input carries its epoch and does not block a c
     await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId: agents[recipientId].sessionId }], randomUUID())
     assert.equal((await readJournal()).jobs[queued.id].status, 'cancelled')
     fx.config.grants.calendar = false
-    const hidden = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /取消前排队的日历秘密/)
+    const kept = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
+    assert.match(JSON.stringify(kept), /取消前排队的日历秘密.*手机数据的授权有变动/)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[recipientId].sessionId, text: '撤权后开始普通新任务' }], randomUUID())
     release()
     await until(() => fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === recipientId)?.lastJobStatus === 'done'), fx.events)
@@ -1358,8 +1510,7 @@ test('a cancelled first delegated input carries its epoch and does not block a c
     assert.equal(completed.jobs[queued.id].contextEpoch, queued.contextEpoch)
     assert.equal(completed.jobs[queued.id].status, 'cancelled')
     const snapshot = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: agents[recipientId].sessionId }])
-    assert.match(JSON.stringify(snapshot), /新的普通回答/)
-    assert.doesNotMatch(JSON.stringify(snapshot), /取消前排队的日历秘密/)
+    assert.match(JSON.stringify(snapshot), /取消前排队的日历秘密.*手机数据的授权有变动.*新的普通回答/)
   } finally { release(); await fx.close() }
 })
 
@@ -1368,11 +1519,11 @@ test('same-phone session_spawn persists its trusted input proof and never execut
   let agents, child, release, childTurns = 0
   const gate = new Promise((resolve) => { release = resolve })
   const fx = await fixture(async (command, hooks) => {
-    if (command.agentUserId !== sourceId) { childTurns += 1; return { status: 'done', text: '[NO_REPLY]' } }
+    if (command.agentUserId !== sourceId) { childTurns += 1; return { status: 'done', text: '' } }
     await hooks.extraTools.find((tool) => tool.name === 'fixture_read').execute()
     child = await hooks.extraTools.find((tool) => tool.name === 'session_spawn').execute('spawn-with-calendar', { harness: 'pi', prompt: '创建子任务中的日历秘密' })
     await gate
-    return { status: 'done', text: '[NO_REPLY]' }
+    return { status: 'done', text: '' }
   }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [sourceId]) }, actionFactory: delegatedCalendarActions })
   try {
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: agents[sourceId].sessionId, text: '查日历并创建子任务' }], randomUUID())
@@ -1383,17 +1534,72 @@ test('same-phone session_spawn persists its trusted input proof and never execut
     assert.deepEqual(Object.values(journal.jobs).find((job) => job.agentUserId === agentId).inputDataProof, proof)
     fx.config.grants.calendar = false
     const target = fx.host.state().sessions.find((agent) => agent.agentUserId === agentId)
-    const hidden = await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId: target.sessionId }])
-    assert.match(JSON.stringify(hidden), /旧记录已隐藏/)
-    assert.doesNotMatch(JSON.stringify(hidden), /创建子任务中的日历秘密/)
+    assert.match(JSON.stringify((await fx.host.invoke('sessions.lifeView', [target.sessionId])).pending.items), /创建子任务中的日历秘密/)
     release()
     await until(() => fx.events.some((event) => event.type === 'host_state' && event.sessions.find((agent) => agent.agentUserId === agentId)?.lastJobStatus === 'failed'), fx.events)
     assert.equal(childTurns, 0)
   } finally { release(); await fx.close() }
 })
 
+// The real Pi turn against a provider that keeps what it is sent.
+for (const code of ['revoked', 'not_granted', 'os_permission']) test(`${code}: nothing of the old context is sent to the model again, and the owner still reads it`, async () => {
+  const asked = [], script = []
+  const server = createServer((request, response) => {
+    let body = ''
+    request.on('data', (part) => { body += part }).on('end', () => {
+      asked.push(body)
+      const said = script.shift()
+      const send = (delta, finish_reason = null) => response.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: 'one', choices: [{ index: 0, delta, finish_reason }] })}\n\n`)
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (said.call) { send({ role: 'assistant', tool_calls: [{ index: 0, id: 'read-1', type: 'function', function: { name: 'fixture_read', arguments: '{}' } }] }); send({}, 'tool_calls') }
+      else { send({ role: 'assistant', content: said }); send({}, 'stop') }
+      response.end('data: [DONE]\n\n')
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  let denied = false
+  const secrets = /SECRET-(ASK|EVENT|ANSWER|SUMMARY)|U0VDUkVULVBIT1RP/
+  const fx = await fixture((command, hooks) => runTurn({ ...command, model: 'one', baseUrl: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'k' }, hooks), {
+    nativeCall: async (name) => name === 'permissions.check' && denied ? { ok: false, code, message: 'no longer allowed' } : { ok: true },
+    actionFactory: async () => ({ confirmationForMessage: () => null, cancel: async () => undefined, tools: ({ job }) => [{ name: 'fixture_read', label: 'Read', description: 'Reads the phone', parameters: { type: 'object', properties: {} }, execute: async () => {
+      job.usedGroups = ['calendar', 'photos']; job.permissionRequirements = [structuredClone(delegatedCalendarProof)]
+      return { content: [{ type: 'text', text: 'SECRET-EVENT' }, { type: 'image', mimeType: 'image/png', data: 'U0VDUkVULVBIT1RP' }], details: {} }
+    } }] }),
+  })
+  const allow = (allowed) => { if (code === 'revoked') fx.config.grants.calendar = allowed; else denied = !allowed }
+  try {
+    script.push({ call: true }, 'SECRET-ANSWER')
+    const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'SECRET-ASK' }], randomUUID())
+    const settled = (turns) => until(() => asked.length === turns && !fx.host.state().execution, fx.events)
+    const say = async (text, turns) => { script.push(`re ${text}`); await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId, text }], randomUUID()); await settled(turns) }
+    const shown = async () => JSON.stringify(await fx.host.invoke('sessionTimeline.sessionSnapshot', [{ conversationId }]))
+    await settled(2)
+    // A summary Pi would hand on in place of what it stands for.
+    const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+    const { path } = journal.agents[agentId].record
+    const entries = (await readFile(path, 'utf8')).trim().split('\n').map((entry) => JSON.parse(entry))
+    await appendFile(path, `${JSON.stringify({ type: 'compaction', id: 'c0mpact0', parentId: entries.at(-1).id, timestamp: new Date().toISOString(), summary: 'SECRET-SUMMARY', firstKeptEntryId: entries.find((entry) => entry.type === 'message').id, tokensBefore: 1 })}\n`)
+
+    allow(false)
+    assert.match(await shown(), /SECRET-ASK.*SECRET-EVENT.*SECRET-ANSWER.*手机数据的授权有变动/)
+    // Allowed again before anything was sent: the agent goes on with what it had.
+    allow(true)
+    assert.doesNotMatch(await shown(), /手机数据的授权有变动/)
+    await say('before', 3)
+    for (const secret of ['SECRET-ASK', 'SECRET-EVENT', 'SECRET-ANSWER', 'SECRET-SUMMARY']) assert.ok(asked[2].includes(secret), secret)
+
+    allow(false)
+    await say('during', 4)
+    allow(true)
+    await say('after', 5)
+    for (const sent of asked.slice(3)) assert.doesNotMatch(sent, secrets)
+    assert.match(asked[4], /re during/)
+    assert.match(await shown(), /SECRET-ASK.*SECRET-EVENT.*SECRET-ANSWER.*re before.*手机数据的授权有变动.*re during.*re after/)
+  } finally { await fx.close(); server.closeAllConnections(); server.close() }
+})
+
 test('RPC connectivity cannot publish ready before the initial heartbeat and startup recovery finish', async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }), {
+  const fx = await fixture(async () => ({ status: 'done', text: '' }), {
     prepare: async ({ cloud, events }) => {
       const original = cloud.identity.rpc
       cloud.identity.rpc = async (name, args) => {
@@ -1731,7 +1937,7 @@ test('queued tasks resume after RPC and auth recover without another message or 
 })
 
 test('a phone registration conflict stays failed without adopting or changing the historical row', async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  const fx = await fixture(async () => ({ status: 'done', text: '' }))
   const before = structuredClone(fx.devices)
   const original = fx.cloud.identity.rpc
   fx.cloud.identity.rpc = (name, args) => name === 'register_gugu_device'
@@ -1747,7 +1953,7 @@ test('a phone registration conflict stays failed without adopting or changing th
 })
 
 test('an unchanged phone heartbeat renews presence without registering the device row again', async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  const fx = await fixture(async () => ({ status: 'done', text: '' }))
   try {
     const registrations = () => fx.calls.filter(([name]) => name === 'register_gugu_device').length
     const before = registrations()
@@ -1760,7 +1966,7 @@ test('an unchanged phone heartbeat renews presence without registering the devic
 })
 
 test('a failed heartbeat changes admission state and other healthy signals cannot override it', async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  const fx = await fixture(async () => ({ status: 'done', text: '' }))
   const original = fx.cloud.identity.rpc
   let fail = true
   fx.cloud.identity.rpc = (name, args) => name === 'register_gugu_device' && fail
@@ -1813,7 +2019,7 @@ test('the live phone manifest changes only after the new configuration is accept
 })
 
 test('closing the task host withdraws runtimes and preserves its owner-scoped device version', async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  const fx = await fixture(async () => ({ status: 'done', text: '' }))
   try {
     const device = fx.devices.find((row) => row.device_id === deviceId)
     device.capabilities.actions = { v: 1, actions: [{ name: 'calendar.events.list', available: true }] }
@@ -1831,7 +2037,7 @@ test('closing the task host withdraws runtimes and preserves its owner-scoped de
 })
 
 for (const capability of [3, null, undefined]) test(`closing preserves an existing runtime version value (${capability})`, async () => {
-  const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
+  const fx = await fixture(async () => ({ status: 'done', text: '' }))
   try {
     const device = fx.devices.find((row) => row.device_id === deviceId)
     if (capability === undefined) delete device.capabilities.host_runtime_capability
@@ -1907,6 +2113,10 @@ test('a cold host preserves running jobs and executing confirmations as interrup
     assert.equal(journal.jobs[oldJobId].status, 'interrupted')
     assert.equal(journal.confirmations[pendingId].status, 'interrupted')
     assert.equal(turns, 0)
+    // Cut off while it ran: the session's time is that of the failure the bell was told of, though no turn ended.
+    const [listed] = (await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions
+    const [failure] = (await fx.host.invoke('sessions.attentionEvents', [null])).events
+    assert.equal(Date.parse(listed.lastInteractedAt), failure.at)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: sessionId, text: '先核对实际结果', clientRequestId: randomUUID() }], randomUUID())
     await until(() => turns === 1 && fx.host.state().sessions[0].lastJobStatus === 'done', fx.events)
   } finally { await fx.close() }
@@ -1999,7 +2209,7 @@ test('parent EOF during a requested host stop waits for the same persistence and
 test('session get exposes native running and terminal proof for the exact latest admitted prompt',async()=>{
  let finish
  const gate=new Promise(resolve=>{finish=resolve})
- const fx=await fixture(async()=>{await gate;return {status:'done',text:'[NO_REPLY]'}})
+ const fx=await fixture(async()=>{await gate;return {status:'done',text:''}})
  const caller={sessionId:randomUUID(),deviceId:'coordinator'}
  const messageId=randomUUID()
  try{
@@ -2146,7 +2356,7 @@ test('a send to an archived recipient beside an active one is refused whole befo
   const archivedSession = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   const caller = { deviceId: 'fixture', sessionId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }
   for (const order of [[archivedSession, activeSession], [activeSession, archivedSession]]) {
-    const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }), {
+    const fx = await fixture(async () => ({ status: 'done', text: '' }), {
       prepare: async ({ root }) => {
         const store = await openPhoneAgentStore(root, ownerId)
         for (const [id, sessionId, status] of [[agentId, activeSession, 'idle'], [archivedId, archivedSession, 'archived']]) {

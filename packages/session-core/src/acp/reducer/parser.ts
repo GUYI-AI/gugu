@@ -39,7 +39,7 @@ export class AcpTranscriptParser {
     this.deps = { ...deps };
   }
 
-  /** #980 接回时没有重放:回合从宿主给的序号接着数(见 `ReducerDeps.turnIndexBase`)。 */
+  /** See `ReducerDeps.turnIndexBase`. */
   setTurnIndexBase(base: number): void {
     this.deps = { ...this.deps, turnIndexBase: base };
   }
@@ -81,17 +81,28 @@ export class AcpTranscriptParser {
   /**
    * Native rows can finish individual parts of the same assistant message. The last boundary names
    * that message even when its row carried no visible content (an empty final thinking fragment).
+   * After a failure its harness may try again from (`retries`), what the agent does next is that turn going on;
+   * a compaction there is drawn in it and leaves it failed: the harness may stop after making room.
    */
-  pushRecordEvent(event: NormalizedEvent, at: number, boundaryMessageId: string | null, turn?: { key: string; opens: boolean }): void {
+  pushRecordEvent(event: NormalizedEvent, at: number, boundary: { messageId: string | null; retries: boolean }, turn?: { key: string; opens: boolean }): void {
     const { committed, active } = this.state.transcript;
     const last = committed.at(-1);
     const messageId = event.kind === 'thinking' || (event.kind === 'message' && event.role === 'assistant')
       ? event.messageId : null;
-    if (!active && last && messageId !== null && messageId === boundaryMessageId) {
+    const triedAgain = !active && boundary.retries && last?.outcome?.kind === 'error' && (messageId !== null || event.kind === 'tool_call' || event.kind === 'compaction');
+    if (!active && last && (triedAgain || (messageId !== null && messageId === boundary.messageId))) {
       // Preserve the turn/item identities; its next native boundary supplies the final outcome/time.
-      this.state = { ...this.state, transcript: { committed: committed.slice(0, -1), active: last } };
+      this.state = { ...this.state, transcript: { committed: committed.slice(0, -1), active: triedAgain ? { ...last, outcome: undefined } : last } };
     }
     this.state = reduce(this.state, { kind: 'event', event, at, ...(turn ? { turnKey: turn.key, opens: turn.opens } : {}) }, this.deps);
+    if (triedAgain && event.kind === 'compaction') this.settleTurn(last!.outcome!, at);
+  }
+
+  /** The last turn failed and its harness tries again: that turn goes on. */
+  goOnAfterFailure(): void {
+    const { committed, active } = this.state.transcript;
+    const last = committed.at(-1);
+    if (!active && last?.outcome?.kind === 'error') this.state = { ...this.state, transcript: { committed: committed.slice(0, -1), active: { ...last, outcome: undefined } } };
   }
 
   hasEntity(event: NormalizedEvent): boolean {

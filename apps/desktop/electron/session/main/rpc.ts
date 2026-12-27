@@ -4,7 +4,6 @@ import { agentSessionController } from './core/sessions/agent-session-controller
 import { appController } from './core/app/controller';
 import { automationsController } from './core/automations/controller';
 import { browserController } from './core/browser/controller';
-import { withDesktopBrowser, type BrowserDesktopProcedures } from './core/browser/desktop-browser-host';
 import { sessionController } from './core/sessions/controller';
 import { editorBufferController } from './core/editor/controller';
 import { appLabel, appMcpServers, appMcpTools, appsController, enabledAppSkills } from './core/apps/library-contributions';
@@ -84,14 +83,6 @@ export const rpcRouter = createRPCRouter({
   }),
 });
 
-/**
- * The router a host registers: `rpcRouter`, plus the desktop's browser procedures where this host's entry provided them
- * (desktop-browser-host.ts). The one place a host's capabilities shape its router.
- */
-export function hostRpcRouter(): RpcRouter {
-  return withDesktopBrowser(rpcRouter) as RpcRouter;
-}
-
 type DesktopRequest<Handler> = Handler extends (event: never, ...args: infer Payload) => infer Result
   ? (...args: Payload) => Result : never;
 type DesktopRequests = {
@@ -101,4 +92,4 @@ type DesktopRequests = {
   'device-actions:open-system-settings': (url: string) => Promise<boolean>;
   'server-ssh-install:info': () => import('../../../shared/server-ssh-install').ServerSshInstallInfo;
 };
-export type RpcRouter<Runtime extends 'session' | 'desktop' = 'session'> = typeof rpcRouter & { browser: BrowserDesktopProcedures } & (Runtime extends 'desktop' ? DesktopRequests : unknown);
+export type RpcRouter<Runtime extends 'session' | 'desktop' = 'session'> = typeof rpcRouter & (Runtime extends 'desktop' ? DesktopRequests : unknown);

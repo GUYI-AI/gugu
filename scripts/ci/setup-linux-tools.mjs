@@ -3,9 +3,8 @@ import { createHash } from 'node:crypto'
 import { appendFile, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync } from 'node:zlib'
 
-const profiles = { unit: ['ripgrep'], desktop: ['tmux'], android: [], media: ['ffmpeg', 'ffprobe'] }
+const profiles = { unit: ['ripgrep'], desktop: [], android: [] }
 
 // Cache only source archives. Verify even cache hits, and extract fresh executables for each job.
 export async function verifiedArchive(tool, cache, fetchArchive = fetch) {
@@ -29,22 +28,18 @@ export async function setupLinuxTools(profile, env = process.env) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '../..')
   const lock = JSON.parse(await readFile(join(root, 'scripts/ci/linux-tools.json'), 'utf8'))
   const cache = join(root, '.ci-cache/linux-tool-archives', profile)
-  // FFprobe must be a sibling of FFmpeg: the native color-metadata regression resolves it there.
   const directory = join(env.RUNNER_TEMP, 'gugu-linux-tools', profile)
   await rm(directory, { recursive: true, force: true })
   await mkdir(directory, { recursive: true })
   const paths = []
   for (const name of profiles[profile]) {
-    const tool = lock[name], bytes = await verifiedArchive(tool, cache)
-    if (tool.format === 'gzip') await writeFile(join(directory, tool.binaries[0]), gunzipSync(bytes))
-    else {
-      const archive = join(cache, tool.sha256)
-      execFileSync('tar', ['-xf', archive, '--strip-components=1', '-C', directory])
-    }
+    const tool = lock[name]
+    await verifiedArchive(tool, cache)
+    execFileSync('tar', ['-xf', join(cache, tool.sha256), '--strip-components=1', '-C', directory])
     for (const binary of tool.binaries) {
       const path = join(directory, binary)
       await chmod(path, 0o755)
-      execFileSync(path, [name === 'tmux' ? '-V' : name.startsWith('ff') ? '-version' : '--version'], { stdio: 'inherit' })
+      execFileSync(path, ['--version'], { stdio: 'inherit' })
       paths.push(dirname(path))
     }
     console.log(`${name}: verified ${tool.sha256} from ${tool.url}`)

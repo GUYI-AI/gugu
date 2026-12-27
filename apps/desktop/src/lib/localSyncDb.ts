@@ -455,7 +455,7 @@ function normalizeLegacyRows(rows: Map<string, unknown[]>, oldVersion: 1 | 2): R
     const value = displayIdentityFromRow({
       id, type, display_name: requiredString(raw.display_name, 'profile.display_name'),
       avatar: optionalString(raw.avatar, 'profile.avatar'), gugu_number: guguNumber,
-      bio: null, owner_user_id: null, agent_public: null, desired_status: null,
+      bio: null, owner_user_id: null, desired_status: null,
       device_id: null, category: null, is_official: null, local_path: null,
       created_at: null, updated_at: null,
     })

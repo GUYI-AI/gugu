@@ -20,8 +20,8 @@ server.produce(
 );
 ```
 
-The update carries `mutationIds: ['example-add-task']`. A replica can resolve
-`waitForMutation('example-add-task')` when its local model applies that update.
+The update carries `mutationIds: ['example-add-task']`. A `ReplicaState` passes
+those ids to `onChange` when it applies that update.
 
 ## Hosts and Context
 
@@ -61,49 +61,21 @@ type LiveMutationResult<D, E> =
 The `data.data` value is the domain result. `data.cursors` tells the client which
 live model bindings need to catch up.
 
-## Client Settling
+## Sending From A Client
 
-`LiveModelReplica.acquire(key)` returns a `ReplicaInstance` for one group key. Its
-mutation methods call the live model client handle and then settle against the local
-`ReplicaState`s.
-
-Group mutation methods return `{ result, settled }`:
+A live model client handle sends a mutation with `mutate(name, envelope)`:
 
 ```ts
-const sessions = createLiveModelReplica(api.session, contractClient.session);
-const lease = sessions.acquire({ sessionId: 'demo' });
-const session = await lease.ready();
-
-const added = await session.mutations.addNote({ text: 'Typed client mutation' });
-await added.settled;
-await lease.release();
-await sessions.dispose();
-```
-
-`settled` waits for every cursor in the mutation result. For each cursor entry,
-it resolves when either:
-
-- the matching binding applies an update tagged with the mutation id, or
-- the matching binding reaches the returned cursor.
-
-This lets UI code safely read live client snapshots after `await settled`.
-
-## Group Contract Mutations
-
-The API layer integrates mutations through `liveModel()` member
-mutations. Each group mutation becomes a client method:
-
-```ts
-const updated = await session.mutations.setTitle({ title: 'Grouped wire' }, {
+const result = await contractClient.session.mutate('setTitle', {
+  key: { sessionId: 'demo' },
+  input: { title: 'Grouped wire' },
   mutationId: 'custom-mutation',
 });
-await updated.settled;
 ```
 
-If no id is provided, the replica mutation helper generates one with
-`createMutationId()`.
-Explicit ids are useful for optimistic previews, where the preview and server
-mutation must share the same confirmation id.
+If no id is provided, the client generates one with `createMutationId()`. A
+`ReplicaState` following a touched member has observed the mutation once its
+`onChange` metadata lists that id.
 
 ## Idempotency and Retries
 
@@ -130,10 +102,11 @@ The client retries `DISCONNECTED` mutation calls with the same `mutationId` by
 default:
 
 ```ts
-await session.addNote(input, {
-  mutationId: 'add-note-1',
-  retry: { maxRetries: 1 },
-});
+await contractClient.session.mutate(
+  'addNote',
+  { key, input, mutationId: 'add-note-1' },
+  { retry: { maxRetries: 1 } }
+);
 ```
 
 Set `retry: false` to disable retries for a specific call. Retries never happen
@@ -144,6 +117,6 @@ within one server process lifetime, not durable exactly-once semantics. If a
 mutation has durable side effects such as database writes, store the
 `mutationId` in that domain layer too.
 
-Use `procedure()` for API calls that do not need live model cursor settling.
+Use `procedure()` for API calls that do not update live models.
 `mutation()` is only valid as a member of `liveModel().mutations`
 in the contract API.

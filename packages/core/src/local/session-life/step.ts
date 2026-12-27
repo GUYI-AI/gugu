@@ -219,13 +219,15 @@ function goesWhileBusy(state: Ready, q: PendingView, seq: Seq): boolean {
   return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq) || !!q.eager?.includes(seq))
 }
 
-/** A waiting row goes out when the agent is idle; an inserted row goes first, and in mid-reply where the harness takes it.
- * Rows a stop holds stay; the hold lets go once none of them is left. */
+/** A waiting row goes out when the agent is idle; an inserted row overtakes what waits, and goes in mid-reply where the
+ * harness takes it. It never overtakes an `opening` row (sent before it, still waiting only for the session to start): that
+ * one opens the turn the insert goes into. Rows a stop holds stay; the hold lets go once none of them is left. */
 function pump(state: Ready, q: PendingView): Transition {
   const hold = state.hold !== null && q.queued.some(row => heldRow(state.hold, q, row)) ? state.hold : null
   const ready = (row: Seq | null) => row !== null && !q.editing?.includes(row) ? row : null
+  const goesFirst = (row: Seq) => (!!q.inserted?.includes(row) && ready(row) !== null) || (!!q.opening?.includes(row) && !heldRow(hold, q, row))
   const seq = state.agent === 'idle'
-    ? q.queued.find(row => q.inserted?.includes(row) && ready(row) !== null) ?? ready(q.queued.find(row => !heldRow(hold, q, row)) ?? null)
+    ? ready(q.queued.find(goesFirst) ?? q.queued.find(row => !heldRow(hold, q, row)) ?? null)
     : q.queued.find(row => goesWhileBusy(state, q, row) && !heldRow(hold, q, row)) ?? null
   const released: Effect[] = hold === state.hold ? [] : [{ e: 'write-hold', hold: null }]
   return [seal({ ...state, hold, admission: seq === null ? { kind: 'free' } : { kind: 'awaiting', seq, idleSeen: false } }),

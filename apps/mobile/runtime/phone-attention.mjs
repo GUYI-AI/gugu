@@ -18,6 +18,15 @@ export function enterAttention(state, agent, status) {
     { event_id: randomUUID(), seq: state.attentionSeq, at, session_id: agent.sessionId, status, detail: status === 'needs_user' ? 'question' : null, unseen: true }]
 }
 
+/**
+ * When the agent went into the failure or wait it is still in, from that row of the log: the session's time while it stays
+ * there, as a computer host reports it. The bell matches its entry by it (an error: the same time; a wait: nothing later).
+ */
+export function attentionSince(state, agent) {
+  const row = state.attention?.findLast(event => event.session_id === agent.sessionId)
+  return row && row.status === agent.status ? new Date(row.at).toISOString() : null
+}
+
 /** `sessions.attentionEvents(after)`: the page after `after` (null: the last 7 days), with each session's name and agent now. */
 export function attentionEvents(store, after) {
   const high = store.state.attentionSeq ?? 0

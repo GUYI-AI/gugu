@@ -8,10 +8,9 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
-import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
-import { deriveMessageSendState, deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
+import { deriveMessageSendState, deriveReadReceipt, stillWaitingAgents, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { TopicAttention } from './GroupTopicsRows'
@@ -28,6 +27,8 @@ import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
 import { MessageSenderProvider } from './MessageSenderProvider'
 import { MessageBubble } from './MessageBubble'
+import { SelectionCheckbox } from '../contacts/ContactSearch'
+import './messageSelect.css'
 import { MessageStars } from './MessageStarButton'
 import { AgentFloodSystemNotice } from './AgentFloodSystemNotice'
 import { MemberJoinNotice, type MentionTarget } from '../groups/MemberJoinNotice'
@@ -41,7 +42,6 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { useLinkHome } from './messageLink'
-import { useGroupBotMap } from './useGroupBots'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
 // #1163 perf — 在父层为单条消息预算「发送/已读态」(primitive 字符串)，下传给 memo 化的 MessageBubble，
@@ -76,7 +76,6 @@ function computeReadReceipt(
   return { read: receipt.readCount, total: receipt.totalRecipients }
 }
 
-// @@@multi-select (#988) — 多选行首勾选框，沿用 ForwardMessageDialog 的圆形勾选样式（--primary / --accent-tint-row）。
 
 
 /**
@@ -108,7 +107,6 @@ export interface MessageListRowProps {
   memberReadSeqs: Record<string, number>
   showReadReceipts?: boolean
   /** My messages an agent has not taken yet (useMessageDelivery): their bubbles say so until it reads them. */
-  deliveryWaits: ReadonlyMap<string, HeldMessage>
   /** Who each of my messages is for (useMessageDelivery): denominators of its read receipt. */
   recipientFacts: MessageRecipientFacts
   // 私聊/AI 没有 thread surface；群聊 thread 由右侧 panel 承载。
@@ -146,32 +144,6 @@ export interface MessageListRowProps {
 // "react-virtuoso: Zero-sized element" console error（#2186），故该行类型随 #1671 的契约一并移除。
 export type ChatListRowItem = { type: 'message'; message: MessageItem; newFeedback?: boolean; question?: boolean }
 
-const SelectionCheckbox = ({ checked }: { checked: boolean }) => (
-  <div
-    aria-checked={checked}
-    role="checkbox"
-    style={{
-      width: 18,
-      height: 18,
-      borderRadius: 'var(--radius-circle)',
-      flexShrink: 0,
-      border: checked ? '2px solid var(--primary)' : '2px solid var(--border-subtle)',
-      background: checked ? 'var(--primary)' : 'var(--bg-transparent)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      transition: 'background var(--transition-fast), color var(--transition-fast)',
-    }}
-  >
-    {checked && (
-      <svg width="10" height="8" viewBox="0 0 10 8" fill="none" aria-hidden="true">
-        <path d="M1 4l3 3 5-6" stroke="var(--card)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )}
-  </div>
-)
-const SELECT_ROW_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', cursor: 'pointer' }
-const SELECT_BUBBLE_STYLE: CSSProperties = { flex: 1, minWidth: 0, pointerEvents: 'none' }
 type Handlers = Pick<MessageListRowProps, 'onReaction' | 'onQuote' | 'onForward' | 'onDelete' | 'onToggleSelect'> & {
   onVisible: (msg: MessageItem) => void
   /** Read at the moment of a click: a selection change re-renders the rows it flips, not the album's other files. */
@@ -225,7 +197,7 @@ type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 // message arriving, a read receipt or a member's status re-renders the rows it concerns, not every mounted row.
 const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
-function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>, bots: ReadonlySet<string>): Map<string, RowView> {
+function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>): Map<string, RowView> {
   const views = new Map<string, RowView>()
   // Every phone conversation draws today's first normal message with its bubble clock only.
   const phoneToday = props.mobile ? new Date() : undefined
@@ -250,8 +222,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
       groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: !!nextRow.newFeedback || shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
-      // A bot is never 「未送达」: no instance holds it, it reads when it connects (gugu-dev#2745).
-      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.filter((agentId) => !bots.has(agentId) && props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
+      undeliveredTo: stillWaitingAgents(msg).filter((agentId) => props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
@@ -328,6 +299,12 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
   const { isRoomChat, selectMode, bubbleMemberProfiles } = shared
+  // The menu's 「多选」 press reaches this row too (a portal's events rise through its React parent): only a press on the row itself picks it.
+  const pickRow = (event: MouseEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target as Node)) return
+    if (whole) whole.toggle(isSelected)
+    else handlers.onToggleSelect(msg.id)
+  }
   const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种是 agent 自己的气泡(AgentReplyFailureBody)
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
@@ -397,18 +374,18 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
           全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
           @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
           外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
-      {!selectMode && view.agentFloodNotice ? (
-        <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} />
-      ) : !selectMode && notice?.kind === 'member-joined' ? (
-        <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />
+      {/* A system notice is not a message to pick: while picking it looks as ever, and its buttons and names are inert. */}
+      {view.agentFloodNotice ? (
+        <div inert={selectMode || undefined}><AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} /></div>
+      ) : notice?.kind === 'member-joined' ? (
+        <div inert={selectMode || undefined}><MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} /></div>
       ) : (
         <div
-          data-message-select-row={selectMode ? msg.id : undefined}
-          onClick={selectMode ? () => whole ? whole.toggle(isSelected) : handlers.onToggleSelect(msg.id) : undefined}
-          style={selectMode ? { ...SELECT_ROW_STYLE, background: isSelected ? 'var(--accent-tint-row)' : undefined } : undefined}
+          data-message-select-row={selectMode ? msg.id : undefined} data-mine={selectMode && msg.is_mine ? '' : undefined}
+          onClick={selectMode ? pickRow : undefined}
         >
-          {selectMode && <SelectionCheckbox checked={isSelected} />}
-          <div style={selectMode ? SELECT_BUBBLE_STYLE : undefined}>{bubble}</div>
+          {selectMode && <div className="gg-message-select-tick" role="checkbox" aria-checked={isSelected}><SelectionCheckbox checked={isSelected} /></div>}
+          <div data-select-body="">{bubble}</div>
           {view.question && !selectMode && !shared.readOnly && <SupportReplies message={msg} mobile={shared.mobile} />}
         </div>
       )}
@@ -575,9 +552,6 @@ export function MessageList({
   // A member's profile object stays the same while its fields do: a status flip re-renders that sender's rows only.
   const memberProfiles = useStructurallyShared(rowProps.memberProfiles)
   const quoteIds = useMemo(() => visibleReplyQuoteIds(rowProps.messages), [rowProps.messages])
-  // The group's bots (gugu-dev#2745): never named as undelivered under a bubble.
-  const botKey = [...useGroupBotMap(rowProps.messages[0]?.chat_id ?? null).keys()].sort().join(',')
-  const botIds = useMemo((): ReadonlySet<string> => new Set(botKey ? botKey.split(',') : []), [botKey])
   const [rowStore] = useState(() => createSelectStore<ListView>({ rows: new Map(), shared: null as unknown as ListShared }))
   const currentRows = useCallback(() => rowStore.get().rows, [rowStore])
   const held = useMessageFigureRows(contentRef, scope, accountId, shown, currentRows)
@@ -586,9 +560,9 @@ export function MessageList({
     bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers, readOnly,
   })
   const listView = useMemo<ListView>(() => ({
-    rows: holdMessageFigureViews(rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, currentRows(), botIds), currentRows(), held, rowProps.messages),
+    rows: holdMessageFigureViews(rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, currentRows()), currentRows(), held, rowProps.messages),
     shared,
-  }), [albums, memberProfiles, quoteIds, rowProps, currentRows, held, rows, shared, botIds])
+  }), [albums, memberProfiles, quoteIds, rowProps, currentRows, held, rows, shared])
   rowStore.publish(listView)
   useLayoutEffect(() => { rowStore.notify() }, [listView, rowStore])
   // The rows already seen are reported again when what decides whether a read counts changes: the window coming back to the

@@ -3,12 +3,13 @@
  * 更多, every label whole (wrapped, never cut), the panel within the screen. Before, they were a column of
  * 44px rows that took most of the screen from the message.
  */
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi, onTestFinished } from 'vitest'
 import { page } from 'vitest/browser'
 import { createRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { pressSystemBack } from '../../../../../../../tests/support/systemBack'
 import { getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { PhoneMessageMenu } from '@/components/chat/PhoneMessageMenu'
 import { messageActionItems } from '@/components/chat/messageActionItems'
@@ -61,6 +62,9 @@ it.each([[376, 1.25], [376, 1], [320, 1.25]])('at %ipx with the system font at %
   await until('more rows', () => !!list.querySelector('[data-testid="message-action-more-back"]'))
   expect([...list.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(row => row.dataset.testid)).toEqual(
     ['more-back', 'openTopic', 'download', 'saveSticker', 'showInFolder', 'editMessage', 'forkTask', 'select', 'delete'].map(key => `message-action-${key}`))
+  // Android Back is that list's back row: the cells again, the menu still open.
+  expect(await pressSystemBack()).toBe(true)
+  await until('the cells again', () => !!list.querySelector('[data-testid="message-action-more"]'))
 })
 
 // Review 12-12: a landscape phone (568×320) with 更多 opened put its last rows 47px below the screen. The list now stops
@@ -118,6 +122,64 @@ it.each([
   expect(cells.map(cell => cell.dataset.testid)).toEqual([...top, ...(inPlace ? more : ['more'])].map(key => `message-action-${key}`))
   const rows = new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().top))).size
   expect(rows).toBe(cells.length <= 5 ? 1 : 2)
+})
+
+// ＋ used to replace the strip with the catalog in the strip's own place: no way back, and the emoji under the finger were gone.
+it('＋ swaps only the panel under the bubble for the catalog, and back', async () => {
+  await page.viewport(390, 844)
+  setLocalePreference('en-US')
+  document.documentElement.setAttribute('data-phone-root', '')
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  const bubble = createRef<HTMLDivElement>()
+  await renderWithAppProviders(harness, <>
+    <div ref={bubble} style={{ position: 'fixed', left: 8, top: 160, width: 200, height: 40 }}>Short.</div>
+    <EveryAction bubble={bubble} reactions />
+  </>)
+  const strip = () => document.querySelector<HTMLElement>('.gg-phone-menu-reactions')
+  const list = () => document.querySelector<HTMLElement>('[data-testid="message-action-menu"]')!
+  const settled = () => [strip()!, list()].every(el => el.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'))
+  const place = () => [strip()!, list()].map(el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round) })
+  await until('strip drawn', () => strip()?.querySelectorAll('button').length === 7 && strip()!.style.visibility === '')
+  await until('settled', settled)
+  const before = place(), plus = strip()!.querySelectorAll('button')[6]!
+  plus.click()
+  await until('the catalog is in the panel', () => list().querySelectorAll('button').length === 30)
+  await until('settled', settled)
+  expect(place(), 'strip and panel keep their place and width').toEqual(before)
+  expect(plus.getAttribute('aria-expanded')).toBe('true')
+  expect([...document.querySelectorAll('[data-highlighted]')].filter(el => el !== plus), 'no emoji looks picked').toEqual([])
+  const right = list().getBoundingClientRect().right
+  expect([...list().querySelectorAll('button')].every(cell => cell.getBoundingClientRect().right <= right), 'every cell inside').toBe(true)
+  plus.click()
+  await until('the actions are back', () => !!list().querySelector('[data-testid="message-action-reply"]'))
+})
+
+// The panel growing taller than the room under it takes the group up: it slides there, by translate alone.
+it('＋ near the bottom of the screen slides the group up', async () => {
+  await page.viewport(390, 844)
+  setLocalePreference('en-US')
+  document.documentElement.setAttribute('data-phone-root', '')
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  // A build writes the token's 200ms as .2s.
+  document.documentElement.style.setProperty('--dur-med', '.2s')
+  onTestFinished(() => { document.documentElement.style.removeProperty('--dur-med') })
+  const bubble = createRef<HTMLDivElement>()
+  await renderWithAppProviders(harness, <>
+    <div ref={bubble} style={{ position: 'fixed', left: 8, top: 660, width: 200, height: 40 }}>Short.</div>
+    <EveryAction bubble={bubble} reactions />
+  </>)
+  const strip = () => document.querySelector<HTMLElement>('.gg-phone-menu-reactions')
+  await until('strip drawn', () => strip()?.querySelectorAll('button').length === 7 && strip()!.style.visibility === '')
+  await until('settled', () => document.querySelector('.gg-phone-menu')!.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'))
+  const before = strip()!.offsetTop
+  strip()!.querySelectorAll('button')[6]!.click()
+  await until('the group moved up', () => strip()!.offsetTop < before)
+  const slide = strip()!.getAnimations().map(animation => animation.effect as KeyframeEffect)
+    .find(effect => effect.getKeyframes().some(frame => frame.translate !== undefined))!
+  expect(slide.getKeyframes()[0]!.translate, 'from where it stood').toBe(`0px ${before - strip()!.offsetTop}px`)
+  expect(slide.getTiming().duration, 'over the token’s time, however the build spells it').toBe(200)
 })
 
 const noop = () => {}

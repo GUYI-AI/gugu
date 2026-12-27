@@ -1,12 +1,9 @@
 import { useLayoutEffect } from 'react';
 
 /**
- * @@@fit-in-scroller — a column beside a list that stays where it starts while the page scrolls (`position: sticky` with
- * `top: var(--fit-top)`) and is exactly as tall as the part of the page's scroller below that point
- * (`var(--fit-height)`): the Marketplace's rail beside its lists, the App list beside an App's page, an expert's page
- * beside the experts. Measured, not guessed from the window: the page sits in a modal whose height is not the
- * viewport's, so `100vh` arithmetic overshoots it on a tall window and its bottom (the expert's「Use this expert」)
- * falls outside.
+ * @@@fit-in-scroller — measure the space left in the page's scroller below a section. The Marketplace rail and
+ * App list use --fit-top to stay in place. The expert builder uses --fit-height for the entire two-column grid
+ * so each side scrolls within the modal and the copy action stays visible.
  *
  * Its start is read off its parent, since it may already be stuck. It is refit when the window resizes (the scroller is
  * as tall as the modal, and the modal is sized from the viewport) and when the page scrolls: what stands above the

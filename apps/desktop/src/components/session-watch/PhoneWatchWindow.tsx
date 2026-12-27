@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { IconButton } from '@/components/ui/IconButton'
-import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { Expand, Minimize, MonitorSmartphone, X } from '@/lib/icons'
 import { createPhoneWatchOrientation, phoneWatchCanOrient, phoneWatchIsLandscape } from '@/platform/phoneWatchOrientation'
@@ -114,7 +114,7 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
   const small = fitLiveWindow(source?.size ?? null, { width: Math.min(160, Math.max(0, area.width - 32)), height: Math.max(0, area.height - 32 - tabsHeight) })
   // A portrait picture gives the conversation room too; its composer remains at the bottom.
   const fullHeight = layoutHeight
-  const enlarged = fitLiveWindow(source?.size ?? null, { width: area.width, height: Math.max(0, fullHeight - composerHeight - 96 - 48 - (both ? 32 : 0)) })
+  const enlarged = fitLiveWindow(source?.size ?? null, { width: area.width, height: Math.max(0, fullHeight - composerHeight - 96 - 48) })
   const widthRoom = Math.max(0, area.width - (small?.width ?? 0) - 32)
   const heightRoom = Math.max(0, area.height - (small?.height ?? 0) - tabsHeight - 32)
   const placed: PhoneWatchBox = { x: 16 + widthRoom * (presentation.small.x ?? (presentation.small.corner.endsWith('right') ? 1 : 0)),
@@ -166,18 +166,18 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
   return <div ref={root} data-phone-watch-layout data-landscape={large && landscape || undefined}>
     <section data-phone-watch-window data-mode={large ? 'enlarged' : 'floating'} data-revealed={revealed || undefined} data-source-tabs={both || undefined}
       aria-label={t('controlWatch.picture')} hidden={!active}
-      style={large ? { width: landscape ? undefined : enlarged?.width, height: landscape ? undefined : (enlarged?.height ?? 0) + 48 + (both ? 32 : 0), visibility: landscape ? source?.size ? undefined : 'hidden' : enlarged ? undefined : 'hidden' }
+      style={large ? { width: landscape ? undefined : enlarged?.width, height: landscape ? undefined : (enlarged?.height ?? 0) + 48, visibility: landscape ? source?.size ? undefined : 'hidden' : enlarged ? undefined : 'hidden' }
         : { width: currentBox.width, height: currentBox.height, left: currentBox.x, top: currentBox.y, visibility: small ? undefined : 'hidden' }}>
       {large && <div data-phone-watch-toolbar>
         <IconButton aria-label={t('controlWatch.shrink')} onClick={shrink}><Minimize /></IconButton>
         <IconButton aria-label={t(landscape ? 'controlWatch.portrait' : 'controlWatch.landscape')} onClick={rotate}><MonitorSmartphone /></IconButton>
       </div>}
       {both && <div data-phone-watch-switch role="tablist" aria-label={t('controlWatch.sources')}>
-        {sources.map(source => <Button variant="ghost" size="sm" role="tab" key={source.id} aria-selected={source.id === selectedId} onClick={() => dispatch({ type: 'select-source', sourceId: source.id })}>
+        {sources.map(source => <ButtonPrimitive role="tab" data-live-window-tab key={source.id} aria-selected={source.id === selectedId} onClick={() => dispatch({ type: 'select-source', sourceId: source.id })}>
           {t(source.kind === 'browser' ? 'controlWatch.web' : 'controlWatch.computer')}
-        </Button>)}
+        </ButtonPrimitive>)}
       </div>}
-      <div ref={picture} data-phone-watch-picture {...zoom}>
+      <div ref={picture} data-phone-watch-picture data-live-window-stale={!connected || undefined} {...zoom}>
         {sources.map(source => <div key={source.id} data-phone-watch-source hidden={source.id !== selectedId}
           inert={source.id !== selectedId || source.status === 'finished' || !connected}>{source.picture}</div>)}
         <LiveWindowDisconnected connected={connected} />
@@ -185,8 +185,8 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
       {!large && <div data-phone-watch-gesture onPointerDown={begin} onPointerMove={move} onPointerUp={end}
         onPointerCancel={() => { drag.current = null; setMoving(null) }}>
         <div data-phone-watch-small-actions onPointerDownCapture={smallAction.down} onPointerCancelCapture={smallAction.reset} onKeyDownCapture={smallAction.keyDown}>
-          <IconButton aria-label={t('controlWatch.close')} onClick={event => smallAction.run(event, () => dispatch({ type: 'toggle-window' }))}><X /></IconButton>
-          <IconButton className="phone-watch-enlarge" aria-label={t('controlWatch.enlarge')} onClick={event => smallAction.run(event, () => { setRevealed(false); dispatch({ type: 'set-orientation', orientation: 'portrait' }); dispatch({ type: 'enlarge' }) })}><Expand /></IconButton>
+          <IconButton className="gg-live-window-act phone-watch-close" size="sm" aria-label={t('controlWatch.close')} onClick={event => smallAction.run(event, () => dispatch({ type: 'toggle-window' }))}><X /></IconButton>
+          <IconButton className="gg-live-window-act phone-watch-enlarge" aria-label={t('controlWatch.enlarge')} onClick={event => smallAction.run(event, () => { setRevealed(false); dispatch({ type: 'set-orientation', orientation: 'portrait' }); dispatch({ type: 'enlarge' }) })}><Expand /></IconButton>
         </div>
       </div>}
     </section>

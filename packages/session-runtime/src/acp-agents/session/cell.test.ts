@@ -2,7 +2,7 @@ import type { PermissionOptionKind } from '@agentclientprotocol/sdk';
 import { guguBridgeRevert, guguBridgeRevertSince, type AcpAgentApi, type LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { isOk } from '@gugu/session-shared';
 import { noopLogger } from '@gugu/session-shared/logger';
-import { nativePromptDigest, SESSION_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
+import { nativePromptDigest, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
 import { describe, expect, it, vi } from 'vitest';
 import { decodePermissionRequest, createRequestActivity, permissionWaitKind, type SessionPromptReceipt } from '@gugu/session-core/acp';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -124,6 +124,20 @@ describe('SessionCell prompts', () => {
       cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: { message: 'provider failed' } });
       expect(cell.sessionState).toMatchObject({ lifecycle: 'ready', isGenerating: false, retrying: null });
       expect(cell.history().committed.at(-1)?.outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed' });
+    } finally { cell.dispose(); }
+  });
+
+  it('keeps the page that lifts a refusal once, on how the turn ended', () => {
+    const { cell } = makeCell();
+    const helpLink = { label: 'Verify your account', url: 'https://accounts.google.com/verify' };
+    try {
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      cell.push({ kind: 'message', role: 'user', messageId: 'one', text: 'work' });
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: { message: 'refused' }, _meta: { helpLink, kept: 1 } });
+      const turn = cell.history().committed.at(-1);
+      expect(turn?.outcome).toMatchObject({ helpLink });
+      expect(turn?.foreground?._meta).toEqual({ kept: 1 });
+      expect(JSON.stringify(turn).split(helpLink.url)).toHaveLength(2);
     } finally { cell.dispose(); }
   });
 
@@ -327,6 +341,68 @@ describe('SessionCell prompts', () => {
       text: 'hello',
     });
     expect(history.committed[0].outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+  });
+
+  describe('a turn whose model wrote nothing', () => {
+    // What a gateway that lost its upstream leaves behind, as the claude adapter reports it: `end_turn`, tokens spent,
+    // none written.
+    const emptyReply = { stopReason: 'end_turn', usage: { inputTokens: 114000, outputTokens: 0, totalTokens: 114000 } };
+
+    it('fails, and says so to the sender', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue(emptyReply);
+
+      const result = await cell.prompt({ text: 'write the daily summary' });
+
+      expect(result).toMatchObject({ success: false, error: { type: 'prompt_failed',
+        cause: { message: 'The model returned nothing. Please try again later.' } } });
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'empty_reply' });
+      expect(cell.lastTurnError).toBe('The model returned nothing. Please try again later.');
+    });
+
+    // A reopened session is told how its last turn ended by the record, not by having watched it.
+    it('says the same after the session is reopened', () => {
+      const { cell } = makeCell();
+
+      cell.beginReplay();
+      cell.endReplay(Date.now(), { kind: 'error', reason: 'empty_reply' });
+
+      expect(cell.lastTurnError).toBe('The model returned nothing. Please try again later.');
+    });
+
+    it('fails in a resumed session too: what was replayed is not this turn\'s output', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue(emptyReply);
+      cell.beginReplay();
+      cell.push({ kind: 'message', role: 'assistant', messageId: 'earlier', text: 'an answer from before' });
+      cell.endReplay();
+
+      await cell.prompt({ text: 'and today?' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'empty_reply' });
+    });
+
+    it('is finished when the agent showed anything, whatever the count says', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockImplementation(async () => {
+        cell.push({ kind: 'message', role: 'assistant', messageId: 'a1', text: 'done' });
+        return emptyReply;
+      });
+
+      await cell.prompt({ text: 'hello' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+    });
+
+    // A slash command ends this way without asking any model.
+    it('is finished when no model was called', async () => {
+      const { cell, agent } = makeCell();
+      agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn', usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 } });
+
+      await cell.prompt({ text: '/clear' });
+
+      expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+    });
   });
 
   it('stores prompt drafts by monotonic revision and clears them after submit', async () => {
@@ -919,24 +995,6 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.lifecycle).toBe('ready');
   });
 
-  it('settles an end_turn as failed when the provider wrote its error as a reply (#6335)', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, {
-      turnFailure: {
-        fromAgentMessage: (text: string) => (text.startsWith('Agent execution error: ') ? text : null),
-        watchesStderr: false,
-      },
-    });
-    agent.prompt = vi.fn(async () => {
-      cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'Agent execution error: code 400' });
-      return { stopReason: 'end_turn' };
-    });
-    await cell.prompt({ text: 'hi' });
-    const turn = cell.history().committed.at(-1)!;
-    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: 'Agent execution error: code 400' });
-    expect(JSON.stringify(turn.items)).not.toContain('Agent execution error');
-  });
-
   it('settles a silent end_turn as failed when stderr reported the failure a moment later (#6335)', async () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { turnFailure: { watchesStderr: true } });
@@ -954,19 +1012,22 @@ describe('SessionCell prompts', () => {
 
   // #7103 谁拒绝谁说话:跑咕咕平台模型的这一轮来要票、咕咕没签出来。宿主在回绝取票**之前**把原因递进来
   // (announceSession → noteCredentialRefusal),所以 claude 报「apiKeyHelper is failing」之前它已经在这一轮手上。
+  const refusedFor = (kind: string) => ({ code: `gugu-models:${kind}`, said: `Gugu: ${kind}` });
   const APIKEY_HELPER_TEXT = "Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run /status to see the script's error output";
 
   it('咕咕拒了这一轮的票:按原因结算,claude 那句不进转录也不进详情', async () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:membership-required');
+      cell.noteCredentialRefusal(refusedFor('membership-required'));
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: APIKEY_HELPER_TEXT });
       throw new Error('Internal error');
     });
     await cell.prompt({ text: 'hi' });
     const turn = cell.history().committed.at(-1)!;
-    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', guguReason: 'membership-required' });
+    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', guguReason: 'membership-required', guguSaid: 'Gugu: membership-required' });
+    // Where only words go (the source chat, the sender, the session row): Gugu's sentence, not the outcome's reason word.
+    expect(cell.lastTurnError).toBe('Gugu: membership-required');
     expect(JSON.stringify(turn.items)).not.toContain('apiKeyHelper');
   });
 
@@ -974,13 +1035,14 @@ describe('SessionCell prompts', () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:signed-out');
+      cell.noteCredentialRefusal(refusedFor('signed-out'));
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: APIKEY_HELPER_TEXT });
       return { stopReason: 'end_turn' };
     });
     await cell.prompt({ text: 'hi' });
     const turn = cell.history().committed.at(-1)!;
-    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', guguReason: 'signed-out' });
+    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', guguReason: 'signed-out', guguSaid: 'Gugu: signed-out' });
+    expect(cell.lastTurnError).toBe('Gugu: signed-out');
     expect(JSON.stringify(turn.items)).not.toContain('apiKeyHelper');
   });
 
@@ -988,7 +1050,7 @@ describe('SessionCell prompts', () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:membership-required');
+      cell.noteCredentialRefusal(refusedFor('membership-required'));
       throw new Error('Internal error');
     });
     await cell.prompt({ text: 'first' });
@@ -1007,7 +1069,7 @@ describe('SessionCell prompts', () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:service-unavailable');
+      cell.noteCredentialRefusal(refusedFor('service-unavailable'));
       cell.noteCredentialRefusal(null);
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'answer after retry' });
       return { stopReason: 'end_turn' };
@@ -1022,7 +1084,7 @@ describe('SessionCell prompts', () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent);
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:membership-required');
+      cell.noteCredentialRefusal(refusedFor('membership-required'));
       throw new Error('upstream said no');
     });
     await cell.prompt({ text: 'hi' });
@@ -1081,7 +1143,7 @@ describe('SessionCell prompts', () => {
   it('不在回合里递进来的原因不收(还在起的会话没有这一轮)', async () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
-    cell.noteCredentialRefusal('gugu-models:membership-required');
+    cell.noteCredentialRefusal(refusedFor('membership-required'));
     agent.prompt = vi.fn(async () => {
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'fine' });
       return { stopReason: 'end_turn' };
@@ -1105,7 +1167,7 @@ describe('SessionCell prompts', () => {
 
   it('a normal reply still settles as done', async () => {
     const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { turnFailure: { fromAgentMessage: () => null, watchesStderr: true } });
+    const { cell } = makeCell(agent, { turnFailure: { watchesStderr: true } });
     agent.prompt = vi.fn(async () => {
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'hello' });
       return { stopReason: 'end_turn' };
@@ -1514,6 +1576,41 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.lastStopReason).toBe('cancelled');
   });
 
+  it.each([
+    { cancel: 'for a message', forMessage: true as const, personStop: undefined, reason: 'interrupted_for_message' },
+    { cancel: 'by the person', forMessage: undefined, personStop: true as const, reason: 'cancelled' },
+  ])('records a turn stopped $cancel as $reason, and the next one stopped as any other', async ({ forMessage, personStop, reason }) => {
+    const { cell, agent } = makeCell();
+    const resolvers: ((value: { stopReason: string }) => void)[] = [];
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    for (const [index, expected] of [reason, 'cancelled'].entries()) {
+      const sent = cell.prompt({ text: `turn ${index}` });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await (index === 0 ? cell.cancel(undefined, personStop, forMessage) : cell.cancel());
+      resolvers[index]!({ stopReason: 'cancelled' });
+      await sent;
+      expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: expected });
+    }
+  });
+
+  it.each([
+    { order: 'person, then message', stops: ['person', 'message'], reason: 'cancelled' },
+    { order: 'message, then person', stops: ['message', 'person'], reason: 'cancelled' },
+    { order: 'message, then message', stops: ['message', 'message'], reason: 'interrupted_for_message' },
+  ])('names a turn stopped twice before it ends by $order', async ({ stops, reason }) => {
+    const { cell, agent } = makeCell();
+    let resolve!: (value: { stopReason: string }) => void;
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((done) => { resolve = done; }));
+    const sent = cell.prompt({ text: 'turn' });
+    await new Promise((done) => setTimeout(done, 0));
+    for (const stop of stops) {
+      await (stop === 'person' ? cell.cancel(undefined, true) : cell.cancel(undefined, undefined, true));
+    }
+    resolve({ stopReason: 'cancelled' });
+    await sent;
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason });
+  });
+
   it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {
     const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
     agent.prompt = vi.fn().mockResolvedValueOnce({ stopReason: 'cancelled' });
@@ -1673,6 +1770,17 @@ describe('SessionCell prompts', () => {
     expect(JSON.stringify(woke?.items)).toContain('both sleeps finished');
   });
 
+  it('hands a question the harness did not wait for to the host and keeps it out of the transcript', () => {
+    const onAsked = vi.fn();
+    const { cell } = makeCell(new FakeAcpAgent(), { callbacks: { onAsked } });
+    const before = structuredClone(cell.transcript.history);
+    const ask = { key: 'call_1', questions: [{ question: '午饭吃什么？', options: [] }] };
+    cell.push({ kind: 'harness_ask', ask });
+    expect(onAsked).toHaveBeenCalledExactlyOnceWith(ask);
+    expect(cell.transcript.history).toEqual(before);
+    expect(cell.transcript.activeTurn).toBeNull();
+  });
+
   it('does not count a background command replayed from an earlier process', () => {
     const { cell } = makeCell();
     cell.beginReplay();
@@ -1738,6 +1846,56 @@ describe('SessionCell permissions', () => {
       outcome: { outcome: 'selected', optionId: 'allow' },
     });
     expect(cell.sessionState.pendingPermissions).toHaveLength(0);
+  });
+
+  it.each([
+    { optionId: 'allow', note: undefined, expected: { answer: 'allow_once' } },
+    { optionId: 'reject', note: 'wait for me', expected: { answer: 'reject_once', note: 'wait for me' } },
+  ])('keeps the answer to an approval on its call: $optionId', async ({ optionId, note, expected }) => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = vi.fn(() => new Promise(() => {}));
+    void cell.prompt({ text: 'list the files' });
+    await flushDrains();
+    const response = cell.requestPermission(decodePermissionRequest({
+      sessionId: 'session-1',
+      description: 'Reason: The folder is outside the workspace',
+      toolCall: { toolCallId: 'tool-1', title: 'cd /work && ls', kind: 'execute', rawInput: { command: 'ls', description: 'List the files' } },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+      ],
+    }));
+    // The stream names the call only after the request here (#7139): the answer waits for that line.
+    cell.resolvePermission(cell.sessionState.pendingPermissions[0].requestId, optionId, note);
+    await response;
+    cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'cd /work && ls', toolKind: 'execute', status: 'pending', locations: [], parentToolCallId: null });
+    expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
+      .toMatchObject({ approval: {
+        title: 'cd /work && ls', about: 'command', purpose: 'List the files', description: 'The folder is outside the workspace', ...expected,
+      } });
+    cell.dispose();
+  });
+
+  it('keeps the lines of a refused change, which no record will hold', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    agent.prompt = vi.fn(() => new Promise(() => {}));
+    void cell.prompt({ text: 'change the file' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'tool-1', title: 'Edit /work/a.py', toolKind: 'edit', status: 'pending', locations: [], parentToolCallId: null });
+    const response = cell.requestPermission(decodePermissionRequest({
+      sessionId: 'session-1',
+      toolCall: { toolCallId: 'tool-1', title: 'Edit /work/a.py', kind: 'edit',
+        content: [{ type: 'diff', path: '/work/a.py', oldText: 'print(1)\n', newText: 'print(2)\n' }] },
+      options: [{ optionId: 'reject', name: 'Reject', kind: 'reject_once' }],
+    }));
+    const [pending] = cell.sessionState.pendingPermissions;
+    cell.resolvePermission(pending!.requestId, 'reject');
+    await response;
+    expect(cell.transcript.activeTurn?.items.find((item) => 'toolCallId' in item && item.toolCallId === 'tool-1'))
+      .toMatchObject({ approval: { about: 'edit', files: ['/work/a.py'], answer: 'reject_once', diff: ['-print(1)', '+print(2)'] } });
+    cell.dispose();
   });
 
   it.each([
@@ -2983,6 +3141,39 @@ describe('SessionCell idle turns and queue commands', () => {
     await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(2));
   });
 
+  it('keeps waiting messages in their places when a setting changed during a reply is refused', async () => {
+    const { cell, agent } = reportingCell();
+    const configOptions = [{ id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const,
+      currentValue: 'model-a', options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }] }];
+    cell.applySessionMeta({ configOptions });
+    agent.prompt = vi.fn(async (_params: unknown, dispatch: { requestId: string }) =>
+      ({ status: 'accepted', requestId: dispatch.requestId, messageId: dispatch.requestId })) as never;
+    agent.setSessionConfigOption = vi.fn().mockRejectedValueOnce(new Error('refused'))
+      .mockResolvedValue({ configOptions });
+    const endTurn = async () => {
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+      cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'end_turn' });
+      await flushDrains();
+    };
+
+    await cell.promptDetached({ text: 'first', origin: 'typed' }).admission;
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    await cell.queueBehindTurn({ text: 'one', origin: 'manual' });
+    await cell.queueBehindTurn({ text: 'two', origin: 'manual' });
+    expect(await cell.setConfigOption('model', 'model-b')).toMatchObject({ success: false });
+    expect(cell.liveSettingBlock).not.toBeNull();
+    await endTurn();
+    expect(cell.sessionState.queuedPrompts.map((prompt) => prompt.text)).toEqual(['one', 'two']);
+
+    await cell.setConfigOption('model', 'model-a');
+    await flushDrains();
+    await endTurn();
+    await endTurn();
+    const sent = vi.mocked(agent.prompt).mock.calls.map(([request]) => (request.prompt[0] as { text: string }).text);
+    expect(sent).toEqual(['first', 'one', 'two']);
+    expect(cell.sessionState.queuedPrompts).toEqual([]);
+  });
+
   it('local commands also require an explicit idle boundary, without a fabricated running event', async () => {
     const { cell, agent } = reportingCell();
     // A v2 provider echoes the input before its receipt.
@@ -3229,7 +3420,7 @@ describe('#6387 extension messages: same-key replacement and attached context', 
     expect(cell.sessionState.queuedPrompts).toHaveLength(2);
   });
 
-  it('attached context wakes nobody, rides with the next turn, and shows in that turn', async () => {
+  it('attached context wakes nobody and rides with the next turn, without a row of its own', async () => {
     const mergeEnvelopes = vi.fn(stubMergeEnvelopes);
     const { cell, agent } = makeCell(new FakeAcpAgent(), { mergeEnvelopes });
     agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
@@ -3250,15 +3441,11 @@ describe('#6387 extension messages: same-key replacement and attached context', 
       { type: 'text', text: 'what am I looking at?' },
     ]);
 
-    // 用户看得见 agent 收到了什么:同一轮里,人那一句后面跟着附带那一行。
+    // The timeline draws only the person's words; their message keeps which context rode with it.
     const turn = cell.transcript.history.at(-1) ?? cell.transcript.activeTurn;
-    const userTexts = turn!.items
-      .filter((item) => item.kind === 'message' && item.role === 'user')
-      .map((item) => (item as { text: string }).text);
-    expect(userTexts).toEqual([
-      'what am I looking at?',
-      '<gugu_deliveries count="2"><ctx n="note"/><ctx n="3"/></gugu_deliveries>',
-    ]);
+    const users = turn!.items.filter((item) => item.kind === 'message' && item.role === 'user') as { text: string; _meta?: Record<string, unknown> }[];
+    expect(users.map((item) => item.text)).toEqual(['what am I looking at?']);
+    expect(users[0]!._meta?.[TURN_CONTEXT_SENT]).toBe(nativePromptDigest('<gugu_deliveries count="2"><ctx n="note"/><ctx n="3"/></gugu_deliveries>'));
 
     // 发过即清:下一轮不再带。
     await cell.prompt({ text: 'next', origin: 'manual' });
@@ -4139,6 +4326,20 @@ describe('Q540 person Stop does not replay native steering', () => {
       receipt.resolve({ outcome: 'injected' });
       await steered;
       expect(r.cell.sessionState.queuedPrompts.map(prompt => prompt.text)).toEqual(['close-time steer']);
+      expect(r.agent.prompt).toHaveBeenCalledOnce();
+    } finally { r.cell.dispose(); }
+  });
+
+  it('a turn ended for a restart leaves its unread steer in the queue the stop keeps, and starts no other turn', async () => {
+    const r = rig('codex');
+    try {
+      await r.start();
+      await r.cell.prompt({ text: 'not read yet', origin: 'manual' }, { steerIfBusy: true });
+      await r.cell.cancel(undefined, undefined, undefined, true);
+      await r.stopped();
+      await flushDrains();
+      expect(r.cell.sessionState).toMatchObject({ lifecycle: 'ready', lastStopReason: 'cancelled' });
+      expect(r.cell.sessionState.queuedPrompts.map(prompt => prompt.text)).toEqual(['not read yet']);
       expect(r.agent.prompt).toHaveBeenCalledOnce();
     } finally { r.cell.dispose(); }
   });

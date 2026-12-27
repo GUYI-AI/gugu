@@ -247,7 +247,7 @@ function renderIntegrationMarketDetail(
 }
 
 function renderConnectorCatalog(
-  integrations: IntegrationItem[], metadata: IntegrationMetadata[], query: string,
+  integrations: IntegrationItem[], metadata: IntegrationMetadata[],
   { listError, hasList, configuredConnections, connectionStatus }: Pick<IntegrationContext, 'listError' | 'hasList' | 'configuredConnections' | 'connectionStatus'>,
   open: (id: string | null) => void, translate: Translate,
 ) {
@@ -258,7 +258,6 @@ function renderConnectorCatalog(
       saved: item.isConfigured,
       state: connectorState(configuredConnections !== null ? item.isConfigured : undefined, connectionStatus?.[item.id]),
     }))}
-    query={query}
     icon={(app, size) => <IntegrationIcon provider={app.id} icon={app.icon} size={size} />}
     open={open}
   />;
@@ -280,7 +279,7 @@ function renderIntegrationGroups(
   </div>;
 }
 
-const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean; initialConnectorId?: string; marketQuery?: string }> = ({ inSettings = false, inlineDetail = false, initialConnectorId, marketQuery }) => {
+const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean; initialConnectorId?: string; market?: boolean }> = ({ inSettings = false, inlineDetail = false, initialConnectorId, market = false }) => {
   const state = useIntegrationsContext();
   const { integrations: metadata, listError, hasList, reloadList, disconnectIntegration } = state;
   const host = useLibraryHost();
@@ -314,7 +313,6 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
   const selectedIntegration = selectedProvider ? (integrations.find(item => item.id === selectedProvider) ?? null) : null;
   const selectedMetadata = selectedIntegration && metadata?.find(({ id }) => id === selectedIntegration.id);
   const closeDrawer = () => setSelectedProvider(null);
-  const market = marketQuery !== undefined;
   const marketDetail = market && selectedIntegration && renderIntegrationMarketDetail(
     selectedIntegration, selectedMetadata || undefined, host, sortedGithubAccounts, state, translate, actions.credentialNotice, closeDrawer,
   );
@@ -335,8 +333,8 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
     market,
     inlineDetail,
     closeDrawer,
-    renderList: () => marketQuery !== undefined
-      ? renderConnectorCatalog(integrations, metadata, marketQuery, state, setSelectedProvider, translate)
+    renderList: () => market
+      ? renderConnectorCatalog(integrations, metadata, state, setSelectedProvider, translate)
       : renderIntegrationGroups(integrationSections(integrations), selectedProvider, setSelectedProvider, translate),
   });
 };

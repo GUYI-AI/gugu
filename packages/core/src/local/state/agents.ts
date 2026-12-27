@@ -1,5 +1,4 @@
 import { mkdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import {
   DEFAULT_AGENT_TYPE,
   normalizeAgentType,
@@ -9,6 +8,7 @@ import {
 import { atomicWriteText, ensureStateDirs, stateDir } from './paths'
 import { acquireStateLock } from './fileLocks'
 import { archiveAgentRecord } from './agentOwner'
+import { homePath } from './localData'
 
 export { DEFAULT_AGENT_TYPE, normalizeAgentType, VALID_AGENT_TYPES, type AgentType }
 
@@ -46,7 +46,7 @@ interface AgentsPayload {
 }
 
 export function agentsFile(env: NodeJS.ProcessEnv = process.env): string {
-  return join(stateDir(env), 'agents.json')
+  return homePath(stateDir(env), 'agents.json')
 }
 
 // @@@resume-handle-unify - one canonical cache field for the provider's resumable session/thread:

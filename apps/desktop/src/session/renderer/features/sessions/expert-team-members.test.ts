@@ -4,8 +4,8 @@ import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from './expert-team-members';
 
 const expert = (id: string, values: Partial<Expert> = {}): Expert => ({
-  id, slug: id, kind: 'expert', name: id, profession: 'Role', category: 'engineering', description: '', tags: [], quickPrompts: [],
-  summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: false, localized: {}, ...values,
+  id, kind: 'expert', name: id, profession: 'Role', category: 'engineering', description: '', tags: [], quickPrompts: [],
+  summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: false, marketId: null, installedVersion: null, market: null, localized: {}, ...values,
 });
 const team = expert('launch', { kind: 'team', teamLeadId: 'reviewer', teamMemberIds: ['tester'] });
 const lead = (initialSession: Record<string, unknown>) => ({

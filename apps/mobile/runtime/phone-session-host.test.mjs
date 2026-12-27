@@ -20,6 +20,7 @@ function phone() {
     if (channel === 'sessionTimeline.sessionAfter') return { ok: true, batch: { cursor: cursor(seq), turns: seq > args[0].cursor.seq ? [{ id: `t${seq}` }] : [] } }
     if (channel === 'sessionTimeline.sessionSend') throw Object.assign(new Error('full'), { code: 'queue_full', admission: 'rejected' })
     if (channel === 'agentSession.list_models') return ['m']
+    if (channel === 'sessions.lifeView') return { sessionId: args[0], version: seq }
     if (channel === 'sessionTimeline.sessionOlder') return { epoch: 'e', turns: Array.from({ length: 500 }, (_, i) => ({ id: `t${i}`, text: 'word '.repeat(20) })), hasOlder: false }
     throw Object.assign(new Error(`no ${channel}`), { code: 'unknown_method' })
   }
@@ -47,6 +48,20 @@ function reader(host, { pack = false } = {}) {
   }
   return { client: createSessionHostClient(open, { subscribeEvents: true, heartbeatMs: 0 }), pushed }
 }
+
+test('a reader that follows the life view is pushed it after each read of its session', async () => {
+  const p = phone()
+  const { client } = reader(p.host)
+  const heard = []
+  client.api.eventOn('session:life-view', (view) => heard.push(['life', view]))
+  client.api.eventOn('session-timeline:push.sub', () => heard.push(['timeline']))
+  await client.api.invoke('sessionTimeline.sessionSubscribe', { conversationId: 'session:S', subscriptionId: 'sub', cursor: null })
+  await flush()
+  p.advance('S')
+  await flush()
+  assert.deepEqual(heard, [['timeline'], ['life', { sessionId: 'S', version: 2 }]])
+  client.close()
+})
 
 test('a subscription is pushed what its session gained, read on from its cursor when the host says it changed', async () => {
   const p = phone()

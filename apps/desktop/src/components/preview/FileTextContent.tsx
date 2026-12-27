@@ -147,7 +147,7 @@ export function FileTextContent({ content, kind, style, selectable, titleSelecti
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: callers hand a new object each render
     [JSON.stringify(selectable?.conversation ?? null), Boolean(selectable?.file), selectable?.sends, resolvedLocale])
   return <>
-    <div ref={gesture.root} style={style} data-file-cite={selectable ? '' : undefined} onPointerDown={gesture.begin}>
+    <div ref={gesture.root} className="gg-file-read" data-kind={kind} style={style} data-file-cite={selectable ? '' : undefined} onPointerDown={gesture.begin}>
       {kind === 'markdown'
         ? <Markdown trust="chat" density="comfortable" content={content} hardBreaks frontmatter sourceLines={!!selectable} onOpenLink={openWebLink} />
         : selectable ? <div className="gg-file-source">
@@ -156,7 +156,7 @@ export function FileTextContent({ content, kind, style, selectable, titleSelecti
               aria-label={t('fileCite.selectLine', { line: index + 1 })} {...gesture.lineEvents(index + 1)}>{null}</Button>
             <span data-file-line={index + 1} data-file-source-start={index + 1} data-file-source-end={index + 1}>{line}{index < lines.length - 1 ? '\n' : ''}</span>
           </div>)}
-        </div> : <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', fontSize: 'var(--font-body)', lineHeight: 1.65 }}>{content}</pre>}
+        </div> : <pre className="gg-file-source">{content}</pre>}
     </div>
     {selectable && !titleSelection && renderFileSelectionMenu(gesture, selectable, items, container, kind, agent)}
   </>

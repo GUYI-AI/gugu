@@ -16,7 +16,7 @@ import { useAgentCardMention } from './chat/agentCardMention'
 import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
 import { searchInChat } from '@renderer/features/global-search/search-session'
-import { useGroupBot } from './chat/useGroupBots'
+import { useShownGroupBot } from './chat/useGroupBots'
 import { openInfoTab } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { isDom } from '@shared/dom-realm'
 
@@ -28,10 +28,11 @@ function isAdjacentSettingsTarget(target: EventTarget | null): boolean {
 
 /**
  * On the phone the card is a modal bottom sheet, outside the popover: the sheet owns its dismissal. A press in it, or in a
- * sheet stacked over it (Share, the poster, a confirm the card opened), is not a press outside the card.
+ * sheet stacked over it (Share, the poster, a confirm the card opened), is not a press outside the card. Nor is a press on
+ * a sheet's scrim: it closes that sheet alone.
  */
 function isInSheet(target: EventTarget | null): boolean {
-  return isDom(target, 'Element') && target.closest('.gg-sheet-content') !== null
+  return isDom(target, 'Element') && target.closest('.gg-sheet-content, .gg-sheet-backdrop') !== null
 }
 
 /**
@@ -83,7 +84,7 @@ function withProfileDetails(member: ActiveMemberProfile['member'], details: Pick
 
 /** gugu-dev#2745 A group bot's card: its creator's 「设置」 opens its page in the group info. */
 function useCardBot(chatId: string | null | undefined, memberId: string, viewer: string | undefined, close: () => void) {
-  const bot = useGroupBot(chatId, memberId)
+  const bot = useShownGroupBot(chatId, memberId)
   const openBotSettings = bot && chatId && bot.ownerUserId === viewer ? () => { close(); openInfoTab(chatId, `bot:${bot.id}`) } : undefined
   return { bot, openBotSettings }
 }

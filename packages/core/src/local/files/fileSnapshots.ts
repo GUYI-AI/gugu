@@ -14,6 +14,7 @@ import type { AttachmentsEndpoint } from '../../cloud/attachmentsApi'
 import { coreLogger } from '../../log'
 import { promisify } from 'node:util'
 import { execFile } from '../childProcess'
+import { homePath } from '../state/localData'
 const clone = promisify(execFile)
 /** `source` at `target`, where nothing is yet: an APFS clone when the filesystem can, else a copy. */
 export async function copySnapshot(source: string, target: string) {
@@ -202,7 +203,7 @@ export function createFileChunkCache(tempRoot: string): FileChunkCache {
  * Read-only, because it is shared: an agent that wants to change a file copies it. That does not make a change impossible
  * (the owner of a file can clear the flag), so every hand-out checks the hash and replaces a file that no longer holds its sha.
  */
-export const fileStoreDirectory = (guguHome: string) => join(guguHome, 'file-store')
+export const fileStoreDirectory = (guguHome: string) => homePath(guguHome, 'file-store')
 const STORED_FILE_MODE = 0o444
 const storeLog = coreLogger('file-store')
 
@@ -503,7 +504,7 @@ async function storedCopy(guguHome: string, sha256: string): Promise<{ path: str
  * the copies used longest ago are dropped (`trimToBytes`, the page cache's own rule). Whoever reads a copy holds it
  * until it lets go (`dispose`): a copy being read, or being written, is never dropped.
  */
-export const fileCacheDirectory = (guguHome: string) => join(guguHome, 'file-cache')
+export const fileCacheDirectory = (guguHome: string) => homePath(guguHome, 'file-cache')
 const FILE_CACHE_BYTES = 10 * 1024 ** 3
 /**
  * Where the cache holds `sha256`. Not hashed again: a copy is verified as it is written, comes into place only whole,
@@ -620,7 +621,7 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
 type Origin = 'file-origins' | 'file-opened-paths'
 function originOf(home: string, sha: string, kind: Origin) {
   if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('Invalid stored file SHA-256')
-  return requireAgentFileAccess(join(home, kind, sha))
+  return requireAgentFileAccess(homePath(home, kind, sha))
 }
 class FileOriginChangedError extends Error {
   readonly code = 'original_changed'
@@ -670,7 +671,7 @@ export async function localCopy(guguHome: string, sha256: string, strict = false
  */
 const revisionsOf = (guguHome: string, accountId: string, itemId?: string) => {
   if (!/^[\w-]+$/.test(accountId) || itemId !== undefined && !/^[\w-]+$/.test(itemId)) throw new Error('Invalid file revision record')
-  return join(guguHome, 'file-revisions', accountId, ...(itemId === undefined ? [] : [itemId]))
+  return homePath(guguHome, 'file-revisions', accountId, ...(itemId === undefined ? [] : [itemId]))
 }
 /** The latest read replaces what was recorded of the file before. */
 export async function recordFileRevision(guguHome: string, accountId: string, revision: FileRevision): Promise<void> {

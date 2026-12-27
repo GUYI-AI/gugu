@@ -25,7 +25,7 @@ interface Window {
     /** @@@5758 更新说明由主进程代取 —— 渲染层 origin 跨源,下载站不发 CORS 头。 */
     fetchChangelog: () => Promise<unknown>
     getAppVersion: () => Promise<string>
-    collectFeedback: (context: unknown) => Promise<unknown>
+    collectFeedback: (context: unknown, session: unknown) => Promise<unknown>
     getAgentCreationTools: () => Promise<unknown>
     writeClipboardText: (value: string) => Promise<boolean>
     recognizeStickerText?: (bytes: Uint8Array) => Promise<string | null>
@@ -42,7 +42,7 @@ interface Window {
     ) => void
     setBadge: (count: number) => void
     /** @@@window-tone 渲染层把主题真值告诉主进程,主进程据此改写无边框窗口的底色。 */
-    syncWindowTone?: (tone: 'light' | 'dark', themeColors?: Record<string, string>) => void
+    syncWindowTone?: (tone: 'light' | 'dark', themeColors?: Record<string, string>, ground?: string) => void
     relaunchApp: () => Promise<void>
     onAppForeground: (callback: () => void) => () => void
     subscribeHostCloudAnswers: (callback: (served: boolean) => void) => () => void
@@ -51,18 +51,18 @@ interface Window {
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void
     showNotification: (payload: { title: string; body?: string; chatId?: string | null }) => Promise<unknown>
     getLocalDeviceSelfSnapshot: () => Promise<unknown>
-    prepareAccountIdentityMigration: (ownerId: string) => Promise<void>
-    finishAccountIdentityMigration: (ownerId: string) => Promise<void>
     accountProcessMode?: boolean
     commitAccountSignOut?: (ownerId: string) => Promise<{ cleanupFailed: string | null }>
     listPageSignIns?: () => Promise<import('../shared/account-process-mode').ListedPageSignIn[]>
     describePageSignIn?: (accountId: string, space: import('../shared/account-process-mode').PageSpace) => Promise<void>
+    forgetPageSignIn?: (accountId: string) => Promise<void>
+    lostPageSignIn?: (accountId: string, disabled?: boolean) => Promise<void>
     openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
-    renewPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string }>
+    renewPageSignIn?: (accountId: string, tokens: { access_token: string; refresh_token: string }) => Promise<void>
+    leavePageSignIn?: (next: unknown) => Promise<boolean>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     onHumanAuthRenewal: (listener: (accessToken: string) => void) => () => void
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
-    notifyScheduledTasksChanged: () => void
   }
   // @@@host-system-languages — 桌面宿主注入的真实系统语言列表(app.getPreferredSystemLanguages());
   // web/移动端为 undefined,那里 navigator.languages 本身就是系统语言。

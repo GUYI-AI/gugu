@@ -65,7 +65,7 @@ const hostIdle = (): LifeView => ({ sessionId: SESSION, version: 2, kind: 'ready
 const frames = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
 const props = { deviceId: 'device', sessionId: SESSION, agentName: 'Agent', nativeRecord: true, sessionRuntime: 'acp' as const, respondingItemId: null,
-  onRespond: vi.fn(), onSend: vi.fn(), sending: false, agentWorking: false, onStop: vi.fn(), stopping: false, onLoadOlder: vi.fn(async () => {}) };
+  onRespond: vi.fn(), onSend: vi.fn(), agentWorking: false, onStop: vi.fn(), stopping: false, onLoadOlder: vi.fn(async () => {}) };
 
 async function mount(node: React.ReactElement) {
   await page.viewport(390, 844);
@@ -98,7 +98,7 @@ it('a message the host sends before this page has the previous turn: one bubble 
   timeline.set({ ...emptyAgentWatchTimeline(), turns: [aRunning] });
   Object.assign(state(), { accountId: 'owner', rows: [{ id, sessionId: SESSION, accountId: 'owner', deviceId: 'device', text, createdAt: SENT_AT - 20_000, queued: true }], valid: () => true });
   function Page() {
-    return <SessionConversation {...props} agentWorking={working.useValue()} timeline={timeline.useValue()} pendingSends={[]} />;
+    return <SessionConversation {...props} agentWorking={working.useValue()} timeline={timeline.useValue()} />;
   }
   await mount(<Page />);
   await frames();
@@ -139,7 +139,7 @@ it('a sent message stays on screen while this page still draws the previous turn
   timeline.set({ ...emptyAgentWatchTimeline(), turns: [turn(0, 'a-client', 'first task', 'running', startA)] });
   life.set(hostRowB(id, text));
   function Page() {
-    return <SessionConversation {...props} timeline={timeline.useValue()} pendingSends={[]} />;
+    return <SessionConversation {...props} timeline={timeline.useValue()} />;
   }
   await mount(<Page />);
   await frames();

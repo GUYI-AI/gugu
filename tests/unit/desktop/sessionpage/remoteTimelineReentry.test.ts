@@ -76,6 +76,7 @@ async function setup(name: string) {
       subscriptions.get(id)?.()
       subscriptions.delete(id)
     }),
+    subscribeSessionErrors: () => () => undefined,
     subscribeSessionEvents: (_device: string, id: string, receive: (result: TimelineAfterResult) => void) => {
       listeners.set(id, receive)
       return () => { listeners.delete(id) }

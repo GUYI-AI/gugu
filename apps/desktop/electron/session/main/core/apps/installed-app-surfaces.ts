@@ -6,13 +6,16 @@ import type { BridgeCaller } from './app-bridge';
 import { openAppProgramAccess } from '../session-extension-services';
 import { ownProgramResource } from './program-resource-lifetime';
 
-interface AppSurfaceNative {
+export interface AppSurfaceNative {
   pageId: number;
   shown(): boolean;
   reason?(): string | undefined;
-  update(update: AppSurfaceUpdate): void;
+  /** Done when it is on screen: at once here, or when this computer's window answers (app-surface-window.ts). */
+  update(update: AppSurfaceUpdate): void | Promise<void>;
   close(): void;
 }
+export type OpenAppSurface = (input: { id: string; extensionId: string; sessionId: string; options: AppSurfaceOptions;
+  signal: AbortSignal; closed(reason: string): void }) => Promise<AppSurfaceNative>;
 type Surface = { id: string; caller: BridgeCaller; sessionId: string; projectId?: string; options: AppSurfaceOptions;
   access: ReturnType<typeof openAppProgramAccess>; controller: AbortController; native?: AppSurfaceNative;
   release(): void; off(): void; closed: boolean; preparing: boolean; opening?: Promise<void> };
@@ -24,8 +27,7 @@ export class InstalledAppSurfaces {
   private readonly deletedProjects = new Set<string>();
   constructor(private readonly authorize: (appId: string) => void,
     private readonly projectOf: (sessionId: string) => Promise<string>,
-    private readonly create: (input: { id: string; extensionId: string; sessionId: string; options: AppSurfaceOptions;
-      signal: AbortSignal; closed(reason: string): void }) => Promise<AppSurfaceNative>,
+    private readonly create: OpenAppSurface,
     private readonly report: (error: unknown) => void) {}
 
   private from(caller: BridgeCaller): string {
@@ -71,7 +73,7 @@ export class InstalledAppSurfaces {
       if (surface.closed || signal.aborted) { native.close(); return; }
       surface.native = native;
       // Updates can arrive while the page is loading. Apply the current data, never the initial snapshot.
-      this.refresh(surface, surface.options);
+      await this.refresh(surface, surface.options);
     }).catch(error => {
       if (!surface.closed) {
         this.emit(surface, { id: surface.id, type: 'display', shown: false, reason: 'display-unavailable' });
@@ -81,17 +83,19 @@ export class InstalledAppSurfaces {
     }).finally(() => { surface.preparing = false; if (surface.closed) surface.release(); });
     return { id: surface.id, shown: false };
   }
-  update(caller: BridgeCaller, id: unknown, args: unknown): void {
+  async update(caller: BridgeCaller, id: unknown, args: unknown): Promise<void> {
     const surface = this.own(caller, id), update = appSurfaceUpdateSchema.parse(args);
     surface.options = { ...surface.options, ...update };
-    if (surface.native) this.refresh(surface, update);
+    if (surface.native) await this.refresh(surface, update);
   }
-  private refresh(surface: Surface, update: AppSurfaceUpdate): void {
+  private async refresh(surface: Surface, update: AppSurfaceUpdate): Promise<void> {
     try {
-      surface.native!.update(update);
+      await surface.native!.update(update);
+      if (surface.closed) return;
       const reason = surface.native!.reason?.();
       this.emit(surface, { id: surface.id, type: 'display', shown: surface.native!.shown(), ...(reason ? { reason } : {}) });
     } catch (error) {
+      if (surface.closed) return;
       this.emit(surface, { id: surface.id, type: 'display', shown: false, reason: 'display-unavailable' }); this.report(error);
     }
   }

@@ -74,7 +74,7 @@ async function render(removeOwnedAgent: (id: string) => Promise<void>, theme: 'l
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;background:var(--bg);color:var(--fg)';
   await renderWithAppProviders(harness, <>
     <div data-desktop-shell="" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-      <div data-contacts-modal="" style={{ display: 'flex', flex: 1, minHeight: 0 }}><ContactsPanel mobile={false} /></div>
+      <div data-contacts-modal="" style={{ display: 'flex', flex: 1, minHeight: 0 }}><ContactsPanel /></div>
     </div>
     <SessionModalHost />
     <NoticeHost />

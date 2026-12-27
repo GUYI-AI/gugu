@@ -7,7 +7,7 @@ import { toolStepDetail } from '@session-chat/lib/tool-step-detail';
 import { diffUnitDef } from '@session-chat/components/rows/tools/diff/diff.def';
 import { selectPreview } from '@session-chat/components/rows/tools/diff/diff-lines';
 import { createExecuteLines, executeCommandChipText } from '@session-chat/components/rows/tools/execute/execute.layout';
-import { toolDisclosedResult, toolFailureText } from '@session-chat/components/rows/tools/tool/tool.layout';
+import { toolDisclosedResult, toolFailureText, toolRowSummary } from '@session-chat/components/rows/tools/tool/tool.layout';
 import type { ChatContext } from '@session-chat/chat-context';
 import type { EngineControls } from '@session-chat/ChatRoot';
 import type { ChatCaches } from '@session-chat/core/caches';
@@ -20,12 +20,13 @@ import { announcedDayKey, flattenTier, turnOutcomeDetailId, type ItemNode } from
 import { messageBlocks } from '@session-chat/state/message-presentation';
 import { presentedMessage } from '@session-chat/state/delivery-presentation';
 import { segmentCtxFor } from '@session-chat/state/segment-ctx';
+import { stepDisclosureKey } from './components/rows/conversation-step/conversation-step.def';
 
 export type ChatFindStatus = { currentIndex: number; total: number };
 type Part = { text: string; gates: readonly FoldGate[] };
 type Entry = { unit: RenderUnit; order: number; parts: Part[]; userCard: boolean };
 type Match = { entry: Entry; part: number; start: number };
-type Caches = Pick<ChatCaches, 'parseBlocks' | 'parseBlocksStreaming' | 'computeDiff'> & {
+type Caches = Pick<ChatCaches, 'parseBlocks' | 'parseBlocksStreaming' | 'computeDiff' | 'fileName'> & {
   /** A settled text's reader words: every row of the transcript, whether its blocks are kept or not. */
   plainText(id: string, markdown: string): string;
 };
@@ -52,7 +53,7 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
     switch (item.kind) {
       case 'tool': {
         const tool = item as ChatToolCall;
-        return [...part(tool.name, outer), ...part(tool.inputSummary, outer), ...payload(tool, outer)];
+        return [...part(tool.name, outer), ...part(toolRowSummary(tool, caches), outer), ...payload(tool, outer)];
       }
       case 'execute': {
         const exec = item as ChatExecute;
@@ -89,8 +90,8 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
   };
   switch (unit.kind) {
     case 'conversation-step': {
-      const step = unit.data as Parameters<typeof toolStepDetail>[0];
-      return part(toolStepDetail(step), behind(NONE, `${step.id}:conversation-text`));
+      const step = unit.data as Parameters<typeof stepDisclosureKey>[0];
+      return part(toolStepDetail(step), behind(NONE, stepDisclosureKey(step)));
     }
     case 'compaction-step': {
       const compaction = unit.data as { id: string; summary: string };
@@ -304,13 +305,12 @@ export function createChatFind(deps: {
     return go(matches.length === 0 ? -1 : Math.max(0, matches.findIndex((m) => m.entry.order >= topOrder)));
   };
 
-  const openItem = (itemId: string, opts?: { preserveActivity?: boolean }): boolean => {
+  const openItem = (itemId: string): boolean => {
     const unit = allUnits().units.find(unit => unit.itemId === itemId);
     if (!unit) return false;
     const state = deps.state();
     batch(() => {
       for (const gate of unit.folds ?? []) {
-        if (opts?.preserveActivity && gate.id === unit.activityFold) continue;
         state.viewState.setCollapsed(gate.id, gate.stored);
       }
       if (unit.kind === 'message' && (unit.data as ChatMessage).conversationNarration) {

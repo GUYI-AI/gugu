@@ -11,6 +11,7 @@ import path from 'node:path'
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
 import { bad, bool, clampInt, DEVICE_CONTROL, fail, isDate, MAC_PRIVACY, num, ok, str, TIME_HINT, type ActionDef, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
 import { FILE_ROOTS, resolveInsideRoots } from '../paths'
+import { ask, askList } from '../questions'
 
 const APP = '信息'
 const SQLITE = '/usr/bin/sqlite3'
@@ -335,7 +336,7 @@ function recipientError(to: string): string | null {
 const strArray = (args: Args, key: string): string[] | undefined =>
   Array.isArray(args[key]) && (args[key] as unknown[]).every((v) => typeof v === 'string') ? (args[key] as string[]).map((v) => v.trim()) : undefined
 const preview = (text: string, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
-const fileNames = (list: string[]) => list.map((f) => path.basename(f)).join('、')
+const fileNames = (list: string[]) => askList(list.map((f) => path.basename(f)))
 
 /** 发送的文件:必须在连上了的文件位置里;「信息」读不到的位置先拷进「图片」(10 分钟后清)。 */
 async function prepareFiles(raw: string[], ctx: FamilyContext): Promise<{ ok: true; paths: string[]; copied: number } | { ok: false; outcome: Outcome }> {
@@ -614,7 +615,9 @@ export function createMessagesFamily(): ActionFamily {
       question(args) {
         const files = strArray(args, 'files') ?? []
         const text = str(args, 'text')
-        return `要给 ${str(args, 'to')} 发 iMessage${text ? `「${preview(text)}」` : ''}${files.length ? `${text ? '并' : ''}附上文件 ${fileNames(files)}` : ''}吗？`
+        const content = text && files.length ? ask('imessageTextAndFiles', { text: preview(text), files: fileNames(files) })
+          : text ? ask('imessageText', { text: preview(text) }) : ask('imessageFiles', { files: fileNames(files) })
+        return ask('imessageSend', { to: str(args, 'to'), content })
       },
       run: (args, ctx) => send(args, ctx, str(args, 'text'), strArray(args, 'files') ?? []),
     },
@@ -640,7 +643,7 @@ export function createMessagesFamily(): ActionFamily {
       },
       question(args) {
         const text = str(args, 'text')
-        return `要通过 iMessage 给 ${str(args, 'to')} 发送文件 ${fileNames(strArray(args, 'paths') ?? [])} 吗？${text ? `附言「${preview(text)}」` : ''}`
+        return ask('imessageSendFiles', { to: str(args, 'to'), files: fileNames(strArray(args, 'paths') ?? []), note: text ? ask('withNote', { text: preview(text) }) : '' })
       },
       run: (args, ctx) => send(args, ctx, str(args, 'text'), strArray(args, 'paths') ?? []),
     },
@@ -652,7 +655,6 @@ export function createMessagesFamily(): ActionFamily {
       platforms: ['darwin'],
       iconApp: '/System/Applications/Messages.app',
       settingsUrl: MAC_PRIVACY('Privacy_AllFiles'),
-      osPermission: '系统设置 → 隐私与安全性 → 完全磁盘访问权限 → 打开咕咕；发信息还要 自动化 → 咕咕 → 打开「信息」',
       /** 读要完全磁盘访问权限、发要自动化:两样都碰一下,都通了才算连上。 */
       probe: (ctx) => withDb(async () => {
         await query(ctx, 'SELECT COUNT(*) AS n FROM chat')

@@ -4,7 +4,7 @@ import { followSessionIndex } from '../session-index/session-index';
 import {
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
-import { mapSessionRowToLifecycle } from '@main/core/sessions/utils';
+import { mapSessionRowToSession } from '@main/core/sessions/utils';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import {
@@ -36,6 +36,11 @@ import { summaryRuntime } from '../sessions/session-row-readers';
 export { entries } from './timeline-entry-cache';
 export type { TimelineEntry } from './timeline-entry-cache';
 
+/**
+ * How long an entry nobody reads stays open. Its other cost: a timeline opened again is a new instance with a new
+ * `RecordCursor.epoch` (`defaultNewEpoch` in session-core `timeline.ts`), so every reader then gets a whole snapshot,
+ * not the turns after its cursor. A shorter time saves memory and costs a full resend on each reopen.
+ */
 const IDLE_DISPOSE_MS = 60_000;
 
 // A session holding a turn for what its record may lack keeps its timeline open until the fold settles it (`@@@journal-fill`).
@@ -253,7 +258,7 @@ function rowCreatedAt(row: SessionRow): number | null {
  * turn as already run and its status line steps back (gd#2493). A terminal leg has no pending rows: its stand-in says it.
  */
 function firstMessageOf(row: SessionRow): string | null {
-  const session = mapSessionRowToLifecycle(row);
+  const session = mapSessionRowToSession(row);
   const chat = session.runtime === 'acp';
   const text = session.initialQueue?.[0]?.text ?? (chat && !session.providerSessionId ? null : session.firstUtterance) ?? null;
   if (!text || !chat) return text;
@@ -277,7 +282,7 @@ function standInEntry(row: SessionRow): TimelineEntry {
       sessionId: row.id,
       firstMessage,
       // The same id this message has everywhere else, so a viewer drawing it already cannot draw it twice.
-      firstMessageId: creationMessageId(mapSessionRowToLifecycle(row), 0),
+      firstMessageId: creationMessageId(mapSessionRowToSession(row), 0),
       createdAt: rowCreatedAt(row),
     }),
     refs: 1,
@@ -314,6 +319,12 @@ export function disposeAllEntries(): void {
 function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
+  // A journal behind a link whose disk is not connected: the reader says where it is (its message is that link), and
+  // that a retry, not a wait, brings it back (it is not read again by itself).
+  if ((error as Error)?.name === 'JournalUnreachableError') {
+    log.warn('sessionTimeline: a journal cannot be reached', { error: (error as Error).message });
+    return fail('journal_unreachable', (error as { link?: string }).link ?? (error as Error).message);
+  }
   const code =
     (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
   return fail(code, (error as Error)?.message ?? String(error));

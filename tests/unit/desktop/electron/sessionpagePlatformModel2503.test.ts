@@ -20,6 +20,7 @@ const renewPlatformModelAccess = vi.fn<(...args: unknown[]) => Promise<{ expires
 const getHarnessModelCatalog = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const lookupHarnessModelCatalog = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const getSessions = vi.fn<(...args: unknown[]) => Promise<unknown[]>>()
+const hostEmit = vi.fn<(...args: unknown[]) => void>()
 const execFileAsync = promisify(execFile)
 // claude 用 shell 跑 `apiKeyHelper`(它是一行命令,不是一个可执行文件路径)——测试照同一方式跑。
 const runApiKeyHelper = (command: string, options?: { env?: NodeJS.ProcessEnv }) =>
@@ -67,6 +68,9 @@ async function expectRelayKeyOnlyThroughHelper(settingsPath: string, relayKey: s
 }
 const reviewPreference = vi.hoisted(() => ({ value: null as unknown }))
 const managedModelPolicy = vi.hoisted(() => ({ value: { available: null as string[] | null, denied: [] as string[], exact: false } }))
+vi.mock('../../../../apps/desktop/electron/session/main/lib/events', () => ({
+  events: { emit: hostEmit, on: () => () => undefined }, tapMainEvents: () => () => undefined,
+}))
 vi.mock('../../../../apps/desktop/electron/session/main/core/agents/claude-managed-settings', () => ({
   managedClaudeModelPolicy: async () => managedModelPolicy.value,
 }))
@@ -110,6 +114,8 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSessions', () => ({
   getSessions: (...args: unknown[]) => getSessions(...args),
 }))
+const sessionPlatformModel = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/platform-model-selection', () => ({ sessionPlatformModel }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
   SESSION_CACHE_KEY: 'emdash_session_id',
 }))
@@ -150,6 +156,7 @@ const { HostLocaleStore, installHostLocaleStore } = await import('../../../../ap
 // The refusal sentences are host copy; these cases read the Chinese host's.
 installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 const { ModelAccessHttpError } = await import('../../../../apps/desktop/electron/model-access')
+const { edition } = await import('@gugu/edition/main')
 const { RuntimeAuthError } = await import('@gugu/core')
 const { acpPlatformInjectionSchema } = await import('../../../../packages/session-core/src/acp/api/runtime-contract')
 const { codexPlatformModelFacts } = await import('../../../../packages/session-plugins/src/agents/impl/codex/platform-models')
@@ -195,7 +202,7 @@ function platformLaunch(
   })
 }
 // 签发退避按会话 id 记、跨过结清(会话重建)活着;用例共用同一个会话 id,别把上一条的窗口带过去。
-beforeEach(() => { resetPlatformIssueBackoffsForTest(); clearPlatformClosureProofsForTest(); legacyHelper.enabled = false })
+beforeEach(() => { resetPlatformIssueBackoffsForTest(); clearPlatformClosureProofsForTest(); legacyHelper.enabled = false; hostEmit.mockClear() })
 
 describe('#2503 session-page sessions carry the designated model', () => {
   beforeEach(() => {
@@ -220,6 +227,38 @@ describe('#2503 session-page sessions carry the designated model', () => {
     getSessions.mockResolvedValue([])
     revokePlatformModelAccess.mockResolvedValue(undefined)
     checkpointPlatformModelAccess.mockResolvedValue(undefined)
+  })
+  // A turn refused mid-turn: the cloud revokes the ticket, the gateway answers 401, and the relay asks the payer why.
+  it('tells the session why a funded turn was refused mid-turn, before answering the harness', async () => {
+    const upstream = createServer((_request, response) => { response.writeHead(401); response.end('{}') })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    // The edition's side of the seam: the payer check now fails, and the edition calls that failure a stop.
+    const verify = vi.spyOn(edition.funding, 'verify').mockRejectedValue(new Error('no credit left'))
+    const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => 'The team has no credits left' })
+    const delivered: Array<[string, { code: string; said: string } | null]> = []
+    configurePlatformCredentialRefusalSink(async (sessionId, refusal) => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      delivered.push([sessionId, refusal])
+    })
+    // Its own conversation: what was told to a session is remembered for the life of the process.
+    const sessionId = 'conv-funded'
+    try {
+      listAgents.mockResolvedValue([{ gugu_user_id: 'agent-1', cache: { emdash_session_id: sessionId } }])
+      platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'sess-1', `http://127.0.0.1:${(upstream.address() as { port: number }).port}`)
+      const launch = await resolveAgentModelLaunch() as { access: object }
+      resolveAgentModelLaunch.mockResolvedValue({ ...launch, access: { ...launch.access, payer: {} } })
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId, providerId: 'codex', authProvider })
+      const response = await fetch(`${local!.baseUrl}/responses`, { method: 'POST', headers: { authorization: `Bearer ${local!.apiKey}`, connection: 'close' }, body: '{}' })
+      // Already delivered when the harness gets its answer: the turn settles with the reason in hand.
+      expect(delivered).toContainEqual([sessionId, { code: 'gugu-models:team-credits-exhausted', said: 'The team has no credits left' }])
+      expect(response.ok).toBe(false)
+    } finally {
+      verify.mockRestore()
+      stop.mockRestore()
+      configurePlatformCredentialRefusalSink(null)
+      await releasePlatformModelForSession(sessionId)
+      await new Promise(resolve => upstream.close(resolve))
+    }
   })
   it.each([['tui', 'expired'], ['cui', 'expired'], ['tui', 'rejected'], ['cui', 'rejected']] as const)('keeps %s Claude on loopback for a %s credential', async (surface, recovery) => {
     const forwarded: Array<{ authorization: unknown; apiKey: unknown; body: string }> = []
@@ -392,6 +431,41 @@ describe('#2503 session-page sessions carry the designated model', () => {
     }
   })
 
+  it('cleans a history replayed to a GPT model at the relay, and sends the previous-model compaction to the chosen model', async () => {
+    const seen: Array<{ model: string; input: unknown[] }> = []
+    const upstream = createServer((request, response) => {
+      let body = ''
+      request.on('data', (chunk) => { body += chunk }).on('end', () => { seen.push(JSON.parse(body)); response.end('ok') })
+    })
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    // The ticket was issued for the first model; a switch without a restart is in the session's record only.
+    platformLaunch('gpt-5.6-luna', 900_000, 1_000_000, [{ alias: 'deepseek-v4', displayName: 'DeepSeek', contextWindow: 1_000_000 }], 'sess-1', relayUrl, 'sk-ticket')
+    sessionPlatformModel.mockResolvedValue({ modelId: 'gpt-6-luna' })
+    try {
+      const platform = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const local = platform.platformProvider!
+      const send = (model: string, label: object) => fetch(`${local.baseUrl}/responses`, { method: 'POST',
+        headers: { authorization: `Bearer ${local.apiKey}`, 'x-codex-turn-metadata': JSON.stringify(label) },
+        body: JSON.stringify({ model, store: false, input: [{ type: 'message', role: 'assistant', id: 'item_1' }] }) })
+      await send('relay-chat', { thread_source: 'user', compaction: { reason: 'comp_hash_changed' } })
+      // The ticket still covers the previous model, whose window holds the whole history: it compacts, as Codex asked.
+      await send('deepseek-v4', { thread_source: 'user', compaction: { reason: 'model_downshift' } })
+      await send('glm-5.3-flash', { request_kind: 'turn' })
+      expect(seen.map(({ model, input }) => ({ model, input }))).toEqual([
+        { model: 'gpt-6-luna', input: [{ type: 'message', role: 'assistant' }] },
+        { model: 'deepseek-v4', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
+        { model: 'glm-5.3-flash', input: [{ type: 'message', role: 'assistant', id: 'item_1' }] },
+      ])
+    } finally {
+      sessionPlatformModel.mockReset()
+      await releasePlatformModelForSession(SESSION).catch(() => undefined)
+      await new Promise<void>((resolve) => upstream.close(() => resolve()))
+    }
+  })
+
   it('returns the current runtime lease and rejects requests after its session is released', async () => {
     agentOnThisSession()
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
@@ -532,10 +606,10 @@ describe('#2503 session-page sessions carry the designated model', () => {
       const response = await send
       await response.text()
       expect(issuePlatformModelAccess).toHaveBeenCalledOnce()
-      expect(response.status).toBe(signedIn ? 200 : 403)
+      expect(response.status).toBe(signedIn ? 200 : 402)
       expect(forwarded).toBe(signedIn ? 1 : 0)
       if (signedIn) expect(refuse).not.toHaveBeenCalled()
-      else expect(refuse).toHaveBeenCalledWith(SESSION, 'gugu-models:signed-out')
+      else expect(refuse).toHaveBeenCalledWith(SESSION, { code: 'gugu-models:signed-out', said: expect.stringMatching(/^咕咕:登录已失效/) })
     } finally {
       initialAuth.resolve()
       await send?.then(response => response.body?.cancel()).catch(() => undefined)
@@ -731,12 +805,12 @@ describe('#2503 session-page sessions carry the designated model', () => {
         body: '{}',
       })
       const response = await send()
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       const body = await response.json() as { type: string; error: { type: string; code: string; message: string } }
       expect(body).toMatchObject({ type: 'error', error: { type: 'permission_error', code: 'gugu_credential_unavailable' } })
       expect(body.error.message).toMatch(/^咕咕:当前使用的咕咕模型需要开通会员/)
       // 退避窗口内的第二个请求不再打控制面。
-      expect((await send()).status).toBe(403)
+      expect((await send()).status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     } finally {
       logged.mockRestore()
@@ -762,11 +836,11 @@ describe('#2503 session-page sessions carry the designated model', () => {
         body: '{}',
       })
       const response = await send()
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       const body = await response.json() as { error: { code: string } }
       expect(body.error.code).toBe('gugu_credential_unavailable')
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
-      expect((await send()).status).toBe(403)
+      expect((await send()).status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(2)
     } finally {
       logged.mockRestore()
@@ -789,7 +863,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
         headers: { authorization: `Bearer ${platform.platformProvider!.apiKey}`, 'content-type': 'application/json' },
         body: '{}',
       })
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(402)
       expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
       expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
       // 运行时死了、宿主自己重建这条会话:结清旧票再签 —— 还在窗口里,当场失败,❌ 打控制面(阴控)。
@@ -807,15 +881,32 @@ describe('#2503 session-page sessions carry the designated model', () => {
       await releasePlatformModelForSession(SESSION).catch(() => undefined)
     }
   })
+  it('会话起不来是因为版本说额度用完了:群里那一句带着版本的原话,一样不叫人重发', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    resolveAgentModelLaunch.mockRejectedValueOnce(new Error('no credit left'))
+    const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => '团队积分已用完。' })
+    try {
+      await expect(platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'codex', authProvider })).rejects.toMatchObject({
+        data: { said: '咕咕:这个智能体要它的主人处理：团队积分已用完。消息已保留，能启动后自动送达，不用重发', reason: 'creditsQuota' },
+      })
+    } finally {
+      stop.mockRestore()
+      await releasePlatformModelForSession(SESSION).catch(() => undefined)
+    }
+  })
   it('会话起不来(签发失败)之后,窗口内自动再起给同一个原因不打控制面;人点重试真去问一次,拿到新结果', async () => {
     agentOnThisSession()
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
     resolveAgentModelLaunch.mockRejectedValueOnce(new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'))
     const start = () => platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'codex', authProvider })
-    await expect(start()).rejects.toThrow('gugu-models:membership-required')
+    // 只有人能解决的拒绝带着那一句话走:等着这次启动的群消息照它说。
+    // 那一句说消息留着、不用重发,并点明要主人处理。
+    const refused = { message: 'gugu-models:membership-required', data: { said: expect.stringMatching(/主人开通会员.*消息已保留.*不用重发$/), reason: 'modelUnavailable' } }
+    await expect(start()).rejects.toMatchObject(refused)
     platformLaunch('glm-5.2-codex', 60_000, 1_000_000)
     // 没人点:窗口里照旧回同一个原因(阴控 —— 下面那次签成了,只能是清退避的功劳)。
-    await expect(start()).rejects.toThrow('gugu-models:membership-required')
+    await expect(start()).rejects.toMatchObject(refused)
     expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
     // 服务端那边原因改了(开好了会员),人点重试:拿到的是这一次的结果,❌ 窗口里的旧原因。
     clearPlatformIssueBackoff(SESSION)
@@ -833,7 +924,8 @@ describe('#2503 session-page sessions carry the designated model', () => {
     resolveAgentModelLaunch.mockRejectedValueOnce(new ModelAccessHttpError('agent is not owned by caller', 403, 'agent_not_owned'))
     const start = () => platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'codex', authProvider })
     // 表上 agent_not_owned 不出话;真落到界面就是「咕咕这边出错了」,原文 ❌ 上屏。
-    await expect(start()).rejects.toThrow('gugu-models:service-unavailable')
+    // 会自己重试的失败不带话:群里的消息照旧等着,不出失败行。
+    await expect(start()).rejects.not.toHaveProperty('data')
     await expect(start()).rejects.toThrow('gugu-models:service-unavailable')
     expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
     listAgents.mockResolvedValue([{ gugu_user_id: 'agent-y', cache: { emdash_session_id: SESSION } }])
@@ -1891,6 +1983,9 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     expect(first.stderr).not.toContain(failure.message)
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(observations).toHaveBeenCalledWith(expect.objectContaining({ operation: 'issue', outcome: 'failure' }))
+    // A refused model means the pickers hold an older catalog; no other refusal says so.
+    expect(hostEmit.mock.calls.filter(([event]) => (event as { name?: string }).name === 'platform-catalog:stale'))
+      .toHaveLength(failure.reason === 'model_unavailable' ? 1 : 0)
     // 退避窗口内(第一次 10 s):再来要票当场给同一个原因,不打控制面。
     await expect(helperFailure(helper)).resolves.toMatchObject({ code: 1, stderr: first.stderr })
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
@@ -1915,11 +2010,11 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
   }
   it('取票被咕咕拒:原因先递进会话,送到了才回 403;同一轮后来签出来了先撤掉再交票', async () => {
     const { statuses, restore } = recordStatuses()
-    const told: Array<string | null> = []
+    const told: Array<{ code: string; said: string } | null> = []
     let called = deferred<void>()
     let held = deferred<{ delivered: boolean }>()
-    configurePlatformCredentialRefusalSink(async (_sessionId, code) => {
-      told.push(code)
+    configurePlatformCredentialRefusalSink(async (_sessionId, refusal) => {
+      told.push(refusal)
       called.resolve()
       return held.promise
     })
@@ -1930,7 +2025,8 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       issuePlatformModelAccess.mockRejectedValue(new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'))
       const failure = helperFailure(helper)
       await called.promise
-      expect(told).toEqual(['gugu-models:membership-required'])
+      const membership = { code: 'gugu-models:membership-required', said: expect.stringMatching(/^咕咕:当前使用的咕咕模型需要开通会员/) }
+      expect(told).toEqual([membership])
       expect(statuses, '递送还挂着,403 不能先出去').toEqual([])
       held.resolve({ delivered: true })
       const failed = await failure
@@ -1943,7 +2039,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       issuePlatformModelAccess.mockResolvedValue(replacementLease('sess-2', 'sk-recovered'))
       const recovered = runApiKeyHelper(helper)
       await called.promise
-      expect(told).toEqual(['gugu-models:membership-required', null])
+      expect(told).toEqual([membership, null])
       expect(statuses, '撤掉还挂着,票不能先交出去').toEqual([403])
       held.resolve({ delivered: true })
       await expect(recovered).resolves.toMatchObject({ stdout: ticketOutput('sk-recovered') })

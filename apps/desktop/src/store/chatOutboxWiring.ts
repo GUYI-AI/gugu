@@ -40,9 +40,8 @@ import { i18n } from '@/i18n'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
-import { settleSendingFileItem } from '../lib/messages/sendingFileItem'
+import { settleSentFileSource } from '../lib/messages/sentFileSource'
 import { addEntry } from '../lib/notification-center'
-import { failureWords } from '@/lib/failureWords'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
 import { recordSentFile } from '../lib/fileAccess'
 
@@ -284,10 +283,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     // No status: the outbox sends it again (after its backoff), the upload made in prepare.
     throw new Error(error.reason)
   }
-  /** A file's send settled: a click on its card made while it was sending opens the folder item, or nothing (sendingFileItem.ts). */
+  /** A file's send settled: a click on its card made while it was sending opens the sent file, or nothing (sentFileSource.ts). */
   const settleSentFile = (record: OutboxRecord, committed: MessageItem | null) => {
     const kind = record.operation?.kind
-    if (kind && kind !== 'message' && kind !== 'topic') settleSendingFileItem(record.clientMessageId, committed)
+    if (kind && kind !== 'message' && kind !== 'topic') settleSentFileSource(record.clientMessageId, committed)
   }
   // 状态迁移 → 乐观行 local_send_state(pending/sending 统一显示「发送中」,failed 显示「未送达」)。
   function reflectState(record: OutboxRecord): void {
@@ -297,7 +296,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const patchRow = (m: MessageItem) =>
       m.id === record.clientMessageId ? { ...m, local_timeline: record.preview?.local_timeline ?? m.local_timeline, local_send_state: state as MessageItem['local_send_state'], local_send_error: record.lastError, local_send_retryable: retryable(record) } : m
     io.setMessagesAndCache((prev) => prev.map(patchRow), record.chatId)
-    // fail-loud 不许失踪(#1762 评审[9]):每次送失败都进铃铛,带着错误原文;对话就在屏上时它已被看见(已读)。
+    // fail-loud 不许失踪(#1762 评审[9]):每次送失败都进铃铛;错误原文在聊天里那条消息上。对话就在屏上时它已被看见(已读)。
     // 行仍在 outbox,回到现场即可重试/丢弃。
     if (record.state === 'failed') {
       settleSentFile(record, null)
@@ -309,9 +308,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       const name = chat && chatDisplayName(chat, chat.peer_user_id ? io.identity(chat.peer_user_id)?.display_name : null)
       const chatName = name || i18n.t('outbox.chatById', { ns: 'messaging', id: record.chatId })
       const at = Date.now()
+      // The line says whose chat and how many; the error itself stays on the message in that chat.
       addEntry({ key: `delivery:${record.clientMessageId}#${at}`, kind: 'event', tier: 'error', tone: 'error', at,
-        title: i18n.t('outbox.notDelivered', { ns: 'messaging', chatName }), ...(record.lastError ? { detail: failureWords(record.lastError) } : {}),
-        read: io.chatShown(record.chatId) })
+        title: chatName, chatId: record.chatId, read: io.chatShown(record.chatId) })
     }
   }
 

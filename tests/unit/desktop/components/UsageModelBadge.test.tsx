@@ -27,6 +27,8 @@ it('copies a usage badge once per Space, Enter or click without scrolling on Spa
     await key('Enter')
     await act(async () => badge.click())
     expect(write.mock.calls).toEqual([['test-model'], ['test-model'], ['test-model']])
+    // A copy that worked shows on the badge itself: a check mark takes the icon's place.
+    expect(badge.querySelector('.na-badge-icon svg')).not.toBeNull()
   } finally {
     act(() => root.unmount())
     host.remove()

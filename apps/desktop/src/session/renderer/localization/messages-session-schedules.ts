@@ -2,6 +2,17 @@
 // 界面上一个会话就叫「Agent」(2026-11-29 口径,取代 10-06 的「任务」);排出去的那几项照旧叫「任务」。
 
 export const enUSSessionScheduleMessages = {
+  // How often a repeating schedule runs, said in 自动化 and in the panel above the composer.
+  'scheduleRule.everyDay': 'Every day',
+  'scheduleRule.weekdays': 'Weekdays',
+  'scheduleRule.weekDays': 'Every {days}',
+  'scheduleRule.monthDays': 'Monthly on day {days}',
+  'scheduleRule.at': '{days} at {time}',
+  'scheduleRule.everyMinute': 'Every minute',
+  'scheduleRule.everyMinutes': 'Every {count} minutes',
+  'scheduleRule.everyHour': 'Every hour',
+  'scheduleRule.often': '{days}, {often}',
+  'scheduleRule.between': '{days} {from}–{to}, {often}',
   'sessionSchedule.today': 'today {time}',
   'sessionSchedule.tomorrow': 'tomorrow {time}',
   'sessionSchedule.inMinutes': '{when} (in {minutes} min)',
@@ -15,7 +26,7 @@ export const enUSSessionScheduleMessages = {
   'sessionSchedule.missed.deadline_exceeded': 'Missed {when}: this computer was off',
   'sessionSchedule.missed.previous_running': 'Missed {when}: the previous one was still running',
   'sessionSchedule.missed.other': 'Missed {when}',
-  'sessionSchedule.failed.interrupted_by_restart': 'Not delivered {when}: Gugu restarted',
+  'sessionSchedule.failed.interrupted_by_restart': 'Not delivered {when}: {brand} restarted',
   'sessionSchedule.failed.no_prompt': 'Not delivered {when}: no message content',
   'sessionSchedule.failed.other': 'Not delivered {when}',
   'sessionSchedule.edit': 'Change time',
@@ -44,6 +55,16 @@ export const enUSSessionScheduleMessages = {
 type SessionScheduleMessageKey = keyof typeof enUSSessionScheduleMessages;
 
 export const zhCNSessionScheduleMessages: Record<SessionScheduleMessageKey, string> = {
+  'scheduleRule.everyDay': '每天',
+  'scheduleRule.weekdays': '工作日',
+  'scheduleRule.weekDays': '每{days}',
+  'scheduleRule.monthDays': '每月 {days} 日',
+  'scheduleRule.at': '{days} {time}',
+  'scheduleRule.everyMinute': '每分钟',
+  'scheduleRule.everyMinutes': '每 {count} 分钟',
+  'scheduleRule.everyHour': '每小时',
+  'scheduleRule.often': '{days}，{often}',
+  'scheduleRule.between': '{days} {from} 到 {to}，{often}',
   'sessionSchedule.today': '今天 {time}',
   'sessionSchedule.tomorrow': '明天 {time}',
   'sessionSchedule.inMinutes': '{when}（{minutes} 分钟后）',
@@ -57,7 +78,7 @@ export const zhCNSessionScheduleMessages: Record<SessionScheduleMessageKey, stri
   'sessionSchedule.missed.deadline_exceeded': '{when} 已错过：本机当时未开机',
   'sessionSchedule.missed.previous_running': '{when} 已错过：上一次尚未运行完成',
   'sessionSchedule.missed.other': '{when} 已错过',
-  'sessionSchedule.failed.interrupted_by_restart': '{when} 未送达：咕咕已重启',
+  'sessionSchedule.failed.interrupted_by_restart': '{when} 未送达：{brand}已重启',
   'sessionSchedule.failed.no_prompt': '{when} 未送达：没有消息内容',
   'sessionSchedule.failed.other': '{when} 未送达',
   'sessionSchedule.edit': '修改时间',

@@ -55,4 +55,16 @@ try store.update("agents", id: agentId) { $0["agentStatusSeen"] = 1 }
 try store.enterAttention(agentId: agentId, status: "needs_user")
 let wait = (try store.attentionEvents(after: 3)["events"] as! [[String: Any]]).first!
 try require(wait["seq"] as? Int == 4 && wait["status"] as? String == "needs_user" && wait["detail"] as? String == "question" && wait["unseen"] as? Bool == true, "A wait is logged unread with its detail")
+
+// While the agent stays in it, the session's time is that row's, to the millisecond: the bell reads its entry by it.
+let waiting = try store.record("agents", id: agentId)!
+let logged = wait["at"] as! Int
+try require(GuguIOSBackendStore.attentionSince(waiting, in: try store.snapshot())?.hasSuffix(String(format: ".%03dZ", logged % 1000)) == true,
+            "A waiting session's time is the time it began to wait")
+for at in logged..<(logged + 1000) {
+    let text = GuguIOSBackendStore.attentionSince(waiting, in: ["attention": [["session_id": sessionId, "status": "needs_user", "at": at]]])
+    try require(text?.hasSuffix(String(format: ".%03dZ", at % 1000)) == true, "Millisecond \(at % 1000) printed as \(text ?? "nothing")")
+}
+var resumed = waiting; resumed["status"] = "working"
+try require(GuguIOSBackendStore.attentionSince(resumed, in: try store.snapshot()) == nil, "A session that went on has its own time again")
 print("ios attention: ok")

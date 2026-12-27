@@ -26,7 +26,7 @@ export async function switchSubscription(
   nativeEnv: Record<string, string | undefined>,
   options: { stopBusySessions?: boolean } = {}
 ): Promise<void> {
-  const live = liveSessions(providerId);
+  const live = await liveSessions(providerId);
   if (!options.stopBusySessions) assertSubscriptionSessionsIdle(providerId, live);
   // 换不成(连接没了、登录没存、Codex 凭据不在文件里)就在停会话之前报出来。
   await assertHarnessConnectionSelectable(providerId, connectionId, { nativeEnv });

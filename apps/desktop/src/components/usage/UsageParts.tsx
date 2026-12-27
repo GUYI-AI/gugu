@@ -1,12 +1,15 @@
-import { platform } from '@/platform'
+import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Database } from '@/lib/icons'
+import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Database } from '@/lib/icons'
 import { formatNumber } from '@/i18n'
 import { resolveModelProvider } from '../../session/renderer/features/sessions/session-config/model-provider'
 import { modelProviderIcon } from '../../session/renderer/features/sessions/session-config/model-provider-icon'
 import { swatch } from './format'
 import { Button } from '../ui/Button'
+import { SettingsSelect } from '../settings/SettingsSelect'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { PAGE_SIZES, pageNumbers, stringToColor } from '../../lib/usage/table'
 
 // 用量页共用的几件:统计条、图表卡、模型标签、表格、分页器。
@@ -81,19 +84,20 @@ export function ModelBadge({ model, icon }: { model: string; icon?: ReactNode })
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1200)
+    const timer = setTimeout(() => setCopied(false), COPY_CONFIRMATION_MS)
     return () => clearTimeout(timer)
   }, [copied])
   const glyph = icon ?? modelProviderIcon(resolveModelProvider(model))
   return (
     <span className="na-badge" role="button" tabIndex={0} title={copied ? t('usage.na.copied') : model}
-      onClick={() => { void platform.writeClipboardText(model).then(() => setCopied(true), () => {}) }}
+      onClick={() => { void copyTextWithFeedback(model).then(() => setCopied(true), () => {}) }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return
         event.preventDefault()
         if (!event.repeat) event.currentTarget.click()
       }}>
-      {glyph ? <span className="na-badge-icon">{glyph}</span> : <span className="na-badge-dot" style={swatch(stringToColor(model))} />}
+      {copied ? <span className="na-badge-icon"><Check size={12} aria-label={t('usage.na.copied')} /></span>
+        : glyph ? <span className="na-badge-icon">{glyph}</span> : <span className="na-badge-dot" style={swatch(stringToColor(model))} />}
       <span className="na-badge-label">{model}</span>
     </span>
   )
@@ -113,6 +117,7 @@ export function EmptyRows({ title, hint }: { title: string; hint?: string }) {
 export function Pagination({ page, pageSize, total, onPage, onPageSize }: {
   page: number; pageSize: number; total: number; onPage: (p: number) => void; onPageSize: (s: number) => void
 }) {
+  const mobile = useMobileShell()
   const { t } = useTranslation('settings')
   const pages = Math.max(1, Math.ceil(total / pageSize))
   return (
@@ -120,9 +125,10 @@ export function Pagination({ page, pageSize, total, onPage, onPageSize }: {
       <span className="na-pager-total"><span>{t('usage.na.total')}</span>{formatNumber(total)}</span>
       <label className="na-pager-size">
         {t('usage.na.rowsPerPage')}
-        <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} data-testid="usage-pager-size">
+        {mobile ? <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))} data-testid="usage-pager-size">
           {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
-        </select>
+        </select> : <SettingsSelect value={String(pageSize)} onChange={(size) => onPageSize(Number(size))} data-testid="usage-pager-size"
+          options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} />}
       </label>
       <div className="na-pager-btns">
         <Button variant="secondary" size="icon" className="na-pager-btn na-pager-edge" aria-label={t('usage.na.firstPage')} disabled={page <= 1} onClick={() => onPage(1)}><ChevronsLeft /></Button>
@@ -133,6 +139,21 @@ export function Pagination({ page, pageSize, total, onPage, onPageSize }: {
             onClick={() => onPage(n)} data-testid={`usage-page-${n}`}>{n}</Button>)}
         <Button variant="secondary" size="icon" className="na-pager-btn" aria-label={t('usage.na.nextPage')} disabled={page >= pages} onClick={() => onPage(page + 1)}><ChevronRight /></Button>
         <Button variant="secondary" size="icon" className="na-pager-btn na-pager-edge" aria-label={t('usage.na.lastPage')} disabled={page >= pages} onClick={() => onPage(pages)}><ChevronsRight /></Button>
+      </div>
+    </div>
+  )
+}
+
+/** The pager of a list read by cursor: there is no total to number the pages from, so previous · this page · next. */
+export function CursorPager({ page, previous, next }: { page: number; previous: (() => void) | null; next: (() => void) | null }) {
+  const { t } = useTranslation('settings')
+  if (page === 1 && !next) return null
+  return (
+    <div className="na-pager" data-testid="cursor-pager">
+      <div className="na-pager-btns">
+        <Button variant="secondary" size="icon" className="na-pager-btn" aria-label={t('usage.na.prevPage')} disabled={!previous} onClick={() => previous?.()}><ChevronLeft /></Button>
+        <span className="na-pager-total" aria-current="page">{formatNumber(page)}</span>
+        <Button variant="secondary" size="icon" className="na-pager-btn" aria-label={t('usage.na.nextPage')} disabled={!next} onClick={() => next?.()}><ChevronRight /></Button>
       </div>
     </div>
   )

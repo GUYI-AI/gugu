@@ -11,7 +11,7 @@ import { liveTmuxSessionIds } from '../../../../apps/desktop/electron/sessionpag
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
   readSessionpageAgentBinding: async () => null, assertSessionpageIdentityForReattach: vi.fn(),
 }))
-vi.mock('../../../../apps/desktop/electron/foundation/mise-process', () => ({ killAllMiseProcessesSync: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/foundation/run-program', () => ({ killAllProgramsSync: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/detached-runtime', () => ({ liveTmuxSessionIds: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/capability-report-store', () => ({ writeCapabilityLoadReport: vi.fn() }))
 
@@ -54,7 +54,7 @@ async function start(sessionId: string, start: 'fresh' | 'reattach' = 'fresh') {
 async function quit(live: string[], shutdown = runDesktopOwnedShutdown) {
   vi.mocked(liveTmuxSessionIds).mockResolvedValue(new Set(live))
   await shutdown({
-    projectionDeviceRuntime: { dispose: vi.fn() } as never, reportShutdownPhase: vi.fn(),
+    createPrimaryDeviceRpcHandlers: { dispose: vi.fn() }, reportShutdownPhase: vi.fn(),
     setLocalSessionActionDispatcher: vi.fn(), deviceActionsRuntimeInstance: () => null, tunnelEndpoint: () => null,
     state: { primaryGuguMcpHost: null, sessionpageLocalSessionSource: null, emdashBridge: null, closeTunnelMachines: null },
   })

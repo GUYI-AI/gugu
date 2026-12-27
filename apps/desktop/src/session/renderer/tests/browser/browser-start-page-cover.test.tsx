@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { act } from 'react';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { browserPageEventChannel, type BrowserPageEventType } from '@shared/events/browserEvents';
+import { BrowserPageSurface } from '@renderer/features/browser/browser-page-surface';
 import { StandaloneBrowserPane } from '@renderer/features/browser/browser-pane';
 import { browserSessionStore } from '@renderer/features/browser/browser-session-store';
 import { AppPage } from '@renderer/features/apps/app-view-layer';
@@ -15,13 +15,10 @@ import { Popover } from '@/components/ui/Popover';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
-// A browser tab's page is Chrome's picture drawn in the page layer; whatever the UI lays over it (start page, load error)
-// covers it in the DOM. The start page must not step aside for the tab's own about:blank load.
-// An App page is still a native view drawn above the UI: it only stays hidden under an overlay while its guest reports
-// `occluded`, and occlusion is only looked at again when the page changes (@@@occlusion-watch, @@@scroll-look), never on
-// a timer. Those cases run on a resident App guest claimed on a slot (`mountApp`).
-// Not here: "a page its own start page covers stays occluded on a frame hit testing cannot see the cover" — that was the
-// browser surface's `covered` prop; an App page has no start page and no such prop.
+// The page in a browser tab is a native view drawn above the UI; whatever the UI lays over it (start page, load error)
+// only stays visible while the placeholder reports `occluded`. These guard the two ways it used to slip out:
+// the start page stepping aside for the tab's own about:blank load, and occlusion only being re-sampled on a timer
+// (now: only when the page changes, @@@occlusion-watch).
 
 const ipc = vi.hoisted(() => {
   const listeners = new Map<unknown, Set<(payload: unknown) => void>>();
@@ -63,61 +60,15 @@ beforeEach(async () => {
   vi.clearAllMocks();
   ipc.browser.registerSession.mockResolvedValue({ success: true });
   ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: false, state: blank });
+  ipc.browser.layoutPage.mockResolvedValue(true);
   ipc.browser.snapshotPage.mockResolvedValue({ dataUrl: image });
+  ipc.browser.releasePage.mockResolvedValue(true);
   harness = createReactHarness();
 });
-afterEach(() => {
-  if (appMounted) act(() => appViewStore.forgetOpened(appKind));
-  appMounted = false;
-  appLayer?.remove();
-  appLayer = undefined;
-  harness.cleanup();
-});
+afterEach(() => harness.cleanup());
 
+const modes = () => ipc.browser.layoutPage.mock.calls.map(([args]) => (args as { mode: string }).mode);
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-
-const appKind = 'app-cover.main';
-const appPlace = { chatId: 'chat', tabId: 'app-cover-tab' };
-let appMounted = false;
-let appLayer: HTMLDivElement | undefined;
-const reports = () => ipc.extensions.reportLayout.mock.calls.map(([metrics]) => metrics);
-const modes = () => reports().map((report) => (!report.visible ? 'hidden' : report.occluded ? 'occluded' : 'shown'));
-
-/** The slot an App page is claimed on, where a test lays it out. */
-const Claim = () => <div data-testid="claim" style={{ width: '100%', height: '100%' }} />;
-
-/**
- * Renders `ui` (holding one `<Claim />`) and a resident App guest claimed on it, its native view stood in for by the guest
- * element in the App layer (as in the workspace: absolute over the window, a sibling of the UI, no stacking context of its
- * own, so the guest box is at `--z-pane-resident` = 10: an overlay covers it from z-index 11 up). `rerender` keeps the guest.
- */
-async function mountApp(ui: ReactNode) {
-  appLayer = document.createElement('div');
-  Object.assign(appLayer.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
-  document.body.append(appLayer);
-  const layerRef = { current: appLayer };
-  const tree = (content: ReactNode) => <>
-    {content}
-    {createPortal(<AppPage extensionId="app-cover" kind={appKind} pageKey={residentPageKey(appKind, residentPlace(appPlace))} layerRef={layerRef} />, appLayer!)}
-  </>;
-  await harness.render(tree(ui));
-  const claim = harness.container.querySelector<HTMLElement>('[data-testid="claim"]')!;
-  act(() => { appViewStore.claim(appKind, { ...appPlace, element: claim }); });
-  appMounted = true;
-  await until('the resident App guest mounts', () => !!appLayer!.querySelector('webview'));
-  const guest = appLayer.querySelector<HTMLElement>('webview')!;
-  // Chromium renders an unknown element here; Electron gives its guest an embedding box and these methods.
-  guest.style.display = 'block';
-  Object.assign(guest, { getWebContentsId: () => 654, setZoomFactor: () => {} });
-  await act(async () => {
-    guest.dispatchEvent(new Event('dom-ready'));
-    guest.dispatchEvent(Object.assign(new Event('ipc-message'), { channel: 'gugu-page-painted' }));
-  });
-  await until('the App guest reports its place', () => reports().some((report) => report.visible));
-  // Let the guest's first placing settle: a slot that just appeared reads as moving, and is looked at once it holds still.
-  for (let i = 0; i < 14; i++) await nextFrame();
-  return { guest, rerender: (content: ReactNode) => harness.render(tree(content)) };
-}
 
 // Sample at the first frame after the actual removal, even if the keyboard command returns later.
 // A closing popup can already be out of the hit test while its exit transition keeps it mounted.
@@ -146,7 +97,7 @@ async function emitPage(browserId: string, type: BrowserPageEventType, detail: R
 it('keeps the start page over a new tab while the tab loads its own blank page', async () => {
   const session = browserSessionStore.createSession({ projectId: 'chat', workspaceId: 'start-cover', sessionId: '', initialUrl: 'about:blank' });
   await harness.render(<div style={{ position: 'fixed', inset: 0 }}><StandaloneBrowserPane browserId={session.browserId} visible /></div>);
-  await until('the page is mounted under the start page', () => ipc.browser.mountPage.mock.calls.length > 0);
+  await until('the page is mounted under the start page', () => ipc.browser.mountPage.mock.calls.length > 0 && modes().includes('occluded'));
   const placeholder = harness.container.querySelector<HTMLElement>('[data-browser-page]')!;
   const layer = placeholder.parentElement!;
   const covers = () => [...layer.children].filter((child) => child !== placeholder && child.classList.contains('absolute'));
@@ -154,6 +105,7 @@ it('keeps the start page over a new tab while the tab loads its own blank page',
   const removed: Node[] = [];
   const watch = new MutationObserver((records) => { for (const record of records) removed.push(...record.removedNodes); });
   watch.observe(layer, { childList: true });
+  ipc.browser.layoutPage.mockClear();
 
   // What the main process reports for a new tab: its first navigation is to about:blank.
   await emitPage(session.browserId, 'did-start-loading');
@@ -166,32 +118,35 @@ it('keeps the start page over a new tab while the tab loads its own blank page',
   watch.disconnect();
   expect(removed, 'the start page left the screen during the blank load').toEqual([]);
   expect(covers()).toHaveLength(1);
+  expect(modes()).not.toContain('shown');
 });
 
-it('re-checks occlusion as soon as a cover over the App page is removed, with no timer', async () => {
+it('re-checks occlusion as soon as a cover in the page layer is removed, with no timer', async () => {
   const timers = vi.spyOn(window, 'setInterval');
-  // The cover is the slot's sibling, as a tab's start page is (the view's own layer gaining or losing a child is urgent);
-  // the slot's parent is no stacking context, so the cover's z-index lifts it over the guest.
-  const layer = (covered: boolean) => <div style={{ position: 'absolute', inset: 0 }}>
-    <Claim />
-    {covered && <div style={{ position: 'absolute', inset: 0, zIndex: 20, background: '#fff' }}>cover</div>}
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  const layer = (covered: boolean) => <div style={{ position: 'fixed', inset: 0 }}>
+    <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+    <BrowserPageSurface browserId="cover-recheck" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    {covered && <div className="absolute" style={{ position: 'absolute', inset: 0, background: '#fff' }}>start page</div>}
   </div>;
-  const { rerender } = await mountApp(layer(true));
+  await harness.render(layer(true));
   await until('the covered page is reported occluded', () => modes().includes('occluded'));
-  ipc.extensions.reportLayout.mockClear();
+  ipc.browser.layoutPage.mockClear();
 
-  await rerender(layer(false));
+  await harness.render(layer(false));
   await nextFrame();
   expect(modes()).toEqual(['shown']);
   expect(timers).not.toHaveBeenCalled();
 });
 
 it('does not hit-test a page on screen while nothing changes', async () => {
-  await mountApp(<div style={{ position: 'fixed', inset: 0 }}><Claim /></div>);
-  await until('the page is shown', () => modes().at(-1) === 'shown');
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<div style={{ position: 'fixed', inset: 0 }}>
+    <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+    <BrowserPageSurface browserId="idle" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+  </div>);
+  await until('the page is shown', () => modes().includes('shown'));
   for (let i = 0; i < 3; i++) await nextFrame();
-  // The look a settled placing defers (until the slot holds still) is the last one; from then on nothing changes.
-  await new Promise((resolve) => setTimeout(resolve, 300));
   const hits = vi.spyOn(document, 'elementsFromPoint');
   await new Promise((resolve) => setTimeout(resolve, 1000));
   expect(hits).not.toHaveBeenCalled();
@@ -215,7 +170,7 @@ it('does not hit-test a page on screen while nothing changes', async () => {
 
   // A menu hung on body is looked at in the next frame.
   const menu = document.createElement('div');
-  menu.style.cssText = 'position:fixed;inset:100px;z-index:20;background:#000';
+  menu.style.cssText = 'position:fixed;inset:100px;background:#000';
   document.body.append(menu);
   await nextFrame();
   await until('the menu over the page is reported', () => modes().at(-1) === 'occluded');
@@ -226,7 +181,7 @@ it('does not hit-test a page on screen while nothing changes', async () => {
   const portal = document.createElement('div');
   document.body.append(portal);
   const nested = document.createElement('div');
-  nested.innerHTML = '<div><div data-slot="dropdown-menu-content" style="position:fixed;inset:100px;z-index:20;background:#000"></div></div>';
+  nested.innerHTML = '<div><div data-slot="dropdown-menu-content" style="position:fixed;inset:100px;background:#000"></div></div>';
   portal.append(nested);
   await until('the nested menu over the page is reported', () => modes().at(-1) === 'occluded');
   const menuLayer = nested.firstElementChild!;
@@ -239,7 +194,11 @@ it('does not hit-test a page on screen while nothing changes', async () => {
 // The chat measures each streamed block in a hidden box kept on body: a child put in and taken out every frame is a
 // stream of changes (one look per busy window), ❌ an urgent look per frame.
 it('looks at most once per busy window while a hidden box under body is written every frame', async () => {
-  await mountApp(<div style={{ position: 'fixed', inset: 0 }}><Claim /></div>);
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<div style={{ position: 'fixed', inset: 0 }}>
+    <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+    <BrowserPageSurface browserId="measure" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+  </div>);
   await until('the page is shown', () => modes().includes('shown'));
   const measure = document.createElement('div');
   measure.style.cssText = 'position:absolute;top:0;left:-99999px;visibility:hidden;pointer-events:none';
@@ -260,8 +219,12 @@ it('looks at most once per busy window while a hidden box under body is written 
 // The desktop overlay wrappers mark their popup, so it going away is looked at in the next frame — ❌ a close waiting
 // out the busy window its own open started (Esc on the device recovery popover: 217 ms).
 it('gives the page back in the next frames when a desktop popover closes on Escape', async () => {
-  await mountApp(<>
-    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}><Claim /></div>
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="popover" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
     <Popover.Root defaultOpen>
       <Popover.Trigger style={{ position: 'fixed', left: 100, top: 40, height: 30 }}>open</Popover.Trigger>
       {/* Keep the portal inside a stable container so removing a direct child of body cannot wake the watcher. */}
@@ -278,13 +241,16 @@ it('gives the page back in the next frames when a desktop popover closes on Esca
   expect(await restored).toBe('shown');
 });
 
-// An App page opened in a Sheet is drawn in its own layer above the Sheet's shell and backdrop (@@@page-modal): those
-// overlay popups only wake a look, the hit test says they lie under the page. A menu opened over it does cover it.
+// An App page opened in a Sheet is drawn in its own layer above the Sheet's shell and backdrop: those overlay popups only
+// wake a look, the hit test says they lie under the page. A menu opened over it does cover it.
 it('keeps a page shown over the Sheet it opens in, and hides it under a menu opened above', async () => {
-  await mountApp(<>
-    <div data-slot="dialog-backdrop" style={{ position: 'fixed', inset: 0, zIndex: 5000, background: 'rgba(0,0,0,0.3)' }} />
-    <div data-slot="dialog-popup" style={{ position: 'fixed', left: 50, top: 50, width: 700, height: 550, zIndex: 5000, background: '#fff' }}>
-      <div data-page-modal="in-sheet" style={{ position: 'absolute', left: 50, top: 50, width: 600, height: 400 }}><Claim /></div>
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div data-slot="dialog-backdrop" style={{ position: 'fixed', inset: 0, zIndex: 10, background: 'rgba(0,0,0,0.3)' }} />
+    <div data-slot="dialog-popup" style={{ position: 'fixed', left: 50, top: 50, width: 700, height: 550, zIndex: 11, background: '#fff' }} />
+    <div style={{ position: 'fixed', left: 100, top: 100, width: 600, height: 400, zIndex: 12 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="in-sheet" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
     </div>
   </>);
   await until('the page in the Sheet is shown', () => modes().at(-1) === 'shown');
@@ -294,7 +260,7 @@ it('keeps a page shown over the Sheet it opens in, and hides it under a menu ope
 
   const menu = document.createElement('div');
   menu.setAttribute('data-slot', 'popover-popup');
-  menu.style.cssText = 'position:fixed;left:150px;top:150px;width:200px;height:160px;z-index:6000;background:#000';
+  menu.style.cssText = 'position:fixed;left:150px;top:150px;width:200px;height:160px;z-index:20;background:#000';
   document.body.append(menu);
   await until('the menu over the page is reported', () => modes().at(-1) === 'occluded');
   menu.remove();
@@ -302,11 +268,14 @@ it('keeps a page shown over the Sheet it opens in, and hides it under a menu ope
 });
 
 it('looks again when a hover paints an overlay over the page with no DOM change', async () => {
-  await mountApp(<>
-    <style>{'.hover-trigger { position: fixed; left: 0; top: 0; width: 40px; height: 40px } .hover-pop { display: none; position: fixed; left: 100px; top: 160px; width: 200px; height: 200px; background: #000; z-index: 20 } .hover-trigger:hover + .hover-pop { display: block }'}</style>
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <style>{'.hover-trigger { position: fixed; left: 0; top: 0; width: 40px; height: 40px } .hover-pop { display: none; position: fixed; left: 100px; top: 160px; width: 200px; height: 200px; background: #000; z-index: 10 } .hover-trigger:hover + .hover-pop { display: block } [data-browser-page] { width: 100%; height: 100%; }'}</style>
     <div className="hover-trigger" />
     <div className="hover-pop" />
-    <div style={{ position: 'fixed', left: 0, top: 60, right: 0, bottom: 0 }}><Claim /></div>
+    <div style={{ position: 'fixed', left: 0, top: 60, right: 0, bottom: 0 }}>
+      <BrowserPageSurface browserId="hover" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
   </>);
   await until('the page is shown', () => modes().at(-1) === 'shown');
   for (let i = 0; i < 3; i++) await nextFrame();
@@ -315,21 +284,25 @@ it('looks again when a hover paints an overlay over the page with no DOM change'
 });
 
 it('reports a page that scrolls under an overlay already open as occluded in its first report', async () => {
-  await mountApp(<>
-    <div data-slot="popover-content" style={{ position: 'fixed', left: 0, top: 0, width: 300, height: 200, background: '#000', zIndex: 20 }} />
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div data-slot="popover-content" style={{ position: 'fixed', left: 0, top: 0, width: 300, height: 200, background: '#000', zIndex: 10 }} />
     <div data-testid="scroller" style={{ position: 'fixed', left: 0, top: 0, width: 400, height: 500, overflow: 'auto' }}>
       <div style={{ height: 300 }} />
-      <div style={{ height: 200 }}><Claim /></div>
+      <div style={{ height: 200 }}>
+        <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+        <BrowserPageSurface browserId="scroll-under" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+      </div>
       <div style={{ height: 1000 }} />
     </div>
   </>);
   await until('the page is shown beside the overlay', () => modes().at(-1) === 'shown');
   // Right after a look (within a frame of it), not after the busy interval has passed.
   const scroller = harness.container.querySelector<HTMLElement>('[data-testid="scroller"]')!;
-  const sent = ipc.extensions.reportLayout.mock.calls.length;
+  const sent = ipc.browser.layoutPage.mock.calls.length;
   scroller.scrollTop = 10;
-  await until('the page at its new place is reported', () => ipc.extensions.reportLayout.mock.calls.length > sent);
-  ipc.extensions.reportLayout.mockClear();
+  await until('the page at its new place is reported', () => ipc.browser.layoutPage.mock.calls.length > sent);
+  ipc.browser.layoutPage.mockClear();
   scroller.scrollTop = 250;
   await until('the scrolled page is reported', () => modes().length > 0);
   expect(modes()[0]).toBe('occluded');
@@ -338,10 +311,14 @@ it('reports a page that scrolls under an overlay already open as occluded in its
 // @@@scroll-look: a scroll that moves the page with nothing marked around it costs no hit test of its own — at most the
 // watcher's one look per busy window (❌ 24 points per scroll: #5644 A/B, renderer main thread 149 → 319 ms/s).
 it('does not hit-test a page per scroll while a scroll moves it with nothing over it', async () => {
-  await mountApp(
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(
     <div data-testid="scroller" style={{ position: 'fixed', left: 0, top: 0, width: 400, height: 500, overflow: 'auto' }}>
       <div style={{ height: 100 }} />
-      <div style={{ height: 200 }}><Claim /></div>
+      <div style={{ height: 200 }}>
+        <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+        <BrowserPageSurface browserId="travel" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+      </div>
       <div style={{ height: 2000 }} />
     </div>);
   await until('the page is shown', () => modes().at(-1) === 'shown');
@@ -360,9 +337,13 @@ it('does not hit-test a page per scroll while a scroll moves it with nothing ove
 // The page holds still; a scroll beside it carries a marked overlay over it (#5644 A/B scrollCover: reported 215 ms
 // later, while the busy window the scroll's first frame opened ran out). The scroll that brings it over looks at once.
 it('reports a still page occluded in the frame a scroll carries a marked overlay over it', async () => {
-  await mountApp(<>
-    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}><Claim /></div>
-    <div data-testid="carrier" style={{ position: 'fixed', left: 0, top: 0, width: 600, height: 700, overflow: 'hidden', pointerEvents: 'none', zIndex: 20 }}>
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="still" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
+    <div data-testid="carrier" style={{ position: 'fixed', left: 0, top: 0, width: 600, height: 700, overflow: 'hidden', pointerEvents: 'none', zIndex: 5 }}>
       <div style={{ height: 700 }} />
       <div data-occludes-browser-page="" data-testid="carried" style={{ height: 200, background: '#000', pointerEvents: 'auto' }} />
       <div style={{ height: 2000 }} />
@@ -386,9 +367,13 @@ it('reports a still page occluded in the frame a scroll carries a marked overlay
 // beside the page asks one point whether it is over the page, ❌ 24 per scroll (#5644 review: 48 → 1,032 point queries
 // in 40 unrelated scrolls).
 it('does not hit-test a page per scroll beside it while its own Sheet backdrop lies under it', async () => {
-  await mountApp(<>
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
     <div data-slot="dialog-backdrop" style={{ position: 'fixed', inset: 0, zIndex: 1, background: 'rgba(0,0,0,0.3)' }} />
-    <div style={{ position: 'fixed', left: 100, top: 100, width: 600, height: 400, zIndex: 2 }}><Claim /></div>
+    <div style={{ position: 'fixed', left: 100, top: 100, width: 600, height: 400, zIndex: 2 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="over-backdrop" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
     <div data-testid="beside" style={{ position: 'fixed', left: 720, top: 100, width: 50, height: 50, overflow: 'auto', zIndex: 2 }}>
       <div style={{ height: 5000 }} />
     </div>
@@ -409,9 +394,13 @@ it('does not hit-test a page per scroll beside it while its own Sheet backdrop l
 // A marked overlay that first only grazes the page (no point a look samples) and then scrolls over it is looked at on
 // that scroll: nothing about the page is remembered between scrolls.
 it('reports a still page occluded in the frame a grazing marked overlay scrolls over it', async () => {
-  await mountApp(<>
-    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}><Claim /></div>
-    <div data-testid="carrier" style={{ position: 'fixed', left: 0, top: 0, width: 600, height: 700, overflow: 'hidden', pointerEvents: 'none', zIndex: 20 }}>
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
+    <div style={{ position: 'fixed', left: 0, top: 100, width: 600, height: 500 }}>
+      <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+      <BrowserPageSurface browserId="graze" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+    </div>
+    <div data-testid="carrier" style={{ position: 'fixed', left: 0, top: 0, width: 600, height: 700, overflow: 'hidden', pointerEvents: 'none', zIndex: 5 }}>
       <div style={{ height: 700 }} />
       <div data-slot="popover-popup" style={{ height: 200, background: '#000', pointerEvents: 'auto' }} />
       <div style={{ height: 2000 }} />
@@ -433,13 +422,17 @@ it('reports a still page occluded in the frame a grazing marked overlay scrolls 
 // asked) is taken for under the page; the child is an unmarked overlay like any other, looked at by the watcher at most
 // one busy window late. Not in the product: Base UI's backdrop and popup are siblings, and a Sheet's shell holds the page.
 it('covers a page scrolled under the raised unmarked child of a marked element under it at most a busy window late', async () => {
-  await mountApp(<>
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<>
     <div data-slot="dialog-backdrop" style={{ position: 'absolute', left: 0, top: 0, width: 900, height: 700 }}>
-      <div style={{ position: 'absolute', left: 0, top: 0, width: 120, height: 120, zIndex: 20, background: '#000' }} />
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 120, height: 120, zIndex: 10, background: '#000' }} />
     </div>
     <div data-testid="scroller" style={{ position: 'fixed', left: 0, top: 0, width: 600, height: 600, overflow: 'auto', zIndex: 2 }}>
       <div style={{ height: 300 }} />
-      <div style={{ height: 300 }}><Claim /></div>
+      <div style={{ height: 300 }}>
+        <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+        <BrowserPageSurface browserId="raised-child" partition="persist:test" initialUrl="about:blank" visible onHandle={() => {}} />
+      </div>
       <div style={{ height: 2000 }} />
     </div>
   </>);
@@ -453,6 +446,19 @@ it('covers a page scrolled under the raised unmarked child of a marked element u
   const underAt = performance.now();
   await until('the page under the raised child is reported', () => modes().at(-1) === 'occluded');
   expect(performance.now() - underAt).toBeLessThan(250 + 60);
+});
+
+it('keeps a page its own start page covers occluded even on a frame where hit testing cannot see the cover', async () => {
+  // A side panel sliding in: on its first frame the start page is not yet hit-testable (here: pointer-events none),
+  // so sampling alone reads the page as uncovered and the native view would show over the start page.
+  ipc.browser.mountPage.mockResolvedValue({ success: true, reused: false, ready: true, state: blank });
+  await harness.render(<div style={{ position: 'fixed', inset: 0 }}>
+    <style>{'[data-browser-page] { width: 100%; height: 100%; }'}</style>
+    <BrowserPageSurface browserId="cover-prop" partition="persist:test" initialUrl="about:blank" visible covered onHandle={() => {}} />
+    <div className="absolute" style={{ position: 'absolute', inset: 0, background: '#fff', pointerEvents: 'none' }}>start page</div>
+  </div>);
+  await until('the covered page is reported occluded', () => modes().includes('occluded'));
+  expect(modes()).not.toContain('shown');
 });
 
 it('reports a portalled App guest covered by its raised Sheet on the first scroll frames', async () => {
@@ -489,6 +495,7 @@ it('reports a portalled App guest covered by its raised Sheet on the first scrol
       guest.dispatchEvent(new Event('dom-ready'));
       guest.dispatchEvent(Object.assign(new Event('ipc-message'), { channel: 'gugu-page-painted' }));
     });
+    const reports = () => ipc.extensions.reportLayout.mock.calls.map(([metrics]) => metrics);
     // Let the initial resize-follow finish; prime the watcher while the guest is still in front of the backdrop.
     const frames = async (count: number) => { for (let i = 0; i < count; i++) await nextFrame(); };
     await frames(14);

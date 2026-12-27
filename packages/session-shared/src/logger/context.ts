@@ -1,5 +1,5 @@
 import { noopLogger } from './noop';
-import type { LogFields, Logger } from './types';
+import type { Logger } from './types';
 
 export type LogContextStore = {
   run<T>(logger: Logger, fn: () => T): T;
@@ -41,10 +41,6 @@ export function getCurrentLogger(): Logger {
 
 export function runWithLogger<T>(logger: Logger, fn: () => T): T {
   return contextStore.run(logger, fn);
-}
-
-export function withLogFields<T>(fields: LogFields, fn: () => T): T {
-  return runWithLogger(getCurrentLogger().child(fields), fn);
 }
 
 export const log: Logger = {

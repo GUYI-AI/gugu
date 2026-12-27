@@ -3,12 +3,15 @@ import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.
 import type { PermissionCaller } from './operation'
 import type { PermissionAttempt, ServicePermissionRuntime } from './runtime'
 
+/** Throws, in words the agent reads, when this session may not make this call. */
+export type AdmitCall = (tool: string, args: unknown) => Promise<void>
+
 /**
  * At the authenticated host transport, before SDK dispatch and before its response reaches the harness.
  * Covers registered tools AND custom App/connected-service handlers, including catalog payloads.
  * No SDK private handler tables, second executor, or model-provided identity is needed.
  */
-export function permissionTransport(inner: Transport, runtime: ServicePermissionRuntime, caller: PermissionCaller, parent: AbortSignal): Transport {
+export function permissionTransport(inner: Transport, runtime: ServicePermissionRuntime, caller: PermissionCaller, parent: AbortSignal, admit?: AdmitCall): Transport {
   const calls = new Map<RequestId, { controller: AbortController; attempt?: PermissionAttempt }>()
   const abort = () => { for (const call of calls.values()) call.controller.abort() }
   parent.addEventListener('abort', abort, { once: true })
@@ -37,6 +40,12 @@ export function permissionTransport(inner: Transport, runtime: ServicePermission
         if (parent.aborted) call.controller.abort()
         const params = message.params as { name?: unknown; arguments?: unknown } | undefined
         const receive = async () => {
+          const refused = await admit?.(typeof params?.name === 'string' ? params.name : '', params?.arguments).then(() => undefined, (error: Error) => error)
+          if (refused) {
+            calls.delete(id)
+            await inner.send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `error: ${refused.message}` }], isError: true } })
+            return
+          }
           call.attempt = await runtime.begin(caller, typeof params?.name === 'string' ? params.name : '', params?.arguments, call.controller.signal)
           if (!call.attempt.execute || call.controller.signal.aborted) {
             calls.delete(id)

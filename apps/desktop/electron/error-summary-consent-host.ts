@@ -1,18 +1,19 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import { createLogger } from './lib/logger'
 import { createErrorSummaryConsentStore, ERROR_SUMMARY_CONSENT_CHANNELS as channels } from '../shared/error-summary-consent'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** 「帮助改进咕咕」的本机记录:谁在用(哈希后的账号)→ 关没关。上报宿主每次发送前都来这里问一遍。 */
 export function registerErrorSummaryConsent(deps: {
   eligible: boolean
   owner: () => string | null | undefined
 }) {
-  const file = join(app.getPath('userData'), 'error-summary-consent.json')
+  const file = dataPath(app.getPath('userData'), 'error-summary-consent.json')
   const discardPending = () => {
-    try { unlinkSync(join(app.getPath('userData'), 'pending-error-summaries.json')) } catch (error) {
+    try { unlinkSync(dataPath(app.getPath('userData'), 'pending-error-summaries.json')) } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
   }
@@ -56,6 +57,8 @@ export function registerErrorSummaryConsent(deps: {
       if (owner === previousOwner) return
       const previous = previousOwner
       previousOwner = owner
+      // Saving can fail: the account is then blocked for this run, and the next start reads the record again.
+      try { store.signedIn() } catch { createLogger('error-summary').warn('The choice made before signing in was not saved for this account') }
       changed()
       if (previous === undefined) return
       try { discardPending() } catch {

@@ -6,6 +6,8 @@ struct GuguPackagedRuntime {
     let asset: Data
     let sha256: String
     let piVersion: String
+    /// REMOTE_PROTOCOL_VERSION and MIN_CLIENT_PROTOCOL in serverMachineHealth.ts when this App was built.
+    let remoteProtocol: Int, minimumClientProtocol: Int
 
     static func load(bundle: Bundle = .main) throws -> GuguPackagedRuntime {
         guard let manifestURL = bundle.url(forResource: "manifest", withExtension: "json", subdirectory: "HostRuntime"),
@@ -22,6 +24,7 @@ struct GuguPackagedRuntime {
         guard let manifest = try JSONSerialization.jsonObject(with: manifestData) as? [String: Any],
               manifest["protocolVersion"] as? Int == 1,
               let piVersion = manifest["piVersion"] as? String, piVersion == "1.4.0",
+              let remoteProtocol = manifest["remoteProtocol"] as? Int, let minimumClientProtocol = manifest["minimumClientProtocol"] as? Int,
               let expected = manifest["sha256"] as? String,
               expected.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
               let expectedBytes = manifest["bytes"] as? Int else {
@@ -32,6 +35,6 @@ struct GuguPackagedRuntime {
         guard asset.count == expectedBytes, actual == expected else {
             throw GuguHostFailure(code: "invalid_runtime_asset", message: "本机运行组件校验失败，请重新安装应用。")
         }
-        return GuguPackagedRuntime(asset: asset, sha256: actual, piVersion: piVersion)
+        return GuguPackagedRuntime(asset: asset, sha256: actual, piVersion: piVersion, remoteProtocol: remoteProtocol, minimumClientProtocol: minimumClientProtocol)
     }
 }

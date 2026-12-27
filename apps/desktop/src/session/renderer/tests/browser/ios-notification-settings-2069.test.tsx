@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { freshReplicaAccount } from '../../../../../../../tests/support/replicaAccount'
-import { GeneralSection } from '@/components/settings/GeneralSection'
+import { NotificationsSection } from '@/components/settings/GeneralSection'
 import { PermissionsSection } from '@/components/settings/PermissionsSection'
 import { i18n, LocalizationProvider } from '@/i18n'
 import '@/i18n/registerMainCatalog'
@@ -12,8 +12,8 @@ import '@/styles/tokens.css'
 import { ThemeProvider } from '@/store/theme'
 
 const native = vi.hoisted(() => ({
-  check: vi.fn(), open: vi.fn(), request: vi.fn(), calendarSettings: false,
-  listeners: new Map<string, () => void>(),
+  check: vi.fn(), open: vi.fn(), request: vi.fn(), banner: vi.fn(), calendarSettings: false,
+  resume: new Set<() => void>(),
 }))
 vi.mock('@capacitor/core', async original => {
   const actual = await original<typeof import('@capacitor/core')>()
@@ -35,8 +35,8 @@ vi.mock('@/components/settings/DeviceActionsPage', () => ({ ThisDeviceActions: (
 vi.mock('@capacitor/app', () => ({ App: {
   getState: async () => ({ isActive: true }),
   addListener: async (event: string, listener: () => void) => {
-    native.listeners.set(event, listener)
-    return { remove: async () => { native.listeners.delete(event) } }
+    if (event === 'resume') native.resume.add(listener)
+    return { remove: async () => { native.resume.delete(listener) } }
   },
 } }))
 vi.mock('@/platform', async () => {
@@ -44,25 +44,30 @@ vi.mock('@/platform', async () => {
   return { platform: { ...iosPlatform,
     // The native owner binding is the iOS runtime's concern; the settings surfaces only decide when to ask.
     requestSystemPermission: native.request,
+    readBannerStyle: native.banner,
     capabilities: { ...iosPlatform.capabilities, notifications: true, agentRuntime: false,
       get calendarSettings() { return native.calendarSettings } },
   } }
 })
 
 let h: ReturnType<typeof createReactHarness>
-const row = () => page.getByTestId('settings-notifications-blocked')
-async function render() {
+const row = (id: string) => page.getByTestId(`phone-notify-row-${id}`)
+async function mount(section: React.ReactNode) {
   await h.render(<LocalizationProvider><ThemeProvider><div className="gg-pane" data-mobile><div className="gg-settings-body">
-    <GeneralSection />
+    {section}
   </div></div></ThemeProvider></LocalizationProvider>)
-  await expect.element(row()).toBeVisible()
+}
+async function render(allowed: 'on' | 'off') {
+  await mount(<NotificationsSection />)
+  await expect.element(row('allow')).toHaveAttribute('data-value', allowed)
 }
 beforeEach(async () => {
   vi.clearAllMocks()
-  native.listeners.clear(); native.calendarSettings = false
+  native.resume.clear(); native.calendarSettings = false
   native.check.mockResolvedValue({ display: 'denied' })
   native.open.mockResolvedValue({ status: true })
   native.request.mockResolvedValue('granted')
+  native.banner.mockResolvedValue('banner')
   await freshReplicaAccount('notification-settings-reader')
   await i18n.changeLanguage('zh-CN')
   await page.viewport(1180, 820)
@@ -70,67 +75,50 @@ beforeEach(async () => {
 })
 afterEach(() => h.cleanup())
 
-it('opens the iOS app settings directly and refreshes the visible permission on resume without remounting', async () => {
-  await render()
+it('opens the iOS app settings for a refused permission and reads it again on resume without remounting', async () => {
+  await render('off')
   await page.screenshot({ path: '__screenshots__/ios-notifications-after-component.png' })
-  await expect.element(row()).toHaveTextContent('系统已阻止咕咕的通知。')
-  await row().getByRole('button', { name: '打开系统设置', exact: true }).click()
+  await row('allow').click()
   expect(native.open).toHaveBeenCalledExactlyOnceWith({ option: 'app' })
   expect(native.request).not.toHaveBeenCalled()
   native.check.mockResolvedValue({ display: 'granted' })
-  await act(async () => { native.listeners.get('resume')!() })
-  await expect.element(row()).not.toBeInTheDocument()
-  expect(native.check.mock.calls.length).toBeGreaterThan(1)
+  await act(async () => { for (const listener of [...native.resume]) listener() })
+  await expect.element(row('allow')).toHaveAttribute('data-value', 'on')
+  await expect.element(row('banner')).toHaveAttribute('data-value', 'on')
 })
 
 it('asks the system on a fresh install instead of sending the person to an empty settings page', async () => {
   native.check.mockResolvedValue({ display: 'prompt' })
-  await render()
-  await expect.element(row()).toHaveTextContent('咕咕的通知还没有开启。')
-  await expect.element(row()).not.toHaveTextContent('系统已阻止')
+  await render('off')
   native.request.mockImplementation(async () => {
     native.check.mockResolvedValue({ display: 'granted' })
     return 'granted'
   })
-  await row().getByRole('button', { name: '开启通知', exact: true }).click()
+  await row('allow').click()
   expect(native.request).toHaveBeenCalledExactlyOnceWith('notifications')
   expect(native.open).not.toHaveBeenCalled()
-  await expect.element(row()).not.toBeInTheDocument()
+  await expect.element(row('allow')).toHaveAttribute('data-value', 'on')
 })
 
-it('keeps the blocked state on returning without changing permission and allows another settings visit', async () => {
-  await render()
-  const button = row().getByRole('button', { name: '打开系统设置', exact: true })
-  await button.click()
-  await act(async () => { native.listeners.get('resume')!() })
-  await expect.element(row()).toBeVisible()
-  await button.click()
-  expect(native.open).toHaveBeenCalledTimes(2)
-  expect(native.request).not.toHaveBeenCalled()
+it('says a banner that is switched off is off, though notifications are allowed', async () => {
+  native.check.mockResolvedValue({ display: 'granted' })
+  native.banner.mockResolvedValue('none')
+  await render('on')
+  await expect.element(row('banner')).toHaveAttribute('data-value', 'off')
 })
 
 it.each(['refused', 'error'])('shows directions when the native settings jump is %s', async failure => {
   if (failure === 'refused') native.open.mockResolvedValue({ status: false })
   else native.open.mockRejectedValue(new Error('native failure'))
-  await render()
-  await row().getByRole('button', { name: '打开系统设置', exact: true }).click()
-  await expect.element(row().getByRole('status')).toHaveTextContent('无法打开系统设置')
+  await render('off')
+  await row('allow').click()
+  await expect.element(page.getByRole('alert')).toHaveTextContent('无法打开系统设置')
   expect(h.container.textContent).not.toContain('native failure')
 })
 
-it('lists notifications in Device control above the calendar on iOS, where the hints send the person', async () => {
+it('leaves notifications to their own page: Device control keeps the calendar only', async () => {
   native.calendarSettings = true
-  native.check.mockResolvedValue({ display: 'prompt' })
-  await h.render(<LocalizationProvider><ThemeProvider><div className="gg-pane" data-mobile><div className="gg-settings-body">
-    <PermissionsSection />
-  </div></div></ThemeProvider></LocalizationProvider>)
-  const notifications = page.getByTestId('settings-permission-notifications')
-  await expect.element(notifications).toHaveAttribute('data-permission-state', 'prompt')
-  const calendar = page.getByTestId('ios-calendar-permissions')
-  await expect.element(calendar).toBeVisible()
-  expect(notifications.element().compareDocumentPosition(calendar.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  // The calendar row has no leading icon; the notification row on the same page matches it.
-  expect(notifications.element().querySelector('.size-7')).toBeNull()
-  await notifications.click()
-  expect(native.request).toHaveBeenCalledExactlyOnceWith('notifications')
+  await mount(<PermissionsSection />)
+  await expect.element(page.getByTestId('ios-calendar-permissions')).toBeVisible()
+  await expect.element(page.getByTestId('settings-permission-notifications')).not.toBeInTheDocument()
 })

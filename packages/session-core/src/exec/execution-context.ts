@@ -89,8 +89,3 @@ export interface IExecutionContext {
    */
   dispose(): void;
 }
-
-/** An execution context whose cached shell environment can be refreshed on demand. */
-export interface IShellRefreshableExecutionContext extends IExecutionContext {
-  refreshShellEnv(): Promise<void>;
-}

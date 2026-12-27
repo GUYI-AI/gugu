@@ -92,7 +92,7 @@ const gugu = {
   onLink: vi.fn(() => () => {}),
   dispatch: vi.fn(async (_text: string, _options: unknown) => ({ to: { chat: 'chat-1' } })),
   clipboard: { writeText: vi.fn(async (_text: string) => {}) },
-  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, markdown, markdownLanguage, view: cmView, state: cmState, language, autocomplete, lezerHighlight })),
+  codemirror: vi.fn(async () => ({ EditorView, EditorState: cmState.EditorState, basicSetup, markdown, markdownLanguage, view: cmView, state: cmState, language, autocomplete, lezerHighlight, code: { findBox: [] } })),
   markdown: vi.fn(async () => md),
   bind: {
     codemirror: vi.fn((view: EditorView, f: typeof file) => {
@@ -648,6 +648,22 @@ describe('folder documents: writing', () => {
     expect(view().state.selection.main.head - from, 'between the ()').toBe(5)
     view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: TEXT } })
     vi.mocked(view().coordsAtPos).mockRestore()
+  })
+
+  test('a match the find box jumped to has no menu over it; the same words picked by hand do', async () => {
+    $('mode-edit').click()
+    vi.spyOn(view(), 'coordsAtPos').mockReturnValue({ top: 100, bottom: 120, left: 40, right: 60 })
+    const from = line(6).from
+    const menuAfter = async (userEvent: string) => {
+      view().dispatch({ selection: EditorSelection.single(from, from + 2), userEvent })
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      return gugu.files.showSelectionBar.mock.lastCall![0]
+    }
+    expect(await menuAfter('select.pointer'), 'picked by hand').not.toBeNull()
+    for (const userEvent of ['select.search', 'input.replace']) expect(await menuAfter(userEvent), userEvent).toBeNull()
+    expect(gugu.files.showSelection).toHaveBeenLastCalledWith(null)
+    expect(await menuAfter('select'), 'picked by hand again').not.toBeNull()
+    select(from, from)
   })
 
   test('front matter is one quiet block in the source, not a setext heading', () => {

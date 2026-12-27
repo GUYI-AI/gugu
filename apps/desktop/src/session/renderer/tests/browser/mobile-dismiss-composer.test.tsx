@@ -296,7 +296,7 @@ it.each([
   const pageColor = document.createElement('span')
   pageColor.style.color = 'var(--bg)'
   dock.appendChild(pageColor)
-  expect(getComputedStyle(dock).backgroundColor).toBe(getComputedStyle(pageColor).color)
+  expect(getComputedStyle(dock, '::before').backgroundImage).toContain(`${getComputedStyle(pageColor).color} `)
   pageColor.remove()
   const bottom = viewport.scrollTop
   viewport.scrollTop -= 56
@@ -310,11 +310,11 @@ it.each([
   if (import.meta.env.VITE_PHONE_DOCK_OCCLUSION) {
     const image = (step: string) => page.screenshot({ path: `d2-dock-occlusion/${width}-${theme}-${step}.png`, caret: 'hide', animations: 'disabled' })
     await image('actual')
+    const bare = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.gg-phone-chat-dock::before { display: none }' }))
     try {
-      dock.style.backgroundColor = 'transparent'
       await image('transparent-control')
     } finally {
-      dock.style.removeProperty('background-color')
+      bare.remove()
     }
   }
 })

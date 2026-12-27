@@ -107,12 +107,15 @@ describe('workspace operations after the host process loses its cache', () => {
     expect(references).toBeLessThanOrEqual(1);
   });
 
-  it('restores through the git and preview entry points independently', async () => {
+  it('restores through the git entry point and names the root a preview asks for', async () => {
     const { gitWorktreeController } = await import('../git/worktree/controller');
     expect(await gitWorktreeController.getWorktreeSnapshot('p', 'ws')).toMatchObject({ success: true, data: { head: 'recorded-head' } });
     await registry.teardownAll('detach');
-    const { createPreview, handlePreviewRequest, releasePreview } = await import('../files/preview-protocol');
-    const preview = await createPreview('p', 'ws', path.join(root, 'note.ts'));
+    const { createWorkspaceFileSystemController } = await import('../files/file-system/controller');
+    const named = await createWorkspaceFileSystemController({} as never).getAbsolutePath('p', 'ws', '.');
+    expect(named).toMatchObject({ success: true });
+    const { createLocalPreview, handlePreviewRequest, releasePreview } = await import('../files/preview-protocol');
+    const preview = createLocalPreview((named as { data: { path: string } }).data.path, path.join(root, 'note.ts'));
     expect(preview).not.toBeNull();
     try {
       const response = await handlePreviewRequest(new Request(preview!.url), 'pane');

@@ -89,7 +89,7 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
       try {
         const operation = async () => {
           changed = true
-          host.set(undefined)
+          // Publish only the resolved identity. An intermediate empty owner disconnects the serving account on renewal.
           host.set(next)
           host.revoke()
           return host.persist(mirror)
@@ -127,7 +127,6 @@ interface DesktopAccountChangeEffects {
   wakeQuestions: () => Promise<unknown>
   notifyExternalImport: () => void
   resumeDeclaredUploads: () => void
-  invalidateProjection: () => void
   accountId: () => string | null
   adoptCloudSessionNames: () => Promise<void> | undefined
   notifyNativeFiles: (owner: string | null) => Promise<unknown>
@@ -154,7 +153,6 @@ export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeE
     void effects.wakeQuestions()
     effects.notifyExternalImport()
     effects.resumeDeclaredUploads()
-    effects.invalidateProjection()
     void effects.state.emdashBridgeModule?.setSessionNameOwner(effects.accountId())
       .then(() => effects.adoptCloudSessionNames())
       .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))

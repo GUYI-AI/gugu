@@ -11,8 +11,9 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
  */
 export const attachButtonRound = style({
   borderRadius: tokenVars.radiusMd,
+  // A tap leaves :hover behind on a touch screen: only a pointer that hovers gets it.
+  '@media': { '(hover: hover)': { selectors: { '&&:hover': { color: vars.foreground } } } },
   selectors: {
     '&&': { color: vars.foregroundMuted },
-    '&&:hover': { color: vars.foreground },
   },
 });

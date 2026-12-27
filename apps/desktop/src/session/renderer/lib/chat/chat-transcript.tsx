@@ -25,6 +25,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { openCreditSettings } from '@/lib/billing/settingsDestination';
 import { billingLinksAvailable } from '@/lib/appLinks';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import type {
   ChatCommands,
   ChatContext,
@@ -123,6 +124,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   const propsRef = useRef(props);
   propsRef.current = props;
   const shown = useContext(SurfaceShownContext);
+  const canPurchase = useAccountCanPurchase();
   const popupLayer = useUiPortalContainer();
   const popupLayerRef = useRef(popupLayer);
   popupLayerRef.current = popupLayer;
@@ -253,7 +255,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
     viewRef.current?.setCommands(transcriptCommands({ popupContainer, onTooltipMount, onQuoteLineMount, quoteLineText: quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
-  }, [popupContainer, onTooltipMount, onQuoteLineMount, quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
+  }, [popupContainer, onTooltipMount, onQuoteLineMount, quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands, canPurchase]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -271,7 +273,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   }), tooltips.map(renderTranscriptTooltip), quoteLines.map(renderTranscriptQuoteLine), inputFailures.map(entry =>
     createPortal(createElement(FailedSendStatus, {
       reason: entry.error,
-      label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
+      label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 160)].filter(Boolean).join(metadataSeparator()),
       onRetry: entry.retryable ? () => propsRef.current.commands?.onRetrySend?.(entry.itemId) : undefined,
       onDiscard: entry.discardable === false ? undefined : () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
     }), entry.root, entry.itemId)

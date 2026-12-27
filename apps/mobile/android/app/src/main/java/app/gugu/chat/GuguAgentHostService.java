@@ -1,8 +1,5 @@
 package app.gugu.chat;
 
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
@@ -47,7 +44,6 @@ public class GuguAgentHostService extends Service {
     private static volatile String reservedOwner;
     static final PhoneAgentOwnerRuns OWNED_RUNS = new PhoneAgentOwnerRuns();
     private static final String ACTION_CANCEL_NOTIFICATION_TASK = "app.gugu.chat.action.CANCEL_PHONE_AGENT_TASK";
-    private volatile String notificationSignature;
     private final ExecutorService work = Executors.newCachedThreadPool();
     private final ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor();
     private volatile HostRun current;
@@ -96,7 +92,8 @@ public class GuguAgentHostService extends Service {
             JSObject config = GuguAgentHostStore.read(this, owner);
             if (config == null) throw new IllegalStateException("手机宿主尚未配置");
             HostRun running = current;
-            if (running == null || !running.owner.equals(owner) || !running.alive()) foreground("手机智能体正在连接", "点此查看这台手机上的智能体");
+            if (running == null || !running.owner.equals(owner) || !running.alive()) GuguOngoingNotification.showAgent(this,
+                new OngoingNotificationPolicy.Agent("starting", false, null, 0, false), null, "starting");
             HostRun previous = null;
             HostRun configured;
             boolean launch;
@@ -149,7 +146,7 @@ public class GuguAgentHostService extends Service {
                     saved = file.exists() ? new JSObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8))
                         : new JSObject().put("ownerId", owner).put("status", "stopped").put("sessions", new JSONArray());
                 } catch (JSONException error) {
-                    throw new IllegalStateException("手机宿主状态文件损坏，请在「这台手机」中重新启动手机智能体", error);
+                    throw new IllegalStateException(context.getString(R.string.phone_agent_error_state_file), error);
                 }
             }
             JSObject out = new JSObject(saved.toString());
@@ -298,7 +295,7 @@ public class GuguAgentHostService extends Service {
             if (previous != null) {
                 try {
                     ScheduledFuture<?> timeout = timers.schedule(() -> deadline.completeExceptionally(
-                        new TimeoutException("上一个手机运行时未在限期内确认退出，未启动新运行时")), previous.closingAuth ? 40 : 10, TimeUnit.SECONDS);
+                        new TimeoutException(getString(R.string.phone_agent_error_previous))), previous.closingAuth ? 40 : 10, TimeUnit.SECONDS);
                     previousExit.whenComplete((ignored, error) -> timeout.cancel(false));
                 } catch (RuntimeException error) { deadline.completeExceptionally(error); }
             }
@@ -328,7 +325,7 @@ public class GuguAgentHostService extends Service {
                     String line;
                     while ((line = PhoneAgentHostHandoff.readLine(reader, () -> stopping)) != null) event(new JSObject(line));
                 }
-                if (!stopping) state("failed", false, "手机运行时已退出");
+                if (!stopping) state("failed", false, getString(R.string.phone_agent_error_exited));
             } catch (Exception error) {
                 throw new CompletionException(error);
             }
@@ -341,7 +338,7 @@ public class GuguAgentHostService extends Service {
             try {
                 if (process != null && process.isAlive()) {
                     process.destroy();
-                    if (!process.waitFor(2, TimeUnit.SECONDS)) { process.destroyForcibly(); if (!process.waitFor(3, TimeUnit.SECONDS)) throw new IllegalStateException("手机运行时未退出"); }
+                    if (!process.waitFor(2, TimeUnit.SECONDS)) { process.destroyForcibly(); if (!process.waitFor(3, TimeUnit.SECONDS)) throw new IllegalStateException(getString(R.string.phone_agent_error_not_exited)); }
                 }
             } catch (Exception cleanupError) { cleanupFailure = cleanupError; }
             try { actions.close(); }
@@ -480,7 +477,7 @@ public class GuguAgentHostService extends Service {
             if (!isCurrent()) return;
             try { send(new JSObject(config.toString()).put("type", "configure")
                 .put("recordingSyncEnabled", GuguRecordingSync.enabled(GuguAgentHostService.this, owner))); }
-            catch (Exception error) { state("failed", false, "无法发送手机宿主配置"); }
+            catch (Exception error) { state("failed", false, getString(R.string.phone_agent_error_configuration)); }
         }
 
         void executeTool(JSObject event) {
@@ -638,7 +635,7 @@ public class GuguAgentHostService extends Service {
         synchronized boolean send(JSONObject value) {
             if (stdin == null) return false;
             try { stdin.write(value.toString()); stdin.newLine(); stdin.flush(); return true; }
-            catch (Exception error) { state("failed", false, "手机运行时连接已关闭"); return false; }
+            catch (Exception error) { state("failed", false, getString(R.string.phone_agent_error_connection)); return false; }
         }
 
         void stop() {
@@ -712,37 +709,23 @@ public class GuguAgentHostService extends Service {
                 .putExtra("sessionId", execution.sessionId).putExtra("jobId", execution.jobId);
             cancel = PendingIntent.getService(this, 7563, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         }
-        String title = PhoneAgentNotificationPolicy.title(run.notificationHostStatus, run.notificationReady, execution, run.notificationWaitingTasks);
-        String text = PhoneAgentNotificationPolicy.detail(run.notificationHostStatus, run.notificationReady, execution, run.notificationWaitingTasks);
-        if (GuguRecordingSync.enabled(this, run.owner)) text = getString(R.string.recording_sync_notification_prefix) + text;
         String identity = run.notificationNonce + (execution == null ? "" : ":" + execution.sessionId + ":" + execution.jobId + ":" + execution.phase);
-        foreground(title, text, cancel, identity);
+        GuguOngoingNotification.showAgent(this, new OngoingNotificationPolicy.Agent(run.notificationHostStatus, run.notificationReady, execution,
+            run.notificationWaitingTasks, GuguRecordingSync.enabled(this, run.owner)), cancel, identity);
     }
 
-    private void foreground(String title, String text) { foreground(title, text, null, "starting"); }
-
-    private void foreground(String title, String text, PendingIntent cancel, String identity) {
-        String signature = title + "\n" + text + "\n" + identity + ":" + (cancel != null);
-        if (signature.equals(notificationSignature)) return;
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("phone-agent-host", "手机智能体宿主", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent open = PendingIntent.getActivity(this, 7562, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification.Builder builder = new Notification.Builder(this, "phone-agent-host").setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false);
-        if (cancel != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "停止当前智能体", cancel).build());
-        startForeground(7562, builder.build());
-        notificationSignature = signature;
-    }
     @Override public void onDestroy() {
         HostRun run = current;
         if (run != null) { run.stop(); if (run.process != null) run.process.destroy(); }
         if (run != null) releaseReservation(run.owner);
-        current = null;
-        if (active == this) active = null;
+        // Under LOCK so no worker's late refresh can put this service's words back after it left.
+        synchronized (LOCK) {
+            current = null;
+            if (active == this) active = null;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            GuguOngoingNotification.releaseAgent(this);
+        }
         work.shutdown(); timers.shutdown();
-        stopForeground(STOP_FOREGROUND_REMOVE);
-        notificationSignature = null;
         super.onDestroy();
     }
 }

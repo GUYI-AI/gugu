@@ -24,6 +24,7 @@ private final class Fixture {
             let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             self.requests.append(["name": name, "body": body])
             var value: Any = NSNull()
+            if name == "capabilities" { value = ["release": "fixture", "capabilities": ["platform_models"]] }
             if name == "model-access" { value = ["models": [["id": "selected-model", "display_name": "fixture", "enabled": true, "protocols": ["openai-chat-completions"]]]] }
             if name == "start_agent_provision_operation" {
                 let operation = body["p_operation_id"] as! String
@@ -85,6 +86,8 @@ private func awaitCreate(_ provisioner: GuguIOSProvisioner, _ id: String, _ inpu
         try require(created["conversationId"] as? String == f.sessionId && created["agentUserId"] as? String == f.agentId, "Saga returned another session or identity")
         let starts = f.requests.filter { $0["name"] as? String == "start_agent_provision_operation" }
         try require(starts.count == 2, "Expected one original start and one same-ID reconciliation")
+        let locales = starts.map { (($0["body"] as? [String: Any])?["p_blueprint"] as? [String: Any])?["locale"] as? String }
+        try require(locales == [GuguPhoneText.current, GuguPhoneText.current], "A retry changed the language of the greeting")
         try require(f.acceptedIDs == [try GuguIOSStableID.strings(f.operation!, "initial-task")], "Initial task ID differs from Android namespace")
         let before = f.requests.count
         let replay = try awaitCreate(f.provisioner(), UUID().uuidString, input).get()
@@ -103,10 +106,24 @@ private func awaitCreate(_ provisioner: GuguIOSProvisioner, _ id: String, _ inpu
         _ = try awaitCreate(p, id, input).get()
         try require(failed.acceptedIDs.count == 1, "Admission retry ran duplicate initial task")
         cases.append("initial_admission_failure_has_no_accepted_receipt_then_same_ID_retry")
+        let old = try Fixture(root.appendingPathComponent("saved-before-locale"))
+        _ = try awaitCreate(old.provisioner(), id, input)
+        try old.store.update("requests", id: "client:\(client)") { $0["locale"] = nil }
+        _ = try awaitCreate(old.provisioner(), id, input).get()
+        let resent = old.requests.last { $0["name"] as? String == "start_agent_provision_operation" }?["body"] as? [String: Any]
+        try require((resent?["p_blueprint"] as? [String: Any])?.keys.contains("locale") == false, "A request saved before the upgrade was retried differently")
+        cases.append("request_saved_without_a_language_is_retried_without_one")
         let wrong = try Fixture(root.appendingPathComponent("scope")); wrong.loseFirstStart = false; wrong.wrongDevice = true
         guard case .failure(let error as GuguHostFailure) = try awaitCreate(wrong.provisioner(), id, input), error.code == "stale_context" else { throw GuguHostFailure(code: "provision_test_failed", message: "Wrong device provision was accepted") }
         try require(wrong.acceptedIDs.isEmpty && (try wrong.store.snapshot()["agents"] as? [String: Any])?.isEmpty == true, "Wrong device created native identity")
         cases.append("foreign_device_provision_rejected_before_native_session_admission")
+        let files = try Fixture(root.appendingPathComponent("files")); files.loseFirstStart = false
+        let withFiles: [String: Any] = ["prompt": "read the attached table", "clientRequestId": UUID().uuidString, "model": "platform:selected-model", "fileNames": ["sales.csv"]]
+        let made = try awaitCreate(files.provisioner(), UUID().uuidString, withFiles).get()
+        try require(made["conversationId"] as? String == files.sessionId && files.acceptedIDs.isEmpty, "A first turn with files ran before its files arrived")
+        _ = try awaitCreate(files.provisioner(), UUID().uuidString, withFiles).get()
+        try require(files.acceptedIDs.isEmpty, "A replayed creation ran the first turn without its files")
+        cases.append("first_turn_with_files_waits_for_the_caller_to_send_it")
         let retry = try Fixture(root.appendingPathComponent("failed-command")); retry.loseFirstStart = false; retry.priorError = true
         let originalCommand = retry.commandId, originalRequest = UUID().uuidString.lowercased()
         let settledError = try awaitCreate(retry.provisioner(), originalRequest, input)

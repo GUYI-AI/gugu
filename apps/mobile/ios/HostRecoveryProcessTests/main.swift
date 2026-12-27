@@ -65,7 +65,7 @@ private final class RecoveryProcessCalendar: GuguNativeToolExecutor {
         let configuration = GuguIOSBackendConfiguration(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public")
         let broker = try GuguIOSCloudBroker(configuration: configuration, credentials: credentials, send: send)
         let model = RecoveryProcessModel(), calendar = RecoveryProcessCalendar(root.appendingPathComponent("external-effect.txt")), changed = DispatchSemaphore(value: 0)
-        let runtime = GuguPackagedRuntime(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0")
+        let runtime = GuguPackagedRuntime(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
         let scheduler = try GuguIOSTaskScheduler.open(store: store, lifecycle: lifecycle, runtime: runtime, broker: broker, check: {}, executor: { calendar }, changed: { changed.signal() }, modelTransport: { _ in model })
         if phase == "prepare" {
             let admission: Result<Void, Error> = try awaitValue { scheduler.admit(agent: agent, text: "Synthetic process crash regression", id: jobId, completion: $0) }; try admission.get()

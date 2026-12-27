@@ -1,5 +1,6 @@
 import { platform } from '../../platform'
 import { replica } from '../replica'
+import { rendererLogger } from '../log'
 import { attachmentCache, attachmentCacheOrigin, putAttachment } from '../fileAccess'
 
 const reading = new Map<string, Promise<Blob>>()
@@ -42,3 +43,48 @@ export const webPicture = replica({
   fresh: Infinity,
   keep: 5 * 60_000,
 })
+
+const ICON_STALE_MS = 7 * 24 * 3600_000
+const ICON_KEPT_AT = 'x-gugu-kept-at'
+const iconLog = rendererLogger('market-icons')
+const iconKey = async (url: string) => `${attachmentCacheOrigin}/icon/${await sha256Hex(url)}`
+/** Addresses being kept, or that could not be this run (phones and the web build read only sites that allow it, CORS). */
+const keeping = new Set<string>()
+const iconStale = (kept: Response) => Date.now() - Number(kept.headers.get(ICON_KEPT_AT)) > ICON_STALE_MS
+
+/**
+ * A market's icon from another site (a connector's, a skill publisher's): the address to draw it from. The first time
+ * that is the site's own address, drawn by the page as any picture; `keepMarketIcon` then keeps the bytes, in the
+ * attachments' cache and its byte budget, and every later draw is from them: no request, offline and after a restart.
+ * Unlike a message's picture, a market icon follows its site: a copy older than a week is read again behind the draw.
+ */
+export const marketIcon = replica({
+  name: 'market-icon',
+  scope: 'device',
+  read: async (_device: string, url: string) => {
+    const kept = await (await attachmentCache()).match(await iconKey(url))
+    if (!kept) return url
+    if (iconStale(kept)) void keepMarketIcon(url)
+    return URL.createObjectURL(await kept.blob())
+  },
+  fresh: Infinity,
+  keep: Infinity,
+})
+
+export async function keepMarketIcon(url: string): Promise<void> {
+  if (keeping.has(url)) return
+  keeping.add(url)
+  try {
+    const key = await iconKey(url)
+    const kept = await (await attachmentCache()).match(key)
+    // Another card with the same address may have kept it already.
+    if (!kept || iconStale(kept)) {
+      const blob = await platform.fetchWebImage(url)
+      await putAttachment(key, blob, { [ICON_KEPT_AT]: String(Date.now()) })
+      marketIcon.at(url).set(URL.createObjectURL(blob))
+    }
+    keeping.delete(url)
+  } catch (error) {
+    iconLog.warn({ url, error }, 'market icon not kept')
+  }
+}

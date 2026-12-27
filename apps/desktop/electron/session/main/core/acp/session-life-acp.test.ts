@@ -31,7 +31,7 @@ const h = vi.hoisted(() => ({
   piWrites: vi.fn(async (_id: string) => {}),
   /** The session's queue as the channel stage reads it when it is admitted. */
   pending: { queued: [] as number[], dispatching: [] as number[] },
-  platformInjection: vi.fn(async (command: unknown): Promise<{ command: unknown; injected: boolean; autoReview?: unknown }> => ({ command, injected: false })),
+  platformInjection: vi.fn(async (command: unknown): Promise<{ command: unknown; injected: boolean; files?: string[]; autoReview?: unknown }> => ({ command, injected: false })),
   resolvedCli: vi.fn(async (command: { input: object }, _review?: unknown) => ({ ...command, input: { ...command.input, runContext: {} } })),
 }));
 
@@ -78,13 +78,16 @@ vi.mock('@main/core/sessions/getSessions', () => ({ getSessions: async () => ['s
 vi.mock('@main/core/acp/acp-start-input', () => ({ acpStartInputFor: (row: { id: string; providerId: string; projectId: string }, _workspace: string, cwd: string) => ({ sessionId: row.id, providerId: row.providerId, projectId: row.projectId, cwd }) }));
 vi.mock('@main/core/sessions/session-service', () => ({ sessionService: {} }));
 vi.mock('./runtime-process/resume-history', () => ({ resumeHistoryFacts: vi.fn() }));
+vi.mock('./sandbox-plan', () => ({ sessionSandboxed: async () => false }));
 vi.mock('../sessions/session-pending', () => ({ lifeStore: { pending: () => h.pending, unaccepted: () => [] } }));
 vi.mock('./runtime-process/session-persistence-policy', () => ({ persistAcpStartResult: vi.fn() }));
 
 import { acpWorkerLease } from './runtime-process/host';
 import { pendingView } from '../sessions/session-life-adapter';
 import { createAcpLegAdapter, PI_STARTUP_TIMEOUT_MS } from './session-life-acp';
+import { connectionLaunches } from '../agents/connection-launches';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
+import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
 const gen = { auth: 1, attempt: 1 } as unknown as Gen;
 const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
@@ -226,12 +229,24 @@ describe('session-life ACP leg', () => {
   it("carries the launch's Auto mode verdict from the platform stage to the run context the menu reads", async () => {
     const verdict = { autoReviewAllowed: false, autoReviewUnavailable: true, autoReviewReason: 'taskConfig.reviewNoReviewer' };
     const command = { input: { sessionId: 's', providerId: 'claude' } };
-    h.platformInjection.mockResolvedValueOnce({ command, injected: true, autoReview: verdict });
+    h.platformInjection.mockResolvedValueOnce({ command, injected: true, files: ['/given/settings'], autoReview: verdict });
     const adapter = await boundAdapter();
     const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
     expect(platform).toMatchObject({ injected: true, autoReview: verdict });
     await adapter.run('cli', { platform } as never, ctx());
-    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal));
+    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal), ['/given/settings']);
+  });
+
+  it.each([[undefined, false], [{ write: ['/repo'] }, true]] as const)('says how the launch runs, from its plan (%s) until it ends', async (sandbox, answer) => {
+    const command = { input: { sessionId: 's', providerId: 'claude' } };
+    h.platformInjection.mockResolvedValueOnce({ command, injected: true });
+    h.resolvedCli.mockResolvedValueOnce({ ...command, input: { ...command.input, runContext: { sandbox } } });
+    const adapter = await boundAdapter();
+    const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
+    await adapter.run('cli', { platform } as never, ctx());
+    expect(sessionLaunchSandboxed('s')).toBe(answer);
+    await adapter.teardown({}, { gen: null });
+    expect(sessionLaunchSandboxed('s')).toBeNull();
   });
 
   it('carries an early platform refusal into the existing startup failure path', async () => {
@@ -323,6 +338,19 @@ describe('session-life ACP leg', () => {
       // The accepted row's chats hear that its turn failed.
       expect(h.reportTurnFailure).toHaveBeenCalledExactlyOnceWith(row, expect.objectContaining({ code }));
     }
+  });
+
+  it('a changed connection restarts before the row is handed over, so the engine gets it once', async () => {
+    h.inject.mockResolvedValue({ outcome: 'started', turnId: 't', completion: Promise.resolve({ success: true }) });
+    connectionLaunches.set('s', { providerId: 'codex', ref: { kind: 'custom', connectionId: 'c' }, route: 'r', stale: true });
+    const adapter = await boundAdapter();
+    // A steer goes into the running turn, which keeps the engine it started on.
+    await expect(adapter.dispatch({} as StageOut, row, ctx(true))).resolves.toMatchObject({ result: 'accepted' });
+    h.inject.mockClear();
+    await expect(adapter.dispatch({} as StageOut, row, ctx())).resolves.toMatchObject({ result: 'channel-lost' });
+    expect(h.inject).not.toHaveBeenCalled();
+    await expect((await boundAdapter()).dispatch({} as StageOut, row, ctx())).resolves.toMatchObject({ result: 'accepted' });
+    expect(h.inject).toHaveBeenCalledTimes(1);
   });
 
   it('treats worker disconnection as cancellation only after this attempt began teardown', async () => {

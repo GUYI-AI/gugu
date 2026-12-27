@@ -103,5 +103,3 @@ export function createGroupBots(chat: GroupAdminRpcClient, identity: GroupAdminR
     setDisabled: async (botId: string, disabled: boolean) => { await call(identity.rpc('set_bot_disabled', { p_agent_user_id: botId, p_disabled: disabled })) },
   }
 }
-
-export type GroupBots = ReturnType<typeof createGroupBots>

@@ -214,7 +214,7 @@ describe('#2503 用量与订阅积分的诚实性', () => {
       expect(document.body.textContent).not.toContain('page-one-model')
       expect(document.querySelector('[data-testid="usage-pager"]'), '页码器还在,好翻回去').not.toBeNull()
       vi.mocked(fetchLedgerPage).mockResolvedValue({ rows: [row('p3', 'page-three-model')], total: 80 })
-      await act(async () => (document.querySelector('[data-testid="usage-ledger-retry"]') as HTMLButtonElement).click())
+      await act(async () => (document.querySelector('[data-testid="usage-ledger-error"] button') as HTMLButtonElement).click())
       await flush()
       expect(fetchLedgerPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 3 }))
       expect(document.body.textContent).toContain('page-three-model')
@@ -326,7 +326,7 @@ describe('#2503 用量与订阅积分的诚实性', () => {
     else vi.mocked(readCreditV2Account).mockResolvedValue(account({ windowsError: new Error('quota unavailable') }))
     const harness = await renderMembership()
     try {
-      expect(document.querySelector('.gg-settings-note[data-tone="danger"]')?.textContent).toContain(`${source} unavailable`)
+      expect(document.querySelector('[data-testid="subscription-row-gugu"] [role="alert"]')?.textContent).toContain(`${source} unavailable`)
       expect(document.querySelector('[data-testid="subscription-credits-balance"]')?.textContent?.trim()).toBe('—')
       expect(document.querySelector('[data-testid="subscription-wallet-credits"]')?.textContent).toBe('—')
     } finally { harness.cleanup() }

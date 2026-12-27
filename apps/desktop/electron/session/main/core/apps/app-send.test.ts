@@ -25,7 +25,7 @@ const items = new Map<string, { id: string; chat_id: string; kind?: string; file
   [FOLDER, { id: FOLDER, chat_id: GROUP, kind: 'folder', filename: '合同' }],
   [ITEM_ELSEWHERE, { id: ITEM_ELSEWHERE, chat_id: OTHER_GROUP, filename: 'other.vote.json' }],
 ]);
-let rpcError: { code: string; message: string } | null = null;
+let rpcError: { code: string; hint?: string; message: string } | null = null;
 const rpcs: Array<{ name: string; args: Record<string, unknown> }> = [];
 
 function query(table: string) {
@@ -43,7 +43,7 @@ function query(table: string) {
       if (table === 'chats') return { data: [GROUP].includes(String(filters.get('id'))) ? { id: filters.get('id') } : null, error: null };
       if (table === 'users') {
         const type = users.get(String(filters.get('id')));
-        return { data: type ? { id: filters.get('id'), type } : null, error: null };
+        return { data: type ? { id: filters.get('id'), type, display_name: 'Ada' } : null, error: null };
       }
       throw new Error(`unexpected table ${table}`);
     },
@@ -81,7 +81,7 @@ let remoteFailure: Error | null = null;
 vi.mock('@main/core/sessions/session-family', () => ({
   otherMachines: () => ({
     sessionHome: async (id: string) => (id === 'conv-remote'
-      ? { found: { deviceId: 'd1', label: 'ThinkPad', session: { conversationId: 'conv-remote', agent: { userId: REMOTE } }, listsAgents: true }, unreached: [] }
+      ? { found: { deviceId: 'd1', label: 'ThinkPad', session: { conversationId: 'conv-remote', agent: { userId: REMOTE } } }, unreached: [] }
       : { found: null, unreached: elsewhereUnreached }),
     appMessage: async (app: unknown, deviceId: string, sessionId: string, text: string, how: Record<string, unknown>) => {
       if (remoteFailure) throw remoteFailure;
@@ -256,12 +256,13 @@ describe('to a member of a chat: a whisper in the person\'s name, from this App 
   });
 
   it.each([
-    ['GW001', 'membership refusal independent of message text', 'not-found'],
-    ['23514', `A whisper goes to a member of this chat: ${AGENT} is not a member of ${GROUP}`, 'not-found'],
-    ['23514', 'new row violates unrelated check constraint', 'failed'],
-  ])('F78: maps only a membership refusal (%s) to not-found', async (code, message, expected) => {
-    rpcError = { code, message };
-    await expect(send('dinner-vote', { to: `user:${AGENT}`, text: 'your move' })).rejects.toMatchObject({ code: expected, message });
+    ['23514', 'recipient_not_member', 'a whisper refused for membership', false, 'not-found'],
+    ['P0001', 'recipient_not_member', 'a visible send refused for membership', true, 'not-found'],
+    ['23514', undefined, 'new row violates unrelated check constraint', false, 'failed'],
+  ])('F78: maps only a membership refusal (%s %s: %s) to not-found', async (code, hint, message, visible, expected) => {
+    rpcError = { code, hint, message };
+    await expect(send('dinner-vote', { to: `user:${AGENT}`, text: 'your move', ...(visible ? { visible } : {}) })).rejects.toMatchObject({ code: expected, message });
+    expect(rpcs.map(call => call.args.p_is_whisper)).toEqual([!visible]);
   });
 
   // 摩擦单 F79(统筹 07:49):群里的人一样收得到,仍是悄悄话、标明来自这个 App。

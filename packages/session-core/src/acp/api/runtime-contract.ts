@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { previewActivitySourceSchema } from '../../session-record/preview-activity';
 import { agentRunContextSchema } from '../../agents/agent-run-context';
 import { acpStartInputSchema } from './commands';
+import { harnessAskSchema } from '../harness-ask';
 import { terminalStateSchema } from '../models/terminals';
 import { promptInputSchema } from '../models/prompt';
 import { sessionNoticeCodeSchema, transcriptTurnSchema } from '../models/turns';
@@ -51,7 +52,7 @@ export const acpPlatformInjectionSchema = z.object({
   })).optional(),
   /**
    * 签发响应的 `callable_routes`(#6921):网关路由原文 → 这枚令牌在那条路由上能调的模型。
-   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 老服务端 = 没有。
+   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 没有。
    * ⚠️ 与 `contextWindow` 同一条理由:zod 会静默丢掉没声明的键。
    */
   callableRoutes: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
@@ -102,11 +103,6 @@ export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
    * 每条标「可能已收到」(与重放失败同一个处理)。缺席 = 照旧以重放为准。
    */
   recordedDeliveryIds: z.array(z.string()).nullable().optional(),
-  /**
-   * #980 不重放时回合序号从几开始数(只由宿主给出):库里已存回合的运行时序号最大值 + 1。
-   * 运行时回合 id 由序号派生,不接着数就会和上一次运行留在库里的同名回合撞上。缺席 = 0。
-   */
-  turnIndexBase: z.number().int().nonnegative().optional(),
   /**
    * The digest of the session context this agent session was last sent (`SESSION_CONTEXT_SENT`, kept by the host
    * with the prompt receipts). Only the host gives it. The same context is not sent again; a changed one is.
@@ -186,6 +182,11 @@ export const acpRuntimeApiContract = defineContract({
   promptSteered: eventStream({
     key: z.void(),
     event: z.object({ sessionId: z.string().min(1) }),
+  }),
+  /** A question the harness asked without waiting for it (`harness-ask.ts`). */
+  agentAsked: eventStream({
+    key: z.void(),
+    event: z.object({ sessionId: z.string().min(1), ask: harnessAskSchema }),
   }),
   /**
    * The host prepares each native prompt's notice (an assistant's resource changes) in its own module graph,
@@ -291,10 +292,10 @@ export const acpRuntimeApiContract = defineContract({
       /** #6387 扩展的「附带」:随下一轮进去、进转录;同键替换(见 SessionCell.setTurnContext)。 */
       turnContext: z.object({ key: z.string().min(1), text: z.string().min(1) }).optional(),
       /**
-       * #7103 这一轮来要票、咕咕没签出来:原因码(`gugu-models:<原因>`),宿主在回绝取票**之前**递;
+       * #7103 这一轮来要票、咕咕没签出来:原因码(`gugu-models:<原因>`)和宿主照界面语言说的那句,宿主在回绝取票**之前**递;
        * 同一轮里后来签出来了递 null 撤掉。见 SessionCell.noteCredentialRefusal。
        */
-      credentialRefusal: z.string().min(1).nullable().optional(),
+      credentialRefusal: z.object({ code: z.string().min(1), said: z.string().min(1) }).nullable().optional(),
       voiceCallId: z.uuid().optional(),
       voiceCallActive: z.boolean().optional(),
       voiceCallPrompt: z.string().trim().min(1).max(4_000).optional(),

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { groupAvatarColorIndex } from '@gugu/core/shared/ui/groupAvatar'
+import { groupAvatarColors } from '@gugu/core/shared/ui/groupAvatar'
 import { TOUR_GROUP_CREATED } from '../../../../apps/desktop/src/lib/productTourTask'
 import { CreateGroupChatSheet } from '../../../../apps/desktop/src/components/CreateGroupChatModal'
+import { pressSystemBack } from '../../../support/systemBack'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
@@ -35,7 +36,7 @@ it('names the group first, keeps the picks across back, and creates a group of o
   expect(q('create-group-next').disabled).toBe(true)
   await typeInto(name(), '杭州出行')
   expect(q('create-group-next').disabled).toBe(false)
-  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`--avatar-group-text-${groupAvatarColorIndex(id) + 1}`)
+  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`stroke="${groupAvatarColors(id, 'light').strokeColor}"`)
 
   await clickElement(q('create-group-next'))
   await clickElement(await alice())
@@ -108,6 +109,10 @@ it('requires a nonblank phone group name and preserves picks when returning from
   await clickElement(q('member-picker-back'))
   expect(name().value).toBe(' 手机测试群 ')
   expect(create).not.toHaveBeenCalled()
+  // Android Back from the picker is that same ‹: the name step again, not the whole sheet closed.
+  await clickElement(q('create-group-next'))
+  expect(await pressSystemBack()).toBe(true)
+  expect(name().value).toBe(' 手机测试群 ')
   await clickElement(q('create-group-next'))
   expect((await alice()).getAttribute('aria-selected')).toBe('true')
   await clickElement(document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!)

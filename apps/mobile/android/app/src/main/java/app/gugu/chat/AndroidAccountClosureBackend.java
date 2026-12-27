@@ -6,9 +6,11 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 
-/** Reads only the build's public backend configuration. No renderer target or token. */
+/** The public backend configuration: the typed self-hosted server, else the build's own. No token. */
 final class AndroidAccountClosureBackend {
     static AccountClosureHttp.Configuration load(Context context) throws Exception {
+        android.content.SharedPreferences own = GuguOwnServerPlugin.saved(context);
+        if (own.contains("url")) return new AccountClosureHttp.Configuration(own.getString("url", ""), own.getString("anonKey", ""));
         try (InputStream input = context.getAssets().open("GuguBackend.json")) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096]; int count;

@@ -31,7 +31,7 @@ export class GitHubCliAccountImportService {
   ) {}
 
   async importAccounts(): Promise<GitHubAccount[]> {
-    const cliAccounts = await this.tokenReader.readAccounts();
+    const cliAccounts = await this.tokenReader.readAccountsOrReportOutdated();
 
     const imported: GitHubAccount[] = [];
     for (const cliAccount of cliAccounts) {

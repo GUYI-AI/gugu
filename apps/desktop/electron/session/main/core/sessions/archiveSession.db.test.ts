@@ -482,7 +482,6 @@ describe('archiveSession', () => {
       deviceId,
       label: deviceId,
       session: { conversationId: id, projectId: `p-${deviceId}`, parentConversationId: parent } as SessionpageSessionSummary,
-      listsAgents: true,
     });
     const appMessage = vi.fn();
     const appCall = vi.fn();
@@ -612,7 +611,7 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
       forks: () => [], allForks: () => [], parentOf: () => null,
       ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
       publish, removed: () => {}, failed: (_id, error) => { throw error; },
-      logger: { info: () => {} }, refuseOutsideHome: () => {}, now: Date.now,
+      logger: { info: () => {} }, now: Date.now,
     });
     mocks.owner = owner;
     return { owner, store, publish, adapter };

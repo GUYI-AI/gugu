@@ -20,8 +20,6 @@
 .subscription-connection-quota[data-warning] { color: var(--warn-fg); }
 .subscription-connection-form { display: flex; flex-direction: column; gap: 16px; }
 .subscription-connection-form label { display: flex; flex-direction: column; gap: 6px; color: var(--muted-fg); font-size: var(--font-body); }
-/* 表单底部:与「来源 → 自定义路径」那格同一种排法 —— 主按钮、「取消」同一行靠行尾,间距 8。 */
-.subscription-connection-form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 
 
 /* 「连接」那一块与下面的额度条隔开一档(与资源库详情同一块,#2507)。 */

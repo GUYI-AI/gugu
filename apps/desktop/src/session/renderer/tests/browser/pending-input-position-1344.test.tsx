@@ -45,6 +45,7 @@ vi.mock('@renderer/lib/machine-clients', () => ({
   reportMachineOutdated: () => {},
   onMachineReconnected: () => () => {}, subscribeMachineLink: () => () => {},
   onEachMachine: () => () => {}, closeMachineClient() {}, reconnectMachine() {}, machineLabel: () => 'fixture-remote',
+  machineRuntime: () => { throw new Error('Runtime replicas are controlled at the service boundary'); },
   machineWireTransport: () => { throw new Error('Runtime replicas are controlled at the service boundary'); },
 }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: (value: unknown) => hostRpc.toast(value) }));

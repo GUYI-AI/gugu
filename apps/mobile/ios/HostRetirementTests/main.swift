@@ -50,6 +50,8 @@ private final class Fixture {
             self.sent.append(action)
             if action == "checkpoint", self.failCheckpoint { status = 503 }
             if action == "revoke", self.revokeAfterLease { self.allowed = false }
+        } else if request.url!.lastPathComponent == "capabilities" {
+            raw = ["release": "fixture", "capabilities": ["platform_models"]] as [String: Any]
         } else {
             guard request.url!.lastPathComponent == "gugu_devices" else { fatalError("Unexpected cleanup endpoint") }
             // Model HTTP form query decoding, rather than Foundation's queryItems
@@ -111,7 +113,7 @@ private final class Fixture {
         let owner = GuguIOSOwnerAccess(root: root.appendingPathComponent("owner"), verifiedIdentity: {
             guard let binding = self.publication else { throw GuguHostFailure(code: "auth_unavailable", message: "No active publication") }; return binding
         }, requireOwnerUI: {}, calendarHasFullAccess: { true }, revokeCalendarAccess: { try lifecycle.revokeCalendarAccess(binding: $0) })
-        return try .init(root: root, runtime: .init(asset: Data(), sha256: "unused-cold-runtime", piVersion: "1.4.0"), lifecycle: lifecycle, ownerAccess: owner,
+        return try .init(root: root, runtime: .init(asset: Data(), sha256: "unused-cold-runtime", piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18), lifecycle: lifecycle, ownerAccess: owner,
             configuration: configuration, credentials: { _ in self.normalCredentialCalls += 1; throw GuguHostFailure(code: "auth_unavailable", message: "Ordinary publication is sealed") },
             executor: { _ in Executor() }, deviceMetadata: { [:] }, brokerSend: send, retirementAuthorization: authorize)
     }

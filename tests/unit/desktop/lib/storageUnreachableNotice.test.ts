@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
  * the page reloads. The person is told once, with one button; the page is not reloaded under them.
  */
 const notify = vi.fn()
-vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify }))
+const dismissNotice = vi.fn()
+vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify, dismissNotice }))
 
 const lost = () => new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError')
 let handles: typeof import('../../../../apps/desktop/src/lib/platform/indexedDbHandle')
@@ -59,4 +60,10 @@ it('opens are counted in the order they finish: lost, opened, lost in one turn s
   stop = install.installStorageUnreachableNotice(vi.fn())
   await Promise.allSettled([failing(lost).get(), handles.createIndexedDbHandle(async () => fakeDb()).get(), failing(lost).get()])
   expect(notify).not.toHaveBeenCalled()
+})
+
+it('a page that just loaded forgets a card closed before the reload', () => {
+  dismissNotice.mockClear()
+  stop = install.installStorageUnreachableNotice(vi.fn())
+  expect(dismissNotice).toHaveBeenCalledWith(install.STORAGE_UNREACHABLE_NOTICE)
 })

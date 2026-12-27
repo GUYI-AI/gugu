@@ -22,14 +22,17 @@ function setup(options: {
     getArgValue: () => options.arg,
     resolve: (name: string) => posix.resolve('/launch', name),
     enterUserDataDirectory: vi.fn(),
+    configureOwnServer: vi.fn(),
     writeSharedUserDataPointer: vi.fn(),
     __GUGU_TIER__: options.tier ?? 'production',
     __GUGU_BUILD_DISTRIBUTION__: 'published',
     join: posix.join,
+    dataPath: posix.join,
     dirname: posix.dirname,
     homedir: () => '/user',
     existsSync: (file: string) => options.files?.includes(file) ?? false,
     mkdirSync: vi.fn(),
+    copyFileSync: vi.fn(),
     renameSync: vi.fn(),
     resolveGuguHome: () => '/user/.gugu',
     tierSuffix: (tier: string) => tier === 'production' ? '' : `-${tier}`,
@@ -100,12 +103,43 @@ describe('desktop startup environment', () => {
     })
   })
 
-  // shuxue msg:11249262: Beta shows the account switcher by default; production waits, and an explicit value wins.
-  it('runs accounts in their own processes by default outside production, unless told otherwise', () => {
-    expect(setup({ tier: 'beta' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
-    expect(setup({ tier: 'dev' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
-    expect(setup({ tier: 'production' }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBeUndefined()
-    expect(setup({ tier: 'beta', env: { GUGU_ACCOUNT_PROCESS_MODE: '0' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('0')
-    expect(setup({ tier: 'production', env: { GUGU_ACCOUNT_PROCESS_MODE: '1' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
+  it('runs the Linux tmux from a copy under the Gugu home, put in place by rename', () => {
+    const f = setup({ platform: 'linux', env: { GUGU_HOME: '/already-set' }, files: ['/resources/tmux-bundle/tmux'] })
+    const copy = '/already-set/tmux-bundle/tmux'
+    expect(f.process.env.GUGU_TMUX_BIN).toBe(copy)
+    const [[from, temporary]] = f.copyFileSync.mock.calls
+    expect(from).toBe('/resources/tmux-bundle/tmux')
+    expect(temporary).not.toBe(copy)
+    expect(f.renameSync).toHaveBeenCalledExactlyOnceWith(temporary, copy)
+  })
+
+  // "Restart to update" hands the new version the old one's environment: a released build's mount path, or our copy's.
+  it('works out its own app paths in the window when the run before left some in the environment', () => {
+    for (const left of ['/old-mount/resources/tmux-bundle/tmux', '/already-set/tmux-bundle/tmux']) {
+      const f = setup({ platform: 'linux', files: ['/resources/tmux-bundle/tmux'], env: {
+        GUGU_HOME: '/already-set', GUGU_TMUX_BIN: left, GUGU_MCP_STDIO_RELAY_ENTRY: '/old-mount/relay.mjs',
+      } })
+      expect(f.process.env.GUGU_TMUX_BIN).toBe('/already-set/tmux-bundle/tmux')
+      expect(f.copyFileSync).toHaveBeenCalledExactlyOnceWith('/resources/tmux-bundle/tmux', expect.any(String))
+      expect(f.process.env).not.toHaveProperty('GUGU_MCP_STDIO_RELAY_ENTRY')
+    }
+  })
+
+  it('leaves a server-mode process the paths it was handed', () => {
+    const handed = {
+      GUGU_SERVER_MODE: '1', GUGU_HOME: '/account', GUGU_TMUX_BIN: '/window/tmux-bundle/tmux',
+      GUGU_MCP_STDIO_RELAY_ENTRY: '/app/relay.mjs',
+    }
+    const f = setup({ server: true, platform: 'linux', env: handed, files: ['/resources/tmux-bundle/tmux'] })
+    expect(f.process.env).toMatchObject(handed)
+    expect(f.copyFileSync).not.toHaveBeenCalled()
+  })
+
+  // shuxue msg:11249262: every build shows the account switcher, and an explicit value wins.
+  it('runs accounts in their own processes by default, unless told otherwise', () => {
+    for (const tier of ['production', 'beta', 'dev']) {
+      expect(setup({ tier }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
+      expect(setup({ tier, env: { GUGU_ACCOUNT_PROCESS_MODE: '0' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('0')
+    }
   })
 })

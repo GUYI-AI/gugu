@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { showModal } from '@renderer/lib/modal/modal-provider'
 import { Menu } from '../ui/Menu'
@@ -49,9 +49,6 @@ export function ContactRowContextMenu({
   const { chats } = useChatStore('chats')
   const markRead = useMarkChatsRead()
   const [aliasOpen, setAliasOpen] = useState(false)
-  // Base UI 选中菜单项后会回调 onOpenChange(false) → 宿主清 menuPos → 本组件整个卸载,弹窗还没挂就没了。
-  // 所以「设置备注」这一下要吞掉 Menu 的关闭请求,改由弹窗的 onClose 收尾。
-  const aliasOpening = useRef(false)
   const agent = contact?.type === 'agent' ? contact : undefined
   const person = contact && !agent ? contact : undefined
   const chat = group ? chats.find((row) => row.id === group.chatId) : chats.find((row) => row.kind === 'dm' && row.peer_user_id === contact?.id)
@@ -65,7 +62,7 @@ export function ContactRowContextMenu({
   }
   const run: Record<string, () => void> = agent
     ? { ...common, rename: () => showModal('renameSessionModal', { sessionId: '', currentTitle: agent.display_name, rename: (name) => updateAgentProfile(agent.id, { name }) }), archive: onRemove }
-    : { ...common, 'set-alias': () => { aliasOpening.current = true; setAliasOpen(true) }, 'leave-group': onRemove, 'remove-contact': onRemove }
+    : { ...common, 'set-alias': () => setAliasOpen(true), 'leave-group': onRemove, 'remove-contact': onRemove }
   const items = agent
     ? sessionMenu('contacts', { pinned: isPinned, sidebarPin: null, hasUnread, notificationsMuted: notifMuted }, keysOf(run))
     : conversationMenu(group ? 'contacts-group' : 'contacts', {
@@ -73,7 +70,7 @@ export function ContactRowContextMenu({
         canLeave: group !== undefined && group.role !== 'owner',
       }, keysOf(run))
   return (
-    <Menu x={x} y={y} onClose={() => { if (!aliasOpening.current) onClose() }}>
+    <Menu x={x} y={y} onClose={onClose}>
       <MenuTableItems<string> items={items} testIdPrefix="contact-row" onAction={(id) => { if (id !== 'set-alias') onClose(); run[id]!() }} />
     </Menu>
   )

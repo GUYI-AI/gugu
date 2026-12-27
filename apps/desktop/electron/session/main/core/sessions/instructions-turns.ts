@@ -1,5 +1,6 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { SESSION_CONTEXT_BY_HOOK } from '@gugu/session-core/agents/plugins/helpers';
+import { TURN_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
 import { forgetInstructionsTold, instructionsCarried, instructionsQueuedIn } from '@gugu/core/local/agent/agentInstructions';
 import { guguAgentUserIdForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { log } from '@main/lib/logger';
@@ -30,8 +31,9 @@ function completedCompactions(items: readonly TranscriptTurn['items'][number][])
 /** A live turn that carried handed-over instructions makes them told (the settings page's 「已生效」). */
 export async function noteInstructionsCarried({ sessionId, source, turn }: Committed): Promise<void> {
   if (source !== 'live') return;
-  const texts = turn.items.flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.text] : []);
-  if (!instructionsQueuedIn(texts)) return;
+  const sent = turn.items.flatMap(item => item.kind === 'message' && item.role === 'user' && typeof item._meta?.[TURN_CONTEXT_SENT] === 'string'
+    ? [item._meta[TURN_CONTEXT_SENT] as string] : []);
+  if (!instructionsQueuedIn(sent)) return;
   const agentUserId = await guguAgentUserIdForSession(sessionId, process.env);
-  if (agentUserId && instructionsCarried(agentUserId, texts)) log.info('Owner instructions: carried by a turn', { agentUserId, sessionId });
+  if (agentUserId && instructionsCarried(agentUserId, sent)) log.info('Owner instructions: carried by a turn', { agentUserId, sessionId });
 }

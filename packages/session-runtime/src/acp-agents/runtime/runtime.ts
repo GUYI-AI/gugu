@@ -164,8 +164,8 @@ export class AcpRuntime {
     return this.manager.steerQueuedPrompt(sessionId, id);
   }
 
-  cancelTurn(sessionId: string, turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
-    return this.manager.cancel(sessionId, turnId, personStop);
+  cancelTurn(sessionId: string, turnId?: string, personStop?: true, forMessage?: true, beforeStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+    return this.manager.cancel(sessionId, turnId, personStop, forMessage, beforeStop);
   }
 
   finishHistoryRevert(sessionId: string): void { this.manager.finishHistoryRevert(sessionId); }
@@ -195,9 +195,10 @@ export class AcpRuntime {
   resolvePermission(
     sessionId: string,
     requestId: string,
-    optionId: string
+    optionId: string,
+    note?: string
   ): Result<void, AcpResolvePermissionError> {
-    return this.manager.resolvePermission(sessionId, requestId, optionId);
+    return this.manager.resolvePermission(sessionId, requestId, optionId, note);
   }
 
   setModeOption(

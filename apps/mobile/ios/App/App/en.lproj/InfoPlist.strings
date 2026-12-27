@@ -1,1 +1,5 @@
 "NSPhotoLibraryAddUsageDescription" = "Save images and videos you choose to your photo library.";
+"NSCalendarsUsageDescription" = "Used to read and manage events in the calendars you choose, for tasks you approve.";
+"NSCalendarsFullAccessUsageDescription" = "Used to read and manage events in the calendars you choose, for tasks you approve.";
+"NSCameraUsageDescription" = "Used to take photos you send in chats.";
+"NSMicrophoneUsageDescription" = "Used for voice input, voice calls with agents, and recording chat attachments.";

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act } from 'react'
+import { userEvent } from 'vitest/browser'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import type { FileOption, FilePick } from '../../../../../shared/chat-file-actions'
@@ -9,7 +10,7 @@ import { Menu, MenuItem } from '@/components/ui/Menu'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-const request = vi.hoisted(() => vi.fn<(pick?: FilePick) => Promise<FileOption[]>>())
+const request = vi.hoisted(() => vi.fn<(pick?: FilePick | 'menu') => Promise<FileOption[]>>())
 vi.mock('@/lib/fileAccess', async original => ({ ...(await original<object>()), desktopFileOptions: () => request }))
 
 let harness: ReturnType<typeof createReactHarness>
@@ -26,26 +27,51 @@ async function openMenu(id: string) {
   </Menu>)
 }
 
-it('keeps live targets out of the way until the file and message actions have their final order', async () => {
+const find = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+const rowOrder = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'), row => row.dataset.testid)
+
+it('shows Reply immediately and keeps its position while the file is checked', async () => {
   const pending = Promise.withResolvers<FileOption[]>()
   request.mockReturnValueOnce(pending.promise).mockResolvedValue([])
   await openMenu('clip')
-  await until('resolving file', () => !!document.querySelector('[data-unknown]'))
-  expect(document.querySelector('[data-testid="reply"]')).toBeNull()
+  await until('checking file', () => request.mock.calls.length > 0)
+  expect(request.mock.calls).toEqual([['menu']])
+  expect(find('reply')?.textContent).toContain('Reply')
+  expect(find('file-reveal')?.getAttribute('aria-disabled')).toBe('true')
+  const rows = rowOrder()
   const pick = { action: 'reveal', sha: 'a'.repeat(64) } as const
   await act(async () => pending.resolve([{ label: 'Show in Finder', pick }]))
-  await until('menu ready', () => !!document.querySelector('[data-testid="reply"]'))
-  const rows = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
-  expect(rows.map(row => row.dataset.testid)).toEqual(['file-reveal', 'reply'])
-  await act(async () => rows[0]!.click())
+  await until('reveal enabled', () => find('file-reveal')?.getAttribute('aria-disabled') !== 'true')
+  expect(rowOrder()).toEqual(rows)
+  await act(async () => find('file-reveal')!.click())
   expect(request).toHaveBeenLastCalledWith(pick)
 })
 
-it('keeps message actions on an unavailable file without offering a system action', async () => {
+it('asks for programs on submenu expansion only and passes the selected revision to the host', async () => {
+  const pick = { action: 'open', sha: 'b'.repeat(64), handler: 'player' } as const
+  const pending = Promise.withResolvers<FileOption[]>()
+  request.mockResolvedValueOnce([{ label: 'Download', pick: { action: 'download', sha: pick.sha } }])
+    .mockReturnValueOnce(pending.promise).mockResolvedValue([])
+  await openMenu('movie')
+  await until('main menu', () => !!find('file-open-with') && request.mock.calls.length > 0)
+  expect(request.mock.calls).toEqual([['menu']])
+  await userEvent.click(find('file-open-with')!)
+  await until('programs requested', () => request.mock.calls.length === 2)
+  expect(find('reply')).not.toBeNull()
+  await act(async () => pending.resolve([{ label: 'Open With', choices: [{ label: 'Player', pick }] }]))
+  const player = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(row => row.textContent === 'Player')
+  await until('programs ready', () => !!player())
+  await act(async () => player()!.click())
+  expect(request).toHaveBeenLastCalledWith(pick)
+})
+
+it('keeps the ordinary download on an unavailable file without enabling local commands', async () => {
   request.mockResolvedValueOnce([])
   await openMenu('removed')
-  await until('message actions available', () => !!document.querySelector('[data-testid="reply"]'))
-  expect(document.querySelector('[data-testid="file-reveal"]')).toBeNull()
+  await until('message actions available', () => !!find('reply'))
+  expect(find('file-reveal')?.getAttribute('aria-disabled')).toBe('true')
+  expect(find('file-copy')?.getAttribute('aria-disabled')).toBe('true')
   expect(document.querySelector('[data-unknown]')).toBeNull()
-  expect(document.querySelectorAll('[data-testid="ordinary"]')).toHaveLength(1)
+  expect(find('file-download')?.textContent).toContain('Download')
+  expect(find('ordinary')).toBeNull()
 })

@@ -20,7 +20,7 @@ import { afterEach, expect } from 'vitest'
  * is refused rather than drawn empty.
  */
 const EMPTY_TABLES = new Set([
-  'agent_flood_adjustments', 'contact_groups', 'user_settings', 'widgets', 'agent_scheduled_tasks',
+  'agent_flood_adjustments', 'contact_groups', 'user_settings', 'widgets',
   'active_friendships', 'agent_model_selections', 'gugu_runtime_capability_policy', 'contact_overrides',
   'contact_group_members',
 ])

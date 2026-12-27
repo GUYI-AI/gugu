@@ -19,7 +19,7 @@ export const ResourceMonitorSettingsPage = observer(function ResourceMonitorSett
   const [grantFailure, setGrantFailure] = useState<string | null>(null);
 
   // Turning the monitor on is also consent to the agents on this computer reading it: connect the perf group the same way
-  // Settings → Devices does. Turning it off leaves that grant alone; revoking stays on the device page.
+  // Settings → Device control does. Turning it off leaves that grant alone; revoking stays on the device page.
   const setEnabled = async (next: boolean) => {
     setGrantFailure(null);
     update({ enabled: next });

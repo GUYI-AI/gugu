@@ -24,9 +24,8 @@ export function forwardPreview(
 type Identity = Pick<ContactUser, 'display_name' | 'avatar' | 'type' | 'owner_user_id' | 'removed_at'>
 type Identities = Readonly<Record<string, Identity | undefined>>
 
-/** A chat's avatar, by the name the caller gives it (its own for a group, the peer's for a private chat); a topic has none. */
-export function chatAvatar(chat: ChatItem, name: string, identitiesById: Identities): AvatarProps | undefined {
-  if (chat.kind === 'topic') return undefined
+/** A chat's avatar, by the name the caller gives it (its own for a group, the peer's for a private chat). */
+export function chatAvatar(chat: ChatItem, name: string, identitiesById: Identities): AvatarProps {
   const room = isRoomChat(chat.kind), identity = identitiesById[chat.peer_user_id ?? '']
   // @@@2470 群没有 peer_user_id：不标 variant='group' 会被判成「缺身份 key 的人」，
   // 每次渲染刷一条诊断（agent e2e 的 console 守卫会当场失败）。口径同 ChatListPanel。
@@ -58,7 +57,7 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
     && !(chat.kind === 'dm' && !!q.retiredAssistantId && chat.peer_user_id === q.retiredAssistantId)
     && (q.empty || isChatListed(chat, { identitiesById: q.identitiesById, activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) })))
   const byId = new Map(listed.map((chat) => [chat.id, chat]))
-  return conversationItems(listed.map((chat) => [chat.id, chatSummaryOf(chat, q.displayName(chat))]), (id, _chat, name) => avatarFace(chatAvatar(byId.get(id)!, name, q.identitiesById)))
+  return conversationItems(listed.map((chat) => [chat.id, chatSummaryOf(chat, q.displayName(chat))]), (id, chat, name) => avatarFace(chatAvatar(byId.get(id)!, name, q.identitiesById)))
 }
 
 /**

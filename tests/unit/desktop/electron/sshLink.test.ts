@@ -56,6 +56,9 @@ function account(dataDir: string): ServerAccount {
   }
 }
 
+// These read the Chinese sentences; the language follows the shell (cli-text.ts).
+beforeEach(() => { vi.stubEnv('LC_ALL', 'zh_CN.UTF-8') })
+
 describe('那台机器上:gugu-server link', () => {
   let dir: string
   beforeEach(() => {
@@ -749,6 +752,26 @@ describe('the window and its own account process: the local link', () => {
     expect(sent.map((frame) => JSON.parse(frame.payload.toString('utf8')))).toEqual([{ ask: 2 }])
     links.close('device-a')
     expect(socket.destroyed).toBe(true)
+  })
+
+  // The page keeps a link closed as `disconnected` closed: that is the person's pause (sshLinkChannel.ts sshDisconnected).
+  // Said of an account process that crashed, the window never reached the one started after it.
+  it('an account process that ended closes the link as notRunning, never as the person\'s own pause', async () => {
+    const socket = fakeLocalSocket()
+    const onClosed = vi.fn()
+    const links = createSshLinkManager({
+      machineFor: async () => ({ via: 'local', socket: '/run/acct.sock' }),
+      controlPath: () => null,
+      onMessage: vi.fn(),
+      onClosed,
+      connectLocal: () => socket as unknown as net.Socket,
+    })
+    const opening = links.open('device-a')
+    await flush()
+    socket.emit('data', encodeFrame(FRAME.link))
+    await opening
+    socket.emit('close')
+    expect(onClosed).toHaveBeenCalledWith('device-a', expect.objectContaining({ reason: 'notRunning' }))
   })
 
   it('no account process listening → notRunning at once, nothing kept; a refusal reads as the link command reports it', async () => {

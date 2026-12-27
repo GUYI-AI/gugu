@@ -26,10 +26,6 @@ describe('what can be a turn\'s reply', () => {
     expect(replyRoleOf(send('error'))).toBeNull();
     expect(canBeReply(send('done'))).toBe(true);
   });
-  it('[NO_REPLY] is the agent choosing not to answer, not an answer', () => {
-    expect(replyRoleOf(message('assistant', '[NO_REPLY]'))).toBe('silence');
-    expect(canBeReply(message('assistant', '[NO_REPLY]'))).toBe(false);
-  });
   it('not a hook\'s notice on the assistant channel, an empty message, or a delivery shown on the agent\'s side', () => {
     expect(replyRoleOf(message('assistant', '**Notice:** Stop says: keep going'))).toBeNull();
     expect(replyRoleOf(message('assistant', '   '))).toBeNull();

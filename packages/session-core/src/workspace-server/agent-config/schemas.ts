@@ -109,7 +109,7 @@ export const agentConfigUnknownProviderErrorSchema = z.object({
   type: z.literal('unknown-provider'),
   providerId: z.string(),
 });
-const loginRefusalReasonSchema = z.enum(['native-login-refused', 'already-signed-in']);
+const loginRefusalReasonSchema = z.enum(['native-login-refused', 'already-signed-in', 'not-installed']);
 export type LoginRefusalReason = z.infer<typeof loginRefusalReasonSchema>;
 
 export const agentConfigInvalidStateErrorSchema = z.object({
@@ -299,11 +299,8 @@ export type AgentConfigRefreshError = z.infer<typeof agentConfigRefreshErrorSche
 export type DependencyState = z.infer<typeof dependencyStateSchema>;
 export type AuthStatusModelState = z.infer<typeof authStatusModelStateSchema>;
 export type AuthLoginOutcome = z.infer<typeof authLoginOutcomeSchema>;
-export type AuthLoginState = z.infer<typeof authLoginStateSchema>;
-export type AuthPendingUrl = z.infer<typeof authPendingUrlSchema>;
 export type AgentConfigEntry = z.infer<typeof agentConfigEntrySchema>;
 export type AgentConfigList = z.infer<typeof agentConfigListSchema>;
-export type AgentInstallPhase = z.infer<typeof agentInstallPhaseSchema>;
 export type HostDependencyLedgerSnapshotDTO = z.infer<typeof hostDependencyLedgerSnapshotSchema>;
 export type AgentInstallProgress = z.infer<typeof agentInstallProgressSchema>;
 

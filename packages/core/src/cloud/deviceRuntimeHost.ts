@@ -73,8 +73,8 @@ import {
 import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { atomicWriteText, stateDir } from '../local/state/paths'
+import { homePath } from '../local/state/localData'
 
 export type DeviceRuntimeIdentityClient = DeviceCommandTableClient &
   DeviceHeartbeatTableClient &
@@ -128,6 +128,12 @@ export interface DeviceRuntimeHostOptions {
   /** Native account-closure admission. A false value pauses this owner's work
    * without pretending its auth disappeared or stopping another owner's host. */
   ownerWorkAllowed?: (ownerId: string) => Promise<boolean>
+  /**
+   * @@@another-account - whether the data this process opened is another account's than `ownerId`. While it is, the host
+   * works for nobody: a tick only records this computer as that account's and calls `handOver`, which starts the process
+   * again on its data (asked at every tick until then).
+   */
+  anotherAccount?: { is: (ownerId: string) => boolean; handOver: (ownerId: string) => void }
   makeIdentityClient: (accessToken: string) => DeviceRuntimeIdentityClient
   nowIso?: () => string
   capabilities: DeviceCapabilitiesSource
@@ -152,10 +158,6 @@ export interface DeviceRuntimeHostOptions {
   onOwnerEstablished?: (ownerUserId: string, previousOwnerUserId: string | null) => Promise<void> | void
   /** Account delivery shares this runtime's existing lease and reconciliation cadence. */
   onRuntimeLeaseRenewed?: () => void
-  // @@@scheduled-tasks (#987) - 评估 owner 的到期定时任务并经 ACP deliver 触发（electron 注入实现，
-  // 内部用全量 client 建 gateway 调 runDueScheduledTasks）。best-effort，异常不影响设备命令。
-  // 返回**最早的未来到期时刻**:宿主据此挂一次性定时器、到点才再扫,❌ 不搭任何 tick 的车。
-  runScheduledTasks?: (ctx: { ownerUserId: string; accessToken: string; nowMs: number; /** 这台宿主自己的设备 id(还没注册上 = null)。 */ deviceId: string | null }) => Promise<{ nextDueAtMs: number | null }>
   /**
    * 新命令的事件源。`start()` 要求它在场:宿主不轮询命令,没有事件源的宿主收不到任何新命令。
    */
@@ -224,8 +226,6 @@ export interface DeviceRuntimeHost {
    * 停机会先等在路上的心跳落地,再标离线(见 stop)。
    */
   notifyHostInfoChanged: () => Promise<void>
-  /** 本机刚建 / 改 / 删了定时任务(表上没有事件):当场重排,❌ 等兜底周期。 */
-  notifyScheduledTasksChanged: () => void
   start: () => void
   stop: () => Promise<void>
   /** Caller first persists ownerWorkAllowed=false, then drains admitted IO. */
@@ -262,14 +262,13 @@ const ORPHAN_RECOVERY_INTERVAL_MS = 60_000
 // @@@activity-reconcile — activity 周期对账间隔:响应性(卡死 running 最多存活约一个周期)与写放大
 // (N 个本机 agent × 幂等 upsert)的折中。
 const ACTIVITY_RECONCILE_INTERVAL_MS = 120_000
-const SCHEDULED_TASKS_REFRESH_INTERVAL_MS = 5 * 60_000
 // @@@5912 legacy / 陈旧设备行清理的周期。它此前挂在每一拍心跳上(空闲时每 30 秒一个请求),
 // 而它清的是历史垃圾:一行多留半小时没有任何人会注意到。但也**不能只跑一次** —— 判据带时间,
 // 同一个 owner 下答案会改口(见使用处)。
 const LEGACY_DEVICE_CLEANUP_INTERVAL_MS = 30 * 60_000
 
 function deviceRuntimeOwnerFile(env: NodeJS.ProcessEnv): string {
-  return join(stateDir(env), 'device-runtime-owner.json')
+  return homePath(stateDir(env), 'device-runtime-owner.json')
 }
 
 /** The account this machine's device runtime last ran for; null before it ever ran. Synchronous: the desktop
@@ -328,15 +327,9 @@ class DeviceRuntimeLoop {
   // @@@event-driven-work (#5906) — 宿主里没有公共节拍器,每件事由它自己的事实驱动(合同见 spec device-runtime):
   //  · 事件 / drainFollowUp  新命令靠 wake 事件进来;取到过行就再跑一轮,直到取空。
   //  · superviseTimer        对账节拍:事件之外唯一周期性的一轮 tick,取到没被事件通知过的行就响亮告警。
-  //  · heartbeatTimer        设备心跳与实例租约,自己的节律。 · scheduledTasks  按最早到期时刻挂的一次性定时器。
+  //  · heartbeatTimer        设备心跳与实例租约,自己的节律。
   private superviseTimer: ReturnType<typeof setInterval> | null = null
   private drainFollowUpTimer: ReturnType<typeof setTimeout> | null = null
-  private scheduledTasksTimer: ReturnType<typeof setTimeout> | null = null
-  private activeScheduledTasksRun: Promise<void> | null = null
-  private scheduledTasksPlanned = false
-  // 本机刚改了任务、而重排正在飞:飞完再排一次(在飞那一轮读表的时刻早于这次改动)。
-  private scheduledTasksAgain = false
-  private lastScheduleRefreshAt: number | null = null
   private workFailureStreak = 0
   private drainFollowUpDueAt = 0
   // wake 此刻是不是真的订着(由订阅实现的 onSubscribed / onSubscribeFailure 写,❌ 不由「subscribe() 调用返回了」推断)。
@@ -441,7 +434,11 @@ class DeviceRuntimeLoop {
   }
 
   private async readWorkAuth() {
-    const auth = await this.options.authProvider.getAuth()
+    return this.admitted(await this.options.authProvider.getAuth())
+  }
+
+  private async admitted(auth: RuntimeAuth | null): Promise<RuntimeAuth | null> {
+    if (auth?.userId && this.options.anotherAccount?.is(auth.userId)) return null
     if (auth?.userId && this.options.ownerWorkAllowed && !await this.options.ownerWorkAllowed(auth.userId)) return null
     return auth
   }
@@ -485,11 +482,34 @@ class DeviceRuntimeLoop {
     if (reason !== 'cloud-removed') for (const agent of removed) await this.options.onAgentRosterRemoved?.(agent, reason)
   }
 
-  private readonly onGoneAgent = (agentUserId: string): Promise<void> =>
-    this.dropLocalAgentByGuguUserId(agentUserId)
+  /**
+   * A status write was refused: this account may no longer write for the agent, and the refusal does not say why. The
+   * cloud's record does. A removed identity's row stays for the reconcile, due now, which ends the agent's session with
+   * the receipt: dropped here, the row would leave that session running where no reconcile finds it. Any other answer
+   * drops the row alone. No answer drops nothing: the next write asks again.
+   */
+  private async onGoneAgent(client: DeviceRuntimeIdentityClient, agentUserId: string): Promise<void> {
+    const row = (await this.readPresences(client, [agentUserId]))[agentUserId]
+    const presence = row?.status === 'presence' ? parseAgentPresencePayload({ presence: row.presence }) : null
+    if (presence?.accountStatus !== 'removed') return this.dropLocalAgentByGuguUserId(agentUserId)
+    // One that failed is already tried again on its own beat.
+    if (this.cloudReconciled) this.reconcileNow()
+  }
+
+  /** Share the periodic reconcile, including its owner checks and one trailing pass during an active read. */
+  private reconcileNow(): void {
+    this.lastActivityReconcileAt = null
+    this.scheduleActivityPublish()
+  }
+
+  private async readPresences(client: DeviceRuntimeIdentityClient, agentUserIds: string[]): Promise<Partial<Record<string, { status?: string; presence?: unknown }>>> {
+    const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: agentUserIds })
+    if (error) throw new Error(error.message)
+    return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
+  }
 
   private makeRuntimeStateReporter(client: DeviceRuntimeIdentityClient) {
-    const report = createAgentRuntimeStateReporter(client, { onGoneAgent: this.onGoneAgent }, this.options.operationTimeouts)
+    const report = createAgentRuntimeStateReporter(client, { onGoneAgent: agentUserId => this.onGoneAgent(client, agentUserId) }, this.options.operationTimeouts)
     const generation = this.lifecycleGeneration
     return (state: AgentRuntimeStateWrite) => this.publishRuntimeState(async () => {
       const recent = await this.recentActionsForAgent(state.agentUserId)
@@ -516,7 +536,8 @@ class DeviceRuntimeLoop {
     this.unsubscribeDeviceRpc()
   }
 
-  private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
+  /** What the account before left here is cleared, and this computer is recorded as `ownerUserId`'s. */
+  private async takeOverFromPreviousOwner(ownerUserId: string): Promise<void> {
     if (this.persistedOwnerUserId === undefined) {
       this.persistedOwnerUserId = readDeviceRuntimeOwner(this.env)
     }
@@ -536,8 +557,6 @@ class DeviceRuntimeLoop {
       // 上一个身份的队列取空过,不说明下一个身份的队列是空的。
       this.queueBelievedEmpty = false
       this.clearUnannouncedVerdict()
-      this.scheduledTasksPlanned = false
-      this.clearScheduledTasksTimer()
       this.lastActivityReconcileAt = null
       this.lastOrphanRecoveryAt = null
       this.lastHeartbeatAt = null
@@ -555,6 +574,10 @@ class DeviceRuntimeLoop {
       await writeDeviceRuntimeOwner(ownerUserId, this.env)
       this.persistedOwnerUserId = ownerUserId
     }
+  }
+
+  private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
+    await this.takeOverFromPreviousOwner(ownerUserId)
     const previousActive = this.activeOwnerUserId
     this.activeOwnerUserId = ownerUserId
     if (previousActive !== ownerUserId && this.options.onOwnerEstablished) {
@@ -768,12 +791,19 @@ class DeviceRuntimeLoop {
     this.blanketAnnouncementDuringTick = false
     const preClaim = this.startPreClaimTimer(trigger)
     try {
-      const auth = await this.readWorkAuth()
+      const signedIn = await this.options.authProvider.getAuth()
+      const auth = await this.admitted(signedIn)
       if (!auth?.accessToken || !auth.userId) {
         this.unsubscribeOwner()
         this.lastAuth = null
         this.lastTickAt = this.readNowMs()
         this.queueBelievedEmpty = false
+        // Asked before whether the account may work: one being closed is closed from its own data too.
+        if (signedIn?.userId && this.options.anotherAccount?.is(signedIn.userId)) {
+          await this.takeOverFromPreviousOwner(signedIn.userId)
+          this.activeOwnerUserId = null
+          this.options.anotherAccount.handOver(signedIn.userId)
+        }
         return { skipped: true }
       }
       await this.establishOwnerBoundary(auth.userId)
@@ -904,9 +934,6 @@ class DeviceRuntimeLoop {
       leaseRenewalFresh: boolean
     },
   ): void {
-    // @@@scheduled-tasks (#987) — 定时任务由到期定时器驱动,❌ 不在 tick 里跑。tick 只负责本生命周期第一次确立 owner
-    // 边界之后排第一次;周期重排挂在对账**定时器**上(见 start())—— 挂在 tick 上就是按事件频率扫表。
-    if (!this.scheduledTasksPlanned) this.scheduleScheduledTasksRun()
     this.lastDeviceId = result.deviceId
     this.lastTickAt = currentTime
     if (shouldRecoverOrphans) this.lastOrphanRecoveryAt = currentTime
@@ -1038,56 +1065,6 @@ class DeviceRuntimeLoop {
     }
     this.announcedDuringTick.add(commandId)
     if (this.unannouncedVerdict?.pending.delete(commandId) && this.unannouncedVerdict.pending.size === 0) this.clearUnannouncedVerdict()
-  }
-
-  private clearScheduledTasksTimer(): void {
-    if (this.scheduledTasksTimer !== null) clearTimeout(this.scheduledTasksTimer)
-    this.scheduledTasksTimer = null
-  }
-
-  // @@@scheduled-tasks-driver (#987/#5906) — 事实是「最早的到期时刻」,所以驱动它的是挂在那个时刻上的一次性定时器,
-  // ❌ 不是任何周期。本轮到期却没推进成排期的任务不参与挂表(见 nextDueAtMs),由对账的重排补触发。
-  private scheduleScheduledTasksRun(): void {
-    if (!this.options.runScheduledTasks || this.stopped || this.activeScheduledTasksRun) return
-    this.scheduledTasksPlanned = true
-    const generation = this.lifecycleGeneration
-    const run = this.runScheduledTasksOnce(generation).finally(() => {
-      if (this.activeScheduledTasksRun === run) this.activeScheduledTasksRun = null
-      if (this.scheduledTasksAgain) {
-        this.scheduledTasksAgain = false
-        this.scheduleScheduledTasksRun()
-      }
-    })
-    this.activeScheduledTasksRun = run
-  }
-
-  private async runScheduledTasksOnce(generation: number): Promise<void> {
-    try {
-      const auth = await this.readWorkAuth()
-      if (!auth?.accessToken || !auth.userId) return
-      if (!this.isRunningGeneration(generation)) return
-      // 身份边界未确立之前不跑:owner 还没被 tick 认定时,扫到的可能是上一个人的任务。
-      if (this.activeOwnerUserId !== auth.userId) return
-      const { nextDueAtMs } = await this.options.runScheduledTasks!({
-        ownerUserId: auth.userId,
-        accessToken: auth.accessToken,
-        // `next_run_at` is written on the server's clock, by whichever device scheduled it (`@@@server-clock`).
-        nowMs: serverNow(),
-        deviceId: this.lastDeviceId,
-      })
-      if (!this.isRunningGeneration(generation)) return
-      this.clearScheduledTasksTimer()
-      if (nextDueAtMs === null || this.superviseTimer === null) return
-      // setTimeout 的上限约 24.8 天;更远的到期时刻由监督 tick 的重排逐步逼近。
-      const delayMs = Math.min(Math.max(0, nextDueAtMs - serverNow()), 2 ** 31 - 1)
-      this.scheduledTasksTimer = setTimeout(() => {
-        this.scheduledTasksTimer = null
-        this.scheduleScheduledTasksRun()
-      }, delayMs)
-    } catch (error) {
-      if (this.handleAuthExpired(error)) return
-      this.options.warn?.(`[device-runtime] scheduled-tasks: ${(error as Error).message}`)
-    }
   }
 
   // @@@independent-lease — 租约(90 s 过期)❌ 不能做 tick 的人质:一条 deliver 被 tick await 着跑几分钟,期间单飞的 tick
@@ -1296,13 +1273,6 @@ class DeviceRuntimeLoop {
     this.superviseTimer = setInterval(() => {
       // Broadcast can stop while the channel still reports SUBSCRIBED. Check the durable queue on every beat.
       this.scheduleReconcileTick()
-      // Keep the slower refresh for changes to scheduled tasks made on other devices.
-      if (!this.scheduledTasksPlanned) return
-      const at = this.readNowMs()
-      if (!this.wakeSubscribed || this.gateOpen(this.lastScheduleRefreshAt, SCHEDULED_TASKS_REFRESH_INTERVAL_MS, at)) {
-        this.lastScheduleRefreshAt = at
-        this.scheduleScheduledTasksRun()
-      }
     }, this.superviseIntervalMs)
     this.scheduleWorkTick()
     this.heartbeatTimerDueAt = this.readNowMs() + this.heartbeatIntervalMs
@@ -1337,11 +1307,7 @@ class DeviceRuntimeLoop {
       for (let i = 0; i < agentUserIds.length; i += PRESENCE_BATCH_SIZE) chunks.push(agentUserIds.slice(i, i + PRESENCE_BATCH_SIZE))
       // The batches are read side by side; their rows are applied in order once all have answered (a failed batch
       // applies none: the reconcile is retried as a whole).
-      const replies = await mapWithConcurrency(chunks, async (chunk) => {
-        const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
-        if (error) throw new Error(error.message)
-        return (data as { results?: Partial<Record<string, { status?: string; presence?: unknown }>> } | null)?.results ?? {}
-      })
+      const replies = await mapWithConcurrency(chunks, (chunk) => this.readPresences(client, chunk))
       if (!this.isRunningGeneration(generation)) return false
       for (const [index, chunk] of chunks.entries()) {
         const results = replies[index]!
@@ -1477,14 +1443,13 @@ class DeviceRuntimeLoop {
     const detach = () => {
       if (this.activeOwnerUserId !== ownerId) return
       this.unsubscribeOwner()
-      this.clearScheduledTasksTimer()
       this.lastLeaseRenewAt = null
       if (this.lastAuth?.userId === ownerId) this.lastAuth = null
     }
     detach()
     // Do not stop the shared publisher, rewrite its owner or abort a possible B
     // generation. New A work is refused by the persisted native admission gate.
-    await Promise.allSettled([this.activeTick, this.activeScheduledTasksRun, this.activeLeaseRenewal,
+    await Promise.allSettled([this.activeTick, this.activeLeaseRenewal,
       this.activeActivityPublish, this.activeHeartbeat, ...this.heartbeatFlights.values()].filter((flight): flight is Promise<void> | Promise<DeviceRuntimeHostTickResult> => flight !== null))
     if (await this.options.ownerWorkAllowed(ownerId)) throw new Error('Account closure work admission changed while draining')
     detach()
@@ -1502,9 +1467,6 @@ class DeviceRuntimeLoop {
     this.superviseTimer = null
     this.clearDrainFollowUp()
     this.clearUnannouncedVerdict()
-    this.clearScheduledTasksTimer()
-    // 下一次 start() 是一个新的生命周期:第一次确立 owner 边界之后要重新排一次定时任务。
-    this.scheduledTasksPlanned = false
     this.workFailureStreak = 0
     this.wakeSubscribeFailures = 0
     this.queueBelievedEmpty = false
@@ -1520,9 +1482,6 @@ class DeviceRuntimeLoop {
     this.unsubscribeOwner()
     this.lastAuth = null
     if (runningTick) await runningTick.catch(() => undefined)
-    // 定时任务那一轮从前是在 tick 里被 await 的;现在它有自己的 flight,停机同样要等它落地 ——
-    // 否则它会在宿主已经拆掉之后继续拿着旧令牌写库(推进了排期却还没入队 = 丢一次运行)。
-    if (this.activeScheduledTasksRun) await this.activeScheduledTasksRun.catch(() => undefined)
     if (this.activeLeaseRenewal) await this.activeLeaseRenewal
     if (this.activeActivityPublish) await this.activeActivityPublish.catch(() => undefined)
     // 在路上的心跳先落地:它写的是「在线」,落在下面那一句之后就又把这台标回在线了。
@@ -1610,19 +1569,9 @@ class DeviceRuntimeLoop {
       },
       notifyAgentRemoval: () => {
         if (this.stopped || !this.activeOwnerUserId) return
-        // Share the periodic reconcile, including its owner checks and one trailing pass during an active read.
-        this.lastActivityReconcileAt = null
-        this.scheduleActivityPublish()
+        this.reconcileNow()
       },
       notifyHostInfoChanged: this.notifyHostInfoChanged,
-      notifyScheduledTasksChanged: () => {
-        if (this.superviseTimer === null || this.stopped) return
-        if (this.activeScheduledTasksRun) {
-          this.scheduledTasksAgain = true
-          return
-        }
-        this.scheduleScheduledTasksRun()
-      },
       start: this.start,
       stop: this.stop,
       quiesceOwnerForClosure: this.quiesceOwnerForClosure,

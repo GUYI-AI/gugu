@@ -2,7 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { queryClient } from '@/lib/replica';
+import { followRendererSession, queryClient } from '@/lib/replica';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { setLocalePreference } from '@/i18n';
 import { CustomModelsGroup } from '@/components/settings/CustomModelsGroup';
@@ -12,6 +12,7 @@ import { CustomModelRouteRepairHost } from '@/components/settings/CustomModelRou
 import { Sheet } from '@/components/ui/Sheet';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { hostCatalog } from '../../../../../shared/host-localization';
 import { ChatComposer } from '@gugu/session-ui/react/components';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { CUSTOM_MODEL_KEY_CHANNEL, type CustomModelConnection, type CustomModelEffortResult } from '@gugu/session-core/models/custom-model';
@@ -54,6 +55,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
   saveCustomModel: async (input: SaveCustomModel) => { if (state.saveError) return { success: false, error: { message: state.saveError } }; state.saved = input; return { success: true, data: { ...input, id: input.id ?? '481825a8-60b9-4c83-8d1b-f104e3db0269', credentialRef: 'ref', keySaved: true } }; },
 }) }));
 let root: Root, host: HTMLDivElement;
+followRendererSession('SIGNED_IN', 'reader');
 beforeEach(() => { queryClient.clear(); catalog.results.clear(); setLocalePreference('en-US'); state.rows = []; state.saved = null; state.reads = []; state.probe = null; state.probes = []; state.probeFor = null; state.testResult = null; state.agents = []; state.saveError = null; state.toasts = []; host = document.createElement('div'); host.className = 'gugu-skin emlight'; document.body.append(host); root = createRoot(host); });
 afterEach(() => { root.unmount(); host.remove(); });
 const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Existing provider', credentialRef: 'ref', keySaved: false, confirmedAt: 1, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }], models: [] });
@@ -905,7 +907,7 @@ it('owner 11-27: an unverified connection is listed like any other, with no mark
   state.rows = [{ ...record(), keySaved: true, unverified: true, unverifiedReason: { reason: 'model-not-found', modelId: 'gemini-4-neon' }, models: [{ id: 'gemini-4-neon' }] }];
   render(<Sheet ariaLabel="Settings" zIndex="var(--z-settings)" onClose={() => {}}><CustomModelsGroup /></Sheet>);
   await expect.element(page.getByText('Existing provider')).toBeVisible();
-  expect(document.body.textContent).not.toMatch(/未验证|中转不提供/);
+  expect(document.body.textContent).not.toMatch(/未验证|不向此 Key 提供/);
 });
 it('Test connection says a relay does not offer the named model instead of that it connected', async () => {
   state.probe = { endpoints: [], models: ['other', 'm'], unserved: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], failures: [{ step: 'openai-chat-completions', reason: 'model-not-found' }] };
@@ -914,7 +916,7 @@ it('Test connection says a relay does not offer the named model instead of that 
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'm');
   await userEvent.click(page.getByTestId('custom-model-test'));
-  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('The relay does not offer m.');
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('This address does not offer m for this key.');
 });
 // owner 2026-11-27 02:28: on a long form the refusal sat at its bottom, out of view, in English; the button only flickered.
 it('a save the settings process refuses is said beside Save, translated, with the next step, on the longest form', async () => {
@@ -1058,7 +1060,8 @@ it('sorts case-insensitive matches by prefix, word boundary and substring, then 
     .toEqual(['MiniMax-M2', 'A Mini', 'gpt-5-mini', 'gpt-4.1-mini', 'gemini-3-mini', 'gemini-4-hydrogen']);
 });
 
-it.each(['NSOSStatusErrorDomain Code=-25308', 'Secure secret storage is unavailable on this system.'])('explains how to save a key after a storage failure (%s)', async message => {
+it.each(['NSOSStatusErrorDomain Code=-25308', 'Secure secret storage is unavailable on this system.',
+  hostCatalog('en-US').hostErrors.noKeychain, hostCatalog('zh-CN').hostErrors.noKeychain])('explains how to save a key after a storage failure (%s)', async message => {
   state.saveError = message;
   const connection = { ...record(), keySaved: true, models: [{ id: 'model' }] };
   state.probe = { ...emptyCatalog, endpoints: connection.endpoints };

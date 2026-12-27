@@ -157,6 +157,17 @@ export interface ShellEnv {
   denied?: readonly string[];
 }
 
+/** How this harness runs inside Gugu's sandbox. Only what differs per harness; the shared rules are in `sandbox-plan.ts`. */
+export interface HarnessSandbox {
+  /** Files and folders of the person's config root that come along, read-only: skills and instructions, never settings, plugins, MCP servers or hooks. */
+  bring: readonly string[];
+  /** Variables it takes its temp folder from, besides TMPDIR. */
+  tmpEnv?: readonly string[];
+  /** What this start tells it to read of Gugu's own files, from where its adapter put that. */
+  given(start: { sessionMeta?: unknown; capabilitySpawnEnv?: Readonly<Record<string, string>> }): readonly string[];
+  evidence: string;
+}
+
 interface AgentConfigRootCarryExclusion {
   /** Stream existing session histories during upgrade. */
   upgradeHistory?: boolean;

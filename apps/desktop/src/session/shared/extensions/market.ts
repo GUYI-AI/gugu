@@ -132,7 +132,7 @@ export interface CloudMarketEntry {
 export const FEATURED_COUNT = 3;
 
 /** 下载站上 `market/` 根里的一个文件:相对路径,❌ `..`、❌ 绝对地址 —— 只能落在 market 根下面。 */
-const marketPath = z.string().regex(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]*$/);
+export const marketPath = z.string().regex(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]*$/);
 
 /** A version's signed release on the download site (`market/releases/<id>/<version>-<sha>/`), as the index names it. */
 const marketReleaseRefSchema = z.object({ keyId: z.string(), manifest: marketPath, signature: marketPath });
@@ -146,6 +146,8 @@ const marketReleaseRefSchema = z.object({ keyId: z.string(), manifest: marketPat
  */
 export const marketIndexSchema = z.object({
   hostApi: hostApiSchema.optional().catch(undefined),
+  /** The experts (market-experts.ts), each read on its own: one that does not parse never takes the Apps out. */
+  experts: z.array(z.unknown()).optional().catch(undefined),
   apps: z.array(
     z.object({
       id: z.string(),

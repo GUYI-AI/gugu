@@ -814,20 +814,29 @@ describe('Codex app-server Windows transport (#2808)', () => {
     await expect(failure).rejects.not.toThrow(/debug models|升级 Codex/)
   })
 
-  it('#5635 [control] codex runs but cannot report its catalog: the catalog step is reached and says so', async () => {
+  it('#5635 [control] the catalog launcher sees EOF, reports its own failure and can run again', async () => {
     const dir = makeTempDir('gugu-codex-catalog-old-bin')
     const codexBin = cachedFixtureExecutable(
       'codex-no-debug-models',
-      '#!/usr/bin/env node\nif (process.argv.slice(2).includes("--version")) { process.stdout.write("codex-cli 0.156.0\\n"); process.exit(0) }\nprocess.stderr.write("error: unrecognized subcommand\\n")\nprocess.exit(2)\n'
+      `#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('codex-cli 0.156.0'); process.exit(0) }
+require('node:fs').readFileSync(0)
+console.error(process.env.FIXTURE_CATALOG_ERROR)
+process.exitCode = 2
+`
     )
-    const session = new CodexAppServerSession('catalog-old-bin', codexBin, undefined, {
-      startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
-    })
-    sessions.add(session)
-    const failure = session.start(dir, { env: { ...process.env, GUGU_PLATFORM_MODELS: PLATFORM_FACTS } })
-    await expect(failure).rejects.toThrow(/codex debug models --bundled/)
-    await expect(failure).rejects.toThrow('unrecognized subcommand')
-    await expect(failure).rejects.not.toThrow(/请升级/)
+    for (const reason of ['unrecognized subcommand', 'catalog unavailable']) {
+      const session = new CodexAppServerSession('catalog-old-bin', codexBin, undefined, {
+        startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
+      })
+      sessions.add(session)
+      const failure = session.start(dir, {
+        env: { ...process.env, GUGU_PLATFORM_MODELS: PLATFORM_FACTS, FIXTURE_CATALOG_ERROR: reason },
+      })
+      await expect(failure).rejects.toThrow(/codex debug models --bundled/)
+      await expect(failure).rejects.toThrow(reason)
+      await expect(failure).rejects.not.toThrow(/请升级/)
+    }
   })
 
   it('waits for process-group terminal so delayed Codex stderr is complete', async () => {

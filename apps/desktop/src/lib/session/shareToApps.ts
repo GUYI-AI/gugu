@@ -7,13 +7,13 @@ import type { ShareToAppsPayload } from '../../platform/types'
 
 type ShareMessage = Pick<MessageItem, 'content' | 'content_type' | 'file_item_id' | 'file_blob_id'> & { id?: string }
 
-/** 要分享的东西:附件先记字节从哪来,点下去那一刻再签成链接(安卓原生按链接下载)。 */
+/** 要分享的东西:附件先记字节从哪来,点下去那一刻才向解析器要读它的句柄。 */
 interface SharePlan {
   text?: string
   files?: Array<{ source: AttachmentSource; name: string; mimeType?: string }>
 }
 
-/** 点下「分享」时把附件签成链接;条目删了就抛(整组不分享,❌ 悄悄漏掉)。 */
+/** 点下「分享」时把附件解析成可读的句柄;条目删了就抛(整组不分享,❌ 悄悄漏掉)。 */
 export async function resolveSharePlan(plan: SharePlan, resolve: (source: AttachmentSource) => Promise<ResolvedFile>): Promise<ShareToAppsPayload> {
   const files = await Promise.all((plan.files ?? []).map(async ({ source, name, mimeType }) => {
     const link = await resolve(source)

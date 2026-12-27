@@ -8,7 +8,7 @@ import { heldRoster, onRosterCells, rosterVersion, subscribeRosterChanges } from
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
-import { readMessagePage } from '../lib/messageIngest'
+import { prefetchMessages, readMessagePage } from '../lib/messageIngest'
 import { conversationOpened, heldConversationEv, reopenConversation } from '../lib/conversationChannel'
 import { messageWindow } from '../lib/messageWindows'
 
@@ -51,7 +51,7 @@ export function useChatWindowCache(accountId: string | null, chats: { current: r
 
 export type WindowObserver = {
   current: () => boolean
-  painted: (rows: MessageItem[], hasMoreOlder?: boolean) => void
+  painted: () => void
   ready: (hasMoreOlder?: boolean) => void
 }
 
@@ -70,8 +70,14 @@ export async function openConversationWindow(options: {
   const stale = () => unwanted(chatId)
   const repository = await options.getRepository()
   if (!observer.current()) throw stale()
-  const disk = seedCacheFromDisk(cache, repository, chatId)
-  if (disk) observer.painted(disk.rows, disk.hasMoreOlder)
+  // @@@unlisted-window - the account's start reads into memory only what its list holds. A conversation outside it (a topic
+  // I read without a seat) is read here, before open_chat: "nothing changed" carries no rows to show.
+  if (!messageWindow(userId, chatId)?.length) {
+    await prefetchMessages(userId, [chatId])
+    if (!observer.current()) throw stale()
+  }
+  seedCacheFromDisk(cache, repository, chatId)
+  if (cache.get(chatId)?.some(row => row.seq >= 0)) observer.painted()
   const opened = await openConversation(userId, chatId)
   if (!observer.current()) throw stale()
   const rows = messageWindow(userId, chatId) ?? []

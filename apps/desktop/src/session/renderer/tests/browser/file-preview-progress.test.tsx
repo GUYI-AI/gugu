@@ -150,11 +150,13 @@ it.each(['web', 'ios'] as const)('keeps byte progress and honors external-open c
   externalFileOpen.value = canOpen
   const receive = transfer(size)
   await show(1100)
-  const external = page.getByRole('button', { name: 'Open externally', exact: true })
+  const external = page.getByRole('menuitem', { name: 'Open externally', exact: true })
   await until('slow read is visible', () => !!loading()?.textContent)
   await receive(512 * 1024)
   expect(bar()?.value).toBeCloseTo(512 * 1024 / size)
   expect(loading()?.textContent).toContain('512.0 KB')
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await expect.element(page.getByRole('menu')).toBeVisible()
   expect(external.elements()).toHaveLength(canOpen ? 1 : 0)
 })
 

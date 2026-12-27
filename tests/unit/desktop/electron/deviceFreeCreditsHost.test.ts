@@ -19,7 +19,7 @@ function loadCreditsWiring() {
   const billingSchema = vi.fn(async (_client: unknown) => ({ rpc }))
   const globals = {
     app: { getPath: () => '/fixture/userdata' },
-    join,
+    dataPath: join,
     capabilityOffered,
     billingSchema,
     claimDeviceFreeCredits,

@@ -5,8 +5,9 @@
   display: block;
   width: auto;
   height: auto;
-  /* 气泡最宽 = 列宽(100cqw)减按钮条那一格(messageBubbleChrome.css @@@message-actions);气泡左右各 12px 内边距,图只能占内容区。 */
-  max-width: min(280px, calc(100cqw - var(--gg-msg-actions-w, 0px) - 24px));
+  /* 气泡最宽 = 列宽(100cqw)减按钮条那一格(messageBubbleChrome.css @@@message-actions);图只能占气泡内边距以内
+     (--gg-bubble-inset:电脑左右各 12,手机各 10)。 */
+  max-width: min(280px, calc(100cqw - var(--gg-msg-actions-w, 0px) - var(--gg-bubble-inset, 24px)));
   max-height: 280px;
   object-fit: contain;
 }
@@ -18,3 +19,9 @@
   border-radius: var(--radius-document);
   background: var(--muted);
 }
+
+/* A picture in a bubble: corners of 8 and a hairline drawn on the picture, so a light one does not dissolve into a light
+   bubble. A sticker or a single large emoji has no bubble and gets neither. */
+[data-message-bubble]:not([data-message-bubbleless]) :is(button:has(> .chat-inline-image), .chat-inline-image--pending, [data-testid='message-album-tiles'], .gg-md-picture) { border-radius: 8px; overflow: hidden; }
+[data-message-bubble]:not([data-message-bubbleless]) button:has(> .chat-inline-image)::after,
+[data-message-bubble]:not([data-message-bubbleless]) [data-testid='message-album-tiles']::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 9%, transparent); pointer-events: none; }

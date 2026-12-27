@@ -31,8 +31,7 @@ export {
   type AgentProviderSessionEnvVar
 } from './local/agent/agentProviderSession'
 export {
-  type JsonlSearchResult,
-  type RuntimeInfoOptions
+  type JsonlSearchResult
 } from './local/agent/runtimeInfo'
 export {
   describeTranscript,
@@ -121,13 +120,6 @@ export {
   type AgentDeliveredMessageRead
 } from './local/agent/deliveredReadMarkers'
 export {
-  NodeCommandRunner,
-  createNodeCommandRunner,
-  type CommandRunOptions,
-  type CommandRunResult,
-  type CommandRunner
-} from './local/terminal/commandRunner'
-export {
   agentsFile,
   cachedProviderSessionId,
   createAgent,
@@ -191,15 +183,12 @@ export {
   type SpendingPower,
 } from './billing'
 export {
-  createAgentDeliverDeviceCommandInsert,
   getDeviceCommand,
-  insertAgentDeliverDeviceCommand,
   normalizeDeviceCommand,
   pollDeviceCommandUntilDone,
   processPendingDeviceCommandsOnce,
   recoverOrphanedDeviceCommands,
   reportRuntimeInstanceHeartbeat,
-  type AgentDeliverDeviceCommandInput,
   type DeviceCommandHandlers,
   type DeviceCommandTableClient,
   type PendingDeviceCommand,
@@ -298,7 +287,6 @@ export {
   parseServerUpdateState,
   describeOsName,
   SERVER_UPDATE_STATE_FILE,
-  SERVER_ROLLBACK_FILE,
   SUPERVISOR_HEALTH_FILE,
   parseServerRollback,
   type DeviceKind,

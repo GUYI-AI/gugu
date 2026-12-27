@@ -79,7 +79,7 @@ export function serializeWidgetMessage(widget: WidgetMessage): string {
   return content
 }
 
-// Reply previews are cut to 280 characters by older backends, as composer-card previews are.
+// Reply previews are cut to 280 characters by the backend, as composer-card previews are.
 const PREVIEW_HEAD = /^\{"v":2,"text":"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*)/
 export function widgetMessagePreview(preview: string | null | undefined): string | null {
   const head = preview ? PREVIEW_HEAD.exec(preview) : null

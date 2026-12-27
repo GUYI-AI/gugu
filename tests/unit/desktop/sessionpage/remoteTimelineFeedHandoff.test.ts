@@ -42,6 +42,7 @@ const pageClient = {
   subscribeSession: async (_d: string, _s: string, _id: string, cursor: unknown) => { host.subscribedFrom.push(cursor) },
   unsubscribeSession: async () => undefined,
   subscribeSessionEvents: () => () => undefined,
+  subscribeSessionErrors: () => () => undefined,
   onLinkChange: () => () => undefined,
 }
 

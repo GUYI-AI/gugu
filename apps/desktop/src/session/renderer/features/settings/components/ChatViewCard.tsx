@@ -1,4 +1,5 @@
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { Button } from '@/components/ui/Button';
 import React from 'react';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -47,25 +48,20 @@ const ChatViewCard: React.FC<Props> = ({ disabled }) => {
     if (chatView !== next) update({ chatView: next });
   };
 
-  const buttonBase =
-    'flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg border px-2 py-3 text-sm font-medium transition-colors sm:px-3';
-  const activeClass = 'bg-background-2';
-  const inactiveClass =
-    'border-foreground/10 bg-background text-foreground-muted hover:bg-row-hover';
-
   const option = (value: ChatView, label: string, preview: React.ReactNode) => (
-    <button
-      type="button"
+    <Button
+      variant="option"
+      size="option"
+      role="radio"
       onClick={() => choose(value)}
       disabled={busy}
-      className={`${buttonBase} ${chatView === value ? activeClass : inactiveClass}`}
-      aria-pressed={chatView === value}
-      aria-label={label}
+      className="min-h-24 flex-col justify-center gap-2"
+      aria-checked={chatView === value}
       data-chat-view-option={value}
     >
       <span className="flex w-full max-w-24 justify-center px-1">{preview}</span>
       <span className="text-center">{label}</span>
-    </button>
+    </Button>
   );
 
   return (
@@ -74,7 +70,7 @@ const ChatViewCard: React.FC<Props> = ({ disabled }) => {
       title={translate('settings.chatView')}
     >
       <SettingsRow>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2 text-sm">
+        <div role="radiogroup" aria-label={translate('settings.chatView')} className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
           {option('single', translate('settings.chatViewSingle'), <SinglePreview />)}
           {option('double', translate('settings.chatViewDouble'), <DoublePreview />)}
         </div>

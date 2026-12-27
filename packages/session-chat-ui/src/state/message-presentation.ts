@@ -11,10 +11,11 @@ import { sentChatMessage } from '@gugu/session-core/session-record/sent-message'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { sessionProtocolText } from '@gugu/core/shared/ui/taskProtocolText';
 import { parseHookNotice } from '@session-chat/lib/hook-notice';
-import { PASSWORD_REQUEST_PREFIX, type PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol';
+import { PASSWORD_REQUEST_PREFIX, passwordRunResultOf, type PasswordRequestView, type PasswordRunResult } from '@gugu/core/shared/passwordBetaProtocol';
 import { safeDeliveredBody, type DeliveryMessagePresentation } from './delivery-presentation';
-import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
+import { questionAnswerText, readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
+import type { ChatTranslator } from '@session-chat/localization';
 
 export function messageBlocks(item: ChatMessage, caches: Pick<ParseCaches, 'parseBlocks' | 'parseBlocksStreaming'>) {
   if (!item.streaming) return caches.parseBlocks(item.id, item.text);
@@ -45,9 +46,15 @@ export function messageReceipt(item: ChatMessage): Receipt | undefined {
   if (item.role !== 'user') return undefined;
   const reading = readQuestionAnswerDelivery(item.text);
   if (!reading) return toolReceipt(item.text);
-  return reading.answer === null
-    ? { kind: 'question-answer', key: 'transcript.questionWithdrawn' }
-    : { kind: 'question-answer', key: 'transcript.questionAnswered', values: { answer: reading.answer } };
+  const kind = 'question-answer';
+  if (reading.state === 'withdrawn') return { kind, key: 'transcript.questionWithdrawn' };
+  if (reading.state === 'discuss') return { kind, key: 'transcript.questionDiscussed' };
+  return { kind, key: 'transcript.questionAnswered', answers: reading.words };
+}
+
+/** The receipt's one line in the reader's language, the word for a skipped question included. */
+export function receiptText({ key, values, answers }: Receipt, translate: ChatTranslator): string {
+  return translate(key, answers ? { answer: questionAnswerText(answers, translate('transcript.questionSkipped')) } : values);
 }
 
 export function passwordRequest(item: ChatMessage): PasswordRequestView | null {
@@ -57,6 +64,14 @@ export function passwordRequest(item: ChatMessage): PasswordRequestView | null {
     return value.requestId === item.ownerNotification.requestId && typeof value.origin === 'string'
       && typeof value.sessionId === 'string' && typeof value.agent === 'string' ? value : null;
   } catch { return null; }
+}
+
+/** The delivery that ended a password_run: drawn as the request's card with how it ended, not as its words. */
+export function passwordRunResult(item: ChatMessage): PasswordRunResult | null {
+  if (item.role !== 'user') return null;
+  const delivery = item.guguDelivery ?? readDeliveryEnvelope(item.text);
+  const segment = delivery?.segments.length === 1 ? delivery.segments[0] : undefined;
+  return segment?.facts?.route === 'system' && segment.facts.fromId === 'system:gugu' ? passwordRunResultOf(segment.body) : null;
 }
 
 /**

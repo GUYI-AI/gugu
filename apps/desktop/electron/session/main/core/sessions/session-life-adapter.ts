@@ -19,7 +19,9 @@ export type PendingSource = AgentInboxSource & { readonly agentUserId: string };
 
 /** How a row is written for the agent: a fact of the row itself, set at enqueue. */
 export type PendingTurn =
-  | Readonly<{ kind: 'prompt'; origin?: 'manual' | 'typed' | 'communication'; hiddenContext?: string }>
+  // continues: the line that carries on a reply a restart cut short. Gugu wrote it, not the person: theirs to replace
+  // (SessionLife.dropContinuation), never to edit or take back.
+  | Readonly<{ kind: 'prompt'; origin?: 'manual' | 'typed' | 'communication'; hiddenContext?: string; continues?: true }>
   // The first turn of a chat-page / dispatched task: its gugu message lands in the capabilities stage and the
   // row's text is rendered through renderFirstTurn at dispatch.
   | Readonly<{ kind: 'chat-page-first-turn' }>;
@@ -70,10 +72,12 @@ export type LegStartStep = Readonly<{ at: AcpStartStage; since: number }>;
  */
 export function discardable(row: PendingRow): boolean {
   // The person's words whatever row kind their path writes: a side fork's `ordinary`, a session's `session-direct` send.
-  return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
+  return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt' && !row.turn.continues;
 }
 
-/** It goes ahead of what waits, into the running turn or after stopping it. */
+export const isContinuation = (row: PendingRow): boolean => row.turn.kind === 'prompt' && row.turn.continues === true;
+
+/** It goes ahead of what waits (`waits`), into the running turn or after stopping it. */
 export const isInserted = ({ message: { delivery } }: Pick<PendingRow, 'message'>): boolean =>
   delivery?.afterTurn === true || delivery?.sentNow === true || (delivery?.steerIfBusy === true && !delivery.waits);
 
@@ -90,6 +94,7 @@ export function pendingView(rows: readonly PendingRow[], leg: LegAdapter['leg'])
     dispatching: dispatching.map(row => row.seq),
     dispatchingInserts: dispatching.filter(row => discardable(row) && isInserted(row)).map(row => row.seq),
     inserted: queued.filter(isInserted).map(row => row.seq),
+    opening: queued.filter(row => !isInserted(row) && !row.message.delivery?.waits && (discardable(row) || isContinuation(row) || row.turn.kind === 'chat-page-first-turn')).map(row => row.seq),
     betweenTurns: queued.filter(row => row.message.delivery?.afterTurn || isCompact(row)).map(row => row.seq),
     eager: queued.filter(row => !row.message.delivery?.queue && (leg === 'pty' || deliveryPolicy(row.sources).whenBusy === 'now')).map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),

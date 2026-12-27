@@ -38,7 +38,8 @@ interface PreparedInstall {
 export interface InstallDependencies {
   requestInstallConsent?: (request: AppInstallConsentRequest) => Promise<AppInstallConsentResult>;
   notifyInstalledChanged?: () => Promise<void>;
-  afterInstall?: (installed: InstalledApp) => void;
+  /** False means the bundle is installed but open pages could not refresh. */
+  afterInstall?: (installed: InstalledApp) => boolean | void | Promise<boolean | void>;
 }
 
 type PreparedOutcome =
@@ -78,11 +79,12 @@ export async function installPrepared(prepared: PreparedInstall, consent: Instal
   const ask: Omit<AppInstallConsentRequest, 'sourceDir'> = { manifest, manifestDigest, ...prepared.sheet, ...(grant ? { given: grant } : {}) };
   const asks = prepared.asks || grant !== null;
   let notGivenAt: { id: string; name: string } | null = null;
+  let refreshed = true;
   const done = await agreeThenInstall(ask, asks, consent, () => (dependencies.requestInstallConsent ?? requestAppInstallConsent)({ sourceDir: prepared.dir, ...ask }), async () => {
     // A market install keeps where its code is (`marketSource`): the sheet's first line names it.
     const installed = appsService().installFromDirectory(prepared.dir, manifestDigest, prepared.origin, prepared.publisher, prepared.variant, prepared.marketRecord ?? prepared.sheet.market?.source);
     notGivenAt = await given.recordInstallGrant(installed.manifest.id, grant);
-    (dependencies.afterInstall ?? applyInstalledApp)(installed);
+    refreshed = (await (dependencies.afterInstall ?? applyInstalledApp)(installed)) !== false;
     return installed;
   });
   if (done.outcome === 'ask') return { outcome: 'ask', ask, asks };
@@ -94,7 +96,7 @@ export async function installPrepared(prepared: PreparedInstall, consent: Instal
       log.error(`market install not recorded for ${manifest.id}: ${error instanceof Error ? error.message : String(error)}`)
     );
   }
-  const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged);
+  const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged, refreshed);
   if (!notGivenAt) return { outcome: 'confirmed', installed: done.installed, asked: asks, announced };
   // 「没加上群 X，去 App 页加」: told in the window, not waited on — the install stands either way.
   const chat: { id: string; name: string } = notGivenAt;

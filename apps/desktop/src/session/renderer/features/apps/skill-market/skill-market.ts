@@ -1,15 +1,22 @@
 // #skill-market The skill market's data (Skills → Market, desktop and phone): the catalog from the official
-// `skill-market` function (gugu-cloud: skills.sh and GitHub behind one shared cache), and the install state of each
+// `skill-market` function (skills.sh and GitHub behind one shared cache), and the install state of each
 // skill on each computer (its skill library, `skillLibrary.installFromMarket` on that computer).
-import { useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
-import { replica, useReplica, type Reading } from '@/lib/replica'
+import { refreshFailure, replica, retryOf, useReplica, useReplicas, valueOf } from '@/lib/replica'
+import { useDebounce } from '@renderer/lib/hooks/useDebounce'
+import type { SessionTranslate } from '@renderer/localization/use-session-messages'
 import { libraryHostOf } from '@renderer/features/library/library-host'
 import type { LibrarySkill } from '@shared/skill-library'
 import { librarySkills } from '@renderer/features/apps/installed/use-skill-library'
+import { MarketPlace, type MarketListing } from '@renderer/features/apps/panel/market-listing'
 
 /** A catalog row: skills.sh's id is `<owner>/<repo>/<skill>`, `source` the GitHub repository. */
-export type MarketSkill = { id: string; source: string; skill: string; name: string; installs: number; official: boolean }
+export type MarketSkill = {
+  id: string; source: string; skill: string; name: string; installs: number; official: boolean
+  /** The publisher's avatar by its own address, where the market has looked it up. */
+  avatar?: string
+}
 /** One check skills.sh shows (Gen Agent Trust Hub, Socket, Snyk, Runlayer, ZeroLeaks). */
 export type SkillAudit = { provider: string; status: string; riskLevel: string | null; summary: string }
 /** A skill's page: the folder at the repository's current commit; `audits` null = the checks could not be read now. */
@@ -17,17 +24,18 @@ export type MarketSkillDetail = MarketSkill & {
   installs: number | null; description: string; commit: string; dir: string; updatedAt: string | null; skillMd: string
   audits: SkillAudit[] | null; siblings: MarketSkill[]
 }
-type Page = { items: MarketSkill[]; total: number }
+/** `counts`: how many each category holds; a search's answer has none. */
+type Page = { items: MarketSkill[]; total: number; counts?: Record<string, number> }
 
 /** Why the market answered nothing: `busy` (the shared budget for this minute is spent), `missing`, the rest `offline`. */
 export class SkillMarketError extends Error {
   constructor(readonly kind: 'busy' | 'missing' | 'offline') { super(`skill-market:${kind}`) }
 }
 
-async function ask<T>(params: Record<string, string>): Promise<T> {
+async function ask<T>(params: Record<string, string>, server = getSupabaseUrl()): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/skill-market?${new URLSearchParams(params)}`)
+    response = await fetch(`${server.replace(/\/$/, '')}/functions/v1/skill-market?${new URLSearchParams(params)}`)
   } catch {
     throw new SkillMarketError('offline')
   }
@@ -36,61 +44,85 @@ async function ask<T>(params: Record<string, string>): Promise<T> {
   throw new SkillMarketError(body?.error === 'busy' ? 'busy' : body?.error === 'missing' ? 'missing' : 'offline')
 }
 
-/** The categories the function cuts the ranking into (gugu-cloud `CATEGORIES`, and skills.sh's own official flag). */
+/** The categories the function cuts the ranking into, plus skills.sh's own official flag. */
 export const SKILL_CATEGORIES = ['all', 'official', 'office', 'writing', 'design', 'dev', 'data', 'marketing', 'media', 'research'] as const
-export type SkillCategory = (typeof SKILL_CATEGORIES)[number]
-export const SKILL_PAGE = 48
+const SKILL_PAGE = 48
 
-const marketList = replica({
-  name: 'skillMarketList', scope: 'device', fresh: 10 * 60_000,
-  read: (_owner: string, category: string, pages: number): Promise<Page> =>
-    ask<Page>({ op: 'list', category, offset: '0', limit: String(Math.min(pages * SKILL_PAGE, 60)) }).then(async (first) => {
-      // The function hands at most 60 a request: further pages come in more of them.
-      const items = [...first.items]
-      while (items.length < Math.min(pages * SKILL_PAGE, first.total)) {
-        const next = await ask<Page>({ op: 'list', category, offset: String(items.length), limit: '60' })
-        if (!next.items.length) break
-        items.push(...next.items)
-      }
-      return { items: items.slice(0, pages * SKILL_PAGE), total: first.total }
-    }),
-})
-const marketSearch = replica({
-  name: 'skillMarketSearch', scope: 'device', fresh: 10 * 60_000, keep: 60_000,
-  read: (_owner: string, query: string): Promise<Page> => ask<{ items: MarketSkill[] }>({ op: 'search', q: query }).then(({ items }) => ({ items, total: items.length })),
+/**
+ * One page of a category, or a whole search (`words`, at most 200): one request. A search read page by page would mix two
+ * answers when it changes in between, and a skill would be listed twice or not at all. Read whatever the
+ * link says: offline is said here, and read again when the link is back. The first page of a category outlives a restart.
+ * Fresh for an hour: the ranking changes once a day, and coming back reads every page scrolled to again.
+ */
+const skillPage = replica({
+  name: 'skillMarketPage', scope: 'account', networkMode: 'always', fresh: 60 * 60_000,
+  keep: (_server: string, _category: string, words: string) => words ? 60_000 : Infinity,
+  persist: { maxBytes: 24_576, maxEntries: SKILL_CATEGORIES.length, of: (_server, _category, words, page) => !words && page === 0 },
+  read: (_owner: string, server: string, category: string, words: string, page: number): Promise<Page> =>
+    words ? ask<{ items: MarketSkill[] }>({ op: 'search', q: words, limit: '200' }, server).then(({ items }) => ({ items, total: items.length }))
+      : ask<Page>({ op: 'list', category, offset: String(page * SKILL_PAGE), limit: String(SKILL_PAGE) }, server),
 })
 export const marketSkillDetail = replica({
-  name: 'skillMarketDetail', scope: 'device', fresh: 10 * 60_000, keep: 5 * 60_000,
+  name: 'skillMarketDetail', scope: 'device', fresh: 10 * 60_000,
+  // A skill's page opened before is drawn at once and offline. Most are under 10 kB, long SKILL.md files about 40 kB.
+  persist: { maxBytes: 65_536, maxEntries: 16 },
   read: (_owner: string, id: string): Promise<MarketSkillDetail> => ask<MarketSkillDetail>({ op: 'skill', id }),
 })
 
-/** The list for a category or a search typed (debounced: every keystroke would be a request to the shared budget). */
-export function useSkillCatalog(query: string, category: string): { reading: Reading<Page>; query: string; more: () => void } {
-  const [typed, setTyped] = useState(query.trim())
-  useEffect(() => { const timer = setTimeout(() => setTyped(query.trim()), 250); return () => clearTimeout(timer) }, [query])
-  const [pages, setPages] = useState({ key: '', n: 1 })
-  const key = `${category}\n${typed}`, n = pages.key === key ? pages.n : 1
-  const searching = typed.length >= 2
-  const list = useReplica(marketList, searching ? null : [category, n], { keepPrevious: true })
-  const search = useReplica(marketSearch, searching ? [typed.toLowerCase()] : null, { keepPrevious: true })
-  return { reading: searching ? search : list, query: searching ? typed : '', more: () => setPages({ key, n: n + 1 }) }
+export const skillPlace = new MarketPlace()
+
+/** What a catalog read failed with. */
+const failureText = (error: unknown, translate: SessionTranslate) =>
+  translate(error instanceof SkillMarketError && error.kind === 'busy' ? 'skillMarket.busy' : 'skillMarket.offline')
+
+/** The skill market where `skillPlace` is, and how many each category holds. */
+export function useSkillMarket(translate: SessionTranslate): { listing: MarketListing<MarketSkill>; counts?: Record<string, number> } {
+  const { category, query } = skillPlace
+  const server = getSupabaseUrl()
+  // The function searches from two letters on; every keystroke would be a request to the shared budget.
+  const typed = query.trim().toLowerCase(), paused = useDebounce(typed, 250)
+  const words = typed.length < 2 || paused.length < 2 ? '' : paused
+  const key = words ? `search:${words}` : category
+  // From one entry, so no category that fails and no search changes the numbers.
+  const counts = valueOf(useReplica(skillPage, [server, 'all', '', 0]))?.counts
+  const pageArgs = (page: number): [string, string, string, number] => [server, words ? 'all' : category, words, page]
+  const n = skillPlace.pagesOf(key)
+  const first = useReplica(skillPage, pageArgs(0))
+  const later = useReplicas(skillPage, words ? [] : Array.from({ length: n - 1 }, (_, index) => pageArgs(index + 1)))
+  // What was listed stays until the next list is here; one that cannot be read is said in its place, ❌ over other rows.
+  const shown = useRef<{ words: string; rows: MarketSkill[] } | null>(null)
+  const failed = [first, ...later].filter(refreshFailure)
+  const failure = failed.length ? { text: failureText(refreshFailure(failed[0]!), translate), retry: () => { for (const page of failed) void retryOf(page)?.() } } : null
+  if (first.state !== 'value') {
+    if (first.state === 'error') shown.current = null
+    return { listing: { key, words: '', rows: null, ...shown.current, ready: false, failure, rest: null }, counts }
+  }
+  const items = new Map<string, MarketSkill>()
+  let last: Page | null = first.value
+  for (const page of [first, ...later]) {
+    last = valueOf(page) ?? null
+    if (!last) break
+    // The ranking may have moved between two pages: a skill on both is shown once.
+    for (const skill of last.items) if (!items.has(skill.id)) items.set(skill.id, skill)
+  }
+  const rows = [...items.values()].slice(0, n * SKILL_PAGE)
+  shown.current = { words, rows }
+  const rest = !last ? 'loading' : last.items.length && n * SKILL_PAGE < first.value.total ? 'more' : null
+  return { listing: { key, words, rows, ready: true, failure, rest }, counts }
 }
 
-/** Load the next page when the sentinel scrolls into view. */
-export function useMoreOnScroll(more: () => void, active: boolean) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const element = ref.current
-    if (!element || !active) return
-    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) more() }, { rootMargin: '120px' })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [more, active])
-  return ref
+/** Each publisher's avatar address as the market said it: a face drawn from the source alone is the same picture. */
+const avatars = new Map<string, string>()
+/**
+ * The publisher's picture: GitHub's avatar of the repository's owner (a monogram stands in when it does not load). By the
+ * avatar's own address where the market gave it, which a phone may read and keep; else by the owner's name, which
+ * redirects there.
+ */
+export function skillFace(source: string, avatar?: string): string {
+  const owner = source.split('/')[0]!
+  if (avatar) avatars.set(owner, avatar)
+  return avatars.get(owner) ?? `https://github.com/${encodeURIComponent(owner)}.png?size=96`
 }
-
-/** The publisher's picture: GitHub's avatar of the repository's owner (a monogram stands in when it does not load). */
-export const skillFace = (source: string) => `https://github.com/${encodeURIComponent(source.split('/')[0]!)}.png?size=96`
 
 /** A check that counts against a skill: failed, or high or critical risk. */
 const isHighRisk = (audit: SkillAudit) => audit.status === 'fail' || audit.riskLevel === 'HIGH' || audit.riskLevel === 'CRITICAL'

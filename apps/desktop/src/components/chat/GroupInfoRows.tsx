@@ -15,8 +15,9 @@ import { GroupAddMenu } from './GroupAddMenu'
 import { TopicAddButton } from './RoomCardActions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
-import { Bot, ChevronRight, Folder, Pencil, Tag } from '@/lib/icons'
+import { Bot, ChevronRight, Pencil, Tag } from '@/lib/icons'
 import { useGroupBotCount } from './useGroupBots'
+import { useAnnouncementPreview } from './useAnnouncementPreview'
 
 // 群信息主页上的行:群成员(头像、「+」、人数)、这个群的文件夹、我给它的备注。从 GroupMembersSection 拆出来,各自只做一件事。
 
@@ -86,9 +87,16 @@ export function GroupBotsRow({ chatId, onOpen }: { chatId: string; onOpen: () =>
   return <DetailsRow icon={<Bot />} label={t('group.bots.title')} testId="group-settings-bots" chevron end={useGroupBotCount(chatId)} onClick={onOpen} />
 }
 
+/** 手机群信息页的「群公告」,行尾和桌面一样是最新那一条的第一行。 */
+export function GroupAnnouncementRow({ chatId, onOpen }: { chatId: string; onOpen: () => void }) {
+  const { t } = useTranslation('messaging')
+  const latest = useAnnouncementPreview(chatId)
+  return <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" value={latest && <span className="min-w-0 truncate">{latest}</span>} onClick={onOpen} />
+}
+
 /** The mobile info page's shortcut to this chat's shared files tab. */
 export function GroupChatFolderRow({ chatId }: { chatId: string }) {
-  return <SettingsNavRow icon={<Folder size={20} aria-hidden />} title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
+  return <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
 }
 
 /**
@@ -106,23 +114,23 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
     <div role="button" tabIndex={0} data-testid="group-settings-members" onClick={onOpen}
       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen() } }}
       className="mb-3 flex h-12 shrink-0 cursor-pointer items-center gap-[10px] rounded-xl bg-[var(--muted)] px-3 text-[length:var(--font-body)]">
-      <span className="flex shrink-0 ps-1.5">
+      <span className="flex shrink-0 ps-1.5 @max-[300px]/details:hidden">
         {/* 窄了先让头像:详情页(@container/details)不到 380 只留 3 个,不到 300 不留。 */}
         {memberIds.slice(0, 4).map((id, index) => (
-          <span key={id} className={`-ms-1.5 flex rounded-full ring-2 ring-[var(--muted)] @max-[300px]/details:hidden ${index >= 3 ? '@max-[380px]/details:hidden' : ''}`}>
+          <span key={id} className={`-ms-1.5 flex rounded-full ring-2 ring-[var(--muted)] ${index >= 3 ? '@max-[380px]/details:hidden' : ''}`}>
             <Avatar name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={22} />
           </span>
         ))}
       </span>
       <span className="shrink-0 whitespace-nowrap">{t(topic ? 'group.memberList.titleTopic' : 'group.settings.members')}</span>
       <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{topic ? (total === null ? <Unknown className="w-[2ch]" /> : t('groupDetails.people', { count: total }))
-        : people !== null && agents !== null ? `${t('groupDetails.people', { count: people })} · ${t('groupDetails.agents', { count: agents })}`
+        : people !== null && agents !== null ? t('groupDetails.peopleAndAgents', { people: t('groupDetails.people', { count: people }), agents: t('groupDetails.agents', { count: agents }) })
         : total === null ? <Unknown className="w-[2ch]" /> : t('group.settings.memberCount', { count: total })}</span>
       <span className="ms-auto flex shrink-0 items-center" onClick={contain} onKeyDown={contain}>
         {topic ? <TopicAddButton chat={topic} canAdd={topic.status === 'active' && groupInviteAccess('topic', settings).showInvite} labeled />
           : <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} labeled />}
       </span>
-      <ChevronRight className="size-3.5 shrink-0 text-[var(--faint-fg)]" />
+      <ChevronRight className="-me-[5px] size-3.5 shrink-0 text-[var(--faint-fg)]" />
     </div>
   )
 }
@@ -142,10 +150,10 @@ export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile
   // and text-end keeps that edge where field-sizing is missing. A label: clicking the pencil edits; on a phone it
   // reaches the row's full tap height.
   const input = (
-    <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 gap-4 py-3' : 'gap-1'}`}>
+    <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 w-full justify-end gap-2 py-3' : 'gap-1'}`}>
       <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
         className={`-mx-1 max-w-full px-1 py-px text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'gg-room-alias-input text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
-      <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)] ${mobile ? 'mx-px' : ''}`} />
+      <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)]`} />
     </label>
   )
   return mobile

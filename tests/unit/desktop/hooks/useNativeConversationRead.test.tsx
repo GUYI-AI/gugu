@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import type { ChatView } from '@gugu/session-chat-ui'
 import type { writeRead } from '@/lib/readWriter'
 import type { publishNativeConversationVisibility } from '@/lib/nativeConversationVisibility'
 import { useNativeConversationRead } from '@/hooks/useNativeConversationRead'
@@ -27,7 +26,6 @@ vi.mock('@/hooks/useConversationSessionSummary', () => ({
     pick(io.snapshot.summary),
 }))
 vi.mock('@/hooks/useOwnerNotificationRead', () => ({ useOwnerNotificationRead: io.ownerRead }))
-vi.mock('@/lib/chatSummariesBridge', () => ({ useChatSummariesSelect: () => undefined }))
 vi.mock('@/lib/nativeConversationVisibility', () => ({ publishNativeConversationVisibility: io.visibility }))
 vi.mock('@/lib/readWriter', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/readWriter')>(),
@@ -76,33 +74,6 @@ async function tick(ms = 500) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 }
 
-function chatView(openItem: ChatView['openItem']): ChatView {
-  const noop = () => {}
-  const emptyFind = async () => ({ total: 0, currentIndex: -1 })
-  return {
-    composerSlot: null,
-    heroSlot: null,
-    contentOverlay: null,
-    setShown: noop,
-    setCommands: noop,
-    scrollToTop: noop,
-    scrollToBottom: noop,
-    scrollToItem: noop,
-    revealItem: () => false,
-    openItem,
-    loadOlder: noop,
-    toggleCollapsed: noop,
-    setContentPadding: noop,
-    setScrollMode: noop,
-    setComposerPlacement: noop,
-    find: emptyFind,
-    findStep: emptyFind,
-    clearFind: noop,
-    setModel: noop,
-    dispose: noop,
-  }
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -122,29 +93,11 @@ afterEach(async () => {
 })
 
 describe('useNativeConversationRead', () => {
-  it('retries opening the aliased unread reply and opens it once per visible entry', async () => {
-    const open = vi.fn<ChatView['openItem']>().mockReturnValueOnce(false).mockReturnValue(true)
-    await render(true)
-    callbacks().onReady(chatView(open))
-    await tick()
-    expect(open.mock.calls).toEqual([
-      [itemId, { preserveActivity: true }], [itemId, { preserveActivity: true }],
-    ])
-    await tick(1000)
-    expect(open).toHaveBeenCalledTimes(2)
-
-    await render(false)
-    await tick(1000)
-    expect(open).toHaveBeenCalledTimes(2)
-    await render(true)
-    expect(open).toHaveBeenCalledTimes(3)
-    expect(io.ownerRead).toHaveBeenLastCalledWith('host', 'chat', true, true)
-  })
-
   it('keeps a visible unread reply queued through an in-flight failure', async () => {
     const response = Promise.withResolvers<void>()
     io.write.mockReturnValueOnce(response.promise)
     await render(true)
+    expect(io.ownerRead).toHaveBeenLastCalledWith('host', 'chat', true, true)
     callbacks().onAtBottomChange(true)
     callbacks().onVisibleItems([itemId, 'already-read'])
     expect(io.visibility).toHaveBeenLastCalledWith(expect.any(String), {

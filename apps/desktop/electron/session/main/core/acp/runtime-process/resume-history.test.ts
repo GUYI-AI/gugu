@@ -13,14 +13,13 @@ const input = (patch: Partial<AcpRuntimeStartInput> = {}) => ({
 const noContext = { sessionContextSent: () => undefined };
 
 describe('resuming without replay (#980)', () => {
-  it.each(['claude', 'codex', 'hermes', 'codebuddy', 'qwen'])('%s resumes without replay, continuing turn numbers after the stored ones', async (providerId) => {
+  it.each(['claude', 'codex', 'hermes', 'codebuddy', 'qwen'])('%s resumes without replay', async (providerId) => {
     const recordedDeliveryIds = vi.fn(async () => ['msg:a']);
     const facts = await resumeHistoryFacts(input({ providerId }), {
       recordedDeliveryIds,
-      turnIndexBase: async () => 12,
       ...noContext,
     });
-    expect(facts).toEqual({ replayHistory: false, recordedDeliveryIds: ['msg:a'], turnIndexBase: 12, sessionContextSent: undefined });
+    expect(facts).toEqual({ replayHistory: false, recordedDeliveryIds: ['msg:a'], sessionContextSent: undefined });
     expect(recordedDeliveryIds).toHaveBeenCalledWith('s1');
   });
 
@@ -31,7 +30,6 @@ describe('resuming without replay (#980)', () => {
     const recordedDeliveryIds = vi.fn(async () => ['msg:a']);
     const facts = await resumeHistoryFacts(input({ initialQueue: [{ text: 'hi', origin: 'manual' }] }), {
       recordedDeliveryIds,
-      turnIndexBase: async () => 0,
       ...noContext,
     });
     expect(facts.recordedDeliveryIds).toEqual(['msg:a']);
@@ -39,8 +37,8 @@ describe('resuming without replay (#980)', () => {
   });
 
   it.each(['claude', 'codex', 'hermes'])('%s resumes with replay when the record cannot be read', async (providerId) => {
-    const facts = await resumeHistoryFacts(input({ providerId }), { recordedDeliveryIds: async () => null, turnIndexBase: async () => 0, ...noContext });
-    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, turnIndexBase: undefined, sessionContextSent: undefined });
+    const facts = await resumeHistoryFacts(input({ providerId }), { recordedDeliveryIds: async () => null, ...noContext });
+    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, sessionContextSent: undefined });
   });
 
   it('starts with replay and logs it when the record read fails', async () => {
@@ -48,33 +46,23 @@ describe('resuming without replay (#980)', () => {
     vi.mocked(log.warn).mockClear();
     const facts = await resumeHistoryFacts(input(), {
       recordedDeliveryIds: async () => { throw new Error('record unreadable'); },
-      turnIndexBase: async () => 4,
       ...noContext,
     });
-    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, turnIndexBase: undefined, sessionContextSent: undefined });
+    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, sessionContextSent: undefined });
     expect(log.warn).toHaveBeenCalledWith('[acp-start] resume facts unavailable; resuming with replay',
       { sessionId: 's1', error: 'Error: record unreadable' });
   });
 
-  it.each(['claude', 'codex', 'hermes'])('%s resumes with replay when it cannot tell where turn numbers continue', async (providerId) => {
-    const facts = await resumeHistoryFacts(input({ providerId }), {
-      recordedDeliveryIds: async () => [],
-      turnIndexBase: async () => { throw new Error('store unreadable'); },
-      ...noContext,
-    });
-    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, turnIndexBase: undefined, sessionContextSent: undefined });
-  });
-
-  it('keeps the replay as history for a provider whose record gugu cannot read, and says where turn numbers continue', async () => {
+  it('keeps the replay as history for a provider whose record gugu cannot read', async () => {
     const facts = await resumeHistoryFacts(input({ providerId: 'gemini', replayHistory: false } as Partial<AcpRuntimeStartInput>), {
-      recordedDeliveryIds: async () => [], turnIndexBase: async () => 3, ...noContext,
+      recordedDeliveryIds: async () => [], ...noContext,
     });
-    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, turnIndexBase: 3, sessionContextSent: undefined });
+    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, sessionContextSent: undefined });
   });
 
   it.each(['codebuddy', 'dsh', 'claude'])('%s is told the context its agent session was last sent', async (providerId) => {
     const read = vi.fn(() => 'digest-1');
-    const facts = await resumeHistoryFacts(input({ providerId }), { recordedDeliveryIds: async () => [], turnIndexBase: async () => 0, sessionContextSent: read });
+    const facts = await resumeHistoryFacts(input({ providerId }), { recordedDeliveryIds: async () => [], sessionContextSent: read });
     expect(facts.sessionContextSent).toBe('digest-1');
     expect(read).toHaveBeenCalledWith('s1', 'thread-1');
   });
@@ -84,15 +72,15 @@ describe('resuming without replay (#980)', () => {
     ['a runtime fork', { forkFromProviderSessionId: 'thread-0' }],
   ])('keeps the replay for %s and overwrites renderer-sent values', async (_label, patch) => {
     const facts = await resumeHistoryFacts(input({ ...patch, replayHistory: false } as Partial<AcpRuntimeStartInput>), {
-      recordedDeliveryIds: async () => [], turnIndexBase: async () => 3, ...noContext,
+      recordedDeliveryIds: async () => [], ...noContext,
     });
-    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, turnIndexBase: undefined, sessionContextSent: undefined });
+    expect(facts).toEqual({ replayHistory: undefined, recordedDeliveryIds: undefined, sessionContextSent: undefined });
   });
 
-  it('a route-switch fork continues this conversation: no replay, turn numbers after the stored ones', async () => {
+  it('a route-switch fork continues this conversation: no replay', async () => {
     const facts = await resumeHistoryFacts(input({ forkFromProviderSessionId: 'thread-1', forkKeepsAgent: true }), {
-      recordedDeliveryIds: async () => ['msg:a'], turnIndexBase: async () => 5, ...noContext,
+      recordedDeliveryIds: async () => ['msg:a'], ...noContext,
     });
-    expect(facts).toEqual({ replayHistory: false, recordedDeliveryIds: ['msg:a'], turnIndexBase: 5, sessionContextSent: undefined });
+    expect(facts).toEqual({ replayHistory: false, recordedDeliveryIds: ['msg:a'], sessionContextSent: undefined });
   });
 });

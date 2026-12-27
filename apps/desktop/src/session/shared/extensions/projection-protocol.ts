@@ -25,13 +25,7 @@ export type ProjectionInput =
   | { kind: 'pointer'; action: 'move' | 'down' | 'up'; x: number; y: number; button: 'left' | 'middle' | 'right'; modifiers?: Modifiers }
   | { kind: 'wheel'; x: number; y: number; deltaX: number; deltaY: number; modifiers?: Modifiers }
   | { kind: 'key'; action: 'down' | 'up'; key: string; modifiers?: Modifiers }
-  | { kind: 'text'; text: string; source?: 'typing' | 'ime' | 'paste' }
-  /**
-   * The text an IME is composing, not yet committed, with the caret at `cursor`; '' ends it without text (cancelled). The
-   * commit itself arrives as `text` with source 'ime'. Sent only to Gugu's own browser pages (`mountProjection`'s
-   * `composition` option); an App's source never receives it.
-   */
-  | { kind: 'composition'; text: string; cursor: number };
+  | { kind: 'text'; text: string; source?: 'typing' | 'ime' | 'paste' };
 
 export const isProjectionRelease = (input: ProjectionInput): boolean =>
   (input.kind === 'key' || input.kind === 'pointer') && input.action === 'up';
@@ -39,7 +33,9 @@ export const isProjectionRelease = (input: ProjectionInput): boolean =>
 /** Pointer coordinates are normalized in the frame's input space, independent of view size and pixel density. */
 export type ProjectionViewerPacket =
   | { type: 'ack'; generation: string; frame: number }
-  | { type: 'input'; generation: string; frame: number; sequence: number; input: ProjectionInput };
+  | { type: 'input'; generation: string; frame: number; sequence: number; input: ProjectionInput }
+  /** The viewer's person looked away: release what it held so another viewer can drive. The pictures go on. */
+  | { type: 'release'; generation: string };
 
 export type ProjectionHostPacket =
   | { type: 'state'; generation: string; state: 'connecting' | 'live' | 'closed'; reason?: string; sourceId?: string }
@@ -118,20 +114,17 @@ export function projectionInput(raw: unknown): ProjectionInput {
         return { kind: value.kind, text: value.text, ...(value.source === undefined ? {} : { source: value.source }) };
       }
       break;
-    case 'composition':
-      if (typeof value.text === 'string' && value.text.length <= PROJECTION_TEXT_LENGTH && Number.isInteger(value.cursor)
-        && (value.cursor as number) >= 0 && (value.cursor as number) <= value.text.length) {
-        return { kind: value.kind, text: value.text, cursor: value.cursor as number };
-      }
-      break;
   }
   throw new Error('Invalid projection input');
 }
 
 export function projectionViewerPacket(raw: unknown): ProjectionViewerPacket {
   const value = record(raw);
-  if (typeof value.generation !== 'string' || !value.generation || value.generation.length > 128
-    || typeof value.frame !== 'number' || !Number.isSafeInteger(value.frame) || value.frame < 1) {
+  if (typeof value.generation !== 'string' || !value.generation || value.generation.length > 128) {
+    throw new Error('Invalid projection viewer packet');
+  }
+  if (value.type === 'release') return { type: value.type, generation: value.generation };
+  if (typeof value.frame !== 'number' || !Number.isSafeInteger(value.frame) || value.frame < 1) {
     throw new Error('Invalid projection viewer packet');
   }
   if (value.type === 'ack') return { type: value.type, generation: value.generation, frame: value.frame };

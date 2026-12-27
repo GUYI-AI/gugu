@@ -7,7 +7,7 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 import { deviceRecoveryTarget, openDeviceRecovery } from '@/lib/deviceActionsIntent'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { DevicesSection } from '@/components/settings/DevicesSection'
-import { signInSshMachine } from '@/lib/sshLinkChannel'
+import { applyUpgradeEvent, confirmSshServerVersion, signInSshMachine } from '@/lib/sshLinkChannel'
 import type { SshLinkOpenResult } from '../../../../apps/desktop/shared/ssh-link'
 import { Sheet } from '@/components/ui/Sheet'
 import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
@@ -177,7 +177,8 @@ describe('DevicesSection interaction', () => {
         primary.click()
         if (focus === 'search') search.focus()
       })
-      expect(summary.textContent).toContain('已连接')
+      expect(summary.textContent).toContain('在线')
+      expect(summary.textContent).not.toContain('上次在线')
       expect(document.activeElement).toBe(focus === 'search' ? search : summary)
       if (focus === 'action') {
         expect(summary.getAttribute('aria-expanded')).toBe('true')
@@ -425,6 +426,51 @@ describe('DevicesSection interaction', () => {
     expect(value.remove).toHaveBeenCalledWith('remote', { cascade: true })
   })
 
+  it('有事要处理的机器,那件事写在行上;展开后写它意味着什么,同一句不说两遍', async () => {
+    const value = store({
+      devices: [
+        device({ device_id: 'srv', label: 'Linux 1', platform: 'linux',
+          capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server', server_disk: { free_bytes: 420e6, total_bytes: 40e9 } } }),
+        device({ device_id: 'mac', label: 'Mac', platform: 'darwin' }),
+      ],
+    })
+    await act(async () => {
+      root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
+    })
+    await flush()
+    const row = container.querySelector<HTMLElement>('[data-device-id="srv"]')!
+    const status = row.querySelector<HTMLElement>('[role="status"]')!
+    expect(status.textContent).toBe('磁盘空间不足')
+    expect(status.dataset.state).toBe('attention')
+    await act(async () => { row.querySelector<HTMLElement>('[data-testid="settings-device-summary"]')!.click() })
+    expect(row.querySelector('[data-testid="settings-device-notice"]')!.textContent).toBe('只剩 401 MB，更新和保存可能失败。')
+    // 行上写的是别的事(更新失败)时,展开后要把这件事的名字也写出来。
+    const failing = store({ devices: [device({ device_id: 'srv', label: 'Linux 1', platform: 'linux', capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server',
+      server_disk: { free_bytes: 420e6, total_bytes: 40e9 }, server_update: { state: 'failed', version: '0.3.1' } } }), device({ device_id: 'mac', label: 'Mac', platform: 'darwin' })] })
+    await act(async () => {
+      root.render(createElement(DevicesContext.Provider, { value: failing }, createElement(DevicesSection)))
+    })
+    expect(container.querySelector('[data-device-id="srv"] [role="status"]')!.textContent).toContain('更新失败')
+    expect(container.querySelector('[data-device-id="srv"] [data-testid="settings-device-notice"]')!.textContent).toBe('磁盘空间不足只剩 401 MB，更新和保存可能失败。')
+    // 正在下载、切换几分钟就过去,行上先写更新,磁盘不足退到展开后,连名字一起写;「已就绪」可能挂几天,不盖住磁盘不足。
+    // 更新就是在解决「太旧」,那一条不再提。
+    const old = { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server' as const, remote_protocol: 1, server_disk: { free_bytes: 420e6, total_bytes: 40e9 } }
+    const hint = '只剩 401 MB，更新和保存可能失败。'
+    for (const [state, said, tone, notice] of [['downloading', '正在更新', 'connected', `磁盘空间不足${hint}`], ['switching', '正在更新', 'connected', `磁盘空间不足${hint}`], ['ready', '磁盘空间不足', 'attention', hint]] as const) {
+      const updating = store({ devices: [device({ device_id: 'srv', label: 'Linux 1', platform: 'linux', capabilities: { ...old, server_update: { state, version: '0.3.1' } } }), device({ device_id: 'mac', label: 'Mac', platform: 'darwin' })] })
+      await act(async () => { root.render(createElement(DevicesContext.Provider, { value: updating }, createElement(DevicesSection))) })
+      const updatingStatus = container.querySelector<HTMLElement>('[data-device-id="srv"] [role="status"]')!
+      expect(updatingStatus.textContent).toContain(said)
+      expect(updatingStatus.dataset.state).toBe(tone)
+      expect([...container.querySelectorAll('[data-device-id="srv"] [data-testid="settings-device-notice"]')].map(shown => shown.textContent)).toEqual([notice])
+    }
+    expect(container.querySelector('[data-device-id="srv"] [data-testid="settings-device-update"]')!.textContent).toContain('新版本已就绪')
+    // 在线的机器不写「上次在线」;不是经 SSH、隧道连着的,不写「连接」。
+    const mac = container.querySelector<HTMLElement>('[data-device-id="mac"]')!
+    await act(async () => { mac.querySelector<HTMLElement>('[data-testid="settings-device-summary"]')!.click() })
+    expect([...mac.querySelectorAll('dt')].map(term => term.textContent)).toEqual(['版本'])
+  })
+
   it('#6264 每行写清是台什么机器:系统 · 架构、server 版本 + 升级状态、上次在线、经 SSH 的地址', async () => {
     const invoke = vi.fn(async (channel: string) => (channel === 'server-ssh-machines:describe' ? [{ deviceId: 'srv', display: 'alice@box:2222' }] : null))
     ;(window as unknown as { electronAPI: unknown }).electronAPI = { invoke, eventOn: () => () => undefined }
@@ -540,6 +586,28 @@ describe('DevicesSection interaction', () => {
     const status = container.querySelector<HTMLElement>('[data-testid="settings-device-summary"] [role="status"]')!
     expect(status.textContent).toContain('正在重启')
     expect(container.querySelector('[data-testid="settings-device-match-restart-now"]')).toBeNull()
+  })
+
+  it('经远程 SSH 连着的机器,新版本已就绪也不盖住磁盘不足', async () => {
+    const invoke = vi.fn(async (channel: string) => (channel === 'server-ssh-machines:describe' ? [{ deviceId: 'srv', display: 'alice@box' }] : null))
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { invoke, eventOn: () => () => undefined }
+    // 连接这一侧先报过失败、再核对上版本 = 这台机器的 SSH 连接已经接通。
+    applyUpgradeEvent({ deviceId: 'srv', phase: 'failed' })
+    confirmSshServerVersion('srv')
+    try {
+      const value = (free: number) => store({ devices: [device({ device_id: 'srv', label: 'Linux 1', platform: 'linux', capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server',
+        server_disk: { free_bytes: free, total_bytes: 40e9 }, server_update: { state: 'ready', version: '0.3.1' } } })] })
+      await act(async () => { root.render(createElement(DevicesContext.Provider, { value: value(420e6) }, createElement(DevicesSection))) })
+      await flush()
+      const row = container.querySelector<HTMLElement>('[data-device-id="srv"]')!
+      expect(row.querySelector('[role="status"]')!.textContent).toBe('磁盘空间不足')
+      await act(async () => { row.querySelector<HTMLElement>('[data-testid="settings-device-summary"]')!.click() })
+      expect(row.querySelector('.gg-device-expanded')!.textContent).toContain('设备会等正在运行的智能体结束，再切换版本。')
+      await act(async () => { root.render(createElement(DevicesContext.Provider, { value: value(20e9) }, createElement(DevicesSection))) })
+      expect(row.querySelector('[role="status"]')!.textContent).not.toContain('磁盘空间不足')
+    } finally {
+      delete (window as unknown as { electronAPI?: unknown }).electronAPI
+    }
   })
 
   it('#6264 连法只标在咕咕 server 上:SSH 装的「远程 SSH：地址」、只经云端的「远程隧道」;另一台咕咕桌面不标连法', async () => {

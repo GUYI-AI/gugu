@@ -11,7 +11,7 @@ import { applyModelChoiceToConfig } from './effort-after-model-choice';
  * 一条**从没起来过**的会话(没有 provider 会话可续)换模型 / 档位:只把选择落进会话记录。
  *
  * 没有进程要停、也没有历史要续 —— 它下一次起就是首启,spawn 按记录重算整份注入。所以这里 ❌ 不停不起,
- * 起它的是调用方那条正常的启动路(终端:hydrate 重试;通用模式:`store.retry()`)。
+ * 起它的是 `reloadEmdashSession`。
  * 典型场景(#7092):免费号建了一条用会员模型的任务,签票被拒、首启失败;用户换一个能用的模型,再起。
  *
  * 落记录的规则与重开那条路(`reloadEmdashSession`)相同 —— 同一个决定,只是这次没有进程可重开:

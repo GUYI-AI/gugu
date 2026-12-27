@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron';
+import { acquireBrowserPage } from '../browser-page-runtime';
 import { createPageProtocol } from '../page-protocol';
 
 /** `playwright-core`'s `ConnectOverCDPTransport` shape. */
@@ -15,13 +16,16 @@ const PAGE_SESSION = 'page-protocol-page';
 const BROWSER_TARGET_ID = 'page-protocol-browser';
 
 /**
- * Test only: Playwright connected straight to one page through the page protocol, as an App program
+ * Test only: Playwright connected straight to one page through the page protocol, as a Browser Use App's own program
  * connects through its task-page lease (taskPageSend and its events). The page protocol answers page commands; the
  * browser-level `Browser.*` / `Target.*` handshake Playwright starts with is answered here, reporting this one page.
  */
-export function pageProtocolCdpTransport(contents: WebContents, ready = Promise.resolve()): PageCdpTransport {
-  void ready.catch(() => {});
-  const protocol = createPageProtocol(contents, { ready, capture: params => contents.debugger.sendCommand('Page.captureScreenshot', params) });
+export function pageProtocolCdpTransport(contents: WebContents): PageCdpTransport {
+  const page = acquireBrowserPage(contents);
+  // Observe rejection immediately, including a connection closed before its first request.
+  void page?.ready.catch(() => {});
+  page?.setActive(true);
+  const protocol = createPageProtocol(contents, { ready: page?.ready, capture: page ? params => page.capture(params) : undefined });
   const children = new Set<string>();
   let targetInfo: Record<string, unknown> | null = null;
   let closed = false;
@@ -49,6 +53,7 @@ export function pageProtocolCdpTransport(contents: WebContents, ready = Promise.
     if (closed) return;
     closed = true;
     closeReason = reason;
+    page?.dispose();
     protocol.close(reason);
     notifyClose();
   }
@@ -82,7 +87,7 @@ export function pageProtocolCdpTransport(contents: WebContents, ready = Promise.
     const reply = (result: unknown) => emit({ id, sessionId, result });
     const fail = (message: string) => emit({ id, sessionId, error: { message } });
     try {
-      await ready;
+      await (page?.ready ?? Promise.resolve());
       if (closed) return fail('the page was closed');
       if (!sessionId) {
         if (method === 'Browser.getVersion') {

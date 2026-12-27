@@ -4,12 +4,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
-import { deriveReadReceipt, deriveMessageSendState } from '@gugu/core/shared/ui/messageState'
+import { deriveReadReceipt, deriveMessageSendState, mergeMessageState } from '@gugu/core/shared/ui/messageState'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { createReactHarness } from '../../../support/testHarness'
 
 const me = 'aaaaaaaa-0000-4000-8000-000000000001', them = 'bbbbbbbb-0000-4000-8000-000000000002'
-const state = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, asked: [] as string[][], fail: false, perMessage: 1, cap: Infinity, latest: [] as unknown[], ev: 100, end: 100, counts: [] as number[] }))
+const state = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, asked: [] as string[][], fail: false, perMessage: 1, cap: Infinity, latest: [] as unknown[], ev: 100, end: 100, counts: [] as number[], waits: [] as unknown[] }))
 vi.mock('@/lib/supabase', () => ({ identityDb: {}, dataClient: {}, chatDb: {
   from(table: string) {
     let asc = false, high = Infinity, low = 0, ids: string[] = []
@@ -21,7 +21,7 @@ vi.mock('@/lib/supabase', () => ({ identityDb: {}, dataClient: {}, chatDb: {
         .sort((a, b) => asc ? (a.seq as number) - (b.seq as number) : (b.seq as number) - (a.seq as number)).slice(0, n), error: null }),
       in: (_: string, list: string[]) => { ids = list; return query },
       // The other overlay tables are read as `await from(t).select(c).in(...)`.
-      then: (resolve: (value: unknown) => unknown) => resolve({ data: [], error: null }),
+      then: (resolve: (value: unknown) => unknown) => resolve({ data: table === 'message_agent_waits' ? state.waits : [], error: null }),
       range: async (from: number, to: number) => {
         if (table !== 'message_agent_wakes') throw new Error('unexpected range read of ' + table)
         state.asked.push(ids)
@@ -60,7 +60,7 @@ const raw = (i: number, mine = true, extra: Record<string, unknown> = {}) => ({ 
 const wire = (i: number, extra: Record<string, unknown> = {}) => raw(i, true, { reactions: [], deliveries: [], delivery_blocks: [], ...extra })
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange); initializeMessages(me)
-  Object.assign(state, { rows: [], asked: [], fail: false, perMessage: 1, cap: Infinity, latest: [], ev: 100, end: 100, counts: [] })
+  Object.assign(state, { rows: [], asked: [], fail: false, perMessage: 1, cap: Infinity, latest: [], ev: 100, end: 100, counts: [], waits: [] })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -71,7 +71,7 @@ async function ring(line: MessageItem, agents = 1): Promise<[number | null, numb
   function View() {
     const ids = Array.from({ length: agents }, (_, i) => 'a' + i)
     const seqs = { peer: 100, ...Object.fromEntries(ids.map(id => [id, 0])) }
-    const { recipientFacts } = useMessageDelivery([line], seqs, Object.fromEntries(ids.map(id => [id, { id, type: 'agent' } as never])))
+    const recipientFacts = useMessageDelivery([line], Object.fromEntries(ids.map(id => [id, { id, type: 'agent' } as never])))
     const receipt = deriveReadReceipt(line, seqs, recipientFacts)
     drawn = [receipt?.readCount ?? null, receipt?.totalRecipients ?? null, deriveMessageSendState(line, seqs, recipientFacts)]
     return null
@@ -120,6 +120,14 @@ it('wake rows past the server\'s cap are read on: the last message keeps all its
   const got = await ingestFetchedMessagePage(page as never, me, { chatId: 'room', ev: 100, limit: 60, beforeSeq: 61 })
   expect(got.at(-1)?.wakes).toHaveLength(18)
   expect(await ring(got.at(-1)!, 18)).toEqual([1, 19, 'sent'])
+})
+
+it('a page reads who my message still waits on; the channel\'s later row of it says when nobody', async () => {
+  state.waits = [{ message_id: 'm60', agent_user_id: 'a0' }]
+  const [read] = await ingestFetchedMessagePage([raw(60)] as never, me, { chatId: 'room', ev: 100, limit: 60, beforeSeq: 61 })
+  expect(read!.waiting_agents).toEqual(['a0'])
+  const later = messageFromChannelRow(wire(60, { ev: 101, wakes: ['a0'], waiting_agents: [] }), me)!.message!
+  expect(mergeMessageState(read, later).waiting_agents).toEqual([])
 })
 
 // Q1418 round 2: a count that changes between pages (an agent removed meanwhile: 1,080 then 1,020), or that is not a count

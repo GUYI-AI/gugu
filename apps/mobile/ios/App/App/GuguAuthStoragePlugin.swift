@@ -42,9 +42,14 @@ public final class GuguAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
          kSecAttrAccount as String: key]
     }
 
-    private func key(_ call: CAPPluginCall, temporaryOnly: Bool = false) -> String? {
+    /// Another account's kept sign-in, one per account (the renderer's phone page sign-ins).
+    private func isSignIn(_ key: String) -> Bool {
+        key.range(of: "^sb-signin-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", options: .regularExpression) != nil
+    }
+
+    private func key(_ call: CAPPluginCall, removableOnly: Bool = false) -> String? {
         guard let key = call.getString("key"),
-              temporaryKeys.contains(key) || (!temporaryOnly && key == "sb-main") else {
+              temporaryKeys.contains(key) || isSignIn(key) || (!removableOnly && key == "sb-main") else {
             call.reject("Unsupported storage key")
             return nil
         }
@@ -125,7 +130,7 @@ public final class GuguAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc public func remove(_ call: CAPPluginCall) {
-        guard let key = key(call, temporaryOnly: true) else { return }
+        guard let key = key(call, removableOnly: true) else { return }
         queue.async {
             let status = SecItemDelete(self.query(key) as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else {

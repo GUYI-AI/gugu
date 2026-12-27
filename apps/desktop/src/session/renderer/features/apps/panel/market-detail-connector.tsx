@@ -181,5 +181,5 @@ const MarketConnectorDevices = observer(function MarketConnectorDevices({ id, re
       : { state: 'available', detail: '', plan: true },
     install: ({ device, host }) => connect({ deviceId: device.id, host }),
   });
-  return <MarketDevicePicker {...picker} blockDismiss={authorizing} submitLabel={translate('integrations.connect')} />;
+  return <MarketDevicePicker {...picker} blockDismiss={authorizing} action="connect" />;
 });

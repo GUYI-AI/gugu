@@ -194,7 +194,7 @@ it.each([
   expect(await toolbarMenu(host)).toEqual(MESSAGE);
 });
 
-it('matches F34 for a captioned two-photo message and uses native quick-reaction glyphs', async () => {
+it('matches F34 for a captioned two-photo message and draws the quick reactions as the catalog and the chips do', async () => {
   const host = await mount([image('first', CAPTION), image('second')], true, 'light', true);
   const photos = () => host.querySelectorAll<HTMLImageElement>('img[alt="harbor.png"]');
   await until('the signed album has two photos', () => photos().length === 2 && [...photos()].every(photo => photo.naturalWidth > 0));
@@ -208,8 +208,7 @@ it('matches F34 for a captioned two-photo message and uses native quick-reaction
     expect(getComputedStyle(icon).color).toBe(getComputedStyle(cell).color);
   }
   const strip = () => document.querySelector('.gg-phone-menu-reactions');
-  await until('the real quick reactions are present', () => strip()?.querySelectorAll('.gg-phone-menu-native-emoji').length === 6);
-  expect(strip()?.querySelector('img')).toBeNull();
+  await until('the real quick reactions are present', () => strip()?.querySelectorAll('[data-fluent-still]').length === 6);
 });
 
 it.each([

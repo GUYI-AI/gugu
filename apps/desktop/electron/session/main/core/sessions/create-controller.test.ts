@@ -5,7 +5,6 @@ const calls = vi.hoisted(() => ({ create: vi.fn(), provision: vi.fn(), admit: vi
 vi.mock('./session-service', () => ({ sessionService: { createSessionStartingNow: calls.create, provisionWorkspace: calls.provision } }));
 vi.mock('./session-birth-identity', () => ({ withdrawRefusedCreation: calls.withdraw }));
 vi.mock('./session-life-creation', () => ({ admitFirstMessages: calls.admit, startAfterWorkspace: calls.restart, bindAtCreation: calls.bind }));
-vi.mock('./name-generation/generateSessionName', () => ({ generateSessionName: vi.fn() }));
 vi.mock('./operations/getProjectWorkspaces', () => ({ getProjectWorkspaces: vi.fn() }));
 import { createAndProvision } from './create-controller';
 

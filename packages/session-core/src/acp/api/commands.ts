@@ -54,7 +54,6 @@ export const acpSessionMetaSchema = z.object({
   guguCodex: acpCodexSessionMetaSchema.optional(),
   systemPrompt: z.record(z.string(), z.unknown()).optional(),
 }).passthrough();
-export type AcpSessionMeta = z.infer<typeof acpSessionMetaSchema>;
 
 export const acpStartInputSchema = z.object({
   sessionId: z.string(),
@@ -106,7 +105,6 @@ export const acpStartInputSchema = z.object({
    */
   sessionPromptCarrier: z.enum(['system', 'session-context']).optional(),
 });
-export type AcpStartInputWire = z.infer<typeof acpStartInputSchema>;
 
 export const sendPromptResponseSchema = z.object({ queued: z.boolean() });
 
@@ -155,9 +153,14 @@ export const steerQueuedPromptCommandSchema = z.object({
   sessionId: z.string(),
   id: z.string(),
 });
-/** turnId: stop only that turn (`SessionState.activeTurnId` as the caller read it); once it ended there is nothing to stop. */
+/**
+ * turnId: stop only that turn (`SessionState.activeTurnId` as the caller read it); once it ended there is nothing to stop.
+ * forMessage: gugu stops the turn so a message can go in; its outcome is then `interrupted_for_message`, not a stop.
+ */
+/** beforeStop: the session stops right after this turn ends, so nothing its runtime still holds starts another. */
 export const cancelTurnCommandSchema = z.object({
-  sessionId: z.string(), turnId: z.string().optional(), personStop: z.literal(true).optional(),
+  sessionId: z.string(), turnId: z.string().optional(), personStop: z.literal(true).optional(), forMessage: z.literal(true).optional(),
+  beforeStop: z.literal(true).optional(),
 });
 /** #5117 停一个后台任务;`taskId` 是派发它那次调用的 tool_use id(或供应商的 task id)。 */
 export const stopBackgroundTaskCommandSchema = z.object({
@@ -175,6 +178,8 @@ export const setModeOptionCommandSchema = z.object({
 });
 export const resolvePermissionCommandSchema = permissionDecisionSchema.extend({
   sessionId: z.string(),
+  /** Words sent with a refusal, kept on the answered card. */
+  note: z.string().optional(),
 });
 export const setPromptDraftCommandSchema = z.object({
   sessionId: z.string(),

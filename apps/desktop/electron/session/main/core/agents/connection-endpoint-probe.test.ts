@@ -6,9 +6,10 @@ import { connectionModelListSchema, customModelProtocolProbeSchema } from '@gugu
 import { detectModelProtocol } from '@gugu/session-core/models/custom-model';
 const logged = vi.hoisted(() => [] as unknown[]);
 vi.mock('@main/lib/logger', () => ({ log: { info: (fields: unknown) => { logged.push(fields); }, warn: () => {} } }));
-import { PROBE_OUTPUT_TOKENS, listEndpointModels, probeEndpointProtocols, verifyEndpointModel } from './connection-endpoint-probe';
+import { PROBE_OUTPUT_TOKENS, listEndpointModels, probeEndpointProtocols, askEndpointsForModel } from './connection-endpoint-probe';
 
 const target = { endpoint: 'https://provider.test/v1', apiKey: 'dummy-key', protocol: 'openai-chat-completions' as const, env: {} };
+const asked = (baseUrl: string) => [{ protocol: target.protocol, baseUrl }];
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -26,7 +27,7 @@ it.each([
   const error = new TypeError('private upstream text: dummy-key', { cause: new Error('private host', { cause: Object.assign(new Error('private cause'), { code }) }) });
   const fetcher = failingFetch(error);
   expect(connectionModelListSchema.parse(await listEndpointModels(target, fetcher))).toEqual({ kind: 'unlisted', reason });
-  expect(await verifyEndpointModel(target, 'model', fetcher)).toEqual({ kind: 'unlisted', reason });
+  expect(await askEndpointsForModel(asked(target.endpoint), { ...target, modelId: 'model' }, fetcher)).toBe(reason);
   const result = await probeEndpointProtocols({ baseUrl: target.endpoint, apiKey: target.apiKey, env: {}, modelId: 'model' }, fetcher);
   expect(customModelProtocolProbeSchema.parse(result)).toEqual(result);
   expect(result.failures).toHaveLength(5);
@@ -179,7 +180,7 @@ it('reports a real redirect without following it or forwarding its key', async (
   const server = createServer((_req, res) => { res.writeHead(302, { location: destination.url }); res.end(); });
   const url = await listen(server);
   expect(await listEndpointModels({ ...target, endpoint: url })).toEqual({ kind: 'unlisted', reason: 'redirect' });
-  expect(await verifyEndpointModel({ ...target, endpoint: url }, 'model')).toEqual({ kind: 'unlisted', reason: 'redirect' });
+  expect(await askEndpointsForModel(asked(url), { ...target, modelId: 'model' })).toBe('redirect');
   expect(destination.requests).toHaveLength(0);
 });
 
@@ -228,9 +229,6 @@ it('asks every generating probe for at least the 16 output tokens OpenAI Respons
     return new Response('{}', { status: 404 });
   });
   await probeEndpointProtocols({ baseUrl: 'https://relay.test/v1', apiKey: 'dummy-key', env: {}, modelId: 'model' }, recording);
-  for (const protocol of ['openai-chat-completions', 'openai-responses', 'anthropic-messages', 'gemini-generate-content'] as const) {
-    await verifyEndpointModel({ endpoint: 'https://relay.test/v1', apiKey: 'dummy-key', protocol, env: {} }, 'model', recording);
-  }
   const limits = bodies.flatMap(({ path, body }) => {
     const generation = body.generationConfig as { maxOutputTokens?: number } | undefined;
     const limit = body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens ?? generation?.maxOutputTokens;
@@ -248,6 +246,9 @@ it.each([
   ['OpenAI', 404, '{"error":{"message":"The model `m` does not exist or you do not have access to it.","code":"model_not_found"}}'],
   ['Anthropic', 404, '{"type":"error","error":{"type":"not_found_error","message":"model: m"}}'],
   ['Gemini', 404, '{"error":{"code":404,"message":"models/m is not found for API version v1beta","status":"NOT_FOUND"}}'],
+  // https://docs.volcengine.com/docs/ark/error-codes
+  ['Volcengine Ark, outside the coding plan', 404, '{"error":{"code":"UnsupportedModel","message":"The requested model does not support the coding plan feature. Please refer to the documentation at https://www.volcengine.com/docs/82379/1925114 to select a compatible model.","param":"","type":""}}'],
+  ['Volcengine Ark, not activated', 404, '{"error":{"code":"ModelNotOpen","message":"Your account 1 has not activated the model m. Please activate the model service in the Ark Console.","param":"","type":"NotFound"}}'],
 ] as const)('%s saying it does not offer the model is recorded where it said so, and that word is the answer', async (_name, status, body) => {
   const paths: string[] = [];
   const relay: typeof fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -318,4 +319,14 @@ it('logs one line per request with the protocol, path, status or reason and time
   expect(logged).toContainEqual(expect.objectContaining({ protocol: 'openai-chat-completions', method: 'POST', path: '/v1/chat/completions', status: 200, ms: expect.any(Number) }));
   expect(logged).toContainEqual(expect.objectContaining({ protocol: 'openai-responses', path: '/v1/responses', status: 400 }));
   expect(JSON.stringify(logged)).not.toMatch(/dummy-key|relay\.test/);
+});
+
+it('a model one known endpoint takes is served; otherwise the word that it is not offered comes before other refusals', async () => {
+  const endpoints = [{ protocol: 'anthropic-messages', baseUrl: 'https://relay.test' }, { protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }] as const;
+  const ask = (messages: Response, chat: Response) => askEndpointsForModel(endpoints, { ...target, modelId: 'm' },
+    vi.fn(async (input: string | URL | Request) => String(input).endsWith('/messages') ? messages : chat));
+  const unserved = () => new Response('{"error":{"code":"UnsupportedModel"}}', { status: 404 });
+  expect(await ask(unserved(), new Response('{}'))).toBe('connected');
+  expect(await ask(new Response('{}', { status: 500 }), unserved())).toBe('model-not-found');
+  expect(await ask(new Response('{}', { status: 500 }), new Response('{}', { status: 429 }))).toBe('refused');
 });
