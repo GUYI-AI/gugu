@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { createSharePosterCanvas, copyPosterToClipboard, downloadPoster } from './sharePosterCanvas'
 import { Sheet } from './ui/Sheet'
 import { IconButton } from './ui/IconButton'
+import { Button } from './ui/Button'
 import { X } from '@/lib/icons'
 import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '@/lib/log'
@@ -213,44 +214,28 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
           flexShrink: 0,
         }}
       >
-        <button
+        <Button
+          size="lg"
+          variant="secondary"
+          className="flex-1"
           onClick={handleCopy}
           disabled={copyDisabled}
-          style={{
-            flex: 1,
-            height: 36,
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-control)',
-            background: copyState === 'copied' ? 'var(--bg-accent-soft)' : 'var(--card)',
-            color: copyState === 'copied' ? 'var(--primary)' : 'var(--fg)',
-            fontSize: 'var(--font-body)',
-            fontWeight: 500,
-            cursor: copyDisabled ? 'default' : 'pointer',
-            transition: 'background var(--transition-fast)',
-          }}
+          style={copyState === 'copied' ? { background: 'var(--bg-accent-soft)', color: 'var(--primary)' } : undefined}
         >
           {copyLabel}
-        </button>
-        <button
+        </Button>
+        <Button
+          size="lg"
+          variant="primary"
+          className="flex-1"
           onClick={handleDownload}
           disabled={!posterDataUrl}
-          style={{
-            flex: 1,
-            height: 36,
-            border: 'none',
-            borderRadius: 'var(--radius-control)',
-            // Completed downloads use the semantic success color.
-            // 2026-09-22 design.md：已下载是完成态，用 --ok；旧硬编码橙与公开落地页是同一个第二 accent（A-06）。
-            background: downloadDone ? 'var(--ok)' : 'var(--primary)',
-            color: downloadDone ? 'var(--color-white)' : 'var(--primary-fg)',
-            fontSize: 'var(--font-body)',
-            fontWeight: 500,
-            cursor: posterDataUrl ? 'pointer' : 'default',
-            transition: 'background var(--transition-fast)',
-          }}
+          // Completed downloads use the semantic success color.
+          // 2026-09-22 design.md：已下载是完成态，用 --ok；旧硬编码橙与公开落地页是同一个第二 accent（A-06）。
+          style={downloadDone ? { background: 'var(--ok)', color: 'var(--color-white)' } : undefined}
         >
           {downloadDone ? t('sharing.downloaded') : t('sharing.downloadImage')}
-        </button>
+        </Button>
       </div>
     </>
   }
