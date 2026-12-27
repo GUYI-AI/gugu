@@ -31,7 +31,6 @@ vi.mock('../../../../apps/desktop/src/lib/accountLinkingAdapter', () => ({
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => {
   harness?.cleanup(); harness = undefined; state.pending = false
-  resetInstallationCapabilitiesForTest()
   for (const mock of [state.finish, state.request, state.verify, state.change, state.confirm, state.unlink, state.link,
     state.requestSms, state.verifySms, state.changePhone, state.confirmPhone]) mock.mockReset()
 })
