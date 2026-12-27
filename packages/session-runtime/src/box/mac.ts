@@ -7,6 +7,8 @@ import type { BoxSystem } from './box';
 
 /** srt's profile lets a program see how every other one on the computer was started, its variables included: keys are among them. */
 const OWN_PROCESSES = '\n(deny process-info*)\n(allow process-info* (target same-sandbox))\n(allow process-info* (target self))\n';
+/** It also lets a program call the system's keychain service, which nothing inside is to use. */
+const NO_KEYCHAIN = '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))\n';
 /** The profile as it stands, quoted, in the command srt makes. */
 const PROFILE = /'\(version 1\)(?:[^']|'"'"'|'\\'')*(?=')/;
 
@@ -25,7 +27,7 @@ export const mac: BoxSystem = {
   closed(argv) {
     const at = argv.findIndex((part) => PROFILE.test(part));
     if (at < 0) throw new Error('srt gave no profile to close');
-    return argv.with(at, argv[at]!.replace(PROFILE, (profile) => profile + OWN_PROCESSES));
+    return argv.with(at, argv[at]!.replace(PROFILE, (profile) => profile + OWN_PROCESSES + NO_KEYCHAIN));
   },
   whyRefused: async () => ({ said: 'denied' }),
 };
