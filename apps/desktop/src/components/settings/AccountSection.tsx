@@ -29,6 +29,8 @@ import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettin
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
 import { edition } from '@gugu/edition/renderer'
 import { isImeComposing } from '@/lib/ime'
+import { BlockedSettings } from '../safety/BlockedSettings'
+import { useIpRegion } from '../safety/useIpRegion'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const log = rendererLogger('settings/account')
@@ -62,6 +64,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const { t: tMain } = useTranslation('main')
   const managed = edition.account.useManaged()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const region = useIpRegion(user?.id ?? null)
 
   // Edits not saved yet live in the view-state table (memory only): closing Settings and opening it again keeps them;
   // a restart does not (by design). A field equal to the saved value again is no edit (another device may have saved it).
@@ -274,6 +277,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
         control={<AccountBioField mobile={mobile} value={bio} placeholder={t('account.bioPlaceholder')}
           onChange={value => updateDraft({ bio: value })} onKeyDown={saveOnEnter} />}
       />
+      {region ? <SettingsRow title={region.label} control={<span data-testid="settings-account-ip-region">{region.value}</span>} /> : null}
       {/* 保存:表单的最后一行,靠右;状态(失败 / 已保存)在按钮左边。 */}
       <div className="gg-settings-actions">
         {saveError && <span role="alert" className="gg-settings-actions-note" data-tone="danger">{saveError}</span>}
@@ -291,6 +295,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     </edition.account.SignInSection>
 
     {mobile && !managed && billing && <GuguSubscriptionRow />}
+
+    {user && <BlockedSettings key={user.id} ownerId={user.id} />}
 
 
     {/* Account-wide action stays below the editor and its save feedback. */}

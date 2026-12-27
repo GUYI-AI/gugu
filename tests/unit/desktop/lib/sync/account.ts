@@ -101,6 +101,7 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
       agent_user_id: id, account_status: 'active', updated_at: new Date().toISOString(), desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: backend.model,
     } }])) }, error: null }
     case 'open_chat': return { data: openChat(args.p_chat_id as string), error: null }
+    case 'my_blocks': return { data: [], error: null }
     case 'events_since': return { data: { events: eventsAfter(args.p_chat_id as string, args.p_ev as number), truncated: false }, error: null }
     default: throw new Error(`unexpected request ${name}`)
   }

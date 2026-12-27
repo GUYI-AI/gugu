@@ -7,6 +7,7 @@ import type { Channels } from './connection/channels'
 import type { Clock } from './connection/clock'
 import type { Link } from './connection/link'
 import { rendererLogger } from './log'
+import { isBlockedSender } from './safety/blockedSenders'
 import { readRosterSeats, type RosterSeat } from './sync/rosterSeats'
 
 /**
@@ -66,6 +67,8 @@ export function readConversationEvent(chatId: string, event: string, payload: un
       const message = messageFromChannelRow(raw.row, viewerId)
       if (message.chat_id !== chatId) throw new Error(`${what} belongs to another conversation`)
       if (message.ev !== requireConversationCount(raw, 'ev', what)) throw new Error(`${what} ev differs from its row's`)
+      // Someone I blocked: read as a whisper that is not mine to see (@@@blocked-senders).
+      if (isBlockedSender(message.message?.sender_user_id)) return { kind: 'hidden', ev: message.ev, seq: message.seq }
       return { kind: 'message', ev: message.ev, message }
     }
     case 'hidden':

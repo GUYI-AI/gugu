@@ -5,6 +5,11 @@ import type { Identity } from '@/lib/displayIdentity'
 import { useFriendRequest } from '@/hooks/useFriendRequest'
 import { FriendRequestSheet } from '../contacts/FriendRequestSheet'
 import { Button } from '../ui/Button'
+import { useToast } from '../toastContext'
+import { useReplica, valueOf } from '@/lib/replica'
+import { messageForUser } from '@/lib/userFacingError'
+import { myBlocks, setBlocked } from '@/lib/safety/safety'
+import '@/i18n/registerSafetyCatalog'
 import './system-message-notice.css'
 
 type Props = {
@@ -17,7 +22,23 @@ type Props = {
 /** Desktop and phone share this stream footer. */
 export function HumanDmFriendshipNotice({ chatId, kind, currentUserId, peer }: Props) {
   if (kind !== 'dm' || !currentUserId || peer?.type !== 'human') return null
-  return <FriendshipRequest key={currentUserId + ':' + chatId + ':' + peer.id} peer={peer} currentUserId={currentUserId} />
+  return <PeerNotice key={currentUserId + ':' + chatId + ':' + peer.id} peer={peer} currentUserId={currentUserId} />
+}
+
+/** Somebody I blocked: nothing of theirs shows above, which this says; else the offer to be friends. */
+function PeerNotice(props: { peer: Identity; currentUserId: string }) {
+  const { t } = useTranslation('safety')
+  const { toast } = useToast()
+  const blocked = valueOf(useReplica(myBlocks, []))?.some((block) => block.user_id === props.peer.id)
+  if (!blocked) return <FriendshipRequest {...props} />
+  const unblock = () => setBlocked(props.currentUserId, props.peer.id, false).catch((error: unknown) => toast(messageForUser(error), 'error'))
+  return <div className="system-message-notice" data-testid="human-dm-blocked-notice"><span>
+    {t('youBlocked')}{' '}
+    <Button variant="ghost" onClick={() => void unblock()}
+      className="inline h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 align-baseline text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--text-secondary)] hover:underline hover:not-data-disabled:bg-transparent">
+      {t('unblock')}
+    </Button>
+  </span></div>
 }
 
 function FriendshipRequest({ peer, currentUserId }: { peer: Identity; currentUserId: string }) {

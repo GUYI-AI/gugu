@@ -59,6 +59,7 @@ import { ChatFileForwardHost } from '../components/chat/ChatFileForwardHost'
 import { GroupAddMembersHost } from '../components/chat/GroupAddMembersSheet'
 import { FriendRequestHost } from '../components/contacts/FriendRequestHost'
 import { MessageForwardHost } from '../components/chat/MessageForwardHost'
+import { SafetyHost } from '../components/safety/SafetyHost'
 import { useSessionpageReveal } from '../hooks/useSessionpageReveal'
 import { askReveal } from '../hooks/useSourceMessageReveal'
 import { useOwnedAgentConversationEntry } from '../hooks/useOwnedAgentConversationEntry'
@@ -1196,6 +1197,7 @@ function renderMainShell(view: ShellView) {
       <GroupAddMembersHost />
       <FriendRequestHost />
       <MessageForwardHost />
+      <SafetyHost />
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
       <NeedsYouHost onOpenContactRequests={openContactRequests} />
