@@ -1,6 +1,6 @@
 import type { HarnessModelCredentialStatus } from '@gugu/session-core/agents/plugins';
 import type { AgentModelCatalogAnswer } from '@main/core/agents/platform-model-catalog-hook';
-import { refreshTag, replica } from '@/lib/replica';
+import { refreshTag, ofMachine, replica } from '@/lib/replica';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import type {
@@ -25,15 +25,14 @@ type Machine = string | null;
 export const AGENT_READINGS = 'agent-readings';
 /** All of the family but the install status itself: what a pushed status (already put on its entry) reads again. */
 const STATUS_DERIVED = 'agent-readings-derived';
-/** A machine's reading: asked even while the browser says offline (the machine answers, or the read fails loud). */
-const ofMachine = { scope: 'account', networkMode: 'always', tags: [AGENT_READINGS, STATUS_DERIVED] } as const;
+const ofAgents = { ...ofMachine, tags: [AGENT_READINGS, STATUS_DERIVED] } as const;
 
 /** Then the reading is an error (❌ unknown for ever); the pause between is react-query's own (1 s, 2 s, 4 s). */
 const RETRIES = 3;
 
 export const agentsMetadata = replica({
   name: 'agentsMetadata',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, machine: Machine) => rpcOn(machine).agents.list() as Promise<AgentPayload[]>,
   // Another machine's list changes by what someone did in its terminal (no push).
   fresh: 30_000,
@@ -42,28 +41,28 @@ export const agentsMetadata = replica({
 /** This computer's offered agents before their CLIs are looked for (another machine may be too old to have the call). */
 export const offeredAgents = replica({
   name: 'offeredAgents',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, _machine: null) => rpc.agents.listOffered() as Promise<OfferedAgent[]>,
   fresh: Infinity,
 });
 
 export const managementAgents = replica({
   name: 'managementAgents',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, machine: Machine) => rpcOn(machine).agents.listManagement() as Promise<AgentPayload[]>,
   fresh: 30_000,
 });
 
 export const managementAgent = replica({
   name: 'managementAgent',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, machine: Machine, id: string) => rpcOn(machine).agents.getManagement(id) as Promise<AgentPayload | null>,
   retry: RETRIES,
 });
 
 export const agentMetadata = replica({
   name: 'agentMetadata',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, machine: Machine, id: string) => rpcOn(machine).agents.get(id) as Promise<AgentPayload | null>,
   fresh: 5 * 60_000,
 });
@@ -72,7 +71,7 @@ export const agentMetadata = replica({
 export const agentIcons = replica({
   name: 'agentIcons',
   scope: 'device',
-  tags: ofMachine.tags,
+  tags: ofAgents.tags,
   read: (_device, _machine: null) => rpc.agents.listIcons() as Promise<Record<string, AgentIconAsset>>,
   fresh: Infinity,
 });
@@ -80,7 +79,7 @@ export const agentIcons = replica({
 /** Models a harness runs, and the host's own gate for the Gugu group (`gugu`). Main answers from memory: every mount asks (#7081). */
 export const harnessModelCatalog = replica({
   name: 'harnessModelCatalog',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, machine: Machine, providerId: string, leg: SessionpageLeg) =>
     rpcOn(machine).agents.modelCatalog(providerId, leg) as Promise<AgentModelCatalogAnswer>,
   refreshEvery: (lookup) => (lookup?.refreshing ? 700 : false),
@@ -91,14 +90,14 @@ export const harnessModelCatalog = replica({
 /** Native facts for one explicitly selected model; never written into the default harness catalog. */
 export const targetModelCatalog = replica({
   name: 'targetModelCatalog',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, machine: Machine, providerId: string, leg: SessionpageLeg, model: string) =>
     rpcOn(machine).agents.targetModelCatalog(providerId, leg, model),
 });
 
 export const harnessModelCredential = replica({
   name: 'harnessModelCredential',
-  ...ofMachine,
+  ...ofAgents,
   // #4956 a failure is logged by the replica; its reader turns it into "cannot tell".
   read: async (_owner, machine: Machine, providerId: string, modelId: string): Promise<HarnessModelCredentialStatus> => {
     const result = await (await getAgentConfigRuntimeClient(machine)).modelCredential({ providerId, modelId });
@@ -110,7 +109,7 @@ export const harnessModelCredential = replica({
 
 export const agentInstallationStatus = replica({
   name: 'agentInstallationStatus',
-  ...ofMachine,
+  ...ofAgents,
   tags: [AGENT_READINGS],
   read: (_owner, machine: Machine) => rpcOn(machine).agents.listAgentInstallationStatus() as Promise<AgentInstallationStatus[]>,
   fresh: 30_000,
@@ -119,7 +118,7 @@ export const agentInstallationStatus = replica({
 
 export const installSourceVersions = replica({
   name: 'installSourceVersions',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, machine: Machine, id: string) =>
     rpcOn(machine).agents.getInstallSourceVersions(id as never) as Promise<InstallSourceVersions>,
   fresh: 30 * 60_000,
@@ -128,7 +127,7 @@ export const installSourceVersions = replica({
 
 export const agentSettings = replica({
   name: 'agentSettings',
-  ...ofMachine,
+  ...ofAgents,
   read: (_owner, machine: Machine, id: string) => rpcOn(machine).agents.getSettings(id) as Promise<AgentSettings | null>,
   fresh: 60_000,
 });
@@ -146,7 +145,7 @@ export const agentSettings = replica({
  *     页面或重启才更新)
  *
  * 逐条列举要求每加一个派生读数就记得回来补一行,而四次实证说明没人记得住。所以一台机器的每个读数都带
- * `AGENT_READINGS`(`ofMachine`)并把机器放在第一个参数,这里按标签整体重读 —— 「新加的读数忘了登记」这一类
+ * `AGENT_READINGS`(`ofAgents`)并把机器放在第一个参数,这里按标签整体重读 —— 「新加的读数忘了登记」这一类
  * bug 归零(本机的图标表也带它,机器那一格恒为 null)。❌ 不要回到逐条列举。代价可控:只有挂着的读数会重读,
  * 没在屏幕上的只是标脏。
  */

@@ -700,6 +700,8 @@ export class SessionCell {
 
   push(event: NormalizedEvent, submitted = false): void {
     if (event.kind === 'ignored' || !this.acceptConfigUpdate(event)) return;
+    // Not transcript and not turn state: the question's words are already there as the agent's message.
+    if (event.kind === 'harness_ask') return void this.deps.callbacks?.onAsked?.(event.ask);
     if (event.kind === 'config') event = { ...event, options: withDeclaredCategories(event.options, this.liveSettings) };
     if (event.kind === 'commands') event = { ...event, commands: event.commands.filter(({ name }) => !isWithheldCommand(commandToken(name), this.deps.withheldCommands)) };
     if (event.kind === 'terminal_snapshots') {
@@ -712,7 +714,7 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'transcript_path') {
-      if (event.path === this.reportedTranscriptPath) return;
+      if (this.deps.sandboxed || event.path === this.reportedTranscriptPath) return;
       this.reportedTranscriptPath = event.path;
       this.deps.callbacks?.onSessionStateChanged?.();
       return;
@@ -1420,7 +1422,11 @@ export class SessionCell {
       }
       // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
       const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
-      this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
+      const reason = causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`;
+      // "Model 'x' not found" alone reads as a wrong name; where it was asked tells a wrong path from a missing model.
+      const { modelCheckedAt } = this.deps;
+      this.settingsBlockedReasons.set(dimension, dimension === 'model' && modelCheckedAt
+        ? reason.replace(/Model '[^']*' not found/, (refusal) => `${refusal} at ${modelCheckedAt}`) : reason);
       return result;
     }
     this.recordLiveSettingConfirmation(dimension, startupOnly, result.data);

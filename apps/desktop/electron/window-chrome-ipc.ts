@@ -19,6 +19,7 @@ interface WindowChromeIpcDeps {
   state: {
     mainWindow: BrowserWindow | null
     hostThemeColors: Record<string, string> | undefined
+    hostGround: string | undefined
     emdashBridgeModule: EmdashBridgeModule | null
   }
   applyHostLocale: () => void
@@ -50,7 +51,6 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   let badge: number | null = null
   ipcMain.on('set-badge', (_event, count: number) => {
     const next = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
-    // Said on each change: the shown account's process counts the same badge (account-unread.ts), and the two must agree.
     if (next !== badge) createLogger('tray').info({ count: next }, 'unread badge from the page')
     badge = next
     setUnreadChatMessages(next)
@@ -106,10 +106,11 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
     event.returnValue = hostCopy().windowChrome
   })
   // @@@window-tone — 渲染层是主题真值的唯一写入者,落属性时顺带告诉主进程,主进程只被告知。
-  ipcMain.on('window:sync-tone', (event, tone: unknown, colors: Record<string, string> | undefined) => {
+  ipcMain.on('window:sync-tone', (event, tone: unknown, colors: Record<string, string> | undefined, ground: string | undefined) => {
     // @@@app-theme-colors 主题的配色只听主窗的:别的窗口也发 tone,但它们的文档不带主题样式表。
     const colorsChanged = event.sender === state.mainWindow?.webContents && JSON.stringify(colors) !== JSON.stringify(state.hostThemeColors)
     if (colorsChanged) state.hostThemeColors = colors
+    if (event.sender === state.mainWindow?.webContents) state.hostGround = ground
     const toneBefore = readWindowTone()
     syncWindowTone(tone)
     if (colorsChanged && readWindowTone() === toneBefore) tellHostPresentationChanged()

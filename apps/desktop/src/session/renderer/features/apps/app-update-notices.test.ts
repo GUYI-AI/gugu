@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   notices: [] as { key?: string; title?: () => string; ongoing?: boolean; action?: { onClick: () => void } }[],
   dismissed: [] as string[],
+  withdrawn: [] as string[],
   read: [] as { key: string; read: boolean }[],
   links: [] as unknown[],
 }));
@@ -16,6 +17,7 @@ const names: Record<string, string> = { kanban: 'Kanban', radar: 'Radar' };
 vi.mock('@/lib/notices', () => ({
   notify: (notice: (typeof h.notices)[number]) => h.notices.push(notice),
   dismissNotice: (key: string) => h.dismissed.push(key),
+  withdrawNotice: (key: string) => h.withdrawn.push(key),
   persistentNotices: { read: () => h.read },
 }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: (link: unknown) => h.links.push(link) }));
@@ -31,6 +33,7 @@ vi.mock('./installed-apps', () => ({
 }));
 
 const { noticeAppsAutoUpdated } = await import('./app-update-notices');
+const { followRendererSession } = await import('@/lib/replica');
 
 describe('noticeAppsAutoUpdated', () => {
   beforeEach(() => {
@@ -81,5 +84,16 @@ describe('noticeAppsAutoUpdated', () => {
     noticeAppsAutoUpdated('fresh', { updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }], asks: [] });
     noticeAppsAutoUpdated('fresh', { updated: [{ id: 'radar', from: '0.3.0', version: '0.4.0' }], asks: [] });
     expect(h.dismissed).toEqual(['apps-auto-updated:fresh#0']);
+  });
+
+  it('an account switch takes its notices away, and the next account’s name only its own Apps', () => {
+    followRendererSession('SIGNED_IN', 'account-a');
+    h.withdrawn.length = 0;
+    noticeAppsAutoUpdated('switched', { updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }], asks: [{ id: 'radar', from: '0.3.0', version: '0.9.0' }] });
+    followRendererSession('SIGNED_IN', 'account-b');
+    expect(h.withdrawn).toEqual(expect.arrayContaining(['apps-auto-updated:switched#0', 'app-update-asks:radar@0.9.0']));
+    h.notices.length = 0;
+    noticeAppsAutoUpdated('switched', { updated: [{ id: 'radar', from: '0.3.0', version: '0.4.0' }], asks: [] });
+    expect(h.notices.map(({ title }) => title?.())).toEqual(['apps.autoUpdatedOne {"name":"Radar","version":"0.4.0"}']);
   });
 });

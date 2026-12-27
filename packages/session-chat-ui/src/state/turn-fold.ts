@@ -3,7 +3,6 @@ import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
 import { canBeReply } from '@gugu/session-core/session-record/turn-reply';
 import { formatElapsed } from '@session-chat/lib/format-elapsed';
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ChatItem, StartPhase, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 export { isEmptyAgentTurn } from './turn-visibility';
 
@@ -14,7 +13,7 @@ export function itemIsUser(item: ChatItem): boolean {
 
 /**
  * 能当这一轮回复的那一条:agent 自己说的话,或经 message_send / session_message 说出去的那段。规则只在 session-core
- * 一处(`turn-reply.ts` 的 `replyRoleOf`):人的话、hook 通知、`[NO_REPLY]`、空消息都不算。
+ * 一处(`turn-reply.ts` 的 `replyRoleOf`):人的话、hook 通知、空消息都不算。
  */
 const isAssistantMessage = (item: ChatItem): boolean => canBeReply(item as TranscriptItem);
 
@@ -52,7 +51,7 @@ export function completedTurnResult(turn: TranscriptTurn, active: boolean): stri
 
 function completionItemText(item: ChatItem): string[] {
   if (itemIsUser(item)) return [];
-  if (item.kind === 'message') return isGuguSilence(item.text) ? [] : [item.text.trim()];
+  if (item.kind === 'message') return [item.text.trim()];
   if (item.kind === 'thinking') return [item.text];
   const title = 'title' in item ? item.title : 'name' in item ? item.name : '';
   const input = 'rawInput' in item && item.rawInput != null ? JSON.stringify(item.rawInput, null, 2) : '';

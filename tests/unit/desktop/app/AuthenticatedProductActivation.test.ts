@@ -38,6 +38,7 @@ vi.mock('../../../../apps/desktop/src/lib/sessionCoordinator', () => ({
     getSnapshot: () => probe.session,
     logout: vi.fn(async () => ({ success: true })),
     start: () => () => {},
+    takeLostAccount: () => null,
     subscribe: (listener: () => void) => {
       probe.listeners.add(listener)
       return () => probe.listeners.delete(listener)

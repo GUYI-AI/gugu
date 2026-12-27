@@ -13,7 +13,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
  *
  * ## 形状:**理由用枚举,❌ 不收自由文本**
  *
- * `reason` 只决定标题(换成 X / 应用 Y / 重启本会话)。收 `note?: string` 会把措辞的
+ * `reason` 只决定标题(换成 X / 应用 MCP 改动 / 重启本会话)。收 `note?: string` 会把措辞的
  * 所有权交回调用方 —— 那就等于没抽这个组件:两条车道又各写各的,而且下一个人无从知道该写什么。
  *
  * (曾经还有一个「额外后果」枚举,唯一的值是 claude 关一台 = 咕咕接管整份 MCP 清单。那条 strict 机制
@@ -41,8 +41,8 @@ interface SessionReloadConfirmProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   reason: SessionReloadReason;
-  /** 标题里那半句的宾语:换到哪个模型 / 改了哪几个开关(如「关掉 2 台」)。 */
-  target: string;
+  /** 换模型、换权限时标题里的宾语:换到哪一个。 */
+  target?: string;
   /** 重开进行中 —— 两个按钮都禁用,标题换成「正在重连…」。 */
   isReloading?: boolean;
   /**
@@ -79,9 +79,9 @@ export function SessionReloadConfirm({
   // ⇒ 开着时记下来,关着时画最后开着那一刻的内容。
   const lastOpen = useRef(shown);
   if (open) lastOpen.current = shown;
-  const { reason, target, isReloading = false, agentName = '' } = open ? shown : lastOpen.current;
+  const { reason, target = '', isReloading = false, agentName = '' } = open ? shown : lastOpen.current;
   // `manual` 的标题**就是那个动作自己的名字**(「重启本会话」),不看 target:菜单上写什么,确认框抬头就是什么。
-  // 另外两种是「把 X 换成 Y」的半句,宾语才是 target。
+  // 换模型、换权限是「把 X 换成 Y」的半句,宾语才是 target;MCP 可能开也可能关,标题不说是哪一种。
   // 换权限:一轮在跑时也能点 —— 确认后重启打断正在进行的回复,再按新档接着回复(与换模型同一条路),正文照实说。
   const permission = reason === 'permission-switch';
   const title = isReloading

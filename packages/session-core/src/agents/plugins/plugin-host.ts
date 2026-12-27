@@ -189,6 +189,7 @@ function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, cli: string): AcpSpawnCo
     // #2507 Codex's built-in provider ignored a bare OPENAI_API_KEY and failed every turn with Missing bearer. Send the selected connection arguments on ACP too.
     ...(connectionArgs?.length ? { connectionArgs } : {}),
     ...(acpAdapterEntry ? { adapterEntry: acpAdapterEntry } : {}),
+    ...(runContext.sandbox ? { sandboxed: true } : {}),
   };
 }
 

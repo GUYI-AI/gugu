@@ -5,11 +5,11 @@ const fail = (code, message) => Object.assign(new Error(message), { code })
  */
 const textEncodings = ([a, b]) => a === 0xff && b === 0xfe ? ['utf-16le'] : a === 0xfe && b === 0xff ? ['utf-16be'] : ['utf-8', 'gb18030']
 
-/** What `read` makes of a file in the first encoding that fits it; `read` answers null where one does not. */
+/** What `read` makes of a file in the first encoding that fits it, and that encoding; `read` answers null where one does not. */
 export async function readText(firstBytes, read) {
   for (const encoding of textEncodings(firstBytes)) {
     const answer = await read(encoding)
-    if (answer !== null) return answer
+    if (answer !== null) return { ...answer, encoding }
   }
   throw fail('unsupported', 'This file is not text, which is all this phone tool reads')
 }
@@ -44,8 +44,8 @@ export const phoneLinkedTextTool = (invoke, decode) => ({
     const answer = await invoke('phone_file_read', { file_path: args.file_path }, callId, signal)
     if (answer.ok !== true) throw fail(answer.code, answer.message)
     const { text, bytes, firstBytes, sha256 } = answer.data
-    const whole = text ?? await readText(firstBytes, (encoding) => { const read = decode(bytes, encoding); return typeof read === 'string' && !read.includes('\0') ? read : null })
-    const characters = Array.from(whole.replace(/^\ufeff/, ''))
-    return textPageAnswer({ file_path: args.file_path, sha256 }, { ...page, text: characters.slice(page.offset, page.offset + page.limit).join(''), total: characters.length })
+    const read = typeof text === 'string' ? { text } : await readText(firstBytes, (encoding) => { const text = decode(bytes, encoding); return typeof text === 'string' && !text.includes('\0') ? { text } : null })
+    const characters = Array.from(read.text.replace(/^\ufeff/, ''))
+    return textPageAnswer({ file_path: args.file_path, sha256, ...(read.encoding && { encoding: read.encoding }) }, { ...page, text: characters.slice(page.offset, page.offset + page.limit).join(''), total: characters.length })
   },
 })

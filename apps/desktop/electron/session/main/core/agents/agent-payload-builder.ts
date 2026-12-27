@@ -1,5 +1,6 @@
 import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
 import type { Platform } from '@gugu/session-core/deps';
+import { harnessSandbox } from '@main/core/acp/sandbox-plan';
 import {
   deriveHostDependencyStatus,
   readHostDependency,
@@ -70,6 +71,7 @@ function buildMetadata(provider: CLIAgentPluginProvider): AgentMetadata {
       plugins: capabilities.plugins,
       sessionpage: capabilities.sessionBundle.sessionpage,
       vendorAccount: capabilities.vendorAccount,
+      sandbox: harnessSandbox(metadata.id) !== undefined,
     },
     installDocs: capabilities.hostDependency.installDocs ?? null,
   };

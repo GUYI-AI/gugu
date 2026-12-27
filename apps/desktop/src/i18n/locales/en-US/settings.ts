@@ -157,6 +157,7 @@ export default {
   "account": {
     "switch": "Switch account",
     "switchNote": "Sign out and sign in with another account.",
+    "switchKeptNote": "Use another account. This one stays signed in.",
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",
@@ -442,7 +443,10 @@ export default {
         "failed": "Phone Agent could not start",
         "waiting": "Verifying this phone",
         "retryHint": "Try restarting the phone Agent.",
-        "interruptedHint": "The last run was interrupted. Continue in the original agent."
+        "interruptedHint": "The last run was interrupted. Continue in the original agent.",
+        "turnOnTitle": "Turn on the phone agent?",
+        "turnOnHint": "It is off now. Once it is on, your message is sent.",
+        "turnOn": "Turn on"
       },
       "notificationsAndDnd": "Notifications and Do Not Disturb",
       "readFailed": "Could not read system permissions",
@@ -526,10 +530,7 @@ export default {
       "healthForegroundOnly": "This system version can read health data only while Gugu is open.",
       "healthBackgroundHint": "To read while Gugu is in the background, turn on \"Read in background\" in Health Connect",
       "restrictedHint": "If Gugu was installed from an APK and the system switch cannot be turned on, open the app's info page, tap the top-right menu and choose “Allow restricted settings”.",
-      "settingsUnreachable": "Could not open system settings. Open system settings manually, find 咕咕, and turn on {{name}}.",
-      "noticeText": "Agents on this phone can continue in the background",
-      "noticeReady": "Agents on this phone are ready",
-      "noticeCalling": "Running: {{action}}"
+      "settingsUnreachable": "Could not open system settings. Open system settings manually, find 咕咕, and turn on {{name}}."
     },
     "deviceActions": {
       "entryTitle": "What this computer can do",
@@ -1306,7 +1307,7 @@ export default {
     "password": "Password",
     "listSeparator": ", ",
     "levelRead": "Read",
-    "levelWrite": "Write",
+    "levelWrite": "Read and write",
     "secretOn": "{{label}}: secret",
     "secretOff": "{{label}}: not secret",
     "secretOnHint": "Secret: Agents cannot read this value; only Gugu fills it in. Click to make it not secret.",
@@ -1368,14 +1369,11 @@ export default {
     "deleteTitle": "Delete the password for {{name}}?",
     "deleteBody": "Agents can no longer sign in with it. The password on the website is not affected.",
     "permission": "Permission",
-    "revoke": "Revoke",
-    "searchAgents": "Search Agents",
-    "searchAgentsPlaceholder": "Search Agents",
+    "revoke": "Remove access",
     "grantsNote": "Agents not on this list need your permission in a direct message each time.",
     "removedAgent": "Removed Agent",
     "noGrants": "No authorizations",
-    "grantAgent": "Authorize Agent",
-    "chooseSubject": "Choose an Agent",
+    "grantAgent": "Authorize",
     "noCandidates": "No options available",
     "newDevice": "New device",
     "deviceRequestLabel": "A new device requests access to passwords",

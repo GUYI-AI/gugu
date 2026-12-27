@@ -44,10 +44,17 @@ export function questionAnswerError(questions: readonly SettlementQuestion[], an
   return null
 }
 
-/** An answer in the owner's words — the picks, then what they wrote in; one question after another. Said the same way
- *  on the group's question card and in the session's transcript. */
-export function questionAnswerText(answers: readonly QuestionAnswer[]): string {
-  return answers.map(({ selected, other, skipped }) => skipped === true ? '（已跳过）' : selected.concat(other?.trim() || []).join(', ')).join(' / ')
+/** Each question's answer in the owner's words — the picks, then what they wrote in — or `null` where they skipped it. */
+export type QuestionAnswerWords = readonly (string | null)[]
+
+export function questionAnswerWords(answers: readonly QuestionAnswer[]): QuestionAnswerWords {
+  return answers.map(({ selected, other, skipped }) => skipped === true ? null : selected.concat(other?.trim() || []).join(', '))
+}
+
+/** One question after another, with the reader's own word for a skipped one. Said the same way on the group's question
+ *  card and in the session's transcript. */
+export function questionAnswerText(words: QuestionAnswerWords, skipped: string): string {
+  return words.map((word) => word ?? skipped).join(' / ')
 }
 
 /** 读取保存的答案时只校验数据形状，不替代写入端针对具体题目的校验。 */
@@ -62,20 +69,69 @@ export function parseQuestionAnswers(value: unknown): readonly QuestionAnswer[] 
 
 const ANSWER_DELIVERY = /^<gugu_question_answer>\n([^\n]*)\n<\/gugu_question_answer>/
 
+/** Codex reads the answer to a question it asked without waiting as this envelope, and its TUI closes the question on it. */
+export const CODEX_QUESTION_REPLY_TAG = 'send_user_message_question_reply'
+/** How a harness that asked without waiting wants the answer: its envelope's tag, and its own id for each question. */
+export type QuestionReply = { tag: string; questionIds: readonly string[] }
+
+/** What such an envelope says where there is no answer: in words for the model, read back below as the person's receipt. */
+const NO_ANSWER = {
+  skipped: 'Skipped: the user gave no answer to this question.',
+  discuss: 'The user wants to discuss this question before answering it.',
+  dismissed: 'The user dismissed this question without answering it.',
+}
+
 /**
- * The host's answer to an agent's question, as it reaches the session (`<gugu_question_answer>`, agent-question-delivery.ts),
- * read back for the transcript: what the owner answered, or `null` when they withdrew the question. Not that block: `undefined`.
+ * The answer as the harness reads it: one line per envelope, each entry naming its question, so the model can tell which
+ * one is answered. `$` and `@` are escaped outside the answer, as Codex does: it reads them in raw input as skill and file
+ * mentions, and in the person's own words they should still be that.
  */
-export function readQuestionAnswerDelivery(text: string): { answer: string | null } | undefined {
+export function questionReplyText(reply: QuestionReply, questions: readonly string[],
+  outcome: readonly QuestionAnswer[] | 'discuss' | 'dismissed'): string {
+  const quoted = (value: string) => JSON.stringify(value).replaceAll('<', '\\u003c')
+  const inert = (value: string) => quoted(value).replaceAll('$', '\\u0024').replaceAll('@', '\\u0040')
+  const entries = questions.map((question, index) => {
+    const answer = typeof outcome === 'string' ? NO_ANSWER[outcome]
+      : outcome[index]!.skipped === true ? NO_ANSWER.skipped
+        : outcome[index]!.selected.concat(outcome[index]!.other?.trim() || []).join(', ')
+    return `{"answer":${quoted(answer)},"question":${inert(question)},"questionItemId":${inert(reply.questionIds[index]!)}}`
+  })
+  return `<${reply.tag}>\n[${entries.join(',')}]\n</${reply.tag}>`
+}
+
+const QUESTION_REPLY = new RegExp(`^<${CODEX_QUESTION_REPLY_TAG}>\\n([^\\n]*)\\n</${CODEX_QUESTION_REPLY_TAG}>$`)
+
+/** What the owner did with a question, read back from what the host told the agent. */
+export type QuestionAnswerReading = { state: 'answered'; words: QuestionAnswerWords } | { state: 'discuss' } | { state: 'withdrawn' }
+
+/** The same envelope read back, whether Gugu sent it or the person answered in Codex's own terminal. */
+function readQuestionReply(body: string): QuestionAnswerReading | undefined {
+  let data: unknown
+  try { data = JSON.parse(body) } catch { return undefined }
+  const entries = (Array.isArray(data) ? data : [data]) as ({ answer?: unknown } | null)[]
+  if (!entries.length || entries.some((entry) => typeof entry?.answer !== 'string')) return undefined
+  const answers = entries.map((entry) => entry!.answer as string)
+  if (answers.every((answer) => answer === NO_ANSWER.dismissed)) return { state: 'withdrawn' }
+  if (answers.every((answer) => answer === NO_ANSWER.discuss)) return { state: 'discuss' }
+  return { state: 'answered', words: answers.map((answer) => answer === NO_ANSWER.skipped ? null : answer) }
+}
+
+/**
+ * The host's answer to an agent's question, as it reaches the session (`<gugu_question_answer>` or a harness's own reply
+ * envelope, agent-question-delivery.ts), read back for the transcript. No words of any language here: whoever shows it
+ * says it in the reader's. Neither block: `undefined`.
+ */
+export function readQuestionAnswerDelivery(text: string): QuestionAnswerReading | undefined {
+  const reply = QUESTION_REPLY.exec(text)
+  if (reply) return readQuestionReply(reply[1]!)
   const block = ANSWER_DELIVERY.exec(text)
   if (!block) return undefined
   let data: unknown
   try { data = JSON.parse(block[1]!) } catch { return undefined }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined
   const fact = data as { state?: unknown; answers?: unknown }
-  if (fact.state === 'withdrawn') return { answer: null }
-  if (fact.state === 'discuss') return { answer: '先讨论' }
+  if (fact.state === 'withdrawn' || fact.state === 'discuss') return { state: fact.state }
   if (fact.state !== 'answered') return undefined
   const answers = parseQuestionAnswers(fact.answers)
-  return answers ? { answer: questionAnswerText(answers) } : undefined
+  return answers ? { state: 'answered', words: questionAnswerWords(answers) } : undefined
 }

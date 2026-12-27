@@ -5,7 +5,7 @@ import { observer } from 'mobx-react-lite';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { rpc } from '@renderer/lib/ipc';
 import { Unknown } from '@/components/ui/Unknown';
-import { replica, useReplica } from '@/lib/replica';
+import { ofMachine, replica, useReplica } from '@/lib/replica';
 import { appState } from '@renderer/lib/stores/app-state';
 import { formatBytes } from '@renderer/utils/formatBytes';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -31,7 +31,7 @@ const RANGE_MS: Record<Range, number> = { all: 0, '15m': 900_000, '1h': 3_600_00
 /** The stored samples of one range, up to now. Read again on every new sample while the page is open. */
 const resourceHistory = replica({
   name: 'resourceHistory',
-  scope: 'device',
+  ...ofMachine,
   read: async (_device, range: Range, _attempt: number) => {
     const until = Date.now();
     return (await rpc.resourceMonitor.history(RANGE_MS[range] ? until - RANGE_MS[range] : 0, until)).data;

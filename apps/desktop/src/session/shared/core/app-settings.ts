@@ -102,6 +102,8 @@ const keyboardSettingsSchema = z.preprocess(withMergedKeys, z
 export const providerCustomConfigEntrySchema = z.object({
   extraArgs: z.string().optional(),
   env: z.record(z.string(), z.string()).optional(),
+  /** Run this harness's chat sessions inside the sandbox (off unless the person turns it on). */
+  sandbox: z.boolean().optional(),
 });
 
 export const providerConfigDefaults: Record<string, unknown> = {};

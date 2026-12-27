@@ -454,7 +454,9 @@ export function createAccountList(at: {
   window.addEventListener('gugu:ios-push-reconcile', onPush)
   view.mark(table.all().map(c => c.id))
   view.flush()
-  if (view.rows().length) say({ read: true })
+  // None kept here: they are waited for from now on, also while there is no connection to ask on. ❌ said only once the read
+  // goes: the App's first page is drawn when the kept list was looked at (chatListRestored), and would wait for the network.
+  say(view.rows().length ? { read: true } : { state: 'loading' })
   // Their newest messages kept here, into memory: what is opened paints in its first frame, with no connection too.
   void prefetchMessages(viewerId, view.rows().map(row => row.id)).catch(failed('kept messages could not be read'))
   list.start()

@@ -5,7 +5,7 @@ import { withPhoneNativeContext } from './phone-capacitor.mjs'
 import { stableId } from './phone-agent-store.mjs'
 import { receivePhoneArtifact } from './phone-agent-files.mjs'
 import { utcOffsetOf } from '../../desktop/src/mobile/phone-device/phoneTime.ts'
-import { phoneText } from './phone-text.mjs'
+import { confirmationWords, phoneText } from './phone-text.mjs'
 import { hostText } from '../../desktop/shared/host-localization.ts'
 
 const result = (data, content) => ({ content: content ?? [{ type: 'text', text: JSON.stringify(data) }], details: data })
@@ -169,7 +169,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
       await admit({ id: responseId, agentUserId: agent.agentUserId, kind: 'confirmation', confirmationId: pending.id,
         confirmationDecision: input.optionId === 'approve' ? 'approve' : 'cancel',
         confirmationSource: { kind: 'task', messageId: responseId, senderUserId: ownerId, sessionId: agent.sessionId },
-        prompt: input.optionId === 'approve' ? `The owner approved this phone action on the task page: ${pending.question}` : `The owner cancelled this phone action on the task page: ${pending.question}`,
+        prompt: confirmationWords(input.optionId, pending.question),
         route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
       return { accepted: true, settlement: phoneConfirmationSettlement(pending, text()) }
     },

@@ -77,7 +77,7 @@ export function hydrateParsedFileMemory(memory: ParsedFileMemory, rows: readonly
  * 新解析的经 `onSave` 交出去落库。返回的条目**未去重**(去重是全局的,见 token-fold.ts)。
  */
 export async function collectTokenEntries(options: {
-  providerSessions: ReadonlyArray<{ provider: string; providerSessionId: string }>;
+  providerSessions: ReadonlyArray<{ provider: string; providerSessionId: string; root?: string }>;
   readers: readonly TokenLogReader[];
   rootsByProvider: Readonly<Record<string, readonly string[]>>;
   memory: ParsedFileMemory;
@@ -92,12 +92,10 @@ export async function collectTokenEntries(options: {
   const refreshSinceMs = options.refreshSinceMs ?? recentTokenRefreshFrom();
 
   for (const reader of options.readers) {
-    const providerSessionIds = new Set(
-      options.providerSessions.filter((s) => s.provider === reader.provider).map((s) => s.providerSessionId)
-    );
-    if (providerSessionIds.size === 0) continue;
-    const roots = options.rootsByProvider[reader.provider] ?? [];
-    const located = await reader.locate(roots, providerSessionIds);
+    const wanted = options.providerSessions.filter((s) => s.provider === reader.provider);
+    if (wanted.length === 0) continue;
+    const located = [...await reader.locate(options.rootsByProvider[reader.provider] ?? [], new Set(wanted.filter((s) => !s.root).map((s) => s.providerSessionId)))];
+    for (const { root, providerSessionId } of wanted) if (root) located.push(...await reader.locate([root], new Set([providerSessionId])));
     const files: Array<{ path: string; providerSessionId: string }> = [];
     for (const [providerSessionId, paths] of located) {
       for (const path of paths) files.push({ path, providerSessionId });

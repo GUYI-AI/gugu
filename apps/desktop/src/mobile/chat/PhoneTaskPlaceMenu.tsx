@@ -55,7 +55,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     const key = placeKey(place)
     const selected = !!chosen && placeKey(chosen) === key
     const props = { id: key, selected, off: !usable(place), onClick: () => onPick(key) }
-    if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={machineLabel(place.phone.device)} why={why(place.phone.device)} />
+    if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={place.phone.name} why={why(place.phone.machine?.device)} />
     const { deviceId, path } = place.folder
     return <PlaceRow key={key} {...props} testId="phone-task-folder" icon={<Folder />} name={folderName(path)}
       detail={deviceName(deviceId)} where={folderCollisionParent(place.folder, offered)} why={why(rowOf(deviceId)?.device)} />
@@ -76,7 +76,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     </PhoneComposerSheet>
   }
   if (step === 'folders') return <PhoneComposerSheet {...sheet} {...searchedList({ title: translateSessionMessage('groupAgent.chooseFolder'), hint: t('searchFolders'), none: translateSessionMessage('groupAgent.noFoldersMatch'), search, setSearch,
-    rows: offered.map(place => ({ words: isPhone(place) ? machineLabel(place.phone.device) : `${place.folder.path} ${deviceName(place.folder.deviceId)}`, row: folderRow(place) })),
+    rows: offered.map(place => ({ words: isPhone(place) ? place.phone.name : `${place.folder.path} ${deviceName(place.folder.deviceId)}`, row: folderRow(place) })),
     more: first && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-other-folder" onClick={() => go('browse')}>
       <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
     </Button> })} />

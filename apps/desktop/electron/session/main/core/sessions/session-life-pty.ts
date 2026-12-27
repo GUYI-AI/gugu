@@ -23,6 +23,7 @@ import { getSessionMessageRouter } from './session-message-router';
 import { withDeferredMessagesBeforeAdmission } from './session-deferred-messages';
 import { sessionService } from './session-service';
 import type { LegAdapter, PendingRow } from './session-life-adapter';
+import { endSessionSandbox, recordSessionSandbox } from '../../../../foundation/session-sandbox';
 
 /**
  * The terminal leg: a PTY engine (Claude TUI, Codex TUI, the other terminal harnesses). The provider prepares and
@@ -78,6 +79,8 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
     async process(): Promise<ProcessLease> {
       clearDeliveryLive(sessionId);
       claimPtyEngine(sessionId);
+      // A terminal never runs in the sandbox; one that should is refused at spawn (local-session.ts).
+      recordSessionSandbox(sessionId, 'open', stages);
       if (!(await spawnPtySession(known().projectId, sessionId))) {
         throw Object.assign(new Error('The agent no longer has this conversation; start it again or start a new task'),
           { name: 'ProviderSessionMissing', awaitsPerson: true, recheckOnInput: true });
@@ -120,6 +123,7 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
         if (mount?.sessions.ownsSession(sessionId)) await mount.sessions.stopSession(sessionId);
       } finally {
         releasePtyEngine(sessionId);
+        endSessionSandbox(sessionId, stages);
         if (opening) await releaseUnusedClaim(sessionId);
         if (first && ended) await releaseUnreportedClaim(sessionId);
       }

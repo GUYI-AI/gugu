@@ -13,7 +13,7 @@ pnpm test:unit
 pnpm build:renderer
 ```
 
-CI 在 PR 合并前执行完整门，合入 `dev` / `main` 不再触发第二轮。
+CI 的必需检查只在 PR 上跑。合入 `dev` 后另跑两个工作流：`ci-cache.yml` 预热共享缓存，`ci-dev-mac.yml` 构建 Mac 桌面版；它们不是合并条件。
 手动 `workflow_dispatch` 保留用于诊断；必需检查仍为 `Typecheck, lint, and test`。
 `pnpm lint` 保留全部检查；CI 将源检查与带 PR 差异参数的覆盖检查分开执行，避免重复扫描。
 

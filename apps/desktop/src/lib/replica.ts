@@ -74,10 +74,19 @@ type Teller = 'log' | 'events' | 'head'
 
 type Later<A extends unknown[]> = A extends unknown[] ? A : never
 
+/**
+ * What a computer keeps for the account it serves (this one's session host or another machine's: its Apps, connections,
+ * sessions, settings, projects). Asked even while the browser says offline: that computer answers, or the read fails loud.
+ */
+export const ofMachine = { scope: 'account', networkMode: 'always' } as const
+
 type Definition<A extends unknown[], V> = {
   /** Unique; part of every key and of the snapshot. Change it when the value's shape changes. */
   name: string
-  /** `account`: the reader gets the account id and the cache and snapshot leave with the account. `device`: this device's data. */
+  /**
+   * Whose data it is, ❌ who answers it: would two accounts on this computer read different answers? `account`: yes; the reader
+   * gets the account id and the cache and snapshot leave with the account. `device`: no (its fonts, the public App market).
+   */
   scope: Scope
   /** How long a value is fresh (ms); past it, a mount or `refresh` reads again in the background. Default 0. */
   fresh?: number

@@ -11,11 +11,11 @@ const signal = new AbortController().signal
 const node = (id: number, role: string, name: string, parent?: number, children: number[] = []) => ({
   nodeId: String(id), parentId: parent && String(parent), childIds: children.map(String), ignored: false, role: { value: role }, name: { value: name }, backendDOMNodeId: id,
 })
-function open(answers: Record<string, (params: Record<string, never>, session?: string, signal?: AbortSignal) => unknown>, touch = false, leaving?: Parameters<typeof computerPageView>[1]['leaving']) {
+function open(answers: Record<string, (params: Record<string, never>, session?: string, signal?: AbortSignal) => unknown>, touch = false, dialogs?: Parameters<typeof computerPageView>[1]['dialogs']) {
   send.mockReset()
   send.mockImplementation(async (method: string, params: Record<string, never>, session?: string, signal?: AbortSignal) => answers[method]?.(params, session, signal) ?? {})
   const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false })
-  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch, leaving })
+  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch, dialogs })
 }
 const sent = (method: string) => send.mock.calls.filter(([name]) => name === method)
 
@@ -70,6 +70,7 @@ describe('working a page', () => {
   it('tells of a dialog the click brought up instead of waiting on it, and goes on once it is answered', async () => {
     const view = open({
       'Input.dispatchMouseEvent': params => params['type'] === 'mouseReleased' ? new Promise(() => heard.tell('Page.javascriptDialogOpening', { type: 'confirm', message: 'Sure?' })) : {},
+      'Page.handleJavaScriptDialog': () => heard.tell('Page.javascriptDialogClosed', { result: false }),
     })
     await expect(view.act({ kind: 'click', at: [5, 5], button: 'left', count: 1 }, signal)).rejects.toThrow('confirm "Sure?"')
     await expect(view.act({ kind: 'picture' }, signal)).rejects.toThrow('answerDialog')
@@ -78,19 +79,93 @@ describe('working a page', () => {
     await expect(view.act({ kind: 'dialog', accept: true }, signal)).rejects.toThrow('shows no dialog')
   })
 
+  it('answers nothing for a call that was stopped, and the next call can still answer', async () => {
+    let reach = () => {}
+    const connected = new Promise<void>(resolve => { reach = resolve }), answered: unknown[] = []
+    const view = open({
+      'Input.dispatchMouseEvent': params => params['type'] === 'mouseReleased' ? new Promise(() => heard.tell('Page.javascriptDialogOpening', { type: 'confirm', message: 'Delete?' })) : {},
+      // As the page protocol does: it reaches the page first, and sends nothing for a call stopped meanwhile.
+      'Page.handleJavaScriptDialog': async (params, _session, call) => {
+        await connected
+        call?.throwIfAborted()
+        answered.push(params)
+        heard.tell('Page.javascriptDialogClosed', { result: true })
+      },
+    })
+    await expect(view.act({ kind: 'click', at: [5, 5], button: 'left', count: 1 }, signal)).rejects.toThrow('confirm "Delete?"')
+    const stopped = new AbortController(), call = view.act({ kind: 'dialog', accept: true }, stopped.signal)
+    stopped.abort(new Error('stopped'))
+    reach()
+    await expect(call).rejects.toThrow('stopped')
+    expect(answered).toEqual([])
+    await expect(view.act({ kind: 'picture' }, signal)).rejects.toThrow('confirm "Delete?"')
+    await view.act({ kind: 'dialog', accept: false }, signal)
+    expect(answered).toEqual([{ accept: false }])
+  })
+
+  it('answers nothing where the dialog is kept either, for a call that was stopped', async () => {
+    const held = { waiting: () => 'confirm "Delete?"', answer: vi.fn() }
+    await expect(open({}, false, held).act({ kind: 'dialog', accept: true }, AbortSignal.abort(new Error('stopped')))).rejects.toThrow('stopped')
+    expect(held.answer).not.toHaveBeenCalled()
+  })
+
   it('answers "leave this page?" where it is kept when the browser did not wait for an answer', async () => {
     const asks = (result: boolean) => {
       heard.tell('Page.javascriptDialogOpening', { type: 'beforeunload', message: '' })
       heard.tell('Page.javascriptDialogClosed', { result })
     }
     // Leaving is the step done again: the page asks a second time, and is let go.
-    const leaving = { open: true, leaving: () => leaving.open, answerLeaving: vi.fn(() => { leaving.open = false; setTimeout(() => asks(true)) }) }
-    const view = open({ 'Page.navigate': () => new Promise(() => setTimeout(() => asks(false))) }, false, leaving)
+    const held = { open: true, waiting: () => held.open ? 'beforeunload ""' : undefined, answer: vi.fn(() => { held.open = false; setTimeout(() => asks(true)) }) }
+    const view = open({ 'Page.navigate': () => new Promise(() => setTimeout(() => asks(false))) }, false, held)
     await expect(view.act({ kind: 'navigate', url: 'https://tea.example/' }, signal)).rejects.toThrow('beforeunload')
     await view.act({ kind: 'dialog', accept: true }, signal)
-    expect(leaving.answerLeaving).toHaveBeenCalledWith(true)
+    expect(held.answer).toHaveBeenCalledWith(true)
     expect(sent('Page.handleJavaScriptDialog')).toEqual([])
     await expect(view.act({ kind: 'dialog', accept: true }, signal)).rejects.toThrow('shows no dialog')
+  })
+
+  /** A dialog that opened before the page was lent: the page answers `Page.enable` once somebody has answered the dialog. */
+  const waitsOn = (words: string) => {
+    let resume = () => {}
+    const held = { open: words as string | undefined, waiting: () => held.open, answer: vi.fn(() => { held.open = undefined; resume() }) }
+    const view = open({ 'Page.enable': () => new Promise(resolve => { resume = () => resolve({}) }), 'Accessibility.getFullAXTree': () => ({ nodes: [node(1, 'RootWebArea', '', undefined, [2]), node(2, 'button', 'Pour', 1)] }) }, false, held)
+    return { held, view, soon: AbortSignal.timeout(1_000) }
+  }
+
+  it.each(['alert "Saved"', 'confirm "Sure?"', 'beforeunload ""'])('tells a later call of the dialog the page still waits on (%s), answers it, and goes on', async words => {
+    const { held, view, soon } = waitsOn(words)
+    await expect(view.act({ kind: 'ax', full: true }, soon)).rejects.toThrow(`waits on a dialog, ${words}. Answer it with answerDialog`)
+    expect(held.answer).not.toHaveBeenCalled()
+    await view.act({ kind: 'dialog', accept: true }, soon)
+    expect(held.answer).toHaveBeenCalledWith(true)
+    expect(await view.act({ kind: 'ax', full: true }, soon)).toContain('button "Pour"')
+  })
+
+  it('ends a call the dialog cut short only once the dialog is held', async () => {
+    const held = { open: undefined as string | undefined, waiting: () => held.open, answer: vi.fn() }
+    const view = open({ 'Input.dispatchMouseEvent': params => params['type'] === 'mouseReleased' ? new Promise(() => setTimeout(() => {
+      heard.tell('Page.javascriptDialogOpening', { type: 'confirm', message: 'Sure?' })
+      // The browser's own turn goes on after what it told has been heard.
+      void (async () => { for (let i = 0; i < 50; i++) await null; held.open = 'confirm "Sure?"' })()
+    })) : {} }, false, held)
+    await expect(view.act({ kind: 'click', at: [5, 5], button: 'left', count: 1 }, signal)).rejects.toThrow('confirm "Sure?"')
+    expect(held.waiting()).toBe('confirm "Sure?"')
+  })
+
+  it('goes on when the person answered the dialog first', async () => {
+    const { held, view, soon } = waitsOn('confirm "Sure?"')
+    await expect(view.act({ kind: 'ax', full: true }, soon)).rejects.toThrow('answerDialog')
+    held.answer()
+    expect(await view.act({ kind: 'ax', full: true }, soon)).toContain('button "Pour"')
+    await expect(view.act({ kind: 'dialog', accept: true }, soon)).rejects.toThrow('shows no dialog')
+  })
+
+  it('tells of the next dialog when the answer brings up another', async () => {
+    const { held, view, soon } = waitsOn('confirm "Delete?"')
+    held.answer.mockImplementationOnce(() => { held.open = 'alert "Deleted"' })
+    await expect(view.act({ kind: 'dialog', accept: true }, soon)).rejects.toThrow('alert "Deleted"')
+    await view.act({ kind: 'dialog', accept: true }, soon)
+    expect(await view.act({ kind: 'ax', full: true }, soon)).toContain('button "Pour"')
   })
 
   /** A page at an address that does not answer: Chrome answers `Page.enable` once the page is somewhere else. */
