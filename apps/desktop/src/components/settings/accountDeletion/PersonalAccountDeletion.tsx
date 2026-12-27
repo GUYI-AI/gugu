@@ -4,6 +4,7 @@ import { formatCredits } from '@/lib/billing/spendingPowerCopy'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
 import { AskSheet, AskText } from '../../ui/Ask'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { useAuth } from '@/store/auth'
 import { Checkbox } from '@renderer/lib/ui/checkbox'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
@@ -17,7 +18,8 @@ import './account-deletion.css'
 export function PersonalAccountDeletion({ view, onCancel }: { view: AccountDeletionView; onCancel: () => void }) {
   const { t } = useTranslation('settings')
   // An account made by phone has no email: its code comes by text message.
-  const byPhone = useAuth().user?.email === ''
+  // The placeholder a phone account gets when it signs a server in is not an email.
+  const byPhone = accountEmail(useAuth().user?.email) === ''
   const codeLabel = t(byPhone ? 'accountDeletion.smsCode' : 'accountDeletion.code')
   const { theme } = useTheme()
   const ready = view.phase === 'ready'
