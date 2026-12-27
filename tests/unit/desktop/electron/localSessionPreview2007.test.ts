@@ -87,6 +87,17 @@ it.each(['claude-code', 'codex'] as const)('leaves what the timeline draws as re
   expect(result.turnCount).toBe(2);
 });
 
+it('keeps the typed words of a Claude line that also carries a receipt block', async () => {
+  const input = await fixture();
+  const installed = humanToolResultText({ tool: 'app_install', request_id: 'r1', result: { installed: true, name: 'Lunch board' } });
+  const answer = questionAnswerDelivery({ state: 'answered', answers: [{ selected: ['Noodles'] }] }, 'The owner answered.');
+  const line = (...texts: string[]) => JSON.stringify({ type: 'user', sessionId: 'native-id', cwd: '/work',
+    message: { role: 'user', content: texts.map(text => ({ type: 'text', text })) } });
+  await writeFile(input.filePath, [line(answer, 'and add tea'), line('and rice', installed)].join('\n'));
+  const result = await readBoundedLocalSessionPreview(input);
+  expect(result.head.map(turn => turn.content)).toEqual(['and add tea', 'and rice']);
+});
+
 it('does not parse/return a giant JSON record or fabricate its message count', async () => {
   const input = await fixture('codex');
   await writeFile(input.filePath, JSON.stringify({ type: 'session_meta', payload: { id: 'codex-id', cwd: '/original', base_instructions: 'x'.repeat(200_000) } }) + '\n');
