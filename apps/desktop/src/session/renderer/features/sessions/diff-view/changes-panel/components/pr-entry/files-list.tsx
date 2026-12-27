@@ -8,12 +8,15 @@ import {
   useWorkspaceId,
   useWorkspaceSurface,
 } from '@renderer/features/sessions/session-view-context';
+import { EmptyState } from '@renderer/lib/ui/empty-state';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { commitRef, refsEqual } from '@shared/core/git/utils';
 import { getPrNumber, type PullRequest } from '@shared/core/pull-requests/pull-requests';
 import { useChangesViewMode } from '../../hooks/use-changes-view-mode';
 import { ChangesListOrTree } from '../changes-list-or-tree';
 
 export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullRequest }) {
+  const { translate } = useSessionMessages();
   const { projectId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
   const workspace = useWorkspace();
@@ -24,7 +27,8 @@ export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullReque
   const prNumber = getPrNumber(pr) ?? undefined;
   const baseRef = commitRef(pr.baseRefOid);
   const modifiedRef = commitRef(pr.headRefOid);
-  const prFiles = prStore.getFiles(pr).data ?? [];
+  const { data, error } = prStore.getFiles(pr);
+  const prFiles = data ?? [];
 
   const prefetchPrDiff = usePrefetchDiffModels(projectId, workspaceId, 'pr', baseRef, modifiedRef);
 
@@ -76,6 +80,8 @@ export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullReque
       { intent: 'newTab' }
     );
   };
+
+  if (!data && error) return <EmptyState label={translate('pr.filesUnavailable')} description={error} />;
 
   return (
     <ChangesListOrTree
