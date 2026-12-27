@@ -23,6 +23,8 @@ import { createCodexJsonlSource } from './codex-jsonl';
 import { readRecordImage } from './record-images';
 import { sentChatMessagesOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
+import { questionAnswerDelivery } from '@gugu/core/shared/questionAnswer';
+import { CODEX_QUESTION_REPLY_TAG, questionReplyText } from '../question-answer';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-rollout.jsonl', import.meta.url));
 const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
@@ -545,6 +547,15 @@ describe('codex rollout 记录源', () => {
       createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }),
     );
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(delivery);
+  });
+
+  it('keeps the answer to a question typed into the terminal, in either envelope', async () => {
+    const answers = [questionAnswerDelivery({ state: 'answered', answers: [{ selected: ['Noodles'] }] }, 'The owner answered.'),
+      questionReplyText({ tag: CODEX_QUESTION_REPLY_TAG, questionIds: ['a'] }, ['Lunch?'], [{ selected: ['Noodles'] }])];
+    const { root } = await stage(answers.map((text, index) => JSON.stringify({ timestamp: `2026-09-07T10:00:0${index}.000Z`,
+      type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } })));
+    const entries = await start(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }));
+    expect(entries.map((entry) => (entry.event as { text?: string }).text)).toEqual(answers);
   });
 
   describe('接到 timeline 上', () => {
