@@ -886,10 +886,12 @@ describe('#2503 session-page sessions carry the designated model', () => {
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
     resolveAgentModelLaunch.mockRejectedValueOnce(new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'))
     const start = () => platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'codex', authProvider })
-    await expect(start()).rejects.toThrow('gugu-models:membership-required')
+    // 只有人能解决的拒绝带着那一句话走:等着这次启动的群消息照它说。
+    const refused = { message: 'gugu-models:membership-required', data: { said: expect.stringContaining('开通会员'), reason: 'modelUnavailable' } }
+    await expect(start()).rejects.toMatchObject(refused)
     platformLaunch('glm-5.2-codex', 60_000, 1_000_000)
     // 没人点:窗口里照旧回同一个原因(阴控 —— 下面那次签成了,只能是清退避的功劳)。
-    await expect(start()).rejects.toThrow('gugu-models:membership-required')
+    await expect(start()).rejects.toMatchObject(refused)
     expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
     // 服务端那边原因改了(开好了会员),人点重试:拿到的是这一次的结果,❌ 窗口里的旧原因。
     clearPlatformIssueBackoff(SESSION)
@@ -907,7 +909,8 @@ describe('#2503 session-page sessions carry the designated model', () => {
     resolveAgentModelLaunch.mockRejectedValueOnce(new ModelAccessHttpError('agent is not owned by caller', 403, 'agent_not_owned'))
     const start = () => platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'codex', authProvider })
     // 表上 agent_not_owned 不出话;真落到界面就是「咕咕这边出错了」,原文 ❌ 上屏。
-    await expect(start()).rejects.toThrow('gugu-models:service-unavailable')
+    // 会自己重试的失败不带话:群里的消息照旧等着,不出失败行。
+    await expect(start()).rejects.not.toHaveProperty('data')
     await expect(start()).rejects.toThrow('gugu-models:service-unavailable')
     expect(resolveAgentModelLaunch).toHaveBeenCalledTimes(1)
     listAgents.mockResolvedValue([{ gugu_user_id: 'agent-y', cache: { emdash_session_id: SESSION } }])

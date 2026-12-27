@@ -86,6 +86,7 @@ import { edition } from '@gugu/edition/main'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
 import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
 import { dataPath } from '@gugu/core/local/state/localData'
+import type { InboxStartRefusal } from '@gugu/core/local/agent/agentInboxReader'
 
 export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
 
@@ -1515,7 +1516,21 @@ export function platformAccessStartError(error: unknown, context: { sessionId: s
     { ...context, reason: thrown.message, err: error, cause: error instanceof Error ? error.cause : undefined },
     'platform access could not be issued for this session',
   )
-  return thrown
+  const refusal = refusalForPerson(error)
+  return refusal ? Object.assign(thrown, { data: refusal }) : thrown
+}
+
+/**
+ * A refusal only a person can clear (membership, the model, a team's allowance) also carries the sentence that says so,
+ * for the chats whose messages wait on this start (life-source-host). A passing one says nothing there: the start is retried.
+ */
+function refusalForPerson(error: unknown): InboxStartRefusal | null {
+  const reason = modelAccessFailureReason(error)
+  if (reason === 'signed-out' || reason === 'unreachable' || reason === 'service-unavailable') return null
+  return {
+    said: credentialUnavailableMessage(new PlatformCredentialUnavailableError(reason, error))!,
+    reason: edition.funding.stop(error) ? 'creditsQuota' : 'modelUnavailable',
+  }
 }
 
 /** 本机认得出、有话可说的拒绝:界面只拿到原因码,写给开发者的那句挂在 cause 上进日志。 */
