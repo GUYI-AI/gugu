@@ -40,6 +40,8 @@ vi.mock('@/components/chat/useChatDraft', async original => {
 })
 
 const life = vi.hoisted(() => ({ view: null as LifeView | null }))
+const queueWrite = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => null))
+vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({ ...(await original<object>()), changeConversationQueue: queueWrite }))
 
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ chatView: 'double' }) } })
@@ -97,6 +99,36 @@ it('shows a message waiting on a phone host in the queue above the composer', as
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
   await until('it waits in the queue', () => !!harness.container.querySelector('[data-queued-prompt-id="job"]')?.textContent?.includes('waits for the other task'))
   expect([...harness.container.querySelectorAll('[data-user-card]')]).toHaveLength(0)
+})
+
+// A read taken before Save can arrive after it, still saying the message is being edited. The composer then has the draft put
+// into it again, which is not the person typing.
+it('writes nothing when a late read reopens a queued edit that was just saved', async () => {
+  await page.viewport(390, 844)
+  const own = state()
+  own.accountId = 'owner'; own.rows = EMPTY; own.valid = () => true
+  const edited = () => ({ id: 'job', clientMessageId: 'sent', text: 'saved words', queueEdit: { draftText: 'saved words', originalDraftText: '' } })
+  let read!: (prompts: ReturnType<typeof edited>[]) => void
+  function Conversation() {
+    const [queuedPrompts, setQueuedPrompts] = useState([edited()])
+    read = setQueuedPrompts
+    return <SessionConversation timeline={{ ...emptyAgentWatchTimeline(), queuedPrompts }} deviceId="host" sessionId="session" agentName="Agent" phoneHost
+      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+      onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
+  }
+  harness = createReactHarness()
+  harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
+  await renderWithAppProviders(harness, <Conversation />, { contacts: {} })
+  const save = page.getByRole('button', { name: translateSessionMessage('common.save'), exact: true })
+  const saved = { kind: 'edit', id: 'job', text: 'saved words', queueEdit: null }
+  await save.click()
+  await until('the save is written and edit mode ends', () => queueWrite.mock.calls.some(call => JSON.stringify(call[3]) === JSON.stringify(saved)) && !save.query())
+  await act(async () => read([edited()]))
+  await until('the late read reopens the edit', () => !!save.query())
+  await act(async () => read([]))
+  // Past the 300 ms a draft write waits.
+  await act(() => new Promise<void>(resolve => { setTimeout(resolve, 600) }))
+  expect(queueWrite.mock.calls.map(call => call[3])).toEqual([saved])
 })
 
 it.each((['accepted', 'failed'] as const).flatMap(result => (['append', 'replace', 'shared-prefix', 'clear', 'unchanged'] as const).map(edit => ({ result, edit }))))('preserves words typed during durable custody ($result / $edit)', async ({ result, edit }) => {
