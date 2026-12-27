@@ -21,7 +21,11 @@ vi.mock('@capacitor/core', async (original) => {
   return { ...actual, Capacitor: { ...actual.Capacitor, isNativePlatform: () => native.on, getPlatform: () => native.on ? 'ios' : 'web' } }
 })
 vi.mock('@/lib/auth', () => ({ authService: { requestLoginOtp: vi.fn(), verifyLoginOtp: vi.fn() } }))
-vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {} }))
+// The account whose sign-in ended, and the accounts this device keeps: what the page names it from.
+const kept = vi.hoisted(() => ({ lost: null as string | null }))
+vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { takeLostAccount: () => { const id = kept.lost; kept.lost = null; return id } } }))
+vi.mock('@/features/accounts/spaces', () => ({ useSpaces: () => [
+  { accountId: 'team-account', kind: 'organization', name: '明川研究院', email: 'lin@example.test', signedOut: true }] }))
 const googleIdle = { phase: 'idle', busy: false }
 vi.mock('@/lib/googleLogin', () => ({ googleLogin: { available: false, subscribe: () => () => {}, getSnapshot: () => googleIdle } }))
 const { LoginPage } = await import('@/pages/LoginPage')
@@ -80,6 +84,17 @@ it('says on the computer too that an expired sign-in has expired', async () => {
     <LoginPage />
   </AuthContext.Provider>)
   await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired', { ns: 'main' }))
+})
+
+it('names the account whose sign-in ended, by what the account rows call it', async () => {
+  hostState.kind = 'electron'
+  kept.lost = 'team-account'
+  await page.viewport(1180, 820)
+  await i18n.changeLanguage('zh-CN')
+  root.render(<AuthContext.Provider value={{ user: null, loading: false, status: 'expired', updateUser: vi.fn(), logout: vi.fn() }}>
+    <LoginPage />
+  </AuthContext.Provider>)
+  await expect.element(page.getByRole('alert')).toHaveTextContent('明川研究院 的登录已失效，请重新登录')
 })
 
 it('shows an expired personal login at the F69 viewport', async () => {

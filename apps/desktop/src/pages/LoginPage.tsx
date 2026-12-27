@@ -16,6 +16,7 @@ import { useSignInMethod } from './login/useSignInMethod'
 import { HelpImproveCheck } from '@/components/HelpImprove'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
 import { useLoginOtpSend } from './login/useLoginOtpSend'
+import { useExpiryMessage } from './login/useExpiryMessage'
 import { LoginError } from './login/LoginError'
 import { SignupConsentStep } from './login/SignupConsentStep'
 import { signupConsentAdapter } from './login/signupConsentRuntime'
@@ -93,6 +94,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   usePhoneViewport(mobile)
   const { t, i18n } = useTranslation('main')
   const name = inLanguage(useBrand().name, i18n.language)
+  const expiryMessage = useExpiryMessage(!overWindow, authStatus === 'expired')
   const [step, setStep] = useState<'email' | 'otp'>('email')
   const [otpCode, setOtpCode] = useState('')
   const [error, setError] = useState('')
@@ -212,7 +214,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     const askingEmail = step === 'email'
     const formError = loginFormError({
       askingEmail, showExpiry: showLoginExpiry(authStatus, registering),
-      error, sendError: otpSend.error, expiryMessage: t('auth.sessionExpired'),
+      error, sendError: otpSend.error, expiryMessage,
     })
     const disabled = unsent ? resendBlocked() : otpBlocked || (askingEmail ? !value : otpSend.phase !== 'sent' || otpCode.length !== 6)
     // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.

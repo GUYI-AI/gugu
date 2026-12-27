@@ -76,12 +76,20 @@ it('passes over one the server refuses too, keeping its row as signed out', asyn
   expect(h.coordinator.takeLostAccount()).toBe('shown')
 })
 
-it('lands on the login page when no other account signs in', async () => {
+it('lands on the login page when no other account signs in, which is left to say which one was lost', async () => {
   const h = harness([row('shown', 'personal'), row('work', 'organization')], ['work'])
   await h.signInThenLose()
   await vi.waitFor(() => expect(h.coordinator.getSnapshot().status).toBe('expired'))
   expect(h.coordinator.getSnapshot().user).toBeNull()
+  expect(h.coordinator.takeLostAccount()).toBe('shown')
   expect(h.coordinator.takeLostAccount()).toBeNull()
+})
+
+it('leaves the only account kept here for the login page to say', async () => {
+  const h = harness([row('shown', 'organization')])
+  await h.signInThenLose()
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().status).toBe('expired'))
+  expect(h.coordinator.takeLostAccount()).toBe('shown')
 })
 
 it('signing out takes the account off the device and shows no other one', async () => {
