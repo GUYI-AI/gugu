@@ -30,6 +30,8 @@ export function unsavedDraft({ store, state, onError }: {
   let mine: { text: string; base: string | null } | null = null;
   /** The text of a write that did not come back whole: it may be there all the same. These two are all it drops. */
   let unanswered: string | null = null;
+  /** The draft could not be read when the editor opened: there may be one this editor never saw. */
+  let unread = false;
 
   async function write(): Promise<void> {
     const now = state();
@@ -43,6 +45,9 @@ export function unsavedDraft({ store, state, onError }: {
     }
     const next = { text: lines(now.text), base: lines(now.base) };
     if (mine?.text === next.text && mine.base === next.base) return;
+    // One never seen is not written over: it stays, and comes back when the file is next opened.
+    if (unread && await store.get()) return;
+    unread = false;
     unanswered = next.text;
     await store.put(next.text, next.base);
     mine = next;
@@ -86,6 +91,7 @@ export function unsavedDraft({ store, state, onError }: {
       try {
         kept = await store.get();
       } catch (error) {
+        unread = true;
         onError(error);
       }
       if (!kept) return lines(disk);

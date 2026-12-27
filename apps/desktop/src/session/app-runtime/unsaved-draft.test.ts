@@ -31,6 +31,26 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('unsaved text kept for after a quit', () => {
+  it('is not written over by what is typed after a read of it failed', async () => {
+    const { held, store } = record({ text: 'never saved\n', base: 'a\n' });
+    store.get.mockRejectedValueOnce(new Error('offline'));
+    const one = editor(store);
+    await one.open();
+    one.type('typed after\n');
+    await later();
+    expect(held.kept?.text).toBe('never saved\n');
+  });
+
+  it('is kept as usual after a failed read where there was none to lose', async () => {
+    const { held, store } = record();
+    store.get.mockRejectedValueOnce(new Error('offline'));
+    const one = editor(store);
+    await one.open();
+    one.type('typed after\n');
+    await later();
+    expect(held.kept?.text).toBe('typed after\n');
+  });
+
   it('is written while typing goes on without a pause', async () => {
     const { held, store } = record();
     const one = editor(store);
