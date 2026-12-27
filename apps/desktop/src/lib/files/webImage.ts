@@ -53,7 +53,7 @@ const keeping = new Set<string>()
 const iconStale = (kept: Response) => Date.now() - Number(kept.headers.get(ICON_KEPT_AT)) > ICON_STALE_MS
 
 /**
- * A market's icon from another site (a connector's, a skill publisher's): the address to draw it from. The first time
+ * A public App, connector or skill publisher icon, keyed by its full address. The first time
  * that is the site's own address, drawn by the page as any picture; `keepMarketIcon` then keeps the bytes, in the
  * attachments' cache and its byte budget, and every later draw is from them: no request, offline and after a restart.
  * Unlike a message's picture, a market icon follows its site: a copy older than a week is read again behind the draw.

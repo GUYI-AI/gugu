@@ -3,7 +3,7 @@ import { keepMarketIcon, marketIcon } from '@/lib/files/webImage';
 import { useReplica } from '@/lib/replica';
 import { AppMonogram } from './app-monogram';
 
-/** The address to draw: `kept` = another site's icon, drawn from this device's copy once there is one. Held while shown. */
+/** The address to draw: `kept` = a public market icon, drawn from the device cache once available. Held while shown. */
 function useIconSource(iconUrl: string | null | undefined, kept: boolean) {
   const reading = useReplica(marketIcon, kept && iconUrl ? [iconUrl] : null);
   const held = useRef<{ of: string; src: string }>(undefined);
