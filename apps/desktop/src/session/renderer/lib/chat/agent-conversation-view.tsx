@@ -18,6 +18,8 @@ import { useLocale } from '@/i18n';
 type AgentConversationViewProps = ChatTranscriptProps & {
   composerContent?: ReactNode;
   historySyncLabel?: string;
+  /** A line of the host's own in the same stack above the composer; history sync speaks over it. */
+  bandNotice?: ReactNode;
   shown?: boolean;
   onVisibleItems?: (ids: readonly string[]) => void;
   /**
@@ -163,7 +165,7 @@ function watchReadableRows(host: HTMLDivElement, slot: HTMLElement | null, requi
   };
 }
 
-export function AgentConversationView({ layout, composerContent, historySyncLabel, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
+export function AgentConversationView({ layout, composerContent, historySyncLabel, bandNotice, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
   useLocale(); // Keep the recovery control in the current UI language.
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<ChatView | null>(null);
@@ -196,7 +198,7 @@ export function AgentConversationView({ layout, composerContent, historySyncLabe
       onDisposed={() => { view.current = null; setSlot(null); setAtBottom(true); props.onDisposed?.(); }}
       layout={{ preset: 'double', userGutter: 0, ...layout, agentConversation: true }} style={{ position: 'absolute', inset: 0 }} />
     {slot ? createPortal(<>{composerContent}<ThreadScrollToBottom atBottom={atBottom && !onReturnToLatest}
-      label={translateSessionMessage('chat.scrollToBottom')} syncLabel={historySyncLabel}
+      label={translateSessionMessage('chat.scrollToBottom')} syncLabel={historySyncLabel} notice={bandNotice}
       onScrollToBottom={onReturnToLatest ?? (() => view.current?.scrollToBottom({ behavior: 'smooth' }))} /></>, slot) : null}
   </div>;
 }

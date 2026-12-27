@@ -11,7 +11,7 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { ArrowDownIcon } from '@/lib/icons'
 import { Hint, Tooltip } from '@/components/ui/Tooltip';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import { Button } from '@renderer/lib/ui/button';
 import { BoundShortcut } from '@renderer/lib/ui/shortcut';
 import { cn } from '@renderer/utils/utils';
@@ -24,6 +24,8 @@ type ThreadScrollToBottomProps = {
   /** tooltip 与 sr-only 名字(宿主提供已翻译文案)。 */
   label: string;
   syncLabel?: string;
+  /** Said in the same place while nothing is syncing. */
+  notice?: ReactNode;
   className?: string;
 };
 
@@ -32,6 +34,7 @@ export const ThreadScrollToBottom: FC<ThreadScrollToBottomProps> = ({
   onScrollToBottom,
   label,
   syncLabel,
+  notice,
   className,
 }) => (
   <div
@@ -44,14 +47,14 @@ export const ThreadScrollToBottom: FC<ThreadScrollToBottomProps> = ({
       className
     )}
   >
-    {syncLabel && (
+    {syncLabel ? (
       <span data-testid="session-history-sync" role="status" className="mb-1 flex max-w-full items-center gap-2 rounded-full bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
         <LoadingIndicator size="inline" />
         {syncLabel}
       </span>
-    )}
+    ) : notice}
     <Tooltip.Provider delay={0}>
-      <Hint label={<>{label} <BoundShortcut commandId="chat.scrollToBottom" /></>} side={syncLabel ? 'right' : 'top'} sideOffset={4}>
+      <Hint label={<>{label} <BoundShortcut commandId="chat.scrollToBottom" /></>} side={syncLabel || notice ? 'right' : 'top'} sideOffset={4}>
         <Button variant="outline" size="icon-md" disabled={atBottom} onClick={onScrollToBottom}
           className="aui-button-icon active:scale-90 aui-thread-scroll-to-bottom pointer-events-auto shadow-lift disabled:invisible disabled:hidden">
           <ArrowDownIcon />

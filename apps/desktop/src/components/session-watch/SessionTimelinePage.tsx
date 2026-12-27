@@ -19,6 +19,8 @@ import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsB
 import type { Device } from '@gugu/core/shared/types/chat'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
+import { useCloudComputerTalk } from '@/components/cloudComputer/talk'
+import { CloudComputerTalkLine } from '@/components/cloudComputer/TalkLine'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
@@ -143,6 +145,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // the machine is off and this page's link not answering are separate facts: only the first is 「设备离线」.
   const wakeCredit = wakeCreditPrompt(wakeIssue?.kind, answering)
   const wakeFailed = cloudAsleep && wakeIssue !== null
+  // 叫不醒和积分用完,页头已经带着重试 / 充值;这里补页头说不全的:到期带续费、收回,和两句提醒。
+  const cloudTalk = useCloudComputerTalk(local ? null : device.device_id, { wakeFailed: false, wake: retryWake })
+  const shownTalk = cloudTalk && (cloudTalk.kind === 'tip' || (!answering && !wakeCreditPrompt(wakeIssue?.kind, answering))) ? cloudTalk : null
   const connection = local && !hostSilent ? 'online' as const : connectionStateOf({
     answering,
     deviceOnline: local || device.is_online,
@@ -199,7 +204,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
         state={connection}
         word={connection !== 'device_offline' && (wakeFailed || hostSilent) ? tc('connection.unreachable') : undefined}
         lastSeenAt={device.last_seen_at}
-        detail={wakeCredit?.text ?? (wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null)}
+        detail={shownTalk?.kind === 'trouble' ? null : wakeCredit?.text ?? (wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null)}
         testId="agent-watch-connection-status"
       />
     ) : undefined,
@@ -325,7 +330,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
-          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
+          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}{shownTalk && <CloudComputerTalkLine talk={shownTalk} />}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}
           emptyNote={answering && waitingForRecord && (phase === 'loading' || timeline.turns.length > 0) ? (

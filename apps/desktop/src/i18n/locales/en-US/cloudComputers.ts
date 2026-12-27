@@ -75,6 +75,22 @@ export default {
     "newAgent": "New agent",
     "later": "Do something else"
   },
+  "talk": {
+    "gone": "The cloud computer has expired. Your message is kept, files are kept until {{date}}, and it continues after you renew.",
+    "goneNoDate": "The cloud computer has expired. Your message is kept and it continues after you renew.",
+    "goneNoBuy": "The cloud computer has expired. Your message is kept and files are kept until {{date}}.",
+    "goneNoDateNoBuy": "The cloud computer has expired. Your message is kept.",
+    "lost": "The cloud computer can no longer be used. Your message is kept and it continues on the next one.",
+    "handle": "Open",
+    "out": "You have run out of credits. Your message is kept and it continues after you top up.",
+    "outNoBuy": "You have run out of credits. Your message is kept.",
+    "wakefail": "Could not wake the cloud computer. Your message is kept and it continues once it wakes.",
+    "soon_one": "The cloud computer expires in {{count}} day and then stops.",
+    "soon_other": "The cloud computer expires in {{count}} days and then stops.",
+    "soonToday": "The cloud computer expires today and then stops.",
+    "over": "Included hours are used up. Awake time now costs about {{rate}} credits an hour.",
+    "near": "{{left}} included hours left, then about {{rate}} credits an hour."
+  },
   "manage": {
     "lostTitle": "This cloud computer can no longer be used",
     "lostDesc": "The cloud provider took the machine back. This is not your fault. Choose what to do below.",
