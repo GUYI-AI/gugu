@@ -10,7 +10,7 @@ import { expertCatalog, type Expert } from '@/lib/experts'
 import { expertChoices } from '@renderer/features/sessions/expert-choice'
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
-import { clickElement, createNode, createReactHarness, deferred } from '../../support/testHarness'
+import { clickElement, createNode, createReactHarness, deferred, typeInto } from '../../support/testHarness'
 import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
 import { myMounts } from '../../../apps/desktop/src/lib/groups/groupMounts'
@@ -183,18 +183,53 @@ describe('phone first-send host readiness', () => {
     }))
   }
 
-  function chooseExpert() {
+  function seedExperts() {
     const key = mobileCreationDraftKey('create-gate-owner')
     const copy: Expert = {
       id: 'copy-id', name: 'Reviewer', kind: 'expert', profession: 'Reviewer', category: 'engineering', description: '', tags: [],
       quickPrompts: ['Review this change'], summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: false,
       marketId: 'reviewer', installedVersion: '1.0.0', market: null, localized: {},
     }
-    expertCatalog.set([], { experts: [copy], byId: { [copy.id]: copy }, usedAt: {} })
-    expertChoices.set(key, { ...copy, id: 'market:reviewer', installedVersion: null })
+    const writer: Expert = { ...copy, id: 'mine', name: 'Writer', tags: ['blog'], mine: true, marketId: null, installedVersion: null }
+    const team: Expert = { ...writer, kind: 'team', id: 'team', name: 'Review team' }
+    const experts = [writer, team, copy]
+    expertCatalog.set([], { experts, byId: Object.fromEntries(experts.map(row => [row.id, row])), usedAt: { [copy.id]: '2026-12-01T00:00:00Z' } })
     onTestFinished(() => expertChoices.clear())
+    return { key, copy }
+  }
+
+  function chooseExpert() {
+    const { key, copy } = seedExperts()
+    expertChoices.set(key, { ...copy, id: 'market:reviewer', installedVersion: null })
     return key
   }
+
+  it('picks recent individual experts, switches by tag and selects none without touching the draft', async () => {
+    prepareCodex(true, undefined, true)
+    const { key } = seedExperts()
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Keep this text')
+    const trigger = () => form().querySelector<HTMLButtonElement>('[data-testid="phone-create-expert"]')!
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="phone-expert-option"]')]
+    expect(trigger().textContent).toContain(translateSessionMessage('expert.none'))
+    await clickElement(trigger())
+    await until('both individuals', () => rows().length === 2)
+    expect(rows()[0]!.textContent).toContain('Reviewer')
+    await clickElement(rows()[0]!)
+    expect(expertChoices.get(key)?.id).toBe('copy-id')
+    await clickElement(trigger())
+    expect(rows()[0]!.getAttribute('aria-pressed')).toBe('true')
+    await typeInto(document.querySelector<HTMLInputElement>('[data-testid="phone-expert-picker"] input')!, 'blog')
+    expect(rows()).toHaveLength(1)
+    await clickElement(rows()[0]!)
+    expect(trigger().textContent).toContain('Writer')
+    expect(expertChoices.get(key)?.id).toBe('mine')
+    await clickElement(trigger())
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-testid="phone-expert-none"]')!)
+    expect(expertChoices.get(key)).toBeNull()
+    expect(readComposer(input())).toBe('Keep this text')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
 
   it('uses the installed account copy on a compatible computer and clears it on success', async () => {
     prepareCodex(true, undefined, true)
@@ -220,7 +255,7 @@ describe('phone first-send host readiness', () => {
     expect(choice.textContent).toContain('Reviewer')
     expect(choice.getAttribute('aria-label')).toContain('Reviewer')
     expect(send().disabled).toBe(true)
-    await clickElement(choice)
+    await clickElement(targets.querySelector<HTMLButtonElement>('[data-testid="phone-create-expert-clear"]')!)
     await until('ready without the expert', () => !send().disabled)
     expect(expertChoices.get(key)).toBeNull()
     expect(readComposer(input())).toBe('Keep this text')

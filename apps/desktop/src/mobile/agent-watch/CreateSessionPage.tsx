@@ -1,7 +1,7 @@
 import { observer } from 'mobx-react-lite'
-import { ExpertAvatar } from '@/components/ExpertAvatar'
+import { PhoneExpertPicker } from './PhoneExpertPicker'
 import { expertCatalog, isInstalled } from '@/lib/experts'
-import { expertChoices } from '@renderer/features/sessions/expert-choice'
+import { expertChoices, pickExpert } from '@renderer/features/sessions/expert-choice'
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
 import { creationMessageId } from '@shared/core/sessions/session-life'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
@@ -65,7 +65,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
 import { MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
-import { ChevronDown, Folder, X } from '@/lib/icons'
+import { ChevronDown, Folder } from '@/lib/icons'
 import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
 import { Unknown } from '@/components/ui/Unknown'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
@@ -659,14 +659,8 @@ const CreateOnMachine = observer(function CreateOnMachine({
     {expertNotice && <p role="status" className="gg-aw-create-blocker">{expertNotice}</p>}
     {/* Keep the optional expert in the same column as the folder and model. Its portrait shares their icon axis. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
-      {expert && draftKey && <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-create-expert"
-        aria-label={`${translateSessionMessage('expert.none')} · ${expert.name}`}
-        disabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)}
-        onClick={() => expertChoices.set(draftKey, null)}>
-        <span className="flex w-3 shrink-0 justify-center"><ExpertAvatar expert={expert} size={18} /></span>
-        <span className="truncate">{expert.name}</span>
-        <X aria-hidden />
-      </ButtonPrimitive>}
+      {draftKey && <PhoneExpertPicker key={draftKey} choice={expert} onPick={next => pickExpert(draftKey, next)}
+        disabled={targetBusy} clearDisabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)} />}
       <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
         aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
