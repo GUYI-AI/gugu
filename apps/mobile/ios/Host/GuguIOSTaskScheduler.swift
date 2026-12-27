@@ -276,7 +276,9 @@ final class GuguIOSTaskScheduler {
                 let rows = try self.store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
                 let queued = rows.values.filter { $0["sessionId"] as? String == context.sessionId && $0["status"] as? String == "queued" }.sorted { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }.map { row -> [String: Any] in
                     var value: [String: Any] = ["id": row["id"]!, "text": row["prompt"]!]
-                    if let client = row["clientMessageId"] as? String { value["clientMessageId"] = client }; return value
+                    if let client = row["clientMessageId"] as? String { value["clientMessageId"] = client }
+                    if let edit = row["queueEdit"] { value["queueEdit"] = edit }
+                    return value
                 }
                 try host.readTimeline(context: context, method: method, cursor: input["cursor"] as? [String: Any], limit: input["limit"] as? Int,
                     beforeTurnId: input["beforeTurnId"] as? String, trim: input["trim"] as? Bool ?? true,
@@ -529,7 +531,7 @@ final class GuguIOSTaskScheduler {
         do {
             try check()
             var rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
-            let waiting = rows.values.filter({ $0["status"] as? String == "queued" && $0["held"] as? Bool != true }).sorted(by: { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) })
+            let waiting = rows.values.filter({ $0["status"] as? String == "queued" && $0["held"] as? Bool != true && $0["queueEdit"] == nil }).sorted(by: { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) })
             guard let first = waiting.first else { return }
             let input = try gather(first, waiting)
             rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]

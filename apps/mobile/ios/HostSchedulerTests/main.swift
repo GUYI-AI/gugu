@@ -381,6 +381,39 @@ private final class Fixture {
         try require(try held.lifecycle.journal(binding: held.binding).job(heldId)["status"] as? String == "cancelled", "Stop did not persist native cancellation")
         cases.append("same_root_facade_reuses_live_custody_and_stop_cancels_real_Pi")
 
+        // A waiting message being edited is not sent until the edit is saved, and the page is told it is being edited.
+        let editing = try Fixture(root.appendingPathComponent("queue-edit"), asset: asset); editing.model.held = true
+        let editingScheduler = try editing.scheduler()
+        func typed(_ text: String) throws -> String {
+            let id = UUID().uuidString.lowercased()
+            let result: Result<Void, Error> = try awaitResult { editingScheduler.admit(agent: try! editing.agent, text: text, id: id, clientMessageId: id, completion: $0) }
+            try result.get(); return id
+        }
+        func change(_ action: [String: Any]) throws {
+            let result: Result<Void, Error> = try awaitResult { editingScheduler.changeQueue(agent: try! editing.agent, action: action, requestId: UUID().uuidString.lowercased(), completion: $0) }
+            try result.get()
+        }
+        func page() throws -> String {
+            let timeline: [String: Any] = try awaitResult { editingScheduler.timeline(agent: try! editing.agent, method: "snapshot", input: ["trim": false], completion: $0) }
+            try require(timeline["ok"] as? Bool == true, "The owner could not read their own session: \(timeline)")
+            return try GuguJavaScriptRuntime.json(timeline)
+        }
+        let inFront = try typed("the turn in front")
+        try require(editing.model.started.wait(timeout: .now() + 10) == .success, "Pi did not start the turn in front")
+        let edited = try typed("words before the edit")
+        try change(["kind": "edit", "id": edited, "text": "words before the edit", "queueEdit": ["draftText": "words before the edit", "originalDraftText": "words before the edit"]])
+        editing.model.held = false
+        editing.model.heldReply?(["ok": true, "data": ["choices": [["finish_reason": "stop", "message": ["role": "assistant", "content": "Fixture Pi completed"]]]]])
+        try editing.waitStatus(inFront, "done")
+        let whileEditing = try page()
+        try require(try editing.store.record("inputs", id: edited)?["status"] as? String == "queued" && editing.model.calls == 1, "A message being edited was sent")
+        try require(whileEditing.contains("queueEdit"), "The page was not told the queued message is being edited")
+        try change(["kind": "edit", "id": edited, "text": "words after the edit"])
+        try editing.waitStatus(edited, "done")
+        try require(editing.model.asked.last?.contains("words after the edit") == true, "The saved words were not the ones sent")
+        cases.append("queued_message_being_edited_waits_for_the_saved_words")
+        let editingStop: Result<Void, Error> = try awaitResult { editingScheduler.stop(completion: $0) }; try editingStop.get()
+
         // Disconnecting the calendar (or reconnecting it, or iOS taking it away) ends what the agent may still read, not the session.
         for observed in [true, false] {
             let lost = try Fixture(root.appendingPathComponent("calendar-lost-\(observed)"), asset: asset); lost.model.write = true
