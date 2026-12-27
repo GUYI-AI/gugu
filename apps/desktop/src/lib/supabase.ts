@@ -136,12 +136,12 @@ export const mainAuthSessionStorage = {
         const result = await nativeAuthStorage.get({ key: MAIN_AUTH_STORAGE_KEY })
         if (result.value === null) throw new Error('Native auth storage is uninitialized during cleanup')
         const current = readEnvelope(result.value)
-        if (current.session && !sameSession(current.session, session) && !sameIOSLogin(current.session, session)) throw new Error('Persisted auth session changed before cleanup')
+        if (current.session && !sameSession(current.session, session) && !sameIOSLogin(current.session, session)) throw Object.assign(new Error('Persisted auth session changed before cleanup'), { code: 'auth_storage_invalid' })
         if (current.session) await nativeAuthStorage.write({ key: MAIN_AUTH_STORAGE_KEY, value: JSON.stringify({ state: 'RETIRED_EMPTY' }) })
         cleanLegacyStorage()
       } else {
         const raw = mainAuthStorage.getItem(MAIN_AUTH_STORAGE_KEY)
-        if (raw && !sameSession(readStoredSession(raw), session)) throw new Error('Persisted auth session changed before cleanup')
+        if (raw && !sameSession(readStoredSession(raw), session)) throw Object.assign(new Error('Persisted auth session changed before cleanup'), { code: 'auth_storage_invalid' })
         mainAuthStorage.removeItem(MAIN_AUTH_STORAGE_KEY)
       }
       bootCandidate = null

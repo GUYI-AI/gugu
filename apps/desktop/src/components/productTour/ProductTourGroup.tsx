@@ -42,7 +42,7 @@ function ProductTourTurn({ chatId, launch, messages }: { chatId: string; launch:
   const offline = !!card && !local && devices.some((device) => device.device_id === card.deviceId && device.is_online === false)
   // One existing owner-scoped timeline, only the new guide's unfinished first turn; no background read of other agents.
   const watch = !!localId && !!card && !reply && !offline
-  const { timeline } = useAgentWatchSession(watch ? card.deviceId : null, watch ? card.sessionId : null, watch, undefined, false, local)
+  const { timeline } = useAgentWatchSession(watch ? card.deviceId : null, watch ? card.sessionId : null, watch, undefined, local)
   const result = useMemo(() => {
     if (!card || !agentName) return
     const base = { cardId: launch.cardId, agentName }
