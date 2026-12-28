@@ -33,10 +33,6 @@ class ProcessBoundExec implements BoundExec {
     readonly env?: NodeJS.ProcessEnv
   ) {}
 
-  async program(): Promise<string> {
-    return this.file;
-  }
-
   async exec(args: string[], options: ExecOptions = {}): Promise<ExecResult> {
     const chunks: string[] = [];
     const { stderr } = await this.run(args, options, { kind: 'text', chunks });

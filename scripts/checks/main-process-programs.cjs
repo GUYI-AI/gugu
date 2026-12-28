@@ -45,7 +45,7 @@ const reasons = {
     'session/main/core/integrations/cli/cli-managed-products.ts',
     'session/main/core/projects/operations/read-folder-branch.ts',
     'session/main/core/pty/persist-dropped-blob.ts',
-    'session/main/core/runtime/routed-git-exec.ts',
+    'session/main/core/runtime/runtime-manager.ts',
     'session/main/core/utils/exec.ts',
     'session/main/utils/shellEnv.ts',
   ],
