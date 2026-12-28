@@ -34,6 +34,8 @@ class SessionPtyManager {
    * hydrate 成功(含重试成功)、该会话最后一个标签页关闭。
    */
   private readonly _surfacedFailures = new Set<string>();
+  /** Held while a tab holds the conversation: with none, there is no terminal to bring back. */
+  private _offReconnected: (() => void) | null = null;
 
   constructor(private readonly sessionId: string) {
     this._reconciler = new SessionHydrationReconciler({
@@ -77,8 +79,6 @@ class SessionPtyManager {
       () => sessionLifeView(sessionId)?.kind === 'ready',
       (ready) => { if (ready) this._reconciler.retry(sessionId); }
     );
-    // Its machine's host is reachable again, maybe as another process that runs none of these terminals.
-    onMachineReconnected(machineRegistry.machineOf(sessionId), () => this._reconciler.restart(sessionId));
     events.on(sessionDeliveryFailedChannel, (payload) => {
       if (payload.sessionId !== this.sessionId) return;
       this._surfacedFailures.add(payload.sessionId);
@@ -126,6 +126,11 @@ class SessionPtyManager {
    */
   acquire(sessionId: string): SessionStore | undefined {
     this._refCounts.set(sessionId, (this._refCounts.get(sessionId) ?? 0) + 1);
+    // Its machine's host is reachable again, maybe as another process that runs none of these terminals.
+    this._offReconnected ??= onMachineReconnected(
+      machineRegistry.machineOf(this.sessionId),
+      () => this._reconciler.restart(this.sessionId),
+    );
     this._reconciler.sync(this.wanted());
     return sessionRegistry.get(this.sessionId)?.sessions.get(sessionId);
   }
@@ -142,6 +147,10 @@ class SessionPtyManager {
       // 最后一个标签页关掉:reconciler 会把失败条目一并清掉(重开即重试),
       // 账本与提示必须跟着走,否则会留下一条指向已经不在眼前的会话的孤儿失败态。
       this.withdrawFailure(sessionId);
+      if (this._refCounts.size === 0) {
+        this._offReconnected?.();
+        this._offReconnected = null;
+      }
     } else {
       this._refCounts.set(sessionId, count - 1);
     }
