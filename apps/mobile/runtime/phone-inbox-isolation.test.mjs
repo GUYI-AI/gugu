@@ -33,6 +33,7 @@ function fakeCloud(agentId) {
         else devices.push(structuredClone(row))
         return { data: { device_id: row.device_id, created: !existing }, error: null }
       }
+      if (name === 'agents_with_inbox') return { data: args.p_agent_user_ids.map(agent_user_id => ({ agent_user_id })), count: args.p_agent_user_ids.length, error: null }
       if (name === 'fetch_fair_pending_device_commands') return { data: commands.filter((command) => command.status === 'pending'), error: null }
       if (name === 'recheck_device_command_execution') return { data: true, error: null }
       if (name === 'recover_orphaned_device_commands') return { data: 0, error: null }
