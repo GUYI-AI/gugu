@@ -121,9 +121,10 @@ it('finds the existing js entry by task and shows the first step in the short ca
   const list = await real()
   const description = (await guguMcpTools()).find(tool => tool.name === 'js')!.description!
   expect(description.length).toBeLessThanOrEqual(200)
-  for (const name of ['browser', 'Browser Use', 'Computer Use', 'computer_use', 'cua', '浏览器', '操作电脑', '桌面应用', '截图']) {
+  for (const name of ['browser', 'Browser Use', 'browser_use', 'computer', 'Computer Use', 'computer_use', 'cua', 'js', '浏览器', '操作电脑', '桌面应用', '截图']) {
     const result = await list({ name })
-    const row = result.items.find(item => item.call?.startsWith('js('))
+    const row = result.items[0]
+    expect(result.items.filter(item => item.call?.startsWith('js(')), name).toEqual([row])
     expect(row, name).toMatchObject({ native: true, about: expect.stringContaining('await cua.getState()') })
     expect(row!.about).toContain('Browser Use')
     expect(row!.about).toContain('Computer Use')
