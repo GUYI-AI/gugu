@@ -6,7 +6,7 @@ import { notify, persistentNotices, withdrawNotice } from '@/lib/notices'
 import { ofMachine, replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
-import { agentConfigImportHomes, openAgentHomeImportPage } from './ensure-agent-home'
+import { openAgentHomeImportPage, scanMachineAgentHomes } from './ensure-agent-home'
 import { machineLabel, machineLinkState, onEachMachine, subscribeMachineLink } from '@renderer/lib/machine-clients'
 import { rendererLogger } from '@/lib/log'
 import { events } from '@renderer/lib/ipc'
@@ -37,18 +37,25 @@ export const firstInstallImportHomes = replica({
   name: 'firstInstallImportHomes',
   ...ofMachine,
   read: async (_device: string, machine: string | null = null): Promise<AgentHomeScan[]> =>
-    (await (machine ? agentConfigImportHomes.fetch(machine) : scanFirstInstallHomes())).filter(offersImport),
+    (await (machine ? scanMachineAgentHomes(machine, true) : scanFirstInstallHomes())).filter(offersImport),
 })
 
 function noticeKeyFor(machine: string | null, accountId?: string): string {
   return accountId ? `${key}:${encodeURIComponent(accountId)}:${encodeURIComponent(machine ?? 'local')}` : machine ? `${key}:${encodeURIComponent(machine)}` : key
 }
 
+/** Closed under an older build: that build wrote these flags. Nothing writes them now; a card closed now stays in the bell. */
+function closedByOlderBuild(noticeKey: string, machine: string | null): boolean {
+  try { return !!(localStorage.getItem(noticeKey) || (!machine && localStorage.getItem(key))) } catch { return false }
+}
+
 export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], machine: string | null = null, accountId?: string, modelCount = 0): void {
+  if (homes.length || modelCount) raiseNotice(machine, accountId)
+}
+
+function raiseNotice(machine: string | null, accountId?: string): void {
   const noticeKey = noticeKeyFor(machine, accountId)
-  if ((!homes.length && !modelCount) || shown.has(noticeKey)) return
-  // Closed under an older build: that build wrote these flags. Nothing writes them now; a card closed now stays in the bell.
-  try { if (localStorage.getItem(noticeKey) || (!machine && localStorage.getItem(key))) return } catch { /* No older flag to read. */ }
+  if (shown.has(noticeKey) || closedByOlderBuild(noticeKey, machine)) return
   shown.add(noticeKey)
   const t = i18n.getFixedT(null, 'main')
   // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.
@@ -91,13 +98,27 @@ export function watchFirstInstallImportNotices(accountId: string): () => void {
 function watchNow(accountId: string): () => void {
   let active = true
   const raised = new Set<string>()
+  // @@@ask-once - answering walks a machine's configuration homes on its main thread, so it is asked once per sign-in,
+  // ❌ again each time its link reopens; a machine whose card the person already closed is not asked at all.
+  const asked = new Set<string>()
   const read = (machine: string | null) => {
+    const noticeKey = noticeKeyFor(machine, accountId)
+    if (asked.has(noticeKey) || closedByOlderBuild(noticeKey, machine)) return
+    asked.add(noticeKey)
+    // A closed card stays off the deck; raising it is what keeps its row in the bell pressable.
+    if (persistentNotices.closed(noticeKey)) {
+      raiseNotice(machine, accountId)
+      raised.add(noticeKey)
+      return
+    }
     void Promise.allSettled([firstInstallImportHomes.fetch(machine), machine ? Promise.resolve([]) : customModels.fetch(null)]).then(([homes, models]) => {
       if (!active) return
+      // A read that failed is asked again when the link next opens.
+      if (homes.status === 'rejected' || models.status === 'rejected') asked.delete(noticeKey)
       if (homes.status === 'rejected') log.error({ error: String(homes.reason), machine }, 'read configuration import suggestions failed')
       if (models.status === 'rejected') log.error({ error: String(models.reason), machine }, 'read model import suggestions failed')
       showFirstInstallImportNotice(homes.status === 'fulfilled' ? homes.value : [], machine, accountId, models.status === 'fulfilled' ? models.value.filter(model => model.pendingImport).length : 0)
-      raised.add(noticeKeyFor(machine, accountId))
+      raised.add(noticeKey)
     }).catch((error: unknown) => log.error({ error: String(error), machine }, 'read configuration import suggestions failed'))
   }
   read(null)
