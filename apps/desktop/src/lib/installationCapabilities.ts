@@ -1,13 +1,24 @@
 import { createAtom } from 'mobx'
 import { useSyncExternalStore } from 'react'
 import {
-  hasCapability, installationCapabilities, startInstallationCapabilities, subscribeInstallationCapabilities, type InstallationCapability,
+  acceptInstallationSnapshot, hasCapability, installationCapabilities, startInstallationCapabilities, subscribeInstallationCapabilities, type InstallationCapability,
 } from '@gugu/core/cloud/optionalServices'
+import { desktopFirstFrame } from '../../shared/first-frame'
 import { rendererLogger } from './log'
+
+export function takeHostCapabilities(): void {
+  const answer = desktopFirstFrame()?.installation
+  if (!answer) return
+  try {
+    acceptInstallationSnapshot(answer)
+  } catch {
+    rendererLogger('installation-capabilities').error({}, 'Could not read the host capability snapshot. The window will request its own answer.')
+  }
+}
 
 let started = false
 
-/** Every window reads the backend's capabilities once, on first use, retrying after a failure. */
+/** A window without a first-frame answer reads on first use, retrying after a failure. */
 function ensureCapabilitiesRead(): void {
   if (started) return
   started = true
