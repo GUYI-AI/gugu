@@ -71,6 +71,7 @@ import { hostCopy } from '../host-locale-store'
 import { hostText } from '../../shared/host-localization'
 import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
+import { processAlive } from '@gugu/session-core/exec'
 
 import { presentedRelayCredentials, proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
@@ -991,20 +992,10 @@ export async function sweepStalePlatformSettingsFiles(scope?: 'terminal', dataDi
     if (ofAnotherInstallation(tag, installation)) continue
     const owner = Number(pid)
     // 认不出 pid 的 = 旧命名(会话 id 哈希)留下的残留,那种名字这一版再也不会写出来,直接收掉。
-    if (Number.isInteger(owner) && owner > 0 && isProcessAlive(owner)) continue
+    if (Number.isInteger(owner) && owner > 0 && processAlive(owner)) continue
     await rm(join(tmpdir(), name), { force: true }).catch((error: unknown) => {
       log.error({ file: name, err: error }, '删除残留 platform settings 文件失败')
     })
-  }
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    // EPERM = 进程在,只是不归我们管 —— 也算活着,别删它的文件。
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
 }
 

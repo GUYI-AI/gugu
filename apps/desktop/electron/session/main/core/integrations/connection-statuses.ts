@@ -65,26 +65,24 @@ function connectionSource(integrationId: string): ConnectionSource {
   };
 }
 
-/**
- * 资源库那一页要的「每一家连没连上」—— **注册表里的每一家**,不只是 issue 系统(#7210)。
- * 此前这两问挂在 `issues.*` 上,只认 issue provider,于是不是 issue 系统的集成在资源库里根本画不出来。
- */
-export async function checkAllIntegrationConnections(): Promise<Record<string, ConnectionStatus>> {
+async function forEveryIntegration<T>(check: (source: ReturnType<typeof connectionSource>) => Promise<T>): Promise<Record<string, T>> {
   const settled = await Promise.all(
     integrationPluginRegistry.getAll().map(async (plugin) => {
       const id = plugin.metadata.id;
-      return [id, await checkSourceConnection(connectionSource(id))] as const;
+      return [id, await check(connectionSource(id))] as const;
     })
   );
   return Object.fromEntries(settled);
 }
 
-export async function checkConfiguredIntegrations(): Promise<Record<string, boolean>> {
-  const settled = await Promise.all(
-    integrationPluginRegistry.getAll().map(async (plugin) => {
-      const id = plugin.metadata.id;
-      return [id, await checkSourceConfigured(connectionSource(id))] as const;
-    })
-  );
-  return Object.fromEntries(settled);
+/**
+ * 资源库那一页要的「每一家连没连上」—— **注册表里的每一家**,不只是 issue 系统(#7210)。
+ * 此前这两问挂在 `issues.*` 上,只认 issue provider,于是不是 issue 系统的集成在资源库里根本画不出来。
+ */
+export function checkAllIntegrationConnections(): Promise<Record<string, ConnectionStatus>> {
+  return forEveryIntegration(checkSourceConnection);
+}
+
+export function checkConfiguredIntegrations(): Promise<Record<string, boolean>> {
+  return forEveryIntegration(checkSourceConfigured);
 }
