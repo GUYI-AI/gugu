@@ -73,7 +73,7 @@ export interface SessionCoordinatorDeps {
   loadPersistedSession: () => Promise<unknown>
   getPersistedSessionState: () => { bootCandidate: Session | null; warning: Error | null }
   commitPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
-  clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
+  clearPersistedSession: (session: Session, signal: AbortSignal, keepsLogin?: true) => Promise<void>
   clearClosedAccountCache?: (ownerId: string) => Promise<void>
   clearClosedOwnerMemory?: (ownerId: string) => void
   /** The link is up again (lib/connection): the sign-in may have expired meanwhile. */
@@ -373,24 +373,25 @@ export class SessionCoordinator {
     if (leave && !await leave(shown, shown)) return null
     // A renewal under way has retired the token it started with: it lands, and is kept, first.
     await this.refreshFlight?.settled
-    const session = this.snapshot.session
-    if (!session || session.user.id !== shown.user.id) return null
+    // The native host renews the login by itself (Android): what is stored may be newer than what this page holds.
+    await this.deps.loadPersistedSession()
+    const stored = this.deps.getPersistedSessionState().bootCandidate
+    const session = stored?.user.id === shown.user.id ? stored : this.snapshot.session
+    if (!session || this.snapshot.session?.user.id !== shown.user.id) return null
     this.nextGeneration(true)
     this.leaving = true
-    const back = async () => {
-      this.leaving = false
-      const work = sessionWork(this.nextGeneration(true), session)
-      await this.deps.commitPersistedSession(session, this.generationAbort.signal)
-      this.scheduleRefresh(session)
-      await this.setMirrorDesired(session, work)
-    }
     try {
-      await this.deps.clearPersistedSession(session, this.generationAbort.signal)
+      await this.deps.clearPersistedSession(session, this.generationAbort.signal, true)
     } catch (error) {
-      await back()
+      // What is stored stays and the page takes it again: ❌ nothing held here is written over it.
+      this.leaving = false
+      await this.restore()
       throw error
     }
-    return back
+    return async () => {
+      this.leaving = false
+      await this.acceptSession('TOKEN_REFRESHED', session, false, { generation: this.nextGeneration(true) })
+    }
   }
 
   logout(): Promise<{ success: boolean }> {
@@ -1118,7 +1119,7 @@ export const sessionCoordinator = new SessionCoordinator({
   loadPersistedSession: () => Promise.resolve(mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)),
   getPersistedSessionState: () => mainAuthSessionStorage.getState(),
   commitPersistedSession: (session, signal) => mainAuthSessionStorage.commit(session, signal),
-  clearPersistedSession: (session, signal) => mainAuthSessionStorage.remove(session, signal),
+  clearPersistedSession: (session, signal, keepsLogin) => mainAuthSessionStorage.remove(session, signal, keepsLogin),
   clearClosedAccountCache: async ownerId => {
     if (platform.kind === 'capacitor') {
       await closedPhoneOwnerQuiesceEntry.get()(ownerId)
