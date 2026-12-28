@@ -32,7 +32,6 @@ function record(value: unknown, operation: string): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-/** actor is supplied by the authenticated app or trusted MCP session, never a model argument. */
 /** An RPC's data, or its error with the SQLSTATE: a caller can tell a transient rollback (40P01) from a refusal. */
 export async function rpcData(response: ReturnType<GroupAdminRpcClient['rpc']>): Promise<unknown> {
   const { data, error } = await response
@@ -40,6 +39,7 @@ export async function rpcData(response: ReturnType<GroupAdminRpcClient['rpc']>):
   return data
 }
 
+/** actor is supplied by the authenticated app or trusted MCP session, never a model argument. */
 export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
   if (!actor.trim()) throw new Error('A group operation requires an explicit actor')
 
