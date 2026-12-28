@@ -1,1 +1,1 @@
-export { listenTo } from '@/lib/connection'
+export { listenAccount } from '@/lib/connection'
