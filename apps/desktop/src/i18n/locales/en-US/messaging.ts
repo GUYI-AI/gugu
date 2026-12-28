@@ -329,6 +329,7 @@ export default {
     "selectOriginal": "Choose the original file",
     "storageWarning": "Group file storage is almost full ({{used}} / {{limit}}).",
     "manageFiles": "Manage files",
+    "storageUnreadable": "Couldn’t read group file storage usage",
     "storageFull": "Group file storage is full ({{used}} / {{limit}}). New uploads are paused.",
 
     "fileUnavailable": "File unavailable right now",
