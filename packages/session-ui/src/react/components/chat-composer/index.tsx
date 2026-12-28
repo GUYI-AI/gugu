@@ -41,7 +41,6 @@ export type {
   CommandBehavior,
   ContextMentionProvider,
   PromptEditorRef,
-  RenderMentionIcon,
 } from '../prompt-editor/types';
 export type { ContextUsage } from './context-usage-indicator';
 export type { ComposerQueuedPrompt } from './queued-prompts-band';

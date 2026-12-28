@@ -46,5 +46,3 @@ export function appIdFromUrl(url: string): string | null {
   if (parsed.protocol !== `${APP_SCHEME}:`) return null;
   return isValidExtensionId(parsed.hostname) ? parsed.hostname : null;
 }
-
-export { networkHostMatches, networkHostAllowed } from './network-host';

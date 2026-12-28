@@ -33,20 +33,13 @@ import type { SessionRuntime, SessionView } from '@shared/core/sessions/sessions
 export type { InstallMethod, InstallOption } from '@gugu/session-core/deps';
 
 export {
-  readHostDependency,
-  readingFromStatus,
-  registryKey,
   resolveActiveInstallation,
   sameSelection,
-  sourceKey,
-  withCopyChoice,
   withRegistryChoice,
   type DependencyStatus,
   type InstallationReading,
   type HostDependencySelection,
   type Installation,
-  type InstallOverride,
-  type Provenance,
   type SelectedSource,
 } from '@gugu/session-core/deps/runtime/types';
 

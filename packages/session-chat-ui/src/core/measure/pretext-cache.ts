@@ -5,11 +5,8 @@
  * This module now exports:
  *   registerFontsReadyClear  — font-load hook; calls onCleared which should
  *                              invoke caches.clearTextMeasure() + remeasure.
- *   clearPretextInternalCaches — flush pretext's internal global caches (re-exported
- *                               for use from ChatCaches.clearTextMeasure).
  */
 
-export { clearCache as clearPretextInternalCaches } from '@chenglou/pretext';
 import type { FontConfig } from '@session-chat/core/config';
 
 const FONT_VARIANTS = [
