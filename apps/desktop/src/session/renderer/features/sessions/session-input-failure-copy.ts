@@ -1,10 +1,10 @@
-import { guguStartFailureText, safeFailureLine } from './gugu-reason';
+import { safeFailureLine } from './gugu-reason';
 import { getAgentInstallErrorPresentation } from '@renderer/features/settings/agents-page/agent-install';
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { describeSessionFailure, type SessionTranslate } from './stores/session-failure-message';
 import type { SessionFailure } from './stores/session-failure';
 
-/** Known startup diagnostics pick a repair. */
+/** Known startup diagnostics pick a repair; the failed start itself says its error as is (sessionStartFailureLine). */
 export function codexNeedsUpgrade(reason: unknown): boolean {
   return codexStartupKind(reason) === 'version';
 }
@@ -25,20 +25,21 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
 }
 
 /**
- * What a failed start says, for every engine: one line a person can act on, with what was raised kept behind 详情
- * (`details`). A Gugu-side reason or a repairable assistant file is already such a line and has no details.
+ * The line a failed start shows: the error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d,
+ * msg:54458bdc; shuxue 12-19: the error is shown as is). The condition row's own word says it could not start; nothing is
+ * put in front of the error. Only an error with no words falls back to the plain retry line.
  */
-export function sessionStartFailure(
-  error: { message: string; startupReason?: unknown; cause?: unknown }, translate: SessionTranslate, device: string | null = null, offline = false,
-): { text: string; details?: string } {
-  const message = error.message.trim();
-  const gugu = guguStartFailureText(message, translate, device, offline);
-  if (gugu) return { text: gugu };
-  const kind = codexStartupKind(error);
-  return {
-    text: kind && kind !== 'unknown' ? sessionStartupFailureCopy(error, translate) : translate('sessionError.startFailedRetry'),
-    ...(message ? { details: message } : {}),
-  };
+export function sessionStartFailureLine(error: { message: string }, translate: SessionTranslate): string {
+  return error.message.trim() || translate('sessionError.startFailedRetry');
+}
+
+/**
+ * The one failed start not shown as raised: it could not reach ChatGPT, which is said in words with what was raised behind
+ * 详情. null = any other failure.
+ */
+export function sessionStartUnreachable(error: { message: string; startupReason?: unknown; cause?: unknown }, translate: SessionTranslate,
+): { text: string; details: string } | null {
+  return codexStartupKind(error) === 'unreachable' ? { text: sessionStartupFailureCopy(error, translate), details: error.message.trim() } : null;
 }
 
 /** Creation errors are application failures, unlike raw failed-turn contents in the transcript. */

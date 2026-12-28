@@ -80,7 +80,7 @@ import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries'
 import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { hostEmitsInserts } from '@/lib/agents/hostEmitsInserts'
 import { useSessionLifeView } from './useSessionLifeView'
-import { useHostStartFailure } from './useHostStartFailure'
+import { heldByFailedStart, useHostStartFailure } from './useHostStartFailure'
 import { lifeAtRest, type LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
@@ -296,8 +296,9 @@ function useSessionComposerQueue(timeline: AgentWatchTimeline,
   const senderInputs = useQueuedSessionInputs(sessionId)
   const account = useSessionInputAccount()
   // A phone host draws no held message in its timeline: the page draws its rows from this view, so reads it at once.
+  const held = useMemo(() => heldByFailedStart(timeline.turns), [timeline.turns])
   const life = useSessionLifeView({ deviceId, local, phoneHost }, sessionId, hostReachable,
-    phoneHost || timeline.queuedPrompts.length > 0 || !!pendingFirstPrompt || senderInputs.length > 0)
+    phoneHost || held || timeline.queuedPrompts.length > 0 || !!pendingFirstPrompt || senderInputs.length > 0)
   const draftKey = `${account}/${deviceId}/${sessionId}`
   // The waiting messages are their host's (queued on another surface, or held by a stop); every change goes to it.
   // This surface queues none of its own: a send while the agent works goes in now.

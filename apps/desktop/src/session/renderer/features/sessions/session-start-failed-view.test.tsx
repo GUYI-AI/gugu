@@ -128,8 +128,6 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  const raised = () => container!.querySelector('details pre')?.textContent;
-
   it('still names what happened when the model list is not there', async () => {
     invoke.mockReset().mockRejectedValue(new Error('offline'));
     await render(<SessionStartFailedView failure={failure} onRetry={() => {}} providerId="codex" />);
@@ -159,8 +157,9 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  // #4657 咕咕以外(harness 起不来)不带原因码:说一句能照做的话 + 重试,原话收进「详情」,路径、会话 id 都不替换。
-  it("keeps the harness's own words, paths included, behind a closed details", async () => {
+  // #4657 咕咕以外(harness 起不来)不带原因码:递它的原话 + 重试。owner 12-02 msg:d7980b6d、msg:54458bdc:原话照原样,
+  // 路径、会话 id 都不替换。
+  it("passes on the harness's own words as they were raised, paths included", async () => {
     const onRetry = vi.fn();
     const message = 'spawn codex ENOENT at /Users/someone/.local/bin/codex\n    at ChildProcess._handle';
     await render(
@@ -173,12 +172,25 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     );
     expect(container!.querySelector('[data-reason="harness"]')).not.toBeNull();
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe(translateSessionMessage('sessionError.startFailedRetry'));
-    expect(container!.querySelector('details')!.open).toBe(false);
-    expect(raised()).toBe(message);
+    expect(detail).toBe(message);
     expect(container!.querySelector('[data-testid="session-start-switch-model"]')).toBeNull();
     act(() => button('session-start-retry').click());
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a start that could not reach ChatGPT, with what was raised closed under Details', async () => {
+    const message = 'workspace routing discovery timed out\ncode=-32603';
+    await render(
+      <SessionStartFailedView
+        failure={{ ...failure, message }}
+        onRetry={() => {}}
+        providerId="codex"
+        onSwitchModel={() => {}}
+      />
+    );
+    expect(container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent).toBe('Could not connect to ChatGPT. Check your network and try again.');
+    expect(container!.querySelector('details')?.open).toBe(false);
+    expect(container!.querySelector('details pre')?.textContent).toBe(message);
   });
 
   it("keeps the session id the error names", async () => {
@@ -192,8 +204,7 @@ describe('SessionStartFailedView — the model needs a membership', () => {
       />
     );
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe(translateSessionMessage('sessionError.startFailedRetry'));
-    expect(raised()).toBe(message);
+    expect(detail).toBe(message);
   });
 });
 

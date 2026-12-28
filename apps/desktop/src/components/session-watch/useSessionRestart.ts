@@ -4,18 +4,14 @@ import { lifeIsStarting, startPhase, type LifeView } from '@/session/shared/core
 import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
-import { sessionStartFailure } from '@renderer/features/sessions/session-input-failure-copy'
-import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { machineRpc } from './sessionpage-rpc'
 import { recoverTimelineRead } from './timeline-read-recovery'
 
 type RestartAttempt = { key: string; afterVersion: number }
 
 /** Restart is the desktop's existing host action; only its lifecycle, never a local timer, says Starting. */
-export function useSessionRestart({ deviceId, projectId, sessionId, missing, online, local, machine, onReady }: {
+export function useSessionRestart({ deviceId, projectId, sessionId, missing, online, local, onReady }: {
   deviceId: string; projectId: string; sessionId: string; missing: boolean; online: boolean; local: boolean
-  /** The name of the other computer it runs on; null = this one. */
-  machine: string | null
   onReady(): void | Promise<void>
 }) {
   const key = `${deviceId}:${sessionId}:${local}`
@@ -82,8 +78,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     return () => { active = false; recoveryAbort.abort(); clearTimeout(timer) }
   }, [attempt, key, deviceId, sessionId, online, local])
 
-  const start = async (fresh: boolean) => {
-    if (inFlight.current?.key === key || !online || (fresh && eligible !== key)) return
+  const start = async () => {
+    if (inFlight.current?.key === key || !online || eligible !== key) return
     const afterVersion = view?.key === key ? view.value.version : baseline.current?.key === key ? baseline.current.version : 0
     const request = { key, afterVersion }
     inFlight.current = request
@@ -91,10 +87,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     setBusy(key); setError(null); setView(null)
     try {
       const host = machineRpc(deviceId, local)
-      if (fresh) {
-        await host.sessions.restartSession(projectId, sessionId)
-        restarted.current = request
-      } else await host.sessions.lifeStart(sessionId, 'retry')
+      await host.sessions.restartSession(projectId, sessionId)
+      restarted.current = request
     } catch (cause) {
       // Once the host has progressed, its lifecycle settles this attempt even if the RPC acknowledgement is lost.
       if (current.current === key && inFlight.current === request && observed.current !== request) {
@@ -108,7 +102,6 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     }
   }
   const life = view?.key === key ? view.value : null
-  const failed = life?.failure ? sessionStartFailure(life.failure, translateSessionMessage, machine) : null
   const starting = startPhase(life)
   const head = life && starting ? hostHeadRow(life) : undefined
   const pendingPrompt: PendingPrompt | null = head?.going
@@ -119,9 +112,9 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     busy: busy === key || (attempt?.key === key && life?.kind !== 'failed'),
     refreshing: attempt?.key === key && life?.kind === 'ready',
     pendingPrompt,
-    // A failed start says the same line as the desktop chat panel; what was raised is behind 详情 on the conversation's row.
-    error: error?.key === key ? error.message : failed?.text ?? null,
-    startFresh: () => start(true),
-    retry: life?.kind === 'failed' ? () => start(false) : null,
+    // What this page's own restart call raised. A start the host holds as failed is the conversation's row
+    // (useHostStartFailure), ❌ said a second time here.
+    error: error?.key === key ? error.message : null,
+    startFresh: start,
   }
 }

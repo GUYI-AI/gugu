@@ -1,6 +1,6 @@
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-/** What a failed start raised, closed until asked for (`sessionStartFailure`). */
+/** What a failed start raised, closed until asked for (`sessionStartUnreachable`). */
 export function StartFailureDetails({ details }: { details: string }) {
   const { translate } = useSessionMessages();
   return (

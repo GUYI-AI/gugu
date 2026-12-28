@@ -13,7 +13,7 @@ import { redactAll, redactSecrets } from '@gugu/session-shared/logger'
 import { deliveryDisclosureMessage } from '@gugu/core/local/agent/agentInboxReader'
 import { agentFailureReason } from '@gugu/core/shared/agentQuotaReason'
 import { startFailureMessage } from '../../../packages/session-runtime/src/acp-agents/runtime/start-failure-message'
-import { sessionStartFailure } from '../../../apps/desktop/src/session/renderer/features/sessions/session-input-failure-copy'
+import { sessionStartFailureLine } from '../../../apps/desktop/src/session/renderer/features/sessions/session-input-failure-copy'
 import { guguReasonText } from '../../../apps/desktop/src/session/renderer/features/sessions/gugu-reason'
 import type { GuguCatalogReason } from '@gugu/session-core/session-record/contract'
 import { failureWords } from '../../../apps/desktop/src/lib/failureWords'
@@ -76,11 +76,11 @@ it('names the Gugu credits refusal whether the gateway carries its code as `code
 
 describe('an engine that will not start or dies says why, as it said it', () => {
   it.each(said('session').map(c => [c.id, c] as const))('%s', (_, c) => {
-    // The runtime says where the start stopped and how long it waited, then the engine's error; the row's details keep that.
+    // The runtime says where the start stopped and how long it waited, then the engine's error; the condition row says that.
     const progress = { stage: 'opening-session' as const, since: 1000, startedAt: 800, executable: '/usr/local/bin/claude' }
     const raised = startFailureMessage({ type: 'spawn_failed', message: c.raw }, progress, false, 1200)
     expect(raised.endsWith(`: ${c.raw}`), raised).toBe(true)
-    expect(sessionStartFailure({ message: raised }, key => key).details).toBe(raised.trim())
+    expect(sessionStartFailureLine({ message: raised }, key => key)).toBe(raised.trim())
     const { outcome } = classifyTurnFailure({ at: 'connection-lost', failure: { kind: 'adapter-exit', exitCode: 1, signal: null, message: c.raw } })
     expect(outcome.kind === 'error' && outcome.detail).toBe(redactSecrets(c.raw.trim()))
   })

@@ -4,7 +4,7 @@ import { syncingCachedTimeline } from '@/components/session-watch/session-stream
 import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
-import { sessionStartFailure } from '../session-input-failure-copy';
+import { sessionStartFailureLine, sessionStartUnreachable } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
@@ -99,7 +99,7 @@ import {
   refreshPlatformModelCatalogs,
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions } from '@renderer/features/sessions/gugu-reason';
+import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions, startFailureText } from '@renderer/features/sessions/gugu-reason';
 import { askPlatformAgain } from '@renderer/features/sessions/platform-retry';
 import { guguReasonOf, type SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -528,19 +528,20 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             actions: [retry],
           };
         default: {
-          // 咕咕这一侧的失败按原因表说、给原因表的按钮(#7103);咕咕以外的(harness / provider)说一句能照做的话,
-          // 原话收进「详情」(`sessionStartFailure`)。
+          // 咕咕这一侧的失败按原因表说、给原因表的按钮(#7103);咕咕以外的(harness / provider)认得的给修法,认不得的
+          // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
-          const failed = sessionStartFailure(error, translate, machine && machineLabel(machine), machineOffline);
-          const text = reason && reason !== 'key-unreadable'
-            ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : failed.text;
+          const unreachable = sessionStartUnreachable(error, translate);
+          const text = reason === 'key-unreadable' ? startFailureText(error.message, translate, machine && machineLabel(machine), machineOffline)
+            : reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null)
+              : unreachable?.text ?? sessionStartFailureLine(error, translate);
           // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
           // failure row says (its label); the generic line moves to the detail.
           const explanation = 'explanation' in error && error.explanation
             ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
             : null;
-          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, raw: failed.details, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, raw: unreachable?.details, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {

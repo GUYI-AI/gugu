@@ -19,15 +19,16 @@ import {
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
 import {
   failureReason,
+  startFailureText,
   guguReasonCopy,
   guguReasonText,
   reasonActions,
   type GuguReasonButton,
 } from './gugu-reason';
+import { sessionStartUnreachable } from './session-input-failure-copy';
+import { StartFailureDetails } from './start-failure-details';
 import { runningPlatformModelId } from '@renderer/features/sessions/session-config/platform-model-selection';
 import { openMembershipPage } from '@renderer/features/sessions/session-config/use-composer-model-options';
-import { sessionStartFailure } from './session-input-failure-copy';
-import { StartFailureDetails } from './start-failure-details';
 
 const BUTTON_TEST_IDS: Record<GuguReasonButton['kind'], string> = {
   'retry': 'session-start-retry',
@@ -95,7 +96,7 @@ function PreviousTerminal({ failure, onRetry }: { failure: SessionStartupFailure
   return (
     <>
       <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
-        {state === 'stopped' ? translate('sessionError.previousTerminalStopped') : sessionStartFailure(failure, translate).text}
+        {state === 'stopped' ? translate('sessionError.previousTerminalStopped') : startFailureText(failure.message, translate)}
       </p>
       {state === 'failed' && <p role="alert">{translate('acpFailure.stop')}</p>}
       <div className="flex items-center gap-2">
@@ -158,7 +159,7 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
   const buttons = reason === 'key-unreadable' && offline ? [] : reasonActions(reason ?? 'service-unavailable', {
     retry: onRetry, switchModel: onSwitchModel, openModelSettings: () => openShellSettings('model', undefined, machine),
   }, translate);
-  const said = sessionStartFailure(failure, translate, machine && machineLabel(machine), offline);
+  const unreachable = sessionStartUnreachable(failure, translate);
   return (
     <div
       className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3"
@@ -176,9 +177,9 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
       ) : (
         <>
           <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
-            {said.text}
+            {unreachable?.text ?? startFailureText(failure.message, translate, machine && machineLabel(machine), offline)}
           </p>
-          {said.details && <StartFailureDetails details={said.details} />}
+          {unreachable && <StartFailureDetails details={unreachable.details} />}
         </>
       )}
       {reason !== 'previous-terminal' && <FailureButtons buttons={buttons} retrying={failure.retrying} />}
