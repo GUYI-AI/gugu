@@ -41,8 +41,18 @@ function Mine({ data, onBack, onBuy, onNewAgent, onOpenAgent }: {
   return <ManagePage data={data} onBack={onBack} onNewAgent={onNewAgent} onOpenAgent={onOpenAgent} />
 }
 
-export function CloudComputerPane({ onNewAgent, onOpenAgent }: Props) {
+function LoadFailure({ reading }: { reading: ReturnType<typeof useMyCloudComputer> | ReturnType<typeof useCloudComputer> | null }) {
   const { t } = useTranslation('cloudComputers')
+  const error = reading && refreshFailure(reading)
+  return (
+    <div className="p-4">
+      <ReadFailed kind="page" message={t('loadFailed')} advice={error ? messageForUser(error) : undefined}
+        onRetry={(reading && retryOf(reading)) ?? (() => cloudComputer.refresh())} />
+    </div>
+  )
+}
+
+export function CloudComputerPane({ onNewAgent, onOpenAgent }: Props) {
   const billingReading = useMyCloudComputer()
   const cloudReading = useCloudComputer()
   const paying = usePayingCloudComputer()
@@ -57,16 +67,7 @@ export function CloudComputerPane({ onNewAgent, onOpenAgent }: Props) {
   useEffect(() => { if (page === 'mine') void cloudComputerUsage.refresh() }, [page])
 
   const failed = refreshFailure(billingReading) ? billingReading : refreshFailure(cloudReading) ? cloudReading : null
-  const error = failed && refreshFailure(failed)
-  const notOpen = cloud?.available === false
-  if (failed || notOpen) {
-    return (
-      <div className="p-4">
-        <ReadFailed kind="page" message={t('loadFailed')} advice={error ? messageForUser(error) : undefined}
-          onRetry={(failed && retryOf(failed)) ?? (() => cloudComputer.refresh())} />
-      </div>
-    )
-  }
+  if (failed || cloud?.available === false) return <LoadFailure reading={failed} />
   if (!billing || !snapshot) return <div className="p-4"><Unknown className="h-24 w-full" /></div>
 
   const view = cloudComputerView(billing.mine, snapshot, paying)
