@@ -171,7 +171,11 @@ function lifecycleOf(had: ReturnType<typeof installedAs>, stop: Operation['stop'
   return stop === 'too_large' || had === 'taken' ? null : { kind: 'get' }
 }
 
-function skillFacts(detail: MarketSkillDetail, language: string, translate: Translate) {
+function skillFacts(detail: MarketSkillDetail | undefined, language: string, translate: Translate) {
+  if (!detail) {
+    return (['skillMarket.factInstalls', 'apps.factUpdated', 'skillMarket.factChecks'] as const)
+      .map(key => ({ caption: translate(key), value: <Unknown className="w-12" /> }))
+  }
   const passed = checksPassed(detail)
   return [
     ...(detail.installs !== null ? [{ value: compact(detail.installs, language), caption: translate('skillMarket.factInstalls') }] : []),
@@ -196,11 +200,12 @@ function StopBanner({ detail, stop }: { detail: MarketSkillDetail; stop: Operati
 
 /** Keep the identity visible and reserve the places that depend on the detail response. */
 function SkillPlaceholder({ id }: { id: string }) {
+  const { translate, locale } = useSessionMessages()
   const source = id.split('/').slice(0, 2).join('/')
   const name = id.split('/')[2]!
   return <>
     <header className="mk-dh">
-      <AppProductHeader name={name} publisher={source} facts={[]} icon={<SkillFace hero skill={{ name, source }} />}
+      <AppProductHeader name={name} publisher={source} facts={skillFacts(undefined, locale, translate)} icon={<SkillFace hero skill={{ name, source }} />}
         links={<><Out href={`https://github.com/${source}`}>GitHub</Out><Out href={`https://skills.sh/${id}`}>skills.sh</Out></>}>
         <div className="mk-acts"><Unknown className="h-10 w-32" /></div>
       </AppProductHeader>
