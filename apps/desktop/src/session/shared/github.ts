@@ -19,12 +19,6 @@ export interface GitHubAccountSummary {
   isDefault: boolean;
 }
 
-export type GitHubAccountState = {
-  connected: boolean;
-  accounts: GitHubAccountSummary[];
-  defaultAccountId: string | null;
-};
-
 export type GitHubSetDefaultAccountResponse =
   | { success: true; account: GitHubAccountSummary }
   | { success: false; error: string };
