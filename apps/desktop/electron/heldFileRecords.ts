@@ -34,7 +34,9 @@ async function readRecords(env: NodeJS.ProcessEnv): Promise<Records> {
   return {}
 }
 
-// One write queue for the file: read-modify-write in order, so one writer never drops another's record.
+// One write queue per process: read-modify-write in order, so one writer never drops another's record. The window and
+// the account's process both keep an account's records; each write is atomic, and a record the other overwrites is a
+// miss of this cache, which the next lookup writes again (no disk lock: state/fileLocks.ts).
 let writeQueue: Promise<void> = Promise.resolve()
 function mutateRecords(env: NodeJS.ProcessEnv, mutate: (records: Records) => boolean): Promise<void> {
   const next = writeQueue.then(async () => {

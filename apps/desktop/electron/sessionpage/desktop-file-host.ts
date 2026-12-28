@@ -10,6 +10,7 @@ import { egress } from '@gugu/core/shared/egress'
 import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
 import { systemOnline } from '../foundation/egress/system-online'
 import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
+import { accountHomeEnv } from '../account-closure/service'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
 import { rendererImagePreview, rendererMarkPicture } from '../imagePreview'
@@ -28,7 +29,8 @@ import { platformAudioTranscription } from './sessionpage-platform-transcription
 import { platformVideoGeneration } from './sessionpage-platform-video'
 import { nodeDrawAiMark } from './ai-image-label'
 import { platformImageGeneration } from './sessionpage-platform-image'
-import { dataPath, homePath } from '@gugu/core/local/state/localData'
+import { dataPath } from '@gugu/core/local/state/localData'
+import { sessionDataDirFor } from '../../shared/session-layout'
 
 export function installDesktopFileHost({
   readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
@@ -49,7 +51,12 @@ export function installDesktopFileHost({
   const desktopFiles = createDesktopFileAccess({ auth: readAuth, accountProcessDevice, tempRoot: remoteFileTempRoot, downloads,
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
-    deviceStore: homePath(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+    // @@@kept-files-account-home - A window publishes what the person sends as the account's device, and the account's
+    // process is what answers other devices for it, from its own home: the kept copies and their records go there.
+    accountEnv: accountProcessDevice
+      ? accountId => accountHomeEnv(sessionDataDirFor(app.getPath('userData'), accountId))
+      : () => process.env,
+    home: resolveGuguHome(process.env),
     settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
   })
   // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
