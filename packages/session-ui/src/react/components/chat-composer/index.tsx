@@ -1056,8 +1056,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       disabled={disabled}
       searchPlaceholder={translate('common.search')}
       className={cx('gg-composer-permission-trigger', permissionModeIsFirst && styles.permissionModeTrigger)}
-      // A footer carries a sentence, which the four short names do not need room for.
-      contentStyle={{ minWidth: permissionMenuFooter ? '18rem' : '12rem' }}
+      contentStyle={{ minWidth: '12rem' }}
       openRequest={permissionMenuOpenRequest}
       // 权限键不画下拉箭头:ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
       hideChevron

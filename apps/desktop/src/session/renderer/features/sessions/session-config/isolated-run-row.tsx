@@ -1,4 +1,5 @@
 import { Switch } from '@/components/ui/Switch';
+import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { translateSessionMessage as translate } from '@renderer/localization/locale-store';
 
 /**
@@ -8,18 +9,15 @@ import { translateSessionMessage as translate } from '@renderer/localization/loc
 export function IsolatedRunRow({ on, onChange, disabled }: { on: boolean; onChange?: (on: boolean) => void; disabled?: boolean }) {
   const name = translate('composer.isolatedRun');
   return (
-    <div data-testid="isolated-run-row" className="flex flex-col gap-1 px-2 py-2 text-xs text-foreground-muted">
-      <div className="flex items-center justify-between gap-3">
+    <div data-testid="isolated-run-row" className="flex items-center justify-between gap-3 px-2 py-2 text-xs text-foreground-muted">
+      <span className="flex items-center gap-1">
         <span className="text-sm text-foreground">{name}</span>
-        {onChange
-          ? <Switch aria-label={name} checked={on} disabled={disabled} onCheckedChange={onChange} />
-          : <span>{translate(on ? 'composer.isolatedRunOn' : 'composer.isolatedRunOff')}</span>}
-      </div>
-      <p>{translate('composer.isolatedRunHint')}</p>
-      <details>
-        <summary className="cursor-pointer">{translate('composer.isolatedRunDetails')}</summary>
-        <p className="mt-1">{translate('composer.isolatedRunDetail')}</p>
-      </details>
+        <InfoTooltip label={translate('composer.isolatedRunDetails')} openOnHover={false} contentClassName="max-w-xs py-2"
+          content={<><p>{translate('composer.isolatedRunHint')}</p><p className="mt-1">{translate('composer.isolatedRunDetail')}</p></>} />
+      </span>
+      {onChange
+        ? <Switch aria-label={name} checked={on} disabled={disabled} onCheckedChange={onChange} />
+        : <span>{translate(on ? 'composer.isolatedRunOn' : 'composer.isolatedRunOff')}</span>}
     </div>
   );
 }
