@@ -312,7 +312,7 @@ export default defineConfig({
         test: {
           name: 'gugu',
           ...unitModuleCache,
-          ...sharedWorker('tests/support/setup.ts', runProgramFromSource),
+          ...sharedWorker('tests/support/setup.ts', runProgramFromSource, resolve(__dirname, 'tests/support/signed-out-auth.ts')),
           environment: 'node',
           // 收 .tsx:只收 .ts 会把每个 React 用例逼成 createElement 写法,而
           // `createElement(C, props, children)` 的三参重载绕过 props 类型 ——
@@ -409,6 +409,7 @@ export default defineConfig({
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-node-setup.ts'),
             runProgramFromSource,
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'),
+            resolve(__dirname, 'tests/support/signed-out-auth.ts'),
           ),
           include: [
             'apps/desktop/electron/session/**/*.test.ts',
@@ -548,7 +549,7 @@ export default defineConfig({
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
             ...SCROLLBARS_SHOWN,
           ]),
-          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts', 'tests/support/browser-keyboard-inset-guard.ts'],
+          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts', 'tests/support/browser-keyboard-inset-guard.ts', 'tests/support/signed-out-auth.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.test.{ts,tsx}'],
         },
       },

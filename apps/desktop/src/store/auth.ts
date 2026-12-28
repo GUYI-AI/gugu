@@ -24,14 +24,12 @@ interface AuthContextValue {
   logout: () => Promise<{ success: boolean }>
 }
 
-export const AuthContext = createContext<AuthContextValue>({
-  user: null,
-  loading: true,
-  status: 'boot-restoring',
-  updateUser: () => {},
-  logout: async () => ({ success: false }),
-})
+export const AuthContext = createContext<AuthContextValue | null>(null)
 
+/** Throws outside an AuthProvider: a "nobody is signed in" default reads as an answer, and a tree without one silently
+ * behaved as signed out. */
 export function useAuth(): AuthContextValue {
-  return useContext(AuthContext)
+  const auth = useContext(AuthContext)
+  if (!auth) throw new Error('useAuth: no AuthProvider above this component; every React root wraps its tree in one')
+  return auth
 }
