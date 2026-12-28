@@ -72,6 +72,27 @@ export async function readMaxClientVersion(onError: (error: unknown) => void, fe
   }
 }
 
+function publishCapabilities(value: InstallationCapabilities): void {
+  known = value
+  for (const listener of [...listeners]) listener()
+}
+
+/** A copy of the current process's answer for a window opening on the same installation. Never persisted. */
+export type InstallationSnapshot = { server: string; release: string; capabilities: string[] }
+
+export function installationSnapshot(): InstallationSnapshot | null {
+  if (!known) return null
+  const url = new URL(getSupabaseUrl())
+  if (url.username || url.password || url.search || url.hash) return null
+  return { server: url.href, release: known.release, capabilities: [...known.capabilities] }
+}
+
+/** A window that already started its own read keeps it, even if the host answered first. */
+export function acceptInstallationSnapshot(snapshot: InstallationSnapshot): void {
+  if (known || reading || snapshot.server !== new URL(getSupabaseUrl()).href) return
+  publishCapabilities(parseInstallationCapabilities(snapshot))
+}
+
 /** Reads this installation's capabilities once; concurrent callers share one request, a failure lets the next retry. */
 export function loadInstallationCapabilities(fetchImpl: CapabilitiesFetch = overEgress): Promise<InstallationCapabilities> {
   if (known) return Promise.resolve(known)
@@ -81,8 +102,7 @@ export function loadInstallationCapabilities(fetchImpl: CapabilitiesFetch = over
   promise.then(value => {
     if (reading !== promise) return
     reading = null
-    known = value
-    for (const listener of [...listeners]) listener()
+    publishCapabilities(value)
   }, () => { if (reading === promise) reading = null })
   return promise
 }

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   tried: new Set<string>(),
   provision: vi.fn(async () => ({ guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve() })),
 }));
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: async () => {} }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('no test database'); return mocks.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));

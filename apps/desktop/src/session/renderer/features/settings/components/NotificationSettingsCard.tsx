@@ -48,7 +48,7 @@ function AppNotificationPermissions() {
   // What is installed not known yet: one row's placeholder under the heading (❌ the section absent, then inserted).
   if (installed.state === 'unknown') {
     return <SettingsGroup title={translate('notifications.apps')}>
-      <SettingsRow title={<Unknown className="w-24" />} control={<Unknown className="h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />} />
+      <SettingsRow title={<Unknown className="w-24" />} control={<Unknown className="gg-settings-compact-placeholder h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />} />
     </SettingsGroup>;
   }
   const listed = installed.state === 'value' ? installed.value : null;
@@ -62,7 +62,7 @@ function AppNotificationPermissions() {
         checked={!revoked.value[app.id]?.includes('notifications')}
         disabled={pending[app.id]}
         onCheckedChange={(checked) => { void grant(app.id, checked); }}
-      /> : <Unknown className="h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />} />;
+      /> : <Unknown className="gg-settings-compact-placeholder h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />} />;
     })}
     {(error ?? readError) && <SettingsNote tone="danger">{error ?? readError}</SettingsNote>}
   </SettingsGroup>;

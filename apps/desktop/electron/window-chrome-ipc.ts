@@ -5,6 +5,7 @@ import { hostCopy, hostLocaleInstalled } from './host-locale-store'
 import { createLogger } from './lib/logger'
 import { runWindowMenuCommand } from './window-menu-commands'
 import { DEVICE_PREFERENCES_READ_CHANNEL, DEVICE_PREFERENCES_WRITE_CHANNEL, WINDOW_SETTINGS_CHANNEL } from '../shared/device-preferences'
+import { installationSnapshot } from '@gugu/core/cloud/optionalServices'
 import { FIRST_FRAME_CHANNEL, type FirstFrameAnswer, type FirstFrameRequest } from '../shared/first-frame'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { isWindowMenuCommand } from '../shared/window-menu-commands'
@@ -125,7 +126,10 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   // move of the old preference keys. The window loads after the session page module (loadMainWindowContents), so it is
   // there; a failure is logged and answered with null (and nothing settled).
   ipcMain.on(FIRST_FRAME_CHANNEL, (event, request: FirstFrameRequest) => {
-    const answer: FirstFrameAnswer = { devicePreferences: null, settled: [] }
+    const answer: FirstFrameAnswer = {
+      devicePreferences: null, settled: [],
+      installation: event.sender === state.mainWindow?.webContents ? installationSnapshot() : null,
+    }
     try {
       const preferences = state.emdashBridgeModule?.answerDevicePreferences(request.storedPreferences)
       if (preferences) Object.assign(answer, preferences)

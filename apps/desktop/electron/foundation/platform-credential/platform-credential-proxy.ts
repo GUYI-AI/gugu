@@ -27,7 +27,7 @@ export interface CredentialProxyOptions {
   credentialHeaders?: (token: string) => Record<string, string>
   maxRequestBytes?: number
   /** Rewrites the whole request body once, before the first send (a replay reuses the result). Only a rewrite reads it whole. */
-  body?: (raw: Buffer<ArrayBuffer>) => Buffer<ArrayBuffer>
+  body?: (raw: Buffer<ArrayBuffer>) => Buffer<ArrayBuffer> | Promise<Buffer<ArrayBuffer>>
   refreshForbidden?: boolean
   refusal?: (status: number, retried: boolean) => Promise<{ code: string; reason_code?: string; message: string } | null>
   refusalError?: (error: unknown) => { code: string; reason_code?: string; message: string } | null
@@ -180,7 +180,7 @@ export async function proxyPlatformCredentialRequest(
       const diverted = await options.divert(await body.whole())
       if (diverted) options = { localOnlyHeaders: options.localOnlyHeaders, warn: options.warn, ...diverted }
     }
-    if (options.body) body.replace(options.body(await body.whole()))
+    if (options.body) body.replace(await options.body(await body.whole()))
   } catch (error) {
     if (!(error instanceof RequestTooLarge)) throw error
     response.writeHead(413).end()

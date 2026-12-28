@@ -333,8 +333,11 @@ export class OpencodeServeSession {
   private sse: http.ClientRequest | null = null
   private disposed = false
   private busy = false
-  /** What a status answer may settle: each busy frame starts a new one. Null from a prompt's POST to the next busy frame. */
+  /** What a status answer may settle: each busy frame starts a new one. Null from a prompt's POST to the next busy
+   * frame. Losing the stream lifts that once every POST has been answered: the busy frame still owed may be lost with
+   * it, so the next subscription asks. An unanswered prompt may not have started, and must not be read as ended. */
   private turn: object | null = {}
+  private unansweredPrompts = 0
   /** Waiters for the next terminal turn signal (idle → resolve, error → reject), created before each POST. */
   private turnWaiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = []
   /** Waiters for the next busy transition (turn-start confirmation). */
@@ -507,10 +510,11 @@ export class OpencodeServeSession {
     this.turn = null
     const turnStarted = wasBusy ? Promise.resolve() : this.awaitBusy(this.turnStartTimeoutMs)
 
+    this.unansweredPrompts += 1
     const status = await this.postJson(`/session/${providerSessionId}/prompt_async`, {
       ...(currentAgent ? { agent: currentAgent } : {}),
       parts: [{ type: 'text', text }],
-    })
+    }).finally(() => { this.unansweredPrompts -= 1 })
     if (status < 200 || status >= 300) {
       throw new Error(`opencode serve: prompt_async returned ${status}, expected 2xx`)
     }
@@ -648,6 +652,7 @@ export class OpencodeServeSession {
       // /event would be asked again at once, forever.
       res.on('close', () => {
         if (this.disposed) return
+        if (!this.unansweredPrompts) this.turn ??= {}
         serveLogger().warn({ port: this.port, status: res.statusCode }, 'opencode serve /event stream ended')
         this.noticeBackendGone()
         if (res.statusCode === 200 && this.isAlive()) this.connectEventStream()

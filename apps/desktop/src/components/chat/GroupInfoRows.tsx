@@ -10,6 +10,8 @@ import { AliasInput } from '../contacts/AliasInput'
 import { DetailsRow } from '../details/DetailsParts'
 import { updateDisplayAlias } from '../../lib/displayOverrides'
 import { useAuth } from '../../store/auth'
+import { useContactsStore } from '../../store/contactsContext'
+import { useAliasTarget } from '../../hooks/useDirectoryAliases'
 import { useChatFolderName } from './chatFolderName'
 import { GroupAddMenu, TopicAddButton } from './GroupAddMenu'
 import { SettingsNavRow } from './groupSettingsUi'
@@ -136,7 +138,6 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
 
 /** My private alias for a group: the same field a person's or an agent's card has, as a row of the group's details. */
 export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile?: boolean }) {
-  const { t } = useTranslation('contacts')
   const { user } = useAuth()
   const { setAlias } = useChatStore('setAlias')
   const save = async (alias: string) => {
@@ -144,18 +145,32 @@ export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile
     await updateDisplayAlias(user.id, { kind: 'group', id: chat.id }, alias)
     setAlias({ chatId: chat.id }, alias || null)
   }
-  // key: a draft never carries over to the next group. The row's value in its own look, as wide as its text; the pencil
+  // key: a draft never carries over to the next group.
+  return <AliasRow key={chat.id} alias={chat.alias} onSave={save} mobile={mobile} testId="group-alias" />
+}
+
+/** My private alias for the other person of a private chat, on that chat's details. A friend or colleague only. */
+export function PersonAliasRow({ personId, mobile = false }: { personId: string | null; mobile?: boolean }) {
+  const { updateContactAlias } = useContactsStore()
+  const person = useAliasTarget(personId)
+  if (!person) return null
+  return <AliasRow key={person.id} alias={person.alias} onSave={(alias) => updateContactAlias(person.id, alias)} mobile={mobile} testId="dm-alias" />
+}
+
+function AliasRow({ alias, onSave, mobile, testId }: { alias: string | null | undefined; onSave: (alias: string) => Promise<void>; mobile: boolean; testId: string }) {
+  const { t } = useTranslation('contacts')
+  // The row's value in its own look, as wide as its text; the pencil
   // sits where the other rows' chevron does (the input's tint padding takes the gap), so the values end on one edge,
   // and text-end keeps that edge where field-sizing is missing. A label: clicking the pencil edits; on a phone it
   // reaches the row's full tap height.
   const input = (
     <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 w-full justify-end gap-2 py-3' : 'gap-1'}`}>
-      <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
+      <AliasInput data-testid={`${testId}-input`} aria-label={t('profile.alias')} alias={alias} onSave={onSave}
         className={`-mx-1 max-w-full px-1 py-px text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'gg-room-alias-input text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
       <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)]`} />
     </label>
   )
   return mobile
-    ? <SettingsNavRow title={t('profile.alias')} testId="group-alias-row" value={input} />
-    : <DetailsRow icon={<Tag />} label={t('profile.alias')} testId="group-alias-row" end={input} />
+    ? <SettingsNavRow title={t('profile.alias')} testId={`${testId}-row`} value={input} />
+    : <DetailsRow icon={<Tag />} label={t('profile.alias')} testId={`${testId}-row`} end={input} />
 }

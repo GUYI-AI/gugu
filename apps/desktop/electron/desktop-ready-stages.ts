@@ -206,7 +206,14 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     let sessionHostBoot: Promise<void> | undefined
     // The account's process is this computer's session host: the window answers only what is its own.
     if (emdash && !SERVER_MODE) {
-      emdash.bootWindowHost(ipcMain)
+      try {
+        emdash.bootWindowHost(ipcMain)
+      } catch (error) {
+        // A partition folder that could not be renamed stops the start: say so, the next one tries again.
+        createLogger('window').error({ err: error }, 'FAILED to boot the window host')
+        fatalSessionpageBoot(error)
+        return
+      }
       sessionpageReady.installWindowServices(emdash)
     }
     if (emdash && SERVER_MODE) {

@@ -34,7 +34,6 @@ import {
   classifyOpenFailure,
   createTunnelMachines,
   frpcSpawnProblem,
-  quotedOptionPath,
   tunnelSshTarget,
   upsertKnownHost,
   tunnelHostAlias,
@@ -43,7 +42,7 @@ import { sshLinkArgs } from '../../../../apps/desktop/electron/server/ssh-link'
 import { asBroadcast, createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
 import { ensureGuguKey } from '../../../../apps/desktop/electron/server/ssh-key-install'
 import { sshBatchArgs } from '../../../../apps/desktop/electron/server/ssh-batch'
-import { buildForwardSshArgs } from '../../../../apps/desktop/electron/server/ssh-install/logic'
+import { buildForwardSshArgs, quotedOptionPath } from '../../../../apps/desktop/electron/server/ssh-install/logic'
 import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/shared/tunnel-machines'
 import { sshPathFailed } from '../../../../apps/desktop/shared/ssh-link'
 

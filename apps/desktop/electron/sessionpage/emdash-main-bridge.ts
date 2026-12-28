@@ -113,6 +113,8 @@ export {
   // 同 runEmdashExtensionAction 那条教训:漏在这张清单外只会在真有人跨机器时才炸。
   runRemoteSessionAction,
   sessionCallerFacts,
+  // A spawn for another computer asks this one's terminal switch before it leaves (local-session-actions.ts).
+  assertTerminalModeAllowed,
   localSessionIds,
   // 宿主的唤醒入口要读它:引擎进程在不在跑、归宿主还是 tmux(漏在这里只会在唤醒时才发现)。
   sessionProcess,
