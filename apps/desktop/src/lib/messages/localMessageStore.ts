@@ -342,11 +342,14 @@ async function loadAccountMessages(handle: ReturnType<typeof createIndexedDbHand
         const ranges: RangeRecord[] = []
         const tombstones: TombstoneRecord[] = []
         const overlays: OverlayRecord[] = []
-        // The existing `chat` index isn't unique; use the sequence index for a resumable unique cursor.
-        await readPages<MessageRecord>(db, 'messages', CHAT_SEQUENCE, range, 'next', row => { messages.push(row); return true })
-        await readPages<RangeRecord>(db, 'ranges', null, range, 'next', row => { ranges.push(row); return true })
-        await readPages<TombstoneRecord>(db, 'tombstones', null, range, 'next', row => { tombstones.push(row); return true })
-        await readPages<OverlayRecord>(db, 'overlays', null, range, 'next', row => { overlays.push(row); return true })
+        // The four scans are independent. Keep each page bounded and publish only the complete chat.
+        await Promise.all([
+          // The sequence index, unlike the chat index, has unique keys to resume from.
+          readPages<MessageRecord>(db, 'messages', CHAT_SEQUENCE, range, 'next', row => { messages.push(row); return true }),
+          readPages<RangeRecord>(db, 'ranges', null, range, 'next', row => { ranges.push(row); return true }),
+          readPages<TombstoneRecord>(db, 'tombstones', null, range, 'next', row => { tombstones.push(row); return true }),
+          readPages<OverlayRecord>(db, 'overlays', null, range, 'next', row => { overlays.push(row); return true }),
+        ])
         // Preserve the old primary-key tie order in the synchronous adapter.
         messages.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
         rows.fill(chatId, messages, ranges, tombstones, overlays)

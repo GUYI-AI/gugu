@@ -305,6 +305,56 @@ it.each(['departure', 'new view'])('rejects an older open after a concurrent %s,
   expect((await f.open().windows(f.a, [chatId], 10)).map(row => row.id)).toEqual(['fresh'])
 })
 
+it('starts all four cold chat reads before the first cursor answers', async () => {
+  const f = fixture()
+  const opened: string[] = []
+  let firstAnswer: string[] | undefined
+  const observe = (name: string, cursor: IDBRequest<IDBCursorWithValue | null>) => {
+    opened.push(name)
+    cursor.addEventListener('success', () => { firstAnswer ??= [...opened] }, { once: true })
+  }
+  const indexCursor = IDBIndex.prototype.openCursor
+  vi.spyOn(IDBIndex.prototype, 'openCursor').mockImplementation(function (this: IDBIndex, ...args) {
+    const cursor = indexCursor.apply(this, args)
+    if (f.own(this.objectStore.transaction.db) && this.name === 'chat_sequence') observe(this.objectStore.name, cursor)
+    return cursor
+  })
+  const storeCursor = FakeStore.prototype.openCursor
+  vi.spyOn(FakeStore.prototype, 'openCursor').mockImplementation(function (this: InstanceType<typeof FakeStore>, ...args) {
+    const cursor = storeCursor.apply(this, args)
+    if (f.own(this.transaction.db) && this.name !== 'access') observe(this.name, cursor)
+    return cursor
+  })
+  const cold = f.open()
+  await cold.ingest(f.a, batch(f.a, 'first'))
+  expect(firstAnswer?.sort()).toEqual(['messages', 'overlays', 'ranges', 'tombstones'])
+  await cold.ingest(f.a, batch(f.a, 'second'))
+  expect(opened).toHaveLength(4)
+})
+
+it('discards a partial cold read on abort and reloads all chat data for the next write', async () => {
+  const f = fixture()
+  await f.open().ingest(f.a, batch(f.a, 'original'))
+  const cold = f.open()
+  const before = await snapshot(f.factory, f.a)
+  const original = FakeStore.prototype.openCursor
+  const fault = vi.spyOn(FakeStore.prototype, 'openCursor').mockImplementation(function (this: InstanceType<typeof FakeStore>, ...args) {
+    const cursor = original.apply(this, args)
+    if (f.own(this.transaction.db) && this.name === 'overlays') {
+      cursor.addEventListener('success', () => this.transaction.abort(), { once: true })
+    }
+    return cursor
+  })
+  await expect(cold.ingest(f.a, batch(f.a, 'failed'))).rejects.toThrow('IndexedDB transaction aborted')
+  fault.mockRestore()
+  expect(await snapshot(f.factory, f.a)).toEqual(before)
+  const applied = await cold.ingest(f.a, { writes: [
+    { type: 'patch', chatId: 'room', id: 'original', fields: { delivery_status: 'read' } },
+  ] })
+  expect(applied).toMatchObject([{ type: 'put', message: { id: 'original', delivery_status: 'read' } }])
+  expect(await cold.hiddenIds(f.a, [{ chat_id: 'room', id: 'absent' }])).toEqual(['absent'])
+})
+
 it('reads bounded sequence pages across a cold durable store, preserving overlays and coverage', async () => {
   const f = fixture()
   const writer = f.open()
