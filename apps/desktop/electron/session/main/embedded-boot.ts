@@ -295,6 +295,7 @@ import '@main/app/app-scope' // load order only: used by ./boot-shutdown
 import '@main/core/sessions/session-events' // load order only: used by ./core/sessions/host-session-feeds
 import { type AgentEvent } from '@shared/core/agents/agentEvents'
 import { log } from '@main/lib/logger'
+import { adoptAccountCliTools } from './core/integrations/cli/cli-integrations'
 import '@main/lib/events' // load order only: used by ./boot-lifecycle
 import { sessionLife } from '@main/core/sessions/session-life'
 import '@main/core/sessions/session-life-creation' // load order only: used by ./agent-session-start
@@ -398,6 +399,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER, installAppBridgeRelay)
 
   await initializeSessionHostDatabase()
+  await adoptAccountCliTools((message, detail) => log.warn(message, detail))
   void encryptedAppSecretsStore.resealByWindow()
   installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just

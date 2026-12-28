@@ -55,6 +55,8 @@ export const HOME = {
   'agent-homes': 'computer',
   // The programs Gugu installs, one copy for every account and server (managed-agent-home.ts).
   agents: 'computer',
+  // Those command-line programs' own files (cli-tool-installer.ts); their sign-ins stay in `integration-tools`.
+  'connector-tools': 'computer',
   'auth.json': 'computer',
   'desktop-user-data-path': 'computer',
   'device-runtime-owner.json': 'computer',
