@@ -5,7 +5,7 @@ import { runProgram } from './run-program';
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 /** 剩余时间上限,口径同 `install-progress-meter.ts` 的同名常量。 */
 const MAX_PLAUSIBLE_ETA_SECONDS = 6 * 60 * 60;
-const BYTE_UNITS: Record<string, number> = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3 };
+const BYTE_UNITS: Record<string, number> = { B: 1, kB: 1e3, KB: 1e3, MB: 1e6, GB: 1e9, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3 };
 
 /**
  * Pinned mise's captured-stderr protocol, measured on v2026.9.12. Never invent a denominator.
@@ -28,8 +28,8 @@ export function miseProgress(line: string, elapsedMs: number): InstallProgressRe
     : /\bdownloading\b|\bfetching\b/.test(text) ? 'downloading'
     : /\bextracting\b|\binstalling\b|\bnode -v\b|\bnpm -v\b/.test(text) ? 'installing' : undefined;
   if (!phase) return undefined;
-  const bytes = /(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\s+(B|KB|MB|GB|KiB|MiB|GiB)\b/.exec(text);
-  const rate = /(\d+(?:\.\d+)?)\s+(B|KB|MB|GB|KiB|MiB|GiB)\/s\b/.exec(text);
+  const bytes = /(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\s+(B|kB|KB|MB|GB|KiB|MiB|GiB)\b/.exec(text);
+  const rate = /(\d+(?:\.\d+)?)\s+(B|kB|KB|MB|GB|KiB|MiB|GiB)\/s\b/.exec(text);
   const bytesDone = bytes ? Number(bytes[1]) * BYTE_UNITS[bytes[3]!]! : undefined;
   const bytesTotal = bytes ? Number(bytes[2]) * BYTE_UNITS[bytes[3]!]! : undefined;
   const bytesPerSecond = rate ? Number(rate[1]) * BYTE_UNITS[rate[2]!]! : undefined;
@@ -97,9 +97,12 @@ export class MiseCommandError extends Error {
   }
 }
 
-/** A mise tool line without its elapsed-seconds column (which ticks on its own): two equal values mean nothing moved. */
+/**
+ * A mise tool line without the columns that change on their own: two equal values mean nothing moved. The elapsed
+ * seconds tick, and the download rate is an average that keeps falling while not one byte arrives.
+ */
 export function miseLineActivity(line: string): string {
-  return line.replace(ANSI, '').replace(/\b\d+(?:\.\d+)?s\b/g, '');
+  return line.replace(ANSI, '').replace(/\s*·\s*\d+(?:\.\d+)?\s+[A-Za-z]+\/s\b/g, '').replace(/\b\d+(?:\.\d+)?s\b/g, '');
 }
 
 /**
