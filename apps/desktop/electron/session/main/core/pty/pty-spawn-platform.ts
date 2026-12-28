@@ -120,6 +120,25 @@ function quoteForPowerShell(input: string): string {
   return `'${input.replace(/'/g, "''")}'`;
 }
 
+// @@@batch-arguments - cmd.exe reads the arguments of a batch file again: a newline ends the line there, `%VAR%` and
+// `!VAR!` expand, and what stands outside quotes is read as cmd syntax, not text. node-pty quotes only an argument
+// with a blank in it and writes an inner quote as `\"`, which cmd counts as a quote.
+
+/**
+ * A first message a batch launcher hands on as written; any other one goes to a file (see spill-large-prompt).
+ * cmd.exe takes 8191 characters for the whole line, so the message leaves room for the rest of it.
+ */
+export function batchKeeps(message: string): boolean {
+  return message.length <= 6_000
+    && !/[\r\n"%!]/.test(message)
+    && (/[ \t]/.test(message) || !/[&|<>^(),;=*?]/.test(message));
+}
+
+/** An argument cmd.exe would not hand to a batch file as text: it arrives broken or cut off. */
+function batchWouldBreak(argument: string): boolean {
+  return /[\r\n]/.test(argument) || (/[&|<>^]/.test(argument) && (argument.includes('"') || !/[ \t]/.test(argument)));
+}
+
 /**
  * cmd.exe + /S /C has a quirk: if the command string starts with a quote, the
  * outer quotes are taken as part of the executable name (printed back as
@@ -426,7 +445,41 @@ function windowsBatchSpawn(
   if (script && node && /\.(?:exe|com)$/i.test(node)) {
     return { command: node, args: [script.entry, ...args], cwd: intent.cwd, warnings, env: script.env };
   }
+  if (args.some(batchWouldBreak)) {
+    throw new Error(
+      `${path.win32.basename(resolvedCommand)} runs through cmd.exe, which would break or cut off an argument`
+    );
+  }
   return { command: resolvedCommand, args, cwd: intent.cwd, warnings };
+}
+
+/** Whether starting `command` here hands its arguments to a batch file, one that cannot be skipped. */
+export function startsThroughBatch({
+  command,
+  cwd,
+  env,
+  childEnv,
+  platform,
+  shellProfile,
+  fileExists,
+}: {
+  command: string;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  childEnv: NodeJS.ProcessEnv;
+  platform: NodeJS.Platform;
+  shellProfile: PtySpawnIntent['shellProfile'];
+  fileExists?: FileExists;
+}): boolean {
+  if (!isWindows(platform)) return false;
+  const resolved = resolveLocalPtySpawn({
+    platform,
+    env,
+    childEnv,
+    fileExists,
+    intent: { kind: 'run-command', cwd, command: { kind: 'argv', command, args: [] }, shellProfile, tmuxEnabled: false },
+  });
+  return /\.(?:cmd|bat)$/i.test(resolved.command);
 }
 
 function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): ResolvedLocalPtySpawn {
