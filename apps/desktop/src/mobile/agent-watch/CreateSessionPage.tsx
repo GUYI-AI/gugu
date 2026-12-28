@@ -347,8 +347,8 @@ const CreateOnMachine = observer(function CreateOnMachine({
   const blocker = options ? createBlocker(options, selection) : null
   const readingModelDefault = (!!cwd || !modelTouched.current) && (!models || models.harness !== harness) && modelsState !== 'failed'
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
-  // The sign-in reading is per model: until the picked one's is in, the previous model's does not speak for it.
-  const readingPickedModel = modelsState === 'loading' && !!models?.models.some((m) => m.id === selection.model && m.source === 'harness')
+  // The sign-in reading is per model: until the pick's own (the default's too) is in, the one still shown is another model's.
+  const readingPickedModel = modelsState === 'loading' && !!models && (selection.model === null || models.models.some((m) => m.id === selection.model && m.source === 'harness'))
   const modelReadFailed = !!cwd && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
     : modelNeedsSignIn ? (phone ? tFlow(models?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
