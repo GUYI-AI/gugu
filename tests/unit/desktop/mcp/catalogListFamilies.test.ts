@@ -116,3 +116,18 @@ describe('the rows', () => {
     expect(await list({ name: 'group_one' })).toMatchObject({ name: 'group_one', description: 'group_one. More.' })
   })
 })
+
+it('finds the existing js entry by task and shows the first step in the short catalog row', async () => {
+  const list = await real()
+  const description = (await guguMcpTools()).find(tool => tool.name === 'js')!.description!
+  expect(description.length).toBeLessThanOrEqual(200)
+  for (const name of ['browser', 'Browser Use', 'Computer Use', 'computer_use', 'cua', '浏览器', '操作电脑', '桌面应用', '截图']) {
+    const result = await list({ name })
+    const row = result.items.find(item => item.call?.startsWith('js('))
+    expect(row, name).toMatchObject({ native: true, about: expect.stringContaining('await cua.getState()') })
+    expect(row!.about).toContain('Browser Use')
+    expect(row!.about).toContain('Computer Use')
+    expect(row!.about).not.toContain('操作电脑')
+  }
+  expect((await list()).items.some(row => row.call?.startsWith('js('))).toBe(false)
+})

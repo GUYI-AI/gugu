@@ -281,7 +281,11 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       }
       // …and so do 咕咕's own listed tools (#7317).
       const own = ownListedTools(server, lists).map(tool => ({ ...tool, listed: false as const }))
-      const toolEntries = [...ownTools, ...appTools, ...own].map((tool) => ({ row: toolRow(tool), text: `${tool.name} ${tool.description}` }))
+      // Index words people use for the native js tool. Keep these out of tools/list and the returned row.
+      const toolEntries = [...ownTools, ...appTools, ...own].map((tool) => {
+        const aliases = tool.name === 'js' ? ' 浏览器 网页 电脑控制 操作电脑 桌面应用 截图 点击 鼠标 键盘 browser_use computer_use cua' : ''
+        return { row: toolRow(tool), text: `${tool.name} ${tool.description}${aliases}` }
+      })
       type Row = (typeof skillEntries)[number]['row'] | (typeof toolEntries)[number]['row']
       const rows = bestKeywordMatches<Row>([...skillEntries, ...toolEntries], args.name)
       return text(windowList(rows, { ...args, name: undefined }, { namesOf: () => [], catalog: true }))
