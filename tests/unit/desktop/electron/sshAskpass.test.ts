@@ -67,6 +67,23 @@ describe('startAskpass on Windows', () => {
     await askpass.close()
   })
 
+  it('asks with no text when ssh passes no question, as the ssh before 8.1 does', async () => {
+    const asked: string[] = []
+    const { askpass } = await onWindows('OpenSSH_for_Windows_8.0p1, LibreSSL 2.6.5\r\n', asked)
+    const [, ...fixed] = askpass.env.SSH_ASKPASS!.split(' ')
+    const child = spawn(process.execPath, fixed, { env: { ...process.env, ...askpass.env } })
+    const code = await new Promise((resolve) => child.on('close', resolve))
+
+    expect({ code, asked }).toEqual({ code: 0, asked: [''] })
+    await askpass.close()
+  })
+
+  it('gives Windows\' ssh 7.7 the full path, since it does not look a name up on PATH', async () => {
+    const { askpass } = await onWindows('OpenSSH_for_Windows_7.7p1, LibreSSL 2.6.4\r\n')
+    expect(askpass.env.SSH_ASKPASS).toBe(`${process.execPath} askpass`)
+    await askpass.close()
+  })
+
   it('gives Git\'s ssh the program name alone, and refuses one too old to mark whose words it asks', async () => {
     const { askpass } = await onWindows('OpenSSH_9.9p1, OpenSSL 3.2.4\n')
     expect(askpass.env.SSH_ASKPASS).toBe(path.basename(process.execPath))

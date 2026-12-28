@@ -55,7 +55,10 @@ if (!preload || program(process.execPath) === program(process.env.GUGU_ASKPASS_N
   if (preload) {
     require('module').runMain = () => {}
     process.report.excludeNetwork = true
-    prompt = process.report.getReport().header.commandLine.at(-1)
+    const last = process.report.getReport().header.commandLine.at(-1)
+    // Windows 自带的 ssh 8.1 之前不传提问:只有 SSH_ASKPASS 里那个固定的词,后面没有参数。按 process.argv 数 ——
+    // 原始命令行上还有 Electron 自己加的开关,数不准。
+    prompt = process.argv.length === 2 && last === 'askpass' ? '' : last
   }
   const socket = net.connect(process.env.GUGU_ASKPASS_SOCKET)
   let buffered = ''
@@ -86,12 +89,19 @@ const installedSshVersion = async () => (await runProgram('ssh', ['-V'])).stderr
  * @@@askpass-argument - 提问的文字不归咕咕定,必须原样作为脚本参数到达。Windows 自带的那种 ssh 把 `.exe ` 之后的部分当固定
  * 参数放在提问前面 ⇒ 用一个固定的脚本名占住 node 的脚本位(预载让 node 不去跑它)。Git 带的那种把整个值当文件名,只能给
  * 文件名;它从 8.5 起在服务器的话前面加 `(user@host) `,更老的不接。
+ *
+ * Windows 自带的 7.7(Windows 10 1809、Server 2019)把不带盘符的名字当成 ssh.exe 旁边的文件、不查 PATH ⇒ 只能给全路径;
+ * 它不传提问,界面上是一个没有说明的输入框。安装目录含非 ASCII 字符时它起不来。
  */
 function windowsAskpassCommand(executable: string, sshVersion: string): string {
-  // Windows 自带的 ssh 区分大小写地找 `.exe `。
-  if (sshVersion.startsWith('OpenSSH_for_Windows')) return `${executable.replace(/\.exe$/i, '.exe')} askpass`
-  const [, major, minor] = /^OpenSSH_(\d+)\.(\d+)/.exec(sshVersion) ?? []
-  if (Number(major) > 8 || (Number(major) === 8 && Number(minor) >= 5)) return executable
+  const [, windows, major, minor] = /^OpenSSH_(for_Windows_)?(\d+)\.(\d+)/.exec(sshVersion) ?? []
+  const version = Number(`${major}.${minor}`)
+  if (windows) {
+    const program = version < 7.9 ? executable : path.basename(executable)
+    // Windows 自带的 ssh 区分大小写地找 `.exe `。
+    return `${program.replace(/\.exe$/i, '.exe')} askpass`
+  }
+  if (version >= 8.5) return path.basename(executable)
   throw new Error(`Gugu cannot ask for a password through this ssh (${sshVersion.trim()}); use OpenSSH 8.5 or newer`)
 }
 
@@ -122,7 +132,7 @@ async function askpassProgram(
   // 沿用 process.env 里那一项的大小写(多半是 `Path`):调用方是 `{ ...process.env, ...env }`,换个写法就成了两项。
   const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
   return {
-    SSH_ASKPASS: windowsAskpassCommand(path.basename(nodeExecutable), await sshVersion()),
+    SSH_ASKPASS: windowsAskpassCommand(nodeExecutable, await sshVersion()),
     [pathKey]: `${path.dirname(nodeExecutable)};${process.env[pathKey] ?? ''}`,
     NoDefaultCurrentDirectoryInExePath: '1',
     ELECTRON_RUN_AS_NODE: '1',
