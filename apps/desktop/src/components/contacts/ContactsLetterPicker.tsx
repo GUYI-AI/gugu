@@ -9,17 +9,17 @@ import { useTranslation } from 'react-i18next'
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('')
 
 /** The directory keeps an index beside each list. The phone's member picker uses a sheet instead. */
-export function ContactsAzIndex({ mobile, present, onPick, inline }: {
-  mobile: boolean; inline?: boolean; present: Set<string>; onPick: (letter: string) => void
+export function ContactsAzIndex({ mobile, present, onPick, inline, current }: {
+  mobile: boolean; inline?: boolean; current?: string; present: Set<string>; onPick: (letter: string) => void
 }) {
   if (mobile && !inline) return <ContactsLetterPicker present={present} onPick={onPick} />
-  const letters = mobile ? LETTERS.filter(letter => present.has(letter)) : LETTERS
+  const letters = inline ? LETTERS.filter(letter => present.has(letter)) : LETTERS
   return <div className={cn('flex flex-col items-center justify-center', !inline && 'pointer-events-none absolute inset-y-3 right-1 w-4')}>
     {letters.map(letter => {
       const has = present.has(letter)
       return <Button variant="ghost" size="sm" key={letter} onClick={() => onPick(letter)} disabled={!has}
-        className={cn('!p-0', mobile ? '!h-6 !min-h-6 !w-6' : '!min-h-[13px] !w-[15px] text-[9px]',
-          inline && !mobile && '!h-4', has ? 'pointer-events-auto text-[var(--muted-fg)]' : 'pointer-events-none text-[var(--faint-fg)]')}>
+        aria-current={letter === current ? 'location' : undefined}
+        className={cn('!p-0', mobile ? '!h-6 !min-h-6 !w-6' : inline ? 'gg-directory-jump' : '!min-h-[13px] !w-[15px] text-[9px]', has ? 'pointer-events-auto text-[var(--muted-fg)]' : 'pointer-events-none text-[var(--faint-fg)]')}>
         {letter}
       </Button>
     })}
