@@ -24,7 +24,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     'installBuiltRendererProtocol', 'registerDefaultDesktopProtocol', 'setupRendererCommandIpcHandlers',
     'refreshApplicationMenu', 'hydrateLoginShellPath', 'ensureWindowsNpmGlobalBinInPath',
     'installLocalSessionLiveHooks', 'installDesktopPasswordVaultHost', 'installDesktopProjectHost',
-    'setSessionpageAgentCardRevoker', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
+    'setSessionpageAgentCardRevoker', 'startInstallationCapabilities', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
     'resumeDeclaredUploads', 'purgeUpdaterCacheOnce', 'reportInstallerFailuresOnce', 'sweepDesktopStartupSettings',
     'startDesktopServerRuntime', 'fatalSessionpageBoot', 'focusMainWindow',
   ]

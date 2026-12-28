@@ -120,7 +120,6 @@ import {
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
 import { edition as windowEdition } from '@gugu/edition/window'
-import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
@@ -534,10 +533,6 @@ bindElectronSupabaseAuth(async (forceRefresh) =>
 // The backend refused a main request's token as expired: the window that pushed it renews it (no window: a server, whose own
 // refresher renews before exp).
 onElectronAccessTokenExpired(requestRendererAuthRenewal)
-// The installation's optional services (official models, hosting, billing): read once, retried until answered.
-const capabilitiesLogger = createLogger('installation-capabilities')
-void app.whenReady().then(() => startInstallationCapabilities(error =>
-  capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying')))
 const questionCardSync = startDesktopQuestionCardSync(readAuth)
 void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
