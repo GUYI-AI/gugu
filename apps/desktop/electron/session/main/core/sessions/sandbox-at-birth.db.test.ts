@@ -133,7 +133,7 @@ describe('what a sandboxed start may write', () => {
   it('is the project, the session\'s own config folder and a temp folder: never the config folder other sessions use', async () => {
     const { sandbox, configRootEnv } = await start({});
     expect(sandbox.write).toEqual([cwd, own('boxed'), sandbox.tmp]);
-    expect(sandbox.denyWrite).toEqual(['.gugu.json', '.emdash.json'].map((name) => join(cwd, name)).concat(join(own('boxed'), '.kept')));
+    expect(sandbox.denyWrite).toEqual([join(own('boxed'), '.kept')]);
     expect(configRootEnv).toEqual({ CODEX_HOME: own('boxed') });
     expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);

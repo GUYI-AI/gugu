@@ -7,7 +7,7 @@ import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/age
 import { boxSupported } from '@gugu/session-runtime/box';
 import { eq, inArray } from 'drizzle-orm';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { prepareSandboxHome, sandboxConfigFolder, sandboxConfigPin, sandboxDenyWrite } from '@main/core/sessions/sandbox-home';
+import { prepareSandboxHome, sandboxConfigFolder, sandboxConfigPin } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
@@ -86,7 +86,7 @@ export async function planSandbox(
     write: [project, config, tmp!],
     // The person's skills and instructions, and what Gugu wrote for this start.
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
-    denyWrite: [...sandboxDenyWrite(project), sandboxConfigPin(config)],
+    denyWrite: [sandboxConfigPin(config)],
     hide: shared,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,

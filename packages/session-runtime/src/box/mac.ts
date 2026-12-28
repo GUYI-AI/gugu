@@ -10,7 +10,7 @@ export const mac: BoxSystem = {
   temp: ['/private/tmp', '/private/var/tmp', '/private/var/folders'],
   // Where Apple's /usr/bin/git and the like keep which program they stand for.
   get needed() { return [join(realpathSync(tmpdir()), 'xcrun_db')]; },
-  // By path, there or not; and what is not there must be readable too, or git takes it for forbidden and stops.
+  // By path, there or not.
   ruled: (paths) => paths,
   lostProgram: async () => undefined,
   bundle: (file) => /^.*?\.app(?=\/)/.exec(file)?.[0],

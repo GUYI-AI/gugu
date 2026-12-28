@@ -30,7 +30,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
   return {
     write: [join(root, 'project'), join(root, 'config'), tmp],
     read: [handed, join(root, 'packages')],
-    denyWrite: [join(root, 'project/.gugu.json')],
+    denyWrite: [join(root, 'config/.kept')],
     hide: [join(root, 'shared')],
     loopback: ['127.0.0.1:34201'],
     tmp,
@@ -85,7 +85,7 @@ describe('boxed', () => {
     const plan = await sandboxPlan();
     await mkdir(join(root, 'shared'));
     await mkdir(join(root, 'project'), { recursive: true });
-    await writeFile(join(root, 'project/.gugu.json'), '{}');
+    await mkdir(join(root, 'config/.kept'), { recursive: true });
     const spawn = { ...launch(), release: vi.fn() };
     const result = await boxed(spawn, plan, scope, load);
 
