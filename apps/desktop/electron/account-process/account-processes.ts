@@ -69,6 +69,8 @@ export type AccountProcessesDeps = {
   deviceReported?: (accountId: string) => void
   /** A process that served ended by itself: nobody stopped it. */
   exited?: (accountId: string) => void
+  /** A sanitized summary of an error in the account's process, as it sent it. */
+  errorSummary?: (accountId: string, summary: unknown, area: unknown) => void
 }
 
 /** The window stopped the process (a stop, a sign-out, quitting) before it said whether it serves: no start failure. */
@@ -260,7 +262,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
     const reports = createJsonlReader({ input: child.stdio[3] as Readable })
     // A report is never logged as it came: it can carry a secret (`keys`).
     reports.on('line', (line: string) => {
-      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; id?: unknown; method?: unknown; value?: unknown }
+      let report: Answer & { event?: unknown; socket?: unknown; deviceId?: unknown; id?: unknown; method?: unknown; value?: unknown; summary?: unknown; area?: unknown }
       try {
         report = JSON.parse(line) as typeof report
       } catch {
@@ -277,6 +279,7 @@ export function createAccountProcesses(deps: AccountProcessesDeps) {
         return
       }
       if (report.event === 'keys') return void answerKeys(report)
+      if (report.event === 'error-summary') return deps.errorSummary?.(accountId, report.summary, report.area)
       if (report.event === 'needs-grant') return void grant().catch((error: unknown) => fail(error instanceof Error ? error : new Error(String(error))))
       if (report.event === 'ready' && typeof report.socket === 'string') {
         if (entry.stopping || settled) return fail(new Error('it reported after it was stopped'))
