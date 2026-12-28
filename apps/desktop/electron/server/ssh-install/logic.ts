@@ -74,6 +74,15 @@ const IGNORED_FLAGS = new Set(['A', 'a', 'f', 'G', 'g', 'K', 'k', 'M', 'N', 'n',
 /** 不带参数、要带给 ssh 的开关。 */
 const KEPT_FLAGS = new Set(['4', '6', 'C'])
 
+/**
+ * `-o 键=路径` 里的路径:OpenSSH 按空白切值(Beta 的数据目录「咕咕 Beta」、macOS 的 Application Support 都带空格),
+ * 要加引号;`%` 是它的展开记号,写成 `%%`。路径里有引号 / 换行就不收。纯函数。
+ */
+export function quotedOptionPath(file: string): string {
+  if (/["\r\n]/.test(file)) throw new Error('路径里有引号或换行')
+  return `"${file.replaceAll('%', '%%')}"`
+}
+
 /** 把一行拆成词:认单双引号(粘过来的命令里 `-i "~/My Keys/id"` 很常见),不认 shell 的其他语法。 */
 function tokenize(text: string): string[] | null {
   const tokens: string[] = []
