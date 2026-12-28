@@ -8,6 +8,7 @@ import { sessionModelView } from '@/components/session-watch/session-model-menu'
 import { localizeEffortOptions } from '@renderer/features/sessions/session-config/effort-options'
 import { localizePermissionModeOptions, selectedPermissionModeId } from '@renderer/features/sessions/acp/permission-mode-options'
 import { SessionReloadConfirm } from '@renderer/features/sessions/session-reload-confirm'
+import { IsolatedRunRow } from '@renderer/features/sessions/session-config/isolated-run-row'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { messageForUser } from '@/lib/userFacingError'
@@ -121,6 +122,7 @@ export function useConversationOptions(target: ConversationTarget | null, agentN
       ? { name: translateSessionMessage('composer.planMode'), destructive: false } : undefined,
     selectedPermissionMode: selectedPermissionModeId(options?.mode?.selected ?? undefined, permissions, options?.modeMap),
     onPermissionModeChange: id => { void pick('mode', id) },
+    permissionMenuFooter: options?.isolation === undefined ? undefined : <IsolatedRunRow on={options.isolation} />,
     ...(writeError ? { notice: { variant: 'error', message: writeError, onDismiss: () => setWriteFailure(null) } }
       : readFailure && args ? { notice: { variant: 'error', message: messageForUser(readFailure), onDismiss: () => { void conversationOptions.refresh(...args) } } } : {}),
   }))()

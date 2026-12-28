@@ -76,6 +76,7 @@ import {
   sessionPermissionModeOptions,
   selectedPermissionModeId,
 } from './permission-mode-options';
+import { IsolatedRunRow } from '../session-config/isolated-run-row';
 import { liveSettingOptions } from '../session-config/live-setting-options';
 import {
   effortSourceFor,
@@ -1216,7 +1217,7 @@ export const ComposerForStore = observer(function ComposerForStore({
           agentName,
           providerPermissionModeMap
         ), providerId, runningCustomModel ? 'api-key' : costSource, providerPermissionModeMap)}
-        detachedPermissionLabel={detachedPermissionTier ? {
+        detachedPermissionLabel={detachedPermissionTier && detachedPermissionTier !== 'own' ? {
           name: translate(PERMISSION_TIER_LABEL_KEYS[detachedPermissionTier === 'edit' ? 'read-only' : detachedPermissionTier]),
           destructive: detachedPermissionTier === 'full-access',
         } : undefined}
@@ -1227,6 +1228,8 @@ export const ComposerForStore = observer(function ComposerForStore({
           providerPermissionModeMap
         )}
         onPermissionModeChange={handleModeChange}
+        permissionMenuFooter={providerCapabilities?.sandbox || sessionRecord?.sandbox
+          ? <IsolatedRunRow on={!!sessionRecord?.sandbox} /> : undefined}
         toolbarExtra={planning ? (
           // Orca's plan chip, beside the tier: its × leaves plan for the tier the session keeps.
           <Button data-slot="plan-mode-chip" variant="secondary" size="xs" disabled={!tierModeId} title={translate('composer.exitPlanMode')}

@@ -18,7 +18,8 @@ describe('which sessions may use password_run', () => {
   beforeEach(() => { state.engineMode = null; installHostLocaleStore(new HostLocaleStore(() => ['zh-CN'])) })
 
   it.each([['zh-CN', zhCNSessionWorkflowMessages], ['en-US', enUSSessionWorkflowMessages]] as const)('names each tier as the interface does in %s', (locale, messages) => {
-    const names = hostCatalog(locale).sessionHost.permissionTier
+    // `own` is no tier of any menu; it only names what an older session still records.
+    const { own: _own, ...names } = hostCatalog(locale).sessionHost.permissionTier
     expect(names).toEqual(Object.fromEntries(Object.entries(PERMISSION_TIER_LABEL_KEYS).map(([tier, key]) => [tier, messages[key]])))
   })
 
@@ -31,8 +32,8 @@ describe('which sessions may use password_run', () => {
     await expect(passwordRunRefusal('s')).resolves.toBe(`password_run is only for sessions in “完全访问”, and this one is in “${shown}”.`)
   })
   it('names the Agent whose own settings a session follows', async () => {
-    state.row = row('codex', { permissionMode: 'own' })
-    await expect(passwordRunRefusal('s')).resolves.toContain(`this one is in “用 ${getPlugin('codex').metadata.name} 自己的设置”`)
+    state.row = row('hermes', { permissionMode: 'own' })
+    await expect(passwordRunRefusal('s')).resolves.toContain(`this one is in “用 ${getPlugin('hermes').metadata.name} 自己的设置”`)
   })
   it('refuses a terminal session, whose result could not reach the Agent', async () => {
     state.row = { ...row('codex', { permissionMode: 'full-access' }), config: { type: 'pty', permissionMode: 'full-access' } }

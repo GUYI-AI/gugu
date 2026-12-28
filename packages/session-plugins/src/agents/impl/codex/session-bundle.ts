@@ -629,9 +629,9 @@ function modelArgs(
   return args;
 }
 
-function codexPermissionMode(bundle: SessionCapabilityBundle): CodexPermissionMode | 'own' {
+function codexPermissionMode(bundle: SessionCapabilityBundle): CodexPermissionMode {
   const explicit = bundle.autonomy?.permissionMode;
-  if (explicit === 'read-only' || explicit === 'ai-review' || explicit === 'full-access' || explicit === 'own') {
+  if (explicit === 'read-only' || explicit === 'ai-review' || explicit === 'full-access') {
     return explicit;
   }
   // Codex has no edits-only or plan tier: those resolve down to Ask, never up. No tier declared = Ask.
@@ -649,10 +649,7 @@ function codexThreadPermission(bundle: SessionCapabilityBundle): {
   profile: string;
   threadStart: Readonly<Record<string, string>>;
 } | undefined {
-  if (!bundle.autonomy) return undefined;
-  const mode = codexPermissionMode(bundle);
-  // 「用 Codex 自己的设置」: no profile, no thread fields — the thread starts under the user's config.toml.
-  return mode === 'own' ? undefined : codexThreadPermissionFor(mode);
+  return bundle.autonomy ? codexThreadPermissionFor(codexPermissionMode(bundle)) : undefined;
 }
 
 /**
