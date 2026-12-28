@@ -66,7 +66,6 @@ import { sessionViewOfRuntime, type SessionView } from '@shared/core/sessions/se
 import { registerRPCRouter } from '@shared/lib/ipc/rpc'
 // The host owns the recovery coordinator and installs its gate here, where the session-page RPC router reads it.
 export { setPlatformRecoveryReadyGate } from './core/sessions/platform-recovery-gate'
-export { setSessionAdmissionPreparation } from './core/sessions/session-admission-preparation'
 export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare

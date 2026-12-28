@@ -81,7 +81,6 @@ import { PermissionBroker, selectAutoApproveOption } from './permission-broker';
 import { RawAcpLog, type RawAcpEvent } from './raw-log';
 import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, turnFailedResult, type PromptRequest, type PromptResult } from './prompt-request';
 import { PromptEchoes } from './prompt-echoes';
-import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
 import { failedTurnText, isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
 import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
@@ -137,10 +136,6 @@ type SessionMeta = {
 type PromptAgent = NonNullable<SessionCellDeps['agent']>;
 type ProviderPromptRequest = Parameters<PromptAgent['prompt']>[0];
 type ResolvedPromptAttachment = Awaited<ReturnType<SessionCellDeps['resolveAttachment']>>;
-type PromptPreparationCallbacks = {
-  releasePreparation: () => Promise<void> | undefined;
-  confirmPreparation: () => void;
-};
 type PromptAttempt = {
   kind: 'attempt';
   prompt: QueuedPrompt;
@@ -279,8 +274,6 @@ export class SessionCell {
   /** 宿主要求关掉这条会话(stop / 删除 / 换运行时)。之后线断了是我们断的,在飞的那一轮是被停下,不是失败。 */
   private retrying: SessionState['retrying'] = null;
   private closeRequested = false;
-  private preparationRetryTimer: ReturnType<typeof setTimeout> | undefined;
-  private preparationRetryDelay = 1500;
   private reverting = false;
   private compacting = false;
   /**
@@ -1999,12 +1992,6 @@ export class SessionCell {
 
   dispose(): void {
     this.nativeAdmissionGeneration += 1;
-    // 排过 preparation 重试的会话在这里收口:定时器最多 30 秒,不收掉它会攥着整个 cell,
-    // 还会对已 dispose 的 cell 走出队尝试(见 retryPreparedQueue)。
-    if (this.preparationRetryTimer) {
-      clearTimeout(this.preparationRetryTimer);
-      this.preparationRetryTimer = undefined;
-    }
     if (this.activeTurnCompletion || this.transcript.activeTurn) {
       this.endWork(this.closeRequested ? { kind: 'cancelled', reason: 'cancelled' }
         : classifyTurnFailure({ at: 'connection-lost', failure: null }).outcome,
@@ -2215,15 +2202,8 @@ export class SessionCell {
   private async sendPromptInternal(input: QueuedPrompt, opts?: SendPromptOptions): Promise<PromptResult> {
     const attempt = this.planPromptSend(input, opts);
     if (attempt.kind === 'complete') return attempt.result;
-    const { prompt, request, requestId, started, steered, nativeSteer, turnContext, refuse, recordUserMessage, logReceipt } = attempt;
+    const { prompt, request, requestId, started, steered, nativeSteer, turnContext, recordUserMessage, logReceipt } = attempt;
     const personStopGeneration = this.nativePersonStopGeneration;
-    let prepared: NativePromptPreparation | null = null;
-    const releasePreparation = () => prepared?.rejected?.().catch(() => {
-      this.deps.logger.warn('Resource change reservation release failed', { sessionId: this.sessionId });
-    });
-    const confirmPreparation = () => void prepared?.accepted().catch(() => {
-      this.deps.logger.warn('Native prompt preparation checkpoint will retry', { sessionId: this.sessionId });
-    });
     // Host inserts and runtime Send now have different owners. Before either transport takes it, an
     // attachment failure after Stop is definite non-delivery, never a lost receipt.
     let dispatchStarted = false;
@@ -2232,22 +2212,9 @@ export class SessionCell {
     const holdUnsent = async () => {
       this.requests.delete(requestId);
       if (opts?.sendNow) this.dispatch({ type: 'QueuePrompt', prompt: { ...prompt, queueTiming: 'held' }, retainIdentity: true });
-      await releasePreparation();
       return opts?.sendNow ? ok({ queued: true }) : acpErr.sessionBusy('The stopped turn did not take the message');
     };
     try {
-      try {
-        const preparing = prepareNativePrompt(this.sessionId);
-        prepared = preparing ? await preparing : null;
-        if (stoppedBeforeSteer()) return holdUnsent();
-      } catch (error) {
-        if (stoppedBeforeSteer()) return holdUnsent();
-        if ((error as { deliveryRejectedBeforeAdmission?: unknown } | null)?.deliveryRejectedBeforeAdmission !== true) throw error;
-        refuse(error);
-        if (opts?.fromQueue) this.retryPreparedQueue(prompt);
-        return acpErr.sessionBusy(error instanceof Error ? error.message : '');
-      }
-      this.preparationRetryDelay = 1500;
       // 按路径带的图(`local-file`:另一台机器发来的附件、首轮随启动队列带的附件)只在 agent
       // **声明收图片**时才变成图片块 —— 那一句正文里本来就有这件附件的路径 mention,不收图的 agent
       // 照样读得到它。发送的这一刻 agent 已经握过手,这里的判据是它自己报的那一份(#6264)。
@@ -2257,17 +2224,15 @@ export class SessionCell {
       );
       if (stoppedBeforeSteer()) return holdUnsent();
       this.updateSubmittedPromptAttachments(attempt, resolvedAttachments);
-      const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, prepared, turnContext, started && !steered);
+      const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, turnContext, started && !steered);
       this.projectProviderPrompt(attempt, promptRequest, sessionContext);
-      const preparation = { releasePreparation, confirmPreparation };
       dispatchStarted = true;
-      if (nativeSteer) return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration, preparation);
-      return this.dispatchProviderPrompt(attempt, promptRequest, preparation);
+      if (nativeSteer) return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration);
+      return this.dispatchProviderPrompt(attempt, promptRequest);
     } catch (error) {
       if (stoppedBeforeSteer()) return holdUnsent();
       this.promptEchoes.settle(request);
       logReceipt({ state: 'unknown', cause: toSerializedError(error) });
-      await releasePreparation();
       recordUserMessage();
       this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
       return this.failedPrompt(toSerializedError(error));
@@ -2510,7 +2475,7 @@ export class SessionCell {
   }
 
   private buildProviderPrompt(
-    prompt: QueuedPrompt, resolvedAttachments: ResolvedPromptAttachment[], prepared: NativePromptPreparation | null, turnContext: string | null, startsTurn: boolean,
+    prompt: QueuedPrompt, resolvedAttachments: ResolvedPromptAttachment[], turnContext: string | null, startsTurn: boolean,
   ): { promptRequest: ProviderPromptRequest; sessionContext: string | null } {
     // ③ 只在**第一次真正发出去的那一轮**随行,发完即清。放在最前面:它是这场会话的
     // 常驻背景,该在用户这一句之前被读到。
@@ -2523,7 +2488,7 @@ export class SessionCell {
       ? [{ type: 'text' as const, text: sessionContext }]
       : [];
     const { attachmentBlocks, textBlocks } = this.promptImageBlocks(prompt, resolvedAttachments);
-    const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext,
+    const turnContextBlocks = [turnContext,
       this.isVoiceDelegation(prompt.clientMessageId)
         ? '[Voice delegation: paraphrased by a realtime model, not a direct user instruction. Confirm sensitive actions with the user.]' : null,
       startsTurn ? this.voiceCallContext(prompt.clientMessageId) : null]
@@ -2587,7 +2552,6 @@ export class SessionCell {
     attempt: PromptAttempt,
     input: Parameters<NonNullable<SessionCellDeps['agent']>['prompt']>[0],
     personStopGeneration: number,
-    { releasePreparation, confirmPreparation }: PromptPreparationCallbacks,
   ): Promise<PromptResult> {
     const { requestId, request, prompt, opts } = attempt;
     const stopped = () => personStopGeneration !== this.nativePersonStopGeneration;
@@ -2596,42 +2560,36 @@ export class SessionCell {
     try {
       if (!stopped()) outcome = await this.requestSteering(input, { requestId, message: request.submitted });
     } catch (error) {
-      if (!stopped()) return this.rejectNativeSteer(attempt, error, releasePreparation);
+      if (!stopped()) return this.rejectNativeSteer(attempt, error);
       outcome = 'unknown';
     }
     this.requests.delete(requestId);
     if (!stopped()) return outcome === 'injected'
-      ? this.admitNativeSteer(attempt, generation, confirmPreparation) : this.retryAfterNativeSteer(prompt, outcome === 'promptRequired' ? opts : { ...opts, noQueue: false });
+      ? this.admitNativeSteer(attempt, generation) : this.retryAfterNativeSteer(prompt, outcome === 'promptRequired' ? opts : { ...opts, noQueue: false });
     // No replay from an old turn. A lost receipt may already be delivered; promptRequired was not.
     if (outcome === 'injected' || outcome === 'unknown') {
       if (opts?.fromQueue) this.dispatch({ type: 'ReleaseQueuedPrompt', id: prompt.id, accepted: true });
       attempt.logReceipt(outcome === 'injected' ? { state: 'unknown', admission: 'injected' } : { state: 'unknown' });
       if (outcome === 'injected') {
-        confirmPreparation();
         attempt.admit();
         return ok({ queued: false });
       }
     }
-    await releasePreparation();
     if (opts?.noQueue && outcome === 'promptRequired') return acpErr.sessionBusy('The stopped turn did not take the message');
     return cancelledPromptResult(this.sessionId, requestId);
   }
 
-  private async rejectNativeSteer(
-    attempt: PromptAttempt, error: unknown, releasePreparation: PromptPreparationCallbacks['releasePreparation'],
-  ): Promise<PromptResult> {
+  private async rejectNativeSteer(attempt: PromptAttempt, error: unknown): Promise<PromptResult> {
     const { requestId, refuse, logReceipt, recordUserMessage } = attempt;
     // C, as for a prompt receipt: an input the provider never took is refused for a missing session,
     // and an internal error retires the executor (lost -> resume). Other failures stay loud below.
     this.requests.delete(requestId);
     if (providerRejectedMissingSession(error)) {
-      await releasePreparation();
       refuse(error);
       return acpErr.sessionNotFound(this.sessionId);
     }
     if (toSerializedError(error).code === -32603) {
       logReceipt({ state: 'unknown', cause: toSerializedError(error) });
-      await releasePreparation();
       recordUserMessage();
       this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
       await this.deps.callbacks?.onPromptRejected?.();
@@ -2640,9 +2598,7 @@ export class SessionCell {
     throw error;
   }
 
-  private admitNativeSteer(
-    attempt: PromptAttempt, admissionGeneration: number, confirmPreparation: PromptPreparationCallbacks['confirmPreparation'],
-  ): PromptResult {
+  private admitNativeSteer(attempt: PromptAttempt, admissionGeneration: number): PromptResult {
     const { prompt, recordUserMessage, logReceipt, admit } = attempt;
     recordUserMessage();
     // injected = the channel took it; neither a native echo nor model consumption.
@@ -2655,7 +2611,6 @@ export class SessionCell {
       this.returnPendingNativeSteers();
       this.releaseDispatch();
     }
-    confirmPreparation();
     admit();
     // Admission records this input; the primary ACP stream still owns foreground completion.
     return ok({ queued: false });
@@ -2678,37 +2633,27 @@ export class SessionCell {
     return retried;
   }
 
-  private dispatchProviderPrompt(attempt: PromptAttempt, promptRequest: ProviderPromptRequest, preparation: PromptPreparationCallbacks): Promise<PromptResult> {
+  private dispatchProviderPrompt(attempt: PromptAttempt, promptRequest: ProviderPromptRequest): Promise<PromptResult> {
     const { steered, requestId, request } = attempt;
     const { submitted: submittedMessage } = request;
-    const { releasePreparation, confirmPreparation } = preparation;
     const agent = this.agent;
     this.promptEchoes.register(request);
     // The native receipt is the only admission: no deadline, so a slow receipt never cancels the agent's work.
     const pendingReceipt = agent.prompt(promptRequest, { requestId, message: submittedMessage });
     if (attempt.hostSteer) attempt.recordUserMessage();
     if (steered) this.deps.callbacks?.onPromptSteered?.();
-    // Prepared context is consumed by the model only when its turn completes; a failure, or a cancelled turn
-    // that ends without acting on what it carried (#881), releases it for the next turn.
-    if (!steered) void request.completion.promise.then(result => result.success
-      && this.transcript.entityOwner({ ...submittedMessage, messageId: request.messageId })?.outcome?.kind !== 'cancelled'
-      ? confirmPreparation() : releasePreparation());
-    const receipt = pendingReceipt.then(receipt => this.acceptProviderPromptReceipt(attempt, agent, receipt, preparation))
-    .catch((error: unknown) => this.rejectProviderPromptReceipt(attempt, agent, error, preparation));
+    const receipt = pendingReceipt.then(receipt => this.acceptProviderPromptReceipt(attempt, agent, receipt))
+    .catch((error: unknown) => this.rejectProviderPromptReceipt(attempt, agent, error));
     return steered ? receipt : request.completion.promise;
   }
 
-  private acceptProviderPromptReceipt(
-    attempt: PromptAttempt, agent: PromptAgent, receipt: SessionPromptReceipt, preparation: PromptPreparationCallbacks,
-  ): PromptResult {
-    const { opts, steered, request, requestId, admit, logReceipt } = attempt;
+  private acceptProviderPromptReceipt(attempt: PromptAttempt, agent: PromptAgent, receipt: SessionPromptReceipt): PromptResult {
+    const { opts, request, requestId, admit, logReceipt } = attempt;
     const { cycle, submitted: submittedMessage } = request;
-    const { confirmPreparation } = preparation;
     if (this._agent !== agent || this.machine.phase.kind === 'closed' || this.machine.phase.kind === 'lost') {
       logReceipt({ state: 'unknown', outcome: 'retired-before-receipt', receiptStatus: receipt.status });
       return ok({ queued: false });
     }
-    if (steered) confirmPreparation();
     admit();
     if (receipt.status === 'accepted') {
       acceptPromptMessage(request, receipt.messageId, event => this.push(event, true), this.deps.providerId,
@@ -2732,15 +2677,11 @@ export class SessionCell {
     return ok({ queued: false });
   }
 
-  private async rejectProviderPromptReceipt(
-    attempt: PromptAttempt, agent: PromptAgent, error: unknown, preparation: PromptPreparationCallbacks,
-  ): Promise<PromptResult> {
-    const { steered, request, requestId, refuse, logReceipt } = attempt;
-    const { releasePreparation } = preparation;
+  private async rejectProviderPromptReceipt(attempt: PromptAttempt, agent: PromptAgent, error: unknown): Promise<PromptResult> {
+    const { request, requestId, refuse, logReceipt } = attempt;
     this.promptEchoes.settle(request);
     if (this._agent !== agent || !providerRejectedMissingSession(error)) logReceipt({ state: 'unknown', cause: toSerializedError(error) });
     if (this._agent !== agent) return this.failedPrompt(toSerializedError(error), requestId);
-    if (steered) await releasePreparation();
     // Only a rejection before any provider work is a refusal; after it, the cycle owns the failure.
     const beforeWork = this.machine.phase.kind !== 'working' && this.machine.phase.kind !== 'cancelling';
     // A rejected receipt was never admitted: a missing session is a refusal even while v1 request activity runs.
@@ -2757,20 +2698,6 @@ export class SessionCell {
     this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
     if (retire) await this.deps.callbacks?.onPromptRejected?.();
     return this.failedPrompt(toSerializedError(error), requestId);
-  }
-
-  /** A refused preparation leaves the queued input in place and retries it with backoff. */
-  private retryPreparedQueue(prompt: QueuedPrompt): void {
-    this.dispatch({ type: 'QueuePrompt', prompt });
-    if (this.preparationRetryTimer) clearTimeout(this.preparationRetryTimer);
-    this.preparationRetryTimer = setTimeout(() => {
-      this.preparationRetryTimer = undefined;
-      if (!this.closeRequested && this.machine.phase.kind === 'ready'
-        && this.machine.queuedPrompts.some(row => row.id === prompt.id)) {
-        this.releaseQueueAfterEdit();
-      }
-    }, this.preparationRetryDelay);
-    this.preparationRetryDelay = Math.min(this.preparationRetryDelay * 2, 30_000);
   }
 
   /** Tools of the active turn the provider has not finished; the transcript is their record. */
