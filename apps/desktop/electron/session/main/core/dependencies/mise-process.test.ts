@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { miseFailure } from '../../../../foundation/mise-process';
+import { miseFailure, miseLineActivity, miseProgress } from '../../../../foundation/mise-process';
 
 // Captured from the bundled mise 2026.9.18 on Windows 11 (unresolvable host, wrong checksum, unwritable install dir).
 const TAIL = 'mise ERROR Version: 2026.9.18 windows-x64 (2026-09-30)\nmise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n';
@@ -39,5 +39,26 @@ describe('miseFailure', () => {
 
   it('reports no cause when mise did not end with its own error report', () => {
     expect(miseFailure('mise ████ 0/1 · 3.0s\nthread main panicked at src/x.rs:1\n')).toEqual({ cause: null, log: '' });
+  });
+});
+
+// Captured from mise 2026.9.18 while the server sent 2 MB and then nothing.
+const silent = (elapsed: string, rate: string) => '  http:gugu-claude@1.0.0  downloading  ' + elapsed + '  2.1/21.0 MB' + rate;
+
+describe('miseLineActivity', () => {
+  it('sees nothing moving while only the elapsed time and the falling rate change', () => {
+    const lines = [silent('6.0s', ' · 350 kB/s'), silent('53.1s', ' · 91 kB/s'), silent('94.2s', ''), silent('123.9s', ' · 1.2 MB/s')];
+    expect(new Set(lines.map(miseLineActivity)).size).toBe(1);
+  });
+
+  it('sees received bytes', () => {
+    expect(miseLineActivity(silent('6.0s', ' · 350 kB/s')))
+      .not.toBe(miseLineActivity(silent('12.0s', ' · 350 kB/s').replace('2.1/', '2.2/')));
+  });
+});
+
+describe('miseProgress', () => {
+  it('reads a rate in kilobytes', () => {
+    expect(miseProgress(silent('15.0s', ' · 289 kB/s'), 0)).toMatchObject({ bytesDone: 2_100_000, bytesPerSecond: 289_000 });
   });
 });
