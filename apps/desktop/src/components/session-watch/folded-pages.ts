@@ -76,9 +76,7 @@ export function createHeldTurnReader(input: {
   const reading = new Map<string, Demand>()
   const wanted = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
-  const read = async () => {
-    timer = null
-    const scope = input.scope()
+  const collect = (scope: Scope): Demand[] => {
     const turns = input.turns()
     const batch: Demand[] = []
     for (const id of wanted) {
@@ -94,6 +92,12 @@ export function createHeldTurnReader(input: {
       batch.push(demand)
     }
     wanted.clear()
+    return batch
+  }
+  const read = async () => {
+    timer = null
+    const scope = input.scope()
+    const batch = collect(scope)
     if (!batch.length) return
     const results = await Promise.allSettled(batch.map(demand => wholeTurn(input.pages, demand)))
     const latest = new Map(input.turns().map(turn => [turn.id, turn]))
