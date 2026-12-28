@@ -32,7 +32,7 @@ APK 自带 `agent-runtime/intl-smoke-cli.mjs`。在自有 Android 测试实例�
 
 ## 任务 Skill 配置
 
-`phone-agent-skills.mjs` 导出 `PHONE_SKILL_LIMITS`、`PHONE_SKILL_SCHEMA` 与 `PHONE_SKILLS_SCHEMAS`（`get` / `set` / `response`），供界面与 RPC 核对字段。`taskhost.call` 仍使用 `{channel,args}`，方法与参数如下：
+上限在 `phone-agent-skills.mjs` 的 `PHONE_SKILL_LIMITS`。`taskhost.call` 仍使用 `{channel,args}`，方法与参数如下：
 
 - `sessionTimeline.phoneSkillsGet`：`args=[{conversationId}]`。
 - `sessionTimeline.phoneSkillsSet`：`args=[{conversationId,expectedRevision,skills:[{id,name,description,instructions,enabled}]}]`。这是完整替换；界面为新 Skill 生成 UUID，后续编辑保留该 id。删除即从列表移除。
