@@ -1,21 +1,22 @@
 // @vitest-environment node
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   acceptInstallationSnapshot, hasCapability, installationCapabilities, installationSnapshot,
   loadInstallationCapabilities, resetInstallationCapabilitiesForTest, subscribeInstallationCapabilities,
 } from '@gugu/core/cloud/optionalServices'
 
-const backend = vi.hoisted(() => ({ url: 'https://desktop.invalid' }))
-vi.mock('@gugu/core/cloud/config', () => ({
-  getSupabaseUrl: () => backend.url,
-  getSupabaseAnonKey: () => 'fixture',
-}))
+const backend = { url: 'https://desktop.invalid', anonKey: 'fixture' }
+beforeEach(() => {
+  vi.stubGlobal('guguOwnServer', backend)
+  resetInstallationCapabilitiesForTest()
+})
 
 const offered = { release: 'test', capabilities: ['billing', 'other-service'] }
 const host = { server: 'https://desktop.invalid/', ...offered }
 
 afterEach(() => {
   resetInstallationCapabilitiesForTest()
+  vi.unstubAllGlobals()
   backend.url = 'https://desktop.invalid'
 })
 
