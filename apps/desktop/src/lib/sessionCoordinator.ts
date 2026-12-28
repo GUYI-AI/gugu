@@ -26,6 +26,7 @@ import { clearMessageWindows } from './messageWindows'
 import { rendererLogger } from './log'
 
 import type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
+import { onAnotherServer } from './account/pageSignInServer'
 export type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type SessionCoordinatorSnapshot = { status: SessionCoordinatorStatus; session: Session | null; user: AuthUser | null; error: Error | null }
 interface DecidedSignOut {
@@ -50,6 +51,8 @@ export interface SessionCoordinatorDeps {
    * false when it is not (desktop: tasks are running and the person would rather stay).
    */
   pageSignIns?: {
+    /** The account the app was moved to this server to show (platform.arrivingPageSignIn), once. */
+    arriving?: () => string | null
     open: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
     /** `restoreAside` takes a kept sign-in up without showing its account; `renewed` keeps what that renewed. */
     restoreAside: SessionCoordinatorDeps['restoreSession']
@@ -198,6 +201,8 @@ export class SessionCoordinator {
   /** The account shown whose sign-in the server ended, until it has been said (takeLostAccount): by the account shown
    *  in its place, or by the login page. */
   private lostAccount: string | null = null
+  /** The account being taken as the page boots on the server it was moved to (arrive). */
+  private arrivingAt: string | null = null
   /** Why the window's mirror is cleared: decided where the sign-in ends, read when the queued clear runs. */
   private mirrorEnd: 'lost' | 'signed-out' = 'signed-out'
   private mirrorVersion = 0
@@ -224,7 +229,8 @@ export class SessionCoordinator {
       })
     }).data.subscription
     this.resumeUnsubscribe = this.deps.subscribeResume(() => { void this.reconcileResume() })
-    void this.restore()
+    const arriving = this.deps.pageSignIns?.arriving?.()
+    void (arriving ? this.arrive(arriving) : this.restore())
     return () => this.stop()
   }
   /**
@@ -334,6 +340,57 @@ export class SessionCoordinator {
       throw error
     }
     return 'switched'
+  }
+
+  /**
+   * @@@arriving - The app was moved to this server to show one account kept here (spaces.switchTo): it is taken instead of
+   * the one this page showed last, which is not drawn on the way. One that cannot be taken leaves the boot as it was.
+   */
+  private async arrive(accountId: string): Promise<void> {
+    this.arrivingAt = accountId
+    try {
+      await this.deps.loadPersistedSession()
+      if (this.deps.getPersistedSessionState().bootCandidate?.user.id !== accountId) {
+        const result = await this.switchAccount(accountId)
+        if (result === 'switched') return
+        if (result === 'needs-sign-in') this.lostAccount = accountId
+      }
+    } catch (error) {
+      rendererLogger('auth/session').error({ error: String(error) }, 'The account moved here to be shown could not be taken')
+    } finally { this.arrivingAt = null }
+    if (this.active) await this.restore()
+  }
+
+  /**
+   * The account shown goes out of this page, signed in as it was: for a move to another server (@@@kept-server), whose
+   * page must not find it. From here nothing renews or lands. Resolves to null when the person stays, else to what puts
+   * it back should the move not happen.
+   */
+  async setAside(): Promise<(() => Promise<void>) | null> {
+    const shown = this.snapshot.session
+    if (!shown) return async () => {}
+    const leave = this.deps.pageSignIns?.leave
+    if (leave && !await leave(shown, shown)) return null
+    // A renewal under way has retired the token it started with: it lands, and is kept, first.
+    await this.refreshFlight?.settled
+    const session = this.snapshot.session
+    if (!session || session.user.id !== shown.user.id) return null
+    this.nextGeneration(true)
+    this.leaving = true
+    const back = async () => {
+      this.leaving = false
+      const work = sessionWork(this.nextGeneration(true), session)
+      await this.deps.commitPersistedSession(session, this.generationAbort.signal)
+      this.scheduleRefresh(session)
+      await this.setMirrorDesired(session, work)
+    }
+    try {
+      await this.deps.clearPersistedSession(session, this.generationAbort.signal)
+    } catch (error) {
+      await back()
+      throw error
+    }
+    return back
   }
 
   logout(): Promise<{ success: boolean }> {
@@ -652,7 +709,7 @@ export class SessionCoordinator {
   private async handleAuthChange(event: string, session: Session | null): Promise<void> {
     if (!this.active || event === 'PASSWORD_RECOVERY' || this.leaving) return
     if (session) {
-      if (event === 'INITIAL_SESSION' && this.snapshot.status === 'boot-restoring')
+      if (event === 'INITIAL_SESSION' && this.snapshot.status === 'boot-restoring' && !this.arrivingAt)
         await this.acceptSession(event, session, true, { generation: this.generation })
       else if ((event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED')
         && this.workIsCurrent(sessionWork(this.generation, session)))
@@ -884,7 +941,7 @@ export class SessionCoordinator {
         return []
       }
       const kept = await this.deps.pageSignIns?.list() ?? []
-      return kept.filter(row => !row.signedOut && row.accountId !== this.lostAccount)
+      return kept.filter(row => !row.signedOut && !onAnotherServer(row) && row.accountId !== this.lostAccount)
         .sort((a, b) => Number(a.space?.kind === 'organization') - Number(b.space?.kind === 'organization'))
         .map(row => row.accountId)
     } catch (error) {
@@ -1044,7 +1101,8 @@ export const sessionCoordinator = new SessionCoordinator({
     forget: platform.forgetPageSignIn,
     // ❌ not iOS: it has no account deletion, and its discover rejects, which would stop every switch.
     deleting: platform.kind === 'electron' || Capacitor.getPlatform() === 'android' ? deletionUnderWay : undefined,
-    leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))) } } : {}),
+    leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))),
+    arriving: platform.arrivingPageSignIn } } : {}),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
   publishSession: publishRendererSession,

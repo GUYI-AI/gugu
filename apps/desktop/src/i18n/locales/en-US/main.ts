@@ -957,6 +957,7 @@ export default {
     "accountSignInEnded": "The sign-in for {{account}} has expired. Sign in to it again.",
     "spaceSignInClose": "Close",
     "spaceSwitchFailed": "Could not switch accounts",
+    "spaceOfficial": "Official",
     "spaceDisabled": "{{kind}} account disabled",
     "spaceDisabledHint": "Your account at “{{name}}” has been disabled and can’t sign in here. Ask an administrator to restore it.",
     "spaceRemove": "Remove from this device",

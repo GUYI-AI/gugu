@@ -26,7 +26,7 @@ import { inLanguage, inTheme } from '@/lib/brand'
 import { brandViews, useBrand } from '@/lib/brand-react'
 import { Fold, OwnServerEntry, OwnServerField } from './login/OwnServer'
 import { useOwnServerParts } from './login/useOwnServerParts'
-import { useOwnServerForm } from './login/ownServerStore'
+import { ownServerHost, useOwnServerForm } from './login/ownServerStore'
 import { edition } from '@gugu/edition/renderer'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAuth } from '@/store/auth'
@@ -85,7 +85,8 @@ function selectField(input: HTMLInputElement | null) {
 /** Only on the page itself, not in the dialog over a signed-in window. */
 function OnPage({ overWindow, children }: { overWindow?: boolean; children: ReactNode }) { return overWindow ? null : children }
 
-/** `overWindow`: the dialog over a signed-in window, which signs in on the server in use and cannot change it. No
+/** `overWindow`: the dialog over a signed-in window. It changes the server only where the host keeps every server's
+ *  sign-ins (OwnServerHost.keepsSignIns), else it signs in on the server in use. No
  *  Google there: its flow only runs signed out (googleLogin, authCallbacks), so the button would do nothing. */
 export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
   const mobile = useMobileShell()
@@ -106,6 +107,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     signupConsentAdapter.documentVersion(consent.document_version.endsWith('-en') ? 'en' : 'zh') ? consent : undefined
   const needsConsent = signupConsentAdapter.enabled
   const own = useOwnServerForm()
+  const serverChosenHere = !overWindow || !!ownServerHost()?.keepsSignIns
   const { method, others, value, setValue, clear, choose } = useSignInMethod({ needsConsent, addressing: own.addressing })
   const otpSend = useLoginOtpSend(method.send)
   const sendOtp = (to: string) => {
@@ -249,14 +251,14 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       <LoginBrandMark mobile={mobile} label={name} />
       <h1 id="gugu-auth-title">{t(own.addressing ? 'ownServer.connectYours' : 'auth.welcome')}</h1>
     </header>
-    <OnPage overWindow={overWindow}><OwnServerField locked={step !== 'email' || otpBlocked} /></OnPage>
+    {serverChosenHere && <OwnServerField locked={step !== 'email' || otpBlocked} />}
     <AnimatePresence initial={false}>{form()}</AnimatePresence>
     {step === 'email' && !own.addressing && (registering || needsConsent) && <div className="gugu-signup-consent-entry">
       <Button type="button" variant="ghost" size="sm" disabled={loading || otpRequestPending || (!registering && google.busy)} onClick={toggleRegistering}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
     </div>}
     <div className="gugu-auth-links">
       {!own.addressing && other.footer}
-      {!overWindow && step === 'email' && !registering && <OwnServerEntry disabled={otpBlocked || own.joining} />}
+      {serverChosenHere && step === 'email' && !registering && <OwnServerEntry disabled={otpBlocked || own.joining} />}
     </div>
   </div>
   const loginPane = () => {

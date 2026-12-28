@@ -230,12 +230,17 @@ const breath = () => ({ '--beat': `-${Math.round(performance.now() % BREATH_MS)}
 const ServerAddress = ({ server }: { server: string }) => <>{server.split(/(?<=[./])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}</>
 
 /** The two ways out from the mark. Signing out keeps this server, as it does from Settings; going back to the official one
- * is its own button and says so. ❌ `useAuth()`: the mark is also drawn in the session page's own React root, which has no
+ * is its own button and says so, and signs nobody out where the host keeps every server's sign-ins. ❌ `useAuth()`: the mark is also drawn in the session page's own React root, which has no
  * AuthContext — there its logout answered "failed" and did nothing. */
 function ServerExits({ size, close }: { size: 'md' | 'lg'; close: () => void }) {
   const { t } = useTranslation('main')
   const signOut = async () => { close(); return (await logout()).success }
-  const leave = async () => { if (await signOut()) await ownServerHost()!.leave() }
+  const leave = async () => {
+    const host = ownServerHost()!
+    if (!host.keepsSignIns && !await signOut()) return
+    close()
+    await host.leave()
+  }
   return <>
     <Button variant="secondary" size={size} data-testid="own-server-signout" onClick={() => { void signOut() }}>{t('ownServer.signOut')}</Button>
     <Button variant="ghost" size={size} data-testid="own-server-leave" onClick={() => { void leave() }}>{t('ownServer.leaveForOfficial')}</Button>

@@ -280,6 +280,13 @@ export interface AppPlatform {
   forgetPageSignIn?: (accountId: string) => Promise<void>
   /** Accounts kept signed in: the server ended that account's sign-in. It stays listed as signed out. */
   lostPageSignIn?: (accountId: string, disabled?: boolean) => Promise<void>
+  /**
+   * Moves the app to the server a kept account is on (`server`; null = the official one) and shows that account there
+   * (@@@kept-server): the page reloads or the app restarts. Returns unmoved when the person stays.
+   */
+  moveToPageSignIn?: (accountId: string, server: string | null) => Promise<void>
+  /** The account the app was just moved to this server to show; answered once. */
+  arrivingPageSignIn?: () => string | null
   /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
   leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>

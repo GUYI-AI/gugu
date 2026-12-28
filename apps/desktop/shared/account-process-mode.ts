@@ -38,4 +38,8 @@ export type ReachableSpace = { accountId: string; name: string; key: string }
  * `signedOut` once the server ended its sign-in, until it is signed in again; `disabled` once signing it in again was
  * answered that the account is disabled.
  */
-export type ListedPageSignIn = { accountId: string; email: string | null; space: PageSpace | null; signedOut: boolean; disabled?: true }
+export type ListedPageSignIn = {
+  accountId: string; email: string | null; space: PageSpace | null; signedOut: boolean; disabled?: true
+  /** The self-hosted server the account is on (its address); absent = the official one. */
+  server?: string
+}

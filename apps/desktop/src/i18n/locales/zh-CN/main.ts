@@ -939,6 +939,7 @@ export default {
     "accountSignInEnded": "{{account}} 的登录已失效，请重新登录",
     "spaceSignInClose": "关闭",
     "spaceSwitchFailed": "没能切换账号",
+    "spaceOfficial": "官方版",
     "spaceDisabled": "{{kind}}账号已停用",
     "spaceDisabledHint": "“{{name}}”的这个账号已被停用，在这台设备上登录不了。需要恢复请联系管理员。",
     "spaceRemove": "从本机移除",
