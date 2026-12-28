@@ -7,6 +7,8 @@ import type { StoredLook } from './brand-storage'
 export type OwnServerScheme = 'https://' | 'http://'
 export type OwnServerFault =
   | 'offline' | 'not-found' | 'refused' | 'no-https' | 'silent' | 'cert-expired' | 'cert' | 'broken' | 'old' | 'no-gugu'
+  /** The server is fine; the person chose to stay on the one in use. */
+  | 'kept'
 export type OwnServerProbe = { ok: true; server: OwnServer } | { ok: false; fault: OwnServerFault }
 
 export interface OwnServerHost {

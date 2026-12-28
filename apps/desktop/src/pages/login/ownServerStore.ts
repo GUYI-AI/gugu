@@ -123,7 +123,7 @@ async function join(): Promise<void> {
   const answer = await (look ? host.connect(url, carried, look) : carried ? host.connect(url, carried) : host.connect(url))
   if (mine === turn && !answer.ok) {
     wanted = false
-    set({ phase: 'bad', fault: answer.fault })
+    set(answer.fault === 'kept' ? { phase: 'found' } : { phase: 'bad', fault: answer.fault })
   }
 }
 

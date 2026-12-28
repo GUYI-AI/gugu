@@ -530,7 +530,8 @@ export default {
       "cert": "This server's certificate is not trusted. Ask its admin to replace it",
       "broken": "This server returned an error. Ask its admin to check it",
       "old": "This server's Gugu is too old. Ask its admin to upgrade it",
-      "no-gugu": "There is no Gugu at this address. Check that it is right"
+      "no-gugu": "There is no Gugu at this address. Check that it is right",
+      "kept": "Not switched. You are still on the server you were on"
     }
   },
   "auth": {
