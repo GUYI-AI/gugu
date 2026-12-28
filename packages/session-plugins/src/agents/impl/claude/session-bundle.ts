@@ -1,5 +1,6 @@
 import { CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
 import { claudeReviewSettings } from './auto-review';
+import { claudeSessionFlagSettings } from './platform-model';
 import { harnessPlatform } from './platform';
 import { claudeModelWindow } from './platform-model';
 import {
@@ -710,8 +711,7 @@ export function materializeClaudeSessionBundle(
   if (ctx.surface === 'tui') {
     return materializeClaudeTui(common, bundle, paths, ctx.lifecycle !== 'resume' && promptValue ? prompt : undefined);
   }
-  const reviewerSettings = claudeReviewerSettings(bundle, reviewer);
-  return materializeClaudeAcp(common, bundle, paths, reviewerSettings, prompt);
+  return materializeClaudeAcp(common, bundle, paths, claudeAcpSettings(bundle, reviewer), prompt);
 }
 
 type ClaudeMaterializationBase = Pick<
@@ -744,23 +744,26 @@ function materializeClaudeTui(
   };
 }
 
-function claudeReviewerSettings(bundle: SessionCapabilityBundle, reviewer: string | undefined): GeneratedArtifact | null {
+/** The native chat session's `--settings` document: the session flags, and the reviewer when the host named one. */
+function claudeAcpSettings(bundle: SessionCapabilityBundle, reviewer: string | undefined): GeneratedArtifact {
   const settingsHome = bundle.env.GUGU_HOME?.trim();
-  if (!settingsHome && reviewer) {
-    throw new Error('Claude AI review requires a host-owned settings directory');
+  if (!settingsHome) {
+    throw new Error('Claude session settings require a host-owned settings directory');
   }
-  return settingsHome && reviewer ? {
-    path: join(settingsHome, 'capability-packages', 'claude', 'reviewer-settings', `${createHash('sha256').update(reviewer).digest('hex')}.json`),
-    content: `${JSON.stringify(claudeReviewSettings({}, reviewer))}\n`,
+  const flags = claudeSessionFlagSettings(null);
+  const content = `${JSON.stringify(reviewer ? claudeReviewSettings(flags, reviewer) : flags)}\n`;
+  return {
+    path: join(settingsHome, 'capability-packages', 'claude', 'session-settings', `${createHash('sha256').update(content).digest('hex')}.json`),
+    content,
     mode: 0o600 as const,
-  } : null;
+  };
 }
 
-function claudeAcpOptions(paths: ClaudePluginPaths, reviewerSettings: GeneratedArtifact | null) {
+function claudeAcpOptions(paths: ClaudePluginPaths, settings: GeneratedArtifact) {
   return {
-    ...(reviewerSettings ? { settings: reviewerSettings.path } : {}),
+    settings: settings.path,
     // ACP `options.settings` names a host-owned file, never an inline object. The apply layer
-    // writes the reviewer artifact; a protected platform document can replace its path.
+    // writes the session artifact; a protected platform document can replace its path.
     // A native session's Fast reaches Claude through the ACP `fast` config option at startup
     // (SessionManager.applyInitialFastMode), so an inline copy would be a second path that the
     // wire rejects before the adapter is ever spawned.
@@ -811,14 +814,14 @@ function materializeClaudeAcp(
   common: ClaudeMaterializationBase,
   bundle: SessionCapabilityBundle,
   paths: ClaudePluginPaths,
-  reviewerSettings: GeneratedArtifact | null,
+  settings: GeneratedArtifact,
   prompt: ClaudePrompt
 ): SessionMaterialization {
   const disallowed = claudeAcpDisallowedTools(bundle);
   const allowed = guguMcpAllowRules(bundle);
   return {
     ...common,
-    artifacts: [...common.artifacts, ...(reviewerSettings ? [reviewerSettings] : [])],
+    artifacts: [...common.artifacts, settings],
     // 桥接自己的状态目录只进**适配器进程**的 env(物化结果的 env 叠在它的 spawn env 最上面);
     // 下面 `claudeCode.options.env` 那一份是给 claude 的,仍是原来的 `env`。
     env: { ...common.env, ...claudeAcpBridgeStateEnv(bundle) },
@@ -828,7 +831,7 @@ function materializeClaudeAcp(
       meta: {
         claudeCode: {
           options: {
-            ...claudeAcpOptions(paths, reviewerSettings),
+            ...claudeAcpOptions(paths, settings),
             ...(allowed.length > 0 ? { allowedTools: allowed } : {}),
             // 适配器把它与自己的那份合并(`[...userProvidedOptions.disallowedTools, ...自己的]`),❌ 不覆盖。
             ...(disallowed.length > 0 ? { disallowedTools: disallowed } : {}),
