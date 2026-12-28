@@ -535,7 +535,10 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
   // every other command is this server's own.
   process.env.GUGU_DEVICE_KIND = command === 'desktop-account' ? 'desktop' : 'server'
   // As in window-entry.ts: only the window gives it, to its account's process.
-  if (command !== 'desktop-account') delete process.env.GUGU_MACHINE_HOME
+  if (command !== 'desktop-account') {
+    delete process.env.GUGU_MACHINE_HOME
+    delete process.env.GUGU_TOOLS_HOME
+  }
   if (['start', 'run-account', 'login', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
     prepareRuntimeInstallation()
