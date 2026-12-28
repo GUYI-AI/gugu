@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { plainCodexPath } from '@gugu/core/local/codex-rollout-path';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, journalV4Lines, journalV5Converter, parseJournalLine, turnLine, undoneFills, wholeNames, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
+import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalRevertIndex, journalV2Name, ranFrom, unreachableLink, journalV3Lines, journalV4Lines, journalV5Converter, parseJournalLine, turnLine, undoneFills, wholeNames, type JournalLine, type JournalRevert, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -440,10 +440,13 @@ async function linesOf(file: string, take: (raw: string) => void): Promise<void>
  * A line's key as written first in it (`{"k":"turn","key":…` / v1 `{"id":…`), parsing only that: a line cut short after
  * its key (@@@torn-line) still has one, and is no line once it is parsed.
  */
-const v2Key = (raw: string): string | null => {
+const v2KeyOrRevert = (raw: string): string | JournalRevert | null => {
   const key = /^\{"k":"turn","key":("(?:[^"\\]|\\.)*")/.exec(raw)?.[1];
   if (key !== undefined) return JSON.parse(key) as string;
   const line = parseJournalLine(raw);
+  if (line?.k === 'revert' && typeof line.anchor === 'string' && typeof line.at === 'number') {
+    return { anchor: line.anchor, startedAt: line.startedAt ?? null };
+  }
   return line?.k === 'turn' ? line.key : null;
 };
 const v1Id = (raw: string): string | null => {
@@ -458,12 +461,17 @@ const v1Id = (raw: string): string | null => {
  * cut short (@@@torn-line); `raw` is the line as written. A journal written before a turn was kept once per change can be larger than the longest string a read of
  * the whole file may make.
  */
-async function eachTurnLine(sessionId: string, take: (id: string, read: () => JournalLine | null, raw: string) => void): Promise<void> {
+async function eachTurnLine(
+  sessionId: string,
+  take: (id: string, read: () => JournalLine | null, raw: string) => void,
+  onRevert?: (revert: JournalRevert) => void,
+): Promise<void> {
   const v2 = fileOf(sessionId);
   const lead = await leadOf(v2);
   const v2Lines = (file: string) => linesOf(file, (raw) => {
-    const key = v2Key(raw);
+    const key = v2KeyOrRevert(raw);
     if (key === null) return;
+    if (typeof key !== 'string') return onRevert?.(key);
     take(key, () => {
       const line = parseJournalLine(raw);
       return line?.k !== 'turn' ? null : { id: line.key, at: line.at, turn: decodeJournalTurn(line.turn) ?? { ...line.turn, items: [] } };
@@ -557,16 +565,22 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
   });
 }
 
-/** The journal's turns, in order (the last line of each id), a reference as its item's shell (`decodeJournalTurn`). */
+/** The journal as of its last write, with the timeline's order and reverts but references left as item shells. */
 export async function journalTurns(sessionId: string): Promise<TranscriptTurn[]> {
-  const lines = new Map<string, TranscriptTurn>();
+  const lines = new Map<string, JournalLine>();
+  const ordered = () => [...lines.values()].sort((a, b) => (ranFrom(a.turn) ?? -Infinity) - (ranFrom(b.turn) ?? -Infinity));
   await eachTurnLine(sessionId, (id, read) => {
     const line = read();
     if (!line) return;
     lines.delete(id);
-    lines.set(id, line.turn);
+    lines.set(id, line);
+  }, (revert) => {
+    // Apply each cut before later turns arrive. A revision can put an older turn at the end of the file.
+    const before = ordered();
+    const from = journalRevertIndex(before, revert);
+    if (from >= 0) for (const line of before.slice(from)) lines.delete(line.id);
   });
-  return [...lines.values()];
+  return ordered().map(line => line.turn);
 }
 
 /** The turn id a line id names (`journalLineId`; a line merged from the old turn table is named by the turn id alone). */
