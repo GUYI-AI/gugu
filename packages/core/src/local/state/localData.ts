@@ -34,6 +34,7 @@ export const HOME = {
   'file-revisions': 'account',
   'file-saved': 'account',
   'held-files.json': 'account',
+  'held-files-window.json': 'account',
   'human-tool-results': 'account',
   // The command-line tools the person connected, with their sign-ins; the account's agents find them through its launchers.
   'integration-tools': 'account',

@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { resolveGuguHome } from '@gugu/core/local/state/paths'
 import { homePath } from '@gugu/core/local/state/localData'
 import { DEVICE_STORE, requireFileRevision, type FileRevision } from '@gugu/core/shared/fileResolver'
-import { adoptProjectFiles, heldRecords } from '../heldFileRecords'
+import { adoptProjectFiles, heldRecords, windowHeldFiles } from '../heldFileRecords'
 import { fileSha256 } from '../openedFile'
 
 const storeOf = (home: string) => homePath(resolveGuguHome({ GUGU_HOME: home }), 'project-files')
@@ -61,6 +61,6 @@ export async function carryKeptFiles(machineHome: string, accountHome: string, a
     }
   }
   // The account's process finds a file by name or by bytes in these records, not only by asking the database.
-  await adoptProjectFiles(Object.fromEntries(kept(machine[accountId])), accountId, { GUGU_HOME: accountHome })
+  await adoptProjectFiles(Object.fromEntries(kept(machine[accountId])), accountId, windowHeldFiles({ GUGU_HOME: accountHome }))
   return done
 }

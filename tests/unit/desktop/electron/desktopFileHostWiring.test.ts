@@ -36,6 +36,7 @@ function loadFileWiring(accountProcessDevice?: (owner: string) => Promise<string
     dataPath: join,
     accountHomeEnv: (directory: string) => ({ GUGU_HOME: join(directory, 'home') }),
     sessionDataDirFor: (root: string, accountId: string) => join(root, 'accounts', accountId),
+    windowHeldFiles: (env: NodeJS.ProcessEnv) => ({ ...env, asWindow: 'yes' }),
     createDesktopFileAccess: createDesktopFiles,
     chatFileActions: vi.fn(() => vi.fn()),
     setFolderFileActions: vi.fn(),
@@ -110,9 +111,10 @@ describe('desktop file host wiring', () => {
   })
 
   it('keeps what a window sends in the home the account\'s own process reads', () => {
-    type Files = { accountEnv(accountId: string): { GUGU_HOME?: string } }
+    type Files = { accountEnv(accountId: string): { GUGU_HOME?: string; asWindow?: string } }
     const window = loadFileWiring(async () => 'device').createDesktopFiles.mock.calls[0]![0] as unknown as Files
-    expect(window.accountEnv('owner-a').GUGU_HOME).toBe(join('/fixture/userData', 'accounts', 'owner-a', 'home'))
+    // As the window: its records go in a file of its own (`@@@held-files-two-writers`).
+    expect(window.accountEnv('owner-a')).toEqual({ GUGU_HOME: join('/fixture/userData', 'accounts', 'owner-a', 'home'), asWindow: 'yes' })
     // An account's own process (and a server) keeps them in its own home, the one its environment names.
     const own = loadFileWiring().createDesktopFiles.mock.calls[0]![0] as unknown as Files
     expect(own.accountEnv('owner-a')).toEqual({})

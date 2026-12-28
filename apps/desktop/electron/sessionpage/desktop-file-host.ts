@@ -13,6 +13,7 @@ import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-ut
 import { accountHomeEnv } from '../account-closure/service'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
+import { windowHeldFiles } from '../heldFileRecords'
 import { rendererImagePreview, rendererMarkPicture } from '../imagePreview'
 import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
@@ -54,7 +55,7 @@ export function installDesktopFileHost({
     // @@@kept-files-account-home - A window publishes what the person sends as the account's device, and the account's
     // process is what answers other devices for it, from its own home: the kept copies and their records go there.
     accountEnv: accountProcessDevice
-      ? accountId => accountHomeEnv(sessionDataDirFor(app.getPath('userData'), accountId))
+      ? accountId => windowHeldFiles(accountHomeEnv(sessionDataDirFor(app.getPath('userData'), accountId)))
       : () => process.env,
     home: resolveGuguHome(process.env),
     settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
