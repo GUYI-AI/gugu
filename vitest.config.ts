@@ -111,6 +111,8 @@ const guguTestEnv = {
 // .env) lands in import.meta.env and outranks both guguTestEnv and a test's vi.stubEnv of the
 // GUGU_* name. Drop them before Vite resolves env so every run sees the same dummy config.
 for (const key of Object.keys(guguTestEnv)) delete process.env[key]
+// A test run started from inside Gugu inherits the computer's folder, where tests would install programs for real.
+delete process.env.GUGU_TOOLS_HOME
 
 // @@@task-fusion (#2802) — 会话页的别名与构建共用同一张表(emdash-aliases.mjs),别在这里另抄一份:
 // 从前 app 配置、每个包的 vitest 配置、构建配置各抄一份,漂移就是这么来的。

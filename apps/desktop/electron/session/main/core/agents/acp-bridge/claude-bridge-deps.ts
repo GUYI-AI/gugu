@@ -2,28 +2,28 @@
  * `claude-bridge.ts` 的真实现:读版本、读随包的包、跑随包的 npm、写缓存。逻辑与判断都在那边,
  * 这里只有 IO —— 那边的单测注入假件,不碰 electron、不连网。
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
-import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths';
+import { atomicWriteText, resolveToolsHome } from '@gugu/core/local/state/paths';
 import { execWithStallWatch, resolveBundledNpmInvocation } from '../../../../../foundation/engine-downloader';
 import { DOWNLOAD_RETRY, withConfiguredNpmRegistry } from '../../../../../foundation/registry-download';
 import { runProgram } from '../../../../../foundation/run-program';
 import { installerEnvironment } from '../../../../../foundation/egress/installer';
-import { CLAUDE_BRIDGE_KEY, type ClaudeBridgeDeps } from './claude-bridge';
+import type { ClaudeBridgeDeps } from './claude-bridge';
 import { getPlugin } from '../plugin-registry';
 import { parseCliVersion, parseCompat, type CompatCheck, type VersionedCompat } from './pairing';
 import { versionProbeArgs } from '@gugu/session-core/deps/runtime';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { homePath } from '@gugu/core/local/state/localData';
+import { publishProgram } from '../../dependencies/publish-program';
 
 const COMPAT_PACKAGE = '@gugu-acp/compat';
 const BUNDLED_BRIDGE_ALIAS = '@agentclientprotocol/claude-agent-acp';
 
 export function claudeBridgeCacheDir(env: NodeJS.ProcessEnv = process.env): string {
-  return homePath(resolveGuguHome(env), 'acp-bridges');
+  return homePath(resolveToolsHome(env), 'acp-bridges');
 }
 
 /** One `claude --version` per program file: who asks while it runs waits for the same answer; a failed one is not kept. */
@@ -104,12 +104,11 @@ export const realClaudeBridgeDeps: ClaudeBridgeDeps = {
     mkdirSync(parent, { recursive: true });
     const sourceEnv = { ...process.env, ...env };
     const npm = await resolveBundledNpmInvocation(sourceEnv, app.getAppPath());
-    const root = join(parent, `.staging-${CLAUDE_BRIDGE_KEY}-${randomUUID()}`);
-    mkdirSync(root);
+    // Short names: npm's own cache lies deep inside this folder while it installs.
+    const root = mkdtempSync(join(parent, '.s-'));
     try {
       const staging = await withConfiguredNpmRegistry(await npmConfigListing(npm, ['--prefix', root]), spec, async (registry) => {
-        const staging = join(root, randomUUID());
-        mkdirSync(staging);
+        const staging = mkdtempSync(join(root, 'r-'));
         const npmCache = join(staging, '.npm-cache');
         const run = await npmRegistryRun(npm, sourceEnv, registry);
         // The paired bridge runs the user's Claude; omit the SDK's optional native binary.
@@ -119,8 +118,8 @@ export const realClaudeBridgeDeps: ClaudeBridgeDeps = {
         rmSync(npmCache, { recursive: true, force: true });
         return staging;
       });
-      if (existsSync(destDir)) rmSync(destDir, { recursive: true, force: true });
-      renameSync(staging, destDir);
+      const name = spec.slice(0, spec.lastIndexOf('@'));
+      publishProgram(staging, destDir, () => existsSync(join(destDir, 'node_modules', name, 'dist', 'index.js')));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -14,6 +14,16 @@ export function resolveGuguHome(env: NodeJS.ProcessEnv = process.env): string {
   return join(home, DEFAULT_HOME_NAME)
 }
 
+/**
+ * @@@computer-programs - What Gugu downloads and runs belongs to the computer, one copy for every account and server,
+ * never to an account: an account's home lies about 64 characters deeper (`…/AppData/Roaming/<app>/accounts/<id>/home`),
+ * which put programs' own files past Windows' limit of 260 characters. The window names the computer's home in
+ * GUGU_TOOLS_HOME; a process without it runs in that home. Sign-ins, keys and settings stay in the account's folders.
+ */
+export function resolveToolsHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env.GUGU_TOOLS_HOME?.trim() || resolveGuguHome(env)
+}
+
 export function stateDir(env: NodeJS.ProcessEnv = process.env): string {
   return resolveGuguHome(env)
 }
