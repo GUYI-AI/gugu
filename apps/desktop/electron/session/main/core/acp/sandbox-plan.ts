@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
-import { asRoot, boxSupported } from '@gugu/session-runtime/box';
+import { boxSupported } from '@gugu/session-runtime/box';
 import { eq, inArray } from 'drizzle-orm';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { prepareSandboxHome, sandboxConfigFolder, sandboxConfigPin, sandboxDenyWrite } from '@main/core/sessions/sandbox-home';
@@ -29,7 +29,6 @@ export const harnessSandbox = (providerId: string): HarnessSandbox | undefined =
 function requireHarnessSandbox(providerId: string): HarnessSandbox {
   const declared = harnessSandbox(providerId);
   if (!declared) throw new HarnessStartupError(hostText(sessionHostCopy().sandbox.untested, { agent: getPlugin(providerId).metadata.name }));
-  if (asRoot()) throw new HarnessStartupError(sessionHostCopy().sandbox.root);
   return declared;
 }
 

@@ -45,8 +45,6 @@ export interface BoxSystem {
 
 const SYSTEMS: Partial<Record<NodeJS.Platform, BoxSystem>> = { linux, darwin: mac };
 export const boxSupported = (): boolean => SYSTEMS[process.platform] !== undefined;
-/** Root reads what file permissions keep from everyone else, all over the system folders the box leaves readable. */
-export const asRoot = (): boolean => process.getuid?.() === 0;
 function here(): BoxSystem {
   const system = SYSTEMS[process.platform];
   if (!system) throw new Error(`No box on ${process.platform}`);
