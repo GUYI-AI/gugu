@@ -104,7 +104,7 @@ it('says a stalled metadata read has paused without giving it a byte count', asy
   }
 })
 
-it('announces a resolved HTML read before the first chunk and restores real progress on reopening', async () => {
+it('keeps the shared quiet period and restores real progress on reopening a two-lane read', async () => {
   setLocalePreference('en-US')
   host = createReactHarness()
   const total = 12_552_583, split = 12 * FILE_CHUNK_BYTES
@@ -165,8 +165,8 @@ it('announces a resolved HTML read before the first chunk and restores real prog
   try {
     await open()
     await act(async () => { await Promise.all([front.promise, back.promise]) })
-    expect.soft(loading()?.textContent).toContain('Preparing preview')
-    expect.soft(loading()?.textContent).not.toContain('0 B')
+    expect(loading()?.hasAttribute('data-quiet')).toBe(true)
+    expect(loading()?.textContent).toBe('')
     expect(bar()).toBeNull()
     await act(async () => { lastByte.resolve(); await putting.promise })
     expect(bar()).toBeNull()

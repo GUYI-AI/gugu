@@ -38,8 +38,8 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 
 const fileOpenLog = rendererLogger('chat/file-open')
 /**
- * A resolved HTML attachment waiting for its bytes can say so immediately, even before the first chunk.
- * Reads without a link or a progress report (e.g. local copies) stay quiet until this point.
+ * Show progress once a read has taken this long, or as soon as its bytes are coming over the network (progress):
+ * bytes already on this machine (@@@local-first) are shown without it.
  */
 const READING_SAID_AFTER_MS = 500
 
@@ -79,7 +79,7 @@ export type HostedPreviewFile = Omit<PreviewFile, 'source' | 'document'> & { sou
  * 预览要读的那份字节:经 lib/attachmentBytes(签名链接 + Cache Storage);条目删了就说出来。
  * shown:先显示、后核验,`acknowledged` 失败时由显示它的预览撤下;下载不走这条。progress:读到哪了(预览的进度条)。
  */
-async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { shown?: true; progress?: FileProgress; onLink?: () => void } = {}): Promise<{ blob: Blob; acknowledged?: Promise<void>; updatedAt?: string }> {
+async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { shown?: true; progress?: FileProgress } = {}): Promise<{ blob: Blob; acknowledged?: Promise<void>; updatedAt?: string }> {
   if (file.source.kind === 'hosted') return { blob: await file.source.read(options.progress) }
   // A file this device sent this run is read from here: while it uploads, and after, without downloading it back.
   const sent = file.document ? null : sentFileCopy(file.source, revisionSha(file.fileMetadata))
@@ -90,7 +90,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
     if (!document) throw new Error('gone')
     return { blob: new Blob([document.text], { type: file.mimeType }), updatedAt: document.updatedAt }
   }
-  const bytes = await attachmentBytes(file.source, options.shown ? 'shown' : 'full', options.onLink, file.document ? undefined : file.fileMetadata, options.progress)
+  const bytes = await attachmentBytes(file.source, options.shown ? 'shown' : 'full', undefined, file.document ? undefined : file.fileMetadata, options.progress)
   if (bytes.status !== 'ready') throw new Error(bytes.status)
   return bytes
 }
@@ -104,12 +104,12 @@ type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | 
 class OfflinePreviewRead extends Error {
   constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof unreadableHolder>>>, cause: unknown) { super(holderText(holder), { cause }) }
 }
-type ReadProgress = { done: number; total: number; stalled?: true } | 'preparing' | 'retrying'
+type ReadProgress = { done: number; total: number; stalled?: true } | 'retrying'
 
 /** Only the provider knows the bytes received. A signed video address, for instance, is not a whole-file download. */
 function progressOf(read: ReadProgress | undefined, size: number, t: TFunction<'messaging'>) {
   if (read === 'retrying') return { loadingLabel: t('chatArea.filePreview.retrying') }
-  if (!read || read === 'preparing') {
+  if (!read) {
     const label = t('chatArea.filePreview.preparing')
     return { loadingLabel: size > 0 ? label + ' ' + formatAttachmentSize(size) : label }
   }
@@ -205,14 +205,14 @@ function videoLineFailed(video: HTMLVideoElement, signed: boolean, mark: { break
 const leaseExpired = (row: PreviewRead | null | undefined): row is PreviewRead & { renew: NonNullable<PreviewRead['renew']> } =>
   !!row?.renew && serverNow() >= (row.expiresAt ?? Infinity)
 
-async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress, onLink?: () => void): Promise<PreviewRead> {
+async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
   if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source, revisionSha(file.fileMetadata))) {
     const address = await videoAddress(file.source)
     if (address) return { content: null, ...address }
   }
-  const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress, onLink })
+  const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
   if (kind === 'image' || kind === 'audio' || kind === 'video') {
     const url = URL.createObjectURL(blob), release = async () => URL.revokeObjectURL(url)
     return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release } : { content: url, acknowledged, release }
@@ -297,6 +297,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source identity retains the menu snapshot across unrelated renders
   }, [key, file.fileName, message?.id, kind, mobile, toast, canQuote, attempt])
   const [progress, setProgress] = useState<ReadProgress>()
+  /** The read has taken long enough to say so (READING_SAID_AFTER_MS); bytes already on this machine come before it. */
+  const [slow, setSlow] = useState(false)
   // A chat folder's HTML document is given its folder: the files its page names beside it are shown (preview-protocol).
   const [besideOffline, setBesideOffline] = useState<{ machine: string; deviceId: string } | null>(null)
   // The machine a failed read waits for: when the device list sees it go from off to on, the file is read again by itself.
@@ -367,8 +369,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     } else if (read?.error) setRead('rereading')
     shownResource.current = resource
     setProgress(undefined)
-    const sayPreparing = () => { if (live) setProgress(current => current ?? 'preparing') }
-    const saying = setTimeout(sayPreparing, READING_SAID_AFTER_MS)
+    setSlow(false)
+    const saying = setTimeout(() => { if (live) setSlow(true) }, READING_SAID_AFTER_MS)
     const source = readingFile.source
     // @@@link-back - one listener for this read and what it says, from its start to the next read: no timer guesses when.
     // A return while the transfer still spends its retries is marked (`backWhileReading`); once a failure the line caused is
@@ -395,7 +397,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       try {
         return await readPreview(readingFile, readingKind, (done, total, stalled) => {
           if (live && reading) setProgress({ done, total, stalled })
-        }, readingKind === 'html' ? sayPreparing : undefined).finally(() => { reading = false })
+        }).finally(() => { reading = false })
       } catch (error) {
         if (!live) throw error
         // Where the file is kept is the backend's answer: a line to it not proven up (this computer offline, or the socket fell
@@ -575,5 +577,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel fileSource={!mobile && !missing && !file.document && file.source.kind !== 'hosted' ? file.source : undefined} selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
+  return <MessageFilePreviewPanel fileSource={!mobile && !missing && !file.document && file.source.kind !== 'hosted' ? file.source : undefined} selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
 }
