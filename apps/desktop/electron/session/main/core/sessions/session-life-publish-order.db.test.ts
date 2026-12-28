@@ -42,7 +42,7 @@ function rig() {
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown: async () => {},
       onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
     publish: (view) => {
       views.push(view);
@@ -78,7 +78,6 @@ it('publishes a row on its way before the view it is gone from: sent while idle,
   expect(r.dispatch).toHaveBeenCalledTimes(3);
   takenAndKept(r, ['first', 'second', 'third']);
   expect(r.failed).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('publishes a row on its way before the view it is gone from when its accepted receipt waits out a write lock', async () => {
@@ -93,5 +92,4 @@ it('publishes a row on its way before the view it is gone from when its accepted
   blocker.exec('COMMIT');
   await r.owner.quiescent('s');
   takenAndKept(r, ['locked']);
-  await r.owner.signOut();
 });
