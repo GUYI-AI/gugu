@@ -168,12 +168,35 @@ export function reconcileModel(
   return model === selection.model && effort === selection.effort ? selection : { ...selection, model, effort }
 }
 
-/** 同一台机器、同一家引擎的自有模型登录读数；两个手机创建入口共用。 */
-export function createModelNeedsSignIn(selection: CreateSelection, models: SessionpageSessionCreateModels | null): boolean {
-  return models !== null && models.harness === selection.harness
-    && createModelLacksSignIn(models)
+/**
+ * The machine's list for this agent with what the picked model's own read says about that model. `read` is null while
+ * it is on its way, or failed: those are then unknown, ❌ another model's answer.
+ */
+export function withPickedModel(
+  list: SessionpageSessionCreateModels,
+  read: SessionpageSessionCreateModels | null,
+): SessionpageSessionCreateModels {
+  return {
+    ...list,
+    efforts: read?.efforts ?? [],
+    selectedEffort: read?.selectedEffort ?? null,
+    fast: read?.fast,
+    permissionOptions: read?.permissionOptions,
+    autoReview: read?.autoReview,
+    selectedCredential: read?.selectedCredential,
+  }
+}
+
+/** Whether the pick runs on the machine's own sign-in: only then does its sign-in reading decide whether it can be sent. */
+export function runsOnOwnSignIn(selection: CreateSelection, models: SessionpageSessionCreateModels): boolean {
+  return models.harness === selection.harness
     && !customModelRefFromOption(selection.model)
     && (selection.model === null || models.models.some((choice) => choice.id === selection.model && choice.source === 'harness'))
+}
+
+/** 同一台机器、同一家引擎的自有模型登录读数；两个手机创建入口共用。`models`:选中模型那一次读数,没读到 = 未知。 */
+export function createModelNeedsSignIn(selection: CreateSelection, models: SessionpageSessionCreateModels | null): boolean {
+  return models !== null && runsOnOwnSignIn(selection, models) && createModelLacksSignIn(models)
 }
 
 /** 胶囊 / 摘要行上模型那一格写什么:选了写收起名(咕咕的是「咕咕 X」);没选写 null,由界面按「默认」措辞。 */
