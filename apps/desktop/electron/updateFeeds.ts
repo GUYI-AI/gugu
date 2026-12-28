@@ -85,9 +85,6 @@ export function updateManifestUrl(feed: FeedOptions, platform: NodeJS.Platform):
   return `${feed.url}${feed.channel}${platform === 'darwin' ? '-mac' : platform === 'linux' ? '-linux' : ''}.yml`
 }
 
-/** @deprecated 保留给仍然直指正式源的调用点(dmg 下载的 base)。新代码用 updateFeedUrl(channel)。 */
-export const STABLE_UPDATE_FEED_URL: string = feeds.stable
-
 /**
  * @@@5813 更新说明的家是**官网的帮助中心**,不是下载站,更不是这个仓。
  *
