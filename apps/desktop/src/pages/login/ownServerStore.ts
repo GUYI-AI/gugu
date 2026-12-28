@@ -69,6 +69,8 @@ let scold: ReturnType<typeof setTimeout> | undefined
 /** Every edit and every new check makes earlier answers stale. */
 let turn = 0
 let wanted = false
+/** The pasted link that named the address in the box; any other edit drops it. */
+let carried: string | undefined
 
 function stop(): void {
   turn++
@@ -118,7 +120,7 @@ async function join(): Promise<void> {
   if (mine !== turn) return
   // Success relaunches the app; only a refusal comes back.
   const host = ownServerHost()!
-  const answer = await (look ? host.connect(url, undefined, look) : host.connect(url))
+  const answer = await (look ? host.connect(url, carried, look) : carried ? host.connect(url, carried) : host.connect(url))
   if (mine === turn && !answer.ok) {
     wanted = false
     set({ phase: 'bad', fault: answer.fault })
@@ -127,7 +129,9 @@ async function join(): Promise<void> {
 
 export function typeAddress(raw: string, replaced = false): void {
   stop()
-  const next = typedAddress(raw, read(), replaced)
+  const pasted = edition.login.serverLink?.(raw)
+  carried = pasted?.link
+  const next = pasted ? typedAddress(pasted.server, read(), true) : typedAddress(raw, read(), replaced)
   set({ ...next, phase: 'idle', fault: null })
   if (OWN_SERVER_ADDRESS.test(next.address)) pause = setTimeout(() => void check(), TYPING_PAUSE_MS)
 }
@@ -171,6 +175,7 @@ export function editAddress(): void {
   const { server } = read()
   if (!server) return
   const url = new URL(server)
+  carried = undefined
   set({ server: null, open: true, scheme: `${url.protocol}//` as OwnServerScheme, own: url.protocol === 'http:', address: url.host, tail: '', phase: 'idle' })
 }
 

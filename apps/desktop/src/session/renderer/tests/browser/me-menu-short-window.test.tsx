@@ -93,3 +93,16 @@ it.each([800, 300])('in a %i high window: 设置 stays, a row shows under it, th
   expect(steps, 'by way of every App').toBeGreaterThan(seen.apps.length);
   expect(hidden, 'under the head or the foot').toEqual([]);
 });
+
+it('with no other account: create or join stands at the foot, a line under the Apps, where the accounts would be', async () => {
+  await page.viewport(700, 800);
+  seen.apps = [{ extensionId: 'app.0', name: 'App 0', kind: 'k0', iconDataUrl: null }];
+  seen.spaces = [{ accountId: 'me', email: 'me@example.test', space: { kind: 'personal', name: null } }];
+  seen.menu = null;
+  await open();
+
+  const join = byTestId('me-space-create-or-join'), line = join.previousElementSibling!;
+  expect(line.getAttribute('role')).toBe('separator');
+  expect(line.previousElementSibling).toBe(byTestId('sidebar-dock'));
+  expect(join.nextElementSibling).toBeNull();
+});

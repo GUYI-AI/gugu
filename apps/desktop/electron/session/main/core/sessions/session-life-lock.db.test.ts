@@ -51,7 +51,7 @@ function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup) {
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown,
       onExit: (_have, cb) => { exit = cb; return () => {}; }, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
+    forks: () => [], parentOf: () => null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
     markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
   return { owner, store, failed, run, dispatch, teardown, letGo, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
@@ -80,7 +80,6 @@ it('keeps an accepted receipt through a same-process write transaction, then adm
   expect(r.dispatch).toHaveBeenCalledTimes(2);
   r.send('third'); r.idle(); await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(3);
-  await r.owner.signOut();
 });
 
 it('retries a stage decision after one BUSY without rerunning the completed stage', async () => {
@@ -96,7 +95,6 @@ it('retries a stage decision after one BUSY without rerunning the completed stag
   expect(r.run.mock.calls.map(call => call[0])).toEqual(['identity', 'workspace', 'capabilities', 'platform', 'cli', 'process', 'channel']);
   r.send('next'); await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(2);
-  await r.owner.signOut();
 });
 
 it('recovers a fault commit after teardown fails under a lock, and the effect chain accepts a new start', async () => {
@@ -111,7 +109,6 @@ it('recovers a fault commit after teardown fails under a lock, and the effect ch
   r.send('after-fault'); await r.owner.quiescent('s');
   expect(r.owner.read('s').kind).toBe('ready');
   expect(r.dispatch).toHaveBeenCalledTimes(1);
-  await r.owner.signOut();
 });
 
 it('applies an interrupt queued behind a failed stage commit before running that stage', async () => {
@@ -132,7 +129,6 @@ it('applies an interrupt queued behind a failed stage commit before running that
   expect(r.run.mock.calls.map(call => call[0])).toEqual(['identity']);
   expect(r.owner.read('s').kind).toBe('dormant');
   expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('contains a permanent fault-commit failure without poisoning the next explicit start', async () => {
@@ -148,7 +144,6 @@ it('contains a permanent fault-commit failure without poisoning the next explici
   r.owner.start('s'); await r.owner.quiescent('s');
   r.send('after-fault'); await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(1);
-  await r.owner.signOut();
 });
 
 
@@ -190,17 +185,6 @@ it('history read failure cannot requeue an unknown receipt', async () => {
   expect(lifeStore.row('s', seq).state).toBe('unknown'); expect(r.dispatch).not.toHaveBeenCalled();
 });
 
-it('sign-out during history lookup cannot requeue or dispatch on another account', async () => {
-  const { seq } = interrupted(); const r = rig(); await r.owner.signIn('A');
-  let finish!: (value: NativeInputEvidence) => void;
-  const lookup = new Promise<NativeInputEvidence>(resolve => { finish = resolve; });
-  let entered!: () => void; const began = new Promise<void>(resolve => { entered = resolve; });
-  const retry = r.owner.retryUnknownRow('s', 'interrupted', () => { entered(); return lookup; });
-  await began; await r.owner.signOut(); finish({ state: 'absent', reason: 'native_input_absent' });
-  await expect(retry).rejects.toThrow('session changed');
-  expect(lifeStore.row('s', seq).state).toBe('unknown'); expect(r.dispatch).not.toHaveBeenCalled();
-});
-
 it('rejects a foreign account and never clears an archived session hold', async () => {
   const { seq } = interrupted(); let own = true; const r = rig(async () => own); await r.owner.signIn('A');
   own = false;
@@ -234,33 +218,6 @@ it('a fresh explicit resend after the stop is allowed without replaying a second
   await vi.waitFor(() => expect(r.dispatch).toHaveBeenCalledTimes(1));
 });
 
-
-it('a refused foreign input never creates an entry that a later sign-out can mutate', async () => {
-  const { seq } = interrupted();
-  lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'unknown' } }]);
-  const r = rig(async () => false); await r.owner.signIn('A');
-  await expect(r.owner.retryUnknownRow('s', 'interrupted', async () => ({ state: 'absent' as const, reason: 'native_input_absent' as const }))).rejects.toThrow('account cannot');
-  await r.owner.signOut();
-  expect(lifeStore.read('s').hold).toBeNull();
-  expect(lifeStore.row('s', seq).state).toBe('unknown');
-});
-
-
-it('sign-out during the ownership check cannot create a late recovery entry', async () => {
-  const { seq } = interrupted();
-  lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'unknown' } }]);
-  let check: () => Promise<boolean> = async () => false;
-  const r = rig(() => check()); await r.owner.signIn('A');
-  let finish!: (value: boolean) => void, entered!: () => void;
-  const began = new Promise<void>(resolve => { entered = resolve; });
-  check = () => { entered(); return new Promise<boolean>(resolve => { finish = resolve; }); };
-  const retry = r.owner.retryUnknownRow('s', 'interrupted', async () => ({ state: 'absent' as const, reason: 'native_input_absent' as const }));
-  await began; await r.owner.signOut(); finish(true);
-  await expect(retry).rejects.toThrow('account cannot');
-  check = async () => false;
-  await r.owner.signIn('B'); await r.owner.signOut();
-  expect(lifeStore.read('s').hold).toBeNull(); expect(lifeStore.row('s', seq).state).toBe('unknown');
-});
 
 function refused(id = 'refused', kind: 'session-direct' | 'inbox-batch' = 'session-direct') {
   const seq = kind === 'inbox-batch'
@@ -297,7 +254,6 @@ it('discarding a failed or unknown row removes it and its message for good', asy
   r.owner.discardRow('s', 'refused'); r.owner.discardRow('s', 'interrupted');
   expect(r.owner.read('s').pending.items).toEqual([]);
   expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM messages WHERE id IN ('refused','interrupted')").get()).toEqual({ n: 0 });
-  await r.owner.signOut();
   const again = rig(); await again.owner.signIn('A');
   expect(again.owner.read('s').pending.items).toEqual([]);
   expect(again.dispatch).not.toHaveBeenCalled();
@@ -314,7 +270,6 @@ it('a failed inbox batch is not resent (its sources were told) but can be let go
   expect(r.letGo).toHaveBeenCalledTimes(1);
   expect(r.letGo.mock.calls[0]![0].sources.map(source => source.row.id)).toEqual(['cloud-source']);
   expect(r.owner.read('s').pending.items).toEqual([]);
-  await r.owner.signOut();
   const again = rig(); await again.owner.signIn('A');
   expect(again.owner.read('s').pending.items).toEqual([]);
   expect(again.dispatch).not.toHaveBeenCalled();
@@ -332,7 +287,6 @@ it('reconciles a dispatch that failed after its bytes left against the native re
   expect(r.teardown).toHaveBeenCalledTimes(1);
   expect(fixture.sqlite.prepare('SELECT native_receipt_id FROM session_pending WHERE seq = ?').get(row.seq))
     .toEqual({ native_receipt_id: 'native-received-before-failure' });
-  await r.owner.signOut();
 });
 
 it.each(['native_input_absent', 'native_source_changed', 'native_record_incomplete', 'native_tail_does_not_cover_history'])(
@@ -345,11 +299,9 @@ it.each(['native_input_absent', 'native_source_changed', 'native_record_incomple
     await vi.waitFor(() => expect(lifeStore.row('s', row.seq)).toMatchObject({ state: 'unknown', failure: { code: reason } }));
     await r.owner.quiescent('s');
     expect(r.dispatch).toHaveBeenCalledTimes(1);
-    await r.owner.signOut();
     const restarted = rig(async () => true, lookup); await restarted.owner.signIn('A');
     await vi.waitFor(() => expect(lifeStore.row('s', row.seq).failure?.code).toBe(reason));
     expect(restarted.dispatch).not.toHaveBeenCalled();
-    await restarted.owner.signOut();
   });
 
 it('persists incomplete evidence and refuses even an explicit replay until history can be checked', async () => {
@@ -377,7 +329,6 @@ it('keeps the first observation when the same unresolved reason is checked again
     state: 'unknown', failure: { code: 'native_source_changed', message: 'first observation' },
   });
   expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('preserves the original error when checking the native binding throws', async () => {
@@ -395,7 +346,6 @@ it('preserves the original error when checking the native binding throws', async
     state: 'unknown', failure: { code: 'native_lookup_failed', message: 'Error: fixture binding lookup failed' },
   });
   expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('holds a failed stage that awaits a person and reports the original failure', async () => {
@@ -414,7 +364,6 @@ it('holds a failed stage that awaits a person and reports the original failure',
   expect(r.run).toHaveBeenCalledTimes(1);
   expect(r.dispatch).not.toHaveBeenCalled();
   expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['queued', 'queued']);
-  await r.owner.signOut();
 });
 
 it('cancels one of several messages held by a failed start and sends the others in order', async () => {
@@ -438,7 +387,6 @@ it('cancels one of several messages held by a failed start and sends the others 
 
   r.run.mockReset(); r.owner.start('s', 'retry'); await r.owner.quiescent('s'); r.idle(); await r.owner.quiescent('s');
   expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['first', 'third', 'commented']);
-  await r.owner.signOut();
 });
 
 it('refuses to cancel a message already on its way to the agent', async () => {
@@ -452,7 +400,6 @@ it('refuses to cancel a message already on its way to the agent', async () => {
   await expect(r.owner.discardRow('s', 'going')).rejects.toThrow();
   taken(); await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(1);
-  await r.owner.signOut();
 });
 
 it('retries one channel loss and records a rejection on the next loss of the same row', async () => {
@@ -466,7 +413,6 @@ it('retries one channel loss and records a rejection on the next loss of the sam
   expect(r.dispatch.mock.calls.map(call => call[1].seq)).toEqual([seq, seq]);
   expect(r.teardown).toHaveBeenCalledTimes(1);
   expect(lifeStore.row('s', seq)).toMatchObject({ state: 'failed', failure: cause });
-  await r.owner.signOut();
 });
 
 it('a connection changed again while the session restarts restarts it once more, and the row still goes', async () => {
@@ -480,7 +426,6 @@ it('a connection changed again while the session restarts restarts it once more,
   expect(r.dispatch.mock.calls.map(call => call[1].seq)).toEqual([seq, seq, seq]);
   expect(r.teardown).toHaveBeenCalledTimes(2);
   expect(lifeStore.row('s', seq)).toMatchObject({ state: 'accepted' });
-  await r.owner.signOut();
 });
 
 it('a restart for a changed connection neither uses nor forgets the one redelivery of a lost channel', async () => {
@@ -500,7 +445,6 @@ it('a restart for a changed connection neither uses nor forgets the one redelive
   await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(3);
   expect(lifeStore.row('s', failed.seq)).toMatchObject({ state: 'failed', failure: cause });
-  await r.owner.signOut();
 });
 
 const uncovered: NativeInputLookup = async () => ({ state: 'incomplete', reason: 'native_tail_does_not_cover_history' });
@@ -532,7 +476,7 @@ it('an actual old native input outside 64 KiB stays unknown automatically and re
     expect(r.dispatch).toHaveBeenCalledTimes(1);
     expect(lifeStore.row('s', seq)).toMatchObject({ state: 'accepted', message: { id: 'interrupted', text: 'original envelope' } });
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_pending WHERE session_id='s'").get()).toEqual({ n: 1 });
-  } finally { await r.owner.signOut(); await rm(directory, { recursive: true, force: true }); }
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 it('rechecks after consent and accepts a newly recorded echo without dispatch', async () => {
@@ -542,20 +486,17 @@ it('rechecks after consent and accepts a newly recorded echo without dispatch', 
   await r.owner.retryUnknownRow('s', 'interrupted', lookup, { confirmation });
   expect(lookup).toHaveBeenCalledTimes(1);
   expect(lifeStore.row('s', seq).state).toBe('accepted'); expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
-it.each(['stop', 'account', 'binding', 'other-row'] as const)('consent cannot cross %s', async change => {
+it.each(['stop', 'binding', 'other-row'] as const)('consent cannot cross %s', async change => {
   const { seq } = interrupted(); const r = rig(); await r.owner.signIn('A');
   let current = true;
   const lookup: NativeInputLookup = Object.assign(async () => uncovered({ id: '', text: '' }), { isCurrent: () => current });
   const confirmation = await consent(r, lookup);
   if (change === 'stop') await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
-  if (change === 'account') { await r.owner.signOut(); await r.owner.signIn('B'); }
   if (change === 'binding') current = false;
   await expect(r.owner.retryUnknownRow('s', change === 'other-row' ? 'other' : 'interrupted', uncovered, { confirmation })).rejects.toThrow();
   expect(lifeStore.row('s', seq).state).toBe('unknown'); expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('a stop during the post-confirmation lookup cannot dispatch even with a positive echo', async () => {
@@ -570,7 +511,6 @@ it('a stop during the post-confirmation lookup cannot dispatch even with a posit
   lookup.resolve({ state: 'received', nativeReceiptId: 'late' });
   await rejected;
   expect(lifeStore.row('s', seq).state).toBe('unknown'); expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('a changed native binding never offers a way to bypass it with consent', async () => {
@@ -578,7 +518,7 @@ it('a changed native binding never offers a way to bypass it with consent', asyn
   await expect(r.owner.retryUnknownRow('s', 'interrupted', async () => ({
     state: 'incomplete', reason: 'native_session_changed',
   }), { allowConfirmation: true })).rejects.toThrow('native_session_changed');
-  expect(r.dispatch).not.toHaveBeenCalled(); await r.owner.signOut();
+  expect(r.dispatch).not.toHaveBeenCalled();
 });
 
 it('consent is one-use even when the same confirmation is submitted concurrently', async () => {
@@ -587,7 +527,6 @@ it('consent is one-use even when the same confirmation is submitted concurrently
   const outcomes = await Promise.allSettled([1, 2].map(() => r.owner.retryUnknownRow('s', 'interrupted', uncovered, { confirmation })));
   expect(outcomes.map(outcome => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
   await r.owner.quiescent('s'); expect(r.dispatch).toHaveBeenCalledTimes(1);
-  await r.owner.signOut();
 });
 
 it('discarding a row while confirmation is open cannot resurrect it', async () => {
@@ -595,7 +534,6 @@ it('discarding a row while confirmation is open cannot resurrect it', async () =
   const confirmation = await consent(r); r.owner.discardRow('s', 'interrupted');
   await r.owner.retryUnknownRow('s', 'interrupted', uncovered, { confirmation });
   expect(lifeStore.unaccepted('s')).toEqual([]); expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('native IO failure keeps its actual detail and automatic reconciliation never gains consent', async () => {
@@ -606,7 +544,7 @@ it('native IO failure keeps its actual detail and automatic reconciliation never
   expect(await r.owner.retryUnknownRow('s', 'interrupted', lookup, { allowConfirmation: true })).toMatchObject({
     kind: 'confirmation-required', reason: 'native_lookup_failed', detail: 'Error: EACCES: native fixture is unreadable',
   });
-  expect(r.dispatch).not.toHaveBeenCalled(); await r.owner.signOut();
+  expect(r.dispatch).not.toHaveBeenCalled();
 });
 
 it('a concurrent discard during native lookup cannot resurrect the original input', async () => {
@@ -643,7 +581,7 @@ it.each([true, false])('reconciles a real native file after a dispatch failure w
       ? { state: 'accepted' } : { state: 'unknown', failure: { code: 'native_input_absent' } }));
     expect(r.dispatch).toHaveBeenCalledTimes(1);
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_pending WHERE session_id = 's'").get()).toEqual({ n: 1 });
-  } finally { await r.owner.signOut(); await rm(directory, { recursive: true, force: true }); }
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 // Covers both the final await for one input and the interval between inputs sharing a native tail.
 it.each([2, 3])('native binding change at ownership check %i cannot settle stale evidence', async changeCheck => {
@@ -672,5 +610,5 @@ it.each([2, 3])('native binding change at ownership check %i cannot settle stale
     expect(lifeStore.row('s', seqs[1]!).state).toBe('unknown');
     expect(lifeStore.row('s', seqs[1]!)).toMatchObject({ state: 'unknown', failure: { code: 'native_session_changed' } });
     expect(r.dispatch).not.toHaveBeenCalled();
-  } finally { await r.owner.signOut(); await rm(directory, { recursive: true, force: true }); }
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

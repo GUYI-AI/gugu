@@ -6,7 +6,9 @@ import { sessionRegistry } from './session-registry';
 import { getSessionPageStore } from './session-selectors';
 import { sessionStartupFailures } from './session-startup-failures';
 import { sessionLifeView } from './session-life-views';
+import { onLocalHostLinkChange } from '@renderer/lib/electron-api';
 import { events, rpc } from '@renderer/lib/ipc';
+import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionDeliveryFailedChannel } from '@shared/core/sessions/sessionEvents';
 import { askPlatformAgain } from '../platform-retry';
 
@@ -28,6 +30,7 @@ class SessionPtyManager {
   private readonly _offDeliveryFailure: () => void;
   private readonly _offRegistryChange: () => void;
   private readonly _offReady: () => void;
+  private readonly _offLink: () => void;
   /** Ref counts per conversationId — session stays alive while count > 0. */
   private readonly _refCounts = new Map<string, number>();
   /**
@@ -78,6 +81,10 @@ class SessionPtyManager {
       () => sessionLifeView(sessionId)?.kind === 'ready',
       (ready) => { if (ready) this._reconciler.retry(sessionId); }
     );
+    // This computer's account process, started again, runs none of these terminals and knows nothing the page subscribed.
+    this._offLink = machineRegistry.machineOf(sessionId) ? () => undefined : onLocalHostLinkChange((open) => {
+      if (open) this._reconciler.restart(sessionId);
+    });
     this._offDeliveryFailure = events.on(sessionDeliveryFailedChannel, (payload) => {
       if (payload.sessionId !== this.sessionId) return;
       this._surfacedFailures.add(payload.sessionId);
@@ -170,6 +177,7 @@ class SessionPtyManager {
   dispose(): void {
     this._offRegistryChange();
     this._offReady();
+    this._offLink();
     this._offDeliveryFailure();
     for (const sessionId of [...this._surfacedFailures]) {
       this.withdrawFailure(sessionId);
