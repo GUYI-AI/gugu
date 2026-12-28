@@ -2562,7 +2562,9 @@ async function handleGroupBot({ action, ...fields }, deps) {
   }
   if (action === 'create') {
     const directories = botTokenDirectories(deps)
-    const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
+    const chatId = await requireChat(args, deps)
+    await assertAgentMayAdd(deps, chatId, ['agent'])
+    const created = await bots.create(chatId, args.name, args.origin ?? null)
     return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(directories, created.id, created.token) })
   }
   const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')
@@ -2580,6 +2582,12 @@ async function handleGroupBot({ action, ...fields }, deps) {
   return JSON.stringify({ ok: true })
 }
 
+/** For the additions the database takes as the owner's own: the sandbox rule is asked in the agent's name first. */
+async function assertAgentMayAdd(deps, chatId, invitees) {
+  if ((await groupAdmin(deps).checkInvitePolicy(chatId, invitees)).answer === 'allow') return
+  throw new Error('沙盒规则不允许智能体拉智能体 / The sandbox rule does not let an agent add another agent (invite_refused_agent_to_agent)')
+}
+
 async function createGroupFromTool(args, deps) {
   const name = typeof args.name === 'string' ? args.name.trim() : ''
   if (!name) throw new Error('group_create: name cannot be empty')
@@ -2592,6 +2600,9 @@ async function createGroupFromTool(args, deps) {
     `users?id=in.(${batch.map(enc).join(',')})&select=id,type,owner_user_id`, 'identity',
   ))
   if (ids.some((id) => !users.some((row) => row.id === id))) throw new Error('group_create: selected person or agent was not found')
+  // The owner's other agents are seated with the group itself, in the owner's name; the rule is asked in this agent's.
+  const seated = users.filter((row) => row.owner_user_id === ownerId && row.type === 'agent' && row.id !== deps.context.agentId)
+  if (seated.length) await assertAgentMayAdd(deps, null, seated.map((row) => row.id))
   return JSON.stringify(await createGroupWithInvitations({
     rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }),
   }, name, ownerId, deps.context.agentId, users))

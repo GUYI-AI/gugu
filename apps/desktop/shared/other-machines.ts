@@ -9,6 +9,8 @@ export type OtherMachines = {
   isThisDevice(deviceId: string): Promise<boolean>;
   /** The owner's folders on this machine mounted on one group (identity.list_my_mounts), in the order they were made. */
   groupFolders(chatId: string): Promise<string[]>;
+  /** What the sandbox rule answers to a new agent in one group, asked as the agent starting it, else as the owner. */
+  newAgentPolicy(chatId: string, startingAgentId: string | null): Promise<'allow' | 'confirm' | 'refuse'>;
   appSpawn(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppSpawnAction): Promise<{ agentId: string }>;
   /**
    * 别的机器上的会话(界面那份列表的整行);够不着的报在 unreached。`since` 之前就离线的机器不报,null = 都报。

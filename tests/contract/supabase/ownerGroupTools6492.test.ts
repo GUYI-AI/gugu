@@ -109,7 +109,8 @@ function ownerRpc(owner: string) {
       await asUser(owner)
       const result = await db.query(
         `SELECT * FROM ${profile}.${name}(${keys.map((key, index) => `${key} => $${index + 1}`).join(', ')})`,
-        keys.map((key) => Array.isArray(body[key]) ? JSON.stringify(body[key]) : body[key]),
+        // p_invitees is a text[]; every other array argument here is jsonb.
+        keys.map((key) => key !== 'p_invitees' && Array.isArray(body[key]) ? JSON.stringify(body[key]) : body[key]),
       )
       await db.query('RESET role')
       await db.query('RELEASE SAVEPOINT rpc_call')
@@ -208,6 +209,18 @@ describe('#6492 group_list against the migrated database', () => {
     expect(await isMember(result.chat_id, w.stranger)).toBe(false)
     const { rows } = await db.query('SELECT m.user_id,m.role,u.type FROM chat.chat_members m JOIN identity.users u ON u.id=m.user_id WHERE m.chat_id=$1 ORDER BY m.role', [result.chat_id])
     expect(rows).toEqual([{ user_id: w.self, role: 'admin', type: 'agent' }, { user_id: w.owner, role: 'owner', type: 'human' }])
+  })
+  it('under the sandbox rule an Agent cannot seat its owner’s other Agent in a new group, nor make a group bot', async () => {
+    const w = await world()
+    const before = await tools(w)('group_create', { name: 'Rule off', members: [`user:${w.sibling}`] })
+    expect(await isMember(before.chat_id, w.sibling)).toBe(true)
+    await db.query(`INSERT INTO identity.user_settings (user_id,scope,config) VALUES ($1,'user','{"sandbox_rule":true}')
+      ON CONFLICT (user_id,scope) DO UPDATE SET config=EXCLUDED.config`, [w.owner])
+    await expect(tools(w)('group_create', { name: 'Rule on', members: [`user:${w.sibling}`] })).rejects.toThrow('invite_refused_agent_to_agent')
+    await expect(tools(w)('group_bot', { action: 'create', chat_id: before.chat_id, name: 'Bot' })).rejects.toThrow('invite_refused_agent_to_agent')
+    expect((await db.query('SELECT 1 FROM chat.chats WHERE name=$1', ['Rule on'])).rows).toEqual([])
+    // Without another agent in it, the group is still the Agent's to create.
+    expect((await tools(w)('group_create', { name: 'Own only' })).invitation_errors).toEqual([])
   })
   it('human-created groups keep selected Agents as members and the human as sole owner', async () => {
     const w = await world()

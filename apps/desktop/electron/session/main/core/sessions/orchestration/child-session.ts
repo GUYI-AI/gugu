@@ -18,6 +18,7 @@ import { withdrawRefusedCreation } from '../session-birth-identity';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { sendMessage } from '../sendMessage';
 import { storedParent, type SessionParent } from '../utils';
+import { otherMachines } from '../session-family';
 import { UNATTENDED_SESSION_PERMISSION_MODE } from '../unattended-session-autonomy';
 import type { DeliveryEnvelope, SessionRow } from './types';
 import { withActivitySource } from './activity-link';
@@ -97,8 +98,21 @@ const refusalOf = (error: CreateSessionError): string =>
  * session stays: a start that fails is that session's own state (`start_failure`), retried there, and its spawner is
  * told (spawn-start-failure.ts).
  */
+/**
+ * @@@sandbox-rule - Nobody is there to ask when an agent or an App starts one. So the group is asked first, as whoever
+ * starts it, and only 'allow' goes on: the rule refuses an agent adding an agent, and what a person would have been asked
+ * about waits until they add it themselves.
+ */
+async function assertMayStartIn(chatId: string, { spawnedBySessionId, spawnedByRemote }: ChildSessionInput['relations']) {
+  const local = spawnedBySessionId ? await localAgentForSession(spawnedBySessionId, process.env) : null;
+  const answer = await otherMachines().newAgentPolicy(chatId, spawnedByRemote?.agentUserId ?? local?.gugu_user_id ?? null);
+  if (answer === 'refuse') throw new Error('沙盒规则不允许智能体拉智能体 / The sandbox rule does not let an agent add another agent (invite_refused_agent_to_agent)');
+  if (answer === 'confirm') throw new Error('需要主人在咕咕里亲自添加 / Your owner has to add them in Gugu (invite_confirmation_required)');
+}
+
 export async function createChildSession(input: ChildSessionInput): Promise<SessionRow> {
   const { ledger, projectId, provider, transport } = input;
+  if (input.birthGroup) await assertMayStartIn(input.birthGroup.chatId, input.relations);
   const effort = input.thinking !== undefined ? await resolveChildEffort(input, input.thinking) : undefined;
   const prompt = withActivitySource(input.prompt, input.sourceLink);
   const sessionId = randomUUID();
