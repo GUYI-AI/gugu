@@ -8,7 +8,7 @@ import { APP_PARTITION_PREFIX, APP_SCHEME } from './scheme';
  * process enforces both; one vocabulary, no second copy to drift. Refs #2374.
  */
 
-export { APP_PARTITION_PREFIX, APP_SCHEME };
+export { APP_SCHEME };
 
 /** An App's session on this device: one per account and App. `accountId` null: the computer's, while the accounts' sessions run in the window. */
 export function appPartition(appId: string, accountId: string | null): string {

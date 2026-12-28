@@ -16,7 +16,7 @@ function ensureScripts(
   return settings.scripts;
 }
 
-export const SHAREABLE_FIELD_ACCESSORS = {
+const SHAREABLE_FIELD_ACCESSORS = {
   preservePatterns: {
     get: (settings) => settings.preservePatterns,
     set: (settings, value) => {
