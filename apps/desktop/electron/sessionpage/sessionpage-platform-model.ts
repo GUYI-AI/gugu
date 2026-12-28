@@ -455,8 +455,9 @@ async function proxyPlatformRequest(
     }
   }
   const refusal = (error: unknown) => edition.funding.refusal(error)
-  // A request already on its way when the gateway refused another (a small side call) says nothing about that refusal.
-  const startedAfterRefusal = creditsRefusalTold.has(sessionId)
+  // A request already on its way when the gateway refused another (a small side call) says nothing about that refusal:
+  // a taken request withdraws only the refusal that was already told when it started.
+  const refusalAtStart = creditsRefusalTold.get(sessionId)
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
@@ -509,11 +510,13 @@ async function proxyPlatformRequest(
     streamTiming: timing => log.info({ sessionId, ...timing }, 'platform model stream timing'),
     httpError: diagnostic => log.warn({ sessionId, ...diagnostic }, 'platform model HTTP rejection'),
     creditsRefused: async (said) => {
-      creditsRefusalTold.add(sessionId)
+      creditsRefusalTold.set(sessionId, Symbol())
       await deliverRefusal(sessionId, { code: 'credits_exhausted', said })
     },
     accepted: async () => {
-      if (startedAfterRefusal && creditsRefusalTold.delete(sessionId)) await deliverRefusal(sessionId, null)
+      if (!refusalAtStart || creditsRefusalTold.get(sessionId) !== refusalAtStart) return
+      creditsRefusalTold.delete(sessionId)
+      await deliverRefusal(sessionId, null)
     },
   })
 }
@@ -840,7 +843,8 @@ function credentialUnavailableMessage(error: unknown): string | null {
 type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
 let credentialRefusalSink: CredentialRefusalSink | null = null
 const refusalTold = new Set<string>()
-const creditsRefusalTold = new Set<string>()
+/** The credits refusal last told to each session; a new value for each one. */
+const creditsRefusalTold = new Map<string, symbol>()
 
 export function configurePlatformCredentialRefusalSink(sink: CredentialRefusalSink | null): void {
   credentialRefusalSink = sink

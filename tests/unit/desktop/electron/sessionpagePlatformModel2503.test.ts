@@ -252,12 +252,20 @@ describe('#2503 session-page sessions carry the designated model', () => {
       release()
       expect((await early).status).toBe(200)
       expect(delivered).toEqual([{ code: 'credits_exhausted', said: 'out of credits' }])
+      // Started after that refusal, but another one is told while it is held.
+      hold = true
+      const late = ask()
+      await vi.waitFor(() => expect(hold).toBe(false))
+      expect((await ask()).status).toBe(400)
+      release()
+      expect((await late).status).toBe(200)
+      expect(delivered).toHaveLength(2)
       status = 200
       expect((await ask()).status).toBe(200)
-      expect(delivered).toEqual([{ code: 'credits_exhausted', said: 'out of credits' }, null])
+      expect(delivered.slice(2)).toEqual([null])
       // Only what was told is withdrawn.
       expect((await ask()).status).toBe(200)
-      expect(delivered).toHaveLength(2)
+      expect(delivered).toHaveLength(3)
     } finally {
       configurePlatformCredentialRefusalSink(null)
       await releasePlatformModelForSession(sessionId)
