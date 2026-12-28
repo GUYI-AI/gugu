@@ -58,10 +58,6 @@ export function phoneSettingsSaved(userId: string): boolean {
   return localStorage.getItem(KEY_PREFIX + userId) !== null
 }
 
-export function setPhoneDeviceEnabled(userId: string, enabled: boolean): void {
-  write(userId, { ...read(userId), enabled })
-}
-
 export function setPhoneAgentHostEnabled(userId: string, hostEnabled: boolean): void {
   write(userId, { ...read(userId), hostEnabled })
 }
