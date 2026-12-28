@@ -24,7 +24,7 @@ import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
 import { inLanguage, inTheme } from '@/lib/brand'
 import { brandViews, useBrand } from '@/lib/brand-react'
-import { Fold, OwnServerEntry, OwnServerField, OwnServerLine } from './login/OwnServer'
+import { Fold, OwnServerEntry, OwnServerField } from './login/OwnServer'
 import { useOwnServerParts } from './login/useOwnServerParts'
 import { useOwnServerForm } from './login/ownServerStore'
 import { edition } from '@gugu/edition/renderer'
@@ -194,15 +194,14 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     sendOtp(value)
   }
 
-  const addressFields = () => <>
-    <Fold open={!own.addressing && (!own.server || others.length > 0)} className={own.server ? 'gg-own-gap' : ''}>
-      <SignInChoices offersGoogle={!own.server && !registering && googleAvailable} others={others} busy={loading || otpRequestPending}
-        disabled={loginInProgress} onGoogle={() => setError('')} onChoose={other => takeAddress(other.fieldId, () => choose(other.id))} />
-    </Fold>
-    <Fold open={!own.addressing} className={own.addressing || own.server && others.length === 0 ? 'gg-own-gap' : ''}>
-      <method.Field value={value} onChange={typed => { setValue(typed); clearErrors() }} />
-    </Fold>
-  </>
+  const addressField = () => <Fold open={!own.addressing}>
+    <method.Field value={value} onChange={typed => { setValue(typed); clearErrors() }} />
+  </Fold>
+  // The other ways in stand under the field's button.
+  const otherWays = () => <Fold open={!own.addressing}>
+    <SignInChoices offersGoogle={!own.server && !registering && googleAvailable} others={others} busy={loading || otpRequestPending}
+      disabled={loginInProgress} onGoogle={() => setError('')} onChoose={other => takeAddress(other.fieldId, () => choose(other.id))} />
+  </Fold>
   const resendLabel = otpSend.countdown > 0 ? t('auth.resendCountdown', { seconds: otpSend.countdown }) : t('auth.resend')
   /** No code went out: sending one is the only thing left to do, so the form's button does it. */
   const unsent = step === 'otp' && otpSend.phase === 'failed'
@@ -219,7 +218,7 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
     const disabled = unsent ? resendBlocked() : otpBlocked || (askingEmail ? !value : otpSend.phase !== 'sent' || otpCode.length !== 6)
     // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.
     return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={own.addressing ? event => { event.preventDefault(); own.submit() } : askingEmail ? handleRequestOtp : unsent ? event => { event.preventDefault(); handleResendOtp() } : handleVerifyOtp} noValidate={askingEmail} data-step={step} data-own={own.server ? '' : undefined} className="gugu-auth-form">
-      {askingEmail ? addressFields() : <>
+      {askingEmail ? addressField() : <>
         <p role="status" aria-live="polite" className="gugu-auth-instructions">
           {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: method.shown(otpSend.email) })}
         </p>
@@ -230,40 +229,41 @@ export function LoginPage({ overWindow }: { overWindow?: boolean } = {}) {
       </>}
       {formError && !own.addressing && <LoginError message={formError} />}
       {primaryButton(askingEmail, disabled)}
+      {askingEmail && otherWays()}
       {!askingEmail && <div className="gugu-auth-actions">
         <Button type="button" variant="ghost" size="md" disabled={loading} onClick={() => takeAddress(method.fieldId, () => {})}>{t(method.change)}</Button>
         {!unsent && <Button type="button" variant="ghost" size="md" disabled={resendBlocked()} onClick={handleResendOtp}>{resendLabel}</Button>}
       </div>}
     </motion.form>
   }
-  // What only the official sign-in says, under the form.
-  const officialNotes = () => <>
+  // What only the official sign-in says, at the foot of the column.
+  const officialNotes = () => !own.addressing && !own.server && <div className="gugu-auth-foot">
     {step === 'email' && <HelpImproveCheck />}
     {legal && <p className="gugu-auth-legal"><Trans i18nKey="auth.legal" ns="main" components={{
       terms: <a href={legal.terms} target="_blank" rel="noreferrer" />,
       privacy: <a href={legal.privacy} target="_blank" rel="noreferrer" />,
     }} /></p>}
-  </>
+  </div>
   const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
       <LoginBrandMark mobile={mobile} label={name} />
-      <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
-      <OwnServerLine text={t('auth.subtitle')} />
+      <h1 id="gugu-auth-title">{t(own.addressing ? 'ownServer.connectYours' : 'auth.welcome')}</h1>
     </header>
     <OnPage overWindow={overWindow}><OwnServerField locked={step !== 'email' || otpBlocked} /></OnPage>
     <AnimatePresence initial={false}>{form()}</AnimatePresence>
     {step === 'email' && !own.addressing && (registering || needsConsent) && <div className="gugu-signup-consent-entry">
       <Button type="button" variant="ghost" size="sm" disabled={loading || otpRequestPending || (!registering && google.busy)} onClick={toggleRegistering}>{t(registering ? 'auth.signup.back' : 'auth.signup.start')}</Button>
     </div>}
-    {!own.addressing && !own.server && officialNotes()}
-    {!overWindow && step === 'email' && !registering && <OwnServerEntry disabled={otpBlocked || own.joining} />}
-    {!own.addressing && other.footer}
+    <div className="gugu-auth-links">
+      {!own.addressing && other.footer}
+      {!overWindow && step === 'email' && !registering && <OwnServerEntry disabled={otpBlocked || own.joining} />}
+    </div>
   </div>
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
     return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{other.pane ?? (showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
         onAccepted={confirmed => { setConsent(confirmed); clear(); resetCode() }}
-        onBack={() => { setRegistering(false); setConsent(undefined); clear(); setError(''); resetCode() }} /> : loginCard())}</div>
+        onBack={() => { setRegistering(false); setConsent(undefined); clear(); setError(''); resetCode() }} /> : <>{loginCard()}{officialNotes()}</>)}</div>
   }
   return <main ref={readsKeyboardInset} className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>

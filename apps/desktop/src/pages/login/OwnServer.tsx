@@ -16,7 +16,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Server } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
 import {
-  editAddress, leaveAddress, openAddress, ownServerHost, submitAddress, switchToHttp, typeAddress, useOwnServerForm, useOwnServerState, type OwnServerState,
+  editAddress, leaveAddress, openAddress, ownServerHost, submitAddress, switchToHttp, typeAddress, useOwnServerState, type OwnServerState,
 } from './ownServerStore'
 import './ownServer.css'
 
@@ -34,29 +34,16 @@ export function Fold({ open, children, className = '' }: { open: boolean; childr
   return <Collapse open={open} className={`gg-own-fold ${still && open ? '[&>div]:overflow-visible' : ''} ${className}`}><div className="gg-own-fold-body">{children}</div></Collapse>
 }
 
-/** The line under the title says which of the two sign-ins this is. */
-export function OwnServerLine({ text }: { text: string }) {
-  const { t } = useTranslation('main')
-  const { addressing } = useOwnServerForm()
-  if (!ownServerHost()) return <p>{text}</p>
-  return <p className="gg-own-line">
-    <span data-on={!addressing || undefined} aria-hidden={addressing}>{text}</span>
-    <span data-on={addressing || undefined} aria-hidden={!addressing}>{t('ownServer.connectYours')}</span>
-  </p>
-}
-
 export function OwnServerEntry({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation('main')
   const { open, server } = useOwnServerState()
   if (!ownServerHost()) return null
   const away = open || !!server
   // The box must take the caret inside this click, so the phone keyboard comes up with it.
-  return <div className="gg-own-entry">
-    <Button type="button" variant="ghost" size="sm" disabled={disabled} data-testid={away ? 'own-server-back' : 'own-server-open'}
-      onClick={away ? leaveAddress : () => flushSync(openAddress)}>
-      {t(away ? 'ownServer.backToOfficial' : 'ownServer.connectYours')}
-    </Button>
-  </div>
+  return <Button type="button" variant="ghost" size="sm" disabled={disabled} data-testid={away ? 'own-server-back' : 'own-server-open'}
+    onClick={away ? leaveAddress : () => flushSync(openAddress)}>
+    {t(away ? 'ownServer.backToOfficial' : 'ownServer.connectYours')}
+  </Button>
 }
 
 function Lamp({ on, busy, down, size = 16 }: { on: boolean; busy?: boolean; down?: boolean; size?: number }) {

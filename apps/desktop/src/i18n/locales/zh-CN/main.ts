@@ -548,7 +548,6 @@ export default {
     "emailRequired": "请填写邮箱地址",
     "failed": "操作失败，请稍后重试",
     "welcome": "欢迎来到{{brand}}",
-    "subtitle": "登录你的账号，开始与 AI 协作",
     "emailLabel": "邮箱",
     "phone": {
       "label": "手机号",
