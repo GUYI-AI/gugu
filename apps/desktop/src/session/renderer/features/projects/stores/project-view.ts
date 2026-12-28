@@ -18,10 +18,6 @@ export class ProjectViewStore implements Snapshottable<ProjectViewSnapshot> {
     this.activeView = view;
   }
 
-  setSelectedIssueProvider(provider: IssueProviderType | null) {
-    this.selectedIssueProvider = provider;
-  }
-
   get snapshot(): ProjectViewSnapshot {
     return {
       activeView: this.activeView,

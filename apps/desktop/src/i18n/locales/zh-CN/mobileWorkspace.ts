@@ -60,8 +60,6 @@ export default {
     hostIdentityChanged: '本机宿主身份已变化。',
     hostIdentityChangedKeepRequest: '本机宿主身份已变化，请保留原请求编号核对结果。',
     hostAccountMismatch: '本机宿主请求账号不匹配。',
-    settingsNotConfigured: '本机设置入口尚未配置。',
-    settingsSuperseded: '本机设置请求已被替代。',
     notificationSettingsUnknown: '尚未读到已保存的本机智能体通知设置。',
     ownerUnavailable: '此安装包暂未提供本机身份核验。',
     ownerInvalid: '未读到有效的本机身份，请重新核验。',

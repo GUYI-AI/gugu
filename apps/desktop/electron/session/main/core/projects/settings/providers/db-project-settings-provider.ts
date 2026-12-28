@@ -12,7 +12,6 @@ import {
   type ProjectSettings,
   type ShareableProjectSettings,
 } from '@shared/core/project-settings/project-settings';
-import { SHAREABLE_FIELD_ACCESSORS } from '@main/core/projects/settings/project-settings-fields';
 import type { UpdateProjectSettingsError } from '@shared/projects';
 import {
   migrateLegacyProjectSettingsIfNeeded,
@@ -199,33 +198,6 @@ export abstract class DbProjectSettingsProvider implements ProjectSettingsProvid
     return projectSettingsSchema.parse({ ...base, ...shareable });
   }
 
-  async update(settings: ProjectSettings): Promise<Result<void, UpdateProjectSettingsError>> {
-    const parsed = projectSettingsSchema.safeParse(settings);
-    if (!parsed.success) {
-      return err({ type: 'invalid-settings' });
-    }
-
-    const nextSettings = parsed.data;
-
-    const base = baseProjectSettingsSchema.parse(nextSettings);
-    const shareable = shareableProjectSettingsSchema.parse(nextSettings);
-
-    try {
-      await this.ensure();
-      const row = await this.storage.get(this.projectId);
-      await this.storage.update(this.projectId, {
-        baseProjectSettingsJson: JSON.stringify(compactUndefined(base)),
-        shareableProjectSettingsJson: serializeShareableProjectSettings(shareable, {
-          previousRaw: row?.shareableProjectSettingsJson,
-        }),
-      });
-      return ok();
-    } catch (error) {
-      log.warn('Failed to update project settings', error);
-      return err({ type: 'error' });
-    }
-  }
-
   async patch(patch: ProjectSettingsPatch): Promise<Result<void, UpdateProjectSettingsError>> {
     try {
       await this.ensure();
@@ -245,10 +217,6 @@ export abstract class DbProjectSettingsProvider implements ProjectSettingsProvid
           )
         : {};
 
-      for (const field of patch.clearShareableFields ?? []) {
-        SHAREABLE_FIELD_ACCESSORS[field].clear(shareable);
-      }
-
       const nextBase = baseProjectSettingsSchema.parse({
         ...base,
         ...(Object.hasOwn(patch, 'githubAccountId')
@@ -264,7 +232,7 @@ export abstract class DbProjectSettingsProvider implements ProjectSettingsProvid
       });
       return ok();
     } catch (error) {
-      log.warn('Failed to clear shareable project settings', error);
+      log.warn('Failed to patch project settings', error);
       return err({ type: 'error' });
     }
   }

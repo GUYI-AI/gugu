@@ -42,11 +42,6 @@ export class AgentDmReadCursor {
     // not yet observe this chat. Retry until its read watermark confirms it.
     return [...this.pending.values()]
   }
-
-  canFollow(rows: readonly MessageItem[]): boolean {
-    return (!this.firstUnreadId || this.firstWasRead(rows) || this.seen.has(this.firstUnreadId) || this.skipped.has(this.firstUnreadId))
-      && !rows.some(row => row.seq > this.readSeq && !row.is_mine && !row.retracted_at && !row.thread_root_id && !this.skipped.has(row.id))
-  }
 }
 
 /** Native replay and session snapshots can use different turn prefixes; a send receipt stays canonical. */

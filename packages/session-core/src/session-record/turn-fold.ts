@@ -579,9 +579,6 @@ export class TurnFold {
     return value.flatMap(({ line, missing, waiting }) => line !== null && (missing || waiting) ? [lines[line]!.key] : []);
   }
 
-  /** The record's turn in progress (none: the last one ended), as the tail holds it. */
-  get activeRecordTurn(): TranscriptTurn | null { return this.parser.activeTurn; }
-
   /** The record's subagents, the running ones with their calls (`subagent_update`). */
   get agents(): readonly AgentState[] { return this.parser.agents; }
 
