@@ -628,6 +628,40 @@ describe('phone first-send host readiness', () => {
     expect(send().disabled).toBe(true)
   })
 
+  // The verdict is the picked model's own read: another model's never stands in while it is on its way or has failed.
+  it.each(['free-model', 'paid-model'])('says nothing of a %s by the model picked before it', async (picked) => {
+    prepareCodex()
+    const before = picked === 'free-model' ? 'paid-model' : 'free-model'
+    rpc.options.mockResolvedValue({
+      ...options,
+      harnesses: [{ ...options.harnesses[0]!, id: 'claude', name: 'Claude Code' }],
+      lastUsed: { projectId: 'phone-project', harness: 'claude', sessionView: 'general', permissionMode: null, model: before, effort: null },
+    })
+    const reading: SessionpageSessionCreateModels = {
+      harness: 'claude', transport: 'acp', selected: 'free-model', selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null, selectedCredential: 'credentialed', harnessAuth: 'signed-out',
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, { id: 'paid-model', name: 'Paid model', source: 'harness' }],
+    }
+    const pickedReading = deferred<SessionpageSessionCreateModels>()
+    rpc.models.mockImplementation(async (_device: string, _harness: string, _view: unknown, model: string | null) =>
+      model === picked ? pickedReading.promise : { ...reading, selectedCredential: model === 'paid-model' ? 'uncredentialed' : 'credentialed' })
+    modelList.real = true
+    onTestFinished(() => { modelList.real = false })
+    const said = () => !!harness.container.querySelector('[data-blocker="model_auth_required"]')
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Run on the picked one')
+    await until('the model before is judged', () => said() === (before === 'paid-model') && send().disabled === said())
+    await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')!.click() })
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[data-testid="agent-watch-create-choice"]')]
+      .find((choice) => choice.textContent!.includes(picked === 'free-model' ? 'Free model' : 'Paid model'))!.click() })
+    expect(said()).toBe(false)
+    expect(send().disabled).toBe(true)
+    await act(async () => { pickedReading.reject(new Error('the machine did not answer')) })
+    await until('unknown is not held', () => !send().disabled)
+    expect(said()).toBe(false)
+  })
+
   it('asks for a platform model instead of computer sign-in when the native phone has no eligible model', async () => {
     rpc.options.mockResolvedValue(options)
     rpc.models.mockResolvedValue({
