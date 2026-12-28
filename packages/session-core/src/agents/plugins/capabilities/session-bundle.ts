@@ -603,6 +603,7 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   sandbox: z.object({
     bring: z.array(z.string().min(1)),
     tmpEnv: z.array(z.string().min(1)).optional(),
+    quiet: z.object({ env: z.array(z.string().min(1)).optional(), args: z.array(z.string().min(1)).optional() }).strict(),
     given: z.custom<HarnessSandbox['given']>((value) => typeof value === 'function'),
     evidence: z.string().min(1),
   }).strict().optional(),

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { readdir, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
@@ -19,9 +19,10 @@ import { NOT_INTERNET, onInternet } from './network';
  * @@@box - the one place an engine is put inside srt (sandbox-runtime), and the one that knows how systems differ.
  *
  * No plan (the sandbox is off) returns the very spawn it was given and never loads srt. With one, the engine and every
- * command it runs can write the plan's folders (but for its `denyWrite`), read those plus the programs themselves, reach the internet and Gugu's
- * own local services, and use local ports as srt's `allowLocalBinding` has it. Those services hold the real model keys, so
- * no real key is inside. Whatever stops the box from starting fails the launch; it never runs without one instead.
+ * command it runs can write the plan's folders (but for its `denyWrite`), read those plus the programs themselves, reach Gugu's own
+ * local services and the places on the internet a person allows (`AskHost`), and use local ports as srt's `allowLocalBinding` has it. Those
+ * services hold the real model keys, so no real key is inside. Whatever stops the box from starting fails the launch; it never
+ * runs without one instead. srt keeps one instance a process, so each session's box has a process of its own (`process.ts`).
  */
 export interface BoxSystem {
   /** Folders at the top of the disk that programs need. All else there is the person's, a data disk too. */
@@ -53,34 +54,41 @@ function here(): BoxSystem {
 
 type Srt = typeof import('@anthropic-ai/sandbox-runtime').SandboxManager;
 export type SrtLoader = () => Promise<Srt>;
+/** Whether a program inside may reach this host on the internet. */
+export type AskHost = (host: string) => Promise<boolean>;
 
 const loadSrt: SrtLoader = async () => (await import('@anthropic-ai/sandbox-runtime')).SandboxManager;
-
-let ready: Promise<Srt> | undefined;
 
 type Words = AgentSandboxPlan['failed'];
 const failure = (text: string, values: Readonly<Record<string, string>>, cause?: unknown) => new HarnessStartupError(text.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole), { cause });
 
-function startSrt(load: SrtLoader, words: Words): Promise<Srt> {
-  ready ??= (async () => {
-    const srt = await load();
-    const missing = srt.isSupportedPlatform() ? srt.checkDependencies().errors : [process.platform];
-    if (missing.length) throw failure(words.missing, { missing: missing.join('; ') });
-    await srt.initialize(
-      {
-        // Checked again as it connects: by then a name can have another address.
-        network: { allowedDomains: [], deniedDomains: [], deniedResolvedAddresses: NOT_INTERNET, allowLocalBinding: true },
-        filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
-        allowPty: true,
-      },
-      // Asked for each place that is not one of Gugu's own services.
-      async ({ host }) => await onInternet(host) || { allow: false, reason: 'Gugu\'s sandbox reaches the internet, but not this computer or its local network' }
-    );
-    await tryOnce(srt, words);
-    return srt;
-  })();
-  ready.catch(() => { ready = undefined; });
-  return ready;
+async function startSrt(load: SrtLoader, ask: AskHost, words: Words, scope: Scope): Promise<Srt> {
+  const srt = await load();
+  const missing = srt.isSupportedPlatform() ? srt.checkDependencies().errors : [process.platform];
+  if (missing.length) throw failure(words.missing, { missing: missing.join('; ') });
+  scope.add(() => srt.reset());
+  // Connections to one host that wait together are one question.
+  const asking = new Map<string, Promise<boolean>>();
+  await srt.initialize(
+    {
+      // Checked again as it connects: by then a name can have another address.
+      network: { allowedDomains: [], deniedDomains: [], deniedResolvedAddresses: NOT_INTERNET, allowLocalBinding: true },
+      filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
+      allowPty: true,
+    },
+    // Asked for each place that is not one of Gugu's own services. What is not on the internet is nobody's to allow.
+    async ({ host }) => {
+      if (!await onInternet(host)) return { allow: false, reason: 'Gugu\'s sandbox reaches the internet, but not this computer or its local network' };
+      let answer = asking.get(host);
+      if (!answer) {
+        answer = ask(host).finally(() => asking.delete(host));
+        asking.set(host, answer);
+      }
+      return await answer || { allow: false, reason: 'Gugu\'s sandbox: the person has not allowed this host' };
+    }
+  );
+  await tryOnce(srt, words);
+  return srt;
 }
 
 /** A container, or a Linux that keeps programs from making their own sandbox, has all srt asks for and still cannot start one. */
@@ -171,15 +179,15 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, de
   return [program, ...args];
 }
 
+/** This launch put inside, in this process, for as long as `scope`. */
 export async function boxed(
   spawn: AgentHostAcpSpawn,
-  plan: AgentSandboxPlan | undefined,
+  plan: AgentSandboxPlan,
   scope: Scope,
+  ask: AskHost,
   load: SrtLoader = loadSrt
 ): Promise<AgentHostAcpSpawn> {
-  if (!plan) return spawn;
-  scope.add(async () => { await Promise.all([plan.tmp, plan.handed].map((folder) => rm(folder, { recursive: true, force: true }))); });
-  const srt = await startSrt(load, plan.failed);
+  const srt = await startSrt(load, ask, plan.failed, scope);
   const home = await realpath(homedir());
 
   const commandId = randomBytes(16).toString('base64url');
@@ -191,17 +199,9 @@ export async function boxed(
   await here().prepare({ ...spawn.env, HOME: plan.write[1] });
   // Set inside, over what srt sets there. The home folder is the session's own: npm and others keep caches in it. srt's temp
   // folder is one for all sessions. Node and electron's installer use a proxy only when told to.
-  const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), ...here().env, 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
+  const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), ...here().env, ...plan.quiet.env, 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
     `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
-  const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '), spawn.cwd,
+  const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args, ...plan.quiet.args].map(quote)].join(' '), spawn.cwd,
     { ...plan, read: [...plan.read, ...programs, ...await toolFolders(spawn.env.PATH ?? '', home)] }, commandId);
-  return {
-    ...spawn,
-    command,
-    args,
-    release: () => {
-      spawn.release?.();
-      srt.cleanupAfterCommand();
-    },
-  };
+  return { ...spawn, command, args };
 }

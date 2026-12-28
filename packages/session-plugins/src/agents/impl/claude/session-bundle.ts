@@ -131,6 +131,8 @@ export const claudeSessionBundleDescriptor = {
   sandbox: {
     bring: ['CLAUDE.md', 'rules', 'skills', 'agents', 'commands'],
     tmpEnv: ['CLAUDE_CODE_TMPDIR'],
+    // code.claude.com/docs/en/env-vars. WebFetch still asks api.anthropic.com about the site it fetches.
+    quiet: { env: ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1'] },
     given({ sessionMeta }) {
       const { settings, plugins = [] } = (sessionMeta as { claudeCode?: { options?: { settings?: string; plugins?: { path: string }[] } } } | undefined)?.claudeCode?.options ?? {};
       return [...(settings ? [settings] : []), ...plugins.map(({ path }) => path)];

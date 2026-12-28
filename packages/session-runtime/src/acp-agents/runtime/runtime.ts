@@ -61,6 +61,7 @@ export class AcpRuntime {
       host: deps.host,
       agentHost: deps.agentHost,
       logger: deps.logger,
+      boxEntry: deps.boxEntry,
       onClosed: (key, exit) => manager?.onProcessClosed(key, exit),
     });
     manager = new SessionManager(deps, this.connections, this.terminals, this.terminalLiveRegistry, {
