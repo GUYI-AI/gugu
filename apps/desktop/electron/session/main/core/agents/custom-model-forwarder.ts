@@ -10,9 +10,13 @@ import { reviewDivert } from './review-routes';
 
 /**
  * `priority`: the session asked for Fast on a model and protocol that carry it. `serves` and `currentModel`: what
- * model-switch-request.ts needs, the latter only for a compaction with the previous model.
+ * model-switch-request.ts needs, the latter only for a compaction with the previous model. `efforts`: the levels the
+ * connection declares for a model.
  */
-type Target = { endpoint: string; apiKey: string; priority?: boolean; serves?: (model: string) => boolean; currentModel?: string };
+type Target = {
+  endpoint: string; apiKey: string; priority?: boolean; serves?: (model: string) => boolean; currentModel?: string;
+  efforts?: (model: string) => Promise<readonly string[]>;
+};
 type TargetResolver = (connectionId: string, protocol: ModelProtocol, routeId?: string, sessionId?: string, compaction?: { threadId?: string }) => Promise<Target | null>;
 const reviewTarget = async (connectionId: string) => {
   const target = await pendingResolver?.(connectionId, 'anthropic-messages');
@@ -82,10 +86,33 @@ const localKey = (secret: string, sessionId = '') =>
 
 /** Sets the priority tier whatever the harness put there (Codex sends `default` when its own Fast is off). */
 export function withPriorityTier(raw: Buffer<ArrayBuffer>): Buffer<ArrayBuffer> {
-  let body: unknown;
-  try { body = JSON.parse(raw.toString('utf8')); } catch { return raw; }
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return raw;
+  const body = jsonObject(raw);
+  if (!body) return raw;
   return Buffer.from(JSON.stringify({ ...body, service_tier: 'priority' }));
+}
+
+/**
+ * @@@effort-across-converter - the bundled router writes `reasoning_effort` only for o-series and gpt-5+ model names,
+ * and never "xhigh". So the level crosses it in this header, which it passes on: read off the harness's Anthropic request
+ * on the way in, written into the chat request on the way out when the connection declares it for that model.
+ */
+const EFFORT_HEADER = 'x-gugu-effort';
+
+function jsonObject(raw: Buffer): Record<string, unknown> | null {
+  let body: unknown;
+  try { body = JSON.parse(raw.toString('utf8')); } catch { return null; }
+  return body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
+}
+
+function requestedEffort(raw: Buffer): string | undefined {
+  const effort = (jsonObject(raw)?.output_config as { effort?: unknown } | undefined)?.effort;
+  return typeof effort === 'string' && /^[\w-]+$/.test(effort) ? effort : undefined;
+}
+
+async function withDeclaredEffort(raw: Buffer<ArrayBuffer>, effort: string, efforts: NonNullable<Target['efforts']>): Promise<Buffer<ArrayBuffer>> {
+  const body = jsonObject(raw);
+  if (typeof body?.model !== 'string' || !(await efforts(body.model)).includes(effort)) return raw;
+  return Buffer.from(JSON.stringify({ ...body, reasoning_effort: effort }));
 }
 
 async function start(resolveTarget: TargetResolver): Promise<Forwarder> {
@@ -138,10 +165,12 @@ async function forward(request: IncomingMessage, response: ServerResponse, secre
   if (!target) { response.writeHead(404).end(); return; }
   if (converted) {
     const base = await converterFor(converted[1]!, `/r/${route[1]}/${route[2]}`);
+    let effort: string | undefined;
     await proxyPlatformCredentialRequest(request, response, {
       upstream: () => new URL(`${base}${route[3]}${url.search}`),
       credential: async () => localKey(secret),
-      credentialHeaders: (key) => ({ authorization: `Bearer ${key}` }),
+      credentialHeaders: (key) => ({ authorization: `Bearer ${key}`, ...(effort ? { [EFFORT_HEADER]: effort } : {}) }),
+      ...(request.method === 'POST' ? { body: (raw: Buffer<ArrayBuffer>) => { effort = requestedEffort(raw); return raw; } } : {}),
       maxRequestBytes: 50 * 1024 * 1024,
       warn: () => {},
     });
@@ -154,7 +183,7 @@ async function forward(request: IncomingMessage, response: ServerResponse, secre
   const path = forwardPath(endpoint, suffix, gemini);
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${endpoint}${path}${url.search}`),
-    localOnlyHeaders: new Set(['x-goog-api-key', 'x-gugu-actor-authorization']),
+    localOnlyHeaders: new Set(['x-goog-api-key', 'x-gugu-actor-authorization', EFFORT_HEADER]),
     credential: async () => target.apiKey,
     credentialHeaders: (key): Record<string, string> => gemini ? { 'x-goog-api-key': key }
       : protocol.data === 'anthropic-messages' ? { authorization: `Bearer ${key}`, 'x-api-key': key }
@@ -168,16 +197,19 @@ async function forward(request: IncomingMessage, response: ServerResponse, secre
 }
 
 /** Rewrites only what needs it: a GET has no body, and any other request passes through unread. */
-function requestBody(request: IncomingMessage, path: string, protocol: ModelProtocol, target: Target): { body?: (raw: Buffer<ArrayBuffer>) => Buffer<ArrayBuffer> } {
-  const { priority, currentModel, serves } = target;
+function requestBody(request: IncomingMessage, path: string, protocol: ModelProtocol, target: Target): { body?: (raw: Buffer<ArrayBuffer>) => Promise<Buffer<ArrayBuffer>> } {
+  const { priority, currentModel, serves, efforts } = target;
+  const level = request.method === 'POST' && path.endsWith('/chat/completions') ? request.headers[EFFORT_HEADER] : undefined;
+  const effort = typeof level === 'string' ? level : undefined;
   const responses = protocol === 'openai-responses';
   const switched = request.method === 'POST' && /\/(responses(\/compact)?|chat\/completions)$/.test(path) && (responses || currentModel);
-  if (!switched && !priority) return {};
-  return { body: (raw) => {
+  if (!switched && !priority && !effort) return {};
+  return { body: async (raw) => {
     const sent = switched ? rewriteForSwitchedModel(raw, { responses, currentModel, serves,
       // warn: this logger drops anything quieter.
       onModelReplaced: (from, to) => log.warn('[custom-models] compaction sent to the current model', { from, to }) }) : raw;
-    return priority ? withPriorityTier(sent) : sent;
+    const tiered = priority ? withPriorityTier(sent) : sent;
+    return effort && efforts ? withDeclaredEffort(tiered, effort, efforts) : tiered;
   } };
 }
 
