@@ -30,7 +30,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 }
 .gg-settings-detail:not([data-mobile]) .gg-settings-row-description { max-width: var(--settings-row-description-max-width); }
 /* Keep the same Chinese text column while a compact control is still a placeholder. */
-.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], [data-unknown]), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], [data-unknown])) {
+.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], .gg-settings-compact-placeholder), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], .gg-settings-compact-placeholder)) {
   --settings-row-description-max-width: none;
 }
 /* @@@untitled-groups - no gap between untitled groups that follow one another, and the line their rows have. */
