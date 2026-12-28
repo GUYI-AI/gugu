@@ -1,5 +1,5 @@
 export type CodexProviderStartupKind = 'provider-missing' | 'provider-mismatch' | 'provider-policy'
-export type CodexStartupKind = 'version' | 'missing' | 'permission' | 'configuration' | 'protocol' | 'exited' | 'timeout' | 'unknown' | CodexProviderStartupKind
+export type CodexStartupKind = 'version' | 'missing' | 'permission' | 'configuration' | 'protocol' | 'exited' | 'timeout' | 'unreachable' | 'unknown' | CodexProviderStartupKind
 export declare const CODEX_PROVIDER_STARTUP_KINDS: readonly CodexProviderStartupKind[]
 export declare function isCodexProviderStartupKind(value: unknown): value is CodexProviderStartupKind
 export declare function codexProviderFailureCode(kind: CodexProviderStartupKind): string

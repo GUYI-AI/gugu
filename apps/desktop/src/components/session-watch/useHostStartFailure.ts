@@ -1,0 +1,41 @@
+import { useCallback, useMemo, useState } from 'react'
+import type { SessionCondition } from '@gugu/session-chat-ui'
+import type { LifeView } from '@/session/shared/core/sessions/session-life'
+import { messageForUser } from '@/lib/userFacingError'
+import { sessionStartFailure } from '@renderer/features/sessions/session-input-failure-copy'
+import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
+import { machineRpc } from './sessionpage-rpc'
+
+/**
+ * A start the host holds as failed, as the conversation's last row with its retry, like the desktop chat panel's: a
+ * message held by it says 「见下方」. The host's life view alone decides whether the row is there.
+ */
+export function useHostStartFailure(view: LifeView | null,
+  { deviceId, sessionId, local, phoneHost, machine, onError }: {
+    deviceId: string; sessionId: string; local: boolean; phoneHost: boolean
+    /** The name of the other computer it runs on; null = this one. */
+    machine: string | null
+    onError: (message: string | null) => void
+  },
+) {
+  const failure = view?.kind === 'failed' ? view.failure : null
+  const [retrying, setRetrying] = useState<string | null>(null)
+  const pending = retrying === sessionId
+  // Said on every render, so it follows the language; the row is rewritten only when one of its words changes.
+  const said = failure ? sessionStartFailure(failure, translateSessionMessage, machine) : null
+  const text = said?.text
+  const raw = said?.details
+  const retryWord = translateSessionMessage('transcript.condition.retry')
+  const condition = useMemo((): SessionCondition | null => text === undefined ? null : {
+    code: 'start-failed', label: text, detail: raw ?? text, ...(raw ? { raw } : {}),
+    actions: [{ label: retryWord, pending }],
+  }, [text, raw, retryWord, pending])
+  const retry = useCallback(() => {
+    setRetrying(sessionId)
+    onError(null)
+    void machineRpc(deviceId, local, phoneHost).sessions.lifeStart(sessionId, 'retry')
+      .catch(error => onError(messageForUser(error)))
+      .finally(() => setRetrying(null))
+  }, [deviceId, sessionId, local, phoneHost, onError])
+  return { condition, retry }
+}

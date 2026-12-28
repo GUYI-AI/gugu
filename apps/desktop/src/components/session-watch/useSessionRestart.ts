@@ -4,7 +4,7 @@ import { lifeIsStarting, startPhase, type LifeView } from '@/session/shared/core
 import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
-import { startFailureText } from '@renderer/features/sessions/gugu-reason'
+import { sessionStartFailure } from '@renderer/features/sessions/session-input-failure-copy'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { machineRpc } from './sessionpage-rpc'
 import { recoverTimelineRead } from './timeline-read-recovery'
@@ -108,6 +108,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     }
   }
   const life = view?.key === key ? view.value : null
+  const failed = life?.failure ? sessionStartFailure(life.failure, translateSessionMessage, machine) : null
   const starting = startPhase(life)
   const head = life && starting ? hostHeadRow(life) : undefined
   const pendingPrompt: PendingPrompt | null = head?.going
@@ -118,9 +119,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     busy: busy === key || (attempt?.key === key && life?.kind !== 'failed'),
     refreshing: attempt?.key === key && life?.kind === 'ready',
     pendingPrompt,
-    // A failed start says the same line as the desktop chat panel: its error as is.
-    error: error?.key === key ? error.message
-      : life?.failure ? startFailureText(life.failure.message, translateSessionMessage, machine) : null,
+    // A failed start says the same line as the desktop chat panel; what was raised is behind 详情 on the conversation's row.
+    error: error?.key === key ? error.message : failed?.text ?? null,
     startFresh: () => start(true),
     retry: life?.kind === 'failed' ? () => start(false) : null,
   }

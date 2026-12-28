@@ -1,23 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { creationFailureCopy, sessionStartFailureLine } from './session-input-failure-copy';
-import { startFailureText } from './gugu-reason';
+import { creationFailureCopy, sessionStartFailure } from './session-input-failure-copy';
 import { describeSessionFailure, type SessionTranslate } from './stores/session-failure-message';
 
 const translate = ((key: string, params?: Record<string, unknown>) => `${key}${params ? JSON.stringify(params) : ''}`) as SessionTranslate;
-// owner 12-02 msg:d7980b6d, msg:54458bdc: a failed start shows its error as is — paths stay, nothing is masked.
+// What a start raised is kept whole — paths stay, nothing is masked — behind 详情; the row says one plain line.
 const raw = "EPERM: operation not permitted, symlink 'C:\\Users\\a\\.copilot\\skills\\x' -> 'C:\\Users\\a\\.gugu\\y' (token sk-abc123)";
+const routing = 'Start failed while opening the engine session (/opt/gugu), after 45.1s in this step: workspace routing discovery timed out\ncode=-32603';
 
-describe('the line a failed start shows', () => {
-  it('says the error exactly as raised, with nothing put in front of it', () => {
-    expect(sessionStartFailureLine({ message: raw }, translate)).toBe(raw);
+describe('what a failed start says', () => {
+  it('says to retry when the cause is not known, with the error exactly as raised in the details', () => {
+    expect(sessionStartFailure({ message: raw }, translate)).toEqual({ text: 'sessionError.startFailedRetry', details: raw });
   });
 
-  it('keeps the plain retry line only when the error has no words', () => {
-    expect(sessionStartFailureLine({ message: '  ' }, translate)).toBe('sessionError.startFailedRetry');
+  it('offers no details when the error has no words', () => {
+    expect(sessionStartFailure({ message: '  ' }, translate)).toEqual({ text: 'sessionError.startFailedRetry' });
   });
 
-  it('shows a session that could not start its error as is on the start page too', () => {
-    expect(startFailureText(raw, translate)).toBe(raw);
+  it('says ChatGPT could not be reached when Codex gave up waiting for it', () => {
+    expect(sessionStartFailure({ message: routing }, translate)).toEqual({ text: 'sessionError.chatgptUnreachable', details: routing });
+  });
+
+  it('does not blame the network for a discovery Codex only says failed', () => {
+    expect(sessionStartFailure({ message: 'workspace routing discovery failed\ncode=-32603' }, translate).text)
+      .toBe('sessionError.startFailedRetry');
+  });
+
+  it('keeps the repair a typed Codex reason has, from the cause the host kept', () => {
+    expect(sessionStartFailure({ message: raw, cause: { data: { codexStartupKind: 'permission' } } }, translate).text)
+      .toBe('taskError.codexPermission');
+  });
+
+  it('says a Gugu-side reason in Gugu\'s words, with nothing behind it', () => {
+    expect(sessionStartFailure({ message: 'Error: gugu-models:signed-out' }, translate)).toEqual({ text: 'guguCatalog.reason.signed-out' });
   });
 });
 

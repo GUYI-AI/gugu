@@ -639,6 +639,8 @@ export type SessionConditionItem = {
   hasVisibleHistory: boolean;
   /** 运行时/provider 自己那句原文，给排查用（悬停可见），❌ 不摊进正文。 */
   detail: string;
+  /** What was raised, shown under the row only once the reader opens 详情; absent = the row has no such word. */
+  raw?: string;
   /**
    * 宿主已经按界面语言写好的那句话，替换 code 的默认说法。只给「这一刻的状态」要带数字 / 名字的条件用
    * （例如别的机器断线时「和 Linux 1 的连接断了，5 秒后重连」，#6264）；缺省 = 按 code 取默认文案。
