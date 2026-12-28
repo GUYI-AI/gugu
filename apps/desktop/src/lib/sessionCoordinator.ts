@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
 import { accountEmail } from '@gugu/core/shared/accountEmail'
@@ -57,7 +58,7 @@ export interface SessionCoordinatorDeps {
     lost: (accountId: string) => Promise<void>
     forget?: (accountId: string) => Promise<void>
     leave?: (shown: Session, next: Session) => Promise<boolean>
-    /** Desktop: whether this account's deletion has been confirmed and is not finished on this computer. */
+    /** Desktop and Android: whether this account's deletion has been confirmed and is not finished on this device. */
     deleting?: (accountId: string) => Promise<boolean>
   }
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
@@ -907,7 +908,8 @@ export class SessionCoordinator {
   private async otherSignIns(): Promise<string[]> {
     try {
       // @@@deleted-account-shows-no-other A sign-in the server ended by deleting the account: what it left here is
-      // cleared only while no other account is signed in (operation-record.ts discover), so none takes its place.
+      // cleared only while no other account is signed in (discover in operation-record.ts and AndroidAccountClosureV2.java),
+      // so none takes its place.
       if (this.lostAccount && await this.deps.pageSignIns?.deleting?.(this.lostAccount)) {
         this.lostAccount = null // nor is the login page to name it as a sign-in that ended
         return []
@@ -1071,7 +1073,8 @@ export const sessionCoordinator = new SessionCoordinator({
     open: platform.openPageSignIn, list: platform.listPageSignIns, lost: platform.lostPageSignIn,
     restoreAside, renewed: platform.renewPageSignIn,
     forget: platform.forgetPageSignIn,
-    deleting: platform.kind === 'electron' ? deletionUnderWay : undefined,
+    // ❌ not iOS: it has no account deletion, and its discover rejects, which would stop every switch.
+    deleting: platform.kind === 'electron' || Capacitor.getPlatform() === 'android' ? deletionUnderWay : undefined,
     leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))) } } : {}),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
