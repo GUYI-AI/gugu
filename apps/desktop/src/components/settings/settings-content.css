@@ -753,10 +753,12 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   row-gap: 10px;
 }
 
-[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-model-provided-manage'] {
-  margin-block-start: 10px;
+/* The page owns the space under the header: the Gugu models row is not there on every server. The note closes up to that
+   row only when the row is above it; pulled up with nothing there, its first line went under the header. */
+[data-settings-section='model'] .gg-settings-detail[data-mobile] .gg-settings-page {
+  padding-block-start: 10px;
 }
-[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-models-desktop-only'] {
+[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-model-provided-manage'] + [data-testid='settings-models-desktop-only'] {
   margin-block-start: -22px;
 }
 [data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-auxiliary-models'] {
