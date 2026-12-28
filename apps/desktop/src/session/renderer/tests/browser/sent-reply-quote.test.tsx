@@ -87,21 +87,28 @@ it('draws a late sender from the host directory and remeasures on rename', async
 })
 
 it('invalidates topic quotes on a parent departure even without a topic roster event', () => {
-  const reset = vi.fn()
+  const reset = vi.fn(), refresh = vi.fn()
   const group = { id: 'group', kind: 'group', first_unread: null, calls: 0 }
   const topic = { ...group, id: 'topic', kind: 'topic', source_chat_id: 'group' }
   vi.stubGlobal('__GUGU_CHAT_SUMMARIES__', new Map())
   publishChatSummaries([group, topic])
-  const stop = observeReferenceAccess('topic', reset)
+  const stop = observeReferenceAccess('topic', reset, refresh)
   try {
     publishChatSummaries([{ ...group, name: 'New name' }, topic])
     announceRosterChanges('viewer', [{ chatId: 'unrelated', memberId: 'viewer', left: true }])
+    expect(refresh).not.toHaveBeenCalled()
+    announceRosterChanges('viewer', [{ chatId: 'group', memberId: 'other', left: false }])
+    announceRosterChanges('viewer', [{ chatId: 'topic', memberId: 'other', left: true }])
+    expect(refresh).toHaveBeenCalledTimes(2)
     expect(reset).not.toHaveBeenCalled()
     announceRosterChanges('viewer', [{ chatId: 'group', memberId: 'viewer', left: true }])
     expect(reset).toHaveBeenCalledTimes(1)
     publishChatSummaries([topic])
     expect(reset).toHaveBeenCalledTimes(2)
     publishChatSummaries([])
+    expect(reset).toHaveBeenCalledTimes(3)
+    publishChatSummaries([group, topic])
+    expect(refresh).toHaveBeenCalledTimes(3)
     expect(reset).toHaveBeenCalledTimes(3)
   } finally { stop(); vi.unstubAllGlobals() }
 })
