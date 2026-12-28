@@ -5,7 +5,7 @@ import { sessionpageSessionTimelineChannel } from '@shared/core/session-timeline
 import { appInstallAskOf } from '@shared/extensions/host-actions';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { events, rpcOn } from '@renderer/lib/ipc';
+import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -55,8 +55,9 @@ export function useSessionHostAsk(
       const subscriptionId = crypto.randomUUID();
       let current = true;
       let cursor: RecordCursor | null = null;
-      // Listen first: an ask between the snapshot and the subscription must not slip past.
-      const off = events.on(sessionpageSessionTimelineChannel, (event: SessionpageSessionEvent) => {
+      // Listen first: an ask between the snapshot and the subscription must not slip past. On that machine's line: a
+      // subscription id names no machine, so `events.on` would hear this computer only.
+      const off = onMachineEvent<SessionpageSessionEvent>(machine, { name: `${sessionpageSessionTimelineChannel.name}.${subscriptionId}` }, (event) => {
         const result = event.result;
         if (!result.ok) {
           cursor = result.snapshot.cursor;
@@ -69,7 +70,7 @@ export function useSessionHostAsk(
         const newer = !cursor || batch.cursor.seq > cursor.seq;
         if (newer) cursor = batch.cursor;
         take(mergeSettlements(settlements, batch.settlements, newer));
-      }, subscriptionId);
+      });
       const unsubscribe = () => there.sessionTimeline.sessionUnsubscribe({ subscriptionId });
       close = () => {
         current = false;

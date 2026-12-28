@@ -11,6 +11,7 @@ import { useHostAskBand, useSessionHostAsk } from './use-session-host-ask';
 const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), respond: vi.fn(), toast: vi.fn(), sheet: vi.fn(),
   route: vi.fn(), restore: vi.fn(), machineId: null as string | null, link: (_open: boolean) => {},
+  listen: vi.fn(),
 }));
 vi.mock('@renderer/lib/electron-api', async (original) => ({
   ...await original<typeof import('@renderer/lib/electron-api')>(),
@@ -20,7 +21,7 @@ vi.mock('@renderer/lib/electron-api', async (original) => ({
   },
 }));
 vi.mock('@renderer/lib/ipc', () => ({
-  events: { on: () => () => {} },
+  onMachineEvent: (machine: string | null, event: { name: string }) => { mocks.listen(machine, event.name); return () => {} },
   rpc: { sessionTimeline: { sessionRespond: mocks.respond } },
   rpcOn: (owner: string | null) => ({ sessionTimeline: {
     sessionRespond: (input: unknown) => { mocks.route(owner); return mocks.respond(input); },
@@ -165,6 +166,14 @@ it('reads and subscribes again once the machine’s host is back', async () => {
   expect(mocks.subscribe).toHaveBeenCalledTimes(2);
   expect(mocks.unsubscribe).toHaveBeenCalledExactlyOnceWith({ subscriptionId: mocks.subscribe.mock.calls[0]![0].subscriptionId });
   expect(band).toMatchObject({ request: { requestId: 'ask-2' } });
+});
+
+// A subscription id names no machine: heard anywhere but on the session's own line, that desktop's pushes never arrive.
+it('hears another desktop’s session on that machine’s line', async () => {
+  mocks.machineId = 'remote-machine';
+  await act(async () => root.render(<Probe id="session-2" />));
+  const { subscriptionId } = mocks.subscribe.mock.calls.at(-1)![0];
+  expect(mocks.listen).toHaveBeenLastCalledWith('remote-machine', expect.stringContaining(subscriptionId));
 });
 
 describe('an ask the page already follows', () => {
