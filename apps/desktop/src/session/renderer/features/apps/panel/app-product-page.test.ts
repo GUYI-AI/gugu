@@ -251,12 +251,13 @@ describe('App 的产品页 (#7059)', () => {
     expect(asked).toEqual(['把刚才查到的三个结论记进随手记']);
   });
 
-  it('截图是 defaultLocale 那种语言的界面:界面语言是别的就照实说一句,同一种就不说', async () => {
+  it('does not infer the language of screenshot pixels from the default manifest locale', async () => {
     const listing = { about: { 'zh-CN': '番茄钟。' }, screenshots: ['https://download.example/a.png'] };
     const zh = { ...(pomodoro as object), defaultLocale: 'zh-CN' } as never;
     const subject = { subject: { manifest: zh, installed: undefined, installRef: undefined, cloud: cloud('1.2.0') }, api: listingOf(listing) as never };
     await render({ ...subject, locale: 'en-US' }, async (document) => {
-      expect(document.querySelector('[data-testid="app-product-shots-language"]')?.textContent).toBe('apps.screenshotsIn(Chinese)');
+      expect(document.querySelector('[data-testid="app-product-preview"] img')?.getAttribute('src')).toBe(listing.screenshots[0]);
+      expect(document.querySelector('[data-testid="app-product-shots-language"]')).toBeNull();
     });
     await render({ ...subject, locale: 'zh-CN' }, async (document) => {
       expect(document.querySelector('[data-testid="app-product-shots-language"]')).toBeNull();

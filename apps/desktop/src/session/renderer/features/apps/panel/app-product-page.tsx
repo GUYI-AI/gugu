@@ -168,11 +168,8 @@ export function AppProductPage({
   function renderProductScreenshots() {
     const shots = productShots(listing?.screenshots ?? [], cloud.gallery, locale);
     if (!shots.length) return null;
-    // The caption follows the reader's language. The screenshot itself stays in the App's language.
-    const shotsLanguage = screenshotsLanguage(manifest, locale);
     return (
       <section className="mk-dsec is-shots" key="shots" data-testid="app-product-preview" data-image-gallery="">
-        {shotsLanguage ? <p className="mk-note" data-testid="app-product-shots-language">{translate('apps.screenshotsIn', { language: shotsLanguage })}</p> : null}
         <AppShelfRow label={translate('apps.preview')} prevLabel={translate('apps.shelfPrev')} nextLabel={translate('apps.shelfNext')}>
           {shots.map(({ src, caption }, index) => (
             <figure className="mk-shot" role="listitem" key={src}>
@@ -575,17 +572,6 @@ function longDate(iso: string, locale: string): string {
     return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(iso));
   } catch {
     return iso;
-  }
-}
-
-/** 截图的语言(manifest 的 defaultLocale)不是界面语言时,那种语言用界面语言怎么叫;是同一种就是 null。 */
-function screenshotsLanguage(manifest: Pick<ExtensionManifest, 'defaultLocale'>, locale: string): string | null {
-  const language = manifest.defaultLocale.split('-')[0]!;
-  if (language === locale.split('-')[0]) return null;
-  try {
-    return new Intl.DisplayNames([locale], { type: 'language' }).of(language) ?? language;
-  } catch {
-    return language;
   }
 }
 
