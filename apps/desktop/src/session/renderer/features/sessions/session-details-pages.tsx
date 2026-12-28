@@ -27,12 +27,19 @@ export function useSessionDetailsPages({ sessionId, folderChat, privateChat, age
   const family = familyOf(sessionId);
   const [page, setPage] = useState<AgentPage | 'folders' | 'webhooks' | 'children' | null>(null);
   const back = useCallback(() => setPage(null), []);
-  const over = owned && agentId && (page === 'instructions' || page === 'groups') ? <ShellPage key={page} agentId={agentId} page={page} nav={instructions} onBack={back} />
-    : page === 'folders' && folderChat ? <AgentFoldersPage chatId={folderChat} onBack={back} />
-      : page === 'webhooks' && privateChat ? <DetailsPage testId="session-details-webhooks">
+  function selectedPage() {
+    if (owned && agentId && (page === 'instructions' || page === 'groups')) {
+      return <ShellPage key={page} agentId={agentId} page={page} nav={instructions} onBack={back} />;
+    }
+    if (page === 'folders' && folderChat) return <AgentFoldersPage chatId={folderChat} onBack={back} />;
+    if (page === 'webhooks' && privateChat) {
+      return <DetailsPage testId="session-details-webhooks">
         <AgentDmWebhookPages key={privateChat} chatId={privateChat} agentName={agentName} onBack={back} />
-      </DetailsPage>
-      : page === 'children' && family ? <AgentFamilyPage family={family} sessionId={sessionId} title={translate('details.family')} onBack={back} /> : null;
+      </DetailsPage>;
+    }
+    if (page === 'children' && family) return <AgentFamilyPage family={family} sessionId={sessionId} title={translate('details.family')} onBack={back} />;
+    return null;
+  }
   const rows: ReactNode = <>
     {owned ? <DetailsRow icon={<FileText />} label={t('settings.instructions.title')} testId="session-details-instructions" chevron
       onClick={() => setPage('instructions')} /> : null}
@@ -44,7 +51,7 @@ export function useSessionDetailsPages({ sessionId, folderChat, privateChat, age
     {family ? <DetailsRow icon={<GitFork />} label={translate('details.family')} testId="session-details-children"
       end={family.entries.length} chevron onClick={() => setPage('children')} /> : null}
   </>;
-  return { over, rows };
+  return { over: selectedPage(), rows };
 }
 
 /** The room the shell draws one of its pages into (components/AgentDetailsHost). */
