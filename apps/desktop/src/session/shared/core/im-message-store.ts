@@ -260,7 +260,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     }
     const listed = new Set(topics)
     return store.accessChildren(sourceChatId).map(child => child.chatId)
-      .filter(chatId => !listed.has(chatId) && !departed(chatId) && (asked === null || chatId === asked)).map(removeChat)
+      .filter(chatId => (asked === null || chatId === asked) && !listed.has(chatId) && !departed(chatId)).map(removeChat)
   }
 
   function write(operation: ImMessageWrite, ev?: number): ImMessageWrite[] {
@@ -397,8 +397,16 @@ export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) =
     const id = writtenChat(write)
     chats.add(id)
     if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
-    if (write.type === 'topicList') for (const topic of write.topics) chats.add(topic)
-    if (write.type === 'topicList' || (write.type === 'chatAccess' && write.access.unreadable)) {
+    if (write.type === 'topicList') {
+      // A listed topic only needs its access row and departure key. A later write
+      // in the same batch can drop a topic that this write has just linked.
+      if (batch.writes.length > 1) for (const topic of write.topics) chats.add(topic)
+      const listed = new Set(write.topics)
+      for (const child of children(id)) {
+        if ((write.asked === null || write.asked === child) && !listed.has(child)) chats.add(child)
+      }
+    }
+    if (write.type === 'chatAccess' && write.access.unreadable) {
       for (const child of children(id)) chats.add(child)
     }
   }

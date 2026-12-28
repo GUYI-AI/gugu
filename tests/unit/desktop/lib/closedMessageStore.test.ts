@@ -207,7 +207,7 @@ describe('trusted deletion of the separate phone message database', () => {
 })
 
 
-it('opens a cold group without loading the histories of its 148 known topics', async () => {
+it.each(['first', 'last'] as const)('opens a cold group without reading 148 topic histories when the directory arrives %s', async order => {
   const f = fixture()
   const topics = Array.from({ length: 148 }, (_, i) => `topic-${i}`)
   const seed = f.open()
@@ -220,9 +220,29 @@ it('opens a cold group without loading the histories of its 148 known topics', a
     return read.apply(this, args)
   })
   const cold = f.open()
+  const directory = () => cold.ingest(f.a, { writes: [{ type: 'topicList', sourceChatId: 'room', topics, asked: null }] })
+  if (order === 'first') await directory()
   await cold.ingest(f.a, { ...batch(f.a, 'new'), openedFrom: { chatId: 'room', viewV: null } })
+  if (order === 'last') await directory()
   expect(scan).toHaveBeenCalledTimes(1)
   expect((await cold.windows(f.a, ['room'], 40)).map(row => row.id)).toEqual(['new'])
+})
+
+it('a cold topic reappearing in its directory clears only its departure, not an individual deletion', async () => {
+  const f = fixture()
+  const seed = f.open()
+  await seed.ingest(f.a, { writes: [
+    { type: 'topicList', sourceChatId: 'room', topics: ['topic', 'sibling'], asked: null },
+    { type: 'delete', chatId: 'topic', id: 'hidden' },
+    { type: 'chatAccess', access: { chatId: 'topic', unreadable: true } },
+  ] })
+  seed.close()
+  const cold = f.open()
+  expect((await cold.coverage(f.a, 'topic')).departed).toBe(true)
+  await cold.ingest(f.a, { writes: [{ type: 'topicList', sourceChatId: 'room', topics: ['topic'], asked: 'topic' }] })
+  const verify = f.open()
+  expect((await verify.coverage(f.a, 'topic')).departed).toBeFalsy()
+  expect(await verify.hiddenIds(f.a, [{ id: 'hidden', chat_id: 'topic' }])).toEqual(['hidden'])
 })
 
 it.each(['leave', 'omitted'] as const)('still purges cold child history on %s', async change => {
