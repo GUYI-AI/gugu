@@ -17,11 +17,13 @@ import { releasePhoneHost } from './phoneHostAuth'
  * signed in again by the person, and only the account shown gets pushes and runs the phone's agent (`leave`).
  */
 const INDEX = 'gugu.phoneSignIns.v1'
+/** The account the app is moved to another server to show, held over the page's reload. */
+const ARRIVING = 'gugu.phoneSignIns.arriving'
 /**
  * `email` is there once a sign-in is kept; a space can be said before that. `server`: the self-hosted server the account
- * is on, null the official one; absent only on a row saved before rows said it.
+ * is on, null the official one; absent only on a row saved before rows said it. `shownAt`: when it was last the one shown.
  */
-type Row = { email?: string | null; space?: PageSpace; signedOut?: true; disabled?: true; server?: string | null }
+type Row = { email?: string | null; space?: PageSpace; signedOut?: true; disabled?: true; server?: string | null; shownAt?: number }
 const log = rendererLogger('accounts/phone-sign-ins')
 
 const rows = (): Record<string, Row> => JSON.parse(localStorage.getItem(INDEX) ?? '{}') as Record<string, Row>
@@ -29,7 +31,7 @@ const save = (next: Record<string, Row>): void => localStorage.setItem(INDEX, JS
 const here = (): string | null => ownServer()?.url ?? null
 
 /**
- * @@@row-server - A kept sign-in is used with its own server only, so what is listed is that server's accounts. A row
+ * @@@row-server - A kept sign-in is used with its own server only, so every row says which one that is. A row
  * saved before rows named their server is placed by who issued its sign-in: a server a person types is reached over
  * HTTPS and names that address; the official one may name an internal one.
  */
@@ -55,7 +57,7 @@ async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  next[id] = { space: next[id]?.space, email: accountEmail(session.user.email) || null, server: here() }
+  next[id] = { space: next[id]?.space, email: accountEmail(session.user.email) || null, server: here(), shownAt: Date.now() }
   save(next)
 }
 
@@ -68,8 +70,23 @@ export const phonePageSignIns = {
     save(next)
   },
   async list(): Promise<ListedPageSignIn[]> {
-    const server = here()
-    return Object.entries(await placedRows()).flatMap(([accountId, row]) => row.email === undefined || row.server !== server ? [] : [{ accountId, email: row.email, space: row.space ?? null, signedOut: row.signedOut === true, ...(row.disabled ? { disabled: row.disabled } : {}) }])
+    return Object.entries(await placedRows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null, signedOut: row.signedOut === true, ...(row.disabled ? { disabled: row.disabled } : {}), ...(row.server ? { server: row.server } : {}) }])
+  },
+  /** The account of that server shown here last that still signs in: what a move there shows. */
+  async lastShownOn(server: string | null): Promise<string | null> {
+    const there = Object.entries(await placedRows()).filter(([, row]) => row.server === server && row.email !== undefined && !row.signedOut)
+    return there.sort(([, a], [, b]) => (b.shownAt ?? 0) - (a.shownAt ?? 0))[0]?.[0] ?? null
+  },
+  /** The account the page about to load is to show; null for whichever it would show by itself. */
+  arriveAt(accountId: string | null): void {
+    if (accountId) localStorage.setItem(ARRIVING, accountId)
+    else localStorage.removeItem(ARRIVING)
+  },
+  /** Answered once, and only on that account's own server: a move cut short leaves the app on the old one. */
+  arriving(): string | null {
+    const accountId = localStorage.getItem(ARRIVING)
+    localStorage.removeItem(ARRIVING)
+    return accountId !== null && rows()[accountId]?.server === here() ? accountId : null
   },
   /**
    * The server ended this account's sign-in: its tokens go, its row stays and says so, and says `disabled` when the server
