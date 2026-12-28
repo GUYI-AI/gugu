@@ -1,8 +1,10 @@
 import Database from 'better-sqlite3';
 import { app } from 'electron';
+import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { dataPath } from '@gugu/core/local/state/localData';
+import { sqlite } from '@main/db/client';
 import { openPhysicalDatabase } from '@main/db/physical-connection';
 import { RESOURCE_HISTORY_LIMITS, RESOURCE_RECENT_WINDOW_MS, resourceTotals, type ResourceHistory, type ResourcePageSummary, type ResourcePoint, type ResourceSnapshot } from '@shared/resource-monitor';
 
@@ -13,9 +15,10 @@ export class ResourceHistoryStore {
   private db?: Database.Database;
   constructor(private readonly userData: () => string, private readonly limits = RESOURCE_HISTORY_LIMITS) {}
 
-  // @@@window-history - One sampler measures the whole desktop. The window owns no account session database.
-  // Resolve userData on first use, after startup has selected the window's profile.
+  // @@@window-history - The account panel keeps its session timeline. Device readings run in the window,
+  // which has no session database. Resolve its profile on first use, after the desktop has selected it.
   private get connection(): Database.Database {
+    if (!accountProcessModeOn()) return sqlite;
     if (this.db) return this.db;
     const directory = dataPath(this.userData(), 'resource-history');
     mkdirSync(directory, { recursive: true, mode: 0o700 });

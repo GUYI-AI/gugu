@@ -374,6 +374,24 @@ describe('page-scoped advanced diagnostics', () => {
     expect(append.mock.calls.length).toBeGreaterThan(calls);
     expect(vi.getTimerCount()).toBe(1);
   });
+  it('ends a window reading after its demand expires without accessing account settings', async () => {
+    vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+    vi.stubEnv('GUGU_SERVER_MODE', '0');
+    try {
+      const { sampleOnDemand, resourceSamplingSince } = await import('./resource-sampler');
+      const reading = sampleOnDemand();
+      await vi.advanceTimersByTimeAsync(10);
+      expect((await reading).timestamp).toBe(0);
+      expect(resourceSamplingSince()).toBe(0);
+      vi.setSystemTime(15 * 60_000 + 1);
+      const { reconcileResourceSampler } = await import('./resource-sampler');
+      await reconcileResourceSampler();
+      expect(resourceSamplingSince()).toBeNull();
+      expect(settings).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('records without any page or popup, and stops only when the setting is disabled', async () => {
     const { reconcileResourceSampler } = await import('./resource-sampler');
     settings.mockResolvedValue({ enabled: false });

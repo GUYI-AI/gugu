@@ -1,11 +1,12 @@
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ResourceSnapshot } from '@shared/resource-monitor';
 const getPath = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({ app: { getPath } }));
-vi.mock('@main/db/client', () => { throw new Error('The desktop window owns no session database'); });
+const session = vi.hoisted(() => ({ prepare: vi.fn(() => { throw new Error('session database'); }) }));
+vi.mock('@main/db/client', () => ({ sqlite: session }));
 import { resourceHistory, ResourceHistoryStore } from './history';
 
 const stores: ResourceHistoryStore[] = [];
@@ -17,7 +18,12 @@ function setup(points = 3, bytes = 100_000, ageMs = 1000) {
   return { directory, store };
 }
 const sample = (timestamp: number, memory = 20): ResourceSnapshot => ({ timestamp, cpuCount: 1, totalMemoryBytes: 100, runId: 'a', app: { cpuPercent: 2, memoryBytes: memory }, appProcesses: [], entries: [] });
+beforeEach(() => {
+  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+  vi.stubEnv('GUGU_SERVER_MODE', '0');
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   resourceHistory.close();
   getPath.mockReset();
   stores.splice(0).forEach((store) => store.close());
@@ -30,6 +36,11 @@ async function exported(store: ResourceHistoryStore) {
 }
 
 describe('bounded local resource history', () => {
+  it('leaves the existing account database in charge of the monitor panel', () => {
+    vi.stubEnv('GUGU_SERVER_MODE', '1');
+    expect(() => resourceHistory.read()).toThrow('session database');
+    expect(getPath).not.toHaveBeenCalled();
+  });
   it('reads the window timeline after reopening, isolated from other profiles and account storage', async () => {
     const first = setup().directory;
     expect(getPath).not.toHaveBeenCalled();
