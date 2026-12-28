@@ -95,8 +95,9 @@ describe('embedded startup services', () => {
     expect(f.globals.log.warn).toHaveBeenCalledWith('extensions: failed to sweep session leftovers', expect.objectContaining({ error: expect.any(Error) }))
     expect(f.order).toEqual([
       'search', 'file-index', 'browser-partitions', 'preinstalled-apps', 'extension-backgrounds', 'first-run', 'app-updates',
-      'project-settings', 'pr-sync', 'activity', 'automations', 'app-service', 'app-settings', 'terminal-settings',
-      'sidebar-pins', 'browser', 'apply-browser', 'prompt-library', 'notification-opener',
+      'project-settings', 'pr-sync', 'activity', 'app-service', 'app-settings', 'terminal-settings',
+      // Schedules start once the terminal switch has a value: one already due asks it at once.
+      'automations', 'sidebar-pins', 'browser', 'apply-browser', 'prompt-library', 'notification-opener',
       'status-writer', 'sessions-gone-feed', 'status-listener', 'agent-hooks', 'acp-worker', 'agent-config-worker',
       'codex-usage', 'acp-status', 'platform-checkpoint', 'run-intervals', 'idle-reclaim', 'extension-feed', 'session-status-feed',
       'connection-config', 'session-wake', 'session-cancel', 'mcp-tools', 'retired-secret',

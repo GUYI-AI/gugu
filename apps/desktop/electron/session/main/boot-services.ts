@@ -56,11 +56,12 @@ export async function initializeSessionHostSettings(setStopActivityCollector: (s
   projectSettingsService.initialize()
   prSyncScheduler.initialize()
   setStopActivityCollector(installActivityCollector())
-  automationsService.start(runQueuedAutomation)
   appService.initialize()
   await appSettingsService.initialize()
   // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
   await settleTerminalEnabled().catch((e: unknown) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
+  // After the terminal switch has a value: a schedule already due runs at once, and creating its session asks the switch.
+  automationsService.start(runQueuedAutomation)
   // #2548 一张表侧栏的第一次启动:项目里置顶的会话一并固定到左侧栏(标记守着,只一次)。失败不拦启动:标记没写,下次启动重来。
   try {
     upgradeProjectPinsToSidebarOnce()
