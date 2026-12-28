@@ -5,7 +5,7 @@ import { isOAuthCallback } from './oauth-callback'
 /** The OS has one URL stream. Keep login callbacks separate from post-login navigation without
  * adding another appUrlOpen listener or losing a cold launch while the account is restoring.
  * Watchers see every link as it arrives (before and after sign-in); links that arrive before the
- * first watcher are kept for it, like a cold launch. */
+ * first watcher are kept, like a cold launch, for everyone who starts watching in that same turn. */
 export class OpenedLinkInbox {
   /** retainNavigation=false: the host keeps navigation links until they are opened (desktop main), so they are not kept here. */
   constructor(private readonly retainNavigation = true) {}
@@ -32,7 +32,10 @@ export class OpenedLinkInbox {
   }
   watch(listener: (url: string) => void): () => void {
     this.watchers.add(listener)
-    for (const url of this.pending.watch.splice(0)) listener(url)
+    for (const url of this.pending.watch) listener(url)
+    // The App's watchers mount together (the referral field's, the edition's): taking these away from the first one
+    // left the others without a link that was there before any of them.
+    if (this.pending.watch.length) queueMicrotask(() => { this.pending.watch.length = 0 })
     return () => { this.watchers.delete(listener) }
   }
 }

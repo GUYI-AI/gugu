@@ -81,13 +81,17 @@ it('is stored by the phone before the page is loaded again, and taken back if th
   expect(localStorage.getItem(BRAND_POSTER_KEY)).toBeNull()
 })
 
-it('hands a link held over the phone\u2019s reload to whoever watches opened links, once', () => {
+it('hands a link held over the phone\u2019s reload to everyone watching opened links as the App mounts, once', async () => {
   localStorage.setItem('gugu.own-server-link', 'gugu://carried')
   openCarriedOverLink()
   openCarriedOverLink()
-  const seen: string[] = []
-  const stop = watchNativeOpenedLinks(url => seen.push(url), () => {})
-  expect(seen).toEqual(['gugu://carried'])
+  // The App's watchers mount in one turn: the referral field's first, the edition's after it.
+  const first: string[] = [], second: string[] = [], later: string[] = []
+  const stops = [first, second].map(seen => watchNativeOpenedLinks(url => seen.push(url), () => {}))
+  expect([first, second]).toEqual([['gugu://carried'], ['gugu://carried']])
+  await Promise.resolve()
+  stops.push(watchNativeOpenedLinks(url => later.push(url), () => {}))
+  expect(later).toEqual([])
   expect(localStorage.getItem('gugu.own-server-link')).toBeNull()
-  stop()
+  for (const stop of stops) stop()
 })
