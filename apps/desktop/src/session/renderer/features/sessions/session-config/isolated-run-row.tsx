@@ -8,7 +8,7 @@ import { translateSessionMessage as translate } from '@renderer/localization/loc
 export function IsolatedRunRow({ on, onChange, disabled }: { on: boolean; onChange?: (on: boolean) => void; disabled?: boolean }) {
   const name = translate('composer.isolatedRun');
   return (
-    <div data-testid="isolated-run-row" className="flex w-72 min-w-full flex-col gap-1 px-2 py-1.5 text-xs text-foreground-muted">
+    <div data-testid="isolated-run-row" className="flex w-72 min-w-full flex-col gap-1 px-2 py-2 text-xs text-foreground-muted">
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm text-foreground">{name}</span>
         {onChange

@@ -8,6 +8,6 @@ describe('terminal command of a stored own session', () => {
     ['grok', []], ['mistral', []], ['qoder', []], ['zero', []],
   ] as const)('%s', (id, args) => {
     const prompt = createAgentPluginRegistry().get(id)!.behavior.prompt!;
-    expect(prompt.buildCommand({ permissionMode: 'own', cli: '/fixture/cli' }).args).toEqual(args);
+    expect(prompt.buildCommand({ permissionMode: 'own', model: '', cli: '/fixture/cli' }).args).toEqual(args);
   });
 });
