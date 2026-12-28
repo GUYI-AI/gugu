@@ -15,7 +15,7 @@ export interface AuthUser {
   onboardedAt?: string | null
 }
 
-interface AuthContextValue {
+export interface AuthContextValue {
   user: AuthUser | null
   loading: boolean
   status: SessionCoordinatorStatus

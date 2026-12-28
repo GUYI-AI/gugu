@@ -1,10 +1,8 @@
-import { vi } from 'vitest'
+import { AuthContext, type AuthContextValue } from '@/store/auth'
 
-// A component rendered on its own has no React root to have given it an AuthProvider: in tests it renders signed out
-// unless the test provides an AuthContext. The product has no such default (useAuth throws).
-vi.mock('@/store/auth', async (original) => {
-  const actual = await original<typeof import('@/store/auth')>()
-  const { useContext } = await import('react')
-  const signedOut = { user: null, loading: true, status: 'boot-restoring' as const, updateUser: () => {}, logout: async () => ({ success: false }) }
-  return { ...actual, useAuth: () => useContext(actual.AuthContext) ?? signedOut }
-})
+// A component rendered on its own has no React root to have given it an AuthProvider: in tests it reads signed out unless
+// the test provides an AuthContext. The product has no such default (useAuth throws). Not vi.mock: in browser tests any
+// mock makes requests be intercepted, which turns the browser's cache off. React keeps what a tree without a provider
+// reads in `_currentValue`.
+const signedOut: AuthContextValue = { user: null, loading: true, status: 'boot-restoring', updateUser: () => {}, logout: async () => ({ success: false }) }
+;(AuthContext as unknown as { _currentValue: AuthContextValue | null })._currentValue = signedOut
