@@ -6,10 +6,10 @@ import type { OwnServerHost } from '../../../../../shared/own-server'
 import { phoneOwnServerHost } from '@/mobile/own-server/installPhoneOwnServer'
 import { leaveAddress, openAddress, submitAddress, typeAddress } from '@/pages/login/ownServerStore'
 
-const seam = vi.hoisted(() => ({ serverLook: undefined as undefined | ((server: unknown) => Promise<unknown>), native: vi.fn(async () => {}) }))
+const seam = vi.hoisted(() => ({ serverLook: undefined as undefined | ((server: unknown) => Promise<unknown>), serverLink: undefined as undefined | ((text: string) => { server: string; link: string } | null), native: vi.fn(async () => {}) }))
 vi.mock('@gugu/edition/renderer', async original => {
   const { edition } = await original<typeof import('@gugu/edition/renderer')>()
-  return { edition: { ...edition, login: { ...edition.login, get serverLook() { return seam.serverLook } } } }
+  return { edition: { ...edition, login: { ...edition.login, get serverLook() { return seam.serverLook }, get serverLink() { return seam.serverLink } } } }
 })
 vi.mock('@capacitor/core', async original => ({ ...await original<object>(), registerPlugin: () => ({ set: seam.native, clear: async () => {} }) }))
 
@@ -24,6 +24,7 @@ afterEach(() => {
   leaveAddress()
   delete host.guguOwnServerHost
   seam.serverLook = undefined
+  seam.serverLink = undefined
   vi.clearAllMocks()
   localStorage.clear()
 })
@@ -47,6 +48,17 @@ it('reads the server\u2019s look only once connect is pressed, and hands it over
   await until('the server is connected to', () => connect.mock.calls.length === 1)
   expect(read).toHaveBeenCalledExactlyOnceWith(server)
   expect(connect).toHaveBeenCalledExactlyOnceWith(server.url, undefined, look)
+})
+
+it('takes a pasted link that names its server: that server, with the link going along', async () => {
+  const pasted = 'https://gugu.example.com/invite#token', link = 'gugu://invite?server=https%3A%2F%2Fgugu.example.com#token'
+  seam.serverLink = text => text === pasted ? { server: server.url, link } : null
+  openAddress()
+  typeAddress(pasted)
+  submitAddress()
+  await until('the server is connected to', () => connect.mock.calls.length === 1)
+  expect(probe).toHaveBeenLastCalledWith(server.url)
+  expect(connect).toHaveBeenCalledExactlyOnceWith(server.url, link)
 })
 
 it.each([
