@@ -415,8 +415,7 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
   const lines = message.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   if (mode === 'none') return { kind: 'notice', message, label: lines.at(0) ?? '' }
   const lastLine = lines.at(-1) ?? ''
-  // Windows 上 askpass 经 .cmd 转一手,cmd 在第一个换行处截断参数:主机指纹的提问只剩「authenticity of host」那一行。
-  if (/continue connecting|\(yes\/no|Please type 'yes', 'no'|authenticity of host/i.test(message)) {
+  if (/continue connecting|\(yes\/no|Please type 'yes', 'no'/i.test(message)) {
     return hostKeyPrompt(message)
   }
   const passphrase = message.match(/passphrase for (?:key )?'([^']+)'/i)

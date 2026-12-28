@@ -3,7 +3,7 @@
  *
  * 做法与 VS Code 的 git askpass 同:ssh 没有终端可问时,会执行 SSH_ASKPASS 指向的程序、把提示当参数传给它、
  * 读它 stdout 的一行当回答(SSH_ASKPASS_REQUIRE=force 让 OpenSSH 8.4+ 即便有别的途径也走它)。
- * 我们的 askpass 是一个小脚本:用 Electron 自己当 node(ELECTRON_RUN_AS_NODE=1)连回主进程的本机套接字,
+ * 我们的 askpass 是一小段脚本:用 Electron 自己当 node(ELECTRON_RUN_AS_NODE=1)连回主进程的本机套接字,
  * 把提示交过来、等人回答。套接字所在目录只有本用户可进(0700),每次安装一个随机令牌,令牌不对不答。
  *
  * 人点「取消」= 脚本以非零退出 = ssh 当作没给口令 / 不认这台机器,连接失败并报出原因。
@@ -41,30 +41,76 @@ type AskpassSession = {
 }
 
 // askpass 进程本身:连套接字、发一行 JSON、收一行 JSON。故意写成不依赖任何包的一小段。
+// 两种起法(见 askpassProgram):macOS / Linux 当主脚本跑,提问是第一个参数;Windows 经 NODE_OPTIONS 预载,提问是
+// node 本要当主脚本的那个参数 —— 从原始命令行取(process.argv[1] 已被改成绝对路径),并让 node 不去跑它。
+// 预载会被 ssh 起的别的 node 程序(ProxyCommand)一起继承,那些进程名字对不上,什么都不做。
 const ASKPASS_JS = `'use strict'
 const net = require('net')
-const socket = net.connect(process.env.GUGU_ASKPASS_SOCKET)
-let buffered = ''
-socket.on('connect', () => {
-  socket.write(JSON.stringify({ token: process.env.GUGU_ASKPASS_TOKEN, prompt: process.argv[2] || '', mode: process.env.SSH_ASKPASS_PROMPT || '', connection: process.env.${ASKPASS_CONNECTION_ENV} || '' }) + '\\n')
-})
-socket.on('data', (chunk) => { buffered += chunk })
-socket.on('end', () => {
-  try {
-    const reply = JSON.parse(buffered)
-    if (reply && reply.ok && typeof reply.value === 'string') {
-      process.stdout.write(reply.value + '\\n')
-      process.exit(0)
-    }
-  } catch (e) {}
-  process.exit(1)
-})
-socket.on('error', () => process.exit(1))
+const path = require('path')
+const preload = process.env.GUGU_ASKPASS_PRELOAD === '1'
+const program = (file) => path.basename(file || '').toLowerCase()
+if (!preload || program(process.execPath) === program(process.env.GUGU_ASKPASS_NODE)) {
+  let prompt = process.argv[2]
+  if (preload) {
+    require('module').runMain = () => {}
+    process.report.excludeNetwork = true
+    prompt = process.report.getReport().header.commandLine.at(-1)
+  }
+  const socket = net.connect(process.env.GUGU_ASKPASS_SOCKET)
+  let buffered = ''
+  socket.on('connect', () => {
+    socket.write(JSON.stringify({ token: process.env.GUGU_ASKPASS_TOKEN, prompt: prompt || '', mode: process.env.SSH_ASKPASS_PROMPT || '', connection: process.env.${ASKPASS_CONNECTION_ENV} || '' }) + '\\n')
+  })
+  socket.on('data', (chunk) => { buffered += chunk })
+  socket.on('end', () => {
+    try {
+      const reply = JSON.parse(buffered)
+      if (reply && reply.ok && typeof reply.value === 'string') {
+        process.stdout.write(reply.value + '\\n')
+        process.exit(0)
+      }
+    } catch (e) {}
+    process.exit(1)
+  })
+  socket.on('error', () => process.exit(1))
+}
 `
 
 /**
+ * ssh 该去执行什么。
+ *
+ * @@@askpass-without-cmd - Windows 上 SSH_ASKPASS 要的是可执行文件,那里直接给咕咕自己的 exe(当 node 跑,脚本经
+ * NODE_OPTIONS 预载),❌ 经 .cmd 转手:cmd 在第一个换行处截断提问(主机指纹就丢了)。
+ * 只给文件名、目录放进 PATH:Windows 自带的 ssh 按系统 ANSI 代码页读 SSH_ASKPASS,却按 UTF-8 交给 CreateProcessW,
+ * 全路径里有非 ASCII 字符(中文用户名)就是「CreateProcessW failed error:2」,什么都问不出来。按名字找时当前目录排在
+ * PATH 前面,NoDefaultCurrentDirectoryInExePath 让 Windows 跳过它,同名文件顶替不了。
+ */
+function askpassProgram(dir: string, nodeExecutable: string, jsPath: string): NodeJS.ProcessEnv {
+  if (process.platform !== 'win32') {
+    const wrapperPath = path.join(dir, 'askpass.sh')
+    fs.writeFileSync(
+      wrapperPath,
+      '#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "$GUGU_ASKPASS_NODE" "$GUGU_ASKPASS_JS" "$@"\n',
+      { mode: 0o700 },
+    )
+    return { SSH_ASKPASS: wrapperPath }
+  }
+  // 沿用 process.env 里那一项的大小写(多半是 `Path`):调用方是 `{ ...process.env, ...env }`,换个写法就成了两项。
+  const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
+  return {
+    SSH_ASKPASS: path.basename(nodeExecutable),
+    [pathKey]: `${path.dirname(nodeExecutable)};${process.env[pathKey] ?? ''}`,
+    NoDefaultCurrentDirectoryInExePath: '1',
+    ELECTRON_RUN_AS_NODE: '1',
+    // NODE_OPTIONS 里反斜杠是转义符,路径用正斜杠。
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require "${jsPath.replaceAll('\\', '/')}"`].filter(Boolean).join(' '),
+    GUGU_ASKPASS_PRELOAD: '1',
+  }
+}
+
+/**
  * 在 `dir`(调用方建好、0700)里放好 askpass 脚本并开始监听。
- * Windows 上 ssh 要的是可执行文件,那里用 .cmd 包一层(按名字从 PATH 找,见 wrapperName);套接字换成命名管道。
+ * Windows 上套接字换成命名管道。
  */
 export async function startAskpass(options: {
   dir: string
@@ -78,23 +124,6 @@ export async function startAskpass(options: {
   const socketPath = isWindows
     ? `\\\\.\\pipe\\gugu-askpass-${crypto.randomBytes(8).toString('hex')}`
     : path.join(options.dir, 'askpass.sock')
-  // @@@askpass-by-name - Windows 自带的 ssh 按系统 ANSI 代码页读 SSH_ASKPASS,却按 UTF-8 交给 CreateProcessW:全路径里
-  // 有非 ASCII 字符(中文用户名 → %TEMP%)就是「CreateProcessW failed error:2」,什么都问不出来。所以那里只给一个纯 ASCII
-  // 的文件名,目录放进 PATH(不经那次转换)。名字带随机串:ssh 所在目录与当前目录排在 PATH 前面,固定名字可能撞上同名文件。
-  const wrapperName = isWindows ? `gugu-askpass-${crypto.randomBytes(8).toString('hex')}.cmd` : 'askpass.sh'
-  const wrapperPath = path.join(options.dir, wrapperName)
-  // 沿用 process.env 里那一项的大小写(多半是 `Path`):调用方是 `{ ...process.env, ...env }`,换个写法就成了两项。
-  const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
-  if (isWindows) {
-    fs.writeFileSync(wrapperPath, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%GUGU_ASKPASS_NODE%" "%GUGU_ASKPASS_JS%" %*\r\n`)
-  } else {
-    fs.writeFileSync(
-      wrapperPath,
-      '#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "$GUGU_ASKPASS_NODE" "$GUGU_ASKPASS_JS" "$@"\n',
-      { mode: 0o700 },
-    )
-  }
-
   const server = net.createServer((socket) => {
     let buffered = ''
     let answered = false
@@ -145,9 +174,7 @@ export async function startAskpass(options: {
 
   return {
     env: {
-      ...(isWindows
-        ? { SSH_ASKPASS: wrapperName, [pathKey]: `${options.dir};${process.env[pathKey] ?? ''}` }
-        : { SSH_ASKPASS: wrapperPath }),
+      ...askpassProgram(options.dir, options.nodeExecutable, jsPath),
       SSH_ASKPASS_REQUIRE: 'force',
       // OpenSSH 8.4 之前没有 SSH_ASKPASS_REQUIRE:没有终端、且有 DISPLAY 时才用 askpass。
       DISPLAY: process.env.DISPLAY || 'gugu:0',
