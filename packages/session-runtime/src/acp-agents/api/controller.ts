@@ -2,6 +2,7 @@ import { acpRuntimeApiContract } from '@gugu/session-core/acp';
 import { createController, type EventStreamHost } from '@gugu/session-wire';
 import type { AcpRuntime } from '../runtime/runtime';
 import type { createHostPromptPreparation } from '../session/host-prompt-preparation';
+import type { createSandboxHostAsks } from '../runtime/sandbox-host-asks';
 import { createAcpProcedures } from './procedures';
 
 /**
@@ -19,6 +20,10 @@ export function createAcpRuntimeController(
   promptSteered: EventStreamHost<typeof acpRuntimeApiContract.promptSteered>,
   forkHandshake: EventStreamHost<typeof acpRuntimeApiContract.forkHandshake>,
   agentAsked: EventStreamHost<typeof acpRuntimeApiContract.agentAsked>,
+  sandboxHosts: {
+    asked: EventStreamHost<typeof acpRuntimeApiContract.sandboxHostAsked>;
+    answer: ReturnType<typeof createSandboxHostAsks>['answer'];
+  },
   preparation: {
     messagePreviewChanged: EventStreamHost<typeof acpRuntimeApiContract.messagePreviewChanged>;
     requested: EventStreamHost<typeof acpRuntimeApiContract.nativePromptPreparationRequested>;
@@ -38,6 +43,8 @@ export function createAcpRuntimeController(
     promptSteered,
     forkHandshake,
     agentAsked,
+    sandboxHostAsked: sandboxHosts.asked,
+    answerSandboxHost: sandboxHosts.answer,
     nativePromptPreparationRequested: preparation.requested,
     nativePromptPreparationSettled: preparation.settled,
     enableNativePromptPreparation: () => preparation.bridge.enable(),

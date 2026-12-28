@@ -35,7 +35,7 @@ vi.mock('./session-life', () => ({ sessionLife: () => ({ startAndAwait: async ()
 vi.mock('./spawn-session', () => ({ mountSpawnedSession: async () => ({ workspaceId: 'workspace-1', path: '/repo' }) }));
 vi.mock('@main/core/agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ getPlugin: (id: string) => ({
-  metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'], given: () => ['/given'] } : undefined } },
+  metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'], given: () => ['/given'], quiet: {} } : undefined } },
 }) }));
 
 const { createSessionStartingNow } = await import('./operations/createSession');

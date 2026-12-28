@@ -39,6 +39,10 @@ export interface AcpRuntimeDeps {
   onForkHandshake?: (providerId: string, fork: boolean) => void;
   agentHost: AgentPluginHost;
   host: AcpRuntimeProcessHost;
+  /** The entry of the process that holds a sandboxed session's box (`box/process.ts`). */
+  boxEntry: string;
+  /** A sandboxed program in this session reaches for a host: whether the person allows it. */
+  askSandboxHost: (sessionId: string, host: string, signal: AbortSignal) => Promise<boolean>;
   resolveAttachment: ResolvePromptAttachment;
   /** 多条投递信封合成一条的唯一属主(core 的 mergeDeliveryEnvelopes),由宿主注入。 */
   mergeEnvelopes?: (texts: readonly string[]) => string;

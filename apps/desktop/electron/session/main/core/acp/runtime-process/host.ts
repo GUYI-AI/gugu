@@ -265,6 +265,18 @@ const acpWorker = lazyWorker(
         })
       );
       handle.scope.add(
+        await handle.client.sandboxHostAsked.subscribe(undefined, {
+          onEvent: (event) => {
+            void import('../sandbox-host-ask').then(({ onSandboxHostAsked }) => onSandboxHostAsked(event,
+              (allow) => handle.client.answerSandboxHost({ requestId: event.requestId, allow })))
+              .catch((error: unknown) => log.error('A host the sandbox asks about was not answered', { sessionId: event.sessionId, error: String(error) }));
+          },
+        })
+      );
+      const withdrawHostAsks = () => void import('../sandbox-host-ask').then(({ withdrawSandboxHostAsks }) => withdrawSandboxHostAsks());
+      handle.scope.add(withdrawHostAsks);
+      handle.scope.add(handle.onRestarted(withdrawHostAsks));
+      handle.scope.add(
         await handle.client.forkHandshake.subscribe(undefined, {
           onEvent: ({ providerId, fork }) => recordAcpForkHandshake(providerId, fork),
         })
