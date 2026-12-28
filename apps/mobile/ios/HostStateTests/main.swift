@@ -62,7 +62,7 @@ final class FixtureModel: GuguModelCompleting {
 
 @main struct HostStateTests {
     static func main() throws {
-        let root = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).appendingPathComponent(UUID().uuidString)
+        let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let owner = UUID().uuidString, install = UUID().uuidString
@@ -136,7 +136,7 @@ final class FixtureModel: GuguModelCompleting {
         try restarted.record(unrelated, event: ["type": "message_end"], messages: [["role": "user", "content": "afresh"]])
         check(try (restarted.job(resumed.jobId)["messages"] as? [Any])?.count == 5)
 
-        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
         let hash = SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined()
         var receipts: [[String: Any]] = []
         for mode in ["read", "write", "held", "missing-ticket"] {
