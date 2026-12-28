@@ -168,6 +168,12 @@ describe('resolveWindowsNodeScriptLaunch:上游生成器的壳', () => {
       .toEqual({ node: TOOL_NODE, entry, env: {} });
   });
 
+  it('壳用 bun 跑 `.js`(shebang 写 bun 的包)⇒ 照样直接起', () => {
+    const text = UPSTREAM_SHIMS['npm cmd-shim 9.0.2']!.join('\r\n').replace(/\bnode\b/g, 'bun')
+    expect(resolveWindowsNodeScriptLaunch(TOOL_SHIM, fs({ [TOOL_SHIM]: text, [TOOL_ENTRY]: '' })))
+      .toEqual({ node: 'bun', entry: TOOL_ENTRY, env: {} });
+  });
+
   it('壳用别的解释器跑脚本(sh)⇒ null', () => {
     const entry = TOOL_ENTRY.replace(/\.js$/, '');
     const text = UPSTREAM_SHIMS['npm cmd-shim 9.0.2']!.join('\r\n')

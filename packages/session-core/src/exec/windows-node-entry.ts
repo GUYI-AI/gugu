@@ -164,8 +164,8 @@ function parseWindowsNodeScriptLaunch(
   const node = directNode?.at(1) ?? directNode?.at(2) ?? variable?.at(1);
   const entry = direct?.at(1) ?? variable?.at(2);
   const interpreter = node && resolveShimNode(node, variables, shimPath);
-  // `%_prog%` 也可能是 sh 之类(非 node 脚本的包):那不是这里能接手的。
-  return interpreter && entry && /(?:^|\\)node(?:\.exe)?$/i.test(interpreter)
+  // `.js` 入口按壳写的解释器起(node,也有 bun);无后缀的只认 node —— `%_prog%` 也可能是 sh,那不是这里能接手的。
+  return interpreter && entry && (/\.[cm]?js$/i.test(entry) || /(?:^|\\)node(?:\.exe)?$/i.test(interpreter))
     ? { node: interpreter, entry: windowsNormalize(expandShimDirectory(entry, shimPath)) }
     : null;
 }
