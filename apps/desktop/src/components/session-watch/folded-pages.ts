@@ -32,7 +32,7 @@ const heldTurnOf = (turns: readonly TranscriptTurn[], itemId: string) =>
   turns.find((turn) => itemId.startsWith(`${turn.id}:`) && turnHeld(turn))
 
 type Scope = { run: number; epoch: string | null; closed: boolean }
-type Demand = { turn: TranscriptTurn; next?: string; scope: Scope }
+type Demand = { turn: TranscriptTurn; next: string | undefined; scope: Scope }
 const currentScope = (asked: Scope, now: Scope) =>
   !now.closed && asked.run === now.run && asked.epoch === now.epoch
 
@@ -87,7 +87,7 @@ export function createHeldTurnReader(input: {
       if (scope.closed || !turn || !turnHeld(turn)) continue
       const next = turns[index + 1]?.id
       const prior = reading.get(id)
-      if (prior && currentScope(prior.scope, scope) && prior.next === next &&
+      if (prior && currentScope(prior.scope, scope) && prior.next === next && prior.turn.startedAt === turn.startedAt &&
           turn.items.every(item => !itemHeld(item) || prior.turn.items.includes(item))) continue
       const demand = { turn, next, scope }
       reading.set(id, demand)
@@ -104,10 +104,10 @@ export function createHeldTurnReader(input: {
       if (reading.get(turn.id) !== demand) continue
       reading.delete(turn.id)
       const current = latest.get(turn.id)
-      if (!current || !currentScope(scope, input.scope())) continue
+      if (!current || current.startedAt !== turn.startedAt || !currentScope(scope, input.scope())) continue
       const result = results[index]!
       if (result.status === 'rejected') {
-        errors.push(result.reason)
+        if (turn.items.some(item => itemHeld(item) && current.items.includes(item))) errors.push(result.reason)
         continue
       }
       const filled = result.value && fillUnchanged(turn, current, result.value)
