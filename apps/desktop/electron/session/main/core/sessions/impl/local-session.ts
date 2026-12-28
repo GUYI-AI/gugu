@@ -1460,11 +1460,6 @@ export class LocalSessionProvider implements SessionProvider {
     }
   }
 
-  /** Whether this session has a PTY attached right now (its engine may still run in tmux without one). */
-  hasPty(sessionId: string): boolean {
-    return this.ptysBySession.has(makePtySessionId(this.projectId, sessionId, sessionId));
-  }
-
   ownsSession(sessionId: string): boolean {
     return this.knownPtySessionIds.has(makePtySessionId(this.projectId, sessionId, sessionId));
   }

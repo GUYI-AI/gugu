@@ -95,10 +95,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
     this.scheduler.stop();
   }
 
-  notifyRunStep(run: AutomationRun): void {
-    this._hooks.callHookBackground('run:step-completed', run);
-  }
-
   async listAutomations(projectId?: string): Promise<Automation[]> {
     return (await withAgentSessions(await repoListAutomations(projectId))).filter((automation) => !automation.agentSession?.archived);
   }

@@ -8,7 +8,6 @@ import {
   type ProjectSettingsOverrideState,
   type ProjectSettingsPage,
   type ProjectSettingsWriteTargetOption,
-  type WriteProjectConfigRequest,
 } from '@shared/core/project-settings/project-settings';
 import { projectSettingsChangedChannel } from '@shared/core/projects/projectEvents';
 import type { UpdateProjectSettingsError } from '@shared/projects';
@@ -65,16 +64,6 @@ export class ProjectSettingsStore {
       const current = this.pageData.data;
       if (current) this.pageData.setValue({ ...current, settings: result.data });
       else this.pageData.invalidate();
-    }
-    return result;
-  }
-
-  async writeConfigToRepo(
-    request: WriteProjectConfigRequest
-  ): Promise<Result<ProjectSettingsPage, UpdateProjectSettingsError>> {
-    const result = await rpc.projects.shareProjectSettingsToConfig(this.projectId, request);
-    if (result.success) {
-      this.pageData.setValue(result.data);
     }
     return result;
   }

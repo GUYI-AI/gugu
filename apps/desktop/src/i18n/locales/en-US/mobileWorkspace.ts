@@ -60,8 +60,6 @@ export default {
     hostIdentityChanged: 'The local agent host identity has changed.',
     hostIdentityChangedKeepRequest: 'The local agent host identity has changed. Keep the original request ID to check the result.',
     hostAccountMismatch: 'The local agent host request does not match the account.',
-    settingsNotConfigured: 'Local settings are not configured yet.',
-    settingsSuperseded: 'The local settings request was superseded.',
     notificationSettingsUnknown: 'The saved local agent notification settings have not been read yet.',
     ownerUnavailable: 'This installation does not provide local identity verification.',
     ownerInvalid: 'No valid local identity was read. Verify again.',
