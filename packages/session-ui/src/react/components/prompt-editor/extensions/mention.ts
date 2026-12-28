@@ -1,7 +1,7 @@
 /**
  * @ mention extension.
  *
- * Produces atomic inline `mention` nodes with attrs { id, label, name, kind, role, engine, title, pending }.
+ * Produces atomic inline `mention` nodes with attrs { id, label, name, kind, role, engine, title }.
  *  - `id`    – stable identifier (e.g. file path).
  *  - `label` – full-path text serialized as `@label` in clipboard/plain text.
  *  - `name`  – short display name shown inside the pill (basename by default).
@@ -41,7 +41,6 @@ export function buildMentionExtension(
         role: { default: null },
         engine: { default: null },
         title: { default: null },
-        pending: { default: false },
         annotation: { default: null },
         linkSource: { default: null, rendered: false },
         linkMark: { default: null, rendered: false },

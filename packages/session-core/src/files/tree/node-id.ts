@@ -165,19 +165,6 @@ export class NodeIdAssigner {
     return removed;
   }
 
-  reset(nodes: Array<{ node: FileNode; devIno?: DevIno }>): void {
-    this.pathToId.clear();
-    this.records.clear();
-    this.childrenByParent.clear();
-    this.devInoToId.clear();
-    this.tombstonesByDevIno.clear();
-    this.nextId = 1;
-    for (const { node, devIno } of nodes) {
-      this.setRecord(node.id, node, devIno);
-      this.nextId = Math.max(this.nextId, node.id + 1);
-    }
-  }
-
   private setRecord(id: NodeId, node: FileNode, devIno?: DevIno): void {
     const previous = this.records.get(id);
     if (previous) {

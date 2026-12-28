@@ -5,7 +5,7 @@ import { hasRecordedAnswers, serializePayload, toolOutputText } from '../../acp/
 
 export type RecordContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
-import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type RecordLineageNode } from '../contract';
+import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry } from '../contract';
 import type { ReadBounds } from './tail-reader';
 
 /**
@@ -27,8 +27,6 @@ export type SessionRecordSourceOptions = {
   tailDriver?: 'external';
   /** A bounded historical read; compressed archives are never followed as live files. */
   readMode?: 'snapshot';
-  /** The parent's primary-file UUID chain. A fork snapshot emits only after its proven common prefix. */
-  parentLineage?: readonly RecordLineageNode[];
   /**
    * 轮询间隔（ms）。
    *
@@ -200,13 +198,6 @@ export class SessionRecordFirstLinePendingError extends Error {
   ) {
     super(message);
     this.name = 'SessionRecordFirstLinePendingError';
-  }
-}
-
-export class SessionRecordForkDivergedError extends Error {
-  constructor() {
-    super('Fork history has no provable common UUID prefix');
-    this.name = 'SessionRecordForkDivergedError';
   }
 }
 

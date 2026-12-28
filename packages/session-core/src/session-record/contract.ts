@@ -269,9 +269,6 @@ export type SessionRecordResume = {
   readonly fingerprint: string;
 };
 
-/** Native primary-file lineage, used only to prove a fork's inherited prefix; never persisted. */
-export type RecordLineageNode = { uuid: string; parentUuid: string | null };
-
 export interface SessionRecordSource {
   readonly locator: SessionRecordLocator;
   /**
@@ -291,7 +288,6 @@ export interface SessionRecordSource {
   catchUp?(): Promise<void>;
   /** The record is not written yet: the source gave no entries and reads it once `catchUp` finds it. */
   awaiting?(): boolean;
-  getLineage?(): readonly RecordLineageNode[] | null;
   stop(): void;
   /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
   recordPath?(): Promise<string | null>;
@@ -648,7 +644,6 @@ export type JournalFoldChange = { readonly missing?: readonly JournalMissing[]; 
 export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
-  getRecordLineage?(): readonly RecordLineageNode[] | null;
   readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
   /** The newest turns, the stored ones among them read from the store (@@@no-resident-turns). */
   getSnapshot(options?: { limit?: number }): Promise<TimelineSnapshot>;

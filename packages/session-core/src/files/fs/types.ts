@@ -33,13 +33,6 @@ export type WriteFileResult = {
   bytesWritten: number;
 };
 
-export type FileGlobOptions = {
-  cwd: string;
-  dot?: boolean;
-};
-
-export type FileGlob = AsyncIterable<string>;
-
 export type FileEnumeration = AsyncIterable<string>;
 
 export type FileEnumerationOptions = {
@@ -51,7 +44,6 @@ export interface IFileSystem {
   readText(path: string, options?: ReadFileOptions): Promise<Result<ReadTextResult, FileError>>;
   readBytes(path: string, options?: ReadFileOptions): Promise<Result<ReadBytesResult, FileError>>;
   writeText(path: string, content: string): Promise<Result<WriteFileResult, FileError>>;
-  writeBytes(path: string, bytes: Uint8Array): Promise<Result<WriteFileResult, FileError>>;
   stat(path: string): Promise<Result<FileStat, FileError>>;
   /**
    * One shallow listing of `path`, with `.`/`..` omitted and symlinks resolved
@@ -70,10 +62,6 @@ export interface IFileSystem {
   exists(path: string): Promise<Result<boolean, FileError>>;
   mkdir(path: string, options?: { recursive?: boolean }): Promise<Result<void, FileError>>;
   remove(path: string, options?: { recursive?: boolean }): Promise<Result<void, FileError>>;
-  /** 同一个目录里改名 / 挪动(文件树的「重命名」)。目标已存在 = 失败(`EEXIST`),❌ 悄悄覆盖。 */
-  rename(from: string, to: string): Promise<Result<void, FileError>>;
   realPath(path: string): Promise<Result<string, FileError>>;
-  copyFile(src: string, dest: string): Promise<Result<void, FileError>>;
-  glob(patterns: string[], options: FileGlobOptions): Result<FileGlob, FileError>;
   enumerate(path: string, options?: FileEnumerationOptions): Result<FileEnumeration, FileError>;
 }

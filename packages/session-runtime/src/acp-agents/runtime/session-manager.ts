@@ -1347,10 +1347,6 @@ export class SessionManager implements InboundRouter {
     return result;
   }
 
-  isRunning(sessionId: string): boolean {
-    return this.cells.has(sessionId);
-  }
-
   turnEnvelope(sessionId: string): TurnEnvelope | null {
     return this.cells.get(sessionId)?.cell.turnEnvelope ?? null;
   }
@@ -1978,7 +1974,6 @@ export class SessionManager implements InboundRouter {
     }
     return ok();
   }
-
 
   private async beginSessionMetadata(record: SessionRecord, behavior: IAcpBehavior): Promise<(response: unknown) => Promise<void>> {
     const { input } = record;

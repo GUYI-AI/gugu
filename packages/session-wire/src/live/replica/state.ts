@@ -90,10 +90,6 @@ export class ReplicaState<T> implements LiveSource {
     return this.follower.cursor;
   }
 
-  seed(snapshot: LiveSnapshot<T>): void {
-    this.follower.seed(snapshot);
-  }
-
   applyUpdate(update: LiveUpdate): void {
     if (this.snapshotUpdates) {
       this.snapshotUpdates.push(update);

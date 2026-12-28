@@ -19,7 +19,6 @@ import { createComputed, createRoot } from 'solid-js';
 import { applyTranscriptSnapshot } from '../../../../apps/desktop/src/components/assistant-ui/transcript-sync';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatView } from '@session-chat/chat-view';
-import { STICK_THRESHOLD_PX } from '@session-chat/core/stick-to-bottom';
 import { DEFAULT_THEME } from '@session-chat/core/theme';
 import { generateMockTranscript } from '@session-chat/mock-transcript';
 import type { TranscriptTurn } from '@session-chat/model';
@@ -29,6 +28,9 @@ import { until, untilStable } from '../../../../tests/support/awaitCondition';
 
 /** One full generateMockTranscript cycle — includes a plan and a resource-link row. */
 const CYCLE = 16;
+
+/** Slack these assertions allow around "at the bottom" (px). */
+const STICK_THRESHOLD_PX = 48;
 
 /**
  * generateMockTranscript restarts its id counter every call, so appending a
