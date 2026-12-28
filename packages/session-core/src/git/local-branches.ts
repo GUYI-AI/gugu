@@ -4,7 +4,7 @@
  * No action writes over a file that no commit holds, an ignored one (`.env`) included: git takes
  * those for disposable unless told otherwise.
  */
-import { ExecError, type BoundExec, type ExecOptions } from '../exec';
+import { ExecError, type BoundExec } from '../exec';
 import { gitErrorMessage } from './errors';
 
 export type LocalBranchState = {
@@ -122,8 +122,7 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
  */
 async function merge(exec: BoundExec, root: string, base: string, branch: string): Promise<BranchActionError | null> {
   const at = ['-C', root];
-  // Part of the person's merge, and it writes the merged tree where the merge will.
-  const result = await previewMerge(exec, at, 'HEAD', `refs/heads/${branch}`, { person: true }).catch((error: unknown) => {
+  const result = await previewMerge(exec, at, 'HEAD', `refs/heads/${branch}`).catch((error: unknown) => {
     // 129: git does not know the option.
     if (error instanceof ExecError && error.exitCode === 129) return null;
     throw error;
@@ -144,10 +143,10 @@ async function merge(exec: BoundExec, root: string, base: string, branch: string
 }
 
 /** What merging `theirs` into `ours` would leave in the folder, and how many files it cannot settle. Touches nothing. */
-async function previewMerge(exec: BoundExec, at: string[], ours: string, theirs: string, options?: ExecOptions): Promise<{ tree: string; conflicts: number }> {
+async function previewMerge(exec: BoundExec, at: string[], ours: string, theirs: string): Promise<{ tree: string; conflicts: number }> {
   let stdout: string;
   try {
-    ({ stdout } = await exec.exec([...at, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours, theirs], options));
+    ({ stdout } = await exec.exec([...at, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours, theirs]));
   } catch (error) {
     // Exit 1 = conflicts, listed after the tree id.
     if (!(error instanceof ExecError) || error.exitCode !== 1) throw error;
@@ -259,18 +258,18 @@ async function isDirty(exec: BoundExec): Promise<boolean> {
 }
 
 /** The folder all worktrees of a repository share. */
-export async function commonDirOf(exec: BoundExec): Promise<string> {
+async function commonDirOf(exec: BoundExec): Promise<string> {
   return (await exec.exec(['rev-parse', '--path-format=absolute', '--git-common-dir'])).stdout.trim();
 }
 
-/** A worktree's path is read from the repository's own files, which may name any folder: git works there only when it is a checkout of this repository. */
+/** The list of worktrees still names one whose folder was removed by hand: git works only in one that is still a checkout. */
 async function isCheckout(exec: BoundExec, folder: string): Promise<boolean> {
   return (await commonDirOf(exec.withCwd(folder)).catch(() => null)) === (await commonDirOf(exec));
 }
 
 /** Untracked files do not hold a merge back: git refuses by itself to overwrite one. */
 async function hasTrackedChanges(exec: BoundExec, worktree: string): Promise<boolean> {
-  const { stdout } = await exec.withCwd(worktree).exec(['status', '--porcelain', '--untracked-files=no']);
+  const { stdout } = await exec.exec(['-C', worktree, 'status', '--porcelain', '--untracked-files=no']);
   return stdout.trim() !== '';
 }
 

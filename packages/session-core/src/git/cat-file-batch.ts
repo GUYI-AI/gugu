@@ -4,7 +4,6 @@ import { onErrorEvents, type IDisposable } from '@gugu/session-shared';
 import type { BoundExec } from '../exec';
 
 const REQUEST_TIMEOUT_MS = 5_000;
-const CAT_FILE = ['cat-file', '--batch'];
 
 type Pending = {
   query: string;
@@ -62,47 +61,41 @@ export class CatFileBatch implements IDisposable {
     }
   }
 
-  private async ensureProc(): Promise<ChildProcessWithoutNullStreams> {
-    // Asked each time: which git reads a folder can change while the last one still runs.
-    const program = await this.exec.program(CAT_FILE);
+  private ensureProc(): ChildProcessWithoutNullStreams {
     if (this.disposed) throw new Error('CatFileBatch disposed');
-    if (this.proc?.spawnfile === program) return this.proc;
-    if (this.proc) {
-      this.proc.kill();
-      this.recordProcDeath(new Error('git cat-file process replaced'));
-    }
+    if (this.proc) return this.proc;
 
     this.readAborted = null;
-    const child = spawn(program, CAT_FILE, {
+    const child = spawn(this.exec.file, ['cat-file', '--batch'], {
       cwd: this.exec.cwd,
       env: this.exec.env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     child.stderr.resume();
 
-    // A replaced process says nothing about the one after it.
-    const died = (message: string) => { if (this.proc === child) this.recordProcDeath(new Error(message)); };
     child.stdout.on('data', (chunk: Buffer) => {
-      if (this.proc !== child) return;
       this.chunks.push(chunk);
       this.chunksLength += chunk.length;
       this.wake?.();
     });
     child.stdout.on('end', () => {
-      if (this.proc !== child) return;
       this.readAborted = new Error('git cat-file stdout ended');
       this.wake?.();
     });
-    child.on('error', () => died('git cat-file process error'));
+    child.on('error', () => {
+      this.recordProcDeath(new Error('git cat-file process error'));
+    });
     // @@@unhandled-error-event (#4942) — 三条 stdio 流是**独立于进程本体的发射器**:上面那行只接住了本体。
     // 这个类在超时(REQUEST_TIMEOUT_MS)、头部解析失败、以及 dispose() 里都会自己 kill 掉 git,而 next()
     // 随后仍可能往这条已死的管道 write() —— 那次写失败**不在调用点抛**,它异步地走 stdin 的 'error'
     // 事件。零监听者时 Node 把它抛成未捕获异常,在主进程里 = 整个咕咕连同所有会话一起死。
     // ❌ 不是吞错:错误照旧进 recordProcDeath,在途请求会被 readAborted 一并 reject(fail loud 不变)。
     onErrorEvents([child.stdin, child.stdout, child.stderr], (error) => {
-      died(`git cat-file stdio error: ${error.message}`);
+      this.recordProcDeath(new Error(`git cat-file stdio error: ${error.message}`));
     });
-    child.on('close', () => died('git cat-file process exited'));
+    child.on('close', () => {
+      this.recordProcDeath(new Error('git cat-file process exited'));
+    });
 
     this.proc = child;
     return this.proc;
@@ -119,7 +112,7 @@ export class CatFileBatch implements IDisposable {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     try {
-      const proc = await this.ensureProc();
+      const proc = this.ensureProc();
       proc.stdin.write(`${item.query}\n`);
 
       timeoutId = setTimeout(() => this.proc?.kill(), REQUEST_TIMEOUT_MS);

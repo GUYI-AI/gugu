@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { ExecError, type BoundExec, type ExecOptions } from '../exec';
+import { ExecError } from '../exec';
 import { createGitExec } from './git-env';
 import { readBranchState, runBranchAction } from './local-branches';
 
@@ -436,39 +436,15 @@ describe('ignored files', () => {
   });
 });
 
-it('says the preview of a merge the person asked for is theirs, and the preview the page shows is not', async () => {
-  const { exec } = await diverged();
-  const previews: (boolean | undefined)[] = [];
-  const watched = Object.assign(Object.create(exec) as typeof exec, {
-    exec: (...[args, options]: Parameters<typeof exec.exec>) => {
-      if (args.includes('merge-tree')) previews.push(options?.person);
-      return exec.exec(args, options);
-    },
-  });
-  await readBranchState(watched, 'main');
-  await runBranchAction(watched, { kind: 'merge', base: 'main', deleteBranch: false });
-  expect(previews).toEqual([undefined, true]);
-});
-
-it('does not work in a folder the list of worktrees names that is not a checkout of this repository', async () => {
+it('leaves alone a worktree whose folder was removed by hand, which git still lists', async () => {
   const { exec, git, commit } = await folder();
   const work = path.join(await temp(), 'work');
   await git('switch', '-q', '-c', 'feature');
   await git('worktree', 'add', '-q', work, 'main');
   await commit('b.txt', 'two\n');
-  // Another repository where the worktree was, with a change of its own.
-  const other = await folder();
   await rm(work, { recursive: true });
-  await rename(other.root, work);
-  await other.write('a.txt', 'changed\n', work);
-  const ran: string[] = [];
-  const watched = (at: BoundExec): BoundExec => Object.assign(Object.create(at) as BoundExec, {
-    exec: (args: string[], options?: ExecOptions) => { if (at.cwd === work || args.includes(work)) ran.push(args.join(' ')); return at.exec(args, options); },
-    withCwd: (cwd: string) => watched(at.withCwd(cwd)),
-  });
 
-  expect((await readBranchState(watched(exec), 'main')).elsewhere).toBeNull();
-  expect(await runBranchAction(watched(exec), { kind: 'merge', base: 'main', deleteBranch: false }))
+  expect((await readBranchState(exec, 'main')).elsewhere).toBeNull();
+  expect(await runBranchAction(exec, { kind: 'merge', base: 'main', deleteBranch: false }))
     .toEqual({ ok: false, error: { type: 'elsewhere', branch: 'main', path: work } });
-  expect([...new Set(ran)]).toEqual(['rev-parse --path-format=absolute --git-common-dir']);
 });

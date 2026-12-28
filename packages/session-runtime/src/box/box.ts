@@ -160,7 +160,7 @@ async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
 const quote = (part: string) => `'${part.replaceAll("'", `'\\''`)}'`;
 
 /** The command that runs this one inside. */
-async function wrapped(srt: Srt, command: string, cwd: string, { write, read, denyWrite, hide }: Pick<AgentSandboxPlan, 'write' | 'read' | 'denyWrite' | 'hide'>, commandId?: string): Promise<readonly [string, ...string[]]> {
+async function wrapped(srt: Srt, command: string, cwd: string, { write, read, denyWrite, hide }: Pick<AgentSandboxPlan, 'write' | 'read' | 'denyWrite' | 'hide'>, commandId: string): Promise<readonly [string, ...string[]]> {
   // srt runs helpers of its own inside: from its package folder, and through sockets in the temp folder.
   const srtEntry = createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime');
   const srtOwn = [srtEntry.slice(0, srtEntry.lastIndexOf(`${sep}dist${sep}`)), srt.getLinuxHttpSocketPath(), srt.getLinuxSocksSocketPath()].filter((path): path is string => !!path);
@@ -169,29 +169,10 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, de
     allowRead: [...write, ...read, ...srtOwn, ...existing(here().needed)],
     allowWrite: [...write],
     denyWrite: [...here().ruled(denyWrite)],
-  } }, undefined, cwd, commandId ? { commandId } : undefined);
+  } }, undefined, cwd, { commandId });
   const [program, ...args] = here().closed(argv);
   if (!program) throw new Error('srt returned no command');
   return [program, ...args];
-}
-
-/**
- * Makes `launcher`: a program that is this git, inside. What the project's settings have git run then runs inside too, and can
- * do there what the agent can (git-lfs writes in the repository), with the person's own git settings to read.
- */
-export async function boxedGit(launcher: string, git: string, place: Pick<AgentSandboxPlan, 'write' | 'read' | 'denyWrite'>, words: Words, load: SrtLoader = loadSrt): Promise<string> {
-  const srt = await startSrt(load, words), home = homedir();
-  await here().prepare(process.env);
-  const settings = here().ruled([join(home, '.gitconfig'), join(home, '.config/git')]);
-  const argv = await wrapped(srt, `eval "exec ${quote(git)} $GUGU_GIT_ARGS"`, home,
-    { ...place, read: [...place.read, ...settings, ...await programFolders([git], home, words)], hide: [] });
-  await writeFile(launcher, `#!/bin/bash
-q="'" escaped="'\\''"
-for one; do GUGU_GIT_ARGS+=" '\${one//$q/$escaped}'"; done
-export GUGU_GIT_ARGS
-exec ${argv.map(quote).join(' ')}
-`, { mode: 0o700 });
-  return launcher;
 }
 
 export async function boxed(

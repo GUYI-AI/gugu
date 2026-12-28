@@ -153,21 +153,6 @@ describe('boxed', () => {
     for (const tooWide of [version, join(root, 'nvm'), join(root, 'missing'), root]) expect(filesystem.allowRead).not.toContain(tooWide);
   });
 
-  it('makes a git of its own for a folder: every argument arrives as given', async () => {
-    const project = join(root, 'project'), program = join(root, 'git');
-    await mkdir(project);
-    await writeFile(program, '#!/bin/sh\npwd\nfor a; do echo "[$a]"; done\n', { mode: 0o755 });
-    const { srt, load } = fakeSrt();
-    vi.resetModules();
-    const { boxedGit } = await import('./box');
-    const launcher = await boxedGit(join(root, 'launcher'), program, { write: [project], read: [join(root, 'elsewhere/.git')], denyWrite: [] }, (await sandboxPlan()).failed, load);
-    const given = ['log', '--format=%H a  b', "it's", '$HOME "x" \\', '', '文件 1.txt', '*'];
-    expect(execFileSync(launcher, given, { cwd: project, encoding: 'utf8' })).toBe(`${project}\n${given.map((one) => `[${one}]\n`).join('')}`);
-    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowWrite: string[]; allowRead: string[] } };
-    expect(filesystem.allowWrite).toEqual([project]);
-    expect(filesystem.allowRead).toContain(join(root, 'elsewhere/.git'));
-  });
-
   it('an engine Gugu installed can be read behind its launcher: that version, not the ones beside it', async () => {
     vi.resetModules(); // srt is started once per process: a new one for this case
     const { boxed } = await import('./box');
