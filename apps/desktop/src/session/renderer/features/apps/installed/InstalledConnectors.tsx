@@ -9,6 +9,9 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRouteBoundary'
 import { useOwnerLibraryHost } from '@/components/connections/useOwnerLibraryHost'
 import { keptByPlatform } from '@renderer/features/integrations/integration-setup-model'
+import { useWechatApp } from '@/components/connections/useWechatApp'
+import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
+import { WechatAppConnection } from '@/components/settings/channels/WechatAppConnection'
 import { useConnectionMutationAllowed } from '@/components/connections/connection-mutation-context'
 import { IntegrationIcon } from '@renderer/features/integrations/integration-icon'
 import { IntegrationsProvider, useIntegrationsContext } from '@renderer/features/integrations/integrations-provider'
@@ -31,6 +34,7 @@ function ConnectorItems({ render, directManagement }: Props) {
   const connections = useIntegrationsContext()
   const devices = useDevicesStore()
   const mutationAllowed = useConnectionMutationAllowed()
+  const wechat = useWechatApp()
   const deviceId = host.remote?.deviceId ?? devices.devices.find((device) => device.is_current_device)?.device_id
   const showMcpForm = useShowModal('mcpServerModal')
   const [details, setDetails] = useState<string | null>(null)
@@ -91,17 +95,27 @@ function ConnectorItems({ render, directManagement }: Props) {
       } : undefined,
     }]
   })
+  // WeChat is the account's, in neither list above (useWechatApp).
+  const connectedWechat: InstalledItem[] = wechat?.saved ? [{
+    id: `integration:${wechat.id}`,
+    name: wechat.name,
+    version: t('installedManager.source.app'),
+    icon: (size) => <ChannelBrandIcon kind="wechat" size={size} />,
+    open: () => setDetails(wechat.id),
+  }] : []
   if (details !== null) {
     return (
       <div className="gg-installed-connector-detail">
         <Button variant="ghost" size="sm" onClick={() => setDetails(null)}><ChevronLeft size={16} />{t('installedManager.sectionsBack')}</Button>
-        <RoutedIntegrationsLibraryPage host={host} inSettings inlineDetail initialConnectorId={details || undefined} />
+        {details === wechat?.id
+          ? <fieldset className="contents" disabled={!mutationAllowed}><WechatAppConnection /></fieldset>
+          : <RoutedIntegrationsLibraryPage host={host} inSettings inlineDetail initialConnectorId={details || undefined} />}
       </div>
     )
   }
   return (
     <div className="gg-installed-connector-pane">
-      {render([...connectedApps, ...installedMcp], {
+      {render([...connectedApps, ...connectedWechat, ...installedMcp], {
         loading: (library.listLoading && !library.hasData) || (connections.configuredConnections === null && !connections.configuredConnectionsError),
         error: !!library.listError || !!connections.configuredConnectionsError || !!connections.listError,
       })}

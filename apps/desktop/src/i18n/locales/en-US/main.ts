@@ -676,7 +676,7 @@ export default {
     "agentUnavailable": "Could not load the agent catalog",
     "accountConnections": "Account connections",
     "connectionsOnAssistantHome": "In this version, connections are stored on the runtime device of Gugu Assistant",
-    "assistantRequired": "Set up Gugu Assistant to connect apps"
+    "connectOnComputer": "Connect other apps on your computer"
   },
   "settings": {
     "back": "Back",

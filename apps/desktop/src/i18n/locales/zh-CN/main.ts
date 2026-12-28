@@ -661,7 +661,7 @@ export default {
     "agentUnavailable": "无法读取智能体目录",
     "accountConnections": "账户连接",
     "connectionsOnAssistantHome": "当前版本中，连接保存在咕咕助理的运行设备上",
-    "assistantRequired": "开通咕咕助理后可连接应用"
+    "connectOnComputer": "其他应用请在电脑上连接"
   },
   "settings": {
     "back": "返回",

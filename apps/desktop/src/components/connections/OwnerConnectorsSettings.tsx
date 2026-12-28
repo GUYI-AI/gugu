@@ -63,7 +63,6 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
       const status = snapshot.state === 'value' ? connectionApplicationStatus(snapshot.value,app.id,snapshot.value.application) : null
       return status ? { ...app,state: status.confirming ? 'checking' as const : 'needsReauth' as const,connectionStatus: t(status.key) } : app
     }),[data,configured,snapshot,i18n.language,channels,settings,t])
-  const channelList = channels.state === 'value' && !('absent' in channels.value) ? channels.value : null
   const connectionKnown = configured !== null
   const icon = (app: typeof apps[number], size: number) => app.integration
     ? <IntegrationIcon provider={app.id} icon={app.integration.icon} size={size} />
@@ -88,10 +87,7 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
   if (market) {
     if (!data.hasList) return data.listError ? <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div> : <AwaitingNetwork><PageLoading /></AwaitingNetwork>
     return <>
-      <ConnectorMarketCatalog
-        apps={apps.filter(app => app.id !== 'wechat' || channelList?.kinds.includes('wechat'))}
-        open={setOpenId} icon={icon}
-      />
+      <ConnectorMarketCatalog apps={apps} open={setOpenId} icon={icon} />
       {detail}
     </>
   }
