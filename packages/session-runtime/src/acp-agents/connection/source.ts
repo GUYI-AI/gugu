@@ -5,7 +5,6 @@ import { acpErr, withGuguToolNames } from '@gugu/session-core/acp';
 import type { AcpProcessHost } from '@gugu/session-core/acp/node';
 import type {
   AcpAgentApi,
-  AgentHostAcpSpawn,
   AgentHostError,
   AgentPluginHost,
   IAcpBehavior,
