@@ -192,8 +192,8 @@ type UploadOptions = { onPlan?: (plan: AttachmentUploadPlan) => void; retry?: bo
  * when its store signs parts and the file is more than one part; the same `request_id` then resumes it, sending only the
  * parts not yet stored. `use` looks at the object itself: `upload_missing` (the bytes are not there) sends them again
  * under the same permit, while `upload_changed` (not the declared size) and `expired` (the permit closed) ask for the
- * next permit, derived from the closed one's ID. Each happens at most once. An image then offers its preview
- * (offerImagePreviewOf) under the sha already computed.
+ * next permit, derived from the closed one's ID. Each happens at most once. An image offers its preview
+ * (offerImagePreviewOf) under the sha already computed, beside its bytes and before `use`.
  */
 export async function withUploadedAttachment<T>(
   endpoint: AttachmentsEndpoint,
@@ -205,9 +205,11 @@ export async function withUploadedAttachment<T>(
   const file = typedByName(given)
   previewDrawerFor(file.contentType)
   const sha256 = file.sha256 ?? await attachmentSha256(file.bytes)
-  const used = await uploadThen(endpoint, { ...file, sha256 }, scope, use, options)
   offerImagePreviewOf(endpoint, file.bytes, file.contentType, sha256, scope.as)
-  return used
+  return uploadThen(endpoint, { ...file, sha256 }, scope, async uploadKey => {
+    await previewOffered(sha256, options?.signal)
+    return use(uploadKey)
+  }, options)
 }
 
 /** withUploadedAttachment without the preview offer: an image's preview itself goes up through here. */
@@ -287,16 +289,28 @@ function previewDrawerFor(contentType: string): ImagePreviewDrawer | null {
 
 /**
  * An image's preview: a small image its sender uploads with no chat and offers for the original's bytes (`sha256`), so
- * any file of those bytes shows it. The upload never waits for it; a failure is warned, never thrown.
+ * any file of those bytes shows it. A failure is warned, never thrown.
+ *
+ * @@@preview-before-original - A reader who finds a file readable without its preview downloads the original, and keeps
+ * showing that copy. So the original's bytes go up beside the preview, and the call that makes them readable (finish for a
+ * declared upload, `use` for the others) first waits for the offer to settle (`previewOffered`), PREVIEW_WAIT_MS at most:
+ * a preview that never does must not keep its original unreadable.
  */
+const offeringPreviews = new Map<string, Promise<void>>()
+const PREVIEW_WAIT_MS = 5_000
+async function previewOffered(sha256: string, signal?: AbortSignal): Promise<void> {
+  const offer = offeringPreviews.get(sha256)
+  if (offer) await Promise.race([offer, waitForAttachmentRetry(PREVIEW_WAIT_MS, signal)])
+}
 export function offerImagePreviewOf(endpoint: AttachmentsEndpoint, original: Uint8Array | Blob, contentType: string, sha256: string, as: string): void {
   const drawer = previewDrawerFor(contentType)
   if (!drawer) return
   const { draw, warn } = drawer
-  void draw(original instanceof Blob ? original : new Blob([original as Uint8Array<ArrayBuffer>], { type: contentType }), contentType).then(async preview => {
+  const offer: Promise<void> = draw(original instanceof Blob ? original : new Blob([original as Uint8Array<ArrayBuffer>], { type: contentType }), contentType).then(async preview => {
     await uploadThen(endpoint, { bytes: preview, name: 'preview', contentType: preview.type, sha256: await attachmentSha256(preview) }, { chat_id: null, as },
       staging_key => call(endpoint, 'file-preview', { staging_key, sha256 }))
-  }).catch(warn)
+  }).catch(warn).finally(() => { if (offeringPreviews.get(sha256) === offer) offeringPreviews.delete(sha256) })
+  offeringPreviews.set(sha256, offer)
 }
 
 /** The same request id for the same content from the same sender to the same place, so a later call resumes the upload. */
@@ -730,9 +744,10 @@ function confirmedUsedKey(error: unknown, key: string | undefined): key is strin
 }
 
 async function finishDeclaredStagingKey(
-  endpoint: AttachmentsEndpoint, declared: Pick<DeclaredAttachment, 'staging_key'>,
+  endpoint: AttachmentsEndpoint, declared: Pick<DeclaredAttachment, 'staging_key' | 'sha256'>,
   file: { name: string; contentType: string }, message: { id: string }, hooks: DeclaredUploadHooks, uploadKey: string,
 ): Promise<boolean> {
+  await previewOffered(declared.sha256, hooks.signal)
   const until = Date.now() + (hooks.declarationWaitMs ?? 0)
   let finishFailures = 0
   const otherUpload = { ms: 1_000 }
