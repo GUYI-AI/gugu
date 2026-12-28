@@ -76,6 +76,9 @@ export async function readMaxClientVersion(onError: (error: unknown) => void, fe
 
 function publishCapabilities(value: InstallationCapabilities): void {
   known = value
+  // @@@kept answer - a window that takes the host's snapshot never loads itself, so it is recorded here
+  const server = ownServer(), storage = pageStorage()
+  if (server && storage) keepServerAnswer(storage, server.url, answerOf(value))
   for (const listener of [...listeners]) listener()
 }
 
@@ -124,8 +127,6 @@ export function loadInstallationCapabilities(fetchImpl: CapabilitiesFetch = over
     if (reading !== promise) return
     reading = null
     publishCapabilities(value)
-    const server = ownServer(), storage = pageStorage()
-    if (server && storage) keepServerAnswer(storage, server.url, answerOf(value))
   }, () => { if (reading === promise) reading = null })
   return promise
 }
