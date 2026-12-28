@@ -1,4 +1,3 @@
-import type { EmdashPlatformClosureAck } from '../session/main/core/acp/emdash-platform-injector'
 import { rm } from 'node:fs/promises'
 
 interface TicketOutcome { promise: Promise<void>; complete(): void; fail(): void }
@@ -31,10 +30,6 @@ export class PlatformClosureReleaseProofs {
     const value = this.lifetimes.get(this.key(sessionId, generation))
     if (!value) throw unconfirmed()
     return value
-  }
-  sameLifetime(sessionId: string, initial: string, current: string): boolean {
-    const first = this.lifetimes.get(this.key(sessionId, initial))
-    return !!first && first === this.lifetimes.get(this.key(sessionId, current))
   }
   sealAdmission(sessionId: string, generation: string): void { this.lifetime(sessionId, generation).sealed = true }
   /** Registered before issue starts, including a replacement returned after
@@ -69,14 +64,6 @@ export class PlatformClosureReleaseProofs {
     life.tickets.set(generation, result)
     return result
   }
-  async require(sessionId: string, generation: string): Promise<EmdashPlatformClosureAck> {
-    const life = this.lifetime(sessionId, generation)
-    life.sealed = true
-    while (life.pending.size) await Promise.allSettled([...life.pending])
-    if (life.uncertain || [...life.tickets.values()].some(ticket => !ticket)) throw unconfirmed()
-    await Promise.all([...life.tickets.values()].map(ticket => ticket!.promise))
-    return { status: 'settled', sessionId, generation }
-  }
 }
 
 interface HeldRelease {
@@ -91,8 +78,7 @@ interface ReleasePorts {
 }
 /** Never rejects for a failed revoke or file removal: whether a session stopped is
  * decided by its process, not by this cleanup. A failed revoke leaves the ledger
- * row in place and the next start settles it. The strict account-closure path
- * reads the failure from the proof receipt instead. */
+ * row in place and the next start settles it. */
 export async function performPlatformRelease(proofs: PlatformClosureReleaseProofs, sessionId: string,
   held: HeldRelease, ports: ReleasePorts, guarded: boolean): Promise<void> {
   const proof = proofs.begin(sessionId, held.accessSessionId)

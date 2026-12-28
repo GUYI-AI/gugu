@@ -4,7 +4,7 @@ import type { AccountClosureScope } from '../../shared/account-closure'
 import { createClosureAuthBarrier } from './auth-barrier'
 import { ClosureFailure, createDesktopClosureReceipts, scopeOf, type DesktopClosureReceiptPorts } from './receipts'
 
-/** A window whose accounts run in their own processes (account-process-host.ts) holds none of an account's data itself. */
+/** The window holds none of an account's data itself: each account runs in its own process (account-process-host.ts). */
 export interface ClosureAccounts {
   /** The account's folder (`accounts/<id>`): its sessions database, its logs and, under `home`, its agents. */
   directory(ownerId: string): string
@@ -25,15 +25,14 @@ interface DesktopClosureServicePorts extends Omit<DesktopClosureReceiptPorts, 'u
   stopOwner(ownerId: string): Promise<void>
   /** Re-read native ownership proof immediately before any destructive effect. */
   recheckStopped?(ownerId: string): Promise<void>
-  /** Where cancelling starts the account's work again (its own process): nothing is then left paused to resume by hand. */
-  restart?(ownerId: string): void
+  /** Cancelling starts the account's work again, in a new process of its own. */
+  restart(ownerId: string): void
 }
 const unavailable = (): never => { throw new ClosureFailure('closure_storage_unavailable') }
 const conflict = (): never => { throw new ClosureFailure('scope_conflict') }
 
 /** Main-process only preparation and protected receipt store. Cancelling a
- * failed operation removes its seal; a window that runs the sessions itself
- * deliberately does not resume Agents.
+ * failed operation removes its seal and starts the account's work again.
  */
 export function createDesktopClosureService(ports: DesktopClosureServicePorts) {
   const underAuth = createClosureAuthBarrier()
@@ -130,17 +129,6 @@ export function createDesktopClosureService(ports: DesktopClosureServicePorts) {
         return { cancelled: true }
       })
     },
-    /** Separate explicit user intent, never normal startup/reconciliation.
-     * A later captured/cancelled operation does not discard an older pause. */
-    async resumeCancelledOwner(ownerId: string): Promise<void> {
-      await underAuth(async () => {
-        if (await ports.currentOwner() !== ownerId) throw new ClosureFailure('wrong_local_owner')
-        const fence = await readFence(ownerId)
-        if (!fence) return
-        if (fence.active || fence.erasing) throw new ClosureFailure('closure_not_prepared')
-        if (fence.paused) await writeFence(ownerId, { ...fence, paused: false })
-      })
-    },
     /** Trusted-deleted V2 receiver only. Requalify ownership/runtime exit
      * before even the first cache purge, and fence late same-owner Auth writes. */
     async beginNativeErasure(input: AccountClosureScope, epoch: string): Promise<void> {
@@ -180,8 +168,8 @@ export function createDesktopClosureService(ports: DesktopClosureServicePorts) {
         if (fence && (fence.erasing || fence.active && !matching)) return conflict()
         try { await native.receipt.remove(scope) }
         catch (error) { if (!(error instanceof ClosureFailure) || error.code !== 'closure_context_missing') throw error }
-        if (fence && matching) await writeFence(scope.ownerId, { ...fence, active: false, ready: false, paused: !ports.restart })
-        ports.restart?.(scope.ownerId)
+        if (fence && matching) await writeFence(scope.ownerId, { ...fence, active: false, ready: false, paused: false })
+        ports.restart(scope.ownerId)
       })
     },
     /** Used by main's runtime and session admission, including after restart. */

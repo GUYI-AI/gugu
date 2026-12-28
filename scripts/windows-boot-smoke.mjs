@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { basename, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -189,6 +190,44 @@ async function closeAppGracefully(command) {
   while (!childExit && Date.now() < closeDeadline) await delay(250)
 }
 
+// The account process is the package's other entry (account-processes.ts spawns it, only for a signed-in account):
+// boot one for an account nobody signed in to. It opens the session database, migrates and loads the native modules.
+async function bootAccountProcess() {
+  step('boot-account-process')
+  const dist = join(appRoot, 'apps', 'desktop', 'dist-electron')
+  const id = randomUUID()
+  const serverHome = join(smokeRoot, 'server')
+  const account = join(serverHome, 'accounts', id)
+  const data = join(account, 'data')
+  mkdirSync(data, { recursive: true })
+  writeFileSync(join(account, 'account.json'), '{}')
+  output.length = 0
+  childExit = null
+  child = spawn(executable, ['--require', join(dist, 'server-boot.cjs'), join(dist, 'server.js'), 'run-account', id], {
+    cwd: dirname(executable),
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1', GUGU_LOG_STDOUT: '1',
+      GUGU_SERVER_HOME: serverHome, GUGU_SERVER_ACCOUNT: id, GUGU_HOME: join(account, 'home'),
+      GUGU_USER_DATA_DIR: data, GUGU_TASK_HOST_USER_DATA: data, HOME: smokeRoot, USERPROFILE: smokeRoot,
+      GUGU_TASK_HOST_APP_PATH: appRoot, GUGU_TASK_HOST_VERSION: '0.0.0', GUGU_TASK_HOST_PACKAGED: '1'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  child.stdout.on('data', appendOutput)
+  child.stderr.on('data', appendOutput)
+  child.once('exit', (code, signal) => {
+    childExit = { code, signal }
+  })
+  for (;;) {
+    const logs = output.join('')
+    if (/\[sessionpage\] (FAILED|boot failed)/.test(logs)) throw new Error(`session-page backend failed during boot\n${logs.slice(-12_000)}`)
+    if (logs.includes('[sessionpage] boot OK')) return
+    if (childExit) throw new Error(`account process exited before boot OK (${JSON.stringify(childExit)})\n${logs.slice(-12_000)}`)
+    await delay(500)
+  }
+}
+
 const port = await reservePort()
 child = spawn(executable, [`--remote-debugging-port=${port}`, '--disable-gpu'], {
   cwd: dirname(executable),
@@ -258,18 +297,21 @@ for (;;) {
     }
   }
 
-  const backendReady = logs.includes('[sessionpage] boot OK')
+  const windowReady = logs.includes('window boot OK')
   const rendererReady = rendererState?.readyState === 'complete' && rendererState.body.length > 0
   if (command) {
-    step(`wait-for-boot backend=${backendReady ? 'ready' : 'waiting'} renderer=${rendererReady ? 'ready' : 'waiting'}`)
+    step(`wait-for-boot window=${windowReady ? 'ready' : 'waiting'} renderer=${rendererReady ? 'ready' : 'waiting'}`)
   }
-  if (backendReady && rendererReady && rendererExceptions.length === 0) {
+  if (windowReady && rendererReady && rendererExceptions.length === 0) {
     console.log(
       `[windows-boot-smoke] OK: ${basename(executable)}, renderer="${rendererState.body.replaceAll(/\s+/g, ' ').slice(0, 120)}"`
     )
-    clearTimeout(overallCap)
     step('close-app')
     await closeAppGracefully(command)
+    terminateProcessTree()
+    await bootAccountProcess()
+    clearTimeout(overallCap)
+    console.log('[windows-boot-smoke] OK: account process booted')
     cleanup()
     process.off('exit', cleanup)
     process.exit(0)

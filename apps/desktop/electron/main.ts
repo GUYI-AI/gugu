@@ -10,8 +10,7 @@ import './password-vault/server-delivery' // load order only: used by ./password
 import './password-vault/beta-policy-reader' // load order only: used by ./password-vault/desktop-host-wiring
 import { registerDesktopClosureIpc } from './account-closure/ipc'
 import './account-closure/v2-auth' // load order only: used by ./account-closure-host
-import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
-import { createClosureAuthChange } from './account-closure/auth-change'
+import { registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
 import './browser-user-agent-bootstrap'
 import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
@@ -501,7 +500,7 @@ function sessionBridge() {
   return bridge
 }
 const rendererAccountKnown = Promise.withResolvers<void>()
-// @@@account-processes - with GUGU_ACCOUNT_PROCESS_MODE=1 (the default): the signed-in account's sessions in a
+// @@@account-processes - in the window: the signed-in account's sessions in a
 // process of its own (account-process/account-processes.ts). That process is the account's device; the window then
 // starts no device runtime of its own, so no two processes write one device row.
 const accountProcessHost = createDesktopAccountProcessHost({
@@ -525,7 +524,7 @@ const accountProcessHost = createDesktopAccountProcessHost({
   },
 })
 ipcMain.handle(ACCOUNT_PROCESS_HOME_CHANNEL, () => accountProcessHost?.home() ?? null)
-// Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): only with accounts in their own processes.
+// Every signed-in account's page sign-in, kept sealed for a switch (page-sign-ins.ts): the window's alone.
 const pageSignIns = accountProcessHost && createPageSignIns(app.getPath('userData'))
 
 const cloudComputerClient = createCloudComputerClientHost(readAuth)
@@ -703,8 +702,6 @@ const restartForAccount = createAccountRestart({
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
   ACCOUNT_HELD,
-  accountProcessesOwnDevice: accountProcessHost !== null,
-  mainWindow: () => state.mainWindow,
   signedInProvider: signedIn.provider,
   anotherAccount,
   primaryGuguMcpHost: () => state.primaryGuguMcpHost,
@@ -718,8 +715,6 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   ensureServerTunnelEndpoint,
   watchOwnerConnections: () => state.watchOwnerConnections,
   followStatusLines: () => statusLines.follow(),
-  desktopClosureBootReady: () => state.desktopClosureBootReady,
-  desktopClosureHost,
   createPrimaryDeviceRpcHandlers,
   uploadHeldFile,
   heartbeatRowSources: () => heartbeatRowSources,
@@ -868,11 +863,9 @@ const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentials
 // F33 渲染进程的协调器每接受一次会话(登录、每次续期)都写这份镜像,登出 / 会话永久丢失时清掉 ——
 // 这就是它把令牌推给主进程的那一条路,主进程记下来,平时的 getAuth 就不再问渲染进程。
 // 先记再写盘:落盘失败也不该让主进程继续用续期前的那份。
-// session-life runs for exactly one account. Its sign-out tears sessions down with the old credentials, so it is
-// awaited before they are replaced or cleared (contract v3.1 #10); a renewal of the same account changes nothing.
 const desktopClosureReady = Promise.withResolvers<void>()
 void desktopClosureReady.promise.catch(() => undefined)
-// Where accounts run in their own processes, closing one reaches its sessions and data through this.
+// Closing an account reaches its sessions and data through its process (none in a server process, which closes none).
 const closureAccounts = accountProcessHost && {
   directory: (ownerId: string) => accountDirectory(app.getPath('userData'), ownerId),
   stop: (ownerId: string) => accountProcessHost.stopAccount(ownerId),
@@ -884,11 +877,9 @@ const closureAccounts = accountProcessHost && {
 }
 function desktopClosureHost() {
   return getDesktopClosureHost({
-    serverMode: SERVER_MODE,
     state,
     loadEmdashBridge,
     humanAuthUserId: signedIn.accountId,
-    bootedSessionLife,
     errorSummaryConsent: () => errorSummaryConsent,
     nativeFiles,
     onHumanAuthSessionChanged,
@@ -901,22 +892,16 @@ const desktopClosureV2Host = createDesktopClosureV2Host(() => ({
   loadEmdashBridge,
   desktopClosureHost,
   state,
-  localDeviceId,
-  bootedSessionLife,
   humanAuthUserId: signedIn.accountId,
   accounts: closureAccounts,
 }))
 if (!SERVER_MODE) registerDesktopClosureV2Ipc(ipcMain, () => state.mainWindow, desktopClosureV2Host)
-if (!SERVER_MODE) registerDesktopClosureAgentResumeIpc(ipcMain, () => state.mainWindow, desktopClosureV2Host)
 const resumeAccountClosureV2 = createAccountClosureV2Recovery({
   serverMode: SERVER_MODE,
   state, desktopClosureV2Host,
 })
-const {
-  bootedSessionLife, sessionLifeLeaveIfChanging, sessionLifeEnter, watchSessionLifeBoot,
-} = createDesktopSessionLifeHost({
-  serverMode: SERVER_MODE, accountHeld: ACCOUNT_HELD, accountId, readAuth, loadEmdashBridge, desktopClosureHost,
-  state,
+const { bootedSessionLife, watchSessionLifeBoot } = createDesktopSessionLifeHost({
+  accountHeld: ACCOUNT_HELD, readAuth, loadEmdashBridge, state,
 })
 // 「帮助改进咕咕」开关在所有桌面版上都记;发送由已发布桌面构建、接收地址和同一个本机开关共同控制。
 const errorSummaryConsent = registerErrorSummaryConsent({
@@ -945,19 +930,10 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   },
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
-  // Accounts in their own processes: signing out is recorded for the account leaving, and its process stops and its
-  // sign-in goes after (account-process-host.ts); nothing waits for it. The window runs no sessions of its own to drain.
-  leaveIfChanging: accountProcessHost ? (next) => accountProcessHost.leave(next) : sessionLifeLeaveIfChanging,
-  enter: sessionLifeEnter,
+  // Signing out is recorded for the account leaving, and its process stops and its sign-in goes after
+  // (account-process-host.ts); nothing waits for it. The window runs no sessions of its own to drain.
+  leaveIfChanging: async (next) => accountProcessHost?.leave(next),
   changed: onHumanAuthSessionChanged,
-  // Account closure guards the sessions this process runs: none when they run in the accounts' own processes.
-  prepareChange: SERVER_MODE || accountProcessHost ? undefined : createClosureAuthChange({
-    ready: () => desktopClosureReady.promise,
-    fence: desktopClosureHost,
-    source: () => ({ ownerId: signedIn.accountId(), generation: state.humanAuthRevision }),
-    leave: (source, next, qualify) => state.sessionLifeBooted
-      ? bootedSessionLife().leaveForAuthChange(source, next, qualify) : qualify(),
-  }),
   // A closed account's sign-in is erased here: no write of it is taken once that began, or a late renewal puts it back.
   mutate: createDesktopClosureAuthMutation({
     serverMode: SERVER_MODE,
@@ -1025,9 +1001,8 @@ installSshMachines({
   localAccount: accountProcessHost && ((deviceId) => accountProcessHost.localAccount(deviceId)),
 })
 
-// The sessions are where their host runs: with accounts in their own processes, this window has none of its own.
-const busyAgents = async () => accountProcessHost ? (await accountProcessHost.busySessions()).length
-  : loadEmdashBridge()?.sessionpageVersionSwitchActivity().busyAgents ?? null
+// The sessions are in the accounts' processes: the window has none of its own.
+const busyAgents = async () => accountProcessHost ? (await accountProcessHost.busySessions()).length : null
 ipcMain.handle(OWN_SERVER_BUSY_CHANNEL, busyAgents)
 
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
@@ -1331,7 +1306,6 @@ function stopDesktopOwnedResources(): Promise<void> {
 
 const startDesktop = createDesktopReadyStages({
   hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath: __filename,
-  sessionsInAccountProcesses: accountProcessHost !== null,
   state,
   mcpHosts: {
     stableMcpPersistence,
@@ -1360,8 +1334,7 @@ const startDesktop = createDesktopReadyStages({
 })
 
 const sessionpageReady = createSessionpageReadyStages({
-  SERVER_MODE, ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
-  rendererAccountKnown: rendererAccountKnown.promise,
+  ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,

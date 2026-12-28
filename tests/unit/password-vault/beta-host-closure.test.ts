@@ -79,7 +79,7 @@ describe('real beta-host disposal hook in native owner cleanup', () => {
     const secrets = new Map<string, string>(), scope = { ownerId: A, localOperationId: 'controlled' }
     const native = createDesktopClosureService({ profileBinding: h.root, currentOwner: async () => A,
       secrets: { getSecret: async key => secrets.get(key) ?? null, setSecret: async (key, value) => { secrets.set(key, value) } },
-      stopOwner: async () => {}, steps: [{ name: 'password-data', run: async () => {
+      stopOwner: async () => {}, restart: () => {}, steps: [{ name: 'password-data', run: async () => {
         await closePasswordVaultForAccountClosure(A); await eraseClosedAccountPasswordData(privatePasswordVaultDirectory(), A); return true
       } }], retained: async () => [] })
     await native.native.receipt.put(scope, 'controlled'); await native.prepare(scope)

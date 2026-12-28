@@ -79,6 +79,13 @@ final class TimelineToolFixture: GuguNativeToolExecutor {
         try require(scopedFirst?.first?["text"] as? String == "Timeline real Pi fixture", "Native read reordered actual tasks")
         cases.append("native_authorized_read_uses_persisted_task_order")
 
+        let record = try host.timelineRecord(second)
+        let drawn = record.jobs.flatMap { $0["events"] as? [[String: Any]] ?? [] }
+        try require(record.jobs.count == 2 && record.jobs.allSatisfy { $0["messages"] == nil } && record.confirmations.isEmpty, "The timeline read carried the model's transcript")
+        try require(drawn.allSatisfy { $0.isEmpty || $0["type"] as? String == "message_end" }, "An event the timeline does not draw was carried whole")
+        try require(record.jobs.map { ($0["events"] as? [Any])?.count } == [(firstJob["events"] as? [Any])?.count, (secondJob["events"] as? [Any])?.count], "Events lost their places")
+        cases.append("timeline_record_carries_only_what_is_drawn")
+
         input["method"] = "after"; input["key"] = UUID().uuidString
         let cold = try project(projection, input)
         try require(cold["ok"] as? Bool == false && cold["snapshot"] != nil, "Cold projection accepted a cursor from its previous life")

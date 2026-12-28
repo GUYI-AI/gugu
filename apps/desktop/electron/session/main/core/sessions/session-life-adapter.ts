@@ -56,9 +56,6 @@ export interface LegAdapter {
   /** The agent's own busy/idle signal on this run's channel: a waiting row goes out when it is idle. */
   onAgent(have: StageOut, cb: (busy: boolean) => void): () => void;
   teardown(have: Partial<StageOut>, ctx: { gen: Gen | null }): Promise<void>;
-  /** Native account cleanup also waits for work deliberately detached from a
-   * normal interactive stop (for example a late platform ticket release). */
-  closureDrain?(): Promise<void>;
   onExit(have: Pick<StageOut, 'process'>, cb: (exit: ExitFact) => void): () => void;
   /** The step its process reports while the channel opens (LifeView `stage.step`); a leg whose process reports none omits it. */
   onStartStep?(cb: (step: LegStartStep) => void): () => void;

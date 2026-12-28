@@ -135,11 +135,10 @@ describe('desktop startup environment', () => {
     expect(f.copyFileSync).not.toHaveBeenCalled()
   })
 
-  // shuxue msg:11249262: every build shows the account switcher, and an explicit value wins.
-  it('runs accounts in their own processes by default, unless told otherwise', () => {
+  it('runs accounts in their own processes in every build', () => {
     for (const tier of ['production', 'beta', 'dev']) {
       expect(setup({ tier }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
-      expect(setup({ tier, env: { GUGU_ACCOUNT_PROCESS_MODE: '0' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('0')
+      expect(setup({ tier, env: { GUGU_ACCOUNT_PROCESS_MODE: '0' } }).process.env.GUGU_ACCOUNT_PROCESS_MODE).toBe('1')
     }
   })
 })
