@@ -163,7 +163,7 @@ async function fixture(runTurn, { readAgents, nativeCall = async () => ({ ok: tr
     resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机智能体', guguNumber: 2, isAgent: true }]]),
     rpcFactory: async (handlers) => {
       connectivityChanged = handlers.onConnectivity
-      await onRpcStart({ ...handlers, events, ...fake })
+      await onRpcStart({ ...handlers, root, events, ...fake })
       return { close: async () => undefined, requester: {
         call: async (_device, _type, body) => {
           if (body.channel === 'agentSession.locate') return { result: { value: { session_ids: body.args[1].session_ids } } }
@@ -1660,6 +1660,23 @@ for (const size of [0, 2, IN_FILTER_CHUNK + 1]) test(`phone startup verifies ${s
       { requests: Math.ceil(size / IN_FILTER_CHUNK), rounds: size ? 1 : 0 })
     assert.deepEqual(batches.flat(), size > IN_FILTER_CHUNK ? [IN_FILTER_CHUNK, 1] : size ? [size] : [])
     assert.deepEqual(inboxCalls(fx), ids)
+  } finally { await fx.close() }
+})
+
+// active_users.id is text. The fixture always has the lower-case id, even if the upper-case one is absent.
+for (const exact of [true, false]) test(`phone startup checks the exact text id when the upper-case row is ${exact ? 'visible' : 'missing'}`, async () => {
+  const id = agentId.toUpperCase()
+  let availableAtOpen
+  const fx = await fixture(async () => assert.fail('no model turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [id])
+      if (!exact) context.users.splice(context.users.findIndex(row => row.id === id), 1)
+    },
+    onRpcStart: async ({ root }) => { availableAtOpen = !(await openPhoneAgentStore(root, ownerId)).state.agents[id].ownershipError },
+  })
+  try {
+    assert.equal(availableAtOpen, exact)
+    assert.deepEqual(inboxCalls(fx), exact ? [id] : [])
   } finally { await fx.close() }
 })
 

@@ -295,7 +295,7 @@ function createPhoneDeviceActionProvider(host) {
 
 async function restorePhoneHostAgents(host) {
   const agents = host.retainedAgents()
-  const ids = agents.map(agent => uuid(agent.agentUserId).toLowerCase())
+  const ids = agents.map(agent => uuid(agent.agentUserId))
   if (new Set(ids).size !== ids.length) throw new Error('Duplicate retained phone agent identity')
   // Only a successful read can say an identity is gone. Validate every chunk before changing the local roster.
   const rows = await fetchInChunks(ids, async chunk => {
@@ -312,7 +312,7 @@ async function restorePhoneHostAgents(host) {
   for (const agent of agents) {
     host.abort.signal.throwIfAborted()
     if (!host.authenticated || host.signingOut) throw new Error('Phone host authentication changed during startup')
-    if (!await reconcilePhoneAgent(host, agent.agentUserId, byId.get(agent.agentUserId.toLowerCase()), agent)) host.warn(agent.ownershipError)
+    if (!await reconcilePhoneAgent(host, agent.agentUserId, byId.get(agent.agentUserId), agent)) host.warn(agent.ownershipError)
   }
 }
 
@@ -516,7 +516,7 @@ async function verifyPhoneAgent(host, agentUserId) {
 }
 
 async function reconcilePhoneAgent(host, agentUserId, data, retained) {
-  if (!data || data.id !== agentUserId.toLowerCase() || data.type !== 'agent' || data.owner_user_id !== host.ownerId || data.device_id !== host.deviceId) {
+  if (!data || data.id !== agentUserId || data.type !== 'agent' || data.owner_user_id !== host.ownerId || data.device_id !== host.deviceId) {
     await host.retainUnavailableAgent(agentUserId)
     return false
   }
