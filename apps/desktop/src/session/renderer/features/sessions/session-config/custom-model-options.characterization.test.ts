@@ -73,4 +73,18 @@ describe('saved model options in the composer', () => {
       expect(option?.disabledAction).toBeUndefined();
     }
   });
+
+  it('says a protocol the engine could use is unconfirmed rather than that the address lacks it', () => {
+    const codex: typeof agent = {
+      id: 'codex', name: 'Codex',
+      capabilities: { modelProtocols: ['openai-responses'], customModel: { convertFrom: ['openai-chat-completions'] } },
+    };
+    const id = customModelOptionId({ connectionId: 'fixture', modelId: 'chat' });
+    const option = customComposerOptions([connection({ unconfirmedProtocols: ['openai-chat-completions'] })], codex, translate, 'remote')[id];
+    expect(option).toMatchObject({ disabled: true, disabledReason: 'customModels.protocolUnconfirmed' });
+    expect(option?.disabledAction).toBeUndefined();
+    // A protocol the engine could not use anyway changes nothing.
+    expect(customComposerOptions([connection({ unconfirmedProtocols: ['gemini-generate-content'] })], codex, translate)[id])
+      .toMatchObject({ disabledReason: 'customModels.protocolCustomSwitch' });
+  });
 });

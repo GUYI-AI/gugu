@@ -1187,6 +1187,32 @@ it('Test connection fills the line with what it found, and says when the address
   await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes OpenAI Responses');
 });
 
+it('says which protocols the check could not confirm, saves them, and drops them once they answer', async () => {
+  state.probe = { endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://relay.test' }], models: [], failures: [
+    { step: 'openai-chat-completions', reason: 'timeout' }, { step: 'openai-responses', reason: 'unavailable' }, { step: 'gemini-generate-content', reason: 'refused' },
+  ] };
+  render(<CustomModelDialog machine={null} connection={{ ...unnamed(), unconfirmedProtocols: ['gemini-generate-content'] }} onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await userEvent.fill(page.getByTestId('custom-model-name'), 'mine');
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('Connected');
+  await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes Anthropic API');
+  await expect.element(page.getByTestId('custom-model-unconfirmed')).toHaveTextContent('Not confirmed: OpenAI Responses, OpenAI Chat.');
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.unconfirmedProtocols?.slice().sort()).toEqual(['openai-chat-completions', 'openai-responses']);
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [], failures: [] };
+  state.saved = null;
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes OpenAI Chat');
+  await expect.element(page.getByTestId('custom-model-unconfirmed')).not.toBeInTheDocument();
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved again', () => state.saved !== null);
+  // The saved connection held a mark, so the save says there is none left.
+  expect(state.saved).toMatchObject({ unconfirmedProtocols: [] });
+});
+
 it('a check that ran out of time keeps the saved protocols it could not decide, and drops the ones it refused', async () => {
   const saved = { ...record(), keySaved: true, models: [{ id: 'm' }], endpoints: [
     { protocol: 'openai-responses' as const, baseUrl: 'https://provider.test/v1' }, { protocol: 'openai-chat-completions' as const, baseUrl: 'https://provider.test/v1' },
