@@ -14,6 +14,8 @@ import { accountProcessTrees, type ResourceProcess, type ResourceProcessRoot } f
 import { listResourceProcesses, collectLedgerResourceRoots } from './owned-processes';
 import { collectResourceContext } from './context';
 import { footprintReader } from './footprint';
+import type { WindowReadings } from './window-readings';
+import { absent, windowAsker } from '../../../../foundation/server/window-calls';
 import { commitPageTotals, pageMetricsSince, readPageTotals, stopPageCounters, type PageTotals } from './page-metrics';
 import { resourceHistory } from './history';
 import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
@@ -57,12 +59,13 @@ async function ptyLabels(active: ReturnType<typeof ptySessionRegistry.listActive
 async function collectSample(): Promise<ResourceSnapshot> {
   const active = ptySessionRegistry.listActiveSessions();
   const labelOf = await ptyLabels(active);
-  const { usage: appUsage, processes: electronProcesses } = sampleAppUsage();
+  const fromWindow = await readWindow();
+  const { usage: appUsage, processes: electronProcesses } = sampleAppUsage(fromWindow);
   // Keep Windows sampling to its existing roots until it has a native process-tree reader.
   if (process.platform === 'win32') {
     const pids = active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [a.pid] : []);
     const entries = ptyEntries(active, labelOf, await samplePidUsage(pids));
-    return completeSnapshot(appUsage, electronProcesses, entries, undefined, 'electron-and-pty-roots');
+    return completeSnapshot(fromWindow, appUsage, electronProcesses, entries, undefined, 'electron-and-pty-roots');
   }
   const roots: ResourceProcessRoot[] = [
     { id: 'electron-main', pid: process.pid, kind: 'electron', label: 'Main' },
@@ -82,7 +85,7 @@ async function collectSample(): Promise<ResourceSnapshot> {
   const appProcesses = summarizeUnassignedElectron(roots, processGroups, pidsByRoot, electronProcesses, appUsage);
   const entries = ptyEntries(active, labelOf, usage, { processes, pidsByRoot });
 
-  return completeSnapshot(appUsage, appProcesses, entries, processGroups, 'owned-process-tree', memory);
+  return completeSnapshot(fromWindow, appUsage, appProcesses, entries, processGroups, 'owned-process-tree', memory);
 }
 
 function usageForPid(usage: ProcessUsageMap, pid: number): ProcessUsage | undefined {
@@ -156,7 +159,19 @@ async function applyFootprints(usage: ProcessUsageMap): Promise<Pick<ResourceSna
   return { memoryMetric: 'footprint', ...(fallbacks ? { memoryFallbacks: fallbacks } : {}) };
 }
 
+/** Page counters are read while monitoring runs and the person left them on. */
+function pageCountersOn(): Promise<boolean> {
+  return appSettingsService.get('resourceMonitor').then((settings) => settings.pageCounters && timer !== null, () => false);
+}
+
+/** What the window reads for this process (window-readings.ts); null where this process reads its own. */
+async function readWindow(): Promise<WindowReadings | null> {
+  const ask = windowAsker('resourceReadings');
+  return ask ? await ask({ counters: await pageCountersOn() }) : null;
+}
+
 async function completeSnapshot(
+  fromWindow: WindowReadings | null,
   appUsage: ResourceAppUsage,
   appProcesses: ResourceAppProcess[],
   entries: ResourcePtyEntry[],
@@ -164,17 +179,14 @@ async function completeSnapshot(
   processTreeScope: ResourceSnapshot['processTreeScope'],
   memory: Pick<ResourceSnapshot, 'memoryMetric' | 'memoryFallbacks'> = { memoryMetric: 'rss' },
 ): Promise<ResourceSnapshot> {
-  const [renderers, countersOn] = await Promise.all([
-    collectRendererMetrics(),
-    !accountProcessModeOn() && appSettingsService.get('resourceMonitor').then((settings) => settings.pageCounters, () => false),
-  ]);
-  // Checked after the awaits: a sample still running when monitoring stops must not attach to the window again.
-  const totals = await readPageTotals(renderers, countersOn && timer !== null);
+  const renderers = fromWindow ? fromWindow.renderers : await collectRendererMetrics();
+  // Asked after the await: a sample still running when monitoring stops must not attach to the window again.
+  const totals = fromWindow ? fromWindow.totals : await readPageTotals(renderers, !accountProcessModeOn() && await pageCountersOn());
   const page = pageMetricsSince(totals);
   const snapshot: ResourceSnapshot = {
     timestamp: Date.now(),
     runId,
-    context: await collectResourceContext(),
+    context: await collectResourceContext(fromWindow?.windows),
     cpuCount: CPU_COUNT,
     totalMemoryBytes: TOTAL_MEMORY_BYTES,
     app: appUsage,
@@ -231,9 +243,17 @@ function aggregateProcessUsage(pids: number[], usage: ProcessUsageMap): ProcessU
 const MIN_CPU_INTERVAL_MS = 1000;
 let cpuBaseline: { at: number; seconds: Map<number, number> } | null = null;
 
-function sampleAppUsage(): { usage: ResourceAppUsage; processes: ResourceAppProcess[] } {
+/** The window's processes and this one, which is not among them: it is Gugu's too, and counts its own CPU time. */
+function appMetrics(fromWindow: WindowReadings | null) {
+  const own = app.getAppMetrics();
+  if (!fromWindow) return own;
+  const { user, system } = process.cpuUsage();
+  return [...fromWindow.metrics, ...own.map((m) => ({ ...m, type: 'Utility' as const, name: 'Account', cpu: { ...m.cpu, cumulativeCPUUsage: (user + system) / 1e6 } }))];
+}
+
+function sampleAppUsage(fromWindow: WindowReadings | null): { usage: ResourceAppUsage; processes: ResourceAppProcess[] } {
   try {
-    const metrics = app.getAppMetrics();
+    const metrics = appMetrics(fromWindow);
     if (!metrics.length) throw new Error('Application process metrics were empty');
     const now = Date.now();
     const base = cpuBaseline && now - cpuBaseline.at >= MIN_CPU_INTERVAL_MS ? cpuBaseline : null;
@@ -349,6 +369,10 @@ export function stopResourceSampler(): void {
   samplingSince = null;
   settleRecordedWaiters({ error: new Error('The resource monitor stopped before its first sample') });
   stopPageCounters();
+  void windowAsker('resourceReadings')?.({ stop: true }).catch((error: unknown) => {
+    // A window that is gone took its readings with it.
+    if (!absent(error)) log.warn('resource monitor: the window did not stop its page counters', error);
+  });
   try { pidusage.clear(); } catch { /* Stop remains complete if the library cache cannot be cleared. */ }
 }
 

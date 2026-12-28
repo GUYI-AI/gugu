@@ -7,6 +7,8 @@ import { answerNotificationWindow } from '@main/core/apps/app-notification-windo
 import { answerTaskPageLeaseRequest } from '@main/core/apps/task-page-lease-answers'
 import { answerTaskPageRequest } from '@main/core/apps/task-page-window'
 import { answerComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { stopPageCounters } from '@main/core/resource-monitor/page-metrics'
+import { answerResourceReadings } from '@main/core/resource-monitor/window-readings'
 import { takeBack } from '@main/core/lent-to-account'
 import { answerMarkPicture, answerScaleImage } from '../imagePreview'
 import { answerPasswordWindowCall, passwordAccountProcessLost } from '../password-vault/beta-host'
@@ -26,5 +28,6 @@ export const windowAnswers: Omit<WindowAnswers, 'deviceActions' | 'pagePicture'>
   appIcon: { answer: answerAppIconCall, gone: null },
   scaleImage: { answer: answerScaleImage, gone: null },
   markPicture: { answer: answerMarkPicture, gone: null },
+  resourceReadings: { answer: answerResourceReadings, gone: stopPageCounters },
   password: { answer: answerPasswordWindowCall, gone: passwordAccountProcessLost },
 }
