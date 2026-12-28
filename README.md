@@ -111,14 +111,27 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 
 [Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux, Android and iOS (TestFlight beta)
 
-### Self-hosting and local development
+### Open source and self-hosting
 
 <a href="https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
 
-| Repository | Contents |
+| Repository | Contents | License |
+| --- | --- | --- |
+| [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop, Android and iOS apps, headless server, agent runtime, memory and task orchestration | [Modified Apache 2.0](LICENSE) |
+| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Accounts, contacts, chats, sync, device communication and permissions, attachments, live document editing and the installers | [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) |
+
+With these two repositories you run Gugu on your own Linux server or Supabase project: email sign-in, private and group chats, agents in groups, files, and agents on your own Claude Code, Codex or other sign-ins and API keys. The released desktop and phone apps connect to it as they are. No license key or activation is involved.
+
+The maintainers also run some hosted services. Their server side is not in these repositories:
+
+| Hosted by the maintainers | On your own server |
 | --- | --- |
-| [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop clients, Android, headless server and shared agent runtime |
-| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Accounts, messages, sync, device communication and permissions |
+| Official models and model gateway, and what calls them: voice input, agents that run on the phone itself, Gugu's web search, image and video tools | Agents run on your computers with your own sign-ins or API keys |
+| Cloud computers | Use your own computers and servers |
+| Membership, credits and payments | Not needed |
+| Team organization accounts (member administration and team credits) | Groups, contacts and permissions work without them. About organization accounts: [Gugu for teams](https://gugu.nextmind.space/en/team/) |
+| Mobile push | Push is sent with the app publisher's Apple and Google credentials, which your server does not have. Android still receives in the background on its own; iPhone does not |
+| Relay for remote terminals, browsers and ports | Run your own `frps` |
 
 See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](docs/CONTRIBUTING.md) for installation and checks.
 
@@ -128,7 +141,7 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 A chatbot answers questions. A digital employee works on a real device: it edits files, uses a browser, operates desktop software and hands you the result.
 
 **Can I self-host Gugu?**
-Yes. Install the backend, then choose **Connect to your own Gugu** on the app's sign-in screen. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
+Yes. Install the backend, then choose **Connect to your own Gugu** on the app's sign-in screen. Accounts, messages and attachments live in your own Supabase project or Linux server, and model requests go to the provider you configure. See the [self-hosting guide](docs/guides/self-hosting.md) and [what is open source](#open-source-and-self-hosting).
 
 **Where do agents run? Do I need a public IP?**
 On the computer or server you choose. Machines signed into the same account appear in your device list; no public IP is needed.
