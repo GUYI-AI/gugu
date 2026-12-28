@@ -455,6 +455,8 @@ async function proxyPlatformRequest(
     }
   }
   const refusal = (error: unknown) => edition.funding.refusal(error)
+  // A request already on its way when the gateway refused another (a small side call) says nothing about that refusal.
+  const startedAfterRefusal = creditsRefusalTold.has(sessionId)
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
@@ -511,7 +513,7 @@ async function proxyPlatformRequest(
       await deliverRefusal(sessionId, { code: 'credits_exhausted', said })
     },
     accepted: async () => {
-      if (creditsRefusalTold.delete(sessionId)) await deliverRefusal(sessionId, null)
+      if (startedAfterRefusal && creditsRefusalTold.delete(sessionId)) await deliverRefusal(sessionId, null)
     },
   })
 }
@@ -832,7 +834,7 @@ function credentialUnavailableMessage(error: unknown): string | null {
  * #7103 通用形态的转录是咕咕自己的界面:取票被咕咕拒时,先把原因递进这条会话进行中的那一轮(announceSession),
  * **送到了才回拒绝**(取票脚本 403,转发 402) —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
  * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠回绝正文那一句。
- * 网关按积分回绝一次请求(`credits_exhausted`)走同一条路:先递进这一轮,再把原样的回绝交给 harness;之后网关收下一次请求就撤掉
+ * 网关按积分回绝一次请求(`credits_exhausted`)走同一条路:先递进这一轮,再把原样的回绝交给 harness;之后才发出的请求被网关收下就撤掉
  * (❌ 签出票就撤:积分用完时票照样签得出)。
  */
 type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
