@@ -213,6 +213,12 @@ it('takes the account the app was moved to this server to show, not the one this
   expect(h.sequence.filter(step => ['main-commit', 'server-revoke', 'server-sign-out'].includes(step))).toEqual([])
 })
 
+it('names the account the app was moved here to show, on the login page, when its sign-in is over', async () => {
+  const h = harness({ getSession: async () => ({ data: { session: null }, error: null }) }, { arriving: () => 'account-c' })
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().status).toBe('expired'))
+  expect(h.coordinator.takeLostAccount()).toBe('account-c')
+})
+
 it('sets the account shown aside for a move to another server, signing it out in no way, and puts it back', async () => {
   const h = harness()
   await h.login(); h.sequence.length = 0
