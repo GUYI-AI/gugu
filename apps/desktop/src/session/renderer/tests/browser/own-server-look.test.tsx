@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { BRAND_KEY, BRAND_POSTER_KEY, type StoredLook } from '../../../../../shared/brand-storage'
 import type { OwnServerHost } from '../../../../../shared/own-server'
-import { phoneOwnServerHost } from '@/mobile/own-server/installPhoneOwnServer'
+import { openCarriedOverLink, phoneOwnServerHost } from '@/mobile/own-server/installPhoneOwnServer'
+import { watchNativeOpenedLinks } from '@/platform/capacitorOpenedLinks'
 import { leaveAddress, openAddress, submitAddress, typeAddress } from '@/pages/login/ownServerStore'
 
 const seam = vi.hoisted(() => ({ serverLook: undefined as undefined | ((server: unknown) => Promise<unknown>), serverLink: undefined as undefined | ((text: string) => { server: string; link: string } | null), native: vi.fn(async () => {}) }))
@@ -74,7 +75,19 @@ it('is stored by the phone before the page is loaded again, and taken back if th
   vi.spyOn(window, 'fetch').mockResolvedValue(Response.json({ service: 'gugu', anonKey: 'key' }))
   localStorage.setItem(BRAND_KEY, '"before"')
   seam.native.mockRejectedValueOnce(new Error('native refused'))
-  await expect(phoneOwnServerHost.connect(server.url, undefined, look)).rejects.toThrow('native refused')
+  await expect(phoneOwnServerHost.connect(server.url, 'gugu://carried', look)).rejects.toThrow('native refused')
+  expect(localStorage.getItem('gugu.own-server-link')).toBeNull()
   expect(localStorage.getItem(BRAND_KEY)).toBe('"before"')
   expect(localStorage.getItem(BRAND_POSTER_KEY)).toBeNull()
+})
+
+it('hands a link held over the phone\u2019s reload to whoever watches opened links, once', () => {
+  localStorage.setItem('gugu.own-server-link', 'gugu://carried')
+  openCarriedOverLink()
+  openCarriedOverLink()
+  const seen: string[] = []
+  const stop = watchNativeOpenedLinks(url => seen.push(url), () => {})
+  expect(seen).toEqual(['gugu://carried'])
+  expect(localStorage.getItem('gugu.own-server-link')).toBeNull()
+  stop()
 })
