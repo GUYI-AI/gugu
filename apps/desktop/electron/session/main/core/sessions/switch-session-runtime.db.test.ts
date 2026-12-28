@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, unknown>,
 }));
 
+const terminalMode = vi.hoisted(() => ({ assert: vi.fn(async (_runtime: string) => {}) }));
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: terminalMode.assert }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -108,6 +110,13 @@ describe('switchSessionRuntime', () => {
     await expect(switchSessionRuntime('project-1', 'chat', 'pty')).rejects.toThrow('终端还不支持沙盒');
     expect(mocks.stopSession).not.toHaveBeenCalled();
     expect(rowOf(fixture, 'chat')).toEqual(before);
+  });
+
+  it('「允许终端模式」关着:换不成终端,一条腿都不停', async () => {
+    terminalMode.assert.mockRejectedValueOnce(new Error('terminal is off'));
+    await expect(switchSessionRuntime('project-1', 'chat', 'pty')).rejects.toThrow('terminal is off');
+    expect(terminalMode.assert).toHaveBeenLastCalledWith('pty');
+    expect(mocks.emit).not.toHaveBeenCalled();
   });
 
   it('通用 → 编程:停掉适配器、改记录、provider 会话 id 不动', async () => {

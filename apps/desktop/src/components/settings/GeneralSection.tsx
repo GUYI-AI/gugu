@@ -130,7 +130,7 @@ export function GeneralSection() {
       {/* 手机上这一组是单独的「通知」页(NotificationsSection)。 */}
       {platform.kind !== 'capacitor' && <NotificationSettingsGroup devicePreferences={devicePreferences} />}
 
-      {/* 本机终端可见性与会话页共用设置，打开恢复终端入口和编程模式。agent 自己的 pty 独立。 */}
+      {/* 本机终端开关与会话页共用设置:打开恢复终端入口和编程模式;关着谁也建不出新的终端会话。 */}
       {platform.capabilities.agentRuntime ? <TerminalGroup /> : null}
 
       {/* @@@5295 有托盘的宿主才有未读消息角标。角标的可见性独立于通知开关。 */}
