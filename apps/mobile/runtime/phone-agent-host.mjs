@@ -11,6 +11,7 @@ import { createAgentRuntimeStateReporter } from '../../../packages/core/src/clou
 import { createPhoneAgentReporter, recordPhoneToolStart } from './phone-agent-presence.mjs'
 import { handleAgentCreateDeviceCommand, resolveGuguIds } from '../../../packages/core/src/local/agent/deviceCommandRuntime.ts'
 import { deliveryDisclosureMessage, markInboxRowsRead, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
+import { mapWithConcurrency } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
 import { agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
 import { buildSessionDirectEnvelope, readDeliveryEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { setCoreLoggerFactory } from '../../../packages/core/src/log.ts'
@@ -1146,6 +1147,11 @@ function heartbeatPhoneHost(host) {
   return host.heartbeating
 }
 
+// The publisher orders writes per agent. A failed report must not hold back the rest of the roster.
+function reportPhoneAgents(host) {
+  return mapWithConcurrency(host.agents(), agent => host.report(agent).catch(error => host.warn(error.message)))
+}
+
 async function publishPhoneHeartbeat(host) {
   const { deviceId, ownerId, instanceId, abort, healthErrors } = host
   if (await host.actions?.reconcile?.()) host.publish()
@@ -1161,7 +1167,7 @@ async function publishPhoneHeartbeat(host) {
   if (host.stopped || host.signingOut) return
   host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
   void host.flushAskerNotices().catch(()=>host.warn('asker notice recovery unavailable'))
-  for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
+  await reportPhoneAgents(host)
 }
 
 async function withdrawPhoneHostCapability(host) {
@@ -1189,7 +1195,7 @@ function closePhoneHost(host) {
   host.closing = (async () => {
     await Promise.allSettled([host.draining, host.commandTick, host.heartbeating, host.deliveringNotices, host.conversationPublisher?.close(), host.rpcHost?.close()])
     await host.withdrawHostCapability().catch((error) => host.warn(`撤销手机宿主运行能力失败: ${error.message}`))
-    for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
+    await reportPhoneAgents(host)
     await host.timelines.close(); await host.cloud.close(); await store.flush(); host.restoreLogger(); host.publish()
   })()
   return host.closing

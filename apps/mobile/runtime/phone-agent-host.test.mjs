@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { REQUEST_CONCURRENCY } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
 import { runTurn } from './pi-session.mjs'
 import { admitPhoneJob, openPhoneAgentStore } from './phone-agent-store.mjs'
@@ -276,6 +277,46 @@ test('the phone session list carries the owner exchange\'s latest words, as the 
     assert.equal(nativeLastMessage?.text, 'OK')
     assert.equal(nativeLastMessage.activityVersion, 1)
     assert.ok(Number.isFinite(Date.parse(nativeLastMessage.at)))
+  } finally { await fx.close() }
+})
+
+test('phone startup overlaps reports up to the request limit and retries only the failed agent', async () => {
+  const ids = Array.from({ length: REQUEST_CONCURRENCY + 1 }, () => randomUUID())
+  const batches = [], pending = []
+  let connected = false, failed = false
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, ids)
+      const rpc = context.cloud.identity.rpc
+      context.cloud.identity.rpc = async (name, args) => {
+        if (name !== 'set_agent_runtime_state') return rpc(name, args)
+        const id = args.p_agent_user_id
+        await new Promise(resolve => {
+          pending.push({ id, resolve })
+          if (pending.length === 1) setImmediate(() => {
+            const batch = pending.splice(0)
+            batches.push({ connected, ids: batch.map(item => item.id) })
+            for (const item of batch.reverse()) item.resolve()
+          })
+        })
+        if (id === ids[0] && !failed) {
+          failed = true
+          return { error: { message: 'test report unavailable' } }
+        }
+        return rpc(name, args)
+      }
+    },
+    onRpcStart: () => { connected = true },
+  })
+  try {
+    assert.deepEqual(batches, [
+      { connected: false, ids: ids.slice(0, REQUEST_CONCURRENCY) },
+      { connected: false, ids: ids.slice(REQUEST_CONCURRENCY) },
+      { connected: true, ids: [ids[0]] },
+    ])
+    assert.equal(fx.events.filter(event => event.type === 'host_log' && event.message === 'test report unavailable').length, 1)
+    assert.equal(fx.host.state().ready, true)
+    assert.deepEqual(inboxCalls(fx), ids)
   } finally { await fx.close() }
 })
 
