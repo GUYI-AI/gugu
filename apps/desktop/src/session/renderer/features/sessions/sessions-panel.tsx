@@ -38,6 +38,7 @@ import {
 import { ProviderSessionMissingView } from './provider-session-missing-view';
 import { SessionStartFailedView } from './session-start-failed-view';
 import { rpc } from '@renderer/lib/ipc';
+import { getSessionPageStore } from './stores/session-selectors';
 import { sessionStartStage } from './stores/session-start-stages';
 import { sessionStartupFailures } from './stores/session-startup-failures';
 import { requestTerminalModelMenu } from './view/terminal-model-menu-request';
@@ -72,6 +73,8 @@ export const SessionsPanel = observer(function SessionsPanel() {
   const activeSession = activeResource?.store ?? null;
   const registryFailure = activeResource?.loadFailure;
   const activeSessionStoreId = activeSession?.data.id ?? null;
+  // A session this page is creating is drawn before the host has it: its questions are read once the host does.
+  const beingCreated = activeSession && getSessionPageStore(activeSession.data.projectId, activeSession.data.id)?.state === 'unregistered';
   const activePtySession = activeSession
     ? (sessions.ptySessions.get(activeSession.data.id) ?? null)
     : null;
@@ -321,7 +324,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
             </div>
           ) : null}
           {account && device && <TerminalDraft id={draftId(device)} />}
-          <SessionHostQuestion sessionId={activeSessionStoreId} session={activeSession} />
+          <SessionHostQuestion sessionId={beingCreated ? null : activeSessionStoreId} />
           <SessionPasswordRequest sessionId={activeSessionStoreId} session={activeSession} />
           <ContextBar
             sessionId={activeSessionId(pane)}
