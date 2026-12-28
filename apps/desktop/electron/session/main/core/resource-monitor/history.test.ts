@@ -7,7 +7,10 @@ const getPath = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({ app: { getPath } }));
 const session = vi.hoisted(() => ({ prepare: vi.fn(() => { throw new Error('session database'); }) }));
 vi.mock('@main/db/client', () => ({ sqlite: session }));
+vi.mock('./capture', () => ({ captureStretch: vi.fn() }));
+vi.mock('./resource-sampler', () => ({ sampleOnDemand: vi.fn(), resourceSamplingSince: () => null }));
 import { resourceHistory, ResourceHistoryStore } from './history';
+import { resourceReadings } from './reading';
 
 const stores: ResourceHistoryStore[] = [];
 const directories: string[] = [];
@@ -57,6 +60,9 @@ describe('bounded local resource history', () => {
     getPath.mockReturnValue(first);
     expect(resourceHistory.read(320, 322).points.map((p) => p.id)).toEqual([id]);
     expect(resourceHistory.point(id)).toEqual(sample(321));
+    const history = await resourceReadings.history(320, 322);
+    expect(history.count).toBe(1);
+    expect(history.points).toEqual([{ timestamp: 321, cpu: 2, memory: 20 }]);
     expect((await exported(resourceHistory)).samples).toEqual([sample(321)]);
     resourceHistory.clear();
     resourceHistory.close();
