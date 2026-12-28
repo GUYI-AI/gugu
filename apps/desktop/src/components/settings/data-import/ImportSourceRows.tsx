@@ -129,19 +129,24 @@ function groupReading(rows: readonly (SourceReading | undefined)[], modelCount: 
   }
 }
 
+/** Only count finished readings. A source without an upgrade has no extra sessions. */
+function importedSessionCount(saved: readonly CategoryGroup[], home?: AgentHomeScan) {
+  return saved.reduce((sum, result) => sum + (result.sessions ?? 0), home?.historyImport?.imported ?? 0)
+}
+
 function groupResult(providers: readonly ImportProvider[], results: RowsProps['results'], kept?: Reading<readonly ImportedSession[]>, upgraded?: Reading<readonly AgentHomeScan[]>) {
   const history = kept?.state === 'value' ? kept.value : null
   const upgrades = providers.some(provider => provider.agentHome) ? upgraded : undefined
   const home = upgrades?.state === 'value' ? upgrades.value.find(({ providerId }) => providers.some(provider => provider.agentHome === providerId)) : undefined
-  const saved = valueOf(results)?.filter(({ providerId }) => providers.some(provider => provider.id === providerId)) ?? []
+  const saved = valueOf(results)?.filter(({ providerId }) => providers.some(provider => provider.id === providerId))
   const inputs = [results, kept, upgrades]
   const complete = inputs.every(reading => !reading || (reading.state === 'value' && !reading.error))
-  const outcomes = saved.flatMap(({ items }) => items)
+  const outcomes = saved?.flatMap(({ items }) => items) ?? []
   const refused = outcomes.filter(({ status }) => status && status !== 'imported' && status !== 'existing')
   return {
     inputs, history, home, refused, items: outcomes.filter(({ status }) => status === 'imported'),
     // A nonempty list already enumerates the sessions. Otherwise wait for both parts of the sum.
-    sessions: history?.length || (complete ? saved.reduce((sum, result) => sum + (result.sessions ?? 0), home?.historyImport?.imported ?? 0) : undefined),
+    sessions: history?.length || (complete && saved ? importedSessionCount(saved, home) : undefined),
     missing: refused.length + (home?.upgradeIssues?.length ?? home?.oldSessionsSkipped ?? 0),
   }
 }
