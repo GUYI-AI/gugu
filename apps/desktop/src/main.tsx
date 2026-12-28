@@ -52,11 +52,7 @@ import { followConnection } from './lib/connection'
 import { installStorageUnreachableNotice } from './lib/storageUnreachableNotice'
 import { installSelectionEnd } from './lib/platform/selectionEnd'
 import { wireMainRendererViews } from './components/wire-shared-preview-views'
-import { takeHostCapabilities } from './lib/installationCapabilities'
 import { installAccountProcessHostBridge } from './lib/session/installAccountProcessHostBridge'
-
-// Share a completed host read before the first render. Never block startup on a capability request.
-if (window.electronAPI) takeHostCapabilities()
 
 // The shell supplies its previews and the phone's on-demand App host before rendering.
 wireMainRendererViews()

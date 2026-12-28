@@ -6,7 +6,7 @@ import {
 import { desktopFirstFrame } from '../../shared/first-frame'
 import { rendererLogger } from './log'
 
-export function takeHostCapabilities(): void {
+function takeHostCapabilities(): void {
   const answer = desktopFirstFrame()?.installation
   if (!answer) return
   try {
@@ -22,6 +22,8 @@ let started = false
 function ensureCapabilitiesRead(): void {
   if (started) return
   started = true
+  // Billing subscribes while App is being imported, before the renderer entry point runs.
+  takeHostCapabilities()
   const log = rendererLogger('installation-capabilities')
   startInstallationCapabilities(error => log.error({ error: error instanceof Error ? error.message : String(error) },
     'capabilities() unreadable; optional services stay hidden, retrying'))
