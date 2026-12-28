@@ -511,6 +511,7 @@ export default {
     "changeAddress": "{{address}}，改地址",
     "connected": "已连接到自部署的咕咕",
     "signOut": "退出登录",
+    "leaveForOfficial": "退出并返回咕咕官方",
     "fault": {
       "incomplete": "地址还不完整，像这样：gugu.example.com",
       "offline": "现在没有网络",

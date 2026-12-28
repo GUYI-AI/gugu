@@ -17,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it.each([['the mark', OwnServerButton], ['the phone’s mark', PhoneOwnServerButton]])('signs out from %s with no app around it', async (_case, Mark) => {
+it.each([['the mark', OwnServerButton], ['the phone’s mark', PhoneOwnServerButton]])('signs out from %s and keeps the server, which only its own button leaves', async (_case, Mark) => {
   const leave = vi.fn(async () => {})
   host.guguOwnServer = { url: 'https://gugu.example.test', anonKey: 'anon' }
   host.guguOwnServerHost = { probe: vi.fn(), connect: vi.fn(), leave }
@@ -26,6 +26,11 @@ it.each([['the mark', OwnServerButton], ['the phone’s mark', PhoneOwnServerBut
   await harness.render(<Mark />)
   await userEvent.click(page.getByTestId('own-server-mark'))
   await userEvent.click(page.getByTestId('own-server-signout'))
+  await until('signed out', () => logout.mock.calls.length === 1)
+  await expect.element(page.getByTestId('own-server-panel')).not.toBeInTheDocument()
+  expect(leave).not.toHaveBeenCalled()
+  await userEvent.click(page.getByTestId('own-server-mark'))
+  await userEvent.click(page.getByTestId('own-server-leave'))
   await until('the server is left', () => leave.mock.calls.length === 1)
-  expect(logout).toHaveBeenCalledOnce()
+  expect(logout).toHaveBeenCalledTimes(2)
 })
