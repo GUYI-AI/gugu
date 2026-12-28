@@ -27,6 +27,7 @@ import { useTranslation } from 'react-i18next'
 import { requestItems, requestNotifications, type RequestItem, type RequestSource } from '../lib/requests/requestItems'
 import { edition } from '@gugu/edition/renderer'
 import { setRequestNotifications } from '../lib/notification-center'
+import { publishContactsStore } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 const NO_CONTACTS: ContactUser[] = []
 const NO_REQUESTS: FriendRequest[] = []
@@ -344,5 +345,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))
   store.publish(value)
   useLayoutEffect(() => { store.notify() }, [store, value])
+  useLayoutEffect(() => { publishContactsStore(store) }, [store])
   return <ContactsHandleContext.Provider value={store}><ContactsContext.Provider value={value}>{children}</ContactsContext.Provider></ContactsHandleContext.Provider>
 }
