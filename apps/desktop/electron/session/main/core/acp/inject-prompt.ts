@@ -24,11 +24,12 @@ function buildDetachedPrompt(prepared: string, opts?: DetachedPromptOptions, def
   };
 }
 
-/** A thrown error's own code arrives on its `cause`; the chat's failure reason reads this one. */
+/** A failure's own code arrives on the thrown error's `cause`; the chat's failure reason reads it here. */
 function detachedFailure(error: unknown): SerializedError {
   const serialized = toSerializedError(error);
-  return (error as { cause?: { code?: unknown } } | null)?.cause?.code === 'credits_exhausted'
-    ? { ...serialized, code: 'credits_exhausted' } : serialized;
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+  // A name such as `credits_exhausted`; a JSON-RPC number is not one.
+  return typeof code === 'string' ? { ...serialized, code } : serialized;
 }
 
 /** Host-only admission path: return before the provider turn completes. */
