@@ -121,6 +121,13 @@ describe('group manager storage notice', () => {
     expect(noticeText(shown()?.title)).toBe('attachmentView.storageUnreadable')
     expect(harness.container.textContent).toBe('')
   })
+  it('takes the unreadable card off the screen with the composer that raised it, so it cannot outlive the account', async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: 'File transfer is not configured', code: 'P0001', hint: 'file_transfer_not_configured', details: null } })
+    await render()
+    expect(shown()).toBeDefined()
+    await render('member')
+    expect(shown()).toBeUndefined()
+  })
   it('stops polling a verified reading once the installation answers not configured', async () => {
     rpc.mockResolvedValueOnce({ data: healthy, error: null })
       .mockResolvedValue({ data: null, error: { message: 'File transfer is not configured', code: 'P0001', hint: 'file_transfer_not_configured', details: null } })
