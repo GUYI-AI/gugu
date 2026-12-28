@@ -14,9 +14,9 @@ import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { Hint } from '@/components/ui/Tooltip'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Server } from '@/lib/icons'
-import { useAuth } from '@/store/auth'
+import { logout } from '@/lib/authLogout'
 import {
-  editAddress, leaveAddress, openAddress, ownServerHost, submitAddress, switchToHttp, typeAddress, useOwnServerForm, useOwnServerState, type OwnServerState,
+  editAddress, leaveAddress, openAddress, ownServerHost, submitAddress, switchToHttp, typeAddress, useOwnServerState, type OwnServerState,
 } from './ownServerStore'
 import './ownServer.css'
 
@@ -34,29 +34,16 @@ export function Fold({ open, children, className = '' }: { open: boolean; childr
   return <Collapse open={open} className={`gg-own-fold ${still && open ? '[&>div]:overflow-visible' : ''} ${className}`}><div className="gg-own-fold-body">{children}</div></Collapse>
 }
 
-/** The line under the title says which of the two sign-ins this is. */
-export function OwnServerLine({ text }: { text: string }) {
-  const { t } = useTranslation('main')
-  const { addressing } = useOwnServerForm()
-  if (!ownServerHost()) return <p>{text}</p>
-  return <p className="gg-own-line">
-    <span data-on={!addressing || undefined} aria-hidden={addressing}>{text}</span>
-    <span data-on={addressing || undefined} aria-hidden={!addressing}>{t('ownServer.connectYours')}</span>
-  </p>
-}
-
 export function OwnServerEntry({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation('main')
   const { open, server } = useOwnServerState()
   if (!ownServerHost()) return null
   const away = open || !!server
   // The box must take the caret inside this click, so the phone keyboard comes up with it.
-  return <div className="gg-own-entry">
-    <Button type="button" variant="ghost" size="sm" disabled={disabled} data-testid={away ? 'own-server-back' : 'own-server-open'}
-      onClick={away ? leaveAddress : () => flushSync(openAddress)}>
-      {t(away ? 'ownServer.backToOfficial' : 'ownServer.connectYours')}
-    </Button>
-  </div>
+  return <Button type="button" variant="ghost" size="sm" disabled={disabled} data-testid={away ? 'own-server-back' : 'own-server-open'}
+    onClick={away ? leaveAddress : () => flushSync(openAddress)}>
+    {t(away ? 'ownServer.backToOfficial' : 'ownServer.connectYours')}
+  </Button>
 }
 
 function Lamp({ on, busy, down, size = 16 }: { on: boolean; busy?: boolean; down?: boolean; size?: number }) {
@@ -242,21 +229,28 @@ const breath = () => ({ '--beat': `-${Math.round(performance.now() % BREATH_MS)}
 /** A long address breaks after its dots and slashes. */
 const ServerAddress = ({ server }: { server: string }) => <>{server.split(/(?<=[./])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}</>
 
+/** The two ways out from the mark. Signing out keeps this server, as it does from Settings; going back to the official one
+ * is its own button and says so. ❌ `useAuth()`: the mark is also drawn in the session page's own React root, which has no
+ * AuthContext — there its logout answered "failed" and did nothing. */
+function ServerExits({ size, close }: { size: 'md' | 'lg'; close: () => void }) {
+  const { t } = useTranslation('main')
+  const signOut = async () => { close(); return (await logout()).success }
+  const leave = async () => { if (await signOut()) await ownServerHost()!.leave() }
+  return <>
+    <Button variant="secondary" size={size} data-testid="own-server-signout" onClick={() => { void signOut() }}>{t('ownServer.signOut')}</Button>
+    <Button variant="ghost" size={size} data-testid="own-server-leave" onClick={() => { void leave() }}>{t('ownServer.leaveForOfficial')}</Button>
+  </>
+}
+
 /** Always there while the app runs against a self-hosted server; opening it shows which one. */
 export function OwnServerButton({ side = 'right', size = 'sm' }: { side?: 'right' | 'bottom'; size?: 'sm' | 'md' }) {
   const { t } = useTranslation('main')
   const server = ownServer()?.url
-  const { logout } = useAuth()
   const [open, setOpen] = useState(false)
   // A new mount joins the light's rhythm instead of starting it over.
   const [beat] = useState(breath)
   if (!server) return null
   const title = t('ownServer.connected')
-  const signOut = async () => {
-    setOpen(false)
-    const result = await logout()
-    if (result.success) await ownServerHost()!.leave()
-  }
   const button = <IconButton size={size} tone="strong" className="gg-own-live" style={beat} data-testid="own-server-mark" aria-label={`${title}: ${server}`} aria-haspopup="dialog">
     <Lamp on size={size === 'md' ? 18 : 16} />
   </IconButton>
@@ -264,7 +258,7 @@ export function OwnServerButton({ side = 'right', size = 'sm' }: { side?: 'right
     <Hint label={title} side={side}><Popover.Trigger render={button} /></Hint>
     <PopoverContent side={side} align="start" sideOffset={8} className="gg-own-pop" data-testid="own-server-panel">
       <div><Popover.Title className="gg-own-pop-title">{title}</Popover.Title><p><ServerAddress server={server} /></p></div>
-      <Button variant="secondary" size="md" data-testid="own-server-signout" onClick={() => { void signOut() }}>{t('ownServer.signOut')}</Button>
+      <div className="mt-3 flex flex-col gap-1"><ServerExits size="md" close={() => setOpen(false)} /></div>
     </PopoverContent>
   </Popover.Root>
 }
@@ -273,16 +267,10 @@ export function OwnServerButton({ side = 'right', size = 'sm' }: { side?: 'right
 export function PhoneOwnServerButton({ when = true }: { when?: boolean }) {
   const { t } = useTranslation('main')
   const server = ownServer()?.url
-  const { logout } = useAuth()
   const [open, setOpen] = useState(false)
   const [beat] = useState(breath)
   if (!server || !when) return null
   const title = t('ownServer.connected')
-  const signOut = async () => {
-    setOpen(false)
-    const result = await logout()
-    if (result.success) await ownServerHost()!.leave()
-  }
   return <>
     <span className="gg-own-seat">
       <IconButton size="sm" tone="strong" className="gg-own-live" style={beat} data-testid="own-server-mark" aria-label={`${title}: ${server}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
@@ -293,7 +281,7 @@ export function PhoneOwnServerButton({ when = true }: { when?: boolean }) {
       <PhoneBottomSheetHeader title={title} onClose={() => setOpen(false)} />
       <div className="gg-own-sheet">
         <p><ServerAddress server={server} /></p>
-        <Button variant="secondary" size="lg" data-testid="own-server-signout" onClick={() => { void signOut() }}>{t('ownServer.signOut')}</Button>
+        <ServerExits size="lg" close={() => setOpen(false)} />
       </div>
     </Sheet>
   </>

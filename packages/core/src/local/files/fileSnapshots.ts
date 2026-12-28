@@ -417,16 +417,19 @@ export type PublishFile = (partial: string) => Promise<void>
  */
 export async function writeFileAt(path: string, mode: number, fill: (partial: string) => Promise<void>, publish?: PublishFile): Promise<void> {
   const target = dirname(path), partial = privateFilePart(target)
+  // @@@published-name-check - A publisher checks each name it takes under its own lock. Here, outside it, another open
+  // may have `path` moved aside between the check's lstat and realpath, so only its folder is checked.
+  const named = publish ? target : path
   let createdDirectory: string | undefined
   try {
-    await requireAgentFileAccess(path)
+    await requireAgentFileAccess(named)
     createdDirectory = await mkdir(target, { recursive: true, mode: 0o700 })
     await requireAgentFileAccess(partial)
     await fill(partial)
     await chmod(partial, mode)
     const written = await open(partial, 'r+')
     try { await written.sync() } finally { await written.close() }
-    await requireAgentFileAccess(path)
+    await requireAgentFileAccess(named)
     if (publish) { await publish(partial); await rm(partial) }
     else await rename(partial, path)
   } catch (error) {
