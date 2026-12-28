@@ -35,6 +35,8 @@ const mainMenuWidth = 'w-[240px] [:root[data-phone-root]_&]:w-max [:root[data-ph
 const submenuWidth = 'w-[200px]'
 const mainMenuPopup = cn(menuPopup, mainMenuWidth, viewportMenuWidth)
 const submenuPopup = cn(menuPopup, submenuWidth, viewportMenuWidth)
+// With an icon and a product edition, reserve space before async choices arrive.
+const wideSubmenuPopup = cn(menuPopup, 'w-[260px]', viewportMenuWidth)
 const menuItem = cn('gg-menu-item', menu.menuRow)
 const menuItemIcon = cn('gg-menu-item-icon', menu.menuRowIcon)
 const menuItemLabel = cn('gg-menu-item-label', menu.menuRowLabel)
@@ -351,11 +353,12 @@ type MenuSearchState = NonNullable<ReturnType<typeof useMenuSearch>['search']>
 
 /** A row that opens a nested menu beside it (header ⋯ →「话题」); the nested popup uses the same surface and rows.
  * `search` puts a MenuSearch over the rows (a long list); the caller filters the children by its value. */
-export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, onIntent, search, children }: {
+export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, wide, onIntent, search, children }: {
   icon?: ReactNode
   label: ReactNode
   popupStyle?: CSSProperties
   popupClassName?: string
+  wide?: boolean
   onIntent?: () => void
   search?: MenuSearchState
   'data-testid'?: string
@@ -372,7 +375,7 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal container={portalContainer}>
         <MenuPrimitive.Positioner className="gg-menu-positioner" positionMethod="fixed" collisionPadding={8} style={submenuPositionerStyle}>
-          <MenuPrimitive.Popup className={cn(submenuPopup, search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={popupStyle}>
+          <MenuPrimitive.Popup className={cn(wide ? wideSubmenuPopup : submenuPopup, search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={popupStyle}>
             {search && <MenuSearch {...search} />}
             {children}
           </MenuPrimitive.Popup>

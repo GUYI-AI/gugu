@@ -98,7 +98,7 @@ function FileRows({ source, close, items = [], children }: MenuOptions & { sourc
     {reading.state !== 'unknown' && !sha
       ? <MenuItem icon={<AppWindow size={15} />} data-testid="file-open-with" disabled>{labels.open}</MenuItem>
       : <MenuSubmenu label={labels.open} icon={<AppWindow size={15} />} data-testid="file-open-with"
-          popupClassName="w-[260px]" onIntent={() => { if (sha) void filePrograms.prefetch(source, sha) }}>
+          wide onIntent={() => { if (sha) void filePrograms.prefetch(source, sha) }}>
           <Programs source={source} sha={sha} run={run} />
         </MenuSubmenu>}
     {command('reveal', translateSessionMessage(REVEAL_LABEL_KEY), <FolderOpen size={15} />)}
