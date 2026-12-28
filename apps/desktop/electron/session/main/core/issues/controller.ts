@@ -40,19 +40,6 @@ async function withResolvedRemote<T extends IssueQueryOpts>(opts: T): Promise<T>
 }
 
 export const issueController = createRPCController({
-  checkConnection: async (provider: IssueProviderType) => {
-    const issueProvider = getIssueProvider(provider);
-    if (!issueProvider) {
-      return {
-        connected: false,
-        error: `Unknown provider: ${provider}`,
-        capabilities: DEFAULT_CAPABILITIES,
-      };
-    }
-
-    return checkProviderConnection(issueProvider);
-  },
-
   searchIssues: async (
     provider: IssueProviderType,
     opts: IssueSearchOpts

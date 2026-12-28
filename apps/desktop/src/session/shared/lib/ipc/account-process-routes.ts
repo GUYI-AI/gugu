@@ -40,7 +40,7 @@ export const NAMESPACE_ROUTES = {
     clearBrowsingData: W,
   },
   remotePorts: {
-    open: W, release: W, answerPrompt: W, list: W, stop: W, forget: W, detect: W, bindBrowser: W, unbindBrowser: W, status: W,
+    open: W, release: W, answerPrompt: W, list: W, stop: W, forget: W, detect: W, bindBrowser: W, unbindBrowser: W,
   },
   // The App pages the window draws are bound, laid out and spoken to here; the Apps themselves (installed under the
   // account's directory), their data, settings, market and links are the account's.
