@@ -237,7 +237,18 @@ export async function resolveRecipientAddresses(list, deps, field = 'to_user_ids
     const numbers = new Set(
       list.filter((v) => typeof v === 'string' && v.startsWith('gugu:')).map((v) => decodeIdentityAddress(v, field).number),
     )
-    for (const number of numbers) byNumber.set(number, (await lookupGuguNumber(number, deps)).id)
+    // The pool stops scheduling on failure and drains the lookups already running. Report the first
+    // unreadable address in the caller's order even when a later request failed faster.
+    let firstFailure
+    await mapWithConcurrency([...numbers], async (number, index) => {
+      try {
+        byNumber.set(number, (await lookupGuguNumber(number, deps)).id)
+      } catch (error) {
+        if (!firstFailure || index < firstFailure.index) firstFailure = { index, error }
+        throw error
+      }
+    }).catch(error => { throw firstFailure ? firstFailure.error : error })
+    deps.signal?.throwIfAborted()
   }
   return list.map((value, index) => {
     if (typeof value !== 'string') return value
