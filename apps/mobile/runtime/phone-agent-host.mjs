@@ -1,3 +1,4 @@
+import { fetchInChunks } from '../../../packages/core/src/shared/inChunks.ts'
 import { agentReceiptNote } from '../../../packages/core/src/shared/agentReceiptNote.ts'
 import { archiveIdentity } from '../../../packages/core/src/cloud/agentIdentityRemoval.ts'
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
@@ -293,11 +294,25 @@ function createPhoneDeviceActionProvider(host) {
 }
 
 async function restorePhoneHostAgents(host) {
-  for (const agent of host.retainedAgents()) {
-    try { await host.verifyAgent(agent.agentUserId) } catch (error) {
-      // A definite identity move/removal is different from an unavailable identity service.
-      if (error.message === 'The agent does not belong to the current account and this phone') { host.warn(agent.ownershipError) } else throw error
+  const agents = host.retainedAgents()
+  const ids = agents.map(agent => uuid(agent.agentUserId).toLowerCase())
+  if (new Set(ids).size !== ids.length) throw new Error('Duplicate retained phone agent identity')
+  // Only a successful read can say an identity is gone. Validate every chunk before changing the local roster.
+  const rows = await fetchInChunks(ids, async chunk => {
+    const { data, error } = await host.cloud.identity.from('active_users').select('id,type,owner_user_id,device_id').in('id', chunk)
+    if (error) throw new Error(error.message)
+    if (!Array.isArray(data)) throw new Error('Invalid phone agent identity response')
+    const requested = new Set(chunk)
+    for (const row of data) {
+      if (!requested.delete(row?.id)) throw new Error('Unexpected or duplicate phone agent identity')
     }
+    return data
+  })
+  const byId = new Map(rows.map(row => [row.id, row]))
+  for (const agent of agents) {
+    host.abort.signal.throwIfAborted()
+    if (!host.authenticated || host.signingOut) throw new Error('Phone host authentication changed during startup')
+    if (!await reconcilePhoneAgent(host, agent.agentUserId, byId.get(agent.agentUserId.toLowerCase()), agent)) host.warn(agent.ownershipError)
   }
 }
 
@@ -491,16 +506,22 @@ async function retainUnavailablePhoneAgent(host, id) {
 }
 
 async function verifyPhoneAgent(host, agentUserId) {
-  const { ownerId, deviceId, store } = host
   const { data, error } = await host.cloud.identity.from('active_users').select('id,type,owner_user_id,device_id,display_name,gugu_number,desired_status').eq('id', uuid(agentUserId)).maybeSingle()
   if (error) throw new Error(error.message)
-  if (!data || data.type !== 'agent' || data.owner_user_id !== ownerId || data.device_id !== deviceId) {
-    await host.retainUnavailableAgent(agentUserId)
+  const retained = host.retainedAgents().find(agent => agent.agentUserId === agentUserId)
+  if (!await reconcilePhoneAgent(host, agentUserId, data, retained)) {
     throw new SessionInputAdmissionError('The agent does not belong to the current account and this phone', 'rejected', 'not_granted')
   }
-  const retained = host.retainedAgents().find(agent => agent.agentUserId === agentUserId)
-  if (retained?.ownershipError) { delete retained.ownershipError; await store.save(); host.publish() }
   return data
+}
+
+async function reconcilePhoneAgent(host, agentUserId, data, retained) {
+  if (!data || data.id !== agentUserId.toLowerCase() || data.type !== 'agent' || data.owner_user_id !== host.ownerId || data.device_id !== host.deviceId) {
+    await host.retainUnavailableAgent(agentUserId)
+    return false
+  }
+  if (retained?.ownershipError) { delete retained.ownershipError; await host.store.save(); host.publish() }
+  return true
 }
 
 function previewPhoneSession(host, agent) {

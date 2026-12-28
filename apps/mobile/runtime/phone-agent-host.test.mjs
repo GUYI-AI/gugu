@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { IN_FILTER_CHUNK } from '../../../packages/core/src/shared/inChunks.ts'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile, mkdir, writeFile, appendFile, rename, utimes, readdir } from 'node:fs/promises'
@@ -23,7 +24,7 @@ const chatId = 'a540c592-971b-4bcf-89c3-944484a14640'
 const groupId = '0c44ad9d-8fed-4285-ab8c-469c91101cf6'
 const inboxJob = (journal, messageId) => Object.values(journal.jobs).find(job => job.agentUserId === agentId && job.route?.kind === 'chat' && job.route.sourceMessageId === messageId)
 
-function fakeCloud() {
+function fakeCloud(readAgents = data => ({ data, error: null })) {
   const commands = []
   const calls = []
   const messages = []
@@ -54,7 +55,7 @@ function fakeCloud() {
       let patch
       let counted = false
       const result = () => {
-        if (table === 'active_users') return { data: users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)), error: null }
+        if (table === 'active_users') return readAgents(users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)))
         if (table === 'gugu_devices') {
           const matching = devices.filter((device) => filters.every(([key, value]) => key === 'capabilities->>runtimes' ? device.capabilities?.runtimes != null : device[key] === value))
           if (patch) { calls.push(['update_device', { patch, filters }]); for (const device of matching) Object.assign(device, patch) }
@@ -94,7 +95,7 @@ function fakeCloud() {
         },
         order: () => query,
         single: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] : answer.data } },
-        maybeSingle: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] ?? null : answer.data } },
+        maybeSingle: async () => { const answer = await result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] ?? null : answer.data } },
         then: (success, failure) => Promise.resolve(result()).then(success, failure),
       }
       return query
@@ -139,17 +140,22 @@ function fakeCloud() {
   return { cloud, commands, calls, messages, notices, inboxRows, history, devices, users }
 }
 
-async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEmit = () => undefined } = {}) {
+async function fixture(runTurn, { readAgents, nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEmit = () => undefined } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-host-'))
   const previousHome = process.env.GUGU_AGENT_HOME
   process.env.GUGU_AGENT_HOME = root
-  const fake = fakeCloud()
+  const fake = fakeCloud(readAgents)
+  const cleanup = async () => {
+    if (previousHome === undefined) delete process.env.GUGU_AGENT_HOME
+    else process.env.GUGU_AGENT_HOME = previousHome
+    await rm(root, { recursive: true })
+  }
   const events = []
   const sessionReplies = []
   let authChanged
   let connectivityChanged
   const config = { ownerId, deviceId, installId, supabaseUrl: 'https://test.invalid', supabaseAnonKey: 'public', accessToken: 'private', refreshToken: 'private', grants: { calendar: true, photos: true }, deviceRow: { device_id: deviceId, user_id: ownerId, label: '测试手机', hostname: 'test-phone', platform: 'android', capabilities: { actions: { v: 1, actions: [] } } } }
-  await prepare({ root, ...fake, events })
+  await prepare({ root, ...fake, events, authChanged: (...args) => authChanged(...args) })
   const host = await startPhoneAgentHost(config, {
     runTurn, cancelTurn, emit: (event) => { events.push(event); onEmit(event) }, nativeCall,
     cloudFactory: (_config, onSession) => { authChanged = onSession; return fake.cloud },
@@ -167,8 +173,8 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
         },
       } }
     },
-  })
-  return { ...fake, root, config, host, events, sessionReplies, authChanged: (...args) => authChanged(...args), connectivityChanged: (connected) => connectivityChanged(connected), async close() { await host.close(); if (previousHome === undefined) delete process.env.GUGU_AGENT_HOME; else process.env.GUGU_AGENT_HOME = previousHome; await rm(root, { recursive: true }) } }
+  }).catch(async error => { await cleanup(); throw error })
+  return { ...fake, root, config, host, events, sessionReplies, authChanged: (...args) => authChanged(...args), connectivityChanged: (connected) => connectivityChanged(connected), async close() { await host.close(); await cleanup() } }
 }
 const until = async (predicate, events) => {
   const deadline = Date.now() + 5_000
@@ -1628,6 +1634,81 @@ const seedInboxAgents = async ({ root, users }, ids = [agentId, inboxAgentB]) =>
   }
   await store.save()
 }
+
+for (const size of [0, 2, IN_FILTER_CHUNK + 1]) test(`phone startup verifies ${size} retained identities in bounded batches before RPC opens`, async () => {
+  const ids = Array.from({ length: size }, () => randomUUID())
+  const batches = []
+  let round, restoring = true
+  const fx = await fixture(async () => assert.fail('no model turn expected'), {
+    prepare: context => seedInboxAgents(context, ids),
+    readAgents: async rows => {
+      if (restoring) {
+        // All reads issued before the first reply belong to the same round.
+        if (!round) {
+          batches.push([])
+          round = new Promise(resolve => setImmediate(() => { round = null; resolve() }))
+        }
+        batches.at(-1).push(rows.length)
+        await round
+      }
+      return { data: rows.reverse(), error: null }
+    },
+    onRpcStart: () => { restoring = false },
+  })
+  try {
+    assert.deepEqual({ requests: batches.flat().length, rounds: batches.length },
+      { requests: Math.ceil(size / IN_FILTER_CHUNK), rounds: size ? 1 : 0 })
+    assert.deepEqual(batches.flat(), size > IN_FILTER_CHUNK ? [IN_FILTER_CHUNK, 1] : size ? [size] : [])
+    assert.deepEqual(inboxCalls(fx), ids)
+  } finally { await fx.close() }
+})
+
+test('phone startup checks each identity by id and checks ownership again before delivery', async () => {
+  const [missing, human, foreign, moved, later] = Array.from({ length: 5 }, () => randomUUID())
+  const fx = await fixture(async () => assert.fail('no model turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [missing, human, foreign, moved, later, agentId])
+      const users = context.users
+      users.splice(users.findIndex(user => user.id === missing), 1)
+      users.find(user => user.id === human).type = 'human'
+      users.find(user => user.id === foreign).owner_user_id = randomUUID()
+      users.find(user => user.id === moved).device_id = 'other-phone'
+    },
+    onRpcStart: ({ users }) => { users.find(user => user.id === later).device_id = 'other-phone' },
+  })
+  try {
+    assert.deepEqual(inboxCalls(fx), [agentId])
+    const { agents } = (await openPhoneAgentStore(fx.root, ownerId)).state
+    for (const id of [missing, human, foreign, moved, later]) assert.ok(agents[id].ownershipError)
+    assert.equal(agents[agentId].ownershipError, undefined)
+  } finally { await fx.close() }
+})
+
+for (const [failure, reply, reason] of [
+  ['duplicate', rows => ({ data: [...rows, rows[0]], error: null }), /duplicate/i],
+  ['unexpected', rows => ({ data: [...rows, { ...rows[0], id: randomUUID() }], error: null }), /unexpected/i],
+  ['unreadable', () => ({ data: null, error: null }), /identity/i],
+  ['denied', () => ({ data: null, error: { message: 'identity service denied' } }), /identity service denied/],
+]) test(`phone startup stops before RPC on ${failure} identity results`, async () => {
+  let opened = false
+  await assert.rejects(fixture(async () => assert.fail('no model turn expected'), {
+    prepare: seedInboxAgents, readAgents: reply, onRpcStart: () => { opened = true },
+  }).then(fx => fx.close()), reason)
+  assert.equal(opened, false)
+})
+
+test('phone startup cannot admit a late batch after losing authentication', async () => {
+  let lost, opened = false
+  await assert.rejects(fixture(async () => assert.fail('no model turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context)
+      lost = () => context.authChanged(null, Object.assign(new Error('session ended'), { permanent: true }))
+    },
+    readAgents: async data => { await lost(); return { data, error: null } },
+    onRpcStart: () => { opened = true },
+  }).then(fx => fx.close()), /authentication changed/)
+  assert.equal(opened, false)
+})
 
 for (const unavailable of ['missing', 'moved']) test(`startup retains ${unavailable} phone identity and local history without executing it`, async () => {
   let sessionId
