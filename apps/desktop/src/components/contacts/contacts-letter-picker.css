@@ -26,15 +26,21 @@ div.gg-contacts-letter-grid { display: grid; grid-template-columns: repeat(5, mi
 [data-desktop-directory] [data-directory-section][data-pinned] { display: block; }
 [data-desktop-directory] [data-pinned] > .gg-section-label { height: var(--control-h-sm); font-size: var(--font-caption); }
 [data-desktop-directory] [data-pinned] > :last-child { margin-inline-start: 36px; }
+/* The pane itself bounds the scrollport. Short rails are centered, tall rails start at their first button. */
+[data-contacts-body]:has([data-desktop-directory]) { container-type: size; }
 .gg-directory-index {
   position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  flex-direction: column;
   flex: none;
   align-self: flex-start;
-  max-height: min(65vh, 756px);
+  height: 100cqh;
   overflow-y: auto;
   scrollbar-width: none;
   padding-inline: 2px;
 }
+.gg-directory-index > div { flex: none; margin-block: auto; }
 .gg-directory-index .gg-directory-jump {
   width: 26px;
   height: 26px;

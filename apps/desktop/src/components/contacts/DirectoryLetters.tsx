@@ -87,8 +87,7 @@ function DesktopIndex({ alphabet, targets }: { alphabet: string; targets: RefObj
     else if (button.bottom > box.bottom) rail.scrollTop += button.bottom - box.bottom
   }, [current])
 
-  return <div ref={index} className="gg-directory-index" role="group" aria-label={ct('panel.jumpToLetter')}
-    style={{ top: `max(4px, 50% - ${letters.length * 14}px)` }}>
+  return <div ref={index} className="gg-directory-index" role="group" aria-label={ct('panel.jumpToLetter')}>
     <ContactsAzIndex inline mobile={false} present={new Set(letters)} current={current} onPick={pick} />
   </div>
 }
