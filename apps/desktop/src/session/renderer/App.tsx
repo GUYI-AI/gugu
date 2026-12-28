@@ -9,6 +9,7 @@ import { HarnessUpdateNotices } from './features/apps/installed/HarnessUpdateNot
 import { IntegrationsProvider } from './features/integrations/integrations-provider';
 import { WorkspaceLayoutContextProvider } from './lib/layout/layout-provider';
 import { WorkspaceViewProvider } from './lib/layout/provider';
+import { AuthProvider } from '@/components/AuthProvider';
 import { SessionModalHost } from '@/components/SessionModalHost';
 import { GithubContextProvider } from './lib/providers/github-context-provider';
 import { ThemeProvider } from './lib/providers/theme-provider';
@@ -70,10 +71,12 @@ function ShellDevices({ children }: { children: ReactNode }) {
 
 export function App() {
   return (
-    <ShellDevices>
-      <QueryClientProvider client={queryClient}>
-        <AppContent />
-      </QueryClientProvider>
-    </ShellDevices>
+    <AuthProvider>
+      <ShellDevices>
+        <QueryClientProvider client={queryClient}>
+          <AppContent />
+        </QueryClientProvider>
+      </ShellDevices>
+    </AuthProvider>
   );
 }
