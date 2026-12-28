@@ -19,11 +19,22 @@ export type WindowReadings = {
   windows: ResourceContext['windows'];
 };
 
+let stops = 0;
+
+/** Monitoring ended, or the process asking for it is gone. */
+export function stopResourceReadings(): void {
+  stops += 1;
+  stopPageCounters();
+}
+
 export async function answerResourceReadings(ask: WindowReadingsAsk): Promise<WindowReadings | null> {
   if ('stop' in ask) {
-    stopPageCounters();
+    stopResourceReadings();
     return null;
   }
+  const before = stops;
   const renderers = await collectRendererMetrics();
-  return { metrics: app.getAppMetrics(), renderers, totals: await readPageTotals(renderers, ask.counters), windows: windowFacts() };
+  // Checked after the await: a reading still on its way when monitoring stopped must not attach to the window again.
+  const totals = await readPageTotals(renderers, ask.counters && stops === before);
+  return { metrics: app.getAppMetrics(), renderers, totals, windows: windowFacts() };
 }
