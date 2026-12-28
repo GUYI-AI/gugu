@@ -134,6 +134,22 @@ it('hands the account to show after a move to one page only, and only on its own
   expect(phonePageSignIns.arriving()).toBeNull()
 })
 
+it('hands no sign-in out on another server, and says so rather than calling it gone', async () => {
+  await phonePageSignIns.keep(session('a'))
+  useServer('https://own.example')
+  await expect(phonePageSignIns.open('a')).rejects.toThrow('belongs to another server')
+  useServer(null)
+  await expect(phonePageSignIns.open('a')).resolves.toEqual({ access_token: 'access-a', refresh_token: 'refresh-a' })
+})
+
+it('takes no sign-in for an official one unless it knows the issuer, also on a row already called official', async () => {
+  const lan = issuedBy('http://192.168.1.20:8000/auth/v1')
+  localStorage.setItem('gugu.phoneSignIns.v1', JSON.stringify({ unplaced: { email: 'unplaced@example.test' }, calledOfficial: { email: 'called@example.test', server: null } }))
+  for (const id of ['unplaced', 'calledOfficial']) test.secrets.set(id, JSON.stringify({ access_token: lan, refresh_token: id }))
+  await expect(servers()).resolves.toEqual({ unplaced: 'http://192.168.1.20:8000', calledOfficial: 'http://192.168.1.20:8000' })
+  await expect(phonePageSignIns.open('unplaced')).rejects.toThrow('belongs to another server')
+})
+
 it('places an account saved without its server by who issued its sign-in, signing nobody out', async () => {
   const old = { official: 'https://official.example/auth/v1', internal: 'http://127.0.0.1:54321/auth/v1', own: 'https://own.example:8443/auth/v1' }
   localStorage.setItem('gugu.phoneSignIns.v1', JSON.stringify({ ...Object.fromEntries(Object.keys(old).map(id => [id, { email: `${id}@example.test` }])), ended: { email: 'ended@example.test', signedOut: true } }))

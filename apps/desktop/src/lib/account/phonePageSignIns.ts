@@ -32,23 +32,30 @@ const here = (): string | null => ownServer()?.url ?? null
 
 /**
  * @@@row-server - A kept sign-in is used with its own server only, so every row says which one that is. A row
- * saved before rows named their server is placed by who issued its sign-in: a server a person types is reached over
- * HTTPS and names that address; the official one may name an internal one.
+ * saved before rows named their server is placed by who issued its sign-in. Official is only what is known to be: the
+ * address this build was made with, or the internal one the official server names. Anything else is that server's own.
  */
+const OFFICIAL_INTERNAL_ISSUER = 'http://127.0.0.1:54321/auth/v1'
 function issuingServer(accessToken: string): string | null {
   const { iss } = JSON.parse(atob(accessToken.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { iss: string }
   const issuer = new URL(iss), official = builtInSupabaseUrl()
-  return issuer.protocol === 'https:' && issuer.origin !== (official && new URL(official).origin) ? issuer.origin : null
+  return iss === OFFICIAL_INTERNAL_ISSUER || (official && issuer.origin === new URL(official).origin) ? null : issuer.origin
+}
+
+async function readKept(accountId: string): Promise<{ access_token: string; refresh_token: string } | null> {
+  const kept = await phoneSignInSecrets.get(accountId)
+  return kept === null ? null : JSON.parse(kept) as { access_token: string; refresh_token: string }
 }
 
 async function placedRows(): Promise<Record<string, Row>> {
   for (const [accountId, row] of Object.entries(rows())) {
-    if (row.server !== undefined) continue
-    const kept = await phonePageSignIns.open(accountId)
-    const server = kept ? issuingServer(kept.access_token) : null
+    // A row not shown since rows began to say when (shownAt) is placed again: what it says may predate this rule.
+    if (row.server !== undefined && (row.server !== null || row.shownAt !== undefined)) continue
+    const kept = await readKept(accountId)
+    const server = kept ? issuingServer(kept.access_token) : row.server ?? null
     // Read again: the list may have changed while the sign-in was read.
     const next = rows()
-    if (next[accountId] && next[accountId].server === undefined) save({ ...next, [accountId]: { ...next[accountId], server } })
+    if (next[accountId] && next[accountId].server === row.server && server !== row.server) save({ ...next, [accountId]: { ...next[accountId], server } })
   }
   return rows()
 }
@@ -110,9 +117,11 @@ export const phonePageSignIns = {
     if (await phoneSignInSecrets.get(accountId) === null) return
     await phoneSignInSecrets.write(accountId, JSON.stringify({ access_token: tokens.access_token, refresh_token: tokens.refresh_token }))
   },
+  /** Hands a sign-in out for use, so only on its own server. Rejects elsewhere: null would read as signed out. */
   async open(accountId: string): Promise<{ access_token: string; refresh_token: string } | null> {
-    const kept = await phoneSignInSecrets.get(accountId)
-    return kept === null ? null : JSON.parse(kept) as { access_token: string; refresh_token: string }
+    const server = (await placedRows())[accountId]?.server
+    if (server !== undefined && server !== here()) throw new Error('This sign-in belongs to another server')
+    return readKept(accountId)
   },
   /**
    * The account shown is being left for another, its sign-in staying: its push registration goes (the next account
@@ -121,7 +130,8 @@ export const phonePageSignIns = {
   async leave(session: Session): Promise<true> {
     await keep(session)
     const release = Capacitor.getPlatform() === 'ios' ? iosPushReleaseEntry : androidPushReleaseEntry
-    // A registration that could not be removed does not hold the switch: the next account's takes this device's token.
+    // A registration that could not be removed does not hold the switch. On the same server the next account's takes this
+    // device's token; a server left for another may keep pushing.
     await release.get()().catch((error: unknown) => log.error({ error: String(error) }, 'the account left could not release its push registration'))
     await releasePhoneHost(session.user.id, keep)
     return true
