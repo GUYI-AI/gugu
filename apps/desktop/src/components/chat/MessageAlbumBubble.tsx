@@ -5,7 +5,7 @@ import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { revisionSha } from '@gugu/core/shared/fileResolver'
-import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl } from '../../lib/attachmentBytes'
+import { registerAttachmentImage, sourceKeyOf, thumbnailDecoding, useAttachmentObjectUrl } from '../../lib/attachmentBytes'
 import { openImageFromThumb } from '../../lib/imageViewer'
 import { noteDeliveryOpened } from '../../lib/asks'
 import { sentFileCopy } from '../../lib/sentFileCopies'
@@ -105,10 +105,11 @@ function AlbumTile({ part: { member, meta: sent }, chatId, style }: { part: Part
   const failed = member.local_send_state === 'failed'
   return <div ref={box as RefObject<HTMLDivElement>} data-message-file={member.id} data-album-failed={failed || undefined} className="absolute overflow-hidden bg-[var(--muted)]" style={style}>
     <Button variant="ghost" size="icon" aria-label={meta.fileName} disabled={!ready} onClick={() => { if (img.current) { noteDeliveryOpened(member); openImageFromThumb(img.current) } }}
-      className={`relative block size-full min-h-0 rounded-none border-0 p-0 max-[719px]:min-h-0 max-[719px]:w-full ${ready ? 'cursor-zoom-in' : 'cursor-default'}${ready && view.arrived ? ' bg-[var(--muted)]' : ''}`}>
+      // No transition: a disabled button is dimmed, and a picture drawn with the tile would fade up out of that.
+      className={`!transition-none relative block size-full min-h-0 rounded-none border-0 p-0 max-[719px]:min-h-0 max-[719px]:w-full ${ready ? 'cursor-zoom-in' : 'cursor-default'}${ready && view.arrived ? ' bg-[var(--muted)]' : ''}`}>
       {ready && <img ref={img} src={view.objectUrl} data-image-viewer-src={view.objectUrl} alt={meta.fileName}
         data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} draggable={false}
-        decoding={view.link ? 'async' : 'sync'} className={`block size-full object-cover${view.arrived ? ' chat-inline-image--arrived' : ''}`} />}
+        decoding={thumbnailDecoding(view)} className={`block size-full object-cover${view.arrived ? ' chat-inline-image--arrived' : ''}`} />}
       {view.status === 'pending' && <span data-attachment-pending className="chat-inline-image--awaiting absolute inset-0" title={t('attachmentView.senderUploading')} />}
       {view.status === 'unsent' && <span className="absolute inset-0 grid place-items-center text-center text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('attachmentView.senderUploadFailed')}</span>}
       {failed && <span className="absolute inset-0 grid place-items-center bg-[var(--bg-overlay-strong)]"><FailedMark /></span>}

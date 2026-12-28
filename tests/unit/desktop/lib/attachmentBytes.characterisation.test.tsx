@@ -421,6 +421,62 @@ it.each(['shown', 'unmounted'] as const)('keeps ownership when a decoding replac
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:replacement')
 })
 
+it('draws a thumbnail this run already read as soon as it mounts again, at the address it was drawn at', async () => {
+  vi.useFakeTimers()
+  let made = 0
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => `blob:thumb-${++made}`)
+    static revokeObjectURL = revoke
+  })
+  const file = { kind: 'item', itemId: 'seen' } as const
+  const harness = createReactHarness()
+  files.local.mockResolvedValue(blob)
+  followRendererSession('SIGNED_IN', 'returning-reader')
+  try {
+    await harness.render(<View file={file} given={metadata} variant="thumb" />)
+    await act(() => vi.waitFor(() => expect(harness.container.textContent).toBe('blob:thumb-1')))
+    await harness.render(null)
+    await vi.advanceTimersByTimeAsync(THUMB_GC_MS / 2)
+    // Not yet known to be on screen, and the metadata says more than the row did: the content is the same.
+    await harness.render(<View file={file} given={{ status: 'ready', revision: { ...revision, file_name: 'renamed.png' } }} variant="thumb" enabled={false} />)
+    expect(harness.container.textContent).toBe('blob:thumb-1')
+    expect(files.local).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(THUMB_GC_MS)
+    expect(revoke).not.toHaveBeenCalled()
+    await harness.render(<View file={file} given={{ status: 'denied', sha256: null }} variant="thumb" />)
+    expect(harness.container.textContent).toBe('denied')
+    await vi.advanceTimersByTimeAsync(THUMB_GC_MS)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:thumb-1')
+  } finally {
+    harness.cleanup()
+    followRendererSession('SIGNED_OUT', null)
+    vi.useRealTimers()
+  }
+})
+
+it('takes a kept thumbnail address down with its account', async () => {
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:mine')
+    static revokeObjectURL = revoke
+  })
+  const harness = createReactHarness()
+  files.local.mockResolvedValue(blob)
+  followRendererSession('SIGNED_IN', 'leaving-reader')
+  try {
+    await harness.render(<View file={{ kind: 'item', itemId: 'left' }} given={metadata} variant="thumb" />)
+    await act(() => vi.waitFor(() => expect(harness.container.textContent).toBe('blob:mine')))
+    await harness.render(null)
+    expect(revoke).not.toHaveBeenCalled()
+    followRendererSession('SIGNED_OUT', null)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:mine')
+  } finally {
+    harness.cleanup()
+    followRendererSession('SIGNED_OUT', null)
+  }
+})
+
 it('waits for a pending thumbnail when its bytes are on another device', async () => {
   const harness = createReactHarness()
   try {
