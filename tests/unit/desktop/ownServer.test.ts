@@ -7,9 +7,13 @@ import { OWN_SERVER_ENV } from '@gugu/core/cloud/ownServer'
 import { faultOfNetworkError, typedAddress } from '../../../apps/desktop/shared/own-server'
 import { probeOwnServer } from '../../../apps/desktop/electron/own-server-host'
 import { phoneOwnServerHost } from '../../../apps/desktop/src/mobile/own-server/installPhoneOwnServer'
+import { phoneSignInsEntry } from '../../../apps/desktop/src/platform/mobileRuntimeRegistry'
 
 vi.mock('electron', () => ({ app: {}, ipcMain: {}, net: {} }))
 const phoneNative = vi.hoisted(() => ({ certificateFault: vi.fn(), set: vi.fn(), clear: vi.fn() }))
+const setAside = vi.hoisted(() => vi.fn(async (): Promise<(() => Promise<void>) | null> => async () => {}))
+vi.mock('../../../apps/desktop/src/lib/sessionCoordinator', () => ({ sessionCoordinator: { setAside } }))
+phoneSignInsEntry.register({ arriveAt: () => {}, lastShownOn: async () => null } as never)
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false }, registerPlugin: () => phoneNative }))
 
 const fresh = { scheme: 'https://' as const, own: false }
@@ -129,5 +133,18 @@ describe('a phone, whose page storage is one for every server', () => {
     expect(kept.has('gugu.brand')).toBe(false)
     expect(kept.has('gugu.brand.poster')).toBe(false)
     expect(kept.get('unrelated')).toBe('stays')
+  })
+
+  it('stays where it is, look and all, when the account shown is not left', async () => {
+    const kept = new Map([['gugu.brand', '{"name":"Last"}']])
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => { kept.set(key, value) }, removeItem: (key: string) => { kept.delete(key) } })
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ service: 'gugu', anonKey: 'key' })))
+    phoneNative.set.mockClear()
+    setAside.mockResolvedValueOnce(null)
+    await expect(phoneOwnServerHost.connect('https://next.example')).resolves.toEqual({ ok: false, fault: 'kept' })
+    expect([...kept]).toEqual([['gugu.brand', '{"name":"Last"}']])
+    expect(phoneNative.set).not.toHaveBeenCalled()
   })
 })

@@ -28,7 +28,6 @@ const session = (id: string, refresh = `refresh-${id}`) =>
 beforeEach(() => { vi.clearAllMocks(); useServer(null); localStorage.clear(); test.secrets.clear(); test.order = []; test.platform = 'ios' })
 
 const useServer = (url: string | null) => { (globalThis as { guguOwnServer?: unknown }).guguOwnServer = url && { url, anonKey: 'key' } }
-const ids = async () => (await phonePageSignIns.list()).map(row => row.accountId)
 const issuedBy = (iss: string) => `header.${btoa(JSON.stringify({ iss }))}.signature`
 
 it('lists each kept account with what it said it is, and hands back its latest tokens', async () => {
@@ -103,26 +102,58 @@ it('keeps a renewal of a kept account not shown, and none of one whose sign-in i
   await expect(phonePageSignIns.open('never-kept')).resolves.toBeNull()
 })
 
-it('lists only the accounts of the server the app is on, and keeps the others', async () => {
+const servers = async () => Object.fromEntries((await phonePageSignIns.list()).map(row => [row.accountId, row.server ?? null]))
+
+it('says which server each account is on', async () => {
   await phonePageSignIns.keep(session('a'))
   useServer('https://own.example')
-  await expect(ids()).resolves.toEqual([])
   await phonePageSignIns.keep(session('b'))
-  await expect(ids()).resolves.toEqual(['b'])
+  await expect(servers()).resolves.toEqual({ a: null, b: 'https://own.example' })
+})
+
+it('shows, after a move, the account of that server shown last that still signs in', async () => {
+  vi.useFakeTimers()
+  try {
+    for (const id of ['a', 'b', 'c']) { vi.advanceTimersByTime(1000); await phonePageSignIns.keep(session(id)) }
+    await phonePageSignIns.lost('c')
+    await expect(phonePageSignIns.lastShownOn(null)).resolves.toBe('b')
+    vi.advanceTimersByTime(1000); await phonePageSignIns.keep(session('a'))
+    await expect(phonePageSignIns.lastShownOn(null)).resolves.toBe('a')
+    await expect(phonePageSignIns.lastShownOn('https://own.example')).resolves.toBeNull()
+  } finally { vi.useRealTimers() }
+})
+
+it('hands the account to show after a move to one page only, and only on its own server', async () => {
+  useServer('https://own.example')
+  await phonePageSignIns.keep(session('a'))
+  phonePageSignIns.arriveAt('a')
+  expect(phonePageSignIns.arriving()).toBe('a')
+  expect(phonePageSignIns.arriving()).toBeNull()
+  phonePageSignIns.arriveAt('a')
   useServer(null)
-  await expect(ids()).resolves.toEqual(['a'])
-  await expect(phonePageSignIns.open('b')).resolves.toEqual({ access_token: 'access-b', refresh_token: 'refresh-b' })
+  expect(phonePageSignIns.arriving()).toBeNull()
+})
+
+it('hands no sign-in out on another server, and says so rather than calling it gone', async () => {
+  await phonePageSignIns.keep(session('a'))
+  useServer('https://own.example')
+  await expect(phonePageSignIns.open('a')).rejects.toThrow('belongs to another server')
+  useServer(null)
+  await expect(phonePageSignIns.open('a')).resolves.toEqual({ access_token: 'access-a', refresh_token: 'refresh-a' })
+})
+
+it('takes no sign-in for an official one unless it knows the issuer, also on a row already called official', async () => {
+  const lan = issuedBy('http://192.168.1.20:8000/auth/v1')
+  localStorage.setItem('gugu.phoneSignIns.v1', JSON.stringify({ unplaced: { email: 'unplaced@example.test' }, calledOfficial: { email: 'called@example.test', server: null } }))
+  for (const id of ['unplaced', 'calledOfficial']) test.secrets.set(id, JSON.stringify({ access_token: lan, refresh_token: id }))
+  await expect(servers()).resolves.toEqual({ unplaced: 'http://192.168.1.20:8000', calledOfficial: 'http://192.168.1.20:8000' })
+  await expect(phonePageSignIns.open('unplaced')).rejects.toThrow('belongs to another server')
 })
 
 it('places an account saved without its server by who issued its sign-in, signing nobody out', async () => {
   const old = { official: 'https://official.example/auth/v1', internal: 'http://127.0.0.1:54321/auth/v1', own: 'https://own.example:8443/auth/v1' }
   localStorage.setItem('gugu.phoneSignIns.v1', JSON.stringify({ ...Object.fromEntries(Object.keys(old).map(id => [id, { email: `${id}@example.test` }])), ended: { email: 'ended@example.test', signedOut: true } }))
   for (const [id, iss] of Object.entries(old)) test.secrets.set(id, JSON.stringify({ access_token: issuedBy(iss), refresh_token: id }))
-  useServer('https://own.example:8443')
-  await expect(ids()).resolves.toEqual(['own'])
-  useServer('https://other.example')
-  await expect(ids()).resolves.toEqual([])
-  useServer(null)
-  await expect(ids()).resolves.toEqual(['official', 'internal', 'ended'])
+  await expect(servers()).resolves.toEqual({ official: null, internal: null, own: 'https://own.example:8443', ended: null })
   expect([...test.secrets.keys()]).toEqual(['official', 'internal', 'own'])
 })

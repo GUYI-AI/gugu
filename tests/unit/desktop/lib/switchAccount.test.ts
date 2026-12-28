@@ -212,3 +212,47 @@ it('takes the account the app was moved to this server to show, not the one this
   expect(h.sequence).not.toContain('mirror account-a')
   expect(h.sequence.filter(step => ['main-commit', 'server-revoke', 'server-sign-out'].includes(step))).toEqual([])
 })
+
+it('sets the account shown aside for a move to another server, signing it out in no way, and puts it back', async () => {
+  const h = harness()
+  await h.login(); h.sequence.length = 0
+  const back = await h.coordinator.setAside()
+  expect(h.sequence).toEqual(['persisted-removed'])
+  vi.mocked(h.deps.commitPersistedSession).mockClear()
+  await back!()
+  expect(h.deps.commitPersistedSession).toHaveBeenCalledExactlyOnceWith(a, expect.anything())
+})
+
+it('sets aside, and puts back, the sign-in the host renewed meanwhile, not the older one this page holds', async () => {
+  let stored: Session | null = null
+  const clear = vi.fn(async () => {})
+  const h = harness({ getPersistedSessionState: () => ({ bootCandidate: stored, warning: null }), clearPersistedSession: clear })
+  await h.login()
+  stored = renewedA
+  const back = await h.coordinator.setAside()
+  expect(clear).toHaveBeenCalledExactlyOnceWith(renewedA, expect.anything(), true)
+  vi.mocked(h.deps.commitPersistedSession).mockClear()
+  await back!()
+  expect(h.deps.commitPersistedSession).toHaveBeenCalledExactlyOnceWith(renewedA, expect.anything())
+})
+
+it('writes nothing over the stored sign-in when it cannot be put away', async () => {
+  let stored = a
+  const h = harness({
+    getSession: async () => ({ data: { session: stored }, error: null }),
+    getPersistedSessionState: () => ({ bootCandidate: stored, warning: null }),
+    clearPersistedSession: async () => { stored = renewedA; throw new Error('changed before cleanup') },
+  })
+  await h.login()
+  vi.mocked(h.deps.commitPersistedSession).mockClear()
+  await expect(h.coordinator.setAside()).rejects.toThrow('changed before cleanup')
+  expect(vi.mocked(h.deps.commitPersistedSession).mock.calls.map(call => call[0])).toEqual([renewedA])
+  expect(h.coordinator.getSnapshot().session).toBe(renewedA)
+})
+
+it('sets nothing aside when the person stays', async () => {
+  const h = harness({}, { leave: async () => false })
+  await h.login(); h.sequence.length = 0
+  await expect(h.coordinator.setAside()).resolves.toBeNull()
+  expect(h.sequence).toEqual([])
+})

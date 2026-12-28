@@ -73,7 +73,7 @@ export interface SessionCoordinatorDeps {
   loadPersistedSession: () => Promise<unknown>
   getPersistedSessionState: () => { bootCandidate: Session | null; warning: Error | null }
   commitPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
-  clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
+  clearPersistedSession: (session: Session, signal: AbortSignal, keepsLogin?: true) => Promise<void>
   clearClosedAccountCache?: (ownerId: string) => Promise<void>
   clearClosedOwnerMemory?: (ownerId: string) => void
   /** The link is up again (lib/connection): the sign-in may have expired meanwhile. */
@@ -359,6 +359,39 @@ export class SessionCoordinator {
       rendererLogger('auth/session').error({ error: String(error) }, 'The account moved here to be shown could not be taken')
     } finally { this.arriving = false }
     if (this.active) await this.restore()
+  }
+
+  /**
+   * The account shown goes out of this page, signed in as it was: for a move to another server (@@@kept-server), whose
+   * page must not find it. From here nothing renews or lands. Resolves to null when the person stays, else to what puts
+   * it back should the move not happen.
+   */
+  async setAside(): Promise<(() => Promise<void>) | null> {
+    const shown = this.snapshot.session
+    if (!shown) return async () => {}
+    const leave = this.deps.pageSignIns?.leave
+    if (leave && !await leave(shown, shown)) return null
+    // A renewal under way has retired the token it started with: it lands, and is kept, first.
+    await this.refreshFlight?.settled
+    // The native host renews the login by itself (Android): what is stored may be newer than what this page holds.
+    await this.deps.loadPersistedSession()
+    const stored = this.deps.getPersistedSessionState().bootCandidate
+    const session = stored?.user.id === shown.user.id ? stored : this.snapshot.session
+    if (!session || this.snapshot.session?.user.id !== shown.user.id) return null
+    this.nextGeneration(true)
+    this.leaving = true
+    try {
+      await this.deps.clearPersistedSession(session, this.generationAbort.signal, true)
+    } catch (error) {
+      // What is stored stays and the page takes it again: ❌ nothing held here is written over it.
+      this.leaving = false
+      await this.restore()
+      throw error
+    }
+    return async () => {
+      this.leaving = false
+      await this.acceptSession('TOKEN_REFRESHED', session, false, { generation: this.nextGeneration(true) })
+    }
   }
 
   logout(): Promise<{ success: boolean }> {
@@ -1086,7 +1119,7 @@ export const sessionCoordinator = new SessionCoordinator({
   loadPersistedSession: () => Promise.resolve(mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)),
   getPersistedSessionState: () => mainAuthSessionStorage.getState(),
   commitPersistedSession: (session, signal) => mainAuthSessionStorage.commit(session, signal),
-  clearPersistedSession: (session, signal) => mainAuthSessionStorage.remove(session, signal),
+  clearPersistedSession: (session, signal, keepsLogin) => mainAuthSessionStorage.remove(session, signal, keepsLogin),
   clearClosedAccountCache: async ownerId => {
     if (platform.kind === 'capacitor') {
       await closedPhoneOwnerQuiesceEntry.get()(ownerId)
