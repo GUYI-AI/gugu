@@ -387,26 +387,24 @@ function writtenChat(write: ImMessageWrite): string {
 }
 
 /**
- * Chats an ingest reads or writes: its rows' chats, the topics a topic list names (it notes each one's source, known
- * here or not), every topic below a chat it touches (an access change can remove them) and each such chat's source
- * (whose departure decides an observer topic's).
+ * Load the histories the synchronous merge may touch. Only a departure or a topic list
+ * can remove child histories. Opening a readable group changes only its own view.
  */
 export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) => readonly string[],
   source: (chatId: string) => string | null): Set<string> {
   const chats = new Set<string>()
-  const visit = (write: ImMessageWrite) => {
-    chats.add(writtenChat(write))
+  for (const write of batch.writes) {
+    const id = writtenChat(write)
+    chats.add(id)
     if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
     if (write.type === 'topicList') for (const topic of write.topics) chats.add(topic)
+    if (write.type === 'topicList' || (write.type === 'chatAccess' && write.access.unreadable)) {
+      for (const child of children(id)) chats.add(child)
+    }
   }
-  for (const write of batch.writes) visit(write)
   for (const range of [...batch.ranges ?? [], ...batch.verified ?? []]) chats.add(range.chatId)
   if (batch.channel) chats.add(batch.channel.chatId)
-  const queue = [...chats]
-  while (queue.length) {
-    const chatId = queue.pop()!
-    for (const child of children(chatId)) if (!chats.has(child)) { chats.add(child); queue.push(child) }
-  }
+  if (batch.openedFrom) chats.add(batch.openedFrom.chatId)
   for (const chatId of [...chats]) { const parent = source(chatId); if (parent) chats.add(parent) }
   return chats
 }

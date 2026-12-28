@@ -207,6 +207,44 @@ describe('trusted deletion of the separate phone message database', () => {
 })
 
 
+it('opens a cold group without loading the histories of its 148 known topics', async () => {
+  const f = fixture()
+  const topics = Array.from({ length: 148 }, (_, i) => `topic-${i}`)
+  const seed = f.open()
+  await seed.ingest(f.a, { writes: [{ type: 'topicList', sourceChatId: 'room', topics, asked: null }] })
+  seed.close()
+  const scan = vi.fn()
+  const read = IDBIndex.prototype.openCursor
+  vi.spyOn(IDBIndex.prototype, 'openCursor').mockImplementation(function (this: IDBIndex, ...args) {
+    if (f.own(this.objectStore.transaction.db) && this.name === 'chat_sequence') scan()
+    return read.apply(this, args)
+  })
+  const cold = f.open()
+  await cold.ingest(f.a, { ...batch(f.a, 'new'), openedFrom: { chatId: 'room', viewV: null } })
+  expect(scan).toHaveBeenCalledTimes(1)
+  expect((await cold.windows(f.a, ['room'], 40)).map(row => row.id)).toEqual(['new'])
+})
+
+it.each(['leave', 'omitted'] as const)('still purges cold child history on %s', async change => {
+  const f = fixture()
+  const seed = f.open()
+  const put = batch(f.a, 'child').writes.find(write => write.type === 'put')!
+  await seed.ingest(f.a, { writes: [
+    { type: 'topicList', sourceChatId: 'room', topics: ['topic'], asked: null },
+    { type: 'put', message: { ...put.message, chat_id: 'topic' } },
+  ], ranges: [{ chatId: 'topic', fromSeq: 1, toSeq: 1, ev: 1 }] })
+  expect((await seed.windows(f.a, ['topic'], 10)).map(row => row.id)).toEqual(['child'])
+  seed.close()
+  const cold = f.open()
+  await cold.ingest(f.a, batch(f.a, 'new'))
+  await cold.ingest(f.a, { writes: [change === 'leave'
+    ? { type: 'chatAccess', access: { chatId: 'room', unreadable: true } }
+    : { type: 'topicList', sourceChatId: 'room', topics: [], asked: null }] })
+  const verify = f.open()
+  expect(await verify.windows(f.a, ['topic'], 10)).toEqual([])
+  expect(await verify.coverage(f.a, 'topic')).toMatchObject({ ranges: [], departed: true })
+})
+
 it('publishes the committed window without rescanning it, but never reuses it after another writer changes the view', async () => {
   const f = fixture()
   const store = f.open()
