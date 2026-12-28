@@ -39,6 +39,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
     tmp,
     handed,
     tmpEnv: ['CLAUDE_CODE_TMPDIR'],
+    quiet: { env: ['QUIET=1'], args: ['-c', 'features.quiet=false'] },
     failed: { missing: 'MISSING {missing}', ubuntu: 'NOT ALLOWED {command}', denied: 'NOT ALLOWED' },
   };
 }
@@ -94,8 +95,8 @@ describe('boxed', () => {
     expect(result.cwd).toBe(spawn.cwd);
     expect(result.env).toBe(spawn.env);
     const noProxy = process.platform === 'linux' ? "'NO_PROXY=localhost,::1' 'no_proxy=localhost,::1' " : '';
-    expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' ${noProxy}'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
-      + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);
+    expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' ${noProxy}'QUIET=1' 'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
+      + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s' '-c' 'features.quiet=false'`);
 
     const [commandId, lists] = srt.registerCommandNetworkLists.mock.calls[0]!;
     expect(lists).toEqual({ allowedDomains: ['127.0.0.1:34201'] });

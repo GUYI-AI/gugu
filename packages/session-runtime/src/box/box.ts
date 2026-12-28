@@ -171,9 +171,9 @@ export async function boxed(
   await here().prepare({ ...spawn.env, HOME: plan.write[1] });
   // Set inside, over what srt sets there. The home folder is the session's own: npm and others keep caches in it. srt's temp
   // folder is one for all sessions. Node and electron's installer use a proxy only when told to.
-  const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), ...here().env, 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
+  const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), ...here().env, ...plan.quiet.env, 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
     `GIT_CONFIG_GLOBAL=${await gitSettings(plan.tmp, home, spawn.env.XDG_CONFIG_HOME)}`];
-  const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '), spawn.cwd,
+  const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args, ...plan.quiet.args].map(quote)].join(' '), spawn.cwd,
     { ...plan, read: [...plan.read, ...programs] }, commandId);
   return { ...spawn, command, args };
 }
