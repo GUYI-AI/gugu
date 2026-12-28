@@ -101,7 +101,7 @@ function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
 }
 function ownerRpc(owner: string) {
   return (name: string, body: Record<string, unknown>, profile = 'chat') => oneAtATime(async () => {
-    if (!/^[a-z_]+$/.test(name) || !/^[a-z_]+$/.test(profile)) throw new Error(`bad rpc name ${profile}.${name}`)
+    if (!/^[a-z_][a-z0-9_]*$/.test(name) || !/^[a-z_]+$/.test(profile)) throw new Error(`bad rpc name ${profile}.${name}`)
     const keys = Object.keys(body)
     for (const key of keys) if (!/^p_[a-z_]+$/.test(key)) throw new Error(`bad rpc argument ${key}`)
     await db.query('SAVEPOINT rpc_call')
