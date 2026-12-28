@@ -1187,7 +1187,7 @@ ${guguToolNamingLine(providerId, surface, carriesGuguMcp)}${SESSION_SPAWN_ROUTIN
 /** Said only to a session in the sandbox: its commands fail there in words of their own. */
 function sandboxBlock(sessionId: string | undefined): string {
   return sessionId && sessionSandbox(sessionId) ? `<gugu_sandbox>
-You run in Gugu's sandbox. Your commands can use the internet, but not the local network. They can write only the project folder. The person's home folder is hidden, with the programs, keys and sign-ins in it, so git push to a private place fails: ask the person to do that. Apps and connected services do not work here. Do not work around this.
+You run in Gugu's sandbox. Your commands can use the internet, but not the local network. They can write only the project folder. SSH keys and other sign-in files are hidden from you, so git push over SSH fails: ask the person to do that. Apps and connected services do not work here. Do not work around this.
 </gugu_sandbox>
 ` : ''
 }

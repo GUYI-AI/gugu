@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   tried: new Set<string>(),
   provision: vi.fn(async () => ({ guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve() })),
 }));
+vi.mock('electron', () => ({ app: { getPath: () => '/fixture-user-data' } }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('no test database'); return mocks.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -34,7 +35,7 @@ vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));
 vi.mock('./session-life', () => ({ sessionLife: () => ({ startAndAwait: async () => {} }) }));
 vi.mock('./spawn-session', () => ({ mountSpawnedSession: async () => ({ workspaceId: 'workspace-1', path: '/repo' }) }));
 vi.mock('@main/core/agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
-vi.mock('@main/core/agents/plugin-registry', () => ({ getPlugin: (id: string) => ({
+vi.mock('@main/core/agents/plugin-registry', () => ({ listPlugins: () => [{ capabilities: { sessionBundle: { configRoot: { envVar: 'CODEX_HOME', userPath: '.codex', credentialPaths: [{ path: 'auth.json' }] } } } }], getPlugin: (id: string) => ({
   metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'], given: () => ['/given'] } : undefined } },
 }) }));
 
@@ -118,14 +119,18 @@ describe('what a sandboxed start may write', () => {
   beforeEach(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-plan-')));
     vi.stubEnv('GUGU_HOME', join(root, 'gugu'));
+    vi.stubEnv('HOME', join(root, 'home'));
     [shared, cwd] = [join(root, 'shared'), join(root, 'project')];
+    await mkdir(join(root, 'home/.ssh'), { recursive: true });
+    await mkdir(join(root, 'home/.gugu-beta'));
+    for (const file of ['known_hosts', 'id_ed25519', 'id_ed25519.pub', 'config']) await writeFile(join(root, 'home/.ssh', file), '');
     for (const folder of [cwd, join(shared, 'skills/mine'), join(shared, 'projects')]) await mkdir(folder, { recursive: true });
   });
   afterEach(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
   const own = (id: string) => join(root, 'gugu/sandbox-homes', id, 'config');
   const start = async (input: object, files: string[] | null = null) => {
     const { planSandbox } = await import('../acp/sandbox-plan');
-    const made = await planSandbox({ providerId: 'codex', cwd, sessionId: 'boxed', ...input }, { customModel: { endpoint: 'http://127.0.0.1:9' }, configRootEnv: { CODEX_HOME: shared } } as never, files);
+    const made = await planSandbox({ providerId: 'codex', cwd, sessionId: 'boxed', ...input }, { customModel: { endpoint: 'http://127.0.0.1:9' }, env: {}, configRootEnv: { CODEX_HOME: shared } } as never, files);
     await Promise.all([made.sandbox!.tmp, made.sandbox!.handed].map((folder) => rm(folder, { recursive: true })));
     return { ...made, sandbox: made.sandbox! };
   };
@@ -135,14 +140,22 @@ describe('what a sandboxed start may write', () => {
     expect(sandbox.write).toEqual([cwd, own('boxed'), sandbox.tmp]);
     expect(sandbox.denyWrite).toEqual([join(own('boxed'), '.kept')]);
     expect(configRootEnv).toEqual({ CODEX_HOME: own('boxed') });
-    expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
   });
 
+  it('hides sign-in files and Gugu\'s folders, and reads back what is public in .ssh', async () => {
+    const { sandbox } = await start({});
+    const home = (path: string) => join(root, 'home', path);
+    expect(sandbox.hide).toEqual(expect.arrayContaining([home('.ssh'), home('.aws'), home('.config/gcloud'), home('.gnupg'), home('.codex/auth.json'),
+      home('.gugu-beta'), join(root, 'gugu'), '/fixture-user-data']));
+    expect(sandbox.hide).not.toContain(join(root, 'home'));
+    expect(sandbox.read.filter((path) => path.startsWith(home('.ssh'))).sort()).toEqual([home('.ssh/id_ed25519.pub'), home('.ssh/known_hosts')]);
+  });
+
   it('reads of what Gugu wrote only what is this start\'s', async () => {
     const { sandbox } = await start({}, ['/given/settings.json', '/given/key.sh']);
-    expect(sandbox.read).toEqual([sandbox.handed, join(shared, 'skills'), '/given', '/given/settings.json', '/given/key.sh']);
+    expect(sandbox.read.filter((path) => !path.startsWith(join(root, 'home/.ssh')))).toEqual([sandbox.handed, join(shared, 'skills'), join(root, 'gugu/bin'), '/given', '/given/settings.json', '/given/key.sh']);
   });
 
   it('is the same folder at every start; a fork gets its own with the source\'s records, a side chat uses its source\'s', async () => {
