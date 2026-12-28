@@ -3,7 +3,6 @@ import { githubAuthErrorChannel, githubAuthSuccessChannel } from '@shared/events
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
-  reconcileOnce: vi.fn(),
   listAccounts: vi.fn(),
   logError: vi.fn(),
   startDeviceFlow: vi.fn(),
@@ -16,10 +15,6 @@ vi.mock('@main/core/github/accounts/github-account-service-instance', () => ({
     removeAccount: vi.fn(),
     setDefaultAccount: vi.fn(),
   },
-}));
-
-vi.mock('@main/core/github/accounts/github-account-reconciliation-instance', () => ({
-  githubAccountReconciliationService: { reconcileOnce: mocks.reconcileOnce },
 }));
 
 vi.mock('@main/core/github/services/github-device-flow-service-instance', () => ({
@@ -39,7 +34,6 @@ vi.mock('@main/lib/events', () => ({
 vi.mock('@main/lib/logger', () => ({
   log: {
     error: mocks.logError,
-    warn: vi.fn(),
   },
 }));
 
@@ -153,29 +147,5 @@ describe('githubController auth', () => {
       error: 'account_registration_failed',
       message: 'Failed to register GitHub account',
     });
-  });
-});
-
-describe('githubController listAccounts', () => {
-  beforeEach(() => {
-    vi.resetModules();
-    vi.clearAllMocks();
-  });
-
-  it('registers the gh accounts before reading the list, and keeps the list when that fails', async () => {
-    const order: string[] = [];
-    mocks.reconcileOnce.mockImplementation(async () => {
-      order.push('reconcile');
-      throw new Error('gh unreadable');
-    });
-    mocks.listAccounts.mockImplementation(async () => {
-      order.push('list');
-      return [{ accountId: 'github.com:42' }];
-    });
-
-    const { githubController } = await import('./controller');
-
-    await expect(githubController.listAccounts()).resolves.toEqual([{ accountId: 'github.com:42' }]);
-    expect(order).toEqual(['reconcile', 'list']);
   });
 });

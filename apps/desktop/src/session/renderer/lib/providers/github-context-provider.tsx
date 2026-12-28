@@ -9,15 +9,11 @@ import {
 } from '@shared/events/githubEvents';
 import type { GitHubUser } from '@shared/github';
 import { toast as sayToast, useToast } from '../hooks/use-toast';
-import { refreshGitHubAccountState, useGitHubAccounts } from '../hooks/useGithubAccounts';
+import { refreshGitHubAccountState } from '../hooks/useGithubAccounts';
 
 /** This machine's GitHub sign-in events: a device-flow outcome is said, and a connected account refreshes the lists. */
 export function GithubContextProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
-  // The first read of this machine's accounts registers its gh logins (github.listAccounts): read them with the app,
-  // so they are in place before a page asks whether GitHub is connected.
-  useGitHubAccounts();
-
   const handleDeviceFlowSuccess = useCallback(
     (flowUser: GitHubUser) => {
       log.info('[GithubContext] auth success via device flow', { user: flowUser?.login });
