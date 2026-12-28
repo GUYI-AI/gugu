@@ -35,11 +35,9 @@ export type { InstallMethod, InstallOption } from '@gugu/session-core/deps';
 export {
   readHostDependency,
   readingFromStatus,
-  registryKey,
   resolveActiveInstallation,
   sameSelection,
   sourceKey,
-  withCopyChoice,
   withRegistryChoice,
   type DependencyStatus,
   type InstallationReading,

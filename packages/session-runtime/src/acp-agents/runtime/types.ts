@@ -6,13 +6,11 @@ import type {
 } from '@gugu/session-core/acp';
 import type { HarnessAsk } from '@gugu/session-core/acp';
 import type { AcpProcessHost } from '@gugu/session-core/acp/node';
-import type { AgentPluginHost, ResolvedAcpProvider } from '@gugu/session-core/agents/plugins';
+import type { AgentPluginHost } from '@gugu/session-core/agents/plugins';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { AttachmentStore } from './attachment-store';
 
 export type AcpStartInput = AcpRuntimeStartInput;
-
-export type ResolveAcpProvider = (providerId: string) => ResolvedAcpProvider | null;
 
 export type { ResolvePromptAttachment } from '../session/cell-deps';
 import type { ResolvePromptAttachment } from '../session/cell-deps';

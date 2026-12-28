@@ -283,35 +283,3 @@ export function successfulGuguSendMessageId(item: ToolCallItem): string | null {
   return sentMessageId(item);
 }
 
-export function replyProcesses(turns: readonly TranscriptTurn[], chatId: string): ReadonlyMap<string, ReplyProcess> {
-  const results = new Map<string, ReplyProcess>();
-  for (const turn of turns) {
-    const facts = replySource(turn);
-    if (!facts || !sourceChatMatches(facts, chatId)) continue;
-    for (const item of replyItems(turn)) {
-      // The successful result names the canonical DB message, which the private-chat renderer matches by id.
-      // Do not parse transport-trimmed rawInput to recover that attribution: a long text can cut its JSON.
-      if (!('toolCallId' in item) || !isRootSend(item) || item.status !== 'done') continue;
-      const id = sentMessageId(item);
-      if (id) results.set(id, replyProcess(turn, item.id));
-    }
-  }
-  return results;
-}
-
-/**
- * The turns of an agent's session that belong to one chat with it (the agent DM shows its session record through the
- * task page's transcript, only this conversation): a turn is kept when one of its inputs was delivered from that chat,
- * or when the agent sent a message to that chat in it (a scheduled turn that reports back). A prompt typed on the task
- * page carries no delivery and stays out, and so does a turn that only answered another chat.
- */
-export function filterTurnsForChat(turns: readonly TranscriptTurn[], chatId: string): TranscriptTurn[] {
-  return turns.filter((turn) => replyItems(turn).some((item) => {
-    if (item.kind === 'message' && item.role === 'user') {
-      return (readDeliveryEnvelope(item.text)?.segments ?? []).some(
-        (segment) => segment.facts?.route === 'chat' && sourceChatMatches(segment.facts, chatId),
-      );
-    }
-    return 'toolCallId' in item && successfulMessageSend(item)?.chat === chatId;
-  }));
-}

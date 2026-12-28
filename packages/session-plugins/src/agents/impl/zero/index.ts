@@ -82,8 +82,7 @@ const sessionBundle = {
    */
   coexistence: {
     /**
-     * 由上面那把中断键兑现。⚠️ 别手写这个字面量 —— 主干改了通道名要跟着走,
-     * 须与 `tuiPauseFromInterrupt()` 的返回值一致。
+     * 由上面那把中断键兑现。⚠️ 别手写这个字面量 —— 主干改了通道名要跟着走。
      */
     pause: TUI_INTERRUPT_PAUSE,
     /**

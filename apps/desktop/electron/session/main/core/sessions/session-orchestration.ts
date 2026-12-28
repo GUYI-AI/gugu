@@ -63,8 +63,6 @@ import type {
 
 export { revealAppTabInSession } from './session-pane-open';
 export { localSessionIds, receivedMessageIds } from './orchestration/rows';
-export { stopExactSessionpageSession, stopSessionByPerson } from './session-transport-stop';
-export { resolveCreateModelChoice, resolveSpawnModelSelection } from './orchestration/model-choice';
 export {
   openSessionFileForApp,
   openSessionBrowserPane,
@@ -77,20 +75,12 @@ export {
   showSessionAppPageOnDesktop,
 } from './orchestration/tab-actions';
 export { messageSessionDeliveryFrom, messageSessionFrom } from './orchestration/message-delivery';
-export type { HostSessionDeliveryReceipt, SessionDirectRecipientResult } from './orchestration/message-delivery';
+export type { HostSessionDeliveryReceipt } from './orchestration/message-delivery';
 export { spawnSessionForApp } from './orchestration/spawn-actions';
 export type {
   SessionAction,
   SessionCallerContext,
-  SessionMessageRoute,
-  SessionSnapshot,
-  SessionStopReason,
 } from './orchestration/types';
-
-// `SessionModel` 与它的取值规则搬去了 `./session-model-fact` —— 那一格的合同里有一条
-// 「平台模型必须报出两个**不同**的字符串」,而它在 e2e 那侧的变异下跑不到(主断言先红)。
-// 单独成模块只为让它可判据:那边不依赖 Electron,几毫秒就能把四种取值全判一遍。
-export type { SessionModel } from './session-model-fact';
 
 function needsCallerActivitySource(
   action: SessionAction,
