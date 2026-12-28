@@ -86,7 +86,7 @@ it('reuses the same revision across menu opens and keeps native icons with their
     ? [{ label: 'Download', pick: { sha, action: 'download' } }]
     : [{ label: 'Open With', choices: [{ label, pick, icon }] }])
   for (let i = 0; i < 2; i++) {
-    if (i) harness.cleanup()
+    if (i) harness.cleanup({ keepReads: true })
     await openMenu('same-image')
     await until('file action resolved', () => !!find('file-open-with'))
     await userEvent.click(find('file-open-with')!)
