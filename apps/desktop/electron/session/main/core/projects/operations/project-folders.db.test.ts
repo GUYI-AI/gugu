@@ -75,8 +75,6 @@ import {
   resolveProjectFolder,
 } from './project-folders';
 
-const FOLDERS_CHANGED = 'project:folders-changed';
-
 describe('project folders', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   let tmp: string;
@@ -293,7 +291,7 @@ describe('project folders', () => {
   });
 
   describe('attachProjectFolder', () => {
-    it('挂上一个新文件夹:建一行 kind=path,记下项目与挂上的时间,通知项目文件夹变了', async () => {
+    it('挂上一个新文件夹:建一行 kind=path,记下项目与挂上的时间', async () => {
       at('2026-10-16T08:30:00.000Z');
       const folder = await attachOk('project-a', `${worktree}/`);
 
@@ -313,7 +311,6 @@ describe('project folders', () => {
         project_id: 'project-a',
         attached_at: folder.attachedAt,
       });
-      expect(mocks.emitted.filter((event) => event.name === FOLDERS_CHANGED)).toEqual([{ name: FOLDERS_CHANGED, data: { projectId: 'project-a' } }]);
     });
 
     it('同一个文件夹换一种写法再挂一次:还是那一行,不出第二行、不再通知、挂上的时间不变', async () => {
@@ -427,7 +424,7 @@ describe('project folders', () => {
   });
 
   describe('detachProjectFolder', () => {
-    it('摘下:行还在(在里面的会话照旧),只是不再挂在项目下;通知项目文件夹变了', async () => {
+    it('摘下:行还在(在里面的会话照旧),只是不再挂在项目下', async () => {
       const folder = await attachOk('project-a', worktree);
       fixture.sqlite.exec(`INSERT INTO sessions (id, project_id, workspace_id) VALUES ('s-wt', 'project-a', '${folder.workspaceId}')`);
       mocks.emitted.length = 0;
@@ -443,7 +440,6 @@ describe('project folders', () => {
       });
       const listed = await listProjectFolders('project-a');
       expect(listed.success && listed.data.map((f) => f.workspaceId)).toEqual(['ws-root-a']);
-      expect(mocks.emitted.filter((event) => event.name === FOLDERS_CHANGED)).toEqual([{ name: FOLDERS_CHANGED, data: { projectId: 'project-a' } }]);
     });
 
     it('摘下再挂回来(撤销「摘下」):还是那一行,挂上的时间是这一次的', async () => {

@@ -1,13 +1,11 @@
 import { isFileNotFoundError } from '@gugu/session-core/files';
 import { err, ok } from '@gugu/session-shared';
-import { events } from '@main/lib/events';
 import { workspaceWatches } from './workspace-watches';
-import { planEventChannel } from '@shared/events/appEvents';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { log } from '@main/lib/logger';
 import { resolveWorkspace } from '../../projects/utils';
 import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service';
-import { fileErrorToMessage, isPermissionDenied } from './file-errors';
+import { fileErrorToMessage } from './file-errors';
 import { readInlineBinaryDataUrl, readWorkspaceImage } from './image-support';
 import {
   assertWorkspaceRemoveAllowed,
@@ -229,14 +227,6 @@ const workspaceFileMethods = {
 
     const result = await fileSystem.writeText(target.data.path, content);
     if (!result.success) {
-      if (isPermissionDenied(result.error)) {
-        events.emit(planEventChannel, {
-          type: 'write_blocked' as const,
-          root: projectId,
-          path: filePath,
-          message: result.error.message,
-        });
-      }
       return err({ type: 'fs_error' as const, message: fileErrorToMessage(result.error) });
     }
     return ok({ success: true as const, bytesWritten: result.data.bytesWritten });
@@ -259,14 +249,6 @@ const workspaceFileMethods = {
 
     const result = await fileSystem.remove(target.data.path, options);
     if (!result.success) {
-      if (isPermissionDenied(result.error)) {
-        events.emit(planEventChannel, {
-          type: 'remove_blocked' as const,
-          root: projectId,
-          path: filePath,
-          message: result.error.message,
-        });
-      }
       return ok({ success: false as const, error: fileErrorToMessage(result.error) });
     }
     return ok({ success: true as const });

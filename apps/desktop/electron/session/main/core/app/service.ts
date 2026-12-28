@@ -3,8 +3,8 @@ import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { canonicalPath } from '@gugu/session-core/files';
-import type { IDisposable, IInitializable } from '@gugu/session-shared';
-import { app, clipboard, dialog, shell } from 'electron';
+import type { IInitializable } from '@gugu/session-shared';
+import { clipboard, dialog, shell } from 'electron';
 import { dialogWindowFor, getMainWindow } from '@main/app/window';
 import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
 import { askSaveTarget } from '@main/core/save-dialog';
@@ -16,9 +16,6 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import {
-  appPasteChannel,
-  appRedoChannel,
-  appUndoChannel,
   terminalContextMenuActionChannel,
   type TerminalContextMenuAction,
 } from '@shared/events/appEvents';
@@ -146,31 +143,13 @@ const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   '.tiff': 'image/tiff',
 };
 
-class AppService implements IInitializable, IDisposable {
+class AppService implements IInitializable {
   private cachedAppVersion: string | null = null;
   private cachedAppVersionPromise: Promise<string> | null = null;
   private cachedInstalledFonts: { fonts: string[]; fetchedAt: number } | null = null;
-  private _unsubscribes: Array<() => void> = [];
 
   initialize(): void {
     void this.getCachedAppVersion();
-
-    this._unsubscribes = [
-      events.on(appUndoChannel, () => {
-        getMainWindow()?.webContents.undo();
-      }),
-      events.on(appRedoChannel, () => {
-        getMainWindow()?.webContents.redo();
-      }),
-      events.on(appPasteChannel, () => {
-        getMainWindow()?.webContents.paste();
-      }),
-    ];
-  }
-
-  dispose(): void {
-    for (const unsub of this._unsubscribes) unsub();
-    this._unsubscribes = [];
   }
 
   getCachedAppVersion(): Promise<string> {
@@ -335,10 +314,6 @@ class AppService implements IInitializable, IDisposable {
       x: Math.round(args.x),
       y: Math.round(args.y),
     });
-  }
-
-  quit(): void {
-    app.quit();
   }
 
   closeWindow(): void {
