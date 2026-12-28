@@ -228,8 +228,6 @@ export interface DeviceRuntimeHost {
   notifyHostInfoChanged: () => Promise<void>
   start: () => void
   stop: () => Promise<void>
-  /** Caller first persists ownerWorkAllowed=false, then drains admitted IO. */
-  quiesceOwnerForClosure?: (ownerId: string) => Promise<void>
   getDebugSnapshot: () => DeviceRuntimeHostDebugSnapshot
 }
 
@@ -1438,23 +1436,6 @@ class DeviceRuntimeLoop {
     }
   }
 
-  private readonly quiesceOwnerForClosure = async (ownerId: string): Promise<void> => {
-    if (!this.options.ownerWorkAllowed || await this.options.ownerWorkAllowed(ownerId)) throw new Error('Account closure work admission is not paused')
-    const detach = () => {
-      if (this.activeOwnerUserId !== ownerId) return
-      this.unsubscribeOwner()
-      this.lastLeaseRenewAt = null
-      if (this.lastAuth?.userId === ownerId) this.lastAuth = null
-    }
-    detach()
-    // Do not stop the shared publisher, rewrite its owner or abort a possible B
-    // generation. New A work is refused by the persisted native admission gate.
-    await Promise.allSettled([this.activeTick, this.activeLeaseRenewal,
-      this.activeActivityPublish, this.activeHeartbeat, ...this.heartbeatFlights.values()].filter((flight): flight is Promise<void> | Promise<DeviceRuntimeHostTickResult> => flight !== null))
-    if (await this.options.ownerWorkAllowed(ownerId)) throw new Error('Account closure work admission changed while draining')
-    detach()
-  }
-
   private readonly stop = async (): Promise<void> => {
     const runningTick = this.activeTick
     this.stopped = true
@@ -1574,7 +1555,6 @@ class DeviceRuntimeLoop {
       notifyHostInfoChanged: this.notifyHostInfoChanged,
       start: this.start,
       stop: this.stop,
-      quiesceOwnerForClosure: this.quiesceOwnerForClosure,
       getDebugSnapshot: this.getDebugSnapshot,
     }
   }

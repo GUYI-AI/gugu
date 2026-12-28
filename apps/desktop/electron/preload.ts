@@ -18,7 +18,6 @@ import {
 import { UI_EVENTS } from '../shared/ui-events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
-import { accountProcessModeOn } from '../shared/account-process-mode'
 import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
 import { documentStorage, removeStoredPreferences, storedPreferenceStrings } from '../shared/device-preferences'
 
@@ -125,35 +124,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; replaces?: string }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
-  // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
-  // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
-  // Accounts in their own processes: the session page's host is the account's process (account-process-host-bridge.ts).
-  accountProcessMode: accountProcessModeOn(),
-  commitAccountSignOut: accountProcessModeOn()
-    ? (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId)
-    : undefined,
+  // The window signs out through main's decision, and never touches its sign-in ahead of the ordinary sign-out.
+  commitAccountSignOut: (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId),
   // The accounts signed in here, and one's sign-in for a switch to it (account-process/page-sign-ins.ts).
-  listPageSignIns: accountProcessModeOn()
-    ? (): Promise<ListedPageSignIn[]> => ipcRenderer.invoke('page-sign-ins:list')
-    : undefined,
-  describePageSignIn: accountProcessModeOn()
-    ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
-    : undefined,
-  forgetPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:forget', accountId)
-    : undefined,
-  lostPageSignIn: accountProcessModeOn()
-    ? (accountId: string, disabled?: boolean): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId, disabled)
-    : undefined,
-  openPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
-    : undefined,
-  renewPageSignIn: accountProcessModeOn()
-    ? (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens)
-    : undefined,
-  leavePageSignIn: accountProcessModeOn()
-    ? (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next)
-    : undefined,
+  listPageSignIns: (): Promise<ListedPageSignIn[]> => ipcRenderer.invoke('page-sign-ins:list'),
+  describePageSignIn: (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space),
+  forgetPageSignIn: (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:forget', accountId),
+  lostPageSignIn: (accountId: string, disabled?: boolean): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId, disabled),
+  openPageSignIn: (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId),
+  renewPageSignIn: (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens),
+  leavePageSignIn: (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next),
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   onHumanAuthRenewal: (listener: (accessToken: string) => void): (() => void) => {

@@ -191,28 +191,6 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     expect(warned(warn, 'offline on stop')).toBe(0)
   })
 
-  test('quiesces only after owner admission is paused and keeps that owner from renewing', async () => {
-    const env = await isolatedGuguEnv('gugu-runtime-owner-quiesce-')
-    const client = newClient()
-    let permitted = true
-    const { host } = startedHost(env, client, { ownerWorkAllowed: async () => permitted })
-    try {
-      expect(await host.tickOnce()).toMatchObject({ skipped: false })
-      expect(host.getRuntimeLease()).toEqual({ ownerId: USER_ID, deviceId: DEVICE_ID, runtimeInstanceId: host.instanceId })
-      await expect(host.quiesceOwnerForClosure?.(USER_ID)).rejects.toThrow('Account closure work admission is not paused')
-
-      permitted = false
-      await host.quiesceOwnerForClosure?.(USER_ID)
-      expect(host.getRuntimeLease()).toBeNull()
-      expect(host.getDebugSnapshot()).toMatchObject({ hasAuth: false, commandWakeSubscribed: false })
-      const leases = client.count(LEASE)
-      await expect(host.tickOnce()).resolves.toMatchObject({ skipped: true })
-      expect(client.count(LEASE)).toBe(leases)
-    } finally {
-      await host.stop()
-    }
-  })
-
   test('队列取空之后,取命令只发生在对账节拍上 —— 不再按排空间隔扫', async () => {
     const env = await isolatedGuguEnv('gugu-5906-idle-')
     const client = newClient()

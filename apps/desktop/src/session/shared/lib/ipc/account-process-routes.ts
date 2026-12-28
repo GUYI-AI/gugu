@@ -1,4 +1,4 @@
-// @@@account-process-routes — with accounts in their own processes (GUGU_ACCOUNT_PROCESS_MODE=1) the account's process is
+// @@@account-process-routes — on the desktop the account's process is
 // this computer's session host, reached over the local link as any other machine; the window answers only what belongs
 // to the screen in front of the person (dialogs, shell, clipboard, its windows, web views, port forwards, previews it
 // serves). This is the one table that says which side answers a request the page pins to this computer: the renderer

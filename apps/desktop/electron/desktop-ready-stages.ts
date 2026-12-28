@@ -25,8 +25,6 @@ type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
 type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
 
 interface DesktopReadyDeps {
-  /** The window's accounts run their sessions in their own processes (shared/account-process-mode.ts): none boot here. */
-  sessionsInAccountProcesses: boolean
   hasSingleInstanceLock: boolean
   SERVER_MODE: boolean
   IS_TEST_MODE: boolean
@@ -74,9 +72,9 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     if (!hasSingleInstanceLock) return false
     // Before the MCP endpoints below: a tool call that fails on the network answers in this language.
     installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
-    // The MCP endpoints handed to agents belong to the sessions: with accounts in their own processes, the window runs
-    // none, so it binds none back (each account's process does, as any session host).
-    if (!deps.sessionsInAccountProcesses) {
+    // The MCP endpoints handed to agents belong to the sessions: the window runs none, so it binds none back (each
+    // account's process does, as any session host).
+    if (SERVER_MODE) {
       startPersistedMcpHosts({
         state,
         stableMcpPersistence: mcpHosts.stableMcpPersistence,
@@ -146,13 +144,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     return loadEmdashBridge()
   }
 
-  function startHostRuntime(sessionHostBoot: Promise<void> | undefined): void {
-    if (!SERVER_MODE) {
-      loadMainWindowContents()
-      void sessionHostBoot?.then(() => {
-        loadEmdashBridge()?.startSessionpageSearchBackfill(createLogger('search/backfill'))
-      }).catch((error: unknown) => createLogger('search/backfill').error({ error: String(error) }, 'Search backfill could not start after backend boot'))
-    }
+  function startHostRuntime(): void {
+    if (!SERVER_MODE) loadMainWindowContents()
     startDeviceRuntimeWhenRendererReady()
     resumeDeclaredUploads()
     // ❌ The server uses its own background, idle-only updater. Do not use the desktop updater UI.
@@ -207,11 +200,11 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     const emdash = configureSessionEnvironment(sessionModule)
     let sessionHostBoot: Promise<void> | undefined
     // The account's process is this computer's session host: the window answers only what is its own.
-    if (emdash && deps.sessionsInAccountProcesses) {
+    if (emdash && !SERVER_MODE) {
       emdash.bootWindowHost(ipcMain)
       sessionpageReady.installWindowServices(emdash)
     }
-    if (emdash && !deps.sessionsInAccountProcesses) {
+    if (emdash && SERVER_MODE) {
       const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
       await sessionpageReady.publishSessionOwner(emdash)
       const actions = sessionpageReady.installSessionActions(emdash, identity)
@@ -219,9 +212,11 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       sessionHostBoot = boot.boot
       await boot.ready
     }
-    startHostRuntime(sessionHostBoot)
-    if (SERVER_MODE) await launchServer(sessionHostBoot)
-    else launchDesktop()
+    startHostRuntime()
+    if (SERVER_MODE) return launchServer(sessionHostBoot)
+    launchDesktop()
+    // @@@boot-smoke scripts/appimage-boot-smoke.sh and windows-boot-smoke.mjs wait for these words.
+    createLogger('window').info('window boot OK')
   }
   return startDesktop
 }

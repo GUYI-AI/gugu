@@ -19,10 +19,8 @@ import { eraseClosedAccountPasswordData } from '../account-closure/password-data
 import { writeWhole } from '../account-process/account-home-carry'
 import { ifPresent } from '../server/stored-path'
 import { closePasswordVaultForAccountClosure } from '../password-vault/beta-host'
-import { encryptedAppSecretsStore } from '../session/main/core/secrets/encrypted-app-secrets-store'
 import { createImMessageStore } from '../session/main/core/im-messages/store'
 import { flushLogWrites, setLogFileOwner } from '../session/main/lib/file-logger'
-import { sqlite } from '../session/main/db/client'
 import { resolveDefaultDatabasePath } from '../session/main/db/database-file'
 import { openPhysicalDatabase } from '../session/main/db/physical-connection'
 import { dataPath, homePath } from '@gugu/core/local/state/localData'
@@ -33,8 +31,7 @@ interface NativeHost {
   detachMainLog(ownerId: string): Promise<string[]>
   clearAuthMirror(ownerId: string): Promise<void>
   profileBinding: string
-  /** Set where each account runs in its own process; null where the window runs the sessions itself. */
-  accounts: ClosureAccounts | null
+  accounts: ClosureAccounts
 }
 async function nonempty(path: string, excluding?: string): Promise<boolean> {
   try { return (await readdir(path)).some(name => name !== excluding) }
@@ -43,7 +40,7 @@ async function nonempty(path: string, excluding?: string): Promise<boolean> {
 const anyNonempty = async (paths: string[], excluding?: string) =>
   (await Promise.all(paths.map(path => nonempty(path, excluding)))).some(Boolean)
 
-/** The window opens no account's database where accounts run in their own processes: its closure records are in a file of
+/** The window opens no account's database: its closure records are in a file of
  * its own, kept as its page sign-ins are (page-sign-ins.ts): 0600 and written whole, asking no system keychain (#6132). */
 function closureRecordsFile(file: string) {
   const read = () => JSON.parse(ifPresent(() => readFileSync(file, 'utf8')) ?? '{}') as Record<string, string>
@@ -54,19 +51,17 @@ function closureRecordsFile(file: string) {
 }
 
 /**
- * @@@closure-account-data - Where this computer keeps what an account had. A window that runs the sessions: the machine's
- * home and the database it has open. Accounts in their own processes: the account's folder (opened only here, once its
- * process has ended), and the machine's home too, which still has the originals of what was carried out of it
+ * @@@closure-account-data - Where this computer keeps what an account had: the account's folder (opened only here, once
+ * its process has ended), and the machine's home too, which still has the originals of what was carried out of it
  * (account-home-carry.ts).
  */
-function accountData(accounts: ClosureAccounts | null) {
+function accountData(accounts: ClosureAccounts) {
   const userData = app.getPath('userData')
   return {
-    secrets: accounts ? closureRecordsFile(dataPath(userData, 'account-closure.json')) : encryptedAppSecretsStore,
-    homes: (ownerId: string) => accounts ? [accountHomeEnv(accounts.directory(ownerId)), process.env] : [process.env],
-    dataFolders: (ownerId: string) => accounts ? [accounts.directory(ownerId), userData] : [userData],
+    secrets: closureRecordsFile(dataPath(userData, 'account-closure.json')),
+    homes: (ownerId: string) => [accountHomeEnv(accounts.directory(ownerId)), process.env],
+    dataFolders: (ownerId: string) => [accounts.directory(ownerId), userData],
     database<T>(ownerId: string, use: (connection: Database.Database) => T): T {
-      if (!accounts) return use(sqlite)
       const connection = openPhysicalDatabase(resolveDefaultDatabasePath(accounts.directory(ownerId)))
       try { return use(connection) } finally { connection.close() }
     },
@@ -81,10 +76,10 @@ export function createDesktopAccountClosureHost(host: NativeHost) {
     secrets: data.secrets,
     currentOwner: host.currentOwner,
     stopOwner: host.stopOwner,
-    restart: host.accounts?.restart,
+    restart: host.accounts.restart,
     async recheckStopped(ownerId) {
       // The app may have been started again since preparation, and the account's process with it.
-      await host.accounts?.stop(ownerId)
+      await host.accounts.stop(ownerId)
       for (const env of data.homes(ownerId)) await assertNoLiveAccountEngines(ownerId, env)
     },
     steps: [
