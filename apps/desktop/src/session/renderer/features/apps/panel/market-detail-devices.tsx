@@ -36,9 +36,6 @@ type PickerRow = {
 
 type Target = { device: RemoteHostDevice; host: LibraryHost };
 
-/** The footer and about three rows: with less than this under the trigger the menu has no usable list there. */
-const ROOM_BELOW = 170;
-
 /** What the picker does to the chosen devices, as its button says it. */
 const SUBMIT = {
   install: 'apps.installAction',
@@ -159,7 +156,6 @@ export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [batch, setBatch] = useState<ReadonlySet<string>>(new Set());
-  const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   const searchable = menuShowsSearch(rows.length);
   const query = search.trim().toLocaleLowerCase();
   const matched = searchable && query ? rows.filter(({ name }) => name.toLocaleLowerCase().includes(query)) : rows;
@@ -176,8 +172,6 @@ export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install
     for (const row of selectedRows) row.start?.();
   };
   const installing = rows.some((row) => row.state === 'working');
-  const dialog = trigger?.closest('[role="dialog"]') ?? undefined;
-  const cramped = !!trigger && !!dialog && dialog.getBoundingClientRect().bottom - trigger.getBoundingClientRect().bottom < ROOM_BELOW;
 
   return (
     <Popover open={open} onOpenChange={(next, event) => {
@@ -187,14 +181,12 @@ export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install
       }
       onOpenChange(next);
     }}>
-      <PopoverTrigger ref={setTrigger} render={<Button variant="outline" size={size} data-testid="market-detail-other-devices" />}>
+      <PopoverTrigger render={<Button variant="outline" size={size} data-testid="market-detail-other-devices" />}>
         {translate('marketDetail.otherDevices')}
         <ChevronDown className={open ? 'rotate-180' : undefined} aria-hidden />
       </PopoverTrigger>
-      {/* Under its trigger and inside the dialog it was opened from: where the room is short, the list scrolls. Only where
-          not even a few rows fit below does it open above; it never covers the trigger. */}
-      <PopoverContent align="start" menu collisionBoundary={dialog}
-        collisionAvoidance={{ side: cramped ? 'flip' : 'none', align: 'shift', fallbackAxisSide: 'none' }}
+      {/* A short detail card may have no room on either side. Let the shared popover use the viewport. */}
+      <PopoverContent align="start" menu collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
         className={cn(searchableMenuClassName, 'w-[280px] max-w-[calc(100vw-2rem)] overflow-clip')} data-testid="market-detail-device-picker">
         <PopoverTitle className="sr-only">{translate('marketDetail.otherDevices')}</PopoverTitle>
         {searchable && (
