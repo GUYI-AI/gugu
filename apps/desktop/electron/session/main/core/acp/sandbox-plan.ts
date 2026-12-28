@@ -76,9 +76,6 @@ export async function planSandbox(
     throw new HarnessStartupError(sessionHostCopy().sandbox.account);
   }
   const [project, home] = await Promise.all([realpath(input.cwd), realpath(homedir())]);
-  // A session's folder is recorded by its real path. One that now leads elsewhere was swapped for a link since, maybe by
-  // the agent of a sandbox around it, and this sandbox would write to wherever that leads.
-  if (project !== input.cwd) throw new HarnessStartupError(hostText(sessionHostCopy().sandbox.movedFolder, { folder: input.cwd }));
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
     throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
