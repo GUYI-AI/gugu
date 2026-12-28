@@ -15,7 +15,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { log } from '@renderer/utils/logger';
 import { FEATURED_COUNT } from '@shared/extensions/market';
 import { expertBody, expertInstallKey, installExpert, marketInstallCounts, removeExpert, useExpertMarket } from '../market-experts';
-import { marketInstallRanking } from '../market-replicas';
+import { useMarketInstallRanking } from '../market-replicas';
 import { InstallCount } from '../skill-market/SkillMarket';
 import { MarketDetailCard, MarketDetailDialog, useMarketDetailConfirmation } from './market-detail-dialog';
 import { MarketAppIcon } from './market-app-icon';
@@ -48,7 +48,7 @@ export function useExpertListing(query: string, installedOnly: boolean) {
   const failed = account.state === 'error' ? account : !installedOnly && market.state === 'error' ? market : null;
   const categories = [...new Set(listed.map((expert) => expert.category))];
   const active: Filter = !installedOnly && category !== 'all' && categories.includes(category) ? category : 'all';
-  const cards = catalog ? listed.filter((expert) => (active === 'all' || expert.category === active) && expertMatches(catalog, expert, query, categoryLabel)) : [];
+  const cards = catalog ? listed.filter((expert) => (active === 'all' || expert.category === active) && expertMatches(expert, query, categoryLabel)) : [];
   const choices = [{ value: 'all' as Filter, label: translate('apps.marketCategoryAll') },
     ...categories.map((value) => ({ value: value as Filter, label: categoryLabel(value) }))];
   const loading = !catalog || (!installedOnly && market.state === 'unknown');
@@ -125,7 +125,7 @@ export function ExpertMarket({ query, installedOnly, onUse, forging, onForge }: 
 
 /** The most installed lately, then those the index marks; the pictures around them are of the next ones. */
 function FeaturedExperts({ listed, onOpen }: { listed: readonly Expert[]; onOpen: (id: string) => void }) {
-  const ranking = valueOf(useReplica(marketInstallRanking, []));
+  const ranking = valueOf(useMarketInstallRanking());
   const score = (expert: Expert) => ranking?.get(expertInstallKey(expert.marketId!)) ?? 0;
   const scored = listed.filter((expert) => score(expert) > 0).sort((a, b) => score(b) - score(a));
   const picks = [...new Set([...scored, ...listed.filter((expert) => expert.market?.featured)])].slice(0, FEATURED_COUNT);

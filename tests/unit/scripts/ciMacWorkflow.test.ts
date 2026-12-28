@@ -74,6 +74,7 @@ function classify(files: string[], env?: Record<string, string>, contents?: Reco
   delete outputs['unit-hosted']
   delete outputs['unit-mac']
   delete outputs.browser
+  delete outputs.ios
   return outputs
 }
 
@@ -81,6 +82,15 @@ const noBuilds = { build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'fal
 const allBuilds = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true' }
 
 describe('PR macOS path classification', () => {
+  it('runs the iOS tests when the iPhone App, its embedded runtime or their runner changes, on trusted PRs only', () => {
+    for (const file of ['apps/mobile/ios/Host/GuguIOSBackendStore.swift', 'apps/mobile/runtime/phone-actions.mjs', 'scripts/test/ios.mts', 'scripts/build/build-ios-agent.mjs']) {
+      expect(classifyOutputs([file]).ios).toBe('true')
+    }
+    expect(classifyOutputs(['apps/desktop/src/App.tsx', 'apps/mobile/android/app/build.gradle']).ios).toBe('false')
+    expect(classifyOutputs(['apps/mobile/ios/Host/GuguIOSBackendStore.swift'], { PR_HEAD_REPOSITORY: 'fork/gugu' }).ios).toBe('false')
+    expect(classifyOutputs([], { EVENT_NAME: 'workflow_dispatch' }).ios).toBe('false')
+  })
+
   it('selects one unit runner for each PR or manual run', () => {
     const source = ['apps/desktop/src/App.tsx']
     for (const [files, env, hosted, mac] of [

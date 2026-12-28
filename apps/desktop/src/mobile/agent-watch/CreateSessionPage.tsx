@@ -445,6 +445,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
           ...(selection.model ? { model: selection.model } : {}),
           ...(selection.permissionMode ? { permissionMode: selection.permissionMode } : {}),
           ...(selection.effort ? { effort: selection.effort } : {}),
+          ...(selection.sandbox ? { sandbox: true } : {}),
           ...(creationThinking(models, selection).fastMode !== undefined ? { fastMode: creationThinking(models, selection).fastMode } : {}),
           ...(agentCardGroup ? { chatId: agentCardGroup.chatId, taskChatId: agentCardGroup.chatId } : {}),
           ...(later ? { fileNames: originals.map((file) => file.name || 'file') } : {}),

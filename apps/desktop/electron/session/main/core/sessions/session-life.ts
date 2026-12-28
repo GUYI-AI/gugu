@@ -18,7 +18,6 @@ import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryRes
 import { discardable, isCompact, isContinuation, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
-import { SessionLifeOwnerDrain } from './session-life-drain';
 import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
 
 export interface LifeStore {
@@ -224,7 +223,6 @@ function checkRecoveryBinding(
  * external IO is ordered per session, while interrupts can abort a pending stage immediately.
  */
 export class SessionLife {
-  private readonly ownerDrain = new SessionLifeOwnerDrain();
   private readonly entries = new Map<string, Entry>();
   /** IO of a removed entry still running: a new entry of the same id starts behind it. */
   private readonly draining = new Map<string, Promise<void>>();
@@ -305,30 +303,8 @@ export class SessionLife {
    */
   signOut(): Promise<void> { return this.transition(() => this.leave()); }
 
-  /** A native auth permit names the outgoing epoch. A later account cannot be
-   * signed out by an older writer waiting to reach this transition queue. */
-  leaveForAuthChange(expected: string | null, next: string | null, qualify: () => Promise<void>): Promise<void> {
-    return this.transition(async () => {
-      await qualify()
-      if (this.account !== null && this.account !== expected) throw new Error('Session account changed before auth transition')
-      if (expected !== next) await this.leave()
-    })
-  }
-
-  /** Account closure never signs out a newer account and requires proof for
-   * removed forks and late start results as well as the current entries. */
-  async stopOwnerForClosure(userId: string): Promise<void> {
-    await this.transition(async () => {
-      if (this.account !== null && this.account !== userId) throw new Error('Session account changed before closure preparation');
-      await this.leave();
-    });
-    // A late native result may never return. Keep its proof pending without
-    // holding the identity transition queue hostage to that old account.
-    await this.ownerDrain.drain(userId);
-  }
-
-  signIn(userId: string, qualify?: () => Promise<void>): Promise<void> {
-    return this.transition(async () => { await qualify?.(); await this.enter(userId); });
+  signIn(userId: string): Promise<void> {
+    return this.transition(() => this.enter(userId));
   }
 
   /**
@@ -1058,7 +1034,7 @@ export class SessionLife {
       entry.attempt += 1;
       entry.resumes = this.ports.store(sessionId).read(sessionId).resumes;
       if (this.account === null) throw new Error('Session start has no account owner');
-      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
+      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ports.adapter(sessionId), unlisten: null };
     } else if (effects.some(effect => effect.e === 'dispatch')) {
       entry.reconfigured = false;
     }

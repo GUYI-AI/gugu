@@ -77,6 +77,31 @@ describe('the host credential relay', () => {
     expect(JSON.stringify(httpError.mock.calls)).not.toMatch(/private prompt|private-token/)
   })
 
+  it('hands over a credits refusal before the harness has its answer, and no other 400', async () => {
+    const refusal = JSON.stringify({ type: 'error', error: { type: 'credits_exhausted', message: '咕咕积分不足。 (request id: a)' } })
+    let wire = refusal
+    const upstream = await serve((_request, response) => {
+      response.writeHead(400, { 'content-type': 'application/json' })
+      response.end(wire)
+    })
+    let release!: () => void
+    const creditsRefused = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
+    const relay = await serve((request, response) => {
+      void proxyPlatformCredentialRequest(request, response, {
+        upstream: () => new URL(upstream), credential: async () => 'fresh', warn: vi.fn(), creditsRefused,
+      })
+    })
+    const answered = vi.fn()
+    const pending = fetch(relay, { method: 'POST', body: '{}' }).then(result => { answered(); return result })
+    await vi.waitFor(() => expect(creditsRefused).toHaveBeenCalledExactlyOnceWith(refusal))
+    expect(answered).not.toHaveBeenCalled()
+    release()
+    expect(await (await pending).text()).toBe(wire)
+    wire = JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'bad thinking' } })
+    expect(await (await fetch(relay, { method: 'POST', body: '{}' })).text()).toBe(wire)
+    expect(creditsRefused).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves successful JSON responses unchanged and never inspects them as errors', async () => {
     const wire = '{"error":{"type":"invalid_request_error"},"text":"successful response"}'
     const upstream = await serve((_request, response) => {

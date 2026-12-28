@@ -169,7 +169,7 @@ export type AgentCapabilities = {
     | { kind: 'required'; evidence: string }
     | { kind: 'not-required'; evidence: string }
     | { kind: 'unverified' };
-  /** It has been tried in Gugu's sandbox on this kind of computer, so the switch can be turned on. */
+  /** It has been tried in Gugu's sandbox on this kind of computer, so a new session can be put in it. */
   sandbox?: boolean;
 };
 

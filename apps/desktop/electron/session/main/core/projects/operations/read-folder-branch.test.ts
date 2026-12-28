@@ -3,8 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFolderBranch } from './read-folder-branch';
+
+const gitProgram = vi.hoisted(() => vi.fn(async (_folder: string) => 'git'));
+vi.mock('@main/core/acp/sandboxed-git', () => ({ gitProgram }));
 
 function git(cwd: string, ...args: string[]) {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
@@ -28,6 +31,8 @@ describe('readFolderBranch', () => {
     git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/feat/7341-project-folders');
 
     expect(await readFolderBranch(repo)).toBe('feat/7341-project-folders');
+    // Nobody clicked for this read: it runs the git that reads this folder.
+    expect(gitProgram).toHaveBeenLastCalledWith(repo);
   });
 
   it('不是仓库、仓库里的子目录(自己没有 .git)、不存在的目录 ⇒ null', async () => {

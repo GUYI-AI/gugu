@@ -54,7 +54,7 @@ export function TopicAddButton({ chat, canAdd, labeled, size, className }: { cha
 }
 
 /** The 「+」 itself, as the group's menu draws it: 「+ 添加」 on a details members block (`labeled`), else the icon. */
-export function AddTrigger({ render, size = 'md', className, labeled = false }: {
+function AddTrigger({ render, size = 'md', className, labeled = false }: {
   /** Wraps the button in what it opens (a menu trigger), or adds its click. */
   render: (button: ReactElement) => ReactElement
   size?: 'sm' | 'md'

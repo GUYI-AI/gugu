@@ -1,4 +1,6 @@
 import { useRosterCells } from '@/lib/rosterChanges'
+import { PersonSafetyMenu } from '../safety/PersonSafetyMenu'
+import { useIpRegion } from '../safety/useIpRegion'
 import { useGroupBot, useMyBot } from '../chat/useGroupBots'
 import { BotContactCard } from './BotContactCard'
 import { Unknown } from '../ui/Unknown'
@@ -8,7 +10,6 @@ import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerAgentsCatalog'
-import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
 import { rendererLogger } from '../../lib/log'
 import { useContactsStore } from '../../store/contactsContext'
 import { agentContactPresentation, useShownAgentContactStatus } from '../contactAgentTone'
@@ -93,6 +94,7 @@ function HumanDetail({
 }) {
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
+  const region = useIpRegion(contact.id)
 
   return (
     <>
@@ -123,6 +125,7 @@ function HumanDetail({
         <PersonAliasField contact={contact} />
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
+        {region ? <FieldRow label={region.label} value={region.value} /> : null}
       </FieldList>
 
       <CommonGroups
@@ -173,7 +176,7 @@ function AgentDetailPage({
     setDesiredStatusFailed(false)
     try {
       const next = desiredStatus === 'offline' ? 'online' : 'offline'
-      await commitManualAgentDesiredStatus(profile, next, () => onSetAgentDesiredStatus(contact.id, next))
+      await onSetAgentDesiredStatus(contact.id, next)
     } catch (error) {
       rendererLogger('agents/pause').error({ error }, 'pause agent failed')
       setDesiredStatusFailed(true)
@@ -279,6 +282,7 @@ export function ContactDetail({
         mobile
         title={title}
         leading={<PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} phonePage />}
+        actions={contact ? <PersonSafetyMenu person={{ id: contact.id, name: displayName(contact), ownerUserId: contact.owner_user_id }} /> : undefined}
       />
 
       {contact ? (

@@ -1,4 +1,5 @@
 import { EyeOff } from '@/lib/icons'
+import { reportMessageAction } from '../safety/reportRequest'
 import { notifyCopied } from '@/lib/copyFeedback'
 import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -191,6 +192,7 @@ export const MessageBubble = memo(function MessageBubble({
       ...fileActions,
       onDelete: () => { onDelete(msg.id); close() },
       onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
+      onReport: reportMessageAction(msg, avatarName, close),
       onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
     }
   }

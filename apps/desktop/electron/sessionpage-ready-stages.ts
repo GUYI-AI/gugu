@@ -45,7 +45,6 @@ import type { createAppGatewayRuntimeHost } from './app-gateway-runtime-host'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type Account = ReturnType<typeof createAccountAuth>
-type Closure = Parameters<typeof createDesktopSessionAdmission>[0]['desktopClosureHost']
 type PasswordVault = Parameters<typeof installDesktopPasswordVaultHost>[0]
 type Identity = Parameters<typeof installDesktopSessionIdentity>[0]
 type FirstTurn = Parameters<typeof createLandChatPageFirstTurn>[0]
@@ -78,7 +77,8 @@ interface SessionReadyState {
 interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   'crossMachine' | 'deviceActionCaller' | 'deviceActionsRuntime' | 'getSessionpageLocalDelivery' | 'localSessionPeers'> {
   state: SessionReadyState
-  SERVER_MODE: boolean
+  /** main.ts `const ACCOUNT_HELD`. */
+  ACCOUNT_HELD: boolean
   accountId: Account['accountId']
   readAuth: Account['auth']
   desktopAuthProvider: Account['provider']
@@ -90,7 +90,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   ensureSessionpageSessionReady: Parameters<typeof installCrossMachineSessionHost>[0]['ensureSessionpageSessionReady']
   kickInboxForAgent: Parameters<typeof subscribeToLocalSessionStatus>[1]
   settleSessionLifeSources: Parameters<typeof installSessionLifeSourceHost>[1]
-  desktopClosureHost: () => ReturnType<Closure> & { isSealed(owner: string): Promise<boolean> }
+  desktopClosureHost: () => { isSealed(owner: string): Promise<boolean> }
   appPresence: PasswordVault['appPresence']
   notifyPasswordVault: PasswordVault['notify']
   tellRenamedAgentsSession: Identity['tellRenamedAgentsSession']
@@ -113,27 +113,26 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   refreshPlatformCredentials: () => void
   watchSessionLifeBoot: (boot: Promise<void>) => void
   liveTmuxSessionIds: Parameters<typeof restorePlatformRelaySessions>[0]['liveSessions']
-  rendererAccountKnown: Promise<void>
   startSessionpageAgentRehydration: (rehydration: Promise<void>) => void
   fatalSessionpageBoot: (error: unknown) => void
   reportMissingProject: Parameters<typeof createDesktopSessionTuiHostContext>[0]['reportMissingProject']
   bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
-    'SERVER_MODE' | 'emdash' | 'authProvider' |
+    'emdash' | 'authProvider' |
     'bootOwnerWithin' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   const {
-    state, SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
+    state, ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
     getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
     notifyAgentRenamed, revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
     integrationMcp, currentAppGatewayHost, appActionsFor, runLocalSessionAction, sessionSocialBridge,
     loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
-    watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds, rendererAccountKnown,
+    watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
 
@@ -149,7 +148,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       crossMachine,
       crossMachineRequester: () => state.crossMachineRequester,
       mainWindow: () => state.mainWindow,
-      SERVER_MODE,
       desktopClosureBootReady: () => state.desktopClosureBootReady,
       isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
       deviceActionsRuntime,
@@ -162,6 +160,10 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     installOtherMachines({ emdash, readAuth, crossMachine })
     installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
     installPasswordVault(emdash)
+    // Closing an account needs no session host here: the accounts' own processes hold the sessions.
+    state.desktopClosureBootReady = true
+    desktopClosureReady.resolve()
+    resumeAccountClosureV2()
   }
 
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
@@ -233,12 +235,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     state.watchOwnerConnections = ownerConnections.watch
     emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { sessionDatabaseReaders?.stop(); ownerConnections.dispose() })
-    emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission({
-      serverMode: SERVER_MODE,
-      accountId,
-      bootReady: () => state.desktopClosureBootReady,
-      desktopClosureHost,
-    }))
+    emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission(ACCOUNT_HELD))
     // 退役助理的项目登记清理(desktop-project-host)。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)
@@ -310,9 +307,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // conversationId 为 null = 运行时整个没了,把 Chat UI 这一批全结清(终端会话那批的进程还活着,
     // 一起撤会把它们打成每轮 401)。
     emdash.setEmdashPlatformRelease((sessionId, expectedAccessSessionId) =>
-      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId),
-      (sessionId, generation) => sessionpagePlatformHooks.releaseForClosure?.(sessionId, generation)
-        ?? Promise.reject(new Error('Platform closure release unavailable')))
+      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId))
     emdash.setEmdashPlatformCheckpoint((sessionId) => sessionpagePlatformHooks.checkpoint(sessionId))
     const sessionTuiHostContext = createDesktopSessionTuiHostContext({
       emdash,
@@ -399,7 +394,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     void emdashBoot.catch(() => undefined)
       .then(() => restorePlatformRelaySessions({
         authProvider: desktopAuthProvider(), liveSessions: liveTmuxSessionIds, bootTasks: emdash.sessionBootTasks,
-        desktopAuthKnown: SERVER_MODE ? undefined : rendererAccountKnown,
       }))
       .catch((error: unknown) => createLogger('stable-endpoint').error({ err: error }, '认回重启前的平台会话失败'))
     // The same for sessions on the user's own models: after boot, because every request reads the database.
@@ -420,7 +414,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, bootOwnerWithin, getSessionpageAuth,
+        emdash, bootOwnerWithin, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

@@ -23,6 +23,8 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { nameClampClass, profileCardStyles as styles } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
 import { AliasInput } from './AliasInput'
+import { PersonSafetyMenu } from '../safety/PersonSafetyMenu'
+import { useIpRegion } from '../safety/useIpRegion'
 
 
 
@@ -58,7 +60,8 @@ function AgentProfileCard({
   const { tone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199 收回着 ≠ 不在线
   const hasOwnedActions = Boolean(onSwitchToChat || onDetails)
   return (
-    <div className={styles.card}>
+    <div className={cn(styles.card, 'relative')}>
+      <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: contact.id, name: shownName, ownerUserId: contact.owner_user_id }} />
       <div className={avatarClass()}>
         <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={96} isAgent />
       </div>
@@ -114,6 +117,7 @@ function AgentProfileCard({
 export function PersonAliasField({ contact }: { contact: ContactUser }) {
   const { t } = useTranslation('contacts')
   const { updateContactAlias } = useContactsStore()
+  if (contact.alias === undefined) return null
   return (
     <label className={styles.aliasRow}>
       <span className={styles.aliasLabel}>{t('profile.alias')}</span>
@@ -135,8 +139,10 @@ export function PersonContactProfileCard({
 }) {
   const { t } = useTranslation('contacts')
   const hasAlias = Boolean(contact.alias?.trim())
+  const region = useIpRegion(contact.id)
   return (
-    <div className={styles.card}>
+    <div className={cn(styles.card, 'relative')}>
+      <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: contact.id, name: displayName(contact) }} />
       <div className={avatarClass()}>
         <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={96} isAgent={false} />
       </div>
@@ -155,6 +161,12 @@ export function PersonContactProfileCard({
           <CopyValue value={String(contact.gugu_number)} message={t('common.copiedGuguNumber')} />
         )}
       </div>
+      {region ? (
+        <div className={styles.guguNumber}>
+          <span className={styles.guguNumberLabel}>{region.label}</span>
+          <span>{region.value}</span>
+        </div>
+      ) : null}
       <PersonAliasField contact={contact} />
       <div className={styles.actions}>
         <ProfileCardAction icon={MessageCircle} label={t('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton} onClick={onSwitchToChat} />

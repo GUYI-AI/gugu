@@ -21,8 +21,8 @@ import { ContactsSelectionBar } from './contacts/ContactsSelectionBar'
 import { GroupChatDetailPane } from './contacts/GroupChatDetailPane'
 import { sortGroupsByActivity } from './contacts/groupRowFacts'
 import { useToast } from './toastContext'
-import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
-import { isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
+import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { useDirectorySelection } from './contacts/useDirectorySelection'
 import { chatService } from '../lib/chat'
 import type { QrScanRoute } from '../lib/qrScanRoute'
 import { AgentContactProfileCard, PersonContactProfileCard } from './contacts/ContactProfileCard'
@@ -131,8 +131,8 @@ export const ContactsPanel = memo(function ContactsPanel({
   const [rightPane, setRightPane] = useState<RightPane>('section')
   const [query, setQuery] = useState('')
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null)
-  const [contactSelectionMode, setContactSelectionMode] = useState(false)
-  const [selectedContactIds, setSelectedContactIds] = useState<Set<string>>(new Set())
+  const selection = useDirectorySelection(contacts, groupChats)
+  const { active: contactSelectionMode, ids: selectedContactIds, toggleContact: toggleContactSelection, finish: finishContactSelectionMode } = selection
   const [showGroupModal, setShowGroupModal] = useState(false) // #2118 — 空群组分区「创建群聊」CTA 开建群弹窗
   // @@@scan-seed (#537-A) - a contact scan routes the 咕咕号 into NewFriendsPanel's search; the token
   // forces a re-search even when the same code is scanned twice. Group scans use `query` directly.
@@ -144,7 +144,7 @@ export const ContactsPanel = memo(function ContactsPanel({
 
   const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
   const agentContacts = useMemo(() => myAgents(contacts, user?.id), [contacts, user?.id])
-  // 桌面左栏点中的分组(设备 / 个人 / 群组);null = 第一组。
+  // 桌面左栏点中的分组(设备 / 个人 / 群聊 / 我的分组);null = 第一组。
   const [selectedSectionKey, setSelectedSectionKey] = useState<string | null>(null)
   const getContactRemoveLabel = (contact: ContactUser) =>
     isOwnedAgent(contact, user?.id)
@@ -258,20 +258,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     setSelectedSectionKey(sections.find((s) => s.agents.some((c) => c.id === contact.id) || s.people.some((c) => c.id === contact.id))?.key ?? null)
   }, [contacts, externalContactId, sharedGroupAgents, sections])
 
-  useEffect(() => {
-    if (selectedContactIds.size === 0) return
-    const liveIds = new Set(contacts.map((contact) => contact.id))
-    setSelectedContactIds((current) => {
-      const next = new Set([...current].filter((id) => liveIds.has(id)))
-      return next.size === current.size ? current : next
-    })
-  }, [contacts, selectedContactIds.size])
-
   const closeDetail = useCallback(() => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }, [])
-  const finishContactSelectionMode = useCallback(() => {
-    setContactSelectionMode(false)
-    setSelectedContactIds(new Set())
-  }, [])
   const selectNewFriends = useCallback(() => {
     setQuery('')
     closeDetail()
@@ -312,21 +299,10 @@ export const ContactsPanel = memo(function ContactsPanel({
   // @@@cpane-modals — modal state for the desktop cpane action buttons
   const [addFriendMode, setAddFriendMode] = useState<'contact' | 'group'>('contact')
 
-  const toggleContactSelection = (contact: ContactUser) => {
-    if (contact.type === 'agent' && (!hasProfile(contact) || isCloudAgentMarked(contact))) return
-    setSelectedContactIds((current) => {
-      const next = new Set(current)
-      if (next.has(contact.id)) next.delete(contact.id)
-      else next.add(contact.id)
-      return next
-    })
-  }
-
   // 进多选留在原处:开着的详情、选中的分组都不动;只有从「新的请求」/ 加人页进来时回到分组(那两页没有可勾的人)。
   const enterContactSelectionMode = () => {
     setRightPane('section')
-    setContactSelectionMode(true)
-    setSelectedContactIds(new Set())
+    selection.enter()
   }
 
   const handleRemoveContact = async (contact: ContactUser) => {
@@ -345,7 +321,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     }
   }
 
-  const groupModal = <CreateGroupChatSheet open={showGroupModal} initialSelectedIds={[...selectedContactIds]} onClose={() => setShowGroupModal(false)}
+  const groupModal = <CreateGroupChatSheet open={showGroupModal} initialSelectedIds={selection.invitees} onClose={() => setShowGroupModal(false)}
     onCreated={() => {
       setShowGroupModal(false)
       finishContactSelectionMode()
@@ -355,10 +331,10 @@ export const ContactsPanel = memo(function ContactsPanel({
       joinToken={groupInviteJoin.joinToken} onClose={() => setGroupInviteJoin(null)} />
   ) : null
 
-  // 桌面搜索:框在左栏,结果铺在右边;点开一条 = 切到它所在的分组、选中它(开抽屉)。多选建群时点人 = 勾选。
+  // 桌面搜索:框在左栏,结果铺在右边;点开一条 = 切到它所在的分组、选中它(开抽屉)。多选时点人或群聊 = 勾选。
   const search = useDesktopContactSearch({
     query, onQuery: setQuery, sections, people: humanContacts, agents: agentContacts, groups: groupChats,
-    pick: contactSelectionMode ? { ids: selectedContactIds, can: (c) => c.type !== 'agent' || c.owner_user_id === user?.id, onToggle: toggleContactSelection } : undefined,
+    pick: contactSelectionMode ? { ids: selectedContactIds, can: (c) => c.type !== 'agent' || c.owner_user_id === user?.id, onToggle: toggleContactSelection, onGroup: selection.toggleGroup } : undefined,
     onOpenContact: (c, key) => {
       setSelectedSectionKey(key); setSelectedContactId(c.id); setSelectedSidebarGroupId(null); setRightPane('section')
     },
@@ -377,8 +353,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     },
     onToggleContact: toggleContactSelection,
     onSelectGroup: (g) => {
-      setContactSelectionMode(false)
-      setSelectedContactIds(new Set())
+      if (contactSelectionMode) return selection.toggleGroup(g)
       setSelectedSidebarGroupId(g.id)
       setSelectedContactId(null)
       setRightPane('section')
@@ -391,8 +366,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   }
   const selectAddFriendDesktop = (mode: 'contact' | 'group', seed?: string) => {
     setAddFriendMode(mode)
-    setContactSelectionMode(false)
-    setSelectedContactIds(new Set())
+    finishContactSelectionMode()
     setRightPane('add_friend')
     setSelectedContactId(null)
     setSelectedSidebarGroupId(null)
@@ -461,7 +435,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         onSelectAddFriend={selectAddFriendDesktop}
       />
       <ContactsSelectionBar open={contactSelectionMode} contacts={contacts} selectedIds={selectedContactIds} ownerId={user?.id} archive={removeOwnedAgent}
-        onSelectionChange={(left) => left.size ? setSelectedContactIds(left) : finishContactSelectionMode()} onCreateGroupFromSelection={() => setShowGroupModal(true)}>
+        members={selection.members} canInvite={selection.invitees.length === selectedContactIds.size} onSelectionChange={selection.change} onCreateGroupFromSelection={() => setShowGroupModal(true)}>
         {cpaneRight}
       </ContactsSelectionBar>
       {groupModal}

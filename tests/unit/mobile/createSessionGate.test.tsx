@@ -186,13 +186,12 @@ describe('phone first-send host readiness', () => {
   function seedExperts() {
     const key = mobileCreationDraftKey('create-gate-owner')
     const copy: Expert = {
-      id: 'copy-id', name: 'Reviewer', kind: 'expert', profession: 'Reviewer', category: 'engineering', description: '', tags: [],
-      quickPrompts: ['Review this change'], summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: false,
+      id: 'copy-id', name: 'Reviewer', profession: 'Reviewer', category: 'engineering', description: '', tags: [],
+      quickPrompts: ['Review this change'], summary: null, avatar: null, mine: false,
       marketId: 'reviewer', installedVersion: '1.0.0', market: null, localized: {},
     }
     const writer: Expert = { ...copy, id: 'mine', name: 'Writer', tags: ['blog'], mine: true, marketId: null, installedVersion: null }
-    const team: Expert = { ...writer, kind: 'team', id: 'team', name: 'Review team' }
-    const experts = [writer, team, copy]
+    const experts = [writer, copy]
     expertCatalog.set([], { experts, byId: Object.fromEntries(experts.map(row => [row.id, row])), usedAt: { [copy.id]: '2026-12-01T00:00:00Z' } })
     onTestFinished(() => expertChoices.clear())
     return { key, copy }

@@ -16,14 +16,14 @@ import { observe } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { useCreateSessionCallback, type CreatedSession, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
+import type { Expert } from '@/lib/experts';
+import { useCreateSessionCallback, type CreatedSession } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
 import { Unknown } from '@/components/ui/Unknown';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
 import { InitialSessionField, type ComposerVerbLook } from '@renderer/features/sessions/session-config/initial-session-field';
-import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
 import { useInitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
@@ -86,7 +86,6 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   preferredProvider,
   tourTask,
   tourHasNoUsableProvider,
-  sendWithoutProject,
   expert,
   askFolder,
   composerRef,
@@ -134,13 +133,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   /** One real group-tour composer, never a saved preference. */
   tourTask?: ProductTourTask;
   tourHasNoUsableProvider?: boolean;
-  /**
-   * #2569 这一框发的时候还没有项目(专家团队交接):按发送交给它 —— 它先把项目建出来,再把这一句交给那个项目的新任务框,
-   * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
-   */
-  sendWithoutProject?: (input: InitialSessionState) => void;
-  /** The expert the new agent carries, or the team it leads (AgentCreationBlock's expert chip). */
-  expert?: ExpertCreation | null;
+  /** The expert the new agent carries (AgentCreationBlock's expert chip). */
+  expert?: Expert | null;
   /**
    * No folder chosen yet (every Agent is born with one): send stays pressable, and pressing it asks for the folder here;
    * true = one was chosen, and the turn goes as soon as this box can send. A cancel sends nothing and says nothing.
@@ -187,10 +181,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       resetPromptOnProjectChange: false,
       rememberConfiguration: !tourTask,
       ...(preferredProvider ? { preferredProvider } : {}),
-      // 专家团队交接的第一句也是要派进群的任务:照派进群的规矩判。
-      dispatchesToChat: Boolean(agentCardChatId || sendWithoutProject),
+      dispatchesToChat: Boolean(agentCardChatId),
       draft,
-      remoteInstall: { machine, showNote: !blocked && !blockReason && !sendWithoutProject },
+      remoteInstall: { machine, showNote: !blocked && !blockReason },
     }
   );
   // #7199 目标是一台睡着的云电脑:开始输入才叫醒它(光打开新建框 ❌ 叫醒)。
@@ -245,7 +238,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     !initialSession.providerError &&
     !initialSession.engineOutdated &&
     hasTurnContent;
-  const canSend = (sendWithoutProject ? Boolean(initialSession.provider) : canCreate) && unblocked && !askFolder;
+  const canSend = canCreate && unblocked && !askFolder;
   // With no folder there is no project to create in yet (canCreate needs one): words and an agent are enough to ask.
   const canAsk = Boolean(askFolder) && Boolean(initialSession.provider) && unblocked;
   // A send that asked for the folder goes once the folder is in: the press already happened.
@@ -253,11 +246,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   useEffect(() => {
     if (!sendWhenFolderChosen || !canSend) return;
     setSendWhenFolderChosen(false);
-    if (sendWithoutProject) sendWithoutProject(initialSession); else handleCreateSession();
-  }, [sendWhenFolderChosen, canSend, handleCreateSession, sendWithoutProject, initialSession]);
-  // #2569 交过来的那一句(专家团队交接的第一句)人已经按过发送了:这一框一能发就替他发一次。只一次 —— 没成就和任何首句一样,
-  // 原因写在框下、话留在框里,等他再按。还没有项目的框(交接发起框)❌ 替他发:交出去之后它可能还挂着一拍,
-  // 这一格已经挪给项目的框了,在这里发只会没项目可建、把「一能发就发」用掉。
+    handleCreateSession();
+  }, [sendWhenFolderChosen, canSend, handleCreateSession]);
+  // #2569 第一屏卡片放进来的话,人按卡片时就是要发:这一框一能发就替他发一次。只一次 —— 没成就和任何首句一样,
+  // 原因写在框下、话留在框里,等他再按。
   const handoff = draft?.handoff;
   // A first-screen card's words (`words`) that cannot be sent as things stand stop waiting, so the card stops turning
   // and can be pressed again: the words stay in the box, under what says why.
@@ -267,13 +259,12 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     if (cannotSend && handoff?.words !== undefined && handoff.sendWhenReady) draft?.holdCardSend();
   }, [cannotSend, draft, handoff]);
   useEffect(() => {
-    if (sendWithoutProject || !draft || !handoff?.sendWhenReady || !canSend) return;
+    if (!draft || !handoff?.sendWhenReady || !canSend) return;
     draft.setHandoff({ ...handoff, sendWhenReady: false });
     handleCreateSession();
-  }, [sendWithoutProject, draft, handoff, canSend, handleCreateSession]);
-  // The folder comes first: a send without one (a team's hand-over included) asks for it, then goes.
+  }, [draft, handoff, canSend, handleCreateSession]);
+  // The folder comes first: a send without one asks for it, then goes.
   const submit = askFolder ? () => { if (canAsk) void askFolder().then(setSendWhenFolderChosen); }
-    : sendWithoutProject ? () => { if (canSend) sendWithoutProject(initialSession); }
     : handleCreateSession;
 
   // 外层 wrapper 不画描边/圆角/底色(见 session-composer-styles.ts 的 sessionComposerFrameClassName):

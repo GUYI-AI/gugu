@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileSha256, openedCopy, publishOpenedCopy, rememberSave } from './openedFile'
 import { readCachedDeviceId } from '@gugu/core/cloud/deviceRuntime'
-import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf, settleDeviceUpload, withUploadedAttachment, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
+import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf, previewOffered, settleDeviceUpload, withUploadedAttachment, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
@@ -367,7 +367,10 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   const forgetAccount = (accountId: string) => forgetFileRevisions(deps.home, accountId)
   const sshHandlers: DeviceRpcHandlers = { [PROJECT_FILE_READ]: async (payload, ctx) => ({ result: await read(payload as Parameters<typeof read>[0], ctx.request.user_id) }) }
   const publish = createProjectFilePublisher({ identity, store, rpc: deps.rpc, env: deps.env,
-    preview: async (original, contentType, sha256) => offerImagePreviewOf(await endpoint(), original, contentType, sha256, (await identity()).accountId),
+    preview: async (original, contentType, sha256) => {
+      offerImagePreviewOf(await endpoint(), original, contentType, sha256, (await identity()).accountId)
+      await previewOffered(sha256)
+    },
     // Read at each send, never cached: a change in Settings applies to the next file. A server knows how it is reached
     // (connect-via.json in its account directory); a desktop has none and uploads by default.
     async uploads() {

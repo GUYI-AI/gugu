@@ -322,8 +322,7 @@ export default defineConfig({
           // another project includes (collectRest below adds their includes to this exclude). A test placed outside
           // every other project's directories therefore still runs here, instead of being collected by nothing.
           // tests/unit/scripts thus goes to `tooling`, tests/contract to `supabase-contract`, tests/integration to
-          // `gugu-integration`. A file another project includes but excludes by name stays uncollected: that is the
-          // named exclusion (session-main's local-pty.integration.test.ts).
+          // `gugu-integration`. A file another project includes but excludes by name stays uncollected.
           include: ['**/*.test.{ts,tsx}'],
           // Dependencies and hidden directories (nested worktrees, caches) are not this repository's tests.
           exclude: ['**/node_modules/**', '**/.*/**'],
@@ -426,10 +425,6 @@ export default defineConfig({
             'apps/desktop/electron/session/main/db/tests/migrations/**',
             'apps/desktop/electron/session/main/core/**/*.db.test.ts',
             'apps/desktop/electron/session/main/db/*.db.test.ts',
-            // 要真起 node-pty 进程 → `posix_spawnp failed`,macOS 真机同样复现。根因(2026-09-29 mac1):pnpm install
-            // 出来的 node-pty prebuilds/<平台>/spawn-helper 是 0644(打包走 rebuild:native 从源码编,build-gugu-server
-            // 显式 chmod,都绕开了它);给它 x 之后这个文件 3/3 绿。要收进来得先让测试环境有可执行的 helper。
-            'apps/desktop/electron/session/main/core/pty/local-pty.integration.test.ts',
           ],
         },
       },

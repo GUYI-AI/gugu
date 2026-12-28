@@ -1,12 +1,14 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
+import { canonicalPath } from '@gugu/session-core/files';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import { sessions } from '@main/db/schema';
+import { sessions, workspaces } from '@main/db/schema';
 import { setSessionHostCopy } from '@main/core/host-copy';
+import { migrateCanonicalPaths } from '@main/core/projects/operations/migrate-canonical-paths';
 import { hostCatalog } from '../../../../../shared/host-localization';
 import { setSessionNamer } from './session-name';
 
@@ -14,8 +16,6 @@ setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
 // Whether a session runs in the sandbox is decided when it is created and kept in its row, on every way to make one.
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
-  /** The harness's switch in Agents settings, per harness. */
-  on: new Set<string>(),
   /** Harnesses tried in the sandbox. */
   tried: new Set<string>(),
   provision: vi.fn(async () => ({ guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve() })),
@@ -39,7 +39,6 @@ vi.mock('@main/core/agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp
 vi.mock('@main/core/agents/plugin-registry', () => ({ getPlugin: (id: string) => ({
   metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'], given: () => ['/given'] } : undefined } },
 }) }));
-vi.mock('@main/core/agents/agent-spawn-env', () => ({ readProviderSettings: async (id: string) => ({ sandbox: mocks.on.has(id) || undefined }) }));
 
 const { createSessionStartingNow } = await import('./operations/createSession');
 const { attachAgentToSession } = await import('./attach-agent-to-session');
@@ -48,7 +47,6 @@ let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   fixture = await openFixture('empty');
   mocks.db = fixture.db;
-  mocks.on.clear();
   mocks.tried = new Set(['claude', 'codex']);
   mocks.provision.mockClear();
   vi.spyOn(process, 'getuid').mockReturnValue(1000);
@@ -78,22 +76,11 @@ const create = ({ provider = 'claude', type = 'acp', sandbox, by, under }: Ask) 
 const marked = async (id = 'made') => (await fixture.db.select().from(sessions).where(eq(sessions.id, id)))[0]?.config?.sandbox;
 
 describe('a new session', () => {
-  it('runs as its harness\'s switch says, and keeps that when the switch changes', async () => {
-    mocks.on.add('claude');
-    expect(await create({})).toMatchObject({ success: true });
-    expect(await marked()).toBe(true);
-    const { sessionSandboxed } = await import('../acp/sandbox-plan');
-    mocks.on.clear();
-    expect(await sessionSandboxed('made')).toBe(true);
-    // One created before the field existed, or with the switch off, stays out when it is turned on.
-    mocks.on.add('claude');
-    expect(await sessionSandboxed('open')).toBe(false);
-  });
-
-  it.each([[false, true, undefined], [true, false, true]] as const)('asked %s over a switch at %s', async (sandbox, on, kept) => {
-    if (on) mocks.on.add('claude');
+  it.each([[true, true], [false, undefined], [undefined, undefined]] as const)('asked %s, keeps that with it', async (sandbox, kept) => {
     expect(await create({ sandbox })).toMatchObject({ success: true });
     expect(await marked()).toBe(kept);
+    const { sessionSandboxed } = await import('../acp/sandbox-plan');
+    expect(await sessionSandboxed('made')).toBe(kept === true);
   });
 
   it.each([
@@ -122,35 +109,17 @@ describe('a new session', () => {
     expect(await create({})).toMatchObject({ success: true });
   });
 
-  it('a terminal with the switch on is refused, and says where the switch is', async () => {
-    mocks.on.add('claude');
-    expect(await create({ type: 'pty' })).toMatchObject({ success: false, error: { message: expect.stringContaining('市场 → 智能体 → 高级') } });
+  it('that asks to be a sandboxed terminal is refused', async () => {
+    expect(await create({ type: 'pty', sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('终端还不支持沙盒') } });
   });
 });
 
 const attach = (origin: object, more: object = {}) => attachAgentToSession({
   id: 'made', projectId: 'project-1', workspaceId: 'workspace-1', provider: 'claude', runtime: 'acp', origin, ...more } as never);
 
-it.each([['boxed', false, true], ['open', true, undefined]] as const)('a fork of %s runs as its source, whatever the switch (%s) says', async (source, on, kept) => {
-  if (on) mocks.on.add('claude');
+it.each([['boxed', true], ['open', undefined]] as const)('a fork of %s runs as its source', async (source, kept) => {
   await attach({ kind: 'fork', forkedFrom: { sessionId: source } }, { forkFromProviderSessionId: 'native' });
   expect(await marked()).toBe(kept);
-});
-
-it('an imported session is not in the sandbox, whatever the switch says: its records are where a sandbox does not read', async () => {
-  mocks.on.add('claude');
-  expect(await createSessionStartingNow({
-    projectId: 'project-1', workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId: 'workspace-1' } },
-    sessionConfig: { version: '1', name: 'Old', initialSession: { id: 'made', provider: 'claude', title: 'Old', type: 'acp',
-      origin: { kind: 'import', providerSessionId: 'old-native', recordPath: '/home/p/.claude/projects/x/old-native.jsonl' } } },
-  } as never)).toMatchObject({ success: true });
-  expect(await marked()).toBeUndefined();
-});
-
-it('an agent created with its own identity (agent.create) follows the switch', async () => {
-  mocks.on.add('claude');
-  await attach({ kind: 'resident' });
-  expect(await marked()).toBe(true);
 });
 
 describe('what a sandboxed start may write', () => {
@@ -173,10 +142,22 @@ describe('what a sandboxed start may write', () => {
   it('is the project, the session\'s own config folder and a temp folder: never the config folder other sessions use', async () => {
     const { sandbox, configRootEnv } = await start({});
     expect(sandbox.write).toEqual([cwd, own('boxed'), sandbox.tmp]);
+    expect(sandbox.denyWrite).toEqual(['.gugu.json', '.emdash.json'].map((name) => join(cwd, name)).concat(join(own('boxed'), '.kept')));
     expect(configRootEnv).toEqual({ CODEX_HOME: own('boxed') });
     expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
+  });
+
+  it('is refused where the session\'s folder has become a link to somewhere else, after a restart too', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    await mkdir(elsewhere);
+    await mocks.db!.insert(workspaces).values({ id: 'swapped', type: 'local', kind: 'path', location: 'local', path: canonicalPath(cwd) });
+    await rm(cwd, { recursive: true });
+    await symlink(elsewhere, cwd);
+    migrateCanonicalPaths(join(root, 'record.json'));
+    const [recorded] = await mocks.db!.select().from(workspaces).where(eq(workspaces.id, 'swapped'));
+    await expect(start({ cwd: recorded!.path })).rejects.toThrow('现在指向了别处');
   });
 
   it('reads of what Gugu wrote only what is this start\'s', async () => {

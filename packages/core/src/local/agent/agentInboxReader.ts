@@ -1246,6 +1246,8 @@ function failureErrorText(completionError: unknown): string | undefined {
 
 /** 受理后那一轮失败的原因,按上游的错误说。没受理的(notAdmitted / deliveryRejected / outcomeUnknown)由调用处按阶段直接给。 */
 function failureReason(completionError: unknown): AgentFailureReason {
+  // The runtime's own finding, for words that do not say it (claude's).
+  if ((completionError as { code?: unknown } | null)?.code === 'credits_exhausted') return 'creditsQuota'
   return agentFailureReason(errorText(completionError)) ?? 'generic'
 }
 

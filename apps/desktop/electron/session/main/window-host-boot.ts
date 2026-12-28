@@ -1,4 +1,4 @@
-// @@@window-host — with accounts in their own processes (GUGU_ACCOUNT_PROCESS_MODE=1) the window boots no session host:
+// @@@window-host — the window boots no session host:
 // it answers only the requests account-process-routes.ts gives the window (its dialogs, shell, clipboard, windows, web
 // views, port forwards, previews). Everything else the page asks goes to the account's process over the local link.
 import { BrowserWindow, MessageChannelMain, type IpcMain } from 'electron';

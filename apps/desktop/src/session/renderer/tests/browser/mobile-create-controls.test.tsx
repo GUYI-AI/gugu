@@ -113,3 +113,17 @@ it('the session editor stays in place when controls respond to focus', async () 
   await until('controls return after blur', () => !row.hasAttribute('hidden'))
   expect(input.getBoundingClientRect().top).toBe(top)
 })
+
+it('a new Agent of a harness tried in the sandbox has it in its sheet, off until switched on', async () => {
+  const [codex] = options.harnesses
+  codex!.sandbox = true
+  try {
+    await mount('light')
+    act(() => openSheet.current!())
+    const toggle = () => document.querySelector<HTMLElement>('[data-testid="phone-sandbox-option"] [role="switch"]')
+    await until('sandbox choice in the sheet', () => !!toggle())
+    expect(toggle()!.getAttribute('aria-checked')).toBe('false')
+    await page.elementLocator(toggle()!).click()
+    await until('sandbox on', () => toggle()?.getAttribute('aria-checked') === 'true')
+  } finally { delete codex!.sandbox }
+})

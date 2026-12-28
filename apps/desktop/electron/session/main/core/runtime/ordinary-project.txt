@@ -2,6 +2,7 @@
 <root>/project | add | -- | a.txt
 <root>/project | add | -A
 <root>/project | branch | -a | --format=%(refname)|%(refname:short)|%(upstream:short)|%(upstream:track)|%(objectname)
+<root>/project | cat-file | --batch
 <root>/project | commit | -m | two
 <root>/project | diff | --numstat | -z
 <root>/project | diff | --numstat | -z | --cached

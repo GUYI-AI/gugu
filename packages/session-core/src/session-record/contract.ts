@@ -1066,6 +1066,8 @@ export type SessionpageHarnessOption = {
    * 空数组 = 这家没声明档位,界面不摆,会话用它自己的默认。
    */
   permissionModes: SessionpagePermissionMode[];
+  /** A new chat of it can be put in the sandbox on that computer. */
+  sandbox?: boolean;
   /**
    * 手机端读得了这家的会话吗:宿主 `locate.ts` 的记录格式表里有它,或它给通用展示(记录就是咕咕自己的日志)。
    * 装了、也能起,但只有终端展示、读侧又不认它的记录格式 ⇒ 从手机建出来的会话手机上打不开。
@@ -1294,6 +1296,8 @@ export type SessionpageSessionCreateRequest = {
    * 不给 = harness 自己的默认。机器端按 spawn 同一套规则解释，❌ 平台 id 不在目录里不会降级成 BYOK。
    */
   model?: string;
+  /** Run it in the sandbox; absent = not. */
+  sandbox?: boolean;
   /** 第一句话。空的不建 —— 一条没有开场白的会话建出来就是个空壳。 */
   prompt: string;
   /**

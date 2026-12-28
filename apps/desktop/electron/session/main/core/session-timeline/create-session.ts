@@ -152,6 +152,7 @@ export async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
       watchable: sessionRecordHarnessForProvider(agent.id) !== null || sessionViews.includes('general'),
       sessionViews,
       permissionModes: declaredPermissionModes(agent),
+      sandbox: agent.capabilities.sandbox === true,
     };
   });
 }
@@ -633,6 +634,7 @@ async function createSessionSteps(
           model,
           effort,
           ...(request.fastMode !== undefined ? { fastMode: request.fastMode } : {}),
+          sandbox: request.sandbox,
           ...(platformModel !== undefined ? { platformModel } : {}),
           startupOrigin: 'session-page',
         }),

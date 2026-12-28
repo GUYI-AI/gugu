@@ -59,7 +59,7 @@ export type WindowCapabilities = {
 }
 export type WindowCapability = keyof WindowCapabilities
 
-export type WindowAnswer<K extends WindowCapability> = {
+type WindowAnswer<K extends WindowCapability> = {
   /** `account` is the one the link names, never one a question says; the link let through only the shown one. */
   answer(ask: WindowCapabilities[K]['ask'], account: string): WindowCapabilities[K]['answer'] | Promise<WindowCapabilities[K]['answer']>
   /** The link to that account's process is lost: what the window holds or does for it ends. `null`: nothing outlives a question. */

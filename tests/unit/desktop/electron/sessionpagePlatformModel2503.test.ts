@@ -141,7 +141,6 @@ const {
   withPlatformDeclaration,
   reissueExpiredPlatformModelForSession,
   releasePlatformModelForSession,
-  releasePlatformModelForClosure,
   clearPlatformClosureProofsForTest,
   releasePlatformModelsAtExit,
   classifyCredentialIssueFailure,
@@ -235,7 +234,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     // The edition's side of the seam: the payer check now fails, and the edition calls that failure a stop.
     const verify = vi.spyOn(edition.funding, 'verify').mockRejectedValue(new Error('no credit left'))
     const stop = vi.spyOn(edition.funding, 'stop').mockReturnValue({ reason: 'team-credits-exhausted', reasonCode: 'credits_exhausted', message: () => 'The team has no credits left' })
-    const delivered: Array<[string, { code: string; said: string } | null]> = []
+    const delivered: unknown[] = []
     configurePlatformCredentialRefusalSink(async (sessionId, refusal) => {
       await new Promise(resolve => setTimeout(resolve, 20))
       delivered.push([sessionId, refusal])
@@ -554,69 +553,6 @@ describe('#2503 session-page sessions carry the designated model', () => {
       stop.mockRestore()
       vi.useRealTimers()
       await releasePlatformModelForSession(SESSION)
-      upstream.closeAllConnections()
-      upstream.close()
-    }
-  })
-
-  it.each([true, false])('waits on a restored relay for the first desktop auth result (signed in: %s)', async (signedIn) => {
-    const dataDir = await mkdtemp(join(tmpdir(), 'gugu-relay-auth-boot-'))
-    const initialAuth = Promise.withResolvers<void>()
-    const first = Promise.withResolvers<'waiting' | 'issued'>()
-    const then = initialAuth.promise.then.bind(initialAuth.promise)
-    vi.spyOn(initialAuth.promise, 'then').mockImplementation((...args) => {
-      first.resolve('waiting')
-      return then(...args)
-    })
-    let authenticated = false
-    const restoringAuth = { getAuth: async () => authenticated ? { accessToken: 'test', userId: 'owner-1' } : null }
-    let forwarded = 0
-    const upstream = createServer((_req, res) => { forwarded++; res.end('{}') })
-    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
-    const relayUrl = 'http://127.0.0.1:' + (upstream.address() as { port: number }).port
-    const refuse = vi.fn(async () => undefined)
-    let send: Promise<Response> | undefined
-    try {
-      resetPlatformRelayPersistenceForTest()
-      configurePlatformRelayPersistence({ dataDir, log: createLogger('test') })
-      const liveSessions = async () => new Set([SESSION])
-      await restorePlatformRelaySessions({ authProvider, liveSessions })
-      agentOnThisSession()
-      platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'first', relayUrl)
-      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
-      resetPlatformRelayPersistenceForTest()
-      configurePlatformRelayPersistence({ dataDir, log: createLogger('test') })
-      configurePlatformCredentialRefusalSink(refuse)
-      const boot = { authProvider: restoringAuth, liveSessions, desktopAuthKnown: initialAuth.promise }
-      expect((await restorePlatformRelaySessions(boot)).restored).toEqual([SESSION])
-      issuePlatformModelAccess.mockClear().mockImplementation(async () => {
-        first.resolve('issued')
-        if (!await restoringAuth.getAuth()) throw new RuntimeAuthError('not signed in')
-        return replacementFor(relayUrl)
-      })
-      send = fetch(local!.baseUrl + '/responses', {
-        method: 'POST', headers: { authorization: 'Bearer ' + local!.apiKey, connection: 'close' }, body: '{}',
-      })
-      expect(await first.promise).toBe('waiting')
-      expect(issuePlatformModelAccess).not.toHaveBeenCalled()
-      expect(refuse).not.toHaveBeenCalled()
-      expect(forwarded).toBe(0)
-      authenticated = signedIn
-      initialAuth.resolve()
-      const response = await send
-      await response.text()
-      expect(issuePlatformModelAccess).toHaveBeenCalledOnce()
-      expect(response.status).toBe(signedIn ? 200 : 402)
-      expect(forwarded).toBe(signedIn ? 1 : 0)
-      if (signedIn) expect(refuse).not.toHaveBeenCalled()
-      else expect(refuse).toHaveBeenCalledWith(SESSION, { code: 'gugu-models:signed-out', said: expect.stringMatching(/^咕咕:登录已失效/) })
-    } finally {
-      initialAuth.resolve()
-      await send?.then(response => response.body?.cancel()).catch(() => undefined)
-      configurePlatformCredentialRefusalSink(null)
-      await releasePlatformModelForSession(SESSION)
-      resetPlatformRelayPersistenceForTest()
-      await rm(dataDir, { recursive: true, force: true })
       upstream.closeAllConnections()
       upstream.close()
     }
@@ -1849,78 +1785,11 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     expiresAt: new Date(Date.now() + TTL_MS).toISOString(), contextWindow: null, switchableModels: [], membershipLocked: [],
   })
   const EIGHT_HOURS_MS = 8 * 60 * 60_000
-  it('closure settles the whole completed G1 to G2 rotation using the original generation', async () => {
-    await startClaudeHelperSession()
-    issuePlatformModelAccess.mockResolvedValueOnce(replacementLease('sess-2', 'controlled-replacement'))
-    vi.setSystemTime(Date.now() + TTL_MS + 1)
-    await expect(reissueExpiredPlatformModelForSession(SESSION)).resolves.toBe(true)
-    await releasePlatformModelForSession(SESSION)
-    await expect(releasePlatformModelForClosure(SESSION, 'sess-1')).resolves.toMatchObject({ status: 'settled', generation: 'sess-1' })
-    expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-1')
-    expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-2')
-  })
-  it('closure waits for late G2 issue and its actual revoke after ordinary stop settled G1', async () => {
-    await startClaudeHelperSession()
-    const issuing = deferred<void>(), replacement = deferred<unknown>(), revoking = deferred<void>(), revoked = deferred<void>()
-    issuePlatformModelAccess.mockImplementationOnce(() => { issuing.resolve(); return replacement.promise })
-    revokePlatformModelAccess.mockImplementation(async (_auth, id) => { if (id === 'sess-2') { revoking.resolve(); await revoked.promise } })
-    vi.setSystemTime(Date.now() + TTL_MS + 1)
-    const rotating = reissueExpiredPlatformModelForSession(SESSION); await issuing.promise
-    await releasePlatformModelForSession(SESSION)
-    let settled = false
-    const closing = releasePlatformModelForClosure(SESSION, 'sess-1').then(() => { settled = true })
-    await Promise.resolve(); expect(settled).toBe(false)
-    replacement.resolve(replacementLease('sess-2', 'controlled-replacement')); await revoking.promise
-    expect(settled).toBe(false); expect(heldPlatformModelForSession(SESSION)).toBeNull()
-    revoked.resolve(); await expect(rotating).resolves.toBe(false); await closing; expect(settled).toBe(true)
-  })
-  it('closure rejects when the logged late G2 revoke failed after ordinary G1 stop', async () => {
-    await startClaudeHelperSession()
-    const issuing = deferred<void>(), replacement = deferred<unknown>()
-    issuePlatformModelAccess.mockImplementationOnce(() => { issuing.resolve(); return replacement.promise })
-    revokePlatformModelAccess.mockImplementation(async (_auth, id) => { if (id === 'sess-2') throw new Error('controlled late revoke refusal') })
-    vi.setSystemTime(Date.now() + TTL_MS + 1)
-    const rotating = reissueExpiredPlatformModelForSession(SESSION); await issuing.promise
-    await releasePlatformModelForSession(SESSION)
-    const closing = releasePlatformModelForClosure(SESSION, 'sess-1').catch(error => error)
-    replacement.resolve(replacementLease('sess-2', 'controlled-replacement'))
-    await expect(rotating).resolves.toBe(false); expect(await closing).toMatchObject({ message: 'Platform release is unconfirmed' })
-  })
-  it('closure retains a swallowed old G1 revoke failure after a completed rotation', async () => {
-    await startClaudeHelperSession()
-    issuePlatformModelAccess.mockResolvedValueOnce(replacementLease('sess-2', 'controlled-replacement'))
-    revokePlatformModelAccess.mockImplementation(async (_auth, id) => { if (id === 'sess-1') throw new Error('controlled previous revoke refusal') })
-    vi.setSystemTime(Date.now() + TTL_MS + 1)
-    await expect(reissueExpiredPlatformModelForSession(SESSION)).resolves.toBe(true)
-    await releasePlatformModelForSession(SESSION)
-    await expect(releasePlatformModelForClosure(SESSION, 'sess-1')).rejects.toThrow('unconfirmed')
-  })
-  it('a stop whose revoke fails still releases the session; only closure reports the ticket unconfirmed', async () => {
+  it('a stop whose revoke fails still releases the session', async () => {
     await startClaudeHelperSession()
     revokePlatformModelAccess.mockRejectedValue(new Error('controlled egress outage'))
     await expect(releasePlatformModelForSession(SESSION)).resolves.toBeUndefined()
     expect(heldPlatformModelForSession(SESSION)).toBeNull()
-    await expect(releasePlatformModelForClosure(SESSION, 'sess-1')).rejects.toThrow('unconfirmed')
-  })
-  it('closure for old G1 cannot release the next native lifetime on the same session', async () => {
-    await startClaudeHelperSession(); await releasePlatformModelForSession(SESSION)
-    platformLaunch('glm-5.2-claude', TTL_MS, undefined, [], 'new-lifetime')
-    await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })
-    await expect(releasePlatformModelForClosure(SESSION, 'sess-1')).resolves.toMatchObject({ status: 'settled' })
-    expect(heldPlatformModelForSession(SESSION)?.accessSessionId).toBe('new-lifetime')
-    expect(revokePlatformModelAccess).not.toHaveBeenCalledWith(authProvider, 'new-lifetime')
-  })
-  it('closure keeps an in-flight issue rejection unconfirmed after stopping the original ticket', async () => {
-    await startClaudeHelperSession()
-    const issuing = deferred<void>(), replacement = deferred<unknown>()
-    issuePlatformModelAccess.mockImplementationOnce(() => { issuing.resolve(); return replacement.promise })
-    vi.setSystemTime(Date.now() + TTL_MS + 1)
-    const rotating = reissueExpiredPlatformModelForSession(SESSION).catch(error => error); await issuing.promise
-    await releasePlatformModelForSession(SESSION)
-    const closing = releasePlatformModelForClosure(SESSION, 'sess-1').catch(error => error)
-    replacement.reject(new Error('controlled issue connection lost'))
-    expect(await rotating).toMatchObject({ message: 'controlled issue connection lost' })
-    expect(await closing).toMatchObject({ message: 'Platform release is unconfirmed' })
   })
   /** 取票脚本失败时 claude 显示的就是它的 stderr(`apiKeyHelper failed: exited 1: <stderr>`)。 */
   async function helperFailure(command: string): Promise<{ code: number; stderr: string; stdout: string }> {
@@ -2010,7 +1879,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
   }
   it('取票被咕咕拒:原因先递进会话,送到了才回 403;同一轮后来签出来了先撤掉再交票', async () => {
     const { statuses, restore } = recordStatuses()
-    const told: Array<{ code: string; said: string } | null> = []
+    const told: unknown[] = []
     let called = deferred<void>()
     let held = deferred<{ delivered: boolean }>()
     configurePlatformCredentialRefusalSink(async (_sessionId, refusal) => {

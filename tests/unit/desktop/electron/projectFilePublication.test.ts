@@ -316,6 +316,16 @@ describe('a published image offers its preview', () => {
     expect(sha256).toBe(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1].p_sha)
     expect(createHash('sha256').update(new Uint8Array(await original.arrayBuffer())).digest('hex')).toBe(sha256)
   })
+  it('publishes only once the preview is offered', async () => {
+    const f = fixture()
+    const offered: (() => void)[] = []
+    f.preview.mockImplementation(() => new Promise<void>(resolve => { offered.push(resolve) }))
+    const published = [f.publish('group', image, null, 'owner', { message }), f.publish('group', image, null, 'owner')]
+    await vi.waitFor(() => expect(offered).toHaveLength(2))
+    expect(f.rpc.mock.calls.filter(([name]) => name === 'attachment_send' || name === 'file_device_publish')).toEqual([])
+    offered.forEach(resolve => resolve())
+    await Promise.all(published)
+  })
   it('offers nothing for another kind of file', async () => {
     const f = fixture()
     await f.publish('group', file, null, 'owner', { message: { ...message, file_name: file.name } })
@@ -340,6 +350,6 @@ describe('a published image offers its preview', () => {
     const f = fixture()
     f.preview.mockRejectedValueOnce(new Error('preview refused'))
     await expect(f.publish('group', image, null, 'owner', { message })).resolves.toMatchObject({ message: { id: 'message' } })
-    await vi.waitFor(() => expect(logged.warn).toHaveBeenCalledWith({ item: 'item', error: 'Error: preview refused' }, 'image preview offer failed'))
+    await vi.waitFor(() => expect(logged.warn).toHaveBeenCalledWith({ item: expect.any(String), error: 'Error: preview refused' }, 'image preview offer failed'))
   })
 })

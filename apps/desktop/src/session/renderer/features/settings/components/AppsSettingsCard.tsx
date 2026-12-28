@@ -53,7 +53,7 @@ import { askInShell, installConsentPrompt, type InstallConsentAsk } from '@rende
 import { alsoOnMachines, INSTALL_CONSENT_HUMAN_WINDOW_MS, type InstallGrant, type InstallAlsoOnMachine } from '@shared/extensions/host-actions';
 import { findRemoteHostsBridge } from '@shared/remote-hosts';
 import { installedElsewhere } from '@renderer/features/apps/installed-elsewhere';
-import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketInstallRanking, marketSearch, marketShelf } from '@renderer/features/apps/market-replicas';
+import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketSearch, marketShelf, MarketUnreachable, useMarketInstallRanking } from '@renderer/features/apps/market-replicas';
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/apps/panel/agent-market-content';
 import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/apps/panel/connector-market-page';
@@ -204,7 +204,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // The market's home (featured, its order, popular) is drawn from the shelf and the install ranking together: read with
   // the shelf, and the home waits for it (an unreadable ranking = the catalog's order). ❌ The home drawn without it and
   // re-sorted when it lands: the first open of Apps showed one page, then another.
-  const rankingReading = useReplica(marketInstallRanking, machineOffline || inventoryOnly ? null : []);
+  const rankingReading = useMarketInstallRanking(!machineOffline && !inventoryOnly);
   const searchArgs = marketSearchArgs(machineOffline, inventoryOnly, debouncedQuery, host.key, pages);
   const searchReading = useReplica(marketSearch, searchArgs);
   const searchBefore = useReplica(marketSearch, searchArgs && pages > 1 ? [host.key, debouncedQuery, pages - 1] : null, { read: false });
@@ -359,8 +359,6 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
 
   // 下载站那一趟回来了(打开这一页时去的那趟,或者别处 —— 启动、安装 —— 去的):变了,市场这一块和「有新版 / 被撤回」
   // 一起从新的那份重读(两边永远是同一刻,10-08 的一致性);没变什么都不重画;没取到,照旧画手上那份、页头写「上次更新于 …」。
-  const fullShelfRef = useRef(fullShelf);
-  fullShelfRef.current = fullShelf;
   const onMarketRefreshed = (refreshed: MarketRefreshed) => {
     if (refreshed.outcome === 'failed') {
       setMarketStale(refreshed.fetchedAt);
@@ -368,8 +366,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     }
     setMarketStale(null);
     // 变了:这台机器的市场那几份重读(推送和回答报的同一刻只读一回,marketChanged 按那一刻去重);画着的那份就是这一刻的也不读。
-    if (refreshed.outcome !== 'changed' || refreshed.fetchedAt === fullShelfRef.current?.fetchedAt) return;
-    if (!marketChanged(host.key, refreshed.fetchedAt)) return;
+    if (refreshed.outcome !== 'changed' || !marketChanged(host.key, refreshed.fetchedAt)) return;
     // 本机那份「有新版」由 wireMarketRefresh 跟着推送重查;别的机器的推送未必转得过来,这里查。
     if (!host.local) void marketUpdates.refresh(host.key);
   };
@@ -390,15 +387,17 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     // With it 「有什么要告诉你的」 too (spec:启动时一次、打开设置页时一次,❌ 轮询;启动时那一次是 wire-market-refresh 的)。
     void refresh();
     if (inventoryOnly) return;
-    // 这一次和下面的市场清单都先从那台机器手上的目录答(❌ 等下载站);同时让它去下载站取一趟,回来的结果走
-    // onMarketRefreshed。结果用回答带回:别的机器的推送未必转得到这个窗口。比这一版旧的机器没有这一问,照旧现取。
+    // A remount forgets openedAt. The shared shelf still knows when it was read for this host.
+    // A restored shelf is stale, so it always checks the index behind the first frame.
+    const held = marketShelf.peek(host.key);
+    if (held.state === 'value' && !held.stale && !held.error) return;
     void api
       .marketRefresh()
       .then((result) => {
         if (result.success && result.data) onMarketRefreshedRef.current(result.data);
       })
       .catch((error: unknown) => log.warn('App market refresh not asked:', error));
-  }, [refresh, shown, inventoryOnly]);
+  }, [refresh, shown, inventoryOnly, host.key]);
 
   /**
    * 从市场装:装法只有一条 —— main 的 installExtensionFromMarket(群里的「用 X 打开」、首启那一页、agent 的 app_install 走的
@@ -1213,41 +1212,30 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
                 )}
 
                 {!machineOffline && (appShelf.status === 'error' || shownFailure) && (
-                  <div className="mk-status" role="alert">
+                  <div className="mk-status" role="alert" data-testid={shownFailure instanceof MarketUnreachable ? 'app-market-offline' : undefined}>
                     <CircleAlert className="size-4 shrink-0" />
-                    <span className="min-w-0">{translate('apps.marketUnavailable')}</span>
+                    <span className="min-w-0">{translate(shownFailure instanceof MarketUnreachable ? 'apps.marketOfflineUnreachable' : 'apps.marketUnavailable')}</span>
                     <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
                       {translate('apps.retry')}
                     </Button>
                   </div>
                 )}
 
-                {!machineOffline &&
-                  appShelf.status === 'ready' &&
-                  (appShelf.errorKind ? (
-                    // 连不上下载站:只说这一句和「重试」—— 市场只有这一个来源,已装的 App 照常能用(App 市场方案 10-07);
-                    // ❌ 再画「这里还没有 App」:读不到清单和清单是空的是两件事。
-                    <div className="mk-status" role="status" data-testid="app-market-offline">
-                      <span>{translate('apps.marketOfflineUnreachable')}</span>
-                      <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
-                        {translate('apps.retry')}
-                      </Button>
-                    </div>
-                  ) : (
-                    <DesktopAppMarket
-                      shelf={appShelf}
-                      scores={rankingReading.state === 'value' ? rankingReading.value : null}
-                      query={appShelf.query}
-                      category={chip}
-                      onCategoryChange={setChip}
-                      statusOf={marketStatus}
-                      onOpen={openShelfDetail}
-                      resourceOf={resourceOf}
-                      sentinelRef={sentinelRef}
-                      stale={marketStale ? translate('apps.marketStale', { time: marketStaleTime(marketStale, locale) }) : null}
-                      selectedId={browsing?.subject.manifest.id}
-                    />
-                  ))}
+                {!machineOffline && appShelf.status === 'ready' && (
+                  <DesktopAppMarket
+                    shelf={appShelf}
+                    scores={rankingReading.state === 'value' ? rankingReading.value : null}
+                    query={appShelf.query}
+                    category={chip}
+                    onCategoryChange={setChip}
+                    statusOf={marketStatus}
+                    onOpen={openShelfDetail}
+                    resourceOf={resourceOf}
+                    sentinelRef={sentinelRef}
+                    stale={marketStale ? translate('apps.marketStale', { time: marketStaleTime(marketStale, locale) }) : null}
+                    selectedId={browsing?.subject.manifest.id}
+                  />
+                )}
               </div>
               {browsing && <div className="mk-browse-page" data-testid="apps-product">{productPage(browsing)}</div>}
             </div>

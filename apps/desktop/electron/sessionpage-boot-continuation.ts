@@ -45,8 +45,6 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 interface SessionpageBootContinuationDeps {
   /** main.ts `let sessionpageAgentRehydration`: awaited when the body runs. */
   sessionpageAgentRehydration: () => Promise<void>
-  /** main.ts `const SERVER_MODE`. */
-  SERVER_MODE: boolean
   /** The whenReady callback's `const emdash`, inside `if (emdash)`. */
   emdash: EmdashBridgeModule
   /** main.ts `const remoteShellHandlers`. */
@@ -79,7 +77,7 @@ interface SessionpageBootContinuationDeps {
 /** The fulfilment callback of `await emdashBoot.then(…)` in app.whenReady: same parameters (none), same async-ness. */
 export function createSessionpageBootContinuation(deps: SessionpageBootContinuationDeps): () => Promise<void> {
   const {
-    sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
+    sessionpageAgentRehydration, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
     resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint,
     GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
     getAppGatewayHost,
@@ -93,7 +91,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // (local-session-delivery.ts registerOfflineInLocalMap),得赶在任何会话转 live 之前。失败照旧不拦启动。
     await sessionpageAgentRehydration().catch(() => undefined)
     // server 没有渲染层替它打开项目:先打开,再开始收发(否则重启后第一条消息 `Project … not found`)。
-    if (SERVER_MODE) await emdash.openAllEmdashProjects()
+    await emdash.openAllEmdashProjects()
     // #6264 桌面与 server 都是别的电脑的会话宿主(behavior gugu-server.md 第 8 条),见 handleShellChannel。
     emdash.setDeviceSessionHostShellHandlers(
       (channel) => remoteShellHandlers.get(channel) as ((...args: unknown[]) => unknown) | undefined,
@@ -101,44 +99,42 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // #6264 账号进程的本机套接字:SSH 装上的这台机器与桌面之间的整条设备连接(`gugu-server link`,见
     // server/device-link-host.ts)与 open-url(这台机器上的程序「打开网页」)都走它。开不出来,这台机器对桌面就是断的:
     // 响亮记一笔、不挡启动(聊天与云端通道照旧)。
-    if (SERVER_MODE) {
-      const link = createDeviceLinkHost({
-        userId: () => process.env.GUGU_SERVER_ACCOUNT ?? null,
-        createHandlers: () => createPrimaryDeviceRpcHandlers(),
-        answerApp: async input => input?.kind === 'ownedAgentsChanged' ? await deps.ownedAgentsChanged(input.removed === true) : await emdash.accountAppWorkspace(input),
-        warn: (message) => createLogger('server/link').warn({}, message),
-        // #7199 心跳随行报「隧道最近一次有流量」(会话页宿主的心跳不算):云电脑的管家据此判闲置。
-        onActivity: () => noteTunnelActivity(),
-        streams: {
-          [PROJECT_FILE_STREAM]: desktopFiles.stream,
-          // The link's own account: a working copy streams only to it, as its app calls answer only it.
-          ...workingCopyStreams(async () => process.env.GUGU_SERVER_ACCOUNT ?? ''),
-        },
-      })
-      lookAgainWhenWindowConnects(deps.ownedAgentsChanged, err => createLogger('server/link').warn({ err: String(err) }, 'my agents could not be looked at again'))
-      const account = process.env.GUGU_SERVER_ACCOUNT
-      if (deviceKind() === 'server' && account) void followServerAgentChanges({ ownerId: account, getSessionpageAuth, ownedAgentsChanged: deps.ownedAgentsChanged })
-        .catch((error: unknown) => createLogger('server/agent-changes').error({ err: String(error) }, 'The account log is not followed'))
-      await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
-        timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
-        if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
-        resumeAccountMessaging('controller')
-      } }).then(
-        async (server) => {
-          createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)')
-          markAccountServing({ ready: true, socket: server.socketPath })
-          // The account process is its device row's only writer; the window learns the id once it is known (design §12):
-          // resolving it here announces it (device-heartbeat-host.ts).
-          void deps.localDeviceId()
-        },
-        (err: unknown) => {
-          createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')
-          markAccountServing({ ready: false, error: err instanceof Error ? err.message : String(err) })
-        },
-      )
-      // 远程隧道:别的电脑经中转连到这里的终端 / 浏览器 / 端口(不挡启动,失败原因留给 tunnel.open 答)。
-      ensureServerTunnelEndpoint()
-    }
+    const link = createDeviceLinkHost({
+      userId: () => process.env.GUGU_SERVER_ACCOUNT ?? null,
+      createHandlers: () => createPrimaryDeviceRpcHandlers(),
+      answerApp: async input => input?.kind === 'ownedAgentsChanged' ? await deps.ownedAgentsChanged(input.removed === true) : await emdash.accountAppWorkspace(input),
+      warn: (message) => createLogger('server/link').warn({}, message),
+      // #7199 心跳随行报「隧道最近一次有流量」(会话页宿主的心跳不算):云电脑的管家据此判闲置。
+      onActivity: () => noteTunnelActivity(),
+      streams: {
+        [PROJECT_FILE_STREAM]: desktopFiles.stream,
+        // The link's own account: a working copy streams only to it, as its app calls answer only it.
+        ...workingCopyStreams(async () => process.env.GUGU_SERVER_ACCOUNT ?? ''),
+      },
+    })
+    lookAgainWhenWindowConnects(deps.ownedAgentsChanged, err => createLogger('server/link').warn({ err: String(err) }, 'my agents could not be looked at again'))
+    const account = process.env.GUGU_SERVER_ACCOUNT
+    if (deviceKind() === 'server' && account) void followServerAgentChanges({ ownerId: account, getSessionpageAuth, ownedAgentsChanged: deps.ownedAgentsChanged })
+      .catch((error: unknown) => createLogger('server/agent-changes').error({ err: String(error) }, 'The account log is not followed'))
+    await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
+      timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
+      if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
+      resumeAccountMessaging('controller')
+    } }).then(
+      async (server) => {
+        createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)')
+        markAccountServing({ ready: true, socket: server.socketPath })
+        // The account process is its device row's only writer; the window learns the id once it is known (design §12):
+        // resolving it here announces it (device-heartbeat-host.ts).
+        void deps.localDeviceId()
+      },
+      (err: unknown) => {
+        createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')
+        markAccountServing({ ready: false, error: err instanceof Error ? err.message : String(err) })
+      },
+    )
+    // 远程隧道:别的电脑经中转连到这里的终端 / 浏览器 / 端口(不挡启动,失败原因留给 tunnel.open 答)。
+    ensureServerTunnelEndpoint()
     // #6387 扩展服务就绪之后,会话开场才读得到扩展带来的 MCP 程序与 skill;程序经扩展网关给会话(#6615)。
     const onProblem = (message: string) => createLogger('extension-session').error({ message }, 'extension contribution left out of the session')
     const programHost = { nodeExecutable: process.execPath, toolsRuntime: toolsRuntimePath(), linkPrefix: `${GUGU_LINK_SCHEME}://ext`, onProblem }

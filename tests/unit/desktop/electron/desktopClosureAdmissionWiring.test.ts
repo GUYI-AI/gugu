@@ -6,18 +6,8 @@ import { ClosureFailure } from '../../../../apps/desktop/electron/account-closur
 
 type Prepare = (sessionId: string, text: string) => Promise<{ text: string; accepted(): Promise<void> }>
 
-function setup(serverMode = false) {
-  const accountId = vi.fn<() => string | null>(() => 'account')
-  const isPaused = vi.fn(async (_owner: string) => false)
+function setup(held: boolean) {
   const setSessionAdmissionPreparation = vi.fn<(prepare: Prepare) => void>()
-  const globals = {
-    SERVER_MODE: serverMode,
-    desktopClosureBootReady: false,
-    desktopClosureHost: () => ({ isPaused }),
-    accountId,
-    ClosureFailure,
-    emdash: { setSessionAdmissionPreparation },
-  }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
   const helperStart = helper.indexOf('export function createDesktopSessionAdmission(')
   const helperEnd = helper.indexOf('\n}\n', helperStart)
@@ -29,45 +19,22 @@ function setup(serverMode = false) {
     exports: {}, ClosureFailure,
   })
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('    emdash.setSessionAdmissionPreparation(')
-  // The wiring is the one call statement: it ends where its argument object closes.
-  const close = '\n    }))\n'
-  const end = source.indexOf(close, start)
-  if (start < 0 || end < 0) throw new Error('Missing desktop closure admission wiring')
-  runInNewContext(source.slice(start, end + close.length), Object.assign(globals, { createDesktopSessionAdmission, state: globals }))
+  const wiring = source.split('\n').find(line => line.includes('emdash.setSessionAdmissionPreparation('))
+  if (!wiring) throw new Error('Missing desktop closure admission wiring')
+  runInNewContext(wiring, { createDesktopSessionAdmission, emdash: { setSessionAdmissionPreparation }, ACCOUNT_HELD: held })
   const prepare = setSessionAdmissionPreparation.mock.calls[0]?.[0]
   if (!prepare) throw new Error('Missing desktop closure admission hook')
-  return { globals, prepare, accountId, isPaused }
+  return prepare
 }
 
-describe('desktop session admission during account closure', () => {
-  it('fails before checking closure state when the desktop owner is absent or boot is pending', async () => {
-    const f = setup()
-    await expect(f.prepare('session', 'prompt')).rejects.toThrow(ClosureFailure)
-    expect(f.isPaused).not.toHaveBeenCalled()
-    f.globals.desktopClosureBootReady = true
-    f.accountId.mockReturnValueOnce(null)
-    await expect(f.prepare('session', 'prompt')).rejects.toThrow(ClosureFailure)
-    expect(f.isPaused).not.toHaveBeenCalled()
+describe('session admission during account closure', () => {
+  it('admits nothing in the process of an account its closure holds', async () => {
+    await expect(setup(true)('session', 'prompt')).rejects.toThrow('closure_not_prepared')
   })
 
-  it('checks the live account and preserves prompt text for an eligible desktop account', async () => {
-    const f = setup()
-    f.globals.desktopClosureBootReady = true
-    f.isPaused.mockResolvedValueOnce(true)
-    await expect(f.prepare('session', 'prompt')).rejects.toThrow('closure_not_prepared')
-    f.accountId.mockReturnValueOnce('next-account')
-    const prepared = await f.prepare('session', 'next prompt')
-    expect(f.isPaused.mock.calls).toEqual([['account'], ['next-account']])
-    expect(prepared.text).toBe('next prompt')
+  it('admits the prompt unchanged otherwise', async () => {
+    const prepared = await setup(false)('session', 'prompt')
+    expect(prepared.text).toBe('prompt')
     await expect(prepared.accepted()).resolves.toBeUndefined()
-  })
-
-  it('leaves server admission independent of the renderer account and desktop closure readiness', async () => {
-    const f = setup(true)
-    const prepared = await f.prepare('session', 'server prompt')
-    expect(prepared.text).toBe('server prompt')
-    expect(f.accountId).not.toHaveBeenCalled()
-    expect(f.isPaused).not.toHaveBeenCalled()
   })
 })

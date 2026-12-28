@@ -1,13 +1,14 @@
 import { markdownPlainText, type PreviewLinkName } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
-import { memo, type KeyboardEventHandler, type ReactNode } from 'react'
+import { memo, useEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BellOff, PanelLeft } from '@/lib/icons'
 import { ListRow } from '../../ui/ListRow'
 import { useAuth } from '../../../store/auth'
 import { previewLinkName } from '../composerLinkNamesModel'
-import { useChatStore, useChatStoreReader } from '../../../store/chatContext'
+import { useChatStore, useChatStoreReader, useChatStoreSelect } from '../../../store/chatContext'
 import { ChatRowContextMenu } from '../ChatRowContextMenu'
+import { useNearViewport } from '../useNearViewport'
 import { warmRowAuthority } from '../useGroupChatSettings'
 import { chatPreviewText } from '../../../lib/systemNoticeText'
 import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
@@ -94,6 +95,16 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const account = useAuth().user?.id, getStore = useChatStoreReader()
   const resolveLink: PreviewLinkName = link => previewLinkName(account, getStore, link)
   const menu = useRowContextMenu()
+  const element = useRef<HTMLDivElement>(null)
+  const startRead = useRef<(() => void) | undefined>(undefined)
+  const unread = !picking && !pinnedHome && chat.kind === 'group' && chat.first_unread?.message_id
+  // Phone lists mount every row. Warm only the visible unread groups' local cursors, never their network reads.
+  const prepare = useChatStoreSelect(store => store.conversations.prepareUnread)
+  const visible = useNearViewport(element, !!prepare && !!unread, '0px', true)
+  useEffect(() => {
+    if (visible && unread) startRead.current = prepare?.(chat.id)
+    return () => { startRead.current = undefined }
+  }, [chat.id, unread, visible, prepare])
   const longPress = useLongPress(at => { if (mobile && !picking) menu.openMenu(at) })
   const { identity: peerIdentity, isAgent: isAgentChat } = useConversationPeer(chat, identitiesById)
   // @@@5856 这四处判的都是「这是不是一个**场所**」(有自己的名字/头像/成员),不是「是不是群」。
@@ -111,6 +122,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   return (
     <>
       <ListRow
+        ref={element}
         data-chat-id={chat.id}
         data-chat-row={chat.id}
         data-chat-kind={chat.kind}
@@ -132,6 +144,11 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
         onContextMenu={picking ? preventMenu : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
         {...(mobile && !picking ? longPress : {})}
+        onClickCapture={event => {
+          if (mobile && !picking) longPress.onClickCapture(event)
+          if (unread && !event.defaultPrevented) startRead.current?.()
+          startRead.current = undefined
+        }}
         leading={
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
           // top-right dot was consolidated into it (#793 follow-up).

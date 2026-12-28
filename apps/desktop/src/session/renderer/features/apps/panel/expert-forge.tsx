@@ -95,7 +95,7 @@ export function ExpertForge({ catalog, forging, query, onForge }: {
     },
     {
       shelf: 'experts', title: translate('expert.tabExperts'),
-      materials: catalog.experts.filter((expert) => expert.kind === 'expert').sort((a, b) => Number(b.mine) - Number(a.mine)).map((expert) => ({
+      materials: [...catalog.experts].sort((a, b) => Number(b.mine) - Number(a.mine)).map((expert) => ({
         key: `expert:${expert.id}`, expert, name: expert.name, detail: expert.profession,
         icon: (size) => <ExpertAvatar expert={expert} size={size} />,
       })),

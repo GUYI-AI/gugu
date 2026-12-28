@@ -507,6 +507,17 @@ describe('an enqueuing host (session-life)', () => {
     expect(marked).toEqual([])
   })
 
+  it('a turn the runtime found out of credits is said with that reason, whatever its words', async () => {
+    const cloud = cloudWith(1)
+    const said: Array<{ reason: string; error?: string }> = []
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, error: row.error }) } })
+    const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
+      notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
+      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow }
+    await discloseInboxRowsFailed(AGENT, [source], deps, { kind: 'turnFailed', cause: { name: 'WireError', message: 'refused', code: 'credits_exhausted' } })
+    expect(said).toEqual([{ reason: 'creditsQuota', error: 'refused' }])
+  })
+
   // A failure row is public: about whispers alone it would tell the chat who was whispered to (the #1247 rule for undelivered).
   it('a failed batch of whispers posts no public row and is left to the owner; a batch with a public message still says it', async () => {
     const cloud = cloudWith(1, 2)

@@ -85,7 +85,7 @@ import {
 } from '../session/main/core/agents/claude-reviewer'
 import { edition } from '@gugu/edition/main'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
-import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
+import { requireRuntimeAuth } from '@gugu/core'
 import { dataPath } from '@gugu/core/local/state/localData'
 import type { InboxStartRefusal } from '@gugu/core/local/agent/agentInboxReader'
 
@@ -98,7 +98,6 @@ const activeAccessSessions = new Map<string, {
   payer?: TicketPayer
   accessSessionId: string
   authProvider: RuntimeAuthProvider
-  desktopAuthKnown?: Promise<void>
   /** 在途保活定时器(只在中转上有请求没回完时存在,见 holdLeaseWhileInFlight);会话一结束就必须清掉。 */
   keepAliveTimer?: ReturnType<typeof setTimeout>
   /** Relay requests whose response has not ended yet. */
@@ -286,7 +285,6 @@ type RelayRestoreInput = {
   bootTasks?: SessionBootTasks
   authProvider: RuntimeAuthProvider
   liveSessions: () => Promise<ReadonlySet<string>>
-  desktopAuthKnown?: Promise<void>
 }
 
 let relayRestore: Promise<RelayRestoreResult> | null = null
@@ -358,7 +356,6 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
       ...(edition.funding.stored(record) ? { payer: edition.funding.stored(record) } : {}),
       accessSessionId: record.accessSessionId,
       authProvider: input.authProvider,
-      desktopAuthKnown: input.desktopAuthKnown,
       // 令牌没落盘:置空并标「续期失败」,第一次有人来要票时 credentialForRuntimeRequest 以同一条会话重签。
       token: '',
       relayUrl: '',
@@ -457,13 +454,6 @@ async function proxyPlatformRequest(
   if (!held?.credentialRoute) throw new Error('platform credential proxy session is not active')
   const credential = async () => {
     try {
-      // Restoring an old route is local and may precede the renderer's first real auth result.
-      // Wait here, not in boot or rotation, so a timed-out/disconnected caller cannot mint later.
-      if (held.desktopAuthKnown) {
-        await withinCredentialDeadline(held.desktopAuthKnown, RUNTIME_AUTH_REFRESH_TIMEOUT_MS)
-        held.desktopAuthKnown = undefined
-        if (response.destroyed || activeAccessSessions.get(sessionId) !== held) throw new Error('Platform relay request ended while waiting for login')
-      }
       return await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
     } catch (error) {
       if (error instanceof PlatformCredentialUnavailableError) throw error
@@ -522,6 +512,7 @@ async function proxyPlatformRequest(
       : '平台中转:连不上网关'),
     streamTiming: timing => log.info({ sessionId, ...timing }, 'platform model stream timing'),
     httpError: diagnostic => log.warn({ sessionId, ...diagnostic }, 'platform model HTTP rejection'),
+    creditsRefused: gatewayBody => deliverRefusal(sessionId, { gatewayBody }),
   })
 }
 
@@ -841,8 +832,9 @@ function credentialUnavailableMessage(error: unknown): string | null {
  * #7103 通用形态的转录是咕咕自己的界面:取票被咕咕拒时,先把原因递进这条会话进行中的那一轮(announceSession),
  * **送到了才回拒绝**(取票脚本 403,转发 402) —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
  * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠回绝正文那一句。
+ * 网关按积分回绝一次请求(`gatewayBody`)走同一条路:先递进这一轮,再把原样的回绝交给 harness。
  */
-type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
+type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | { gatewayBody: string } | null) => Promise<unknown>
 let credentialRefusalSink: CredentialRefusalSink | null = null
 const refusalTold = new Set<string>()
 
@@ -856,14 +848,19 @@ const REFUSAL_DELIVERY_TIMEOUT_MS = 2_000
 async function tellCredentialRefusal(sessionId: string, error: unknown): Promise<void> {
   const refusal = error instanceof PlatformCredentialUnavailableError
     ? { code: guguCatalogReasonCode(error.reason), said: credentialUnavailableMessage(error)! } : null
-  if (!credentialRefusalSink || (refusal === null && !refusalTold.delete(sessionId))) return
+  if (refusal === null && !refusalTold.delete(sessionId)) return
   if (refusal) refusalTold.add(sessionId)
+  await deliverRefusal(sessionId, refusal)
+}
+
+async function deliverRefusal(sessionId: string, refusal: Parameters<CredentialRefusalSink>[1]): Promise<void> {
+  if (!credentialRefusalSink) return
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), REFUSAL_DELIVERY_TIMEOUT_MS) })
   const outcome = await Promise.race([credentialRefusalSink(sessionId, refusal), timedOut]).catch((err: unknown) => err)
   clearTimeout(timer)
   if (outcome === 'timeout' || outcome instanceof Error) {
-    log.error({ sessionId, code: refusal?.code, err: outcome }, '取票被拒的原因没递进会话;照旧回绝')
+    log.error({ sessionId, code: refusal && 'code' in refusal ? refusal.code : undefined, err: outcome }, '拒绝的原因没递进会话;照旧回绝')
   }
 }
 
@@ -2166,16 +2163,6 @@ export async function releasePlatformModelForSession(
     detachRoute: () => { if (held.credentialRoute) credentialRoutes.delete(held.credentialRoute) },
     revoke: () => revokePlatformModelAccess(held.authProvider, held.accessSessionId),
   }, expectedAccessSessionId !== undefined)
-}
-
-/** Strict closure acknowledgement comes from the actual native attempt. An
- * absent live record alone is never evidence that a previous release worked. */
-export async function releasePlatformModelForClosure(sessionId: string, generation: string) {
-  platformClosureReleaseProofs.sealAdmission(sessionId, generation)
-  const current = activeAccessSessions.get(sessionId)?.accessSessionId
-  if (current && platformClosureReleaseProofs.sameLifetime(sessionId, generation, current))
-    await releasePlatformModelForSession(sessionId, current).catch(() => undefined)
-  return platformClosureReleaseProofs.require(sessionId, generation)
 }
 
 /**

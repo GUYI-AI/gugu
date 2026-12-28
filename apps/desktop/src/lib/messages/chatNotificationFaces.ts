@@ -51,7 +51,7 @@ export const readMyAliases = async (): Promise<Record<string, string | null>> =>
  * A topic's face: its conversation's face with the # the app draws on it (TopicMark), inside the circle a phone crops a
  * conversation's icon to. `face` is a `data:` URL: an SVG loaded as an image loads nothing else.
  */
-export function topicFaceSvg(face: string, badge: string): string {
+function topicFaceSvg(face: string, badge: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${FACE_PX}" height="${FACE_PX}" viewBox="0 0 120 120"><image href="${face}" width="120" height="120"/>`
     + `<svg x="66" y="66" width="42" height="42" viewBox="0 0 24 24">${topicBadgeMarkup(badge)}</svg></svg>`
 }

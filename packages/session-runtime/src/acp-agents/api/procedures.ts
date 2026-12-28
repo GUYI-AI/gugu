@@ -270,6 +270,8 @@ export function createAcpProcedures(runtime: AcpRuntime) {
 
 function detachedPromptError(error: AcpSendPromptError): Error {
   const cause = 'cause' in error ? error.cause : undefined;
+  // The runtime's own finding rides on the cause, not in the words (see SessionCell.foregroundWorkResult).
+  if (cause?.code === 'credits_exhausted') return new WireError('HANDLER_ERROR', cause.message, { cause });
   // The provider's quota or rejection text can be in the JSON-RPC cause's details.
   const message = error.message || (cause ? errorDetail(cause) ?? cause.message : `ACP prompt failed (${error.type})`);
   return cause?.name === 'AcpPromptCancelled' && cause.code === 'CANCELLED'

@@ -57,7 +57,7 @@ export function createProjectFilePublisher(deps: {
   env?: NodeJS.ProcessEnv
   /** Files sent from this device go up to the cloud (its own file storage setting, deviceUploads). */
   uploads(): Promise<boolean>
-  /** Offer an image's preview for its bytes; the publication never waits for it. */
+  /** Offer an image's preview for its bytes; resolves once it is offered, or after the longest a publication waits for it. */
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
   /**
@@ -104,26 +104,29 @@ export function createProjectFilePublisher(deps: {
         content_type: row.content_type, size_bytes: size, sha256, host_account_id: identity.accountId, host_device_id: identity.deviceId, host_project_id: DEVICE_STORE, relative_path: path,
         workspace: { path: row.path, parent_id: row.parent_id, created_at: row.created_at, updated_at: row.updated_at, created_by: row.created_by, source_message_ids: row.source_message_ids ?? [] } }
       await rememberProjectFile(revision, identity.accountId, deps.env)
-      // An image is read at a glance, often when this machine is off: its preview goes up with it.
-      if (file.contentType.startsWith('image/') && deps.preview) {
-        void openAsBlob(file.path).then(original => deps.preview!(original, file.contentType, sha256))
-          .catch((error: unknown) => createLogger('project-file').warn({ item: row.id, error: String(error) }, 'image preview offer failed'))
-      }
       return { ...row, ...(sent && { message: sent }) }
     }
-    return { args, finish, accountId: identity.accountId }
+    // An image is read at a glance, often when this machine is off: its preview goes up with it, and is offered before
+    // the publication lets anyone read the file (`@@@preview-before-original`).
+    const previewed = file.contentType.startsWith('image/') && deps.preview
+      ? openAsBlob(file.path).then(original => deps.preview!(original, file.contentType, sha256))
+        .catch((error: unknown) => createLogger('project-file').warn({ item: args.p_item, error: String(error) }, 'image preview offer failed'))
+      : undefined
+    return { args, finish, previewed, accountId: identity.accountId }
   }
   /**
    * gugu#4903 Files published with their messages are one send: their messages are written together (the server's
    * chat.attachment_send, the entry every file send goes through), so a reader receives the send at once.
    */
   const sendPrepared = async (prepared: Awaited<ReturnType<typeof prepareFile>>[]): Promise<Published[]> => {
+    await Promise.all(prepared.map(file => file.previewed))
     const rows = await deps.rpc('attachment_send', { p_files: prepared.map(file => ({ op: 'publish', ...file.args })), p_texts: {} }) as Record<string, unknown>[] | null
     return await Promise.all(prepared.map((file, index) => file.finish(rows?.[index])))
   }
   const publishFile = async (chatId: string, file: SelectedProjectFile, folder: string | null | undefined, actor: string, options: ProjectFilePublishOptions): Promise<Published> => {
     const prepared = await prepareFile(chatId, file, folder, actor, options)
     if (options.message) return (await sendPrepared([prepared]))[0]!
+    await prepared.previewed
     // Keep the old wire shape for the signed-in account; a delegated file_put has no message carrying its actor.
     await deps.rpc('file_device_publish', { ...prepared.args, ...(actor !== prepared.accountId && { p_actor: actor }) })
     return await prepared.finish()

@@ -20,8 +20,8 @@ import type { Forging } from './expert-forge';
 import '@renderer/lib/stores/app-state';
 
 const row = (id: string, values: Record<string, unknown>) => ({
-  id, kind: 'expert', profession: 'Role', category: 'engineering', description: `${id} line`, tags: ['a', 'b', 'c'],
-  quick_prompts: [`${id} one`, `${id} two`, `${id} three`], summary: null, avatar: null, team_lead_id: null, team_member_ids: null,
+  id, profession: 'Role', category: 'engineering', description: `${id} line`, tags: ['a', 'b', 'c'],
+  quick_prompts: [`${id} one`, `${id} two`, `${id} three`], summary: null, avatar: null,
   market_id: null, market_version: null, name: id, localized: {}, ...values,
 });
 /** The account's copy of a market expert, at `version`. */
