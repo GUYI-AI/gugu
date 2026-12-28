@@ -15,7 +15,6 @@
     "./styles/recipes/control": "./src/styles/recipes/control.ts",
     "./styles/global-base.css": "./src/styles/base.css",
     "./styles/typography.css": "./src/styles/typography.css",
-    "./styles/recipes/input": "./src/styles/recipes/input.ts",
     "./styles/recipes/card": "./src/styles/recipes/card.css.ts",
     "./styles/recipes/menu": "./src/styles/recipes/menu.css.ts",
     "./theme/semantic.css": "./src/theme/__generated__/semantic.css",
