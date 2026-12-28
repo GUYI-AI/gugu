@@ -173,14 +173,14 @@
   line-height: var(--phone-name-line);
 }
 [data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-subtitle {
-  color: var(--muted-fg);
+  color: var(--bell-read-detail, var(--muted-fg));
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
 [data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-meta {
   font-size: var(--phone-meta);
   line-height: var(--phone-meta-line);
-  color: var(--muted-fg);
+  color: var(--bell-read-detail, var(--muted-fg));
   font-weight: 400;
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-avatar-unread .gg-chip[data-shape='count'] {

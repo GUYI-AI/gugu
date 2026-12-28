@@ -345,7 +345,8 @@
 [data-notification-popover] .gg-list-row-subtitle { min-height: calc(18px * var(--text-scale, 1)); }
 /* Only the idle read line recedes. Keep the row's focus ring, actions and weight when it gets attention. */
 [data-notification-scroll] .gg-list-row[data-read] {
-  & .gg-list-row-title { font-weight: var(--font-weight-regular); }
+  & .gg-list-row-title { font-weight: var(--font-weight-regular); color: var(--bell-read-title, var(--fg)); }
+  & :is(.gg-list-row-subtitle, .gg-list-row-meta) { color: var(--bell-read-detail, var(--muted-fg)); }
   & :is(.gg-list-row-title, .gg-list-row-subtitle, .gg-list-row-meta) { transition: color var(--dur-fast) var(--ease); }
   /* Fade a pair as one image. On a single agent leave the still-waiting mark beside its portrait at full strength. */
   & .gg-list-row-leading > :not([data-agent]),
@@ -355,8 +356,8 @@
   }
   &:not(:hover:not([data-mobile]), :focus-visible:not([data-pointer-focus]), :has(:focus-visible:not([data-pointer-focus]))) {
     --bell-read-filter: saturate(35%) opacity(72%);
-    & .gg-list-row-title { color: var(--text-secondary); }
-    & :is(.gg-list-row-subtitle, .gg-list-row-meta) { color: color-mix(in srgb, var(--muted-fg) 94%, transparent); }
+    --bell-read-title: var(--text-secondary);
+    --bell-read-detail: color-mix(in srgb, var(--muted-fg) 94%, transparent);
   }
 }
 /* 「全部标为已读」的字右边和时间同一条线。 */
