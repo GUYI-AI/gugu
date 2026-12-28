@@ -351,11 +351,12 @@ type MenuSearchState = NonNullable<ReturnType<typeof useMenuSearch>['search']>
 
 /** A row that opens a nested menu beside it (header ⋯ →「话题」); the nested popup uses the same surface and rows.
  * `search` puts a MenuSearch over the rows (a long list); the caller filters the children by its value. */
-export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, search, children }: {
+export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, onIntent, search, children }: {
   icon?: ReactNode
   label: ReactNode
   popupStyle?: CSSProperties
   popupClassName?: string
+  onIntent?: () => void
   search?: MenuSearchState
   'data-testid'?: string
   children: ReactNode
@@ -364,7 +365,7 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
   const submenuPositionerStyle = useMenuLayerStyle()
   return (
     <MenuPrimitive.SubmenuRoot>
-      <MenuPrimitive.SubmenuTrigger className={cn('group/menu-item', menuItem, menu.menuSubmenuRow)} data-testid={testId}>
+      <MenuPrimitive.SubmenuTrigger onPointerEnter={onIntent} onFocus={onIntent} className={cn('group/menu-item', menuItem, menu.menuSubmenuRow)} data-testid={testId}>
         {icon != null && <span className={menuItemIcon}>{icon}</span>}
         {isPlainLabel(label) ? <MenuTextLabel>{label}</MenuTextLabel> : <span className={menuItemLabel}>{label}</span>}
         <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />

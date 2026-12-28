@@ -39,6 +39,7 @@ it('shows Reply immediately and keeps its position while the file is checked', a
   expect(find('reply')?.textContent).toContain('Reply')
   expect(find('file-reveal')?.getAttribute('aria-disabled')).toBe('true')
   const rows = rowOrder()
+  expect(rows).toEqual(['reply', 'file-open-with', 'file-reveal', 'file-copy', 'file-download'])
   const pick = { action: 'reveal', sha: 'a'.repeat(64) } as const
   await act(async () => pending.resolve([{ label: 'Show in Finder', pick }]))
   await until('reveal enabled', () => find('file-reveal')?.getAttribute('aria-disabled') !== 'true')
@@ -47,7 +48,7 @@ it('shows Reply immediately and keeps its position while the file is checked', a
   expect(request).toHaveBeenLastCalledWith(pick)
 })
 
-it('asks for programs on submenu expansion only and passes the selected revision to the host', async () => {
+it('asks for programs on submenu intent and passes the selected revision to the host', async () => {
   const pick = { action: 'open', sha: 'b'.repeat(64), handler: 'player' } as const
   const pending = Promise.withResolvers<FileOption[]>()
   request.mockResolvedValueOnce([{ label: 'Download', pick: { action: 'download', sha: pick.sha } }])
@@ -74,4 +75,24 @@ it('keeps the ordinary download on an unavailable file without enabling local co
   expect(document.querySelector('[data-unknown]')).toBeNull()
   expect(find('file-download')?.textContent).toContain('Download')
   expect(find('ordinary')).toBeNull()
+})
+
+it('reuses the same revision across menu opens and keeps native icons with their choices', async () => {
+  const sha = 'c'.repeat(64)
+  const label = 'Google Chrome for Testing'
+  const pick = { action: 'open', sha, handler: 'chrome-testing' } as const
+  const icon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  request.mockImplementation(async op => op === 'menu'
+    ? [{ label: 'Download', pick: { sha, action: 'download' } }]
+    : [{ label: 'Open With', choices: [{ label, pick, icon }] }])
+  for (let i = 0; i < 2; i++) {
+    if (i) harness.cleanup()
+    await openMenu('same-image')
+    await until('file action resolved', () => !!find('file-open-with'))
+    await userEvent.click(find('file-open-with')!)
+    const app = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(row => row.textContent === label)
+    await until('application with icon', () => !!app()?.querySelector('img'))
+    expect(app()!.querySelector('img')!.getAttribute('src')).toBe(icon)
+    expect(request.mock.calls.filter(([op]) => op === undefined)).toHaveLength(1)
+  }
 })
