@@ -19,7 +19,7 @@ type DesktopClosureV2Service = ReturnType<typeof createDesktopClosureV2Service>
 
 interface ClosureHostContext {
   loadEmdashBridge: () => EmdashBridgeModule | null
-  state: { pushedHumanAuth: PushedRuntimeAuth; humanAuthRevision: number }
+  state: { pushedHumanAuth: PushedRuntimeAuth }
   humanAuthUserId: () => string | null
   /** The accounts' processes: null in a server process, which closes no account. */
   accounts: ClosureAccounts | null
@@ -83,7 +83,6 @@ export function getDesktopClosureHost({
       const owner = humanAuthUserId()
       if (owner !== null && owner !== ownerId) throw new ClosureFailure('wrong_local_owner')
       state.pushedHumanAuth = null
-      state.humanAuthRevision += 1
       errorSummaryConsent().identityChanged()
       await nativeFiles.ownerChanged(null)
       onHumanAuthSessionChanged()
