@@ -8,7 +8,7 @@ div.gg-contacts-letter-grid { display: grid; grid-template-columns: repeat(5, mi
 [data-desktop-directory] [data-directory-section] {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);
-  padding-block: var(--spacing-xs);
+  padding-block: 2px;
   position: relative;
 }
 [data-desktop-directory] [data-directory-section] + [data-directory-section]::before {

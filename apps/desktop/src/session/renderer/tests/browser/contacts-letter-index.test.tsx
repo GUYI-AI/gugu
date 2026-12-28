@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { afterEach, expect, it } from 'vitest';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -19,14 +20,14 @@ async function directory(items: string[], mobile = false) {
   const pane = harness.container.querySelector<HTMLElement>('[data-contacts-body]')!;
   const buttons = [...pane.querySelectorAll<HTMLButtonElement>('[role="group"] button')];
   const current = () => pane.querySelector('[aria-current="location"]')?.textContent;
-  const pick = (letter: string) => buttons.find(button => button.textContent === letter)!.click();
+  const pick = (letter: string) => act(() => { buttons.find(button => button.textContent === letter)!.click(); });
   return { pane, current, pick, buttons };
 }
 
 it('keeps useful initials only and highlights a short-list selection without moving the pane', async () => {
   const { pane, current, pick, buttons } = await directory(['Pinned', 'Central', '事务', '9']);
   expect(buttons.map(b => b.textContent)).toEqual(['C', 'S', '#']);
-  pick('S');
+  await pick('S');
   await until('short list selection', () => current() === 'S');
   expect(pane.scrollTop).toBe(0);
   expect(buttons[1].getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
@@ -36,14 +37,18 @@ it('tracks manual scrolling and distinguishes the last two targets at the same s
   const names = ['C', 'G', 'L', 'R'].flatMap(l => Array.from({ length: 6 }, (_, i) => l + i));
   const { pane, current, pick } = await directory([...names, 'S', 'Y']);
   const section = (key: string) => pane.querySelector<HTMLElement>(`[data-directory-section="${key}"]`)!;
-  pick('G');
+  await pick('G');
   await until('reach G', () => current() === 'G' && pane.scrollTop > 0);
-  pane.scrollTop += section('L').getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  await act(async () => {
+    const moved = new Promise<void>(resolve => pane.addEventListener('scroll', () => resolve(), { once: true }));
+    pane.scrollTop += section('L').getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    await moved;
+  });
   await until('manual scroll moves the marker to L', () => current() === 'L');
-  pick('Y');
+  await pick('Y');
   await until('jump to last section', () => current() === 'Y');
   const end = pane.scrollTop;
-  pick('S');
+  await pick('S');
   await until('penultimate letter keeps its own marker', () => current() === 'S');
   expect(pane.scrollTop).toBe(end);
   expect(section('G').querySelector('.gg-c-grid')!.getBoundingClientRect().right)
