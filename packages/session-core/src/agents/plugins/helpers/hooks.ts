@@ -1,3 +1,5 @@
+import { quotePowerShell } from '../../../exec/powershell-quote';
+
 export type HookCommandOptions = {
   platform?: NodeJS.Platform;
 };
@@ -31,10 +33,6 @@ export function filterUserHooks<T>(entries: T[], stringify?: (entry: T) => strin
 }
 
 // ── Internal helpers ────────────────────────────────────────────────────────
-
-function quotePowerShellString(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`;
-}
 
 type HookPostPayload = 'stdin' | { json: Record<string, string> };
 
@@ -81,7 +79,7 @@ function makePosixHookPostCommand(eventType: string, payload: HookPostPayload): 
 
 /** A PowerShell expression reading an environment variable, spelled without `$` (see below). */
 export function powerShellEnv(name: string): string {
-  return `[Environment]::GetEnvironmentVariable(${quotePowerShellString(name)})`;
+  return `[Environment]::GetEnvironmentVariable(${quotePowerShell(name)})`;
 }
 
 /** The hook's stdin, decoded as the UTF-8 the agent writes — not as the console code page (GBK on zh-CN). */
@@ -94,7 +92,7 @@ function powerShellJsonExpression(json: Record<string, string>): string {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
       throw new Error(`Windows hook JSON key must be a plain identifier, got ${JSON.stringify(key)}`);
     }
-    return `${key} = ${quotePowerShellString(value)}`;
+    return `${key} = ${quotePowerShell(value)}`;
   });
   return `(@{ ${fields.join('; ')} } | ConvertTo-Json -Compress)`;
 }
@@ -114,7 +112,7 @@ export function makeWindowsHookPostScript(eventType: string, bodyExpression: str
       `-Uri ('http://127.0.0.1:' + ${port} + '/hook') ` +
       "-ContentType 'application/json; charset=utf-8' " +
       `-Headers @{ 'X-Gugu-Token' = ${token}; 'X-Gugu-Pty-Id' = ${ptyId}; ` +
-      `'X-Gugu-Event-Type' = ${quotePowerShellString(eventType)} } ` +
+      `'X-Gugu-Event-Type' = ${quotePowerShell(eventType)} } ` +
       `-Body ([Text.Encoding]::UTF8.GetBytes(${bodyExpression})) | Out-Null } catch { exit 0 }`,
   ].join('; ');
 }

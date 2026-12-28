@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins';
+import { quotePowerShell } from '@gugu/session-core/exec';
 import {
   integrationPluginRegistry,
   type IntegrationCliMethod,
@@ -45,14 +46,13 @@ function cliLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool, p
 }
 
 function powershellLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool): string {
-  const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
   const entries = Object.entries(cliHomeEnv(recipe, installed));
-  const previous = entries.map(([key]) => `${quote(key)}=[Environment]::GetEnvironmentVariable(${quote(key)},'Process')`).join(';');
-  const env = entries.map(([key, value]) => `$env:${key}=${quote(value)}`).join('\r\n');
+  const previous = entries.map(([key]) => `${quotePowerShell(key)}=[Environment]::GetEnvironmentVariable(${quotePowerShell(key)},'Process')`).join(';');
+  const env = entries.map(([key, value]) => `$env:${key}=${quotePowerShell(value)}`).join('\r\n');
   // Windows PowerShell 5.1 reads a script with no BOM in the system's ANSI code page, which garbles a non-ASCII path.
   // PowerShell environment variables survive a script's local scope. Restore
   // the caller's values even when the vendor executable fails.
-  return `\uFEFF$guguCliPrevious=@{${previous}}\r\ntry {\r\n${env}\r\n& ${quote(installed.binPath)} @args\r\n$guguCliExit=$LASTEXITCODE\r\n} finally {\r\nforeach ($guguCliKey in $guguCliPrevious.Keys) { [Environment]::SetEnvironmentVariable($guguCliKey,$guguCliPrevious[$guguCliKey],'Process') }\r\n}\r\nexit $guguCliExit\r\n`;
+  return `\uFEFF$guguCliPrevious=@{${previous}}\r\ntry {\r\n${env}\r\n& ${quotePowerShell(installed.binPath)} @args\r\n$guguCliExit=$LASTEXITCODE\r\n} finally {\r\nforeach ($guguCliKey in $guguCliPrevious.Keys) { [Environment]::SetEnvironmentVariable($guguCliKey,$guguCliPrevious[$guguCliKey],'Process') }\r\n}\r\nexit $guguCliExit\r\n`;
 }
 
 export async function publishCliLauncher(recipe: CliToolRecipe, installed: InstalledCliTool, guguHome?: string): Promise<void> {
