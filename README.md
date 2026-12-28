@@ -126,12 +126,13 @@ The maintainers also run some hosted services. Their server side is not in these
 
 | Hosted by the maintainers | On your own server |
 | --- | --- |
-| Official models and model gateway, and what calls them: voice input, agents that run on the phone itself, Gugu's web search, image and video tools | Agents run on your computers with your own sign-ins or API keys |
+| Official models and model gateway, and what calls them: voice input, agents that run on the phone itself, Gugu's web search, image and video tools | Not available. Agents on your computers run with your own sign-ins or API keys |
 | Cloud computers | Use your own computers and servers |
 | Membership, credits and payments | Not needed |
 | Team organization accounts (member administration and team credits) | Groups, contacts and permissions work without them. About organization accounts: [Gugu for teams](https://gugu.nextmind.space/en/team/) |
 | Mobile push | Push is sent with the app publisher's Apple and Google credentials, which your server does not have. Android still receives in the background on its own; iPhone does not |
-| Relay for remote terminals, browsers and ports | Run your own `frps` |
+| Relay for remote terminals, browsers and ports | Run your own `frps` and [build the desktop app and server with it](docs/guides/self-hosting.md#optional-remote-tunnel-relay) |
+| Download site for headless server packages | [Build and host the packages yourself](docs/guides/self-hosting.md#headless-servers) |
 
 See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](docs/CONTRIBUTING.md) for installation and checks.
 
