@@ -20,14 +20,13 @@ export type NamespaceRoutes = { readonly [Namespace in RoutedNamespace]: Readonl
  */
 export const NAMESPACE_ROUTES = {
   app: {
-    openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
+    openExternal: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
     clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
     checkInstalledApps: W, listInstalledFonts: W, openSelectDirectoryDialog: W, askSavePath: W, saveTextFile: W,
-    minimizeWindow: W, toggleMaximizeWindow: W, closeWindow: W, isWindowMaximized: W, getAppVersion: W,
-    getHomeDirectory: W, getElectronVersion: W, getPlatform: W,
+    closeWindow: W, getAppVersion: W,
+    getHomeDirectory: W, getPlatform: W,
     // The folder an agent's task works in when none was picked: the account's.
     getSessionHomeDir: A,
-    ensureWorkFolder: A,
     prepareExample: A,
     // The menu uses the account's terminal setting and last choice. Launching the program stays in the window.
     openInMenu: A, rememberOpenIn: A,
@@ -36,7 +35,7 @@ export const NAMESPACE_ROUTES = {
     agentState: W, closeAgentBadgeLayers: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W,
     layoutPage: W, releasePage: W, navigatePage: W, pageCommand: W, setPageZoom: W, measurePage: W, snapshotPage: W,
     inspectAnnotation: W, setAnnotationBrowsing: W, watchTaskPage: W, sendTaskPage: W, controlTaskPage: W,
-    unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, getActiveBrowser: W, defaultBrowser: W,
+    unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, defaultBrowser: W,
     importDefaultBrowserCookies: W, importStatus: W, cancelImport: W, openDevTools: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
     clearBrowsingData: W,
   },

@@ -35,14 +35,6 @@ export type LocalProject = {
 
 export type Project = LocalProject;
 
-/** A confirmed missing local folder, retaining its project identity. */
-export type UnavailableProject = Pick<LocalProject, 'id' | 'name' | 'path'>;
-
-export type ProjectRecoveryError = {
-  type: 'not-found' | 'invalid-directory' | 'inspect-failed' | 'path-conflict' | 'close-failed';
-  message: string;
-};
-
 /** The project row that owns a path in the database's global path index. */
 export type ProjectPathConflict = {
   id: string;

@@ -103,8 +103,6 @@ export const browserController = createRPCController({
     return { success: true as const };
   },
 
-  getActiveBrowser: () => ({ browserId: browserWebContentsRegistry.getActiveBrowser() }),
-
   openDevTools: (browserId: string) => ({
     success: import.meta.env.DEV && browserWebContentsRegistry.openDevTools(browserId),
   }),

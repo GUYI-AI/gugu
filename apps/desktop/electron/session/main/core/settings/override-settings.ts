@@ -94,15 +94,4 @@ export class OverrideSettings<TConfig extends object> {
     }
     await this.storeOverrides(storedOverrides);
   }
-
-  async resetItem(id: string): Promise<void> {
-    const storedOverrides = await this.readRawOverrides();
-    delete storedOverrides[id];
-    await this.storeOverrides(storedOverrides);
-  }
-
-  async resetAll(): Promise<void> {
-    await db.delete(appSettings).where(eq(appSettings.key, this.storageKey)).execute();
-    this.cache = null;
-  }
 }

@@ -129,7 +129,6 @@ function buildProvider(
     repoPath,
     transport,
     git,
-    runtimeLease.value.git,
     async () => {
       await releaseProjectLeases();
       await dispose();
