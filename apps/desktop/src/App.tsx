@@ -56,7 +56,7 @@ import { takeLegacyLocalStorage } from './lib/viewStateTable'
 import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
 
 import { platform } from './platform'
-import { type RendererRpcHandlers, useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
+import { useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 
 if (typeof window !== 'undefined') installConnectionHost()
@@ -174,16 +174,6 @@ function AppScreens() {
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])
 
-  const authRpcHandlers: RendererRpcHandlers = {
-    // #5025 主进程问「现在登录的是谁」时,boot-restoring 期间的 null 不是答案而是「还没恢复完」。
-    getSessionOwner: async (params) => {
-      const waitMs = (params as { waitMs?: unknown } | null)?.waitMs
-      return sessionCoordinator.waitForDecidedOwner(typeof waitMs === 'number' ? waitMs : 0)
-    },
-  }
-  useRendererRpcHandlers(rendererCommandEventName('auth'), 'auth', authRpcHandlers, (reqId, result) => {
-    platform.sendRendererCommandResult('auth', reqId, result)
-  }, platform.capabilities.rendererCommandBridge, () => platform.sendRendererCommandReady('auth'))
   useRendererRpcHandlers(rendererCommandEventName('images'), 'images', imageCommandHandlers, (reqId, result) => {
     platform.sendRendererCommandResult('images', reqId, result)
   }, platform.capabilities.rendererCommandBridge, () => platform.sendRendererCommandReady('images'))

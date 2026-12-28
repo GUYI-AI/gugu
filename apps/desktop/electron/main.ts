@@ -155,7 +155,6 @@ import {
 import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
-import './sessionpage/boot-owner' // load order only: used by ./sessionpage-ready-stages
 import './sessionpage/sessionpage-agent-archival' // load order only: used by ./sessionpage-ready-stages
 import type { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import './sessionpage/local-session-source' // load order only: used by ./sessionpage-ready-stages

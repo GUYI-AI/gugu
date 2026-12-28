@@ -95,8 +95,8 @@ async function cachedRemoteProtocol(deviceId: string): Promise<number | null> {
     import('../sessionCoordinator'),
     import('../../store/devicesCache'),
   ])
-  const owner = await sessionCoordinator.waitForDecidedOwner(0)
-  if (!owner.userId || cachedDevicesAccount() !== owner.userId) return null
+  const owner = sessionCoordinator.ownerId()
+  if (!owner || cachedDevicesAccount() !== owner) return null
   const cached: readonly { device_id: string; capabilities?: { remote_protocol?: number | null } | null }[] = readCachedDevices()
   return cached.find((device) => device.device_id === deviceId)?.capabilities?.remote_protocol ?? null
 }
