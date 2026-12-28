@@ -138,6 +138,13 @@ export type JournalImagePlace = Omit<RecordImageRef, 'path'>;
 /** `reverted`: the reverts that marked a turn held as its skeleton (`markHistoryReverted`), marked again when read back. */
 type JournalTurn = { readonly key: string; turn: TranscriptTurn; readonly line?: RecordLine; whole: boolean; reverted?: Array<{ count: number; at: number }> };
 
+/** First turn removed in runtime order. Only a complete journal can use time when its anchor is missing. */
+export function journalRevertIndex(journal: readonly { turn: TranscriptTurn }[], { anchor, startedAt }: JournalRevert, hasStored = false): number {
+  const from = journal.findIndex(({ turn }) => turn.items.some(item => item.kind === 'message' && item.role === 'user' && item.revertAnchor === anchor));
+  if (from >= 0 || hasStored || startedAt === null) return from;
+  return journal.findIndex(({ turn }) => (ranFrom(turn) ?? -Infinity) >= startedAt);
+}
+
 export type TurnFoldDeps = {
   sessionId: string;
   journal?: SessionRecordSource | null;
@@ -998,14 +1005,9 @@ export class TurnFold {
    * from the start, where the revert is read before anything is stored.
    */
   private revertJournal(revert: JournalRevert, at: number): boolean {
-    const opens = (turn: TranscriptTurn) => turn.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === revert.anchor);
-    let from = this.journal.findIndex(({ turn }) => opens(turn));
-    if (from < 0) {
-      if (this.storedOwn > 0) return false;
-      if (revert.startedAt === null) return true;
-      from = this.journal.findIndex(({ turn }) => (ranFrom(turn) ?? -Infinity) >= revert.startedAt!);
-      if (from < 0) return true;
-    } else if (this.storedOwn > 0 && from === 0) return false;
+    const from = journalRevertIndex(this.journal, revert, this.storedOwn > 0);
+    if (this.storedOwn > 0 && from <= 0) return false;
+    if (from < 0) return true;
     const removed = this.journal.slice(from);
     const kept = this.journal.slice(0, from);
     const asked = removed.filter(({ turn }) => turn.items.some((item) => item.kind === 'message' && item.role === 'user')).length;
