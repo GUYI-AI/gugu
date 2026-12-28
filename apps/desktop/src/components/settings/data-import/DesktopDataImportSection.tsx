@@ -5,6 +5,7 @@ import { customModels } from '@renderer/features/sessions/session-config/custom-
 import type { CustomModelConnection } from '@gugu/session-core/models/custom-model'
 import { ModelImportDialog } from '../ModelImportDialog'
 import { modelImportSource } from '../model-import-source'
+import type { ModelImports } from './ImportSourceRows'
 import { DataImportSection } from './DataImportSection'
 import { agentConfigImportHomes } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { useExternalImportProviders } from './use-external-import-providers'
@@ -22,12 +23,14 @@ export const DesktopDataImportSection = observer(function DesktopDataImportSecti
   const providers = useMemo(() => [...terminals, ...external], [terminals, external])
   const models = useReplica(customModels, [null])
   const [importing, setImporting] = useState<readonly CustomModelConnection[] | null>(null)
-  const modelImports = models.state === 'value' ? {
-    refresh: () => { void customModels.refresh(null) },
-    count: (source: string) => models.value.filter(model => model.pendingImport && modelImportSource(model) === (source === 'claude-code' ? 'claude' : source)).length,
-    hasSaved: (source: string) => models.value.some(model => !model.pendingImport && modelImportSource(model) === (source === 'claude-code' ? 'claude' : source)),
-    open: (source: string) => setImporting(models.value.filter(model => model.pendingImport && modelImportSource(model) === (source === 'claude-code' ? 'claude' : source))),
-  } : undefined
+  const modelImports: ModelImports = models.state !== 'value' ? models : {
+    ...models,
+    value: {
+      count: source => models.value.filter(model => model.pendingImport && modelImportSource(model) === source).length,
+      hasSaved: source => models.value.some(model => !model.pendingImport && modelImportSource(model) === source),
+      open: source => setImporting(models.value.filter(model => model.pendingImport && modelImportSource(model) === source)),
+    },
+  }
   return (
     <>
       <DataImportSection modelImports={modelImports} extraProviders={providers} />
