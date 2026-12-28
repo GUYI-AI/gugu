@@ -1131,11 +1131,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         granularity={mcpPanel?.granularity ?? 'per-server'}
         onApply={applyMcpSelection}
       />
-      {scheduleSlotShown(schedules) ? (
-        <div data-composer-band data-composer-top-band="schedule" className={sessionComposerTrayClassName} style={sessionComposerTrayStyle}>
-          <SessionScheduleSlot machine={scheduleMachine} reading={schedules} />
-        </div>
-      ) : null}
       {/* This task's agent's failed deliveries (the shell draws the same bar a chat's composer shows). */}
       {providerId === 'codex' ? <CodexPreparationStatus sessionId={store.runtimeSessionId} /> : null}
       {/* Every send of a task page is in custody until the transcript has it, so its bubbles always show here. */}
@@ -1145,6 +1140,12 @@ export const ComposerForStore = observer(function ComposerForStore({
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={heldRun?.requestId} />
       <VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient)}
         reachable={callMachine === null || callMachine === thisDeviceId} anchor={composerSlot} />
+      {/* The card lifts over the band's bottom edge: nothing may stand between the two, or the card covers it. */}
+      {scheduleSlotShown(schedules) ? (
+        <div data-composer-band data-composer-top-band="schedule" className={sessionComposerTrayClassName} style={sessionComposerTrayStyle}>
+          <SessionScheduleSlot machine={scheduleMachine} reading={schedules} />
+        </div>
+      ) : null}
       <ChatComposer
         above={promptEditor.preview}
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}

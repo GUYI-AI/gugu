@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creationFailureCopy, sessionStartFailureLine } from './session-input-failure-copy';
+import { creationFailureCopy, sessionStartFailureLine, sessionStartUnreachable } from './session-input-failure-copy';
 import { startFailureText } from './gugu-reason';
 import { describeSessionFailure, type SessionTranslate } from './stores/session-failure-message';
 
@@ -18,6 +18,23 @@ describe('the line a failed start shows', () => {
 
   it('shows a session that could not start its error as is on the start page too', () => {
     expect(startFailureText(raw, translate)).toBe(raw);
+  });
+});
+
+describe('a start that could not reach ChatGPT', () => {
+  it('is said in words, with what was raised kept for 详情', () => {
+    const message = 'Start failed while opening the engine session: workspace routing discovery timed out\ncode=-32603';
+    expect(sessionStartUnreachable({ message }, translate)).toEqual({ text: 'sessionError.chatgptUnreachable', details: message });
+  });
+
+  // Words written for the person stay on the screen (owner 12-02, shuxue 12-19).
+  it('is the only one: every other failure is left as raised', () => {
+    for (const error of [
+      { message: raw },
+      { message: 'workspace routing discovery failed\ncode=-32603' },
+      { message: 'The sandbox needs: sudo apt-get install bubblewrap', cause: { name: 'HarnessStartupError', message: 'x' } },
+      { message: 'Could not read the config in this project: /home/a/.codex/config.toml' },
+    ]) expect(sessionStartUnreachable(error, translate)).toBeNull();
   });
 });
 

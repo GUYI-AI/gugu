@@ -17,7 +17,7 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
   const copy = { version: 'sessionError.codexUpgrade', missing: 'taskError.codexMissing',
     permission: 'taskError.codexPermission', configuration: 'taskError.codexConfiguration',
     protocol: 'taskError.codexProtocol', exited: 'taskError.codexExited', timeout: 'taskError.codexTimeout',
-    unknown: 'taskError.codexStartFailed',
+    unreachable: 'sessionError.chatgptUnreachable', unknown: 'taskError.codexStartFailed',
     'provider-missing': 'sessionError.codexProviderMissing',
     'provider-mismatch': 'sessionError.codexProviderMismatch',
     'provider-policy': 'sessionError.codexProviderPolicy' } as const;
@@ -31,6 +31,15 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
  */
 export function sessionStartFailureLine(error: { message: string }, translate: SessionTranslate): string {
   return error.message.trim() || translate('sessionError.startFailedRetry');
+}
+
+/**
+ * The one failed start not shown as raised: it could not reach ChatGPT, which is said in words with what was raised behind
+ * 详情. null = any other failure.
+ */
+export function sessionStartUnreachable(error: { message: string; startupReason?: unknown; cause?: unknown }, translate: SessionTranslate,
+): { text: string; details: string } | null {
+  return codexStartupKind(error) === 'unreachable' ? { text: sessionStartupFailureCopy(error, translate), details: error.message.trim() } : null;
 }
 
 /** Creation errors are application failures, unlike raw failed-turn contents in the transcript. */
