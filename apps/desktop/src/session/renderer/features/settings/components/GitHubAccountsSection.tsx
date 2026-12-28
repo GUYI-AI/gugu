@@ -1,14 +1,12 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { Circle, CircleCheck, Plus, X } from '@/lib/icons'
+import { Circle, CircleCheck, X } from '@/lib/icons'
 import { Github } from '@/lib/icons'
 import {
   GitHubCredentialSourceBadge,
   GitHubDefaultAccountBadge,
 } from '@renderer/features/projects/components/github-account-select';
-import { sortGitHubAccountsByDefault } from '@renderer/features/projects/components/github-account-select-model';
 import { useToast } from '@renderer/lib/hooks/use-toast';
-import { ReadingSlot } from '@/components/ui/ReadingSlot';
-import { useGitHubAccounts, useRemoveGitHubAccount, useSetDefaultGitHubAccount } from '@renderer/lib/hooks/useGithubAccounts';
+import { useRemoveGitHubAccount, useSetDefaultGitHubAccount } from '@renderer/lib/hooks/useGithubAccounts';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { rpc } from '@renderer/lib/ipc';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';

@@ -15,7 +15,6 @@
 
 import { useUiPopupZIndex, useUiPortalContainerOrBody } from '@session-ui/react/lib/portal-container';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { XIcon } from '../../../icons'
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import * as styles from './combobox-popup.css';

@@ -5,7 +5,6 @@ import { readAgentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@render
 import { AgentHomePreparationStatus } from '@/components/settings/data-import/AgentHomePreparationStatus'
 import { AgentHomeSkippedFiles } from '@/components/settings/data-import/AgentHomeSkippedFiles'
 import { firstInstallImportHomes, holdFirstInstallImportNotices, showFirstInstallImportNotice, watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
-import { Sheet } from '@/components/ui/Sheet'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import { UI_EVENTS } from '@/lib/uiEvents'
