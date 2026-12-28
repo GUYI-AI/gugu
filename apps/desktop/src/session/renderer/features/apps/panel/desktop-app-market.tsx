@@ -110,7 +110,7 @@ function FeaturedApps({ home, onOpen }: { home: readonly MarketListItem[]; onOpe
   const { locale } = useSessionMessages();
   const featured = (item: MarketListItem): FeaturedItem => {
     const { name, subtitle } = localizedManifestText(item.manifest, locale);
-    return { id: item.manifest.id, name, subtitle, icon: <MarketAppIcon name={name} iconUrl={item.cloud.iconUrl} kept />, onOpen: () => onOpen(item) };
+    return { id: item.manifest.id, name, subtitle, coverUrl: item.cloud.coverUrl, icon: <MarketAppIcon name={name} iconUrl={item.cloud.iconUrl} kept />, onOpen: () => onOpen(item) };
   };
   const picks = home.filter((item) => !item.cloud.firstRun).slice(0, FEATURED_COUNT);
   return <MarketFeatured picks={picks.map(featured)} others={home.filter((item) => item.cloud.iconUrl && !picks.includes(item)).slice(0, 5).map(featured)} />;

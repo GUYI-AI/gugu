@@ -89,6 +89,7 @@ function entryFrom(
     publishedAt: version.publishedAt,
     firstPublishedAt: app.versions.map((entry) => entry.publishedAt).sort()[0]!,
     iconUrl: version.icon ? urlOf(version.icon) : null,
+    ...(app.cover ? { coverUrl: urlOf(app.cover), replacedPosterUrl: app.coverReplaces ? urlOf(app.coverReplaces) : undefined } : {}),
     deprecated: app.deprecated,
     compat: version.compat,
     newerNeedsApp,
