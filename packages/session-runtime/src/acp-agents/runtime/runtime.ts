@@ -104,10 +104,6 @@ export class AcpRuntime {
     return this.manager.announce(input);
   }
 
-  turnEnvelope(sessionId: string) {
-    return this.manager.turnEnvelope(sessionId);
-  }
-
   sendPrompt(
     sessionId: string,
     prompt: PromptInput,
@@ -252,10 +248,6 @@ export class AcpRuntime {
 
   getTerminals(sessionId: string): TerminalState[] {
     return this.manager.getTerminals(sessionId);
-  }
-
-  getHostTerminals(): TerminalState[] {
-    return this.manager.getHostTerminals();
   }
 
   killAllTerminals(): void {

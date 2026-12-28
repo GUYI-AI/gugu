@@ -35,10 +35,6 @@ export class ResourceMap<T> implements IDisposable {
 
   constructor(private readonly options: ResourceMapOptions<T>) {}
 
-  get size(): number {
-    return this.entries.size;
-  }
-
   get idle(): boolean {
     return this.entries.size === 0 && this.teardowns.size === 0;
   }

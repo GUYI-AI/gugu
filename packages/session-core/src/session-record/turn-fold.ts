@@ -49,7 +49,6 @@ import type { JournalMissing, JournalRecord } from './contract';
  * generation of the store.
  */
 
-
 /**
  * @@@version-knobs - Which number to bump for a change, so a checkpoint saved before it is not read on as if after it.
  * A mismatch is not an error: what it guards is read again from the start of its file, the whole fold with it.
@@ -562,9 +561,6 @@ export class TurnFold {
   /** The record is not written yet: the fold reads it once `catchUp` finds it. */
   awaiting(): boolean { return this.record.awaiting?.() === true; }
 
-  lineage() { return this.record.getLineage?.() ?? null; }
-
-  get locator() { return this.record.locator; }
 
   /** The merged turns not in the store, oldest first, each with its place. */
   tail(): readonly TranscriptTurn[] { return this.fold().tail; }
@@ -588,7 +584,6 @@ export class TurnFold {
 
   /** The record's subagents, the running ones with their calls (`subagent_update`). */
   get agents(): readonly AgentState[] { return this.parser.agents; }
-
 
   /** The questions the record holds (`readQuestion`), as the record answered them; a host's claims are not here. */
   questions(): ReadonlyMap<string, Settlement> { return this.questionMap; }

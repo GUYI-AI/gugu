@@ -1,4 +1,3 @@
-import type { LiveLog } from '@gugu/session-wire';
 import { PtySession, type PtySessionOptions } from './pty-session';
 import type { PtySpawnSpec, PtySpawner } from './types';
 
@@ -47,31 +46,6 @@ export class PtyRegistry {
     return this.sessions.get(key);
   }
 
-  getLog(key: string): LiveLog | null {
-    return this.sessions.get(key)?.output ?? null;
-  }
-
-  write(key: string, data: string): boolean {
-    const session = this.sessions.get(key);
-    if (!session) return false;
-    session.write(data);
-    return true;
-  }
-
-  resize(key: string, cols: number, rows: number): boolean {
-    const session = this.sessions.get(key);
-    if (!session) return false;
-    session.resize(cols, rows);
-    return true;
-  }
-
-  kill(key: string): boolean {
-    const session = this.sessions.get(key);
-    if (!session) return false;
-    session.kill();
-    return true;
-  }
-
   dispose(key: string): boolean {
     const session = this.sessions.get(key);
     if (!session) return false;
@@ -79,11 +53,5 @@ export class PtyRegistry {
     this.sessions.delete(key);
     this.options.onSessionChanged?.(key, null);
     return true;
-  }
-
-  killAll(): void {
-    for (const key of [...this.sessions.keys()]) {
-      this.dispose(key);
-    }
   }
 }

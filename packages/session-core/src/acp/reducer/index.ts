@@ -43,7 +43,7 @@ export {
 } from './ids';
 
 export { AcpTranscriptParser } from './parser';
-export type { AcpTranscriptParserDeps, ReplayEntry, ReplayResult } from './parser';
+export type { AcpTranscriptParserDeps } from './parser';
 
 export type {
   EffortOption,
