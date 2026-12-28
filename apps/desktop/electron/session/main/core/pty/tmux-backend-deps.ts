@@ -1,4 +1,5 @@
 import { execFile } from '@gugu/core/local/childProcess'
+import { processAlive } from '@gugu/session-core/exec'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -28,14 +29,7 @@ export const defaultTmuxBackendDeps: TmuxBackendDeps = {
     return (await execFileAsync(command, full, { timeout: 10_000 })).stdout
   },
   ownServer: () => Boolean(getConfiguredTmuxSocketLabel()),
-  isPidAlive: (pid) => {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === 'EPERM'
-    }
-  },
+  isPidAlive: processAlive,
   isGroupAlive: isProcessGroupAliveReal,
   signalGroup: (pgid, signal) => {
     try {

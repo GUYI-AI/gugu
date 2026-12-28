@@ -63,16 +63,7 @@ export class PageSessionsStore implements IDisposable {
     // from within a MobX action, where reaction callbacks (including
     // fireImmediately) are deferred until the outermost action completes.
     if (preloaded) {
-      runInAction(() => {
-        for (const session of preloaded) {
-          if (!this.sessions.has(session.id)) {
-            this.sessions.set(session.id, new SessionStore(session));
-          }
-          if (!this.ptySessions.has(session.id)) {
-            this.ptySessions.set(session.id, this.createSession(session));
-          }
-        }
-      });
+      runInAction(() => preloaded.forEach((session) => this.addSession(session)));
     }
 
     // Sync conversations and sessions maps whenever resource data changes.
@@ -82,16 +73,7 @@ export class PageSessionsStore implements IDisposable {
       () => this.list.data,
       (data) => {
         if (!data) return;
-        runInAction(() => {
-          for (const session of data) {
-            if (!this.sessions.has(session.id)) {
-              this.sessions.set(session.id, new SessionStore(session));
-            }
-            if (!this.ptySessions.has(session.id)) {
-              this.ptySessions.set(session.id, this.createSession(session));
-            }
-          }
-        });
+        runInAction(() => data.forEach((session) => this.addSession(session)));
       },
       { fireImmediately: true }
     );
