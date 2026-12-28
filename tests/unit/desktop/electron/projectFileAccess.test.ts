@@ -4,6 +4,7 @@ const fsHooks = vi.hoisted(() => ({} as {
   link?: (from: string, to: string) => Promise<void>
   rename?: (from: string, to: string) => Promise<void>
   rm?: typeof import('node:fs/promises').rm
+  realpath?: (file: string) => Promise<string>
   platform?: NodeJS.Platform
   listing?: { dir: string; sampled?: Promise<unknown>; release: () => Promise<void> }
 }))
@@ -27,9 +28,10 @@ vi.mock('node:fs/promises', async importOriginal => {
       return entries
     },
     rm: (...args: Parameters<typeof fs.rm>) => (fsHooks.rm ?? fs.rm)(...args),
-    __actualRename: fs.rename, __actualLink: fs.link, __actualRm: fs.rm }
+    realpath: (...args: Parameters<typeof fs.realpath>) => fsHooks.realpath ? fsHooks.realpath(String(args[0])) : fs.realpath(...args),
+    __actualRename: fs.rename, __actualLink: fs.link, __actualRm: fs.rm, __actualRealpath: fs.realpath }
 })
-import { chmod, mkdtemp, mkdir, open, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdtemp, mkdir, open, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 vi.mock('node:os', async importOriginal => {
   const os = await importOriginal<typeof import('node:os')>()
   return { ...os, platform: () => fsHooks.platform ?? os.platform() }
@@ -41,6 +43,8 @@ import { createFileResolver, FileIntegrityError, FileReadRevokedError, isFileRea
 import { copyVerifiedFile } from '../../../../packages/core/src/shared/fileDigest'
 import { createFileCache, createFileChunkCache, createFileSink, createNodeFileResolver, fileOriginPath, localCopy, recordFileOrigin, saveFileHandle, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
+import { PRIVATE_PERMISSION_STATE_REFUSAL } from '@gugu/core/local/state/agentFileBoundary'
+import { privateServicePermissionDirectory } from '@gugu/core/local/state/protectedPrivateStorage'
 import { createProjectFileReader, localProjectFileProvider, openProjectFileSource } from '../../../../apps/desktop/electron/projectFileHost'
 import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFileSsh'
 import { savedCopy } from '../../../../apps/desktop/electron/openedFile'
@@ -49,7 +53,7 @@ import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { findProjectFileByName, readProjectFile, rememberProjectFile } from '../../../../apps/desktop/electron/heldFileRecords'
 
-const { __actualRename: actualRename, __actualLink: actualLink, __actualRm: actualRm } = await import('node:fs/promises') as unknown as { __actualLink: typeof import('node:fs/promises').link; __actualRm: typeof rm; __actualRename: (from: string, to: string) => Promise<void> }
+const { __actualRename: actualRename, __actualLink: actualLink, __actualRm: actualRm, __actualRealpath: actualRealpath } = await import('node:fs/promises') as unknown as { __actualLink: typeof import('node:fs/promises').link; __actualRm: typeof rm; __actualRename: (from: string, to: string) => Promise<void>; __actualRealpath: (file: string) => Promise<string> }
 let home: string, root: string, tempRoot: string, env: NodeJS.ProcessEnv
 let accountId: string, revision: FileRevision
 const bytes = Buffer.alloc(700_001, 83)
@@ -438,7 +442,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
   })
 })
 beforeEach(async () => {
-  delete fsHooks.link; delete fsHooks.rename; delete fsHooks.platform; delete fsHooks.rm; delete fsHooks.listing
+  delete fsHooks.link; delete fsHooks.rename; delete fsHooks.platform; delete fsHooks.rm; delete fsHooks.realpath; delete fsHooks.listing
   home = await mkdtemp(join(await realpath(tmpdir()), 'gugu-project-file-access-'))
   root = join(home, 'project'); tempRoot = join(home, 'snapshots')
   env = { GUGU_HOME: home }; accountId = 'owner'
@@ -1008,6 +1012,74 @@ describe('what the window reads over the network is kept in this machine\'s file
     for (const sha of [older, newer, third].map(digest)) {
       expect(await fileOriginPath(home, sha)).toBe(final === sha ? target : null)
     }
+  })
+  it('opens both when one moves the name aside while the other is starting to write it', async () => {
+    const { browse, target, newer, third } = await reportFixture()
+    await browse('older')
+    let movedAside!: () => void, looked!: () => void, held = false
+    const aside = new Promise<void>(done => { movedAside = done }), checked = new Promise<void>(done => { looked = done })
+    const limit = Error.stackTraceLimit
+    Error.stackTraceLimit = 50
+    // A look at the name by the writer itself, outside the publication lock (openedFile.ts), is held between its lstat
+    // and its realpath until the other open has moved the file away.
+    fsHooks.realpath = async file => {
+      const stack = new Error().stack!
+      if (held || file !== target || !stack.includes('writeFileAt') || stack.includes('openedFile.ts')) return actualRealpath(file)
+      held = true
+      await aside
+      try { return await actualRealpath(file) } finally { looked() }
+    }
+    fsHooks.rename = async (from, to) => {
+      await actualRename(from, to)
+      if (from === target && held) { movedAside(); await checked }
+    }
+    try {
+      const opened = await Promise.allSettled([browse('newer'), browse('third')])
+      expect(opened.map(result => result.status === 'rejected' ? String(result.reason) : result.status)).toEqual(['fulfilled', 'fulfilled'])
+      expect([digest(newer), digest(third)]).toContain(digest(await readFile(target)))
+    } finally { Error.stackTraceLimit = limit }
+  })
+  // The write's permission check refuses names that lead into protected private storage; it has no notion of a project.
+  describe('a name that is a symlink', () => {
+    afterEach(() => { vi.unstubAllEnvs() })
+    async function linked(where: 'protected' | 'elsewhere') {
+      const fixture = await reportFixture()
+      vi.stubEnv('GUGU_HOME', home)
+      const directory = where === 'protected' ? privateServicePermissionDirectory() : join(home, 'elsewhere')
+      await mkdir(directory, { recursive: true })
+      const pointed = join(directory, 'state.json')
+      await writeFile(pointed, 'untouched')
+      await symlink(pointed, fixture.target)
+      const save = () => fixture.access.download({ item_id: 'newer' }, actor, async () => fixture.target, null)
+      return { ...fixture, pointed, save }
+    }
+    it('into protected storage is refused when a file is opened under it', async () => {
+      const { browse, target, pointed } = await linked('protected')
+      await expect(browse('newer')).rejects.toThrow(PRIVATE_PERMISSION_STATE_REFUSAL)
+      expect(await readFile(pointed, 'utf8')).toBe('untouched')
+      expect((await lstat(target)).isSymbolicLink()).toBe(true)
+      expect(await readdir(dirname(target))).toEqual(['notes.bin'])
+    })
+    it('into protected storage is refused when a file is saved onto it', async () => {
+      const { save, target, pointed } = await linked('protected')
+      await expect(save()).rejects.toThrow(PRIVATE_PERMISSION_STATE_REFUSAL)
+      expect(await readFile(pointed, 'utf8')).toBe('untouched')
+      expect((await lstat(target)).isSymbolicLink()).toBe(true)
+      expect(await readdir(dirname(target))).toEqual(['notes.bin'])
+    })
+    it('to a file elsewhere is never written through: an open takes another name', async () => {
+      const { browse, pointed, newer, nth } = await linked('elsewhere')
+      expect(await browse('newer')).toMatchObject({ path: nth(2) })
+      expect(await readFile(nth(2))).toEqual(newer)
+      expect(await readFile(pointed, 'utf8')).toBe('untouched')
+    })
+    it('to a file elsewhere is never written through: a save replaces the link itself', async () => {
+      const { save, target, pointed, newer } = await linked('elsewhere')
+      await expect(save()).resolves.toMatchObject({ saved: true })
+      expect((await lstat(target)).isSymbolicLink()).toBe(false)
+      expect(await readFile(target)).toEqual(newer)
+      expect(await readFile(pointed, 'utf8')).toBe('untouched')
+    })
   })
   it('uses a separate exclusive save on a volume without hard links', async () => {
     const { browse, target, older, newer, nth } = await reportFixture()
