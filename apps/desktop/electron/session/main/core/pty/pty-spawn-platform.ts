@@ -5,6 +5,7 @@ import { log } from '@main/lib/logger';
 import { quoteCshArg } from '../../../../foundation/shell-escape';
 import {
   diskWindowsShimReader,
+  quotePowerShell,
   resolveWindowsHandoffLaunch,
   resolveWindowsNodeScriptLaunch,
 } from '@gugu/session-core/exec';
@@ -116,8 +117,8 @@ function quoteForCmdExe(input: string): string {
 
 function quoteForPowerShell(input: string): string {
   if (input.length === 0) return "''";
-  if (!/[\s'`"$;&|<>(){}[\],]/.test(input)) return input;
-  return `'${input.replace(/'/g, "''")}'`;
+  if (!/[\s'\u2018\u2019\u201a\u201b`"$;&|<>(){}[\],]/.test(input)) return input;
+  return quotePowerShell(input);
 }
 
 // @@@batch-arguments - cmd.exe reads the arguments of a batch file again: a newline ends the line there, `%VAR%` and
