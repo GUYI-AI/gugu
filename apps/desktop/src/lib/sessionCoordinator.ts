@@ -361,6 +361,38 @@ export class SessionCoordinator {
     if (this.active) await this.restore()
   }
 
+  /**
+   * The account shown goes out of this page, signed in as it was: for a move to another server (@@@kept-server), whose
+   * page must not find it. From here nothing renews or lands. Resolves to null when the person stays, else to what puts
+   * it back should the move not happen.
+   */
+  async setAside(): Promise<(() => Promise<void>) | null> {
+    const shown = this.snapshot.session
+    if (!shown) return async () => {}
+    const leave = this.deps.pageSignIns?.leave
+    if (leave && !await leave(shown, shown)) return null
+    // A renewal under way has retired the token it started with: it lands, and is kept, first.
+    await this.refreshFlight?.settled
+    const session = this.snapshot.session
+    if (!session || session.user.id !== shown.user.id) return null
+    this.nextGeneration(true)
+    this.leaving = true
+    const back = async () => {
+      this.leaving = false
+      const work = sessionWork(this.nextGeneration(true), session)
+      await this.deps.commitPersistedSession(session, this.generationAbort.signal)
+      this.scheduleRefresh(session)
+      await this.setMirrorDesired(session, work)
+    }
+    try {
+      await this.deps.clearPersistedSession(session, this.generationAbort.signal)
+    } catch (error) {
+      await back()
+      throw error
+    }
+    return back
+  }
+
   logout(): Promise<{ success: boolean }> {
     const owner = this.snapshot.session?.user.id
     if (owner && this.logoutFlight?.owner === owner) return this.logoutFlight.done
