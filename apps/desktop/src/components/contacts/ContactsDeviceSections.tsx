@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { ListRow } from '../ui/ListRow'
 import { SectionLabel } from '../ui/SectionLabel'
-import { Monitor, Plug, Server, User, UserPlus, Users, type IconComponent } from '@/lib/icons'
+import { CategoryHeading } from './ContactCategoryActions'
+import { Tag, Monitor, Plug, Server, User, UserPlus, Users, type IconComponent } from '@/lib/icons'
 import { Chip } from '../ui/Chip'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import type { ContactsSection } from './contactsSections'
@@ -10,11 +11,11 @@ import { ct, rowKeyActivate } from './contactsPanelStyles'
 import { cn } from '@/lib/cn'
 
 // 通讯录的分组行(分组本身见 contactsSections):一行一个、带计数,❌ 折叠展开。桌面左栏点一下,右边大区域铺开这一组
-// (ContactsSectionPane);手机「伙伴」页每台设备同样一行,点一下推入这台设备那一页(PhonePartnersPage)。
+// (ContactsSectionPane);手机「伙伴」页每台设备、每个自定义分组同样一行,点一下推入对应页面(PhonePartnersPage)。
 
 const REQUESTS = 'new-requests'
 const iconOf = (section: ContactsSection) =>
-  section.kind === 'people' || section.kind === 'organization' ? User : section.kind === 'groups' ? Users
+  section.kind === 'category' ? Tag : section.kind === 'people' || section.kind === 'organization' ? User : section.kind === 'groups' ? Users
     : section.scope === 'local' ? Monitor : section.scope === 'external' ? Plug : Server
 const navIcon = (Icon: IconComponent) => <span className="grid h-[var(--avatar-sm)] w-[var(--avatar-sm)] shrink-0 place-items-center text-[var(--muted-fg)]"><Icon size={18} /></span>
 
@@ -67,7 +68,8 @@ export function ContactsSectionNav({ sections, selectedKey, onSelect, requests }
       selected={!requests.active && section.key === selectedKey} onSelect={onSelect} />
   )
   const devices = sections.filter((section) => section.kind === 'device')
-  const rest = sections.filter((section) => section.kind !== 'device')
+  const rest = sections.filter((section) => section.kind !== 'device' && section.kind !== 'category')
+  const categories = sections.filter((section) => section.kind === 'category')
   return [
     <ListRow
       key={REQUESTS}
@@ -86,5 +88,7 @@ export function ContactsSectionNav({ sections, selectedKey, onSelect, requests }
     <SectionLabel key="devices-label" className="!mt-4">{ct('panel.devicesHeading')}</SectionLabel>,
     ...devices.map((section) => sectionRow(section)),
     ...rest.map((section, index) => sectionRow(section, index === 0 ? '!mt-4' : undefined)),
+    <CategoryHeading key="category-heading" onCreated={onSelect} />,
+    ...categories.map((section) => sectionRow(section)),
   ]
 }
