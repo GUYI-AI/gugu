@@ -125,7 +125,7 @@ final class TimelineToolFixture: GuguNativeToolExecutor {
     }
     static func projectHost(_ host: GuguInProcessHost, context: GuguHostContext) throws -> [String: Any] {
         let done = DispatchSemaphore(value: 0); var reply: [String: Any] = [:]
-        try host.readTimeline(context: context, method: "snapshot") { reply = $0; done.signal() }; try wait(done)
+        try host.readTimeline(context: context, method: "snapshot", jobs: host.timelineRecord(context).jobs) { reply = $0; done.signal() }; try wait(done)
         guard reply["ok"] as? Bool == true, let data = reply["data"] as? [String: Any] else {
             throw GuguHostFailure(code: reply["code"] as? String ?? "projection_failed", message: reply["message"] as? String ?? "Timeline failed")
         }
