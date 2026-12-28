@@ -117,7 +117,8 @@ it.each(['desktop', 'phone'] as const)('%s: a refresh that failed and then worke
   await until('the next page is listed', () => rows(row) === 96)
 })
 
-it('names the skill while it is still being read', async () => {
+it.each([390, 1000])('reserves skill facts until the detail arrives at %d px', async width => {
+  await page.viewport(width, 700)
   const response = Promise.withResolvers<Response>()
   const real = window.fetch.bind(window)
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
@@ -128,12 +129,17 @@ it('names the skill while it is still being read', async () => {
   expect(document.body.textContent).not.toContain('Reading the skill')
   expect(rows('[data-testid="skill-action"]')).toBe(0)
   const header = document.querySelector('[data-testid="skill-page"] header')!
+  expect(header.querySelectorAll('.mk-facts [data-unknown]')).toHaveLength(3)
+  const positions = () => ['.mk-acts', '.mk-dbody'].map(selector =>
+    document.querySelector(`[data-testid="skill-page"] ${selector}`)!.getBoundingClientRect().top)
+  const pending = positions()
   expect(header.textContent).toContain('skill-7')
   expect(header.textContent).toContain('o/r')
   expect([...header.querySelectorAll('button[title]')].map(link => link.getAttribute('title'))).toEqual(['https://github.com/o/r', 'https://skills.sh/o/r/skill-7'])
   response.resolve(Response.json({ ...skill(7), description: 'Resolved body', commit: 'c', dir: '', updatedAt: null, skillMd: '', audits: [], siblings: [] }))
   await until('the same skill opens', () => !!document.body.textContent?.includes('Resolved body'))
   expect(rows(placeholder)).toBe(0)
+  expect(positions()).toEqual(pending)
   expect(rows('[data-testid="skill-action"]')).toBe(1)
 })
 
