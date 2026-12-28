@@ -188,6 +188,12 @@ export const acpRuntimeApiContract = defineContract({
     key: z.void(),
     event: z.object({ sessionId: z.string().min(1), ask: harnessAskSchema }),
   }),
+  /** A program in a sandboxed session reaches for a host: the person is asked there. `host: null` = no longer waited for. */
+  sandboxHostAsked: eventStream({
+    key: z.void(),
+    event: z.object({ sessionId: z.string().min(1), requestId: z.string().min(1), host: z.string().nullable() }),
+  }),
+  answerSandboxHost: procedure({ input: z.object({ requestId: z.string().min(1), allow: z.boolean() }), output: z.void() }),
   /**
    * The host prepares each native prompt's notice (an assistant's resource changes) in its own module graph,
    * so the runtime asks for it per provider request (#881). Off until the host calls `enableNativePromptPreparation`.

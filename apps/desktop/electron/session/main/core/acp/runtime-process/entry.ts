@@ -1,4 +1,5 @@
 import { installWorkerEgress } from '../../../../../foundation/egress/install-node';
+import { desktopWorkerPath } from '../../../../../foundation/desktop-worker';
 import { mergeDeliveryEnvelopes, recoverDeliveryEnvelopes } from '@gugu/core/local/agent/deliveryEnvelope';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { bootAcpRuntimeProcess } from '@gugu/session-runtime/acp-agents/node';
@@ -10,6 +11,7 @@ installWorkerEgress();
 
 bootAcpRuntimeProcess({
   pluginRegistry,
+  boxEntry: desktopWorkerPath('sandbox-box'),
   projectConversationPreview: turn => personalConversationPreview(turn, activityPreviewSources),
   mergeEnvelopes: mergeDeliveryEnvelopes,
   recoverDelivery: recoverDeliveryEnvelopes,

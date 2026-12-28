@@ -1,3 +1,4 @@
+import { defineContract, eventStream, procedure } from '@gugu/session-wire';
 import { z } from 'zod';
 import { withLoopbackNoProxy } from './agent-env';
 import { hostCliKey, hostCliSchema } from './host-cli';
@@ -33,7 +34,7 @@ export const agentSandboxPlanSchema = z.object({
   denyWrite: z.array(z.string()),
   /** Never readable but for what `read` names in them: sign-in files, and Gugu's own folders. All else on the computer is. */
   hide: z.array(z.string()),
-  /** `host:port` of Gugu's own local services; nothing else is reachable. */
+  /** `host:port` of Gugu's own local services, reached without asking; for any other host the person is asked. */
   loopback: z.array(z.string()),
   tmp: z.string(),
   /** Files Gugu hands this session go here, read-only inside: writable, it could be swapped for a link before Gugu writes. */
@@ -44,6 +45,21 @@ export const agentSandboxPlanSchema = z.object({
   failed: z.object({ missing: z.string(), ubuntu: z.string(), denied: z.string() }),
 });
 export type AgentSandboxPlan = z.infer<typeof agentSandboxPlanSchema>;
+
+/** The process that holds one session's sandbox (`session-runtime/src/box/process.ts`). */
+export const boxContract = defineContract({
+  wrap: procedure({
+    input: z.object({
+      spawn: z.object({ command: z.string(), args: z.array(z.string()), env: z.record(z.string(), z.string()), cwd: z.string(), executable: z.string().optional() }),
+      plan: agentSandboxPlanSchema,
+    }),
+    /** `refused`: what the person reads when the sandbox does not start. */
+    output: z.union([z.object({ command: z.string(), args: z.array(z.string()) }), z.object({ refused: z.string() })]),
+  }),
+  /** A program inside reaches for a host that is not Gugu's: it waits for `answer`. */
+  asked: eventStream({ key: z.void(), event: z.object({ id: z.string(), host: z.string() }) }),
+  answer: procedure({ input: z.object({ id: z.string(), allow: z.boolean() }), output: z.void() }),
+});
 
 export const agentRunContextSchema = z.object({
   /** 选中的那一份二进制(解析失败也是一个答案,带着诊断原文)。 */

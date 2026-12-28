@@ -3,20 +3,19 @@ import type { ComposerPermissionRequest } from '@gugu/session-ui/react/component
 import type { AskSource, RecordCursor, Settlement, SessionpageSessionEvent } from '@gugu/session-core/session-record/contract';
 import { sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { appInstallAskOf } from '@shared/extensions/host-actions';
-import { deviceCapabilityAskOf } from '@shared/device-capability-ask';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
-import { answerAppInstall, answeredTooLate, appInstallWords, sessionWaitsOnApproval } from './app-install-approval';
-import { deviceCapabilityWords } from './device-capability-approval';
+import { answerAppInstall, answeredTooLate, sessionWaitsOnApproval } from './app-install-approval';
+import { hostAskWords } from './host-ask-words';
 import { latestAgentQuestion } from '../../../../lib/agents/agentQuestion';
 import { batchDiscontinuity, mergeSettlements } from '@/components/session-watch/agent-watch-store';
 
 /** The host's approvals the band answers (an agent's question has its own card). */
-const HOST_APPROVALS: readonly AskSource[] = ['app-install', 'device-capability'];
+const HOST_APPROVALS: readonly AskSource[] = ['app-install', 'device-capability', 'sandbox-host'];
 
 /**
  * D-31 (L11 复核 67) The ask the host keeps pending on this session's timeline — an App install it asks for the agent — for
@@ -122,13 +121,14 @@ export function useHostAskBand(
   const { translate } = useSessionMessages();
   const ask = useSessionHostAsk(held || sessionWaitsOnApproval(session) ? sessionId : null, HOST_APPROVALS, false, held);
   const install = appInstallAskOf(ask?.origin);
-  const capability = deviceCapabilityAskOf(ask?.origin);
   const itemId = ask?.itemId;
   const machineId = sessionId ? machineRegistry.machineOf(sessionId) : null;
   const machine = machineId ? remoteHostsStore.device(machineId)?.label ?? machineId : undefined;
+  const words = hostAskWords(ask?.origin, translate, machine);
+  const known = words !== null;
   const resolve = useCallback(
     (optionId: string | null, note?: string) => {
-      if (!optionId || !sessionId || !itemId || (!install && !capability)) return;
+      if (!optionId || !sessionId || !itemId || !known) return;
       const respond = async (answer: { optionId: string; digest?: string }) => {
         const result = await rpcOn(machineId).sessionTimeline.sessionRespond({ conversationId: sessionId, itemId, kind: 'permission', by: 'desktop', ...answer, ...(note ? { note } : {}) });
         if (!result.ok) {
@@ -150,16 +150,15 @@ export function useHostAskBand(
           toast({ title, variant: 'destructive' });
         });
     },
-    [sessionId, itemId, install, capability, machine, machineId, restoreNote, translate]
+    [sessionId, itemId, install, known, machine, machineId, restoreNote, translate]
   );
-  if (!ask || (!install && !capability)) return null;
-  const words = install ? appInstallWords(install, translate, machine) : deviceCapabilityWords(capability!, translate, machine);
+  if (!ask || !words) return null;
   return {
     resolve,
     request: {
       requestId: ask.itemId,
       title: words.title,
-      about: install ? 'app' : 'device',
+      about: words.about,
       options: (ask.options ?? []).map((option) => ({
         optionId: option.optionId,
         name: option.name,
