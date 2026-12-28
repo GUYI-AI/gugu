@@ -31,7 +31,7 @@ vi.mock('@main/lib/events', () => ({ events: { emit } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./renderer-metrics', () => ({ collectRendererMetrics: collect }));
 vi.mock('./context', () => ({ collectResourceContext: async () => ({ windows: [] }) }));
-vi.mock('./history', () => ({ resourceHistory: { append } }));
+vi.mock('./history', () => ({ resourceHistory: { append, recent: () => ({ windowMs: 60_000, samples: 1, longFrames: 0, slowInteractions: 0 }) } }));
 vi.mock('../acp/runtime-process/resource-roots', () => ({ collectAcpResourceRoots: () => ownershipRoots() }));
 vi.mock('../acp/runtime-process/resource-session-labels', () => ({ resourceSessionLabels: async () => new Map() }));
 vi.mock('./owned-processes', () => ({ listResourceProcesses: () => processRows(), collectLedgerResourceRoots: async () => [] }));
@@ -381,11 +381,14 @@ describe('page-scoped advanced diagnostics', () => {
       const { sampleOnDemand, resourceSamplingSince } = await import('./resource-sampler');
       const reading = sampleOnDemand();
       await vi.advanceTimersByTimeAsync(10);
-      expect((await reading).timestamp).toBe(0);
+      const snapshot = await reading;
+      expect(snapshot.timestamp).toBe(0);
+      expect(snapshot.recordingError).toBeUndefined();
+      expect(snapshot.recent?.samples).toBe(1);
       expect(resourceSamplingSince()).toBe(0);
-      vi.setSystemTime(15 * 60_000 + 1);
-      const { reconcileResourceSampler } = await import('./resource-sampler');
-      await reconcileResourceSampler();
+      await vi.advanceTimersByTimeAsync(15 * 60_000 - 10);
+      expect(resourceSamplingSince()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1_000);
       expect(resourceSamplingSince()).toBeNull();
       expect(settings).not.toHaveBeenCalled();
     } finally {
