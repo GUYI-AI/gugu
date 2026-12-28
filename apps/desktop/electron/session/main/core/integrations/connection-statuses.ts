@@ -17,7 +17,7 @@ const NO_ISSUE_CAPABILITIES: IssueProviderCapabilities = {
   supportsIssueContext: false,
 };
 
-export async function checkSourceConnection(source: ConnectionSource): Promise<ConnectionStatus> {
+async function checkSourceConnection(source: ConnectionSource): Promise<ConnectionStatus> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<ConnectionStatus>((resolve) => {
     timeoutId = setTimeout(() => {
