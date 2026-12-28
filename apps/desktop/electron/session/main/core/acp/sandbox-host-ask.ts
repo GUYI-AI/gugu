@@ -1,7 +1,9 @@
 /**
  * A program in a sandboxed session reaches for a host that is not one of Gugu's services: the person is asked in that
- * session, unless they said there not to ask about this host again.
+ * session, unless it is at full access (as Claude Code's bypassPermissions connects with no prompt) or they said there not
+ * to ask about this host again. What srt refuses by itself, a name that leads to this computer, stays refused.
  */
+import { resolveSessionPermissionMode } from '@gugu/session-core/acp';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
@@ -22,7 +24,8 @@ async function allowed(sessionId: string, requestId: string, host: string): Prom
   open.set(requestId, controller);
   try {
     const [row] = await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId));
-    if (row?.config?.sandboxHosts?.includes(host)) return true;
+    const config = row?.config;
+    if (config && (resolveSessionPermissionMode(config) === 'full-access' || config.sandboxHosts?.includes(host))) return true;
     const answer = await ask(sessionId, {
       itemId: requestId,
       kind: 'permission',
@@ -48,8 +51,17 @@ export async function onSandboxHostAsked(
   { sessionId, requestId, host }: { sessionId: string; requestId: string; host: string | null },
   answer: (allow: boolean) => Promise<unknown>
 ): Promise<void> {
-  if (host === null) open.get(requestId)?.abort();
-  else await answer(await allowed(sessionId, requestId, host));
+  if (host === null) {
+    open.get(requestId)?.abort();
+    return;
+  }
+  // The program inside waits for an answer: asking that fails leaves the host shut.
+  let allow = false;
+  try {
+    allow = await allowed(sessionId, requestId, host);
+  } finally {
+    await answer(allow);
+  }
 }
 
 /** The runtime that asked is gone: nothing waits for these answers. */

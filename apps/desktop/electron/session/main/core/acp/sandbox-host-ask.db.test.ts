@@ -16,7 +16,7 @@ beforeEach(async () => {
   mocks.ask.mockReset();
   fixture.sqlite.exec(`
     INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project', '/repo');
-    INSERT INTO sessions (id, project_id, provider, runtime, config) VALUES ('boxed', 'project-1', 'claude', 'acp', '{"version":"1","type":"acp","sandbox":true}');
+    INSERT INTO sessions (id, project_id, provider, runtime, config) VALUES ('boxed', 'project-1', 'claude', 'acp', '{"version":"1","type":"acp","sandbox":true,"permissionMode":"edit"}');
   `);
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
@@ -43,6 +43,25 @@ describe('a host a sandboxed program reaches for', () => {
     expect(await reach('example.com')).toHaveBeenCalledWith(true);
     expect(mocks.ask).toHaveBeenCalledOnce();
     expect(await remembered()).toEqual(['example.com']);
+  });
+
+  it('connects without asking at full access, but not while planning', async () => {
+    const tier = (planMode: boolean) => fixture.sqlite.prepare('UPDATE sessions SET config = ? WHERE id = ?')
+      .run(JSON.stringify({ version: '1', type: 'acp', sandbox: true, permissionMode: 'full-access', planMode }), 'boxed');
+    tier(false);
+    expect(await reach('example.com')).toHaveBeenCalledWith(true);
+    expect(mocks.ask).not.toHaveBeenCalled();
+    tier(true);
+    mocks.ask.mockResolvedValue({ optionId: 'decline', by: 'desktop' });
+    expect(await reach('example.com')).toHaveBeenCalledWith(false);
+    expect(mocks.ask).toHaveBeenCalledOnce();
+  });
+
+  it('stays shut, and says why, when asking fails', async () => {
+    mocks.ask.mockRejectedValue(new Error('no timeline'));
+    const answer = vi.fn(async () => {});
+    await expect(onSandboxHostAsked({ sessionId: 'boxed', requestId: 'one', host: 'example.com' }, answer)).rejects.toThrow('no timeline');
+    expect(answer).toHaveBeenCalledWith(false);
   });
 
   it.each(['timeout', 'withdrawn', 'unavailable'] as const)('stays shut when the ask ends %s', async (end) => {
