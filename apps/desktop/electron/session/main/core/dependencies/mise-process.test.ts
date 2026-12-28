@@ -61,4 +61,10 @@ describe('miseProgress', () => {
   it('reads a rate in kilobytes', () => {
     expect(miseProgress(silent('15.0s', ' · 289 kB/s'), 0)).toMatchObject({ bytesDone: 2_100_000, bytesPerSecond: 289_000 });
   });
+
+  // Captured from mise 2026.9.18 installing @qwen-code/qwen-code.
+  it('reads what has arrived of an npm package, which comes without a total', () => {
+    expect(miseProgress('  npm:@qwen-code/qwen-code@0.33.1  fetching  27.0s  14/59 pkgs · 6.7 MiB', 0))
+      .toEqual({ phase: 'downloading', elapsedMs: 0, bytesDone: 6.7 * 1024 ** 2 });
+  });
 });

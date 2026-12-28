@@ -30,7 +30,9 @@ export function miseProgress(line: string, elapsedMs: number): InstallProgressRe
   if (!phase) return undefined;
   const bytes = /(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\s+(B|kB|KB|MB|GB|KiB|MiB|GiB)\b/.exec(text);
   const rate = /(\d+(?:\.\d+)?)\s+(B|kB|KB|MB|GB|KiB|MiB|GiB)\/s\b/.exec(text);
-  const bytesDone = bytes ? Number(bytes[1]) * BYTE_UNITS[bytes[3]!]! : undefined;
+  // aube (npm packages) gives no total, only what has arrived of the packages finished: `12/59 pkgs · 1.3 MiB`.
+  const arrived = /\bpkgs\s*·\s*(\d+(?:\.\d+)?)\s+(B|kB|KB|MB|GB|KiB|MiB|GiB)\b(?!\/s)/.exec(text);
+  const bytesDone = bytes ? Number(bytes[1]) * BYTE_UNITS[bytes[3]!]! : arrived ? Number(arrived[1]) * BYTE_UNITS[arrived[2]!]! : undefined;
   const bytesTotal = bytes ? Number(bytes[2]) * BYTE_UNITS[bytes[3]!]! : undefined;
   const bytesPerSecond = rate ? Number(rate[1]) * BYTE_UNITS[rate[2]!]! : undefined;
   // 剩余时间:mise 自己不报,但同一行里分子、分母、速度都是它的一手计数,除出来就是事实 ——
@@ -41,7 +43,8 @@ export function miseProgress(line: string, elapsedMs: number): InstallProgressRe
     : undefined;
   return {
     phase, elapsedMs,
-    ...(bytes ? { bytesDone, bytesTotal } : {}),
+    ...(bytesDone !== undefined ? { bytesDone } : {}),
+    ...(bytesTotal !== undefined ? { bytesTotal } : {}),
     ...(bytesPerSecond !== undefined ? { bytesPerSecond } : {}),
     // 与 `install-progress-meter.ts` 同一条上限:算得出但不可信的剩余时间(起步那几秒)不报。
     ...(eta !== undefined && eta <= MAX_PLAUSIBLE_ETA_SECONDS ? { etaSeconds: eta } : {}),
