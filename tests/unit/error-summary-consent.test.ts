@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
+import type { EventEmitter } from 'node:events'
 import { app, ipcMain, BrowserWindow } from 'electron'
 import { accountErrorSummaryAllowed, registerErrorSummaryConsent } from '../../apps/desktop/electron/error-summary-consent-host'
 import { registerErrorSummaryReporting } from '../../apps/desktop/electron/error-summary-reporting-host'
@@ -217,6 +218,11 @@ describe('help improve Gugu consent', () => {
     rejected(new TypeError('private text'))
     expect(sink).toHaveBeenCalledWith(expect.objectContaining({ type: 'TypeError' }))
     expect(JSON.stringify(sink.mock.calls)).not.toContain('private text')
+    const migrations: EventEmitter = process
+    migrations.emit(Symbol.for('gugu.error-summary.agent-home-migration'), new TypeError('private text'), 'inventory')
+    expect(sink).toHaveBeenLastCalledWith(expect.objectContaining({ locations: ['apps/desktop/electron/session/main/core/agents/agent-homes.ts'] }), 'inventory')
+    sink.mockClear()
+    rejected(new TypeError('private text'))
 
     // The window's record of the choice, one level above the account's directory.
     writeFileSync(join(root, 'error-summary-consent.json'), JSON.stringify({ version: 1, denied: { [hash('u1')]: true } }))
