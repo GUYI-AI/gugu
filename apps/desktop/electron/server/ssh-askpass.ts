@@ -97,9 +97,10 @@ function windowsAskpassCommand(executable: string, sshVersion: string): string {
   const [, windows, major, minor] = /^OpenSSH_(for_Windows_)?(\d+)\.(\d+)/.exec(sshVersion) ?? []
   const version = Number(`${major}.${minor}`)
   if (windows) {
-    const program = version < 7.9 ? executable : path.basename(executable)
+    // 全路径带引号:路径里有空格时,不让 Windows 去猜程序名到哪里为止。
+    const program = version < 7.9 ? `"${executable}"` : path.basename(executable)
     // Windows 自带的 ssh 区分大小写地找 `.exe `。
-    return `${program.replace(/\.exe$/i, '.exe')} askpass`
+    return `${program.replace(/\.exe("?)$/i, '.exe$1')} askpass`
   }
   if (version >= 8.5) return path.basename(executable)
   throw new Error(`Gugu cannot ask for a password through this ssh (${sshVersion.trim()}); use OpenSSH 8.5 or newer`)

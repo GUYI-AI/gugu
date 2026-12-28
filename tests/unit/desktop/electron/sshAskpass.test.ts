@@ -13,14 +13,14 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 
-async function onWindows(sshVersion: string, asked: string[] = []) {
+async function onWindows(sshVersion: string, asked: string[] = [], nodeExecutable = process.execPath) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '张三-'))
   dirs.push(dir)
   Object.defineProperty(process, 'platform', { value: 'win32' })
   try {
     const askpass = await startAskpass({
       dir,
-      nodeExecutable: process.execPath,
+      nodeExecutable,
       sshVersion: async () => sshVersion,
       handler: async ({ prompt }) => {
         asked.push(prompt)
@@ -78,9 +78,10 @@ describe('startAskpass on Windows', () => {
     await askpass.close()
   })
 
-  it('gives Windows\' ssh 7.7 the full path, since it does not look a name up on PATH', async () => {
-    const { askpass } = await onWindows('OpenSSH_for_Windows_7.7p1, LibreSSL 2.6.4\r\n')
-    expect(askpass.env.SSH_ASKPASS).toBe(`${process.execPath} askpass`)
+  it('gives Windows\' ssh 7.7 the full path, quoted, since it does not look a name up on PATH', async () => {
+    const installed = 'C:/Program Files/Gugu/Gugu.exe'
+    const { askpass } = await onWindows('OpenSSH_for_Windows_7.7p1, LibreSSL 2.6.4\r\n', [], installed)
+    expect(askpass.env.SSH_ASKPASS).toBe(`"${installed}" askpass`)
     await askpass.close()
   })
 
