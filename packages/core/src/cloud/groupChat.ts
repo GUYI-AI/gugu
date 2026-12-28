@@ -1,7 +1,7 @@
-import { createGroupAdmin, type GroupAdminRpcClient, type GroupInvitationReceipt } from './groupAdmin'
+import { createGroupAdmin, type GroupAdminClient, type GroupInvitationReceipt } from './groupAdmin'
 
 /** The ordinary group-creation path shared by the app, host and agent MCP. */
-type GroupChatRpcClient = GroupAdminRpcClient
+type GroupChatRpcClient = GroupAdminClient
 
 export async function createGroupChat(
   client: GroupChatRpcClient,

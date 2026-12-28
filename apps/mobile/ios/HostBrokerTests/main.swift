@@ -131,6 +131,27 @@ private final class HTTPFixture {
         try http.reply(["ok": true])
         try failure("invalid_model_lease") { _ = try grant!.get() }
         cases.append("invalid_grant_records_original_ID_then_revokes_without_reissue")
+        // A backend from before the sandbox rule: the join is asked for again as it was before the rule.
+        var joined: Result<Any, Error>?
+        func join() { joined = nil; broker.perform(.joinBirthGroup(chatId: UUID().uuidString, agentId: agent), binding: original) { joined = $0 } }
+        func sent() -> String { http.pending[0].0.url!.lastPathComponent }
+        join()
+        try http.reply(["code": "PGRST202"], status: 404)
+        try require(sent() == "sandbox_rule_required", "A missing function was not checked against the rule")
+        try http.reply(["code": "PGRST202"], status: 404)
+        try require(sent() == "add_group_agent", "A server without the rule did not get the join from before it")
+        try http.reply([["status": "joined"]])
+        _ = try joined!.get()
+        join()
+        try http.reply(["code": "PGRST202"], status: 404)
+        try http.reply(false)
+        try require(http.pending.isEmpty, "A server with the rule was joined around it")
+        try failure("cloud_http_error") { _ = try joined!.get() }
+        join()
+        try http.reply(["code": "42501"], status: 403)
+        try require(http.pending.isEmpty, "A refusal was taken for a missing function")
+        try failure("cloud_http_error") { _ = try joined!.get() }
+        cases.append("birth_group_join_falls_back_only_on_a_server_without_the_sandbox_rule")
         // Values come from the repository's actual Android stableId implementation.
         try require(try GuguIOSStableID.strings("phone-task-input", "a", "b", "c") == "d9c7cf29-fd1e-5048-a24f-1633daf92378", "Android stable-ID namespace mismatch")
         cases.append("Android_stable_ID_namespace_matches")

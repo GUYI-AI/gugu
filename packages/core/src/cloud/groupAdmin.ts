@@ -6,6 +6,11 @@ export interface GroupAdminRpcClient {
   }>
 }
 
+/** Group administration also reaches the same account on another schema, as SupabaseClient does. */
+export interface GroupAdminClient extends GroupAdminRpcClient {
+  schema(name: 'identity'): GroupAdminRpcClient
+}
+
 interface GroupInfo extends Record<string, unknown> {
   id: string
   my_role: 'owner' | 'admin' | 'member' | null
@@ -49,8 +54,29 @@ export async function rpcData(response: ReturnType<GroupAdminRpcClient['rpc']>):
   return data
 }
 
+// PostgREST's code for a function the server does not have, or has only under other argument names.
+const noSuchFunction = (error: unknown) => (error as { code?: unknown } | null)?.code === 'PGRST202'
+
+/**
+ * @@@server-without-sandbox-rule - A backend older than 0.3.33 has none of the sandbox rule's functions: there is no rule
+ * on it, and everything goes as it did before the rule, by `before`. A failed call alone does not show that, since a
+ * misspelt argument answers the same PGRST202; only the rule's function that takes no arguments can. Every other error,
+ * and PGRST202 from a server that has the rule, is thrown as it came.
+ */
+export async function orWithoutSandboxRule<T>(identity: () => GroupAdminRpcClient, ruled: () => Promise<T>, before: () => Promise<T>): Promise<T> {
+  try {
+    return await ruled()
+  } catch (error) {
+    if (!noSuchFunction(error)) throw error
+    const probe = await identity().rpc('sandbox_rule_required', {})
+      .then(({ error: missing }) => missing, (failure: unknown) => failure)
+    if (!noSuchFunction(probe)) throw error
+    return before()
+  }
+}
+
 /** actor is supplied by the authenticated app or trusted MCP session, never a model argument. */
-export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
+export function createGroupAdmin(client: GroupAdminClient, actor: string) {
   if (!actor.trim()) throw new Error('A group operation requires an explicit actor')
 
   async function object(name: string, response: ReturnType<GroupAdminRpcClient['rpc']>, expected: Record<string, unknown> = {}) {
@@ -123,7 +149,10 @@ export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
     },
     /** `chatId` null: a group about to be created. The addition is judged again; asking first puts one question to the person for everybody picked. */
     async checkInvitePolicy(chatId: string | null, invitees: readonly string[]): Promise<InvitePolicyAnswer> {
-      const row = record(await rpcData(client.rpc('check_invite_policy_as', { p_chat_id: chatId, p_invitees: invitees, p_as_user_id: actor })), 'check_invite_policy_as')
+      const answered = await orWithoutSandboxRule(() => client.schema('identity'),
+        () => rpcData(client.rpc('check_invite_policy_as', { p_chat_id: chatId, p_invitees: invitees, p_as_user_id: actor })),
+        async () => ({ answer: 'allow' }))
+      const row = record(answered, 'check_invite_policy_as')
       if (row.answer === 'allow') return { answer: 'allow' }
       if (row.answer !== 'confirm' || !Array.isArray(row.own_agents) || typeof row.others_agents !== 'boolean') throw new Error(`check_invite_policy_as: the database did not allow this (${String(row.answer)})`)
       return { answer: 'confirm', othersAgents: row.others_agents, ownAgents: row.own_agents.map((agent) => {
@@ -133,8 +162,10 @@ export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
     },
     /** `confirmed`: the person was asked about the sandbox rule and agreed. */
     async invite(chatId: string, target: string, text: string, confirmed = false): Promise<GroupInvitationReceipt> {
-      const row = await object('request_group_invitation_as_v2', client.rpc('request_group_invitation_as_v2', { p_chat_id: chatId, p_invitee_user_id: target, p_message: text, p_as_user_id: actor, p_confirmed: confirmed }), { chat_id: chatId })
-      return confirmStatus(row, ['joined', 'pending', 'already_member', 'pending_approval'], 'request_group_invitation_as_v2: invitation was not confirmed') as GroupInvitationReceipt
+      const row = await orWithoutSandboxRule(() => client.schema('identity'),
+        () => object('request_group_invitation_as_v2', client.rpc('request_group_invitation_as_v2', { p_chat_id: chatId, p_invitee_user_id: target, p_message: text, p_as_user_id: actor, p_confirmed: confirmed }), { chat_id: chatId }),
+        () => object('request_group_invitation_as', client.rpc('request_group_invitation_as', { p_chat_id: chatId, p_invitee_user_id: target, p_message: text, p_as_user_id: actor }), { chat_id: chatId }))
+      return confirmStatus(row, ['joined', 'pending', 'already_member', 'pending_approval'], 'request_group_invitation: invitation was not confirmed') as GroupInvitationReceipt
     },
     async invitations(sent: boolean, includeDecided = true) {
       return list('list_group_invitations_as', client.rpc('list_group_invitations_as', { p_sent: sent, p_include_decided: includeDecided, p_as_user_id: actor }))

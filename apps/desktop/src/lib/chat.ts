@@ -47,7 +47,7 @@ import {
 } from './chatMessageRevalidation'
 import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
-import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
+import { groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
 export type {
   MessageOverlay,
@@ -423,11 +423,6 @@ export const chatService = {
   // 的信号,不是真失败;不做超时后状态复核的调用方需自行保证余量。
   async waitForDeviceCommand(commandId: string, timeoutMs = 90_000): Promise<DeviceCommand> {
     return pollDeviceCommandUntilDone(() => chatService.getDeviceCommand(commandId), { timeoutMs })
-  },
-
-  /** 把自己名下的 agent 拉进群;需审批而你不是管理员时返回 pending_approval(见 groupAgentJoinService)。 */
-  async joinGroupAgent(chatId: string, agentUserId: string, role?: GroupMemberRoleInput): Promise<GroupAgentJoinOutcome> {
-    return addGroupAgent(chatId, agentUserId, normalizeGroupRole(role))
   },
 
   listMyAgentJoinRequests,

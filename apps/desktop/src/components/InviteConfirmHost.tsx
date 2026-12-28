@@ -13,11 +13,14 @@ export function InviteConfirmHost() {
 
 function InviteConfirm({ question }: { question: InviteQuestion }) {
   const { t } = useTranslation('messaging')
-  const { action, groupName, ownAgents, othersAgents, settle } = question
+  const { action, groupName, ownAgents, othersAgents, bots, settle } = question
   const born = action === 'agent' || action === 'bot'
   const verb = born ? 'create' : action
-  const own = ownAgents[0] && (ownAgents.length === 1 ? t('group.inviteConfirm.own', { name: ownAgents[0].name })
-    : t('group.inviteConfirm.owns', { name: ownAgents[0].name, total: ownAgents.length }))
+  const agents = ownAgents.filter((agent) => !bots.has(agent.id))
+  const ofAgents = agents[0] && (agents.length === 1 ? t('group.inviteConfirm.own', { name: agents[0].name })
+    : t('group.inviteConfirm.owns', { name: agents[0].name, total: agents.length }))
+  const ofBots = agents.length < ownAgents.length ? t('group.inviteConfirm.new.bot') : undefined
+  const own = ofAgents && ofBots ? t('group.inviteConfirm.body', { who: ofAgents, then: ofBots }) : ofAgents ?? ofBots
   // Something being created is what gets said; otherwise the agents already there.
   const who = born ? t(`group.inviteConfirm.new.${action}`)
     : own && othersAgents ? t('group.inviteConfirm.ownAndOthers', { own })

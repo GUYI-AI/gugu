@@ -19,7 +19,7 @@ it.each(['owner', 'agent'])('settles invitations in input order after group crea
     if (id === 'b' || id === 'd') return { data: null, error: { message: 'failed ' + id } }
     return { data: { chat_id: 'chat', status: 'pending', invitee_user_id: id }, error: null }
   })
-  const pending = createGroupWithInvitations({ rpc }, ' Trip ', 'owner', actor, identities, null, 'chat')
+  const pending = createGroupWithInvitations({ rpc, schema: () => ({ rpc }) }, ' Trip ', 'owner', actor, identities, null, 'chat')
   expect(rpc).toHaveBeenCalledTimes(1)
   expect(rpc.mock.calls[0]![1].p_initial_members).toEqual([{ user_id: 'agent', role: actor === 'owner' ? 'member' : 'admin' }])
   created.resolve()

@@ -13,6 +13,8 @@ type InviteAction = 'add' | 'create' | 'agent' | 'bot'
 type Confirm = Extract<InvitePolicyAnswer, { answer: 'confirm' }>
 export interface InviteQuestion extends Confirm {
   action: InviteAction
+  /** Those of the invitees that are bots: what is true of them is not what is true of an agent. */
+  bots: ReadonlySet<string>
   groupName: string
   settle: (agreed: boolean) => void
 }
@@ -47,7 +49,7 @@ async function pickedPolicy(admin: Awaited<ReturnType<typeof currentGroupAdmin>>
  * Null: the person said no, and nothing may be added. Otherwise go on, passing `confirmed` to the addition: false where
  * there was nothing to ask, so a group that changed meanwhile is refused by the database rather than added to unasked.
  */
-export async function confirmInvite(target: string | { newGroup: string }, invitees: readonly string[], action: InviteAction): Promise<{ confirmed: boolean } | null> {
+export async function confirmInvite(target: string | { newGroup: string }, invitees: readonly string[], action: InviteAction, bots: ReadonlySet<string> = new Set()): Promise<{ confirmed: boolean } | null> {
   if (!invitees.length) return { confirmed: false }
   const chatId = typeof target === 'string' ? target : null
   const admin = await currentGroupAdmin()
@@ -57,7 +59,7 @@ export async function confirmInvite(target: string | { newGroup: string }, invit
   const groupName = typeof target === 'string' ? String((await admin.info(readChatSummary(target)?.sourceChatId ?? target)).name) : target.newGroup
   asked?.settle(false)
   return new Promise((resolve) => show({
-    ...policy, action, groupName,
+    ...policy, action, groupName, bots,
     settle: (agreed) => { show(null); resolve(agreed ? { confirmed: true } : null) },
   }))
 }

@@ -222,7 +222,8 @@ describe('#6492 group_list against the migrated database', () => {
   })
   it('human-created groups keep selected Agents as members and the human as sole owner', async () => {
     const w = await world()
-    const result = await createGroupWithInvitations({ rpc: async (name, args) => ({ data: await ownerRpc(w.owner)(name, args), error: null }) }, 'Human created', w.owner, w.owner, [{ id: w.self, type: 'agent', owner_user_id: w.owner }])
+    const rpc = async (name: string, args: Record<string, unknown>) => ({ data: await ownerRpc(w.owner)(name, args), error: null })
+    const result = await createGroupWithInvitations({ rpc, schema: () => ({ rpc }) }, 'Human created', w.owner, w.owner, [{ id: w.self, type: 'agent', owner_user_id: w.owner }])
     const { rows } = await db.query('SELECT m.user_id,m.role,u.type FROM chat.chat_members m JOIN identity.users u ON u.id=m.user_id WHERE m.chat_id=$1 ORDER BY m.role', [result.chat_id])
     expect(rows).toEqual([{ user_id: w.self, role: 'member', type: 'agent' }, { user_id: w.owner, role: 'owner', type: 'human' }])
   })

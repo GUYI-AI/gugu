@@ -162,6 +162,8 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       const failure = Object.assign(new Error(`${name}: ${error.message}`), { hint: error.hint, dbMessage: error.message })
       if (schema === 'chat' && name === 'publish_native_conversation_message'
         && error.code === '42501' && error.message === 'native_conversation_publication_denied') failure.code = error.message
+      // A function the server does not have is known by this code alone (@@@server-without-sandbox-rule).
+      if (error.code === 'PGRST202') failure.code = error.code
       throw failure
     }
     return data

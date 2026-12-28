@@ -1,4 +1,4 @@
-import { rpcData, type GroupAdminRpcClient } from './groupAdmin'
+import { orWithoutSandboxRule, rpcData, type GroupAdminRpcClient } from './groupAdmin'
 
 // gugu-dev#2745 群机器人:别处运行的智能体拿一个密钥按 Telegram Bot API 接进一个群(后端 gugu-supabase #739)。
 // 谁能做什么由数据库判:群里的人都能建;资料、密钥、来自哪里、停用、删除只有创建者;收到什么由群主和管理员改。
@@ -83,10 +83,12 @@ export function createGroupBots(chat: GroupAdminRpcClient, identity: GroupAdminR
     },
     /** The token comes back once, here; the database keeps only its hash. */
     async create(chatId: string, name: string, origin: string | null, confirmed = false): Promise<{ id: string; token: string }> {
-      const rows = list('create_group_bot_v2', await rpcData(identity.rpc('create_group_bot_v2', { p_chat_id: chatId, p_display_name: name, p_origin: origin, p_confirmed: confirmed })))
+      const rows = list('create_group_bot', await orWithoutSandboxRule(() => identity,
+        () => rpcData(identity.rpc('create_group_bot_v2', { p_chat_id: chatId, p_display_name: name, p_origin: origin, p_confirmed: confirmed })),
+        () => rpcData(identity.rpc('create_group_bot', { p_chat_id: chatId, p_display_name: name, p_origin: origin }))))
       const row = (rows[0] ?? {}) as Record<string, unknown>
       const id = text(row.agent_user_id), token = text(row.token)
-      if (rows.length !== 1 || !id || !token) throw new Error('create_group_bot_v2: database returned no bot')
+      if (rows.length !== 1 || !id || !token) throw new Error('create_group_bot: database returned no bot')
       return { id, token }
     },
     async rotate(botId: string): Promise<string> {

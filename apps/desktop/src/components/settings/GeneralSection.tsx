@@ -166,7 +166,7 @@ function SandboxRuleGroup() {
   const userId = useAuth().user?.id ?? null
   const own = useOwnUserSetting(userId, sandboxRuleOn)
   const required = useReplica(sandboxRuleRequired, userId ? [] : null)
-  const forced = required.state === 'value' && required.value
+  const forced = required.state === 'value' && required.value === true
   const on = forced || required.state !== 'value' ? required : own
   const [failed, setFailed] = useState('')
   const change = (next: boolean) => {
@@ -176,10 +176,11 @@ function SandboxRuleGroup() {
   }
   const failure = failed || (on.state === 'error' ? messageForUser(on.error) : '')
   const title = t('settings.general.sandboxRule')
+  if (required.state === 'value' && required.value === null) return null
   return (
     <SettingsGroup>
       <SettingsRow data-testid="settings-general-sandbox-rule" className="gg-phone-general-switch-row" title={title} description={forced ? t('settings.general.sandboxRuleRequired') : undefined}
-        control={on.state === 'value' ? <Toggle ariaLabel={title} checked={on.value} disabled={forced} onChange={change} />
+        control={on.state === 'value' ? <Toggle ariaLabel={title} checked={on.value === true} disabled={forced} onChange={change} />
           : <Unknown className="h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />}>
         {failure ? <SettingsNote tone="danger">{failure}</SettingsNote> : null}
       </SettingsRow>

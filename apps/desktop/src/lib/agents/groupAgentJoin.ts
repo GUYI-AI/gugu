@@ -1,11 +1,7 @@
 /**
- * 把 agent 拉进群的结果与拒绝原因(库里 chat.add_group_agent / decide_group_join 的稳定 ASCII 标识)。
- *
- * 「Agent 加入需审批」开着、操作者又不是管理员时,结果是 pending_approval —— 一条待审请求,
- * 由群主/管理员在通讯录「新的请求 → 群聊」里批准或拒绝(#6418)。这是正常结果,不是故障:界面说「已提交审批」,
+ * 把 agent 拉进群的拒绝原因(库里 chat.add_group_agent / decide_group_join 的稳定 ASCII 标识)与待审请求。
  * ❌ 不把数据库原文贴给用户。
  */
-export type GroupAgentJoinOutcome = 'joined' | 'pending_approval'
 
 /** 库里抛的拒绝标识 → messaging 命名空间里的文案 key。认不出的返回 null(交给通用失败文案)。 */
 const DENIAL_KEYS: Record<string, string> = {
