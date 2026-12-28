@@ -7,7 +7,7 @@ import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevi
 import type { FileChunkCache } from '../../shared/fileCache'
 import { byteBudget, trimToBytes, type BudgetRole } from '../../shared/byteBudget'
 import { createHash, randomUUID } from 'node:crypto'
-import { attachmentDownloadName } from '../../shared/attachmentDownloadName.mjs'
+import { attachmentDownloadName, nameRoom } from '../../shared/attachmentDownloadName.mjs'
 import { cloudFileProviders } from '../../cloud/fileProviders'
 import { createFileResolver, openFileBytes, type FileBytes, type FileProviders, type FileContext, type FileHandle, type FileRevision, type SavedFile } from '../../shared/fileResolver'
 import type { AttachmentsEndpoint } from '../../cloud/attachmentsApi'
@@ -309,10 +309,16 @@ export function createNodeFileResolver(root: string, endpoint: (context: FileCon
   return createFileResolver(providers)
 }
 
+/** Where `directory` keeps the file of `sha256`: its hash folder, under as much of its name as the path leaves. */
+function storedFilePath(directory: string, sha256: string, name: string): string {
+  const folder = join(directory, shaFolder(sha256))
+  return join(folder, attachmentDownloadName(name, nameRoom(folder)))
+}
+
 /** Downloads consume the authorized source into one final file. Random-read consumers keep snapshots. */
 export function createFileSaver(providers: FileProviders): NonNullable<FileProviders['saveTo']> {
   return async (revision, context, directory, name, store = false) => {
-    const path = join(directory, shaFolder(revision.sha256), attachmentDownloadName(name))
+    const path = storedFilePath(directory, revision.sha256, name)
     await requireAgentFileAccess(path)
     const saved: SavedFile = { file_path: path, file_name: name, size_bytes: revision.size_bytes, sha256: revision.sha256, content_type: revision.content_type, ...(store ? { read_only: true as const } : {}) }
     const target = dirname(path)
@@ -326,8 +332,9 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
     }
     // A file that does not hold this sha may be someone's work: it moves aside, it is never deleted.
     const moveAside = async (file: string) => {
-      const aside = join(directory, '.changed', randomUUID())
-      await mkdir(aside, { recursive: true, mode: 0o700 })
+      // A short folder of its own: the file moved there must not end on a longer path than it had.
+      await mkdir(join(directory, '.changed'), { recursive: true, mode: 0o700 })
+      const aside = await mkdtemp(join(directory, '.changed', 'x'))
       const moved = await rename(file, join(aside, basename(file))).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error })
       if (moved) storeLog.warn({ sha256: revision.sha256, name: basename(file), aside }, 'stored file no longer holds its sha: moved aside')
       else await rmdir(aside)
@@ -402,7 +409,7 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
 
 /** Export only complete original bytes, with the existing portable filename and atomic replacement. */
 export async function saveFileHandle(file: FileHandle, directory: string, name = file.revision.file_name, store = false): Promise<SavedFile> {
-  const destination = join(directory, shaFolder(file.revision.sha256), attachmentDownloadName(name))
+  const destination = storedFilePath(directory, file.revision.sha256, name)
   await requireAgentFileAccess(destination)
   if (file.saveTo) return file.saveTo(directory, name, store)
   if (store) await rm(destination, { force: true })
@@ -572,7 +579,7 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
      */
     async place(sha256: string, name: string, path: string) {
       if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
-      const target = await requireAgentFileAccess(join(directory, shaFolder(sha256), attachmentDownloadName(name))), part = `${target}.${randomUUID()}.part`
+      const target = await requireAgentFileAccess(storedFilePath(directory, sha256, name)), part = `${target}.${randomUUID()}.part`
       await mkdir(dirname(target), { recursive: true, mode: 0o700 })
       await link(await requireAgentFileAccess(path), part).catch(async error => { if (error.code !== 'EXDEV') throw error; await copyFile(path, part) })
       await rename(part, target)
