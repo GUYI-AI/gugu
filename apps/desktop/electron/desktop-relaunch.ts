@@ -3,29 +3,22 @@ import { app } from 'electron'
 import type { createLogger } from './lib/logger'
 import { RELAUNCH_EXIT_WATCHDOG_MS } from '../shared/account-switch'
 
-/** Asked at every tick and by the page until the process has started again, it restarts once; one that failed can be asked again. */
+/** A server asked at every tick until it has started again leaves once; a leave that failed can be asked again. */
 export function createAccountRestart(deps: {
   log: Pick<ReturnType<typeof createLogger>, 'error'>
-  serverMode: boolean
-  /** A server leaves with the code its supervisor starts it again on. */
+  /** Leaves with the code its supervisor starts it again on. */
   exitForSupervisor: () => void
-  terminalsGivenTimeToStop: () => Promise<void>
-  relaunch: () => Promise<void>
 }): () => void {
   let restarting = false
-  const restart = async () => {
-    if (deps.serverMode) return deps.exitForSupervisor()
-    // The window has taken the other account already: the restart comes either way.
-    await deps.terminalsGivenTimeToStop()
-    await deps.relaunch()
-  }
   return () => {
     if (restarting) return
     restarting = true
-    restart().catch((error: unknown) => {
+    try {
+      deps.exitForSupervisor()
+    } catch (error) {
       restarting = false
       deps.log.error({ error: String(error) }, 'Could not start again on the data of the account signed in')
-    })
+    }
   }
 }
 
