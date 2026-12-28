@@ -2,7 +2,7 @@ import { app, ipcMain, type BrowserWindow } from 'electron'
 import type { DeviceRuntimeHost, RuntimeAuthProvider } from '@gugu/core'
 import type { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
-import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
+import { agentStatusFeedEvent, SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
 import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
@@ -188,7 +188,8 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       ensureSessionpageSessionReady,
     })
     installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
-    subscribeToLocalSessionStatus(() => state.mainWindow, kickInboxForAgent)
+    // This process has no window of its own: the window that shows the account hears it over the local link.
+    subscribeToLocalSessionStatus((change) => emdash.emitSessionHostEvent(agentStatusFeedEvent, change), kickInboxForAgent)
     installSessionLifeSourceHost(emdash, settleSessionLifeSources, async (from, spawnerId, text, delivery) => {
       if (delivery) {
         await emdash.runSessionAction(from, { action: 'message', session_ids: [spawnerId], text, delivery })
