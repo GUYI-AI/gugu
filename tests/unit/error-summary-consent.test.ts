@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { app, ipcMain, BrowserWindow } from 'electron'
-import { registerErrorSummaryConsent } from '../../apps/desktop/electron/error-summary-consent-host'
+import { accountErrorSummaryAllowed, registerErrorSummaryConsent } from '../../apps/desktop/electron/error-summary-consent-host'
 import { registerErrorSummaryReporting } from '../../apps/desktop/electron/error-summary-reporting-host'
 
 vi.mock('electron', async () => {
@@ -28,6 +28,8 @@ const ipc = ipcMain as FakeIpc
 const hash = (id: string) => createHash('sha256').update(id).digest('hex')
 let root: string
 let owner: string | null | undefined
+
+const toWindow = { allowed: () => false, send: () => undefined }
 
 function localConsent() {
   let seen: unknown
@@ -52,6 +54,7 @@ afterEach(() => {
   ipc.clearHandlers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -141,16 +144,17 @@ describe('help improve Gugu consent', () => {
   })
 
   it.each([
-    { serverMode: false, tier: 'beta', distribution: 'local' },
-    { serverMode: false, tier: 'production', distribution: 'local' },
-    { serverMode: true, tier: 'beta', distribution: 'published' },
-    { serverMode: true, tier: 'production', distribution: 'published' },
-    { serverMode: false, tier: 'acceptance-test', distribution: 'published' },
-  ])('does not start a reporting host for $tier / $distribution / server=$serverMode', build => {
+    { screen: 'here', tier: 'beta', distribution: 'local' },
+    { screen: 'here', tier: 'production', distribution: 'local' },
+    { screen: 'window', tier: 'beta', distribution: 'local' },
+    { screen: 'none', tier: 'beta', distribution: 'published' },
+    { screen: 'none', tier: 'production', distribution: 'published' },
+    { screen: 'here', tier: 'acceptance-test', distribution: 'published' },
+  ] as const)('does not start a reporting host for $tier / $distribution / screen=$screen', build => {
     vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
     start()
     const before = process.listeners('uncaughtExceptionMonitor')
-    registerErrorSummaryReporting({ ...build, owner: () => owner })
+    registerErrorSummaryReporting({ ...build, owner: () => owner, toWindow })
     expect(process.listeners('uncaughtExceptionMonitor')).toEqual(before)
     expect(ipcMain.listenerCount('error-summary:report')).toBe(0)
     expect(existsSync(join(root, 'pending-error-summaries.json'))).toBe(false)
@@ -160,7 +164,7 @@ describe('help improve Gugu consent', () => {
     vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', endpoint)
     start()
     const before = process.listeners('uncaughtExceptionMonitor')
-    registerErrorSummaryReporting({ serverMode: false, tier: 'production', distribution: 'published', owner: () => owner })
+    registerErrorSummaryReporting({ screen: 'here', tier: 'production', distribution: 'published', owner: () => owner, toWindow })
     expect(process.listeners('uncaughtExceptionMonitor')).toEqual(before)
     expect(ipcMain.listenerCount('error-summary:report')).toBe(0)
     expect(existsSync(join(root, 'pending-error-summaries.json'))).toBe(false)
@@ -174,7 +178,7 @@ describe('help improve Gugu consent', () => {
     const rejections = process.listeners('unhandledRejection')
     try {
       start()
-      registerErrorSummaryReporting({ serverMode: false, tier, distribution: 'published', owner: () => owner })
+      registerErrorSummaryReporting({ screen: 'here', tier, distribution: 'published', owner: () => owner, toWindow })
       const summary = { type: 'TypeError', locations: ['apps/desktop/src/App.tsx:12:3'], version: '0.3.2', system: 'darwin', time: new Date().toISOString() }
       ipcMain.emit('error-summary:report', { sender: {} }, { context: hash('u1'), summary: { ...summary, message: 'private raw error', account: 'person@example.test', path: '/Users/private/document.txt' } })
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
@@ -190,4 +194,58 @@ describe('help improve Gugu consent', () => {
       for (const listener of process.listeners('unhandledRejection')) if (!rejections.includes(listener)) process.removeListener('unhandledRejection', listener)
     }
   })
+
+  /** Runs `body` with what reporting adds to the process, and takes it away again. */
+  async function withProcessListeners(body: (added: () => ((error: unknown) => void)[]) => unknown) {
+    const before = process.listeners('unhandledRejection'), monitors = process.listeners('uncaughtExceptionMonitor')
+    const added = () => process.listeners('unhandledRejection').filter(listener => !before.includes(listener)) as ((error: unknown) => void)[]
+    try {
+      await body(added)
+    } finally {
+      for (const listener of added()) process.removeListener('unhandledRejection', listener)
+      for (const listener of process.listeners('uncaughtExceptionMonitor')) if (!monitors.includes(listener)) process.removeListener('uncaughtExceptionMonitor', listener)
+    }
+  }
+
+  it('hands what the account process catches to the window, and reads nothing for a person who turned it off', () => withProcessListeners(added => {
+    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
+    const sink = vi.fn()
+    vi.stubEnv('GUGU_SERVER_ACCOUNT', 'u1')
+    vi.mocked(app.getPath).mockReturnValue(join(root, 'accounts', 'u1'))
+    registerErrorSummaryReporting({ screen: 'window', tier: 'beta', distribution: 'published', owner: () => undefined, toWindow: { allowed: accountErrorSummaryAllowed, send: sink } })
+    const [rejected] = added()
+    rejected(new TypeError('private text'))
+    expect(sink).toHaveBeenCalledWith(expect.objectContaining({ type: 'TypeError' }))
+    expect(JSON.stringify(sink.mock.calls)).not.toContain('private text')
+
+    // The window's record of the choice, one level above the account's directory.
+    writeFileSync(join(root, 'error-summary-consent.json'), JSON.stringify({ version: 1, denied: { [hash('u1')]: true } }))
+    const error = new TypeError('private text')
+    rejected(error)
+    expect(sink).toHaveBeenCalledTimes(1)
+    expect(error.stack).toContain('private text')
+    writeFileSync(join(root, 'error-summary-consent.json'), '{not json')
+    rejected(new TypeError('private text'))
+    expect(sink).toHaveBeenCalledTimes(1)
+    expect(existsSync(join(root, 'accounts'))).toBe(false)
+  }))
+
+  it('reports what the account process hands over as the signed-in account\'s, not another\'s nor after it is turned off', () => withProcessListeners(async () => {
+    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
+    const fetch = vi.fn(async () => ({ ok: true, body: null }))
+    vi.stubGlobal('fetch', fetch)
+    start()
+    registerErrorSummaryReporting({ screen: 'here', tier: 'beta', distribution: 'published', owner: () => owner, toWindow })
+    const summary = (type: string) => ({ type, locations: [], version: '0.3.2', system: process.platform, time: new Date().toISOString() })
+    ipcMain.emit('error-summary:from-account', 'u2', summary('RangeError'), undefined)
+    ipcMain.emit('error-summary:from-account', 'u1', { ...summary('TypeError'), message: 'private text' }, undefined)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    const body = String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body)
+    expect(body).toContain('TypeError')
+    expect(body).not.toContain('private text')
+    ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
+    ipcMain.emit('error-summary:from-account', 'u1', summary('SyntaxError'), undefined)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(fetch).toHaveBeenCalledTimes(1)
+  }))
 })

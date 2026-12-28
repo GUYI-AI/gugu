@@ -42,7 +42,7 @@ import {
   powerMonitor,
   protocol,
 } from 'electron'
-import { deviceKind } from '../shared/device-kind'
+import { deviceKind, screenOf } from '../shared/device-kind'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
@@ -62,7 +62,7 @@ import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerProductEvents } from './product-events-host'
-import { registerErrorSummaryConsent } from './error-summary-consent-host'
+import { accountErrorSummaryAllowed, registerErrorSummaryConsent } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
@@ -72,7 +72,7 @@ import { writePageStorage } from './page-storage-on-quit'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { accountDirectory } from './account-process/account-processes'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountWindowCalls } from './account-ready'
+import { reportAccountErrorSummary, serveAccountWindowCalls } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -900,10 +900,11 @@ const errorSummaryConsent = registerErrorSummaryConsent({
   owner: () => state.pushedHumanAuth === undefined ? undefined : signedIn.accountId(),
 })
 registerErrorSummaryReporting({
-  serverMode: SERVER_MODE,
+  screen: screenOf(),
   tier: __GUGU_TIER__,
   distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => state.pushedHumanAuth === undefined ? undefined : signedIn.accountId(),
+  toWindow: { allowed: accountErrorSummaryAllowed, send: reportAccountErrorSummary },
 })
 registerProductEvents({ serverMode: SERVER_MODE, tier: __GUGU_TIER__, distribution: __GUGU_BUILD_DISTRIBUTION__ })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
