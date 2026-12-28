@@ -21,7 +21,7 @@ import { createLogger } from '../../lib/logger'
 import { OFFICIAL_SERVER_DOWNLOAD_BASE, serverInstallTarget } from '../server-download'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from '../ssh-prompts'
 import { downloadServerOnDesktop } from './desktop-download'
-import { oneLineInstallCommand, parseSshCommand, SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
+import { buildMuxControlArgs, oneLineInstallCommand, parseSshCommand, SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
 import { InstallRun, runSshInstall } from './runner'
 import { readSshConfigHosts } from './ssh-config-hosts'
 import { cloudMintGrant, systemSpawnSsh } from './system'
@@ -204,12 +204,9 @@ export function registerServerSshInstallIpc(options: {
         // 用的是共享连接:留着给终端、文件、端口转发(咕咕退出 / 机器移除时才收)。
         if (controlPath && !keepConnection) {
           // 收掉复用的那条连接,❌ 留一个后台 ssh 进程挂两分钟。
+          const exit = buildMuxControlArgs(target, controlPath, 'exit')
           await new Promise<void>((resolve) => {
-            // 选项照装的时候一样带上:ControlPath 里的 %C 按主机、端口、用户、跳板算,少一个就对不上那条连接。
-            const args = ['-o', `ControlPath=${controlPath}`, '-O', 'exit']
-            if (target.port !== undefined) args.push('-p', String(target.port))
-            if (target.options?.length) args.push(...target.options)
-            const closer = spawn('ssh', [...args, '--', target.destination], { env, stdio: 'ignore' })
+            const closer = spawn('ssh', exit, { env, stdio: 'ignore' })
             closer.on('error', () => resolve())
             closer.on('close', () => resolve())
           })

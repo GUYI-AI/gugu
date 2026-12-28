@@ -15,6 +15,7 @@ import {
   type ServerUninstallState,
 } from '../../shared/server-ssh-machines'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from './ssh-prompts'
+import { buildMuxControlArgs } from './ssh-install/logic'
 import { systemSpawnSsh } from './ssh-install/system'
 import { closeMachineMaster, sshTargetOf, type SshMachineStore } from './ssh-machines'
 import { UninstallRun, runSshUninstall } from './ssh-uninstall'
@@ -99,9 +100,7 @@ export function registerServerSshUninstallIpc(options: {
           const controlPath = workspace ? workspaceControlPath(workspace.dir) : null
           if (controlPath) {
             await new Promise<void>((resolve) => {
-              const args = ['-o', `ControlPath=${controlPath}`, '-O', 'exit']
-              if (target.port !== undefined) args.push('-p', String(target.port))
-              const closer = spawn('ssh', [...args, '--', target.destination], { env, stdio: 'ignore' })
+              const closer = spawn('ssh', buildMuxControlArgs(target, controlPath, 'exit'), { env, stdio: 'ignore' })
               closer.on('error', () => resolve())
               closer.on('close', () => resolve())
             })
