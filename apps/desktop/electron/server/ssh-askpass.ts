@@ -64,7 +64,7 @@ socket.on('error', () => process.exit(1))
 
 /**
  * 在 `dir`(调用方建好、0700)里放好 askpass 脚本并开始监听。
- * Windows 上 ssh 要的是可执行文件,那里用 .cmd 包一层;套接字换成命名管道。
+ * Windows 上 ssh 要的是可执行文件,那里用 .cmd 包一层(按名字从 PATH 找,见 wrapperName);套接字换成命名管道。
  */
 export async function startAskpass(options: {
   dir: string
@@ -78,7 +78,13 @@ export async function startAskpass(options: {
   const socketPath = isWindows
     ? `\\\\.\\pipe\\gugu-askpass-${crypto.randomBytes(8).toString('hex')}`
     : path.join(options.dir, 'askpass.sock')
-  const wrapperPath = path.join(options.dir, isWindows ? 'askpass.cmd' : 'askpass.sh')
+  // @@@askpass-by-name - Windows 自带的 ssh 按系统 ANSI 代码页读 SSH_ASKPASS,却按 UTF-8 交给 CreateProcessW:全路径里
+  // 有非 ASCII 字符(中文用户名 → %TEMP%)就是「CreateProcessW failed error:2」,什么都问不出来。所以那里只给一个纯 ASCII
+  // 的文件名,目录放进 PATH(不经那次转换)。名字带随机串:ssh 所在目录与当前目录排在 PATH 前面,固定名字可能撞上同名文件。
+  const wrapperName = isWindows ? `gugu-askpass-${crypto.randomBytes(8).toString('hex')}.cmd` : 'askpass.sh'
+  const wrapperPath = path.join(options.dir, wrapperName)
+  // 沿用 process.env 里那一项的大小写(多半是 `Path`):调用方是 `{ ...process.env, ...env }`,换个写法就成了两项。
+  const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
   if (isWindows) {
     fs.writeFileSync(wrapperPath, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%GUGU_ASKPASS_NODE%" "%GUGU_ASKPASS_JS%" %*\r\n`)
   } else {
@@ -139,7 +145,9 @@ export async function startAskpass(options: {
 
   return {
     env: {
-      SSH_ASKPASS: wrapperPath,
+      ...(isWindows
+        ? { SSH_ASKPASS: wrapperName, [pathKey]: `${options.dir};${process.env[pathKey] ?? ''}` }
+        : { SSH_ASKPASS: wrapperPath }),
       SSH_ASKPASS_REQUIRE: 'force',
       // OpenSSH 8.4 之前没有 SSH_ASKPASS_REQUIRE:没有终端、且有 DISPLAY 时才用 askpass。
       DISPLAY: process.env.DISPLAY || 'gugu:0',
