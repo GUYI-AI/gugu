@@ -1,5 +1,5 @@
 /**
- * One small call to a platform model on the product's own behalf (naming a session, saying what an agent is doing):
+ * One small call to a platform model on the product's own behalf (sessionpage/utility-model.ts decides when it is one):
  * a ticket signed in the agent's name (`model-access issue`, billed like its other calls), one Chat Completions
  * request, and the ticket settled.
  *
@@ -42,7 +42,7 @@ export function contentText(payload: unknown): string | null {
   return null
 }
 
-export type UtilityModelAnswer =
+type PlatformModelAnswer =
   /** `content` is null when the reply carries none. */
   | { outcome: 'answered'; content: string | null }
   | { outcome: 'signed-out' | 'refused' | 'timeout' | 'failed' }
@@ -67,7 +67,7 @@ export interface UtilityModelCall {
 
 class Timeout extends Error {}
 
-export async function callUtilityModel(input: UtilityModelCall): Promise<UtilityModelAnswer> {
+export async function callUtilityModel(input: UtilityModelCall): Promise<PlatformModelAnswer> {
   const { authProvider, modelId: model, sessionId, log, label, kept } = input
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(new Timeout()), input.timeoutMs)

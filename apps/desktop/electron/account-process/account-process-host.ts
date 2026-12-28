@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { app, dialog, safeStorage, type BaseWindow } from 'electron'
+import { app, dialog, ipcMain, safeStorage, type BaseWindow } from 'electron'
 import type { HostCatalog } from '../../shared/host-localization'
 import { resolveGuguHome, type RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
@@ -398,6 +398,7 @@ export function createDesktopAccountProcessHost(options: {
     },
     appearance: options.appearance,
     keys: answerWindowKeys(safeStorage),
+    errorSummary: (account, summary, area) => { ipcMain.emit('error-summary:from-account', account, summary, area) },
     exited: (account) => {
       log.info({ accountId: account }, 'account process ended by itself; starting it again')
       host.exited(account)

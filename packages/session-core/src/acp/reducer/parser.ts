@@ -18,18 +18,6 @@ export interface AcpTranscriptParserDeps {
   turnIndexBase?: number;
 }
 
-export type ReplayResult = {
-  committed: TranscriptTurn[];
-  active: TranscriptTurn | null;
-  config: SessionConfigState;
-  usage: SessionUsage | null;
-  title: string | null;
-  agents: AgentState[];
-  plan: SessionPlans | null;
-};
-
-export type ReplayEntry = NormalizedEvent | { event: NormalizedEvent; ts?: number; at?: number };
-
 export class AcpTranscriptParser {
   private state: ParserState;
   private deps: AcpTranscriptParserDeps;
@@ -145,13 +133,6 @@ export class AcpTranscriptParser {
 
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
     this.state = reduce(this.state, { kind: 'replay_end', at, ...(outcome ? { outcome } : {}) }, this.deps);
-  }
-
-  /**
-   * Reset all slices to their initial state.
-   */
-  reset(): void {
-    this.state = initialState();
   }
 
   /**
@@ -276,40 +257,5 @@ export class AcpTranscriptParser {
 
   get plan(): SessionPlans | null {
     return this.state.plan;
-  }
-
-  /**
-   * Fold a finite iterable of domain events and return all four slices.
-   *
-   * The trailing active transcript turn (if any) is closed at EOF — there is
-   * no stopReason available during replay. Config / usage / title are returned
-   * as-of the last update seen.
-   *
-   * @param updates  Domain deltas with optional source timestamps.
-   * @param deps     The projection identity.
-   * @returns        { committed, active, config, usage, title }
-   */
-  static replay(updates: Iterable<ReplayEntry>, deps: AcpTranscriptParserDeps): ReplayResult {
-    const parser = new AcpTranscriptParser(deps);
-    let at = 0;
-
-    parser.beginReplay(at);
-    for (const entry of updates) {
-      const event = 'kind' in entry ? entry : entry.event;
-      at = 'kind' in entry ? at : (entry.at ?? entry.ts ?? at);
-      parser.pushEvent(event, at);
-      at += 1;
-    }
-    parser.endReplay(at);
-
-    return {
-      committed: [...parser.history],
-      active: parser.activeTurn,
-      config: parser.config,
-      usage: parser.usage,
-      title: parser.title,
-      agents: [...parser.agents],
-      plan: parser.plan,
-    };
   }
 }

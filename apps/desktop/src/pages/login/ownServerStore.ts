@@ -4,9 +4,10 @@ import { useSyncExternalStore } from 'react'
 import { ownServer } from '@gugu/core/cloud/ownServer'
 import { edition } from '@gugu/edition/renderer'
 import { rendererLogger } from '@/lib/platform/log'
+import { ownServerHost } from '@/lib/account/pageSignInServer'
 import type { StoredLook } from '../../../shared/brand-storage'
 import {
-  OWN_SERVER_ADDRESS, typedAddress, type OwnServerFault, type OwnServerHost, type OwnServerScheme,
+  OWN_SERVER_ADDRESS, typedAddress, type OwnServerFault, type OwnServerScheme,
 } from '../../../shared/own-server'
 
 const log = rendererLogger('own-server')
@@ -29,8 +30,9 @@ const TYPING_PAUSE_MS = 360
 /** A check nobody asked for says nothing until the person has stopped for this long. */
 const QUIET_MS = 900
 
-export const ownServerHost = (): OwnServerHost | undefined =>
-  (globalThis as { guguOwnServerHost?: OwnServerHost }).guguOwnServerHost
+export { ownServerHost }
+/** Over a signed-in window the server changes only where the host keeps every server's sign-ins (keepsSignIns). */
+export const serverChosenHere = (overWindow: boolean | undefined): boolean => !overWindow || !!ownServerHost()?.keepsSignIns
 
 const initial = (): OwnServerState => ({
   server: ownServer()?.url ?? null,
@@ -123,7 +125,7 @@ async function join(): Promise<void> {
   const answer = await (look ? host.connect(url, carried, look) : carried ? host.connect(url, carried) : host.connect(url))
   if (mine === turn && !answer.ok) {
     wanted = false
-    set({ phase: 'bad', fault: answer.fault })
+    set(answer.fault === 'kept' ? { phase: 'found' } : { phase: 'bad', fault: answer.fault })
   }
 }
 

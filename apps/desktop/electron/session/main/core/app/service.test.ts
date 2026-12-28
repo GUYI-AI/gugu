@@ -209,6 +209,7 @@ describe('AppService.openIn', () => {
   });
 
   it('别的程序开文件:在文件所在目录里跑,拿到的是文件', async () => {
+    setPlatform('darwin');
     const dir = await makeTempDir();
     const file = join(dir, 'notes.json');
     mocks.exec.mockImplementation((_command: string, _options: unknown, done: (error: null) => void) => done(null));
@@ -224,6 +225,7 @@ describe('AppService.openIn', () => {
   });
 
   it('终端开文件:拿到的是所在目录,❌ 文件(macOS 的 open -a Terminal <文件> 会运行它)', async () => {
+    setPlatform('darwin');
     const dir = await makeTempDir();
     const file = join(dir, 'run-me.sh');
     mocks.exec.mockImplementation((_command: string, _options: unknown, done: (error: null) => void) => done(null));
@@ -236,6 +238,23 @@ describe('AppService.openIn', () => {
       expect(command).not.toContain('run-me.sh');
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('Windows: the command starts in the home folder, and the folder is only ever a quoted argument', async () => {
+    const root = await makeTempDir();
+    const dir = join(root, "a;b & $' %OS%");
+    const quoted = (path: string) => `"${path.replaceAll('%', '"^%"')}"`;
+    try {
+      await mkdir(dir);
+      for (const app of ['terminal', 'vscode'] as const) await appService.openIn({ app, path: dir });
+      const calls = mocks.exec.mock.calls as [string, { cwd: string }][];
+      expect(calls.map(([command, options]) => [command, options.cwd])).toEqual([
+        [`wt -d ${quoted(dir.replace(';', '\\;'))} || start "" /d ${quoted(dir)} "%ComSpec%"`, testHome],
+        [`code ${quoted(dir)} || code-insiders ${quoted(dir)}`, testHome],
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 

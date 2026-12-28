@@ -18,7 +18,6 @@ import type {
   PendingRequest,
   RecordCursor,
   RecordImageRef,
-  RecordLineageNode,
   RecordResetReason,
   SessionRecordSource,
   SessionTimeline,
@@ -80,7 +79,6 @@ export interface TurnFeed {
   catchUp(): Promise<void>;
   /** The record is not written yet (`SessionRecordSource.awaiting`). */
   awaiting(): boolean;
-  lineage(): readonly RecordLineageNode[] | null;
   checkpoint?(): Promise<FoldCheckpoint | null>;
   /** The host's PTY engine ends changed: the fold ends its turns by them. */
   hostEndsChanged?(): void;
@@ -426,8 +424,6 @@ class RecordTimeline implements SessionTimeline {
   }
 
   getCursor(): RecordCursor { return { epoch: this.epochValue, seq: this.seq }; }
-
-  getRecordLineage() { return this.feed.lineage(); }
 
   /**
    * The newest turns: the tail, and as many stored ones as fill `limit`, read from the store each time

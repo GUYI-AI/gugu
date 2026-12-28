@@ -8,6 +8,7 @@ import { runWithGuguToolInvocation } from './tool-call-context.mjs'
 
 const connectionScopes = new WeakMap()
 const familyWords = new WeakMap()
+const searchWords = new WeakMap()
 
 /**
  * What a family of tools is for (`group` of `group_create`), said where its tools are registered: `catalog_list` draws a
@@ -18,6 +19,9 @@ export function describeToolFamilies(server, words) {
 }
 export const toolFamilyWords = (server) => familyWords.get(server) ?? {}
 
+/** A tool's own `def.keywords`: words people look for it by. `catalog_list` searches them; tools/list and rows leave them out. */
+export const toolKeywords = (server, name) => searchWords.get(server)?.get(name) ?? ''
+
 /**
  * `def.permissive`:注册时只认一个对象 —— SDK 在回调之前先按注册的 schema 校验,常见的 harness 式写错(`{to,message}`)
  * 会在那里被拒成一句 agent 看不懂的话。到这里先 `def.preflight`(给那几种写错说人话),再按真 schema 严格校验,
@@ -27,6 +31,7 @@ export function registerGuguTool(server, def, run, track) {
   if (!connectionScopes.has(server)) connectionScopes.set(server, randomUUID())
   // @@@mcp-description-budget 顶层描述超 Claude Code 预算 ⇒ 注册即抛(尾巴静默消失比起不来更糟)。
   assertMcpToolDescriptionWithinBudget(def.name, def.description)
+  if (def.keywords) searchWords.set(server, (searchWords.get(server) ?? new Map()).set(def.name, def.keywords))
   server.registerTool(
     def.name,
     { description: def.description, inputSchema: def.permissive ? z.record(z.unknown()) : def.schema },

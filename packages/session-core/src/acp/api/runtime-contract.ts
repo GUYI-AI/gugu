@@ -271,12 +271,11 @@ export const acpRuntimeApiContract = defineContract({
       /** #6387 扩展的「附带」:随下一轮进去、进转录;同键替换(见 SessionCell.setTurnContext)。 */
       turnContext: z.object({ key: z.string().min(1), text: z.string().min(1) }).optional(),
       /**
-       * #7103 这一轮来要票、咕咕没签出来:原因码(`gugu-models:<原因>`)和宿主照界面语言说的那句,宿主在回绝取票**之前**递;
-       * 同一轮里后来签出来了递 null 撤掉。见 SessionCell.noteCredentialRefusal。
+       * #7103 咕咕拒了这一轮,宿主在把回绝交给 harness **之前**递:取票没签出来 = 原因码(`gugu-models:<原因>`)和宿主照
+       * 界面语言说的那句;网关按积分回绝请求 = `credits_exhausted` 和网关的原句。同一轮里后来放行了递 null 撤掉。
+       * 见 SessionCell.noteCredentialRefusal。
        */
       credentialRefusal: z.object({ code: z.string().min(1), said: z.string().min(1) }).nullable().optional(),
-      /** The gateway's refusal body for a request of this turn, told before the harness was answered. See SessionCell.noteGatewayRefusal. */
-      gatewayRefusal: z.string().min(1).optional(),
       voiceCallId: z.uuid().optional(),
       voiceCallActive: z.boolean().optional(),
       voiceCallPrompt: z.string().trim().min(1).max(4_000).optional(),

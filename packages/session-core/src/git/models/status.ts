@@ -23,9 +23,3 @@ export type GitStatusError = {
 
 export type GitStatusModel = GitStatusData | { kind: 'too-many-files' } | GitStatusError;
 
-export type GitStatusUntrackedMode = 'no' | 'normal';
-
-export type GitStatusFingerprint = {
-  hash: string;
-  byteLength: number;
-};

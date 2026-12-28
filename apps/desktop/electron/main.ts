@@ -42,7 +42,7 @@ import {
   powerMonitor,
   protocol,
 } from 'electron'
-import { deviceKind } from '../shared/device-kind'
+import { deviceKind, screenOf } from '../shared/device-kind'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
@@ -62,7 +62,7 @@ import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerProductEvents } from './product-events-host'
-import { registerErrorSummaryConsent } from './error-summary-consent-host'
+import { accountErrorSummaryAllowed, registerErrorSummaryConsent } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
@@ -72,7 +72,7 @@ import { writePageStorage } from './page-storage-on-quit'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { accountDirectory } from './account-process/account-processes'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountWindowCalls } from './account-ready'
+import { reportAccountErrorSummary, serveAccountWindowCalls } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -81,7 +81,7 @@ import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import './macWebAuthn' // load order only: used by ./mac-webauthn-host
 import { installDeepLinkHost } from './deep-link-host'
-import { linkHandedOver } from './own-server-host'
+import { linkHandedOver, setServerLeaveGate } from './own-server-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import '../shared/update-state' // load order only: used by ./update-host
 import './renderer-protocol' // load order only: used by ./desktop-ready-stages
@@ -900,10 +900,11 @@ const errorSummaryConsent = registerErrorSummaryConsent({
   owner: () => state.pushedHumanAuth === undefined ? undefined : signedIn.accountId(),
 })
 registerErrorSummaryReporting({
-  serverMode: SERVER_MODE,
+  screen: screenOf(),
   tier: __GUGU_TIER__,
   distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => state.pushedHumanAuth === undefined ? undefined : signedIn.accountId(),
+  toWindow: { allowed: accountErrorSummaryAllowed, send: reportAccountErrorSummary },
 })
 registerProductEvents({ serverMode: SERVER_MODE, tier: __GUGU_TIER__, distribution: __GUGU_BUILD_DISTRIBUTION__ })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
@@ -951,14 +952,17 @@ async function terminalsGivenTimeToStop(): Promise<void> {
   const left = await Promise.race([stopped, sleep(TERMINALS_LEFT_MS, 'not stopped in time', { ref: false })])
   if (left !== null) relaunchLogger.warn({ reason: left }, 'The account was left with a Claude terminal running')
 }
+/** Before another account is shown, on this server or another: the person agrees to what it interrupts. */
+async function mayLeaveAccount(): Promise<boolean> {
+  const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
+  if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+  return terminalsStopped()
+}
+if (accountProcessHost) setServerLeaveGate(mayLeaveAccount)
 registerAccountSessionIpcHandlers({
   terminalsStopped,
   terminalsGivenTimeToStop,
-  mayLeaveAccount: async () => {
-    const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
-    if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
-    return terminalsStopped()
-  },
+  mayLeaveAccount,
   state,
   accountId: signedIn.accountId,
   humanAuthSessionIpc,

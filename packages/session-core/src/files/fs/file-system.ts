@@ -1,7 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { err, ok, type Result } from '@gugu/session-shared';
-import { globIterate } from 'glob';
 import { realpathOrResolve } from '../../services/fs-watch/impl/paths';
 import { enumerate as enumerateFiles } from '../enumerate';
 import { classifyFileError, isFileNotFoundCode, type FileError } from '../errors';
@@ -9,8 +8,6 @@ import { validateAbsolutePath } from '../paths';
 import type {
   FileEnumeration,
   FileEnumerationOptions,
-  FileGlob,
-  FileGlobOptions,
   FileStat,
   IFileSystem,
   ReadBytesResult,
@@ -140,13 +137,6 @@ export class FileSystem implements IFileSystem {
     return this.writeBuffer(absPath, Buffer.from(content, 'utf8'));
   }
 
-  async writeBytes(
-    absPath: string,
-    bytes: Uint8Array
-  ): Promise<Result<WriteFileResult, FileError>> {
-    return this.writeBuffer(absPath, Buffer.from(bytes));
-  }
-
   async stat(absPath: string): Promise<Result<FileStat, FileError>> {
     const validated = validateAbsolutePath(absPath);
     if (!validated.success) return validated;
@@ -258,52 +248,6 @@ export class FileSystem implements IFileSystem {
     }
   }
 
-  async rename(from: string, to: string): Promise<Result<void, FileError>> {
-    const validatedFrom = validateAbsolutePath(from);
-    if (!validatedFrom.success) return validatedFrom;
-    const validatedTo = validateAbsolutePath(to);
-    if (!validatedTo.success) return validatedTo;
-
-    try {
-      // fs.rename 会静默盖掉已有的目标(POSIX 语义);文件树的「重命名」要的是「名字被占了就说」。
-      await fs.lstat(validatedTo.data).then(
-        () => {
-          throw Object.assign(new Error(`File exists: ${validatedTo.data}`), { code: 'EEXIST' });
-        },
-        (error: NodeJS.ErrnoException) => {
-          if (!isFileNotFoundCode(error.code)) throw error;
-        }
-      );
-      await fs.rename(validatedFrom.data, validatedTo.data);
-      return ok<void>();
-    } catch (error) {
-      return err(classifyFileError(error, validatedTo.data));
-    }
-  }
-
-  async copyFile(src: string, dest: string): Promise<Result<void, FileError>> {
-    const validatedSrc = validateAbsolutePath(src);
-    if (!validatedSrc.success) return validatedSrc;
-    const validatedDest = validateAbsolutePath(dest);
-    if (!validatedDest.success) return validatedDest;
-
-    try {
-      await fs.mkdir(path.dirname(validatedDest.data), { recursive: true });
-      await fs.copyFile(validatedSrc.data, validatedDest.data);
-      const sourceStat = await fs.stat(validatedSrc.data);
-      await fs.chmod(validatedDest.data, sourceStat.mode);
-      return ok<void>();
-    } catch (error) {
-      return err(classifyFileError(error, validatedDest.data));
-    }
-  }
-
-  glob(patterns: string[], options: FileGlobOptions): Result<FileGlob, FileError> {
-    const validated = validateGlobArgs(patterns, options);
-    if (!validated.success) return validated;
-    return ok(this.globPaths(validated.data.patterns, validated.data.cwd, options));
-  }
-
   enumerate(
     absPath: string,
     options: FileEnumerationOptions = {}
@@ -340,54 +284,10 @@ export class FileSystem implements IFileSystem {
       await fs.unlink(absPath);
     }
   }
-
-  private async *globPaths(patterns: string[], cwd: string, options: FileGlobOptions): FileGlob {
-    for await (const match of globIterate(patterns, {
-      absolute: false,
-      cwd,
-      dot: options.dot ?? false,
-      follow: false,
-    })) {
-      if (typeof match !== 'string') continue;
-      yield path.resolve(cwd, match);
-    }
-  }
 }
 
 function normalizeMaxBytes(maxBytes: number | undefined): number {
   if (maxBytes === undefined) return DEFAULT_MAX_BYTES;
   if (!Number.isFinite(maxBytes) || maxBytes < 0) return 0;
   return Math.min(Math.floor(maxBytes), MAX_READ_BYTES);
-}
-
-function validateGlobArgs(
-  patterns: string[],
-  options: FileGlobOptions
-): Result<{ patterns: string[]; cwd: string }, FileError> {
-  if (patterns.length === 0) {
-    return err({
-      type: 'invalid-path',
-      path: '',
-      message: 'At least one glob pattern is required',
-    });
-  }
-
-  const cwd = validateAbsolutePath(options.cwd);
-  if (!cwd.success) return cwd;
-
-  const normalizedPatterns: string[] = [];
-  for (const pattern of patterns) {
-    if (!pattern) {
-      return err({
-        type: 'invalid-path',
-        path: pattern,
-        message: 'Glob pattern must not be empty',
-      });
-    }
-    if (pattern.includes('\0')) {
-      return err({ type: 'invalid-path', path: pattern, message: 'Path contains a null byte' });
-    }
-    normalizedPatterns.push(pattern.replace(/\\/g, '/'));
-  }
-  return ok({ patterns: normalizedPatterns, cwd: cwd.data });
 }

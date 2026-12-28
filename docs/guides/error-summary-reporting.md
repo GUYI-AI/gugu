@@ -21,6 +21,11 @@ that same context with the main process before extraction. Withdrawal invalidate
 pending checks. The host checks consent before native extraction and checks the
 renderer context again on IPC receipt; the local context is never sent over HTTP.
 
+The desktop runs a signed-in account's sessions in a process of their own. That
+process has no queue or sender: it reads the window's choice for its account before
+extracting anything, sanitizes, and hands the summary to the window, which reports
+it under the same choice, queue and limits.
+
 The pure `sanitizeErrorSummary` function rebuilds an object containing only error
 type, application-owned locations, version, OS and time. It drops error messages,
 unknown fields, nested context, user identifiers, query keys and SDK metadata.

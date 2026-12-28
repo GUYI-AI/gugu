@@ -64,3 +64,16 @@ export function onAccountDevice(sink: (deviceId: string) => void): void {
   deviceSink = sink
   if (knownDevice) sink(knownDevice)
 }
+
+type ErrorSummarySink = (summary: object, area?: string) => void
+let errorSummarySink: ErrorSummarySink | null = null
+
+/** A sanitized summary of an error in this account process (error-summary-reporting-host.ts). */
+export function reportAccountErrorSummary(summary: object, area?: string): void {
+  errorSummarySink?.(summary, area)
+}
+
+/** Where those summaries go (the desktop account process: to the window, server-entry.ts). */
+export function onAccountErrorSummary(sink: ErrorSummarySink): void {
+  errorSummarySink = sink
+}

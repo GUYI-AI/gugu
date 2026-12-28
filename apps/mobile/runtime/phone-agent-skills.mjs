@@ -7,7 +7,7 @@ const result = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data)
 const idPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 const idSchema = { type: 'string', pattern: idPattern }
 
-export const PHONE_SKILL_LIMITS = Object.freeze({ maxSkills: 20, maxNameChars: 80, maxDescriptionChars: 512, maxInstructionChars: 16384, maxTotalBytes: 131072 })
+const PHONE_SKILL_LIMITS = Object.freeze({ maxSkills: 20, maxNameChars: 80, maxDescriptionChars: 512, maxInstructionChars: 16384, maxTotalBytes: 131072 })
 
 const object = (value, keys, required = keys) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some((key) => !keys.includes(key)) || required.some((key) => !Object.hasOwn(value, key))) throw failure('invalid_args', 'Skill 配置字段无效')

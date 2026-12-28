@@ -11,7 +11,7 @@ import { processPendingDeviceCommandsOnce, reportRuntimeInstanceHeartbeat, recov
 import { createAgentRuntimeStateReporter } from '../../../packages/core/src/cloud/agentRuntimeStateReporter.ts'
 import { createPhoneAgentReporter, recordPhoneToolStart } from './phone-agent-presence.mjs'
 import { handleAgentCreateDeviceCommand, resolveGuguIds } from '../../../packages/core/src/local/agent/deviceCommandRuntime.ts'
-import { deliveryDisclosureMessage, markInboxRowsRead, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
+import { deliveryDisclosureMessage, markInboxRowsRead, pullAgentInbox, readInboxRoster, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
 import { mapWithConcurrency } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
 import { agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
 import { buildSessionDirectEnvelope, readDeliveryEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
@@ -684,19 +684,11 @@ async function scanPhoneRoster(host, agents) {
 }
 
 async function phoneAgentsWithInbox(host, agents) {
-  // Stay within the API row limit and reject truncation even when a server has a smaller limit.
-  const maxRows = 1000
-  const ids = await fetchInChunks(agents.map(agent => agent.agentUserId), async batch => {
-    const { data, count, error } = await host.cloud.identity.rpc('agents_with_inbox', { p_agent_user_ids: batch }, { count: 'exact' })
-    if (error) throw new Error(error.message)
-    if (!Array.isArray(data) || count !== data.length) throw new Error('Incomplete phone inbox roster')
-    const requested = new Set(batch)
-    return data.map(row => {
-      if (!requested.delete(row?.agent_user_id)) throw new Error('Invalid phone inbox roster')
-      return row.agent_user_id
-    })
-  }, maxRows)
-  return new Set(ids)
+  return new Set(await readInboxRoster(agents.map(agent => agent.agentUserId), async batch => {
+    const answer = await host.cloud.identity.rpc('agents_with_inbox', { p_agent_user_ids: batch }, { count: 'exact' })
+    if (answer.error) throw new Error(answer.error.message)
+    return answer
+  }))
 }
 
 async function reconcilePhoneInboxes(host) {

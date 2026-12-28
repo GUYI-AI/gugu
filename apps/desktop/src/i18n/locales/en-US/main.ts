@@ -530,7 +530,8 @@ export default {
       "cert": "This server's certificate is not trusted. Ask its admin to replace it",
       "broken": "This server returned an error. Ask its admin to check it",
       "old": "This server's Gugu is too old. Ask its admin to upgrade it",
-      "no-gugu": "There is no Gugu at this address. Check that it is right"
+      "no-gugu": "There is no Gugu at this address. Check that it is right",
+      "kept": "Not switched. You are still on the server you were on"
     }
   },
   "auth": {
@@ -676,7 +677,7 @@ export default {
     "agentUnavailable": "Could not load the agent catalog",
     "accountConnections": "Account connections",
     "connectionsOnAssistantHome": "In this version, connections are stored on the runtime device of Gugu Assistant",
-    "assistantRequired": "Set up Gugu Assistant to connect apps"
+    "connectOnComputer": "Connect other apps on your computer"
   },
   "settings": {
     "back": "Back",
@@ -959,6 +960,7 @@ export default {
     "accountSignInEnded": "The sign-in for {{account}} has expired. Sign in to it again.",
     "spaceSignInClose": "Close",
     "spaceSwitchFailed": "Could not switch accounts",
+    "spaceOfficial": "Official",
     "spaceDisabled": "{{kind}} account disabled",
     "spaceDisabledHint": "Your account at “{{name}}” has been disabled and can’t sign in here. Ask an administrator to restore it.",
     "spaceRemove": "Remove from this device",

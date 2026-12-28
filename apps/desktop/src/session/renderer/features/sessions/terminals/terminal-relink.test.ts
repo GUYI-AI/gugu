@@ -28,7 +28,7 @@ vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: 
 vi.mock('@renderer/features/settings/app-settings-client', () => ({ getAppSettingValueSnapshot: () => undefined }));
 vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({ makeFileLinkHandlers: () => ({}) }));
 
-// An account's process started again has none of the shells the page was showing (electron-api.ts onLocalHostLinkChange).
+// An account's process started again has none of the shells the page was showing (machine-clients.ts onMachineReconnected).
 it('prepares a connected terminal again once the link to this computer’s host is back', async () => {
   const store = new TerminalManagerStore('p1', 's1');
   await vi.waitFor(() => expect(store.sessions.get('t1')).toBeDefined());

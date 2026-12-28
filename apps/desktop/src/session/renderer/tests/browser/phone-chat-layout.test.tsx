@@ -777,6 +777,26 @@ it('a phone topic with replies draws its original message as the first item of t
   await captureLaneB('topic-origin-in-list')
 })
 
+it('a short phone topic reads from its top, while a short group rests on the composer', async () => {
+  // Taller than the fixture's messages, so neither list scrolls.
+  const gaps = async (kind: 'topic' | 'group') => {
+    topicOriginFixture.enabled = kind === 'topic'
+    const { host } = await mount(kind, 'messages', true, 'zh-CN', 'light', false, undefined, { width: 390, height: 1600 })
+    if (kind === 'topic') await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
+    const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
+    expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight)
+    const view = scroller.getBoundingClientRect(), flow = scroller.querySelector('[data-message-list-flow]')!.getBoundingClientRect()
+    return { above: flow.top - view.top, below: view.bottom - flow.bottom }
+  }
+  const topic = await gaps('topic')
+  expect(topic.above).toBeLessThan(1)
+  expect(topic.below).toBeGreaterThan(100)
+  harness.cleanup()
+  const group = await gaps('group')
+  expect(group.above).toBeGreaterThan(100)
+  expect(group.below).toBeLessThanOrEqual(8.5)
+})
+
 // The original message is read over the network and drawn again after a reconnect, so it often comes in after the list has
 // settled. It is the topic's first item: a reader at the very start of the topic is shown it coming in above them.
 async function lateTopicOrigin(top: number) {

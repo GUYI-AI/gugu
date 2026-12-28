@@ -3,30 +3,16 @@ import { isCreditExhaustion } from '@gugu/session-core/session-record/credit-exh
 import { classifyTurnFailure } from './turn-failure';
 
 describe('a gateway credits refusal whose code Claude Code drops', () => {
-  const body = (id: string, extra: Record<string, string> = {}) => JSON.stringify({ type: 'error',
-    error: { type: 'credits_exhausted', ...extra, message: `咕咕积分不足。充值或开通会员后再发一次。 (request id: ${id})` } });
-  // What claude-agent-acp rejects the prompt with: the sentence, no code.
+  // What claude-agent-acp rejects the prompt with: a sentence, no code.
   const cause = { name: 'RequestError', code: -32603, data: { errorKind: 'unknown' },
-    message: 'Internal error: API Error: 400 咕咕积分不足。充值或开通会员后再发一次。 (request id: first)' };
-  const classify = (words = cause, gatewayRefusal?: string) =>
-    classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause: words, gatewayRefusal }).outcome;
+    message: 'Internal error: API Error: 400 Credit balance is too low' };
+  const classify = (code?: string) => classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause, hostCredentials: true,
+    credentialRefusal: code ? { code, said: '咕咕积分不足。充值或开通会员后再发一次。' } : null }).outcome;
 
-  it('marks the failure that says the refusal, so the row offers Top up with the same words', () => {
-    const told = classify(cause, body('later'));
+  it('marks the failure from what the host saw, whatever the words say, and leaves the words as they were', () => {
     expect(isCreditExhaustion(classify())).toBe(false);
-    expect(isCreditExhaustion(told)).toBe(true);
-    expect(told).toEqual({ ...classify(), creditsExhausted: true });
-  });
-
-  it('leaves a failure that does not say the refusal as it was', () => {
-    const other = { ...cause, message: 'Internal error: API Error: Connection closed mid-response' };
-    expect(classify(other, body('first'))).toEqual(classify(other));
-  });
-
-  it('offers no Top up for a refusal that names its own reason: that is an allowance', () => {
-    const told = classify(cause, body('first', { reason_code: 'allowance' }));
-    expect(told).toEqual(classify());
-    expect(isCreditExhaustion(told)).toBe(false);
+    expect(isCreditExhaustion(classify('credits_exhausted'))).toBe(true);
+    expect(classify('credits_exhausted')).toEqual({ ...classify(), creditsExhausted: true });
   });
 });
 

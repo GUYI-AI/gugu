@@ -17,7 +17,7 @@ function defaultPartitionsDir(): string {
 }
 
 /** The folder an earlier naming's partition, the built-in browser's or an App's, has now; null: not one of those. */
-export const renamedPartitionDir = (name: string): string | null => renamedBrowserPartitionDir(name) ?? renamedAppPartitionDir(name);
+const renamedPartitionDir = (name: string): string | null => renamedBrowserPartitionDir(name) ?? renamedAppPartitionDir(name);
 
 /**
  * A partition's cookies, sign-ins and storage are the folder userData/Partitions/<name>, so a new naming

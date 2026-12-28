@@ -77,7 +77,7 @@ function normalizeWindowsLinksInLine(line: string): string {
       continue;
     }
 
-    const labelEnd = findClosingBracket(line, cursor + 1);
+    const labelEnd = findClosing(line, cursor + 1, '[', ']');
     const destinationStart = labelEnd >= 0 && line[labelEnd + 1] === '(' ? labelEnd + 2 : -1;
     if (destinationStart < 0 || line[destinationStart] === '<') {
       out += line[cursor]!;
@@ -85,7 +85,7 @@ function normalizeWindowsLinksInLine(line: string): string {
       continue;
     }
 
-    const destinationEnd = findClosingParen(line, destinationStart);
+    const destinationEnd = findClosing(line, destinationStart, '(', ')');
     if (destinationEnd < 0) {
       out += line[cursor]!;
       cursor += 1;
@@ -103,28 +103,15 @@ function normalizeWindowsLinksInLine(line: string): string {
   return out;
 }
 
-function findClosingBracket(line: string, start: number): number {
+function findClosing(line: string, start: number, open: '[' | '(', close: ']' | ')'): number {
   let depth = 1;
   for (let i = start; i < line.length; i += 1) {
     if (line[i] === '\\') {
       i += 1;
       continue;
     }
-    if (line[i] === '[') depth += 1;
-    if (line[i] === ']' && --depth === 0) return i;
-  }
-  return -1;
-}
-
-function findClosingParen(line: string, start: number): number {
-  let depth = 1;
-  for (let i = start; i < line.length; i += 1) {
-    if (line[i] === '\\') {
-      i += 1;
-      continue;
-    }
-    if (line[i] === '(') depth += 1;
-    if (line[i] === ')' && --depth === 0) return i;
+    if (line[i] === open) depth += 1;
+    if (line[i] === close && --depth === 0) return i;
   }
   return -1;
 }

@@ -2,7 +2,7 @@ import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
 import { IOSAgentError, type IOSAgentClient, type IOSHostChannel } from './iosAgentClient'
 
-export interface IOSNotificationsValue { enabled: boolean; sound: boolean }
+interface IOSNotificationsValue { enabled: boolean; sound: boolean }
 export interface IOSNotificationsMeta {
   value: IOSNotificationsValue
   defaults: IOSNotificationsValue

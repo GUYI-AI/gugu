@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
@@ -347,7 +347,8 @@ export type AttachmentView =
   | { status: 'loading'; link?: FileRevision }
   /** No link: the sending row's own local preview. */
   /** arrived: the bytes came while the bubble was waiting for its sender's upload (it fades them in). */
-  | { status: 'ready'; objectUrl: string; link?: FileRevision; arrived?: true }
+  /** kept: read earlier in this run, so it is painted with the frame that mounts it. */
+  | { status: 'ready'; objectUrl: string; link?: FileRevision; arrived?: true; kept?: true }
   | { status: 'gone' }
   /** The file stands, but its message did not reach this reader (a whisper to others). */
   | { status: 'denied' }
@@ -365,20 +366,36 @@ const immutableSource = (source: AttachmentSource) => source.kind === 'message' 
 /**
  * 缩略图按来源记在读模型里(只在本次运行的内存里,不进快照)。本地缓存(Cache Storage)按内容哈希存,优先使用消息带的文件元数据;旧行才需要先问 file-resolve:
  * 不记的话,每次重新挂载(切会话回来、120 行窗口换回来)都先等一个网络来回(实测 0.9–1.4 s 空占位)才画得出本地已有的图。
- * 不可变来源在本次运行里不再重问:被删 / 过期的文件这次运行内仍显示旧缩略图,打开原图照旧完整校验(attachmentBytes 'full')。
+ * 内容不会变的读(不可变来源,或键里带着内容的 sha)在本次运行里不再重读:不可变来源被删 / 过期后这次运行内仍显示旧缩略图,
+ * 打开原图照旧完整校验(attachmentBytes 'full');群文件被改写、删掉、收回权限,它的元数据会变,键就换了或直接画成那个状态。
  */
 function thumbnailEntry(source: AttachmentSource, metadata?: FileMetadata) {
   const sourceKey = sourceKeyOf(source)
-  const model = immutableSource(source) ? immutableThumb : liveThumb
+  const model = immutableSource(source) || metadata?.status === 'ready' && metadata.revision.sha256 ? immutableThumb : liveThumb
   const args = [sourceKey, metadata?.status === 'ready' ? metadata.revision.sha256 : metadata?.status ?? null, source, metadata ?? null] as const
   return { model, args }
 }
 
+/**
+ * The thumbnail this run already read of this content, at once. Found by source and content alone: the rest of the metadata
+ * (a row's, then the file's as it is now) does not change the bytes.
+ */
+function keptThumb(source: AttachmentSource, metadata?: FileMetadata) {
+  const { model, args: [sourceKey, content] } = thumbnailEntry(source, metadata)
+  if (model !== immutableThumb) return null
+  for (const { reading } of model.entries(sourceKey, content)) if (reading.state === 'value' && reading.value.status === 'ready') return reading.value
+  return null
+}
+
 export async function sessionThumb(source: AttachmentSource, metadata?: FileMetadata): Promise<AttachmentBytes> {
+  const kept = keptThumb(source, metadata)
+  if (kept) return kept
   const { model, args } = thumbnailEntry(source, metadata)
   const bytes = await model.fetch(...args)
-  // Bytes still on their way from the sender (or refused) are read again next time, not remembered for the run.
-  if (bytes.status === 'pending' || bytes.status === 'unsent') await model.reset(...args)
+  // Bytes still on their way from the sender are read again next time, not remembered for the run; so is any answer but the
+  // bytes for a folder file's sha (it may be refused now and not later).
+  const onlyBytes = model === immutableThumb && !immutableSource(source)
+  if (bytes.status === 'pending' || bytes.status === 'unsent' || onlyBytes && bytes.status !== 'ready') await model.reset(...args)
   return bytes
 }
 
@@ -449,23 +466,73 @@ async function stickerMotionOf(source: AttachmentSource, preview: AttachmentByte
   if (actual.status === 'ready' && await boundedStickerMotion(actual.blob)) return actual
 }
 
+/**
+ * @@@one-address - Chromium paints an address it has loaded with the frame that mounts it, a new one only after a load. So
+ * a thumbnail this run keeps has one address: while anything shows it, and as long after as an unused thumbnail is kept.
+ * It holds an <img> of its own, or Chromium drops what it loaded from an address nothing refers to (seen after five minutes).
+ */
+type Address = { url: string; loaded: HTMLImageElement; shown: number; idle?: ReturnType<typeof setTimeout> }
+const addresses = new Map<Blob, Address>()
+onAccountChange(() => {
+  for (const { url, idle } of addresses.values()) {
+    clearTimeout(idle)
+    URL.revokeObjectURL(url)
+  }
+  addresses.clear()
+})
+function newAddress(blob: Blob): Address {
+  const url = URL.createObjectURL(blob), loaded = new Image()
+  loaded.src = url
+  return { url, loaded, shown: 0 }
+}
+function keptAddress(blob: Blob): { url: string; release: () => void } {
+  const address = addresses.get(blob) ?? newAddress(blob)
+  addresses.set(blob, address)
+  clearTimeout(address.idle)
+  address.shown += 1
+  return {
+    url: address.url,
+    release: () => {
+      if (--address.shown || addresses.get(blob) !== address) return
+      address.idle = setTimeout(() => {
+        addresses.delete(blob)
+        URL.revokeObjectURL(address.url)
+      }, THUMB_GC_MS)
+    },
+  }
+}
+/** An address for one surface alone. */
+function ownAddress(blob: Blob): { url: string; release: () => void } {
+  const url = URL.createObjectURL(blob)
+  return { url, release: () => URL.revokeObjectURL(url) }
+}
+
+/** Fetched thumbnails decode off the main thread; one kept from earlier in this run is painted with its first frame. */
+export const thumbnailDecoding = (view: AttachmentView) => view.status === 'ready' && view.link && !view.kept || view.status === 'loading' && view.link ? 'async' : 'sync'
+
 export function useAttachmentObjectUrl(source: AttachmentSource, variant: AttachmentVariant = 'full', enabled = true, given?: FileMetadata, messageId?: string, sticker?: boolean): AttachmentView & { retry: () => void } {
   const [view, setView] = useState<AttachmentView>({ status: 'loading' })
   // Its sender's bytes arrived or were refused after the message said 'pending': what the message said no longer holds.
   const changed = useAttachmentChange(messageId)
   const metadata = changed && given?.status === 'pending' ? undefined : given
   const [attempt, setAttempt] = useState(0)
-  const owned = useRef<string | null>(null), shown = useRef(false), awaited = useRef(false)
+  const owned = useRef<(() => void) | null>(null), onScreen = useRef<Blob | null>(null), shown = useRef(false), awaited = useRef(false)
   const previousSource = useRef<{ key: string; messageId?: string } | null>(null)
   const sourceKey = sourceKeyOf(source)
   const metadataKey = metadata?.status === 'ready' ? metadata.revision.sha256 : metadata?.status
   const { sent, local, direct, presentation } = filePresentation(source, variant, metadata, messageId)
   useEffect(() => local && retainSentPreview(local), [local])
-  useEffect(() => () => { if (owned.current) URL.revokeObjectURL(owned.current) }, [])
-  useEffect(() => {
-    const show = (next: AttachmentView, objectUrl: string | null = null) => {
-      if (owned.current) URL.revokeObjectURL(owned.current)
-      owned.current = objectUrl
+  useEffect(() => () => {
+    owned.current?.()
+    owned.current = onScreen.current = null
+  }, [])
+  // @@@first-frame - a layout effect: a picture this run already read (its group left and come back to) is on the bubble
+  // before the first paint, ❌ an empty box while the same bytes are read again.
+  useLayoutEffect(() => {
+    const show = (next: AttachmentView, release: (() => void) | null = null, blob: Blob | null = null) => {
+      owned.current?.()
+      owned.current = release
+      onScreen.current = blob
       shown.current = next.status === 'ready'
       setView(next)
     }
@@ -477,6 +544,14 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
       show({ status: 'loading' })
     }
     if (direct) { show({ status: 'ready', objectUrl: direct }); return }
+    const thumb = variant === 'thumb'
+    const readable = !metadata || metadata.status === 'ready'
+    const address = (blob: Blob) => thumb && keptThumb(source, metadata)?.blob === blob ? keptAddress(blob) : ownAddress(blob)
+    const kept = thumb && readable ? keptThumb(source, metadata) : null
+    if (kept && !onScreen.current) {
+      const { url, release } = keptAddress(kept.blob)
+      show({ status: 'ready', objectUrl: url, link: kept.link, kept: true }, release, kept.blob)
+    }
     if (!enabled) return
     let alive = true
     const isAlive = () => alive
@@ -489,25 +564,25 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
         if (sent) return show({ status: 'ready', objectUrl: sent.previewUrl })
         // Without a held preview, only a row resumed after a restart still has its local bytes here.
         const own = sentFileCopy(source) ?? (messageId ? sentFileOf(messageId) ?? resumingCopy(messageId) : null)
-        if (own) { const objectUrl = URL.createObjectURL(own); return show({ status: 'ready', objectUrl }, objectUrl) }
+        if (own) { const { url, release } = ownAddress(own); return show({ status: 'ready', objectUrl: url }, release) }
         awaited.current = true
         return show({ status: 'pending' })
       }
-      if (bytes.status === 'expired' && bytes.thumb) { const objectUrl = URL.createObjectURL(bytes.thumb); return show({ status: 'expired', objectUrl }, objectUrl) }
+      if (bytes.status === 'expired' && bytes.thumb) { const { url, release } = ownAddress(bytes.thumb); return show({ status: 'expired', objectUrl: url }, release) }
       if (bytes.status !== 'ready') return show({ status: bytes.status })
+      if (onScreen.current === bytes.blob) return
       const sent = sentFilePreview(source, messageId, bytes.link.sha256)
       if (sent && sent.file === bytes.blob) return show({ status: 'ready', objectUrl: sent.previewUrl, link: bytes.link })
-      const objectUrl = URL.createObjectURL(bytes.blob)
+      const { url, release } = address(bytes.blob)
       // Pixels already on screen are swapped only once the new ones are decoded: the <img> never paints empty between them.
       if (replacing || awaited.current) {
         const image = new Image()
-        image.src = objectUrl
+        image.src = url
         await image.decode().catch(() => undefined) // The displayed image still paints as it can.
       }
-      if (!isAlive()) return URL.revokeObjectURL(objectUrl)
-      show({ status: 'ready', objectUrl, link: bytes.link, ...(awaited.current ? { arrived: true } : {}) }, objectUrl)
+      if (!isAlive()) return release()
+      show({ status: 'ready', objectUrl: url, link: bytes.link, ...(awaited.current ? { arrived: true } : {}) }, release, bytes.blob)
     }
-    const thumb = variant === 'thumb'
     if (thumb && metadata && metadata.status !== 'ready' && metadata.status !== 'expired') {
       if (metadata.status === 'pending') void showBytes({ status: 'pending' })
       else show({ status: metadata.status === 'failed' ? 'unsent' : metadata.status })

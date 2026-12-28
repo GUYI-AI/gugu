@@ -141,10 +141,15 @@ export const customModelMetaSchema = z.object({
   unverified: z.boolean().optional(),
   /** What the check that left it unverified found, kept for diagnosis and not shown (owner 2026-11-27); absent on older records. */
   unverifiedReason: z.object({
-    reason: z.enum(['model-not-found', 'answered', 'unchecked', 'unauthorized', 'unreachable', 'dns', 'timeout', 'certificate', 'connection-refused', 'redirect', 'proxy']),
+    reason: z.enum(['model-not-found', 'answered', 'unchecked', 'unauthorized', 'unreachable', 'dns', 'timeout', 'certificate', 'connection-refused', 'redirect', 'proxy', 'unavailable']),
     /** The model the check asked about. */
     modelId: z.string().max(200).optional(),
   }).optional(),
+  /**
+   * Protocols the check behind this save got no verdict on (timed out, could not reach, or temporarily unavailable), and
+   * that are therefore not in `endpoints`. Not the same as refused: the address may well speak them.
+   */
+  unconfirmedProtocols: z.array(modelProtocolSchema).max(4).optional(),
   /** First explicit save by the person. Absent on older, still-usable saved connections. */
   confirmedAt: z.number().int().positive().optional(),
   removed: z.boolean().optional(),

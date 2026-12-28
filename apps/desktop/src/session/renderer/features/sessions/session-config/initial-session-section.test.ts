@@ -113,7 +113,6 @@ const mocks = vi.hoisted(() => ({
       mocks.editorText = text;
     }),
     insertMention: vi.fn(),
-    setMentionPending: vi.fn(),
   },
   lastChatComposerProps: null as unknown,
   /** What the field last handed the attachment preview dialog. */

@@ -83,6 +83,16 @@ function CommonGroups({
   )
 }
 
+function GuguNumberRow({ contact }: { contact: ContactUser }) {
+  const number = userPublicId(contact)
+  return (
+    <FieldRow
+      label={ct('common.guguNumber')}
+      value={number ? <CopyValue value={number} message={ct('common.copiedGuguNumber')} /> : ct('common.unassigned')}
+    />
+  )
+}
+
 function HumanDetail({
   contact,
   onSwitchToChat,
@@ -112,16 +122,7 @@ function HumanDetail({
       </div>
 
       <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
-        <FieldRow
-          label={ct('common.guguNumber')}
-          value={
-            userPublicId(contact) ? (
-              <CopyValue value={userPublicId(contact)!} message={ct('common.copiedGuguNumber')} />
-            ) : (
-              ct('common.unassigned')
-            )
-          }
-        />
+        <GuguNumberRow contact={contact} />
         <PersonAliasField contact={contact} />
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
@@ -217,16 +218,7 @@ function AgentDetailPage({
       </div>}
 
       <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
-        <FieldRow
-          label={ct('common.guguNumber')}
-          value={
-            userPublicId(contact) ? (
-              <CopyValue value={userPublicId(contact)!} message={ct('common.copiedGuguNumber')} />
-            ) : (
-              ct('common.unassigned')
-            )
-          }
-        />
+        <GuguNumberRow contact={contact} />
         {allowsLiveActions && profile ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
         <FieldRow label={ct('profile.source')} value={sourceText} />
         <FieldRow label={ct('profile.createdAt')} value={formatDateTime(contact.created_at)} />

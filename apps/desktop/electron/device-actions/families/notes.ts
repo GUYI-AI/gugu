@@ -5,7 +5,7 @@
  * 删除先问人,问句念的是 agent 给的标题,删前再核对一次 —— 对不上就不删。
  */
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
-import { bad, clampInt, fail, MAC_PRIVACY, num, ok, str, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
+import { bad, clampInt, fail, launchHidden, MAC_PRIVACY, num, ok, str, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
 import { ask } from '../questions'
 
 const APP = '备忘录'
@@ -206,14 +206,8 @@ export const NOTES_JXA_LIB = NOTES_LIB
 type ScriptResult = Record<string, unknown> & { error?: string }
 
 /** 「备忘录」没开着就先在后台隐藏启动;开着就不碰。 */
-async function launchHidden(ctx: FamilyContext) {
-  const running = await ctx.deps.exec('/usr/bin/pgrep', ['-x', 'Notes'], { signal: ctx.signal, timeoutMs: 5000 })
-  if (running.code === 0) return
-  await ctx.deps.exec('/usr/bin/open', ['-g', '-j', '-b', 'com.apple.Notes'], { signal: ctx.signal, timeoutMs: 15_000 })
-}
-
 async function notes(ctx: FamilyContext, script: string, input: unknown): Promise<ScriptResult> {
-  await launchHidden(ctx)
+  await launchHidden(ctx, 'Notes', 'com.apple.Notes')
   const value = await ctx.deps.jxa(NOTES_LIB + script, input, { app: APP, signal: ctx.signal, timeoutMs: 280_000 })
   if (!value || typeof value !== 'object') throw new Error('the Notes script returned nothing')
   return value as ScriptResult
@@ -255,7 +249,7 @@ export function createNotesFamily(): ActionFamily {
       iconApp: '/System/Applications/Notes.app',
       settingsUrl: MAC_PRIVACY('Privacy_Automation'),
       async probe(ctx) {
-        await launchHidden(ctx)
+        await launchHidden(ctx, 'Notes', 'com.apple.Notes')
         // 第一次会弹「允许咕咕控制备忘录吗」:等人点。
         await ctx.deps.jxa(PROBE_SCRIPT, {}, { app: APP, signal: ctx.signal, timeoutMs: 170_000 })
         return ok(null)

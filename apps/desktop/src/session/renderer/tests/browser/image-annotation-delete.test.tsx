@@ -21,7 +21,8 @@ async function annotated(run: (canvas: HTMLCanvasElement) => Promise<void>) {
     openImageViewer([{ url, size: { width: 600, height: 360 }, alt: 'source' }], 0)
     await page.getByTestId('image-preview-edit').click()
     const canvas = () => document.querySelector<HTMLCanvasElement>('.ia-plane canvas[aria-label]')!
-    await vi.waitFor(() => expect(canvas()?.getBoundingClientRect().width).toBeCloseTo(600, 0))
+    // The file's first test loads the editor for the first time, which took longer than the default second on CI.
+    await vi.waitFor(() => expect(canvas()?.getBoundingClientRect().width).toBeCloseTo(600, 0), { timeout: 10_000 })
     await run(canvas())
   } finally {
     root.unmount()

@@ -17,6 +17,7 @@ import type { AppWindowRequest } from '@main/core/apps/app-window-link'
 import type { TaskPageLeaseRequest } from '@main/core/apps/task-page-lease-window'
 import type { TaskPageRequest } from '@main/core/apps/task-page-window'
 import type { ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import type { WindowReadings, WindowReadingsAsk } from '@main/core/resource-monitor/window-readings'
 import type { DeviceActionAsk } from '../device-actions/window-actions'
 import type { MarkedByWindow, MarkRequest, ScaledByWindow, ScaleRequest } from '../imagePreview'
 import type { PagePictureAsk } from '../page-picture-window'
@@ -54,6 +55,8 @@ export type WindowCapabilities = {
   password: { ask: unknown; answer: { result?: unknown; error?: unknown } }
   /** The clipboard, the screen, the system's permissions. */
   deviceActions: { ask: DeviceActionAsk; answer: unknown }
+  /** What Gugu's own processes and pages use, for the resource monitor. */
+  resourceReadings: { ask: WindowReadingsAsk; answer: WindowReadings | null }
   /** A page drawn in a hidden window, as a picture. */
   pagePicture: { ask: PagePictureAsk; answer: unknown }
 }

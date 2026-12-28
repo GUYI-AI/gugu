@@ -9,7 +9,7 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import type { CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import type { AutoReviewModel } from '@gugu/session-core/models/auto-review-model';
-import { SESSION_TITLE_DEFAULT_MODEL } from '@shared/core/sessions/session-title-namer';
+import { INSTALLATION_DEFAULT_MODEL } from '@shared/core/app-settings';
 import type { PlatformCatalogModel } from '@/lib/agentModelSelection';
 import { requestSettingsFocus } from '@/components/settings/settings-focus';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -20,7 +20,7 @@ import '@renderer/index.css';
 import '@renderer/lib/stores/app-state';
 
 const state = vi.hoisted(() => ({ rows: [] as CustomModelConnection[], selection: null as AutoReviewModel, catalog: [] as PlatformCatalogModel[],
-  writes: [] as { key: string; value: unknown }[], failSave: false, holdModels: null as Promise<void> | null }));
+  writes: [] as { key: string; value: unknown }[], failSave: false, holdModels: null as Promise<void> | null, titleModel: '' }));
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRuntimeClient: async () => ({
   listCustomModels: async () => { if (state.holdModels) await state.holdModels; return { success: true, data: state.rows }; },
 }) }));
@@ -30,7 +30,7 @@ vi.mock('@renderer/lib/ipc', async importOriginal => ({
   rpc: { appSettings: {
     getWithMeta: async (key: string) => key === 'autoReviewModel'
       ? { value: state.selection, defaults: null, overrides: state.selection ?? {} }
-      : { value: { titleModel: SESSION_TITLE_DEFAULT_MODEL }, defaults: { titleModel: SESSION_TITLE_DEFAULT_MODEL }, overrides: {} },
+      : { value: { titleModel: state.titleModel }, defaults: { titleModel: 'default' }, overrides: {} },
     update: async (key: string, value: AutoReviewModel) => {
       if (state.failSave) throw new Error('Settings write refused');
       state.writes.push({ key, value }); state.selection = value;
@@ -57,6 +57,7 @@ function record(id: string, label: string): CustomModelConnection {
 followRendererSession('SIGNED_IN', 'reader');
 beforeEach(() => {
   queryClient.clear(); setLocalePreference('en-US'); state.selection = null; state.writes = []; state.failSave = false; state.holdModels = null; state.catalog = [];
+  state.titleModel = INSTALLATION_DEFAULT_MODEL;
   state.rows = [record(idA, 'Reviewer A'), record(idB, 'Reviewer B'),
     { ...record('no-key', 'Missing key'), keySaved: false },
     { ...record('codex', 'OpenAI only'), endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }] },
@@ -151,4 +152,30 @@ it('does not show a default reviewer until the connection candidates are read', 
     expect(page.getByTestId('auto-review-model').query()).toBeNull();
   } finally { release(); }
   await expect.element(page.getByTestId('auto-review-model')).toHaveTextContent('Default (recommended)');
+});
+
+it('lets naming use a model on the person’s own connection, whatever its protocol', async () => {
+  state.rows = [{ ...record(idA, 'OpenAI only'), endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }] },
+    { ...record(idB, 'Missing key'), keySaved: false }];
+  renderCard();
+  const naming = page.getByTestId('settings-auxiliary-models').getByRole('combobox').first();
+  await expect.element(naming).toHaveTextContent('Default (recommended)');
+  await userEvent.click(naming);
+  await expect.element(page.getByRole('option', { name: 'OpenAI only OpenAI only', exact: true })).toBeVisible();
+  expect(page.getByRole('option', { name: 'Missing key Missing key', exact: true }).query()).toBeNull();
+  await userEvent.click(page.getByRole('option', { name: 'OpenAI only OpenAI only', exact: true }));
+  await until('naming pick persisted', () => state.writes.length === 1);
+  expect(state.writes[0]).toMatchObject({ key: 'sessions', value: { titleModel: `custom:${idA}:claude-sonnet-4-6` } });
+});
+
+it('lists no model the server’s catalog and the connections do not, not even the stored one', async () => {
+  // This server offers no Gugu models (the catalog read above answers []), and a Gugu model id is stored.
+  state.titleModel = 'gone-model';
+  state.rows = [record(idA, 'Reviewer A')];
+  renderCard();
+  const naming = page.getByTestId('settings-auxiliary-models').getByRole('combobox').first();
+  await userEvent.click(naming);
+  await expect.element(page.getByRole('option', { name: 'Reviewer A Reviewer A', exact: true })).toBeVisible();
+  expect(page.getByRole('option').elements().map(option => option.textContent))
+    .toEqual(['Default (recommended)', 'Reviewer AReviewer A', 'Do not name']);
 });

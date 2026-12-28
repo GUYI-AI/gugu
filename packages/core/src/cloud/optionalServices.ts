@@ -5,6 +5,7 @@
 //
 // Until the first answer arrives nothing optional is offered, except on a typed server, where its last answer stands
 // in (@@@server-answer); a failed read is logged by its caller and retried, never replaced by a guess.
+// An answer is kept for the life of the process. What can change while it runs is asked for again where it is shown.
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
 import { ownServer, type OwnServer } from './ownServer'
 import { keepServerAnswer, keptServerAnswer, type ServerAnswer } from './serverAnswer'
@@ -21,7 +22,7 @@ export interface InstallationCapabilities {
   capabilities: ReadonlySet<string>
 }
 
-// One backend per process (its URL is fixed by the build target), so one answer per process.
+// One backend per process (its URL is fixed by the build target), so one answer in hand per process.
 let known: InstallationCapabilities | null = null
 let reading: Promise<InstallationCapabilities> | null = null
 const listeners = new Set<() => void>()
@@ -119,7 +120,12 @@ function lastAnswer(): InstallationCapabilities | null {
 
 /** Reads this installation's capabilities once; concurrent callers share one request, a failure lets the next retry. */
 export function loadInstallationCapabilities(fetchImpl: CapabilitiesFetch = overEgress): Promise<InstallationCapabilities> {
-  if (known) return Promise.resolve(known)
+  return known ? Promise.resolve(known) : refreshInstallationCapabilities(fetchImpl)
+}
+
+/** Asks the server again, whatever is already known. The answer in hand stands until the new one arrives, and after a
+ *  failed read. */
+export function refreshInstallationCapabilities(fetchImpl: CapabilitiesFetch = overEgress): Promise<InstallationCapabilities> {
   if (reading) return reading
   const promise = askCapabilities(fetchImpl).then(parseInstallationCapabilities)
   reading = promise

@@ -43,7 +43,9 @@ export function bootAgentConfigRuntimeProcess(options: BootAgentConfigRuntimePro
       const homeDir = os.homedir();
       const spawner = new NodePtySpawner();
       const runtimeScope = scope.child('agent-config-runtime');
-      const exec = new NodeExecutionContext({ env });
+      // Engine commands run from the home the reads are relative to: the app's own working directory can be `/`, where
+      // MiMo Code refuses to run ("target is a protected system directory").
+      const exec = new NodeExecutionContext({ root: homeDir, env });
       // 这台机器那本账的**副本** —— 由主进程 `syncHostDependencyLedger` 推进来(#6101)。
       // ❌ 这个进程不自己探「谁装的 / 用户选了哪一份」:它够不到主进程的 KV,自己探出来的
       // 是第二套读数。

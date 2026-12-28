@@ -35,7 +35,6 @@ import { resolveDeviceHostInfo, type DeviceKind } from './deviceHostInfo'
 import { publishDeviceRow, registerGuguDevice, type DeviceRegistrationClient, type PublishedDeviceRows } from './deviceRegistration'
 import { readServerConnectVia } from './serverConnectVia'
 import { machineDisplayName } from '../device/machineDisplayName'
-import type { DeviceHostInfo } from '../shared/types/deviceHost'
 import {
   DeviceOperationTimeoutError,
   resolveDeviceOperationTimeouts,
@@ -175,8 +174,6 @@ export interface DeviceHeartbeatOptions {
   label?: () => string
   hostname?: () => string
   platform?: () => string
-  /** #6264 心跳随行报的「这是台什么机器」;缺省读本机(resolveDeviceHostInfo)。测试注入用。 */
-  hostInfo?: (kind: DeviceKind, env: NodeJS.ProcessEnv) => DeviceHostInfo
   machineIdentifier?: DeviceMachineIdentifier
   deviceIdCacheWriter?: DeviceIdCacheWriter
   operationTimeouts?: DeviceOperationTimeoutOverrides
@@ -657,7 +654,7 @@ export async function syncDeviceHeartbeat(
   // @@@fleet-version (#663) - fold the build version in at row-assembly so every capabilities source
   // (default probe or injected) reports it; heartbeat is the single writer of gugu_devices rows.
   const appVersion = resolveAppVersion(env)
-  const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(options.deviceKind, env)
+  const hostInfo = resolveDeviceHostInfo(options.deviceKind, env)
   // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
   const capabilities = {
     host_runtime_capability: HOST_RUNTIME_CAPABILITY,

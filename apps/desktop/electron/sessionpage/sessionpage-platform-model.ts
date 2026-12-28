@@ -71,6 +71,7 @@ import { hostCopy } from '../host-locale-store'
 import { hostText } from '../../shared/host-localization'
 import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
+import { processAlive } from '@gugu/session-core/exec'
 
 import { presentedRelayCredentials, proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
@@ -455,6 +456,9 @@ async function proxyPlatformRequest(
     }
   }
   const refusal = (error: unknown) => edition.funding.refusal(error)
+  // A request already on its way when the gateway refused another (a small side call) says nothing about that refusal:
+  // a taken request withdraws only the refusal that was already told when it started.
+  const refusalAtStart = creditsRefusalTold.get(sessionId)
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
@@ -506,7 +510,15 @@ async function proxyPlatformRequest(
       : '平台中转:连不上网关'),
     streamTiming: timing => log.info({ sessionId, ...timing }, 'platform model stream timing'),
     httpError: diagnostic => log.warn({ sessionId, ...diagnostic }, 'platform model HTTP rejection'),
-    creditsRefused: gatewayBody => deliverRefusal(sessionId, { gatewayBody }),
+    creditsRefused: async (said) => {
+      creditsRefusalTold.set(sessionId, Symbol())
+      await deliverRefusal(sessionId, { code: 'credits_exhausted', said })
+    },
+    accepted: async () => {
+      if (!refusalAtStart || creditsRefusalTold.get(sessionId) !== refusalAtStart) return
+      creditsRefusalTold.delete(sessionId)
+      await deliverRefusal(sessionId, null)
+    },
   })
 }
 
@@ -826,11 +838,14 @@ function credentialUnavailableMessage(error: unknown): string | null {
  * #7103 通用形态的转录是咕咕自己的界面:取票被咕咕拒时,先把原因递进这条会话进行中的那一轮(announceSession),
  * **送到了才回拒绝**(取票脚本 403,转发 402) —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
  * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠回绝正文那一句。
- * 网关按积分回绝一次请求(`gatewayBody`)走同一条路:先递进这一轮,再把原样的回绝交给 harness。
+ * 网关按积分回绝一次请求(`credits_exhausted`)走同一条路:先递进这一轮,再把原样的回绝交给 harness;之后才发出的请求被网关收下就撤掉
+ * (❌ 签出票就撤:积分用完时票照样签得出)。
  */
-type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | { gatewayBody: string } | null) => Promise<unknown>
+type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
 let credentialRefusalSink: CredentialRefusalSink | null = null
 const refusalTold = new Set<string>()
+/** The credits refusal last told to each session; a new value for each one. */
+const creditsRefusalTold = new Map<string, symbol>()
 
 export function configurePlatformCredentialRefusalSink(sink: CredentialRefusalSink | null): void {
   credentialRefusalSink = sink
@@ -847,14 +862,14 @@ async function tellCredentialRefusal(sessionId: string, error: unknown): Promise
   await deliverRefusal(sessionId, refusal)
 }
 
-async function deliverRefusal(sessionId: string, refusal: Parameters<CredentialRefusalSink>[1]): Promise<void> {
+async function deliverRefusal(sessionId: string, refusal: { code: string; said: string } | null): Promise<void> {
   if (!credentialRefusalSink) return
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), REFUSAL_DELIVERY_TIMEOUT_MS) })
   const outcome = await Promise.race([credentialRefusalSink(sessionId, refusal), timedOut]).catch((err: unknown) => err)
   clearTimeout(timer)
   if (outcome === 'timeout' || outcome instanceof Error) {
-    log.error({ sessionId, code: refusal && 'code' in refusal ? refusal.code : undefined, err: outcome }, '拒绝的原因没递进会话;照旧回绝')
+    log.error({ sessionId, code: refusal?.code, err: outcome }, '拒绝的原因没递进会话;照旧回绝')
   }
 }
 
@@ -991,20 +1006,10 @@ export async function sweepStalePlatformSettingsFiles(scope?: 'terminal', dataDi
     if (ofAnotherInstallation(tag, installation)) continue
     const owner = Number(pid)
     // 认不出 pid 的 = 旧命名(会话 id 哈希)留下的残留,那种名字这一版再也不会写出来,直接收掉。
-    if (Number.isInteger(owner) && owner > 0 && isProcessAlive(owner)) continue
+    if (Number.isInteger(owner) && owner > 0 && processAlive(owner)) continue
     await rm(join(tmpdir(), name), { force: true }).catch((error: unknown) => {
       log.error({ file: name, err: error }, '删除残留 platform settings 文件失败')
     })
-  }
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    // EPERM = 进程在,只是不归我们管 —— 也算活着,别删它的文件。
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
 }
 

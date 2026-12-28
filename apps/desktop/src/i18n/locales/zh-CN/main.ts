@@ -515,7 +515,8 @@ export default {
       "cert": "这台的安全证书不可信，请管理员换一张",
       "broken": "这台服务器出错了，请管理员看看",
       "old": "这台的咕咕太旧了，请管理员升级",
-      "no-gugu": "这个地址上没有咕咕，看看是不是填错了"
+      "no-gugu": "这个地址上没有咕咕，看看是不是填错了",
+      "kept": "没有切换，仍在原来的服务器上"
     }
   },
   "auth": {
@@ -661,7 +662,7 @@ export default {
     "agentUnavailable": "无法读取智能体目录",
     "accountConnections": "账户连接",
     "connectionsOnAssistantHome": "当前版本中，连接保存在咕咕助理的运行设备上",
-    "assistantRequired": "开通咕咕助理后可连接应用"
+    "connectOnComputer": "其他应用请在电脑上连接"
   },
   "settings": {
     "back": "返回",
@@ -941,6 +942,7 @@ export default {
     "accountSignInEnded": "{{account}} 的登录已失效，请重新登录",
     "spaceSignInClose": "关闭",
     "spaceSwitchFailed": "没能切换账号",
+    "spaceOfficial": "官方版",
     "spaceDisabled": "{{kind}}账号已停用",
     "spaceDisabledHint": "“{{name}}”的这个账号已被停用，在这台设备上登录不了。需要恢复请联系管理员。",
     "spaceRemove": "从本机移除",

@@ -236,7 +236,7 @@ const EVENT_PROPS = {
 }
 
 const COLOR_PROP = { type: 'string', description: 'Hex color like #FF9500' }
-const colorProblem = (args: Args) => (args.color !== undefined && !/^#?[0-9a-f]{6}$/i.test(str(args, 'color')) ? 'color must be a hex color like #FF9500' : null)
+export const colorProblem = (args: Args) => (args.color !== undefined && !/^#?[0-9a-f]{6}$/i.test(str(args, 'color')) ? 'color must be a hex color like #FF9500' : null)
 
 export function createCalendarFamily(): ActionFamily {
   return {

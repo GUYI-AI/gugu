@@ -72,14 +72,6 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  quit: () => {
-    try {
-      appService.quit();
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
   openIn: async (args: { app: OpenInAppId; path: string }) => {
     try {
       await appService.openIn(args);

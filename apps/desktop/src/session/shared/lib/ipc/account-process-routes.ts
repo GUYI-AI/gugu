@@ -21,7 +21,7 @@ export type NamespaceRoutes = { readonly [Namespace in RoutedNamespace]: Readonl
 export const NAMESPACE_ROUTES = {
   app: {
     openExternal: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
-    clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
+    clipboardWriteText: W, showTerminalContextMenu: W, openIn: W, fileHandlers: W, openFileWith: W,
     checkInstalledApps: W, listInstalledFonts: W, openSelectDirectoryDialog: W, askSavePath: W, saveTextFile: W,
     closeWindow: W, getAppVersion: W,
     getHomeDirectory: W, getPlatform: W,

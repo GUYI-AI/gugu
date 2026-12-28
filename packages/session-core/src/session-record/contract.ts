@@ -269,9 +269,6 @@ export type SessionRecordResume = {
   readonly fingerprint: string;
 };
 
-/** Native primary-file lineage, used only to prove a fork's inherited prefix; never persisted. */
-export type RecordLineageNode = { uuid: string; parentUuid: string | null };
-
 export interface SessionRecordSource {
   readonly locator: SessionRecordLocator;
   /**
@@ -291,7 +288,6 @@ export interface SessionRecordSource {
   catchUp?(): Promise<void>;
   /** The record is not written yet: the source gave no entries and reads it once `catchUp` finds it. */
   awaiting?(): boolean;
-  getLineage?(): readonly RecordLineageNode[] | null;
   stop(): void;
   /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
   recordPath?(): Promise<string | null>;
@@ -648,7 +644,6 @@ export type JournalFoldChange = { readonly missing?: readonly JournalMissing[]; 
 export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
-  getRecordLineage?(): readonly RecordLineageNode[] | null;
   readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
   /** The newest turns, the stored ones among them read from the store (@@@no-resident-turns). */
   getSnapshot(options?: { limit?: number }): Promise<TimelineSnapshot>;
@@ -1164,7 +1159,8 @@ export type SessionpageSessionCreateModels = {
   /** 咕咕那一组缺席的原因（产品定性原话）；在场时 null。 */
   guguReason: string | null;
   /**
-   * `selected`(这家自家的默认模型)在那台机器上有没有凭据(#6264)—— 与桌面 composer 定默认值用的同一个读数。
+   * 请求点名的自家模型(没点名就是 `selected`,这家自家的默认)在那台机器上跑不跑得动(#6264):有凭据,或引擎
+   * 不要凭据就给跑。与桌面 composer 定默认值用的同一个读数,它答得出时盖过下面的账号读数。
    * 有的家(codex)没登录也报得出自家目录,光看 `harnessState: ready` 会把默认按在一个一跑就 401 的模型上。
    * 旧版机器端不报 = 缺席,按 `unknown` 处理(维持原行为)。
    */

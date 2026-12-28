@@ -1,7 +1,8 @@
 import { createAtom } from 'mobx'
 import { useSyncExternalStore } from 'react'
 import {
-  acceptInstallationSnapshot, hasCapability, installationCapabilities, startInstallationCapabilities, subscribeInstallationCapabilities, type InstallationCapability,
+  acceptInstallationSnapshot, hasCapability, installationCapabilities, refreshInstallationCapabilities, startInstallationCapabilities,
+  subscribeInstallationCapabilities, type InstallationCapability,
 } from '@gugu/core/cloud/optionalServices'
 import { desktopFirstFrame } from '../../shared/first-frame'
 import { rendererLogger } from './log'
@@ -27,6 +28,13 @@ function ensureCapabilitiesRead(): void {
   const log = rendererLogger('installation-capabilities')
   startInstallationCapabilities(error => log.error({ error: error instanceof Error ? error.message : String(error) },
     'capabilities() unreadable; optional services stay hidden, retrying'))
+}
+
+/** For a surface whose offers can change while the App runs: asks the server again as it opens. */
+export function refreshCapabilities(): void {
+  ensureCapabilitiesRead()
+  refreshInstallationCapabilities().catch(error => rendererLogger('installation-capabilities').error(
+    { error: error instanceof Error ? error.message : String(error) }, 'capabilities() unreadable; the previous answer stands'))
 }
 
 /** Outside React: called on every change of the answer (the read starts if it has not). */

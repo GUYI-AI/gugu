@@ -811,9 +811,6 @@ importers:
       cross-spawn:
         specifier: ^7.1.2
         version: 7.1.2
-      glob:
-        specifier: ^13.0.6
-        version: 13.0.7
       immer:
         specifier: ^10.1.1
         version: 10.2.0

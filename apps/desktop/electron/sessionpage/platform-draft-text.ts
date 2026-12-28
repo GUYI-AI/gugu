@@ -1,5 +1,6 @@
 import type { RuntimeAuthProvider } from '@gugu/core'
 import { egress } from '@gugu/core/shared/egress'
+import { customModelRefFromOption } from '@gugu/session-core/models/custom-model'
 import { createLogger } from '../lib/logger'
 import {
   issuePlatformModelAccess,
@@ -10,6 +11,8 @@ import {
 } from '../model-access'
 import type { PlatformDraftAnswer, PlatformDraftRequest } from '../session/main/core/pull-requests/draft/platform-draft-hook'
 import { contentText, GATEWAY_REFUSAL_CODES, QUIET_TICKET_REASONS } from '../platform-utility-model'
+import { INSTALLATION_DEFAULT_MODEL } from '../../src/session/shared/core/app-settings'
+import { SESSION_TITLE_DEFAULT_MODEL } from '../../src/session/shared/core/sessions/session-title-namer'
 import { appSettingsService } from './host-api/session-state'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 
@@ -26,7 +29,9 @@ type Auth = RuntimeAuthProvider
 async function draftModel(auth: Auth, modelId: string): Promise<string | null> {
   const own = (await listPlatformModels(auth)).find((model) => model.id === modelId)
   if (own?.enabled && own.protocols.includes(PROTOCOL) && !own.requiresMembership) return modelId
-  return (await appSettingsService.get('sessions')).titleModel
+  const naming = (await appSettingsService.get('sessions')).titleModel
+  // A ticket is signed for a Gugu model: neither the factory setting nor a model on the user's own connection is one.
+  return naming === INSTALLATION_DEFAULT_MODEL || customModelRefFromOption(naming) ? SESSION_TITLE_DEFAULT_MODEL : naming
 }
 
 async function complete(access: IssuedModelAccess, prompt: string, signal: AbortSignal): Promise<PlatformDraftAnswer> {

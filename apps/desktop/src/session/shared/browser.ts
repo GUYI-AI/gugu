@@ -302,7 +302,7 @@ export function browserProfilePartition(profileId: string, accountId: string | n
 }
 
 /** By the session, or the chat where there is none. */
-export const isolatedBrowserPartition = (accountId: string | null, place: string): string => `${prefixOf(accountId)}i-${shortId(place)}`;
+const isolatedBrowserPartition = (accountId: string | null, place: string): string => `${prefixOf(accountId)}i-${shortId(place)}`;
 
 function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity, accountId: string | null): string {
   if (accountId !== null || identity.sessionId) {

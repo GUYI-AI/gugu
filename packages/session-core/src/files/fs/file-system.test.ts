@@ -138,10 +138,9 @@ describe('FileSystem', () => {
     });
   });
 
-  it('stats, checks existence, copies, and removes files', async () => {
+  it('stats, checks existence, and removes files', async () => {
     const root = await makeRoot();
     const srcPath = path.join(root, 'src/a.txt');
-    const destPath = path.join(root, 'dest/b.txt');
     await mkdir(path.dirname(srcPath));
     await writeFile(srcPath, 'a', 'utf8');
     const fs = new FileSystem();
@@ -152,11 +151,6 @@ describe('FileSystem', () => {
     expect(stat.data).toMatchObject({ path: srcPath, type: 'file', size: 1 });
 
     await expect(fs.exists(srcPath)).resolves.toEqual({ success: true, data: true });
-    await expect(fs.copyFile(srcPath, destPath)).resolves.toEqual({
-      success: true,
-      data: undefined,
-    });
-    await expect(readFile(destPath, 'utf8')).resolves.toBe('a');
     await expect(fs.remove(srcPath)).resolves.toEqual({ success: true, data: undefined });
     await expect(fs.exists(srcPath)).resolves.toEqual({ success: true, data: false });
   });
@@ -191,31 +185,6 @@ describe('FileSystem', () => {
       success: false,
       error: { type: 'invalid-path' },
     });
-  });
-
-  it('streams ignore-free glob matches including dotfiles', async () => {
-    const root = await makeRoot();
-    await mkdir(path.join(root, '.cursor', 'rules'), { recursive: true });
-    await mkdir(path.join(root, '.claude'), { recursive: true });
-    await writeFile(path.join(root, '.cursor', 'rules', 'style.md'), 'rules', 'utf8');
-    await writeFile(path.join(root, '.claude.json'), '{}', 'utf8');
-    await writeFile(path.join(root, '.claude', 'settings.json'), '{}', 'utf8');
-    const fs = new FileSystem();
-
-    const matched = fs.glob(['.cursor/**', '.claude.json', '.claude/**'], { cwd: root, dot: true });
-    expect(matched.success).toBe(true);
-    if (!matched.success) return;
-
-    const paths: string[] = [];
-    for await (const absPath of matched.data) paths.push(path.relative(root, absPath));
-    expect(paths.sort()).toEqual([
-      '.claude',
-      '.claude.json',
-      '.claude/settings.json',
-      '.cursor',
-      '.cursor/rules',
-      '.cursor/rules/style.md',
-    ]);
   });
 
   it('enumerates files recursively', async () => {

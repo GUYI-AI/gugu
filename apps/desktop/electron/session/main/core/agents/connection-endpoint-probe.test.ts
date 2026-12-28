@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import { getGlobalDispatcher } from 'undici';
-import { connectionModelListSchema, customModelProtocolProbeSchema } from '@gugu/session-core/workspace-server/agent-config';
+import { connectionModelListSchema, customModelProtocolProbeSchema, unconfirmedProtocolsOf } from '@gugu/session-core/workspace-server/agent-config';
 import { detectModelProtocol } from '@gugu/session-core/models/custom-model';
 const logged = vi.hoisted(() => [] as unknown[]);
 vi.mock('@main/lib/logger', () => ({ log: { info: (fields: unknown) => { logged.push(fields); }, warn: () => {} } }));
@@ -307,6 +307,15 @@ it('asks every protocol side by side and ends at the deadline, reporting what ha
   // Every protocol was already asked before the deadline: none waited for another.
   expect(vi.mocked(hanging).mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(4);
 });
+it('a rate limit or gateway failure leaves the protocol unconfirmed, also when the other base then answers 404', async () => {
+  const result = await probeEndpointProtocols({ baseUrl: 'https://relay.test', apiKey: 'dummy-key', env: {}, modelId: 'm' }, byPath({
+    '/v1/messages': 200, '/v1/chat/completions': 503, '/v1/responses': 429,
+  }));
+  expect(customModelProtocolProbeSchema.parse(result)).toEqual(result);
+  expect(result.endpoints).toEqual([{ protocol: 'anthropic-messages', baseUrl: 'https://relay.test' }]);
+  expect(unconfirmedProtocolsOf(result)).toEqual(['openai-chat-completions', 'openai-responses']);
+  expect(result.failures).toContainEqual({ step: 'gemini-generate-content', reason: 'refused' });
+});
 it('reads only the lists when asked for the list alone, sending no generating request', async () => {
   const paths: string[] = [];
   const result = await probeEndpointProtocols({ baseUrl: 'https://relay.test/v1', apiKey: 'dummy-key', env: {}, modelId: 'mine', listOnly: true }, servesOnly('mine', paths));
@@ -328,5 +337,7 @@ it('a model one known endpoint takes is served; otherwise the word that it is no
   const unserved = () => new Response('{"error":{"code":"UnsupportedModel"}}', { status: 404 });
   expect(await ask(unserved(), new Response('{}'))).toBe('connected');
   expect(await ask(new Response('{}', { status: 500 }), unserved())).toBe('model-not-found');
-  expect(await ask(new Response('{}', { status: 500 }), new Response('{}', { status: 429 }))).toBe('refused');
+  expect(await ask(new Response('{}', { status: 500 }), new Response('{}', { status: 400 }))).toBe('refused');
+  // One endpoint that gave no verdict keeps the other's refusal from being the answer.
+  expect(await ask(new Response('{}', { status: 500 }), new Response('{}', { status: 429 }))).toBe('unavailable');
 });

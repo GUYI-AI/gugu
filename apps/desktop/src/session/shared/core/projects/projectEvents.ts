@@ -17,11 +17,6 @@ export const projectSettingsChangedChannel = defineEvent<{
   projectId: string;
 }>('project:settings-changed');
 
-/** #7341 项目挂的文件夹变了(挂上 / 摘下):收到后重读 `projects.listProjectFolders(projectId)`。 */
-export const projectFoldersChangedChannel = defineEvent<{
-  projectId: string;
-}>('project:folders-changed');
-
 /** Folder membership changed the project list; its history and identity still exist. */
 export const projectVisibilityChangedChannel = defineEvent<{
   projectId: string;
