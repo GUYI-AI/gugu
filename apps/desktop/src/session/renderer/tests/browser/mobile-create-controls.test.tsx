@@ -117,13 +117,17 @@ it('the session editor stays in place when controls respond to focus', async () 
 it('a new Agent of a harness tried in the sandbox has it in its sheet, off until switched on', async () => {
   const [codex] = options.harnesses
   codex!.sandbox = true
+  codex!.permissionModes = ['read-only', 'full-access']
   try {
     await mount('light')
     act(() => openSheet.current!())
-    const toggle = () => document.querySelector<HTMLElement>('[data-testid="phone-sandbox-option"] [role="switch"]')
-    await until('sandbox choice in the sheet', () => !!toggle())
+    const permission = () => document.querySelector<HTMLElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="permission"]')
+    await until('permission row in the sheet', () => !!permission())
+    await page.elementLocator(permission()!).click()
+    const toggle = () => document.querySelector<HTMLElement>('[data-testid="isolated-run-row"] [role="switch"]')
+    await until('the switch below the permission tiers', () => !!toggle())
     expect(toggle()!.getAttribute('aria-checked')).toBe('false')
     await page.elementLocator(toggle()!).click()
     await until('sandbox on', () => toggle()?.getAttribute('aria-checked') === 'true')
-  } finally { delete codex!.sandbox }
+  } finally { delete codex!.sandbox; codex!.permissionModes = [] }
 })

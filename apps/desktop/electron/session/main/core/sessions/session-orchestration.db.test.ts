@@ -1851,7 +1851,7 @@ describe('session orchestration', () => {
         it.each([
           ['to stay out of it', { sandbox: false }, '它开的会话也必须开'],
           ['to stay out of it, under another parent', { sandbox: false, parent_session_id: 'elsewhere' }, '它开的会话也必须开'],
-          ['a terminal', { transport: 'pty' }, '终端还不支持沙盒'],
+          ['a terminal', { transport: 'pty' }, '终端还不支持隔离运行'],
         ])('and none when it asks for %s', async (_what, ask, why) => {
           const before = childRows();
           await expect(spawn(ask)).rejects.toThrow(why);

@@ -92,8 +92,8 @@ describe('a new session', () => {
 
   it.each([
     ['asks to leave its parent\'s sandbox', { by: 'boxed', sandbox: false }, '它开的会话也必须开'],
-    ['would be a terminal under a sandboxed one', { by: 'boxed', type: 'pty' as const }, '终端还不支持沙盒'],
-    ['is of a harness never tried in the sandbox', { by: 'boxed', provider: 'gemini' }, 'gemini 还没在沙盒里测过'],
+    ['would be a terminal under a sandboxed one', { by: 'boxed', type: 'pty' as const }, '终端还不支持隔离运行'],
+    ['is of a harness never tried in the sandbox', { by: 'boxed', provider: 'gemini' }, 'gemini 还没在隔离运行里测过'],
   ])('that %s is refused with the reason, before an agent or a row exists', async (_what, ask, why) => {
     expect(await create(ask)).toEqual({ success: false, error: { type: 'provision-failed', message: expect.stringContaining(why) } });
     expect(mocks.provision).not.toHaveBeenCalled();
@@ -101,7 +101,7 @@ describe('a new session', () => {
   });
 
   it('that asks to be a sandboxed terminal is refused', async () => {
-    expect(await create({ type: 'pty', sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('终端还不支持沙盒') } });
+    expect(await create({ type: 'pty', sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('终端还不支持隔离运行') } });
   });
 });
 

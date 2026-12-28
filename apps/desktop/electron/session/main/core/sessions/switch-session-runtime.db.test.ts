@@ -105,7 +105,7 @@ describe('switchSessionRuntime', () => {
   it('a chat in the sandbox stays a chat: refused before anything stops', async () => {
     fixture.sqlite.exec(`UPDATE sessions SET config = json_set(config, '$.sandbox', json('true')) WHERE id = 'chat'`);
     const before = rowOf(fixture, 'chat');
-    await expect(switchSessionRuntime('project-1', 'chat', 'pty')).rejects.toThrow('终端还不支持沙盒');
+    await expect(switchSessionRuntime('project-1', 'chat', 'pty')).rejects.toThrow('终端还不支持隔离运行');
     expect(mocks.stopSession).not.toHaveBeenCalled();
     expect(rowOf(fixture, 'chat')).toEqual(before);
   });

@@ -159,7 +159,8 @@ async function withPickedPermission(made: Session, { permissionMode, permissionM
       .then(() => sessions.getUnarchivedSession(made.projectId, made.id)).catch(() => []);
     if (recorded?.permissionMode === permissionMode) return recorded;
   }
-  const [mode, kept] = [permissionMode, made.permissionMode ?? 'own'].map(tier => translateSessionMessage(PERMISSION_TIER_LABEL_KEYS[tier]));
+  const [mode, kept] = [permissionMode, made.permissionMode].map(tier => translateSessionMessage(
+    tier && tier !== 'own' ? PERMISSION_TIER_LABEL_KEYS[tier] : 'composer.permissions'));
   toast({ title: translateSessionMessage('session.permissionNotApplied', { mode, kept }), tier: 'warning' });
   return null;
 }

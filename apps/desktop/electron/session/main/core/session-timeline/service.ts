@@ -402,7 +402,11 @@ async function withModelMenu(
   const modeMap = options.mode ? declared : undefined;
   const modelMenu = options.model ? await readSessionModelMenu(row.id, row.provider, includeOwnModelCatalog) : undefined;
   const permissionAgentName = options.mode ? modelMenu?.agentName ?? await readSessionPermissionAgentName(row.provider) : undefined;
-  return { ...options, ...(modelMenu ? { modelMenu } : {}), ...(modeMap ? { modeMap } : {}), ...(permissionAgentName ? { permissionAgentName } : {}) };
+  const isolated = row.config?.sandbox === true;
+  const isolation = options.mode && (isolated || (await import('@main/core/acp/sandbox-plan')).harnessSandbox(row.provider))
+    ? isolated : undefined;
+  return { ...options, ...(modelMenu ? { modelMenu } : {}), ...(modeMap ? { modeMap } : {}), ...(permissionAgentName ? { permissionAgentName } : {}),
+    ...(isolation !== undefined ? { isolation } : {}) };
 }
 
 /** 这家声明的权限档表;没声明(或不认识这家)就没有。 */
