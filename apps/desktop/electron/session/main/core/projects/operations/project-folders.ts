@@ -6,14 +6,12 @@ import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { computeWorkspaceKey } from '@main/core/workspaces/workspace-key';
 import { db } from '@main/db/client';
 import { projects, sessions, workspaces } from '@main/db/schema';
-import { events } from '@main/lib/events';
 import type {
   AttachProjectFolderError,
   DetachProjectFolderError,
   ProjectFolder,
   ProjectFolderNotFound,
 } from '@shared/core/projects/project-folders';
-import { projectFoldersChangedChannel } from '@shared/core/projects/projectEvents';
 import type { WorkspaceKind } from '@shared/core/workspaces/workspaces';
 import { getDirectoryStatus } from '../path-utils';
 import { ensureRepositoryWorkspace } from './ensure-repository-workspace';
@@ -287,7 +285,6 @@ export async function attachProjectFolder(
   if (outcome.changed) {
     activitySignal({ event_id: randomUUID(), kind: 'project.folder_attached', object_id: projectId,
       related_object_id: outcome.ref.workspaceId, occurred_at: Date.now() });
-    events.emit(projectFoldersChangedChannel, { projectId });
     await publishProjectVisibility(projectId);
   }
   const [folder] = await describeFolders(projectId, [outcome.ref]);
@@ -307,7 +304,6 @@ export async function detachProjectFolder(
       .where(and(eq(projects.id, projectId), eq(projects.rootFolderDetached, false))).returning({ id: projects.id });
     if (changed.length > 0) activitySignal({ event_id: randomUUID(), kind: 'project.folder_detached', object_id: projectId,
       related_object_id: workspaceId, occurred_at: Date.now() });
-    events.emit(projectFoldersChangedChannel, { projectId });
     await publishProjectVisibility(projectId);
     return ok();
   }
@@ -333,7 +329,6 @@ export async function detachProjectFolder(
   activitySignal({ event_id: randomUUID(), kind: 'project.folder_detached', object_id: projectId,
       related_object_id: workspaceId, occurred_at: Date.now() });
 
-  events.emit(projectFoldersChangedChannel, { projectId });
   await publishProjectVisibility(projectId);
   return ok();
 }

@@ -15,7 +15,7 @@ import { log } from '@renderer/utils/logger';
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client';
 import { ptyExitChannel } from '@shared/core/pty/ptyEvents';
 import { TERMINAL_FONT_SIZE_DEFAULT } from '@shared/core/terminals/terminal-settings';
-import { appPasteChannel, terminalContextMenuActionChannel } from '@shared/events/appEvents';
+import { terminalContextMenuActionChannel } from '@shared/events/appEvents';
 import { terminalIsBehindModal } from './terminal-behind-modal';
 import { usePaneSizingContext } from './pane-sizing-context';
 import type { FrontendPty, SessionTheme } from './pty';
@@ -207,7 +207,6 @@ export function usePty(
     }));
     cleanups.push(attachTerminalSelection(terminal, lastSelectionRef, autoCopyOnSelectionRef, copySelectionToClipboard));
     cleanups.push(attachTerminalContextMenu(pty, terminal, lastSelectionRef, contextMenuRequestIdRef, pasteFromClipboard));
-    cleanups.push(events.on(appPasteChannel, pasteFromClipboard));
     cleanups.push(events.on(ptyExitChannel, (info) => {
       latest.current.onExit?.(info);
     }, ptySessionId));

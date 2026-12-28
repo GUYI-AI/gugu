@@ -10,11 +10,6 @@ import type { TabNavigationDirection } from '@shared/shortcuts';
 /** A working copy's file or folder moved (`to`: its path there now) or deleted (`to` null): what shows it follows. */
 export const workingCopyMovedChannel = defineEvent<{ workspace: string; from: string; to: string | null }>('app:working-copy-moved');
 
-// App editing actions (renderer → main, no payload)
-export const appUndoChannel = defineEvent<void>('app:undo');
-export const appRedoChannel = defineEvent<void>('app:redo');
-export const appPasteChannel = defineEvent<void>('app:paste');
-
 export type TerminalContextMenuAction = 'paste' | 'select-all' | 'clear' | 'open-link';
 
 export const terminalContextMenuActionChannel = defineEvent<{
@@ -28,11 +23,6 @@ export const menuOpenSettingsChannel = defineEvent<void>('menu:open-settings');
 export const menuCloseChannel = defineEvent<{ tabFirst: boolean; frameName?: string }>('menu:close');
 /** 渲染层向主进程认领(true)或放下(false)「关闭」:没人认领时主进程自己关窗。 */
 export const menuCloseHandlerChannel = defineEvent<boolean>('menu:close-handler');
-export const menuQuitRequestedChannel = defineEvent<void>('menu:quit-requested');
-
-export const externalLinkOpenRequestedChannel = defineEvent<{ url: string }>(
-  'external-link:open-requested'
-);
 
 export const tabNavigationShortcutChannel = defineEvent<{
   source: { kind: 'browser'; browserId: string };
@@ -213,16 +203,6 @@ export const sessionOpenAppInPaneResultChannel = defineEvent<{
 export const ptyStartedChannel = defineEvent<{
   id: string;
 }>('pty:started');
-
-type PlanEvent = {
-  type: 'write_blocked' | 'remove_blocked';
-  root: string;
-  path: string;
-  code?: string;
-  message?: string;
-};
-
-export const planEventChannel = defineEvent<PlanEvent>('plan:event');
 
 /** Emitted when an agent installation status changes (probe, install, update, or selection change). */
 export const agentInstallationStatusUpdatedChannel = defineEvent<AgentInstallationStatus>(
