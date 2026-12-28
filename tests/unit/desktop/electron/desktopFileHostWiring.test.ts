@@ -7,7 +7,7 @@ import type { createAttachmentUploadHost } from '../../../../apps/desktop/electr
 
 type UploadOptions = Parameters<typeof createAttachmentUploadHost>[0]
 
-function loadFileWiring() {
+function loadFileWiring(accountProcessDevice?: (owner: string) => Promise<string | null>) {
   const getAuth = vi.fn<() => Promise<{ userId: string; accessToken: string } | null>>().mockResolvedValue(null)
   const attachmentUploads = { resume: vi.fn(async () => {}), dispose: vi.fn() }
   const createUploads = vi.fn((_options: UploadOptions) => attachmentUploads)
@@ -34,7 +34,9 @@ function loadFileWiring() {
     BrowserWindow: { getAllWindows: () => [liveWindow, closedWindow] },
     join,
     dataPath: join,
-    homePath: join,
+    accountHomeEnv: (directory: string) => ({ GUGU_HOME: join(directory, 'home') }),
+    sessionDataDirFor: (root: string, accountId: string) => join(root, 'accounts', accountId),
+    windowHeldFiles: (env: NodeJS.ProcessEnv) => ({ ...env, asWindow: 'yes' }),
     createDesktopFileAccess: createDesktopFiles,
     chatFileActions: vi.fn(() => vi.fn()),
     setFolderFileActions: vi.fn(),
@@ -80,6 +82,7 @@ function loadFileWiring() {
     options: {
       readAuth: getAuth,
       requireAuth: vi.fn(),
+      accountProcessDevice,
       links: () => null,
       linkReaches: globals.linkReaches,
       hasEmdashBridge: () => false,
@@ -105,6 +108,16 @@ describe('desktop file host wiring', () => {
     await expect(account!.endpoint()).resolves.toMatchObject({ token: 'token-current' })
     f.getAuth.mockResolvedValue({ userId: 'owner-b', accessToken: 'token-other' })
     await expect(account!.endpoint()).rejects.toThrow('Attachment upload account changed')
+  })
+
+  it('keeps what a window sends in the home the account\'s own process reads', () => {
+    type Files = { accountEnv(accountId: string): { GUGU_HOME?: string; asWindow?: string } }
+    const window = loadFileWiring(async () => 'device').createDesktopFiles.mock.calls[0]![0] as unknown as Files
+    // As the window: its records go in a file of its own (`@@@held-files-two-writers`).
+    expect(window.accountEnv('owner-a')).toEqual({ GUGU_HOME: join('/fixture/userData', 'accounts', 'owner-a', 'home'), asWindow: 'yes' })
+    // An account's own process (and a server) keeps them in its own home, the one its environment names.
+    const own = loadFileWiring().createDesktopFiles.mock.calls[0]![0] as unknown as Files
+    expect(own.accountEnv('owner-a')).toEqual({})
   })
 
   it('shares the upload host with native IPC and every session surface', () => {

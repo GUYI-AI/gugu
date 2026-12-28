@@ -31,8 +31,6 @@ export function useSessionHostAsk(
    * and nothing more is read from the machine; over a device link a second subscription doubles every push of the session.
    */
   held?: Readonly<Record<string, Settlement>> | null,
-  /** The session is waiting on the person: read again when this changes, so a read the host refused is not the last one. */
-  waiting = false,
 ): Settlement | null {
   const [ask, setAsk] = useState<Settlement | null>(null);
   const following = held == null;
@@ -92,7 +90,7 @@ export function useSessionHostAsk(
     };
     open();
     return () => close();
-  }, [sessionId, sources, includeDiscussion, following, waiting]);
+  }, [sessionId, sources, includeDiscussion, following]);
   return following ? ask : heldAsk;
 }
 

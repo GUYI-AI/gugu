@@ -183,7 +183,7 @@ const GUGU_SKIN_BRIDGE_CSS = `
 /* 兜底 + 实测必要(非仅"以防万一"):会话页用 Tailwind v4 preflight 的
    'html, :host { font-family: var(--default-font-family, ui-sans-serif…) }' 做基础字体
    ——它设在根上、走继承落到 mount 的每个后代,我们从没碰过
-   --default-font-family 这个变量。绝大多数组件(如 Home 的 ActionListItem)也没有任何
+   --default-font-family 这个变量。绝大多数组件也没有任何
    font-* 工具类去引用 --em-font-sans/--em-type-*,所以只改那些变量文字并不会真的变
    Sora——实测验证:同一条规则不带 !important 时 computed font-family 仍是 preflight 的
    default 栈,加 !important 才真正切到 Sora(回归探针见
@@ -229,17 +229,6 @@ const GUGU_SKIN_BRIDGE_CSS = `
    LeftSidebar 的根节点在用(已核实全仓唯一命中,含 /80 透明度变体走独立类名不受影响)。 */
 .gugu-skin .bg-background-tertiary {
   background-color: var(--sidebar);
-}
-
-/* Home 入口的「卡片式」行(ActionListItem:rounded-lg + bg-background + p-4)以及仓库里
-   同款「卡片行」惯用法(设置页各行、GitHub 连接卡等同一 rounded-lg+bg-background 组合)
-   统一放大到 gugu 的卡片圆角 + 1px 描边,读出「卡片」而不是「按钮」的质感。 */
-.gugu-skin .rounded-lg.bg-background:not(.gg-settings-detail:not([data-mobile]) *) {
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--border-color);
-}
-.gugu-skin .rounded-lg.bg-background:not(.gg-settings-detail:not([data-mobile]) *):hover {
-  background-color: var(--hover);
 }
 `
 

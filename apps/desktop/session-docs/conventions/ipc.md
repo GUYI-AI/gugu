@@ -26,9 +26,10 @@ const result = await rpc.example.doSomething('123');
 ## Preload Bridge
 
 The [desktop preload](../../electron/preload.ts) exposes `window.electronAPI`.
-Its session bridge provides `invoke`, `eventSend`, `eventOn`, `getPathForFile`
-and `requestWirePort` alongside host-specific methods. Prefer the typed RPC
-and event paths for session calls.
+It provides `invoke`, `eventSend`, `eventOn` and `getPathForFile` alongside
+host-specific methods. The session bridge adds `requestWirePort`, served by a
+session host, not by the preload. Prefer the typed RPC and event paths for
+session calls.
 
 ## Event System
 

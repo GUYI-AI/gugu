@@ -42,8 +42,8 @@ export async function switchSubscription(
   const held = [...parents, ...parents.flatMap((id) => runtimeForksOf(id))];
   try {
     progress(0);
-    // ACP sessions (side chats too) are held through the swap by session-life's sign-out window, scoped to them: none
-    // restarts on the old credentials, and the ones with queued input start on the new ones once it closes (v3.2).
+    // ACP sessions (side chats too) are held through the swap by session-life's rotate: none restarts on the old
+    // credentials, and the ones with queued input start on the new ones once the swap is done (v3.2).
     await sessionLife().rotate(held, async () => {
       stopped.push(...acp);
       progress(acp.length);

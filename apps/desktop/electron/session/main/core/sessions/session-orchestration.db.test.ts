@@ -591,7 +591,7 @@ describe('session orchestration', () => {
               if (at === 'platform') await platform();
               return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as Out[K];
             }, dispatch, teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {} }),
-          forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+          forks: () => [], parentOf: () => null, ownedBy: async () => true,
           markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
         mocks.lifeEnqueue.mockImplementation(input => owner.enqueue(input as Parameters<typeof owner.enqueue>[0]));
         mocks.lifeRecover.mockImplementation((...args) => owner.recoverQueuedDelivery(...args));
@@ -659,8 +659,8 @@ describe('session orchestration', () => {
         expect(fixture.sqlite.prepare('SELECT count(*) FROM sessions').pluck().get()).toBe(1);
       } finally {
         scheduler.stop();
-        await after?.signOut();
-        await before.signOut(); // Its failed start still waits to retry, after this case's database is gone.
+        after?.beginHostQuit();
+        before.beginHostQuit(); // Its failed start still waits to retry, after this case's database is gone.
         mocks.readAcceptedMessage.mockReset();
         vi.useRealTimers();
       }
@@ -2162,7 +2162,7 @@ describe('session orchestration', () => {
           return at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call', noIdleSignal: true };
         } } as unknown as Adapter;
       const owner = new SessionLife({ logger: noopLogger, sessions: () => [], store: () => lifeStore, adapter: () => adapter,
-        forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, letGo: async () => {},
+        forks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, letGo: async () => {},
         reportFailure: async (rows, cause) => { reports.push(tellSpawnerOfFailedStart(rows, cause, tell)); }, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
       mocks.lifeEnqueue.mockImplementation((input) => owner.enqueue(input as Parameters<typeof owner.enqueue>[0]));
       mocks.sendMessage.mockImplementation(async (input: { sessionId: string; clientMessageId: string; text: string }) => {
@@ -2175,22 +2175,20 @@ describe('session orchestration', () => {
         expect(owner.read(id).kind).toBe('failed');
         await Promise.all(reports);
       };
-      try {
-        await owner.signIn('owner');
-        const { session_id } = await spawn({ transport: 'acp', harness: 'claude' });
-        await failedAfter(session_id, 1);
-        expect(tell.mock.calls.map(([, spawner, text]) => [spawner, text])).toEqual([['caller', expect.stringContaining('did not start: claude exited with 127')]]);
-        await runSessionAction(context, { action: 'message', session_ids: [session_id], text: 'Try again.' });
-        await failedAfter(session_id, 2);
-        owner.start(session_id, 'user-open');
-        await failedAfter(session_id, 3);
-        expect(reports).toHaveLength(2);
-        expect(tell).toHaveBeenCalledOnce();
-        missing = false;
-        owner.start(session_id, 'user-open');
-        await vi.waitFor(() => expect(dispatch.mock.calls.map(([, row]) => row.message.text)).toEqual([expect.stringContaining('Do it.'), expect.stringContaining('Try again.')]));
-        expect(tell).toHaveBeenCalledOnce();
-      } finally { await owner.signOut(); }
+      await owner.signIn('owner');
+      const { session_id } = await spawn({ transport: 'acp', harness: 'claude' });
+      await failedAfter(session_id, 1);
+      expect(tell.mock.calls.map(([, spawner, text]) => [spawner, text])).toEqual([['caller', expect.stringContaining('did not start: claude exited with 127')]]);
+      await runSessionAction(context, { action: 'message', session_ids: [session_id], text: 'Try again.' });
+      await failedAfter(session_id, 2);
+      owner.start(session_id, 'user-open');
+      await failedAfter(session_id, 3);
+      expect(reports).toHaveLength(2);
+      expect(tell).toHaveBeenCalledOnce();
+      missing = false;
+      owner.start(session_id, 'user-open');
+      await vi.waitFor(() => expect(dispatch.mock.calls.map(([, row]) => row.message.text)).toEqual([expect.stringContaining('Do it.'), expect.stringContaining('Try again.')]));
+      expect(tell).toHaveBeenCalledOnce();
     });
 
     it.each([

@@ -135,7 +135,7 @@ it.for([
         replies.push('reply: ' + row.message.text);
         return { result: 'accepted', nativeReceiptId: 'native' };
       }, teardown: vi.fn(), onExit: () => () => {}, onAgent: () => () => {} }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: vi.fn(), letGo: vi.fn(), reportFailure: vi.fn(), publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
   await owner.signIn('A');
   const counts = () => [spawn.mock.calls.length, vi.mocked(platform.platformModelForSession).mock.calls.length, ledger.size];
@@ -234,5 +234,4 @@ it.for([
   await owner.quiescent('s');
   expect(replies).toEqual(['reply: hello']);
   expect(counts()).toEqual([1, 1, 1]);
-  await owner.signOut();
 });
