@@ -26,7 +26,7 @@ import { useSessionMessages, type SessionTranslate } from '@renderer/localizatio
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { ModelNameField, listedModels, useConnectionModelList, probeModelList, statedWindows, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
-import type { CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
+import { unconfirmedProtocolsOf, type CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey, modelRefusedMessages } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { customModelEffortCatalog, customModels } from '@renderer/features/sessions/session-config/custom-models';
@@ -249,7 +249,10 @@ function modelConnectionReading(
   const checked = fresh ? [...confirmed, ...kept] : [];
   const probed = address ? [...confirmed, ...kept] : normalized ?? [];
   const routeEndpoints = probed.length ? probed : normalized ?? [];
-  return { reading, checked, probed, routeEndpoints };
+  // Before this form has checked anything, what the last check of this address left open still is.
+  const unasked = fresh ? fresh.unconfirmed : connection && address && customModelApiUrl(connection) === address ? connection.unconfirmedProtocols : undefined;
+  const unconfirmed = address ? (unasked ?? []).filter(protocol => !probed.some(entry => entry.protocol === protocol)) : [];
+  return { reading, checked, probed, routeEndpoints, unconfirmed };
 }
 
 function probeTestStatus(
@@ -259,6 +262,7 @@ function probeTestStatus(
   if (probe.endpoints.length) return { kind: 'ok' };
   if (model && probe.unserved?.length) return { kind: 'failed', message: translate(modelRefusedMessages['model-not-found'], { model }) };
   if (probe.failures.some(failure => failure.step !== 'models' && failure.reason === 'timeout')) return { kind: 'failed', message: probeTimeout };
+  if (probe.failures.some(failure => failure.step !== 'models' && failure.reason === 'unavailable')) return { kind: 'failed', message: translate(connectionProbeMessageKey('unavailable')) };
   if (model && (reading.kind === 'listed' || (reading.kind === 'unlisted' && reading.reason === 'no-list'))) {
     if (probe.failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'failed', message: translate(connectionProbeMessageKey('unauthorized')) };
     if (probe.failures.some(({ reason }) => reason === 'refused')) return { kind: 'failed', message: translate(modelRefusedMessages.refused, { model }) };
@@ -276,6 +280,11 @@ function saveRefusal(text: string, translate: SessionTranslate) {
   const known = refusalText(text, translate);
   if (!known) log.warn({ detail: text }, 'custom model save refused');
   return known ?? translate('customModels.saveFailed');
+}
+
+// Said only when there is something to say or to clear: every other save keeps its shape.
+function unconfirmedField(protocols: ModelProtocol[], connection: CustomModelConnection | undefined) {
+  return protocols.length || connection?.unconfirmedProtocols ? { unconfirmedProtocols: protocols } : {};
 }
 
 const dialogTitles = { 'coding-plan': 'subscriptions.connections.signIn', api: 'customModels.addApi', custom: 'customModels.add' } as const;
@@ -399,7 +408,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const availableCatalog = firstModelList(fetchedCatalog, savedCatalog);
   const windows = statedWindows(savedWindows, list, currentTest?.reading);
   const keyProblem = connectionKeyProblem(list, connection, typedKey, preset, translate);
-  const { reading, checked, probed, routeEndpoints } = modelConnectionReading(connectionSource, connection, currentTest);
+  const { reading, checked, probed, routeEndpoints, unconfirmed } = modelConnectionReading(connectionSource, connection, currentTest);
   // Show route addresses when any route needs its own upstream.
   const routeAddresses = routes.some(({ baseUrl, outgoing }) => baseUrl || (routeEndpoints.length > 0 && !routeEndpoints.some(({ protocol }) => protocol === outgoing)));
   const routeAddressPlaceholder = (outgoing: ModelProtocol) => {
@@ -407,14 +416,13 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     return baseUrl === normalized?.[0]?.baseUrl ? translate('customModels.sameApiAddress') : baseUrl;
   };
   const protocolLabel = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
+  function protocolNames(listed: readonly ModelProtocol[]) {
+    const names = [...new Set(listed)].sort((a, b) => CONVERSION_PREFERENCE.indexOf(a) - CONVERSION_PREFERENCE.indexOf(b)).map(protocolLabel);
+    return new Intl.ListFormat(locale, { style: 'narrow', type: 'conjunction' }).format(names);
+  }
   function recognizedProtocols() {
     if (!address || !probed.length) return '';
-    const protocols = [...new Set(probed.map(({ protocol }) => protocol))]
-      .sort((a, b) => CONVERSION_PREFERENCE.indexOf(a) - CONVERSION_PREFERENCE.indexOf(b))
-      .map(protocolLabel);
-    return translate('customModels.recognized', {
-      protocols: new Intl.ListFormat(locale, { style: 'narrow', type: 'conjunction' }).format(protocols),
-    });
+    return translate('customModels.recognized', { protocols: protocolNames(probed.map(({ protocol }) => protocol)) });
   }
   const effortLabel = (level: CustomModelEffortLevel | null) => translate(level ? `customModels.effort.${level}` : 'customModels.effortAuto');
   const updateRoute = (id: string, patch: Partial<CustomModelRoute>) => setRoutes(current =>
@@ -569,9 +577,9 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     if (catalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
     return { catalogModels, catalogDisabled };
   }
-  function buildCustomModelRequest({ endpoints: saved, unverified, unverifiedReason, catalogModels: detectedCatalog, catalogWindows = windows }: {
+  function buildCustomModelRequest({ endpoints: saved, unverified, unverifiedReason, catalogModels: detectedCatalog, catalogWindows = windows, unconfirmedProtocols = unconfirmed }: {
     endpoints: CustomModelMeta['endpoints']; unverified?: boolean; unverifiedReason?: CustomModelMeta['unverifiedReason'];
-    catalogModels?: string[]; catalogWindows?: Record<string, number>;
+    catalogModels?: string[]; catalogWindows?: Record<string, number>; unconfirmedProtocols?: ModelProtocol[];
   }): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
     const savedRoutes = routesToSave(saved);
     const models = modelToSave(saved);
@@ -583,6 +591,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       preset: preset?.id ?? null, endpoints: saved,
       ...(catalog && (address || connection) ? { apiUrl: address ?? (connection && customModelApiUrl(connection)) } : {}),
       routes: savedRoutes,
+      ...unconfirmedField(unconfirmedProtocols, connection),
       harnessProtocols: connection?.harnessProtocols,
       ...(unverified === undefined ? {} : { unverified }),
       ...(unverifiedReason ? { unverifiedReason } : {}),
@@ -598,7 +607,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: normalizeModelBaseUrl(address), modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
     const found = probe && probe !== LATE && probe.success ? probe.data : null;
     const catalogWindows = statedWindows(windows, found ? probeModelList(found) : undefined);
-    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models, catalogWindows };
+    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models, catalogWindows,
+      unconfirmedProtocols: found ? unconfirmedProtocolsOf(found) : [] };
   }
   async function answerToSave<T>(work: Promise<T>, onLate?: () => void): Promise<T> {
     const answer = await within(work, SAVE_ANSWER_MS);
@@ -889,7 +899,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         setEditedAddress(baseUrl);
         setTest({ kind: 'idle' });
         setEndpoints(current => current.map((endpoint, i) => i === 0 ? { ...endpoint, baseUrl } : endpoint));
-      }} />{recognized && <span className="gg-model-hint" data-testid="custom-model-recognized">{recognized}</span>}</label>}
+      }} />{recognized && <span className="gg-model-hint" data-testid="custom-model-recognized">{recognized}</span>}{recognized && unconfirmed.length > 0 && <span className="gg-model-hint" data-tone="warning" role="status" data-testid="custom-model-unconfirmed">{translate('customModels.unconfirmed', { protocols: protocolNames(unconfirmed) })}</span>}</label>}
       {renderModelKey()}
       {importKeyHint(connection, translate)}
       {renderModelSelection()}

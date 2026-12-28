@@ -290,6 +290,7 @@ function withListedWindows<Meta extends CustomModelMeta>(meta: Meta): Meta {
 
 function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prior: CustomModelMeta | undefined): CustomModelMeta {
   const unverified = input.unverified ?? prior?.unverified;
+  const unconfirmed = (input.unconfirmedProtocols ?? prior?.unconfirmedProtocols)?.filter(protocol => !input.endpoints.some(endpoint => endpoint.protocol === protocol));
   return customModelMetaSchema.parse({
     apiUrl, preset: input.preset, endpoints: input.endpoints, models: input.models,
     routes: input.routes ?? prior?.routes, harnessProtocols: input.harnessProtocols ?? prior?.harnessProtocols,
@@ -297,6 +298,7 @@ function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prio
     unverified: unverified || undefined,
     // The reason travels with the mark: a save that says it is unverified says why, one the address answered clears both.
     unverifiedReason: unverified ? (input.unverified ? input.unverifiedReason : prior?.unverifiedReason) : undefined,
+    unconfirmedProtocols: unconfirmed?.length ? unconfirmed : undefined,
     disabledModels: (input.disabledModels ?? prior?.disabledModels)?.filter(entry => !input.models.some(model => model.id === entry.id)),
     ...savedCatalog(input, apiUrl, prior),
   });

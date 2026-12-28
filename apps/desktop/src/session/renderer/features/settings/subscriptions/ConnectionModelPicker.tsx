@@ -1,5 +1,5 @@
 import type { CustomModelMeta, ModelProtocol } from '@gugu/session-core/models/custom-model'
-import type { ConnectionModelList, CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config'
+import { unconfirmedProtocolsOf, type ConnectionModelList, type CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config'
 import { useEffect, useState } from 'react'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { Input } from '@renderer/lib/ui/input'
@@ -22,20 +22,22 @@ export type ConnectionModelSource =
  * `endpoints`: what the background check found the typed address speaks (only for a `baseUrl` source; may be empty).
  * `undecided`: the protocols the check could not decide, neither taken nor answered no to: it ran out of time, could not
  * reach the address or did not get to ask (gugu-dev#1617).
+ * `unconfirmed`: those of them a request was made for and brought no verdict, which the person is told.
  * `reading` with `models`: the address has listed them, and which protocols it speaks is still being asked.
  */
 export type ModelList =
   | { kind: 'waiting' }
   | { kind: 'reading'; models?: string[] }
-  | { kind: 'listed'; models: string[]; windows?: Record<string, number>; endpoints?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
-  | { kind: 'unlisted'; reason: Extract<ConnectionModelList, { kind: 'unlisted' }>['reason']; endpoints?: CustomModelMeta['endpoints']; refused?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
+  | { kind: 'listed'; models: string[]; windows?: Record<string, number>; endpoints?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[]; unconfirmed?: ModelProtocol[] }
+  | { kind: 'unlisted'; reason: Extract<ConnectionModelList, { kind: 'unlisted' }>['reason']; endpoints?: CustomModelMeta['endpoints']; refused?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[]; unconfirmed?: ModelProtocol[] }
   | { kind: 'failed'; message: string }
 
 /** The background check's answer as the model list a typed address gives. */
 export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
   const { models, failures, endpoints } = probe
   const undecided = failures.flatMap(({ step, reason }) => step !== 'models' && reason !== 'refused' && reason !== 'unauthorized' && reason !== 'model-not-found' ? [step] : [])
-  const undecidedField = undecided.length ? { undecided } : {}
+  const unconfirmed = unconfirmedProtocolsOf(probe)
+  const undecidedField = { ...(undecided.length ? { undecided } : {}), ...(unconfirmed.length ? { unconfirmed } : {}) }
   if (models.length) return { kind: 'listed', models, windows: probe.windows ?? {}, endpoints, ...undecidedField }
   if (failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'unlisted', reason: 'unauthorized', endpoints, refused: probe.refused ?? [], ...undecidedField }
   // The address answered, just without a list (or only that it does not offer the model it was asked about): the person

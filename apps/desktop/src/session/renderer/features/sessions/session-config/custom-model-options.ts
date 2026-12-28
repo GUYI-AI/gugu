@@ -58,11 +58,14 @@ function unavailableFields(connection: CustomModelConnection, model: CustomModel
     (baseUrl || connection.endpoints.some(({ protocol }) => protocol === outgoing)));
   // A route converts to a protocol the engine accepts and needs an address that speaks it: with neither, only another engine helps.
   const routable = Boolean(endpoint ?? route);
-  const protocolKey = connection.preset
-    ? routable ? 'customModels.protocolPreset' : 'customModels.protocolPresetSwitch'
-    : routable ? 'customModels.protocolCustom' : 'customModels.protocolCustomSwitch';
+  // A protocol this engine could use may only have gone unanswered when the connection was checked.
+  const unconfirmed = connection.unconfirmedProtocols?.filter(protocol => accepted.includes(protocol)) ?? [];
+  const protocolKey = routable
+    ? connection.preset ? 'customModels.protocolPreset' : 'customModels.protocolCustom'
+    : unconfirmed.length ? 'customModels.protocolUnconfirmed'
+      : connection.preset ? 'customModels.protocolPresetSwitch' : 'customModels.protocolCustomSwitch';
   const reason = cause === 'unsupported' ? translate('customModels.unsupported', { harness })
-    : cause === 'protocol' ? translate(protocolKey, { harness, required, actual, provider: connection.name }) : undefined;
+    : cause === 'protocol' ? translate(protocolKey, { harness, required, actual, provider: connection.name, protocols: unconfirmed.map(protocolName).join(' / ') }) : undefined;
   const disabled = reason ? { disabled: true, disabledReason: reason } : {};
   const incoming = protocols[0];
   if (cause !== 'protocol' || !incoming || !routable || repairMachine === undefined) return disabled;

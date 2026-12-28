@@ -55,3 +55,12 @@ export const customModelProtocolProbeSchema = z.object({
   unserved: z.array(modelEndpointSchema).optional(),
 });
 export type CustomModelProtocolProbe = z.infer<typeof customModelProtocolProbeSchema>;
+
+/** No verdict on a protocol: the request got no answer, or one that says nothing about it. A refusal is a verdict. */
+export function leavesProtocolUnconfirmed(reason: CustomModelProtocolProbe['failures'][number]['reason']): boolean {
+  return reason === 'timeout' || reason === 'unreachable' || reason === 'unavailable';
+}
+
+export function unconfirmedProtocolsOf({ failures }: CustomModelProtocolProbe) {
+  return failures.flatMap(({ step, reason }) => step !== 'models' && leavesProtocolUnconfirmed(reason) ? [step] : []);
+}
