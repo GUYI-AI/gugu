@@ -14,6 +14,7 @@ import { useChatStore, useStoreValueBy } from './chatContext'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { ContactsContext, ContactsHandleContext, type ContactsContextValue, type ContactsLoadStatus } from './contactsContext'
 import { createSelectStore } from '../lib/selectStore'
+import { publishShellStores } from '../lib/shellStores'
 import type { ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
 import { readPeopleInto } from '../lib/account/readPeopleInto'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
@@ -344,5 +345,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))
   store.publish(value)
   useLayoutEffect(() => { store.notify() }, [store, value])
+  useLayoutEffect(() => { publishShellStores({ contacts: store }) }, [store])
   return <ContactsHandleContext.Provider value={store}><ContactsContext.Provider value={value}>{children}</ContactsContext.Provider></ContactsHandleContext.Provider>
 }
