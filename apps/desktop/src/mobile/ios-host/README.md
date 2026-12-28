@@ -66,11 +66,8 @@ claim native binding to a new publication of the same owner and installation.
 
 ## Local notification settings
 
-`IOSNotificationsSettings` exposes only the current iPhone's named
-`notifications` preference through `appSettings.get`, `getWithMeta`, and
-`update`. `iosHostRuntime.updateNotifications(value, originalRequestUUID)`
-performs the update and then reads back the persisted value before publishing
-it. Reads use fresh UUIDs; writes retain the caller's original UUID.
+`IOSNotificationsSettings` reads only the current iPhone's named
+`notifications` preference, through `appSettings.getWithMeta` with a fresh UUID.
 
 Both `enabled` and `sound` must be actual booleans. The store exposes
 `settings.status: 'unknown'` with no value when nothing has been persisted or a
@@ -82,7 +79,7 @@ or register APNs.
 
 Focused Vitest tests exercise the typed wire, reply validation, owner and
 installation changes, late replies, same-binding reuse, stop failure, listener
-cleanup, persisted settings readback, and the new root/store entry. Their
+cleanup, and the new root/store entry. Their
 native and owner-publication boundaries are injected. They do not exercise the
 installed iOS App, Keychain, HTTP, EventKit, APNs, or a real model loop.
 

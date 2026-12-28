@@ -206,8 +206,6 @@ export class FrontendPty {
   private shown = true;
   /** The pane measured this terminal's grid, or (undefined) gave up measuring: TerminalManagerStore.createTerminal starts a new shell on it. */
   onGridMeasured: ((dims?: { cols: number; rows: number }) => void) | null = null;
-  /** Last { cols, rows } sent to rpc.pty.resize(). Used by PaneSizingContext to skip redundant IPC calls. */
-  lastSentDims: { cols: number; rows: number } | null = null;
   /**
    * 终端第一次真的有内容写进来时回调一次（历史回放算，实时输出也算）。
    * 为什么需要它：`status === 'ready'` 只代表**管道通了**，不代表**有东西可看**。
@@ -377,20 +375,6 @@ export class FrontendPty {
   clear(): void {
     this.terminal.clear();
     this.terminal.clearSelection();
-  }
-
-  /**
-   * 往终端里写一段**只给人看**的字:不经 pty、不进主进程的回放缓冲(#6264 别的机器上的终端断线时,
-   * 最后一行「N 秒后重连」的倒计时每秒原地刷新 —— 进了回放缓冲会把真内容挤出去)。
-   * 历史回放进行中就排在回放后面,❌ 插到回放中间。
-   */
-  writeLocal(text: string): void {
-    if (this.disposed || !text) return;
-    if (this.replayingHistory) {
-      this.pendingLiveData.push(text);
-      return;
-    }
-    this.terminal.write(text, () => this.noteOutput());
   }
 
   attachInputHandler(handler: TerminalInputHandler): () => void {

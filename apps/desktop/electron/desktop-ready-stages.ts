@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, powerMonitor, protocol } from 'electron'
+import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import { installHostEgress } from './egress/install'
 import { startPersistedMcpHosts } from './mcp-startup-host'
 import { installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
@@ -70,6 +71,10 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     // Install egress before any service can open a connection.
     installHostEgress()
     if (!hasSingleInstanceLock) return false
+    // The installation's optional services (official models, hosting, billing): read once, retried until answered.
+    const capabilitiesLogger = createLogger('installation-capabilities')
+    startInstallationCapabilities(error =>
+      capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying'))
     // Before the MCP endpoints below: a tool call that fails on the network answers in this language.
     installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
     // The MCP endpoints handed to agents belong to the sessions: the window runs none, so it binds none back (each
