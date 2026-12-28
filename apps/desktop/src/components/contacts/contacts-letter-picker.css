@@ -40,6 +40,9 @@ div.gg-contacts-letter-grid { display: grid; grid-template-columns: repeat(5, mi
   scrollbar-width: none;
   padding-inline: 2px;
 }
+[data-contacts-modal] [data-contacts-content] .gg-directory-index {
+  height: calc(100cqh - 2 * var(--spacing-xs));
+}
 .gg-directory-index > div { flex: none; margin-block: auto; }
 .gg-directory-index .gg-directory-jump {
   width: 26px;
