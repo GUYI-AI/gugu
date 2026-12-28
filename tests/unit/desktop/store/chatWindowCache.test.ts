@@ -1,6 +1,15 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { optimisticReplyFields } from '@gugu/core/shared/ui/messageListModels'
 import { message } from '../../../support/testHarness'
 import { ChatWindowCache, type ConversationSnapshot, type ConversationViewport } from '../../../../apps/desktop/src/store/chatWindowCache'
+
+it('only reads the conversation histories to preview a reply', () => {
+  const read = vi.fn(() => [message({ id: 'quoted', content: 'earlier', sender_user_id: 'peer' })])
+  expect(optimisticReplyFields(read, null)).toEqual({ reply_to_message_id: null, reply_to_content: null, reply_to_sender_user_id: null })
+  expect(read).not.toHaveBeenCalled()
+  expect(optimisticReplyFields(read, 'quoted')).toEqual({ reply_to_message_id: 'quoted', reply_to_content: 'earlier', reply_to_sender_user_id: 'peer' })
+  expect(read).toHaveBeenCalledTimes(1)
+})
 
 it('retains the viewport snapshot until the send actually changes that viewport', () => {
   const cache = new ChatWindowCache('viewer')

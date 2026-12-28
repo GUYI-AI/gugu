@@ -150,10 +150,10 @@ export function mergeMessagesById(prev: MessageItem[], fresh: MessageItem[], cha
 // 必在本地窗口内;语义镜像 chat.message_reply_preview(whisper 不出预览、正文截 280)。目标不在窗口
 // 的罕见路径只回传 id——渲染层继续 fail loud,不兜底。
 export function optimisticReplyFields(
-  window: MessageItem[],
+  readWindow: () => readonly MessageItem[],
   replyToMessageId: string | null,
 ): Pick<MessageItem, 'reply_to_message_id' | 'reply_to_sender_user_id' | 'reply_to_content'> {
-  const target = replyToMessageId ? window.find((m) => m.id === replyToMessageId) : undefined
+  const target = replyToMessageId ? readWindow().find((m) => m.id === replyToMessageId) : undefined
   if (!target || target.is_whisper || target.retracted_at) {
     return { reply_to_message_id: replyToMessageId, reply_to_sender_user_id: null, reply_to_content: null }
   }

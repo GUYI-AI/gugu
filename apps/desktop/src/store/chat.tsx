@@ -416,7 +416,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         seq: -1,
         content: content.trim(),
         content_type: opts.contentType ?? 'text', ...(opts.annotations?.length ? { annotations: opts.annotations } : {}),
-        ...optimisticReplyFields(opts.replyToMessageId ? cache.rows(targetChatId) : [], opts.replyToMessageId ?? null), // @@@2015 乐观回复带全引用预览,回声前空名会触发 #1624
+        ...optimisticReplyFields(() => cache.rows(targetChatId), opts.replyToMessageId ?? null), // @@@2015 乐观回复带全引用预览,回声前空名会触发 #1624
         thread_root_id: null,
         is_thread_root: false,
         retracted_at: null,
