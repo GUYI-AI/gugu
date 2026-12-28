@@ -3,9 +3,11 @@
 // installation answers no capabilities and the official one names each service it runs. Feature names decide
 // visibility only: the server still checks every operation.
 //
-// Until the first answer arrives nothing optional is offered; a failed read is logged by its caller and retried,
-// never replaced by a guess.
+// Until the first answer arrives nothing optional is offered, except on a typed server, where its last answer stands
+// in (@@@server-answer); a failed read is logged by its caller and retried, never replaced by a guess.
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
+import { ownServer, type OwnServer } from './ownServer'
+import { keepServerAnswer, keptServerAnswer, type ServerAnswer } from './serverAnswer'
 import { egress } from '../shared/egress'
 
 export const INSTALLATION_CAPABILITIES = [
@@ -36,9 +38,9 @@ export function parseInstallationCapabilities(payload: unknown): InstallationCap
 type CapabilitiesFetch = (input: string, init: RequestInit) => Promise<Response>
 const overEgress: CapabilitiesFetch = (input, init) => egress.fetch(input, init)
 
-async function askCapabilities(fetchImpl: CapabilitiesFetch): Promise<unknown> {
-  const url = getSupabaseUrl()
-  const anonKey = getSupabaseAnonKey()
+async function askCapabilities(
+  fetchImpl: CapabilitiesFetch, url = getSupabaseUrl(), anonKey = getSupabaseAnonKey(),
+): Promise<unknown> {
   const response = await fetchImpl(`${url.replace(/\/+$/, '')}/rest/v1/rpc/capabilities`, {
     method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15_000),
     headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
@@ -93,6 +95,25 @@ export function acceptInstallationSnapshot(snapshot: InstallationSnapshot): void
   publishCapabilities(parseInstallationCapabilities(snapshot))
 }
 
+const answerOf = ({ release, capabilities }: InstallationCapabilities): ServerAnswer => ({ release, capabilities: [...capabilities] })
+
+/** A server this app is not running on yet, asked before moving to it. */
+export async function readServerAnswer(server: OwnServer, fetchImpl: CapabilitiesFetch = overEgress): Promise<ServerAnswer> {
+  return answerOf(parseInstallationCapabilities(await askCapabilities(fetchImpl, server.url, server.anonKey)))
+}
+
+/** Node has no page storage: only a window keeps or reads an answer. */
+const pageStorage = () => (globalThis as { window?: { localStorage?: Storage } }).window?.localStorage
+
+// Read once: the same object each time, as useSyncExternalStore needs.
+let kept: InstallationCapabilities | null | undefined
+function lastAnswer(): InstallationCapabilities | null {
+  if (kept !== undefined) return kept
+  const server = ownServer(), storage = pageStorage()
+  const answer = server && storage ? keptServerAnswer(storage, server.url) : null
+  return kept = answer && parseInstallationCapabilities(answer)
+}
+
 /** Reads this installation's capabilities once; concurrent callers share one request, a failure lets the next retry. */
 export function loadInstallationCapabilities(fetchImpl: CapabilitiesFetch = overEgress): Promise<InstallationCapabilities> {
   if (known) return Promise.resolve(known)
@@ -103,6 +124,8 @@ export function loadInstallationCapabilities(fetchImpl: CapabilitiesFetch = over
     if (reading !== promise) return
     reading = null
     publishCapabilities(value)
+    const server = ownServer(), storage = pageStorage()
+    if (server && storage) keepServerAnswer(storage, server.url, answerOf(value))
   }, () => { if (reading === promise) reading = null })
   return promise
 }
@@ -122,9 +145,9 @@ export function startInstallationCapabilities(onError: (error: unknown) => void,
   return () => { stopped = true; if (timer) clearTimeout(timer) }
 }
 
-/** The installation's answer, or null while it is not known yet. */
+/** The installation's answer (on a typed server, its last one until it answers again), or null while there is none. */
 export function installationCapabilities(): InstallationCapabilities | null {
-  return known
+  return known ?? lastAnswer()
 }
 
 export function subscribeInstallationCapabilities(listener: () => void): () => void {
@@ -158,6 +181,7 @@ export function officialServicesEnabled(): boolean {
 /** Test seam: forget what was read. */
 export function resetInstallationCapabilitiesForTest(value: InstallationCapabilities | null = null): void {
   reading = null
+  kept = undefined
   known = value
   for (const listener of [...listeners]) listener()
 }

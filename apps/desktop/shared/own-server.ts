@@ -1,6 +1,7 @@
 // @@@own-server - what the sign-in screen and the desktop host share: how typed text becomes an address, and why a
 // server could not be used.
 import type { OwnServer } from '@gugu/core/cloud/ownServer'
+import type { ServerAnswer } from '@gugu/core/cloud/serverAnswer'
 import type { StoredLook } from './brand-storage'
 
 export type OwnServerScheme = 'https://' | 'http://'
@@ -28,6 +29,9 @@ export const OWN_SERVER_LEAVE_CHANNEL = 'own-server:leave'
 export const OWN_SERVER_BUSY_CHANNEL = 'own-server:busy-agents'
 export const OWN_SERVER_CURRENT_CHANNEL = 'own-server:current'
 export const OWN_SERVER_LOOK_CHANNEL = 'own-server:look'
+
+/** What the desktop host hands the first page on a server it has just moved to. */
+export interface BroughtAlong { url: string; look?: StoredLook; answer?: ServerAnswer }
 
 /** Something worth asking: a domain, an IPv4 address or localhost, with an optional port. */
 export const OWN_SERVER_ADDRESS = /^(localhost|\d{1,3}(\.\d{1,3}){3}|([\p{L}\d-]+\.)+\p{L}{2,})(:\d{1,5})?$/u
