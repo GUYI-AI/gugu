@@ -23,6 +23,7 @@ import { findProjectFileByName, heldRevisionBySha, type ProjectFileLookup } from
 import { createProjectFilePublisher } from './projectFilePublication'
 import { copySnapshot } from '@gugu/core/local/files/fileSnapshots'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
+import { attachmentDownloadName, nameRoom } from '@gugu/core/shared/attachmentDownloadName.mjs'
 
 /** One composition root for native IPC, Apps, MCP and inbox. Identity lookup here never registers or refreshes. */
 type RpcReply = { data: unknown; error: { message: string; code: string; details: string; hint: string } | null }
@@ -173,8 +174,9 @@ function createDesktopFileDownload(
    * destination and its provenance can change during a download. Only an explicit save dialog can clobber a name.
    */
   const openWith = async (ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal, handoff?: (path: string) => Promise<void>, expectedSha?: string) => {
-    const directory = folder ? join(downloadsRoot, sanitizeRemoteFileName(folder)) : downloadsRoot
-    const path = join(directory, sanitizeRemoteFileName(name))
+    const directory = folder ? join(downloadsRoot, attachmentDownloadName(sanitizeRemoteFileName(folder))) : downloadsRoot
+    // A second copy of the same name is numbered (openedFile.ts `names`).
+    const path = join(directory, attachmentDownloadName(sanitizeRemoteFileName(name), nameRoom(directory) - ' (1000)'.length))
     let opened = { path, saved: false }, revision = ''
     const saved = await download(ref, actor, async sha => {
       if (!sha) throw new Error('A file opened in its app needs its sha256')
