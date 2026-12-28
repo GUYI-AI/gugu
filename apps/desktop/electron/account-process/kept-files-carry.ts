@@ -17,7 +17,7 @@ const present = (file: string) => lstat(file).then(() => true, (error: NodeJS.Er
  * processes of their own, of everything kept here) in the machine's home, where no account's process reads: other devices
  * could not open those files. Before an account's process starts, the copies its records name move into its home.
  *
- * A copy's path is `.gugu/attachments/<sha256>/<name>`, so the same path is the same bytes: a whole one already in the
+ * A copy's path is `.gugu/attachments/<sha>/<name>` (`projectFileImport.ts`), so the same path is the same bytes: a whole one already in the
  * account's home stays, and the same bytes under another name sit beside it. A copy leaves the machine's home only once
  * it is whole in the account's (a hard link, else a copy checked against its sha), and stays while another account's
  * records name it. One that fails is left where it is and tried at the next start; a second run finds nothing to do.

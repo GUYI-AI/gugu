@@ -198,10 +198,10 @@ export function createFileChunkCache(tempRoot: string): FileChunkCache {
 }
 
 /**
- * A file's folder in the store and the cache: the first 32 hex of its sha, 128 bits, so that a path into it fits the 259
+ * A file's folder wherever it is kept by content (the store, the cache, a sent file's copy): the first 32 hex of its sha, 128 bits, so that a path into it fits the 259
  * Windows allows. Its bytes are still checked against the whole sha.
  */
-const shaFolder = (sha256: string) => sha256.slice(0, 32)
+export const shaFolder = (sha256: string) => sha256.slice(0, 32)
 
 /**
  * This machine's one home for the bytes agents read: `<home>/file-store/<shaFolder>/<name>`. One sha's bytes never change, so
