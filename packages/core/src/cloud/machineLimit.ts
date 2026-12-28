@@ -1,6 +1,6 @@
 /**
- * #6264 咕咕 server 的机器上限(owner 2026-09-24):「远程 SSH 不限。其实总机器上限就是 10 台，
- * 但是那个云机器上限就是 3 台」「一开始不用披露，等用户碰到设备上限了再触发」。
+ * #6264 咕咕 server 的机器上限。数值由后端决定:社区版后端默认不设上限
+ * (identity.installation_machine_limits 两列都是 NULL),自建者可以自己设;客户端只在被拒时说明用量和上限。
  *
  * 库在两处拦(GUYI-AI/gugu-backend 的 identity.gugu_machine_limit_refusal 与设备行触发器 identity.gugu_devices_enforce_machine_limit):
  *  · 登录时 —— server-login 的 poll 回 `{ error: 'machine_limit', limit, used, max }`;

@@ -393,6 +393,8 @@ export const persistentNotices = {
     return () => { listeners.delete(listener) }
   },
   read: (): readonly PersistentNotice[] => persistent().view,
+  /** The person put this card off the deck, in this run or an earlier one: raising it again will not bring it back. */
+  closed(key: string): boolean { return persistent().offDeck.has(key) },
   /** 用户在卡片上点了「以后再说」:这条离开卡片叠,铃铛里记一条未读、计数,还能处理。 */
   defer(key: string): void { putInBell(key, false) },
   /** 用户在卡片上点了 ✕:看过了。铃铛里记一条已读、不计数;同一件事再来不再回到卡片叠。 */

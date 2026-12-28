@@ -16,7 +16,7 @@ import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { advertisedTool } from './gugu-im-server.mjs'
 import { JS_APPS } from '../../src/session/shared/extensions/js-apps'
-import { bestKeywordMatches } from '../../src/session/shared/extensions/query-score'
+import { bestKeywordMatches, queryWords } from '../../src/session/shared/extensions/query-score'
 import { firstSentence } from './first-sentence'
 import { listWindowShape, windowList } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
@@ -281,7 +281,18 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       }
       // …and so do 咕咕's own listed tools (#7317).
       const own = ownListedTools(server, lists).map(tool => ({ ...tool, listed: false as const }))
-      const toolEntries = [...ownTools, ...appTools, ...own].map((tool) => ({ row: toolRow(tool), text: `${tool.name} ${tool.description}` }))
+      // Index words people use for the native js tool. Keep these out of tools/list and the returned row.
+      const toolEntries = [...ownTools, ...appTools, ...own].map((tool) => {
+        const aliases = tool.name === 'js' ? ' 浏览器 网页 电脑控制 操作电脑 桌面应用 截图 点击 鼠标 键盘' : ''
+        return { row: toolRow(tool), text: `${tool.name} ${tool.description}${aliases}` }
+      })
+      // The two former App tool families now share js. On a tie for their names,
+      // show the native entry before incidental mentions (e.g. filling a password in a browser).
+      const key = queryWords(wanted).join('-')
+      if (key === 'js' || key === 'cua' || Object.hasOwn(JS_APPS, key) || Object.hasOwn(JS_APPS, `${key}-use`)) {
+        const index = toolEntries.findIndex(({ row }) => row.native && row.call.startsWith('js('))
+        if (index > 0) toolEntries.unshift(...toolEntries.splice(index, 1))
+      }
       type Row = (typeof skillEntries)[number]['row'] | (typeof toolEntries)[number]['row']
       const rows = bestKeywordMatches<Row>([...skillEntries, ...toolEntries], args.name)
       return text(windowList(rows, { ...args, name: undefined }, { namesOf: () => [], catalog: true }))

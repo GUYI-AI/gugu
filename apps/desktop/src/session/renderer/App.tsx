@@ -9,12 +9,16 @@ import { HarnessUpdateNotices } from './features/apps/installed/HarnessUpdateNot
 import { IntegrationsProvider } from './features/integrations/integrations-provider';
 import { WorkspaceLayoutContextProvider } from './lib/layout/layout-provider';
 import { WorkspaceViewProvider } from './lib/layout/provider';
+import { AuthProvider } from '@/components/AuthProvider';
 import { SessionModalHost } from '@/components/SessionModalHost';
 import { GithubContextProvider } from './lib/providers/github-context-provider';
 import { ThemeProvider } from './lib/providers/theme-provider';
 import { TerminalPoolProvider } from './lib/pty/pty-pool-provider';
 import { queryClient } from '@/lib/replica';
 import { DevicesContext, useDevicesStore } from '@/store/devicesContext';
+import { ChatContext } from '@/store/chatStoreContext';
+import { ContactsContext, ContactsHandleContext } from '@/store/contactsStoreContexts';
+import { useShellStores } from '@/lib/shellStores';
 import { useShellDevicesStore } from './lib/remote-sessions/session-directory';
 import { getEmbedView, subscribeEmbedView } from './lib/stores/embed-view';
 import { RightSidebarProvider } from './lib/ui/right-sidebar';
@@ -61,19 +65,35 @@ function AppContent() {
   );
 }
 
-/** This page is its own React root: the shell's DevicesProvider does not reach it. */
-function ShellDevices({ children }: { children: ReactNode }) {
-  // No shell (the page opened on its own): what a tree without a provider reads.
+const never = () => () => {};
+
+/** This page is its own React root: the shell's providers do not reach it, so it reads what the shell publishes. */
+function ShellData({ children }: { children: ReactNode }) {
+  // No shell (the page opened on its own): devices read as in a tree without a provider; chat and contacts have no
+  // value, and reading them throws.
   const none = useDevicesStore();
-  return <DevicesContext.Provider value={useShellDevicesStore() ?? none}>{children}</DevicesContext.Provider>;
+  const devices = useShellDevicesStore() ?? none;
+  const { chat = null, contacts = null } = useShellStores();
+  const contactsValue = useSyncExternalStore(contacts?.subscribe ?? never, () => contacts?.get() ?? null);
+  return (
+    <DevicesContext.Provider value={devices}>
+      <ChatContext.Provider value={chat}>
+        <ContactsHandleContext.Provider value={contacts}>
+          <ContactsContext.Provider value={contactsValue}>{children}</ContactsContext.Provider>
+        </ContactsHandleContext.Provider>
+      </ChatContext.Provider>
+    </DevicesContext.Provider>
+  );
 }
 
 export function App() {
   return (
-    <ShellDevices>
-      <QueryClientProvider client={queryClient}>
-        <AppContent />
-      </QueryClientProvider>
-    </ShellDevices>
+    <AuthProvider>
+      <ShellData>
+        <QueryClientProvider client={queryClient}>
+          <AppContent />
+        </QueryClientProvider>
+      </ShellData>
+    </AuthProvider>
   );
 }

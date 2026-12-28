@@ -111,14 +111,28 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 
 [快速开始](https://gugu.nextmind.space/help/quickstart/) · [文档](https://gugu.nextmind.space/help/) · [与其他产品的比较](https://gugu.nextmind.space/help/comparison/overview/) · macOS、Windows、Linux、Android 和 iOS（TestFlight 测试版）
 
-### 自己部署与本地开发
+### 开源范围与自己部署
 
 <a href="docs/guides/self-hosting.zh-CN.md"><img src="https://img.shields.io/badge/%E9%83%A8%E7%BD%B2%E5%88%B0%E4%BD%A0%E8%87%AA%E5%B7%B1%E7%9A%84_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="部署到你自己的 Supabase"></a>
 
-| 仓库 | 内容 |
+| 仓库 | 内容 | 许可证 |
+| --- | --- | --- |
+| [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | 桌面端、Android 和 iOS 应用、无界面服务器、智能体运行代码、记忆与任务编排 | [修改版 Apache 2.0](LICENSE) |
+| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | 账号、联系人、聊天、同步、设备通信与权限、附件、文档协同编辑和安装脚本 | [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) |
+
+用这两个仓库，就能把咕咕装在自己的 Linux 服务器或 Supabase 项目上：邮箱登录、私聊和群聊、智能体进群、文件，以及用你自己的 Claude Code、Codex 等账号或 API Key 运行的智能体。官方发布的桌面端和手机端可以直接连接。没有授权密钥，也不需要激活。应用会问你的服务器运行着哪些服务，只显示这些，不会出现点了用不了的按钮。
+
+官方另外运营一些托管服务，它们的服务端不在这两个仓库里；团队组织账号的管理界面也不在：
+
+| 官方运营 | 在你自己的服务器上 |
 | --- | --- |
-| [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android、无界面服务器与共享智能体运行代码 |
-| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | 账号、消息、同步、设备通信与权限 |
+| 官方模型和模型网关，以及依赖它的功能：语音输入、在手机本机运行的智能体、咕咕的联网搜索和图片、视频工具 | 这些功能没有。电脑上的智能体用你自己的账号或 API Key 运行 |
+| 云电脑 | 用自己的电脑和服务器 |
+| 会员、积分和支付 | 用不到 |
+| 团队组织账号（成员管理和团队额度） | 群、联系人和权限不依赖它。组织账号见[团队协作](https://gugu.nextmind.space/zh/team/) |
+| 手机推送 | 推送要用应用发布者的 Apple、Google 凭据，自建服务器没有。Android 仍能在后台自行接收，iPhone 不能 |
+| 远程终端、浏览器和端口转发的中继 | 自己运行 `frps`，并[带上它的地址构建桌面端和 server](docs/guides/self-hosting.zh-CN.md#自建远程隧道中转) |
+| 无界面 server 安装包的下载站 | [自己构建并托管安装包](docs/guides/self-hosting.zh-CN.md#无界面-server) |
 
 配置与启动见[社区部署指南](docs/guides/self-hosting.zh-CN.md)，安装与检查见[贡献指南](docs/CONTRIBUTING.zh-CN.md)。
 
@@ -128,7 +142,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 聊天机器人回答问题；数字员工在一台真实的设备上干活，能改文件、用浏览器、操作电脑软件，做完把结果交给你。
 
 **可以自己部署吗？**
-可以。装好后端，在客户端登录页点**连接到你自己部署的咕咕**就行。账号、消息和附件存在你自己的 Supabase 项目或 Linux 服务器上，见[部署指南](docs/guides/self-hosting.zh-CN.md)。社区版后端以 [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) 授权，不含官方云托管、官方模型、计费、团队组织和手机推送；模型请求会发给你自己配置的模型服务商。
+可以。装好后端，在客户端登录页点**连接到你自己部署的咕咕**就行。账号、消息和附件存在你自己的 Supabase 项目或 Linux 服务器上，模型请求发给你配置的服务商。见[部署指南](docs/guides/self-hosting.zh-CN.md)和[开源范围](#开源范围与自己部署)。
 
 **智能体在哪里运行，需要公网 IP 吗？**
 运行在你选的电脑或服务器上。机器登录同一账号后出现在设备列表里，不需要公网 IP。

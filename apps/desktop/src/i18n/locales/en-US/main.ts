@@ -448,12 +448,11 @@ export default {
       "harness": "Harness",
       "model": "Model",
       "permission": {
-        "plan": { "name": "Plan only" },
-        "read-only": { "name": "Ask for approval" },
-        "edit": { "name": "Accept edits" },
-        "ai-review": { "name": "Approve for me" },
-        "full-access": { "name": "Full access" },
-        "own": { "name": "Use the harness's own settings" }
+        "plan": { "name": "Plan only", "desc": "Produces a plan only; does not run tools" },
+        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
+        "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
+        "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
+        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" }
       },
       "effort": "Reasoning effort",
       "permissionLabel": "Permission mode",

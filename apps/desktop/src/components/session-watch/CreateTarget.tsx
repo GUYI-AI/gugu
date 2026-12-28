@@ -7,7 +7,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { ChevronRight } from '@/lib/icons'
 import { PhoneWorkGlyph } from '@/mobile/composer/PhoneSessionGlyphs'
 import { Button } from '@/components/ui/Button'
-import { Switch } from '@/components/ui/Switch'
+import { IsolatedRunRow } from '@renderer/features/sessions/session-config/isolated-run-row'
 import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '../../mobile/composer/PhoneComposerControls'
 import type { ChatComposerProps, ComposerModelOption } from '@gugu/session-ui/react/components'
 import { ModelChoices } from './ModelChoices'
@@ -25,7 +25,7 @@ export type ExistingSessionModel = { options?: Record<string, ComposerModelOptio
   /** Opens the Work sheet at one of its choices, for a typed `/model` or `/effort`. */
   workView?: RefObject<((view: 'model' | 'effort') => void) | null> }
   & Pick<ChatComposerProps, 'effortOptions' | 'selectedEffort' | 'onEffortChange' | 'defaultEffort' | 'fastMode' | 'onFastModeChange'
-    | 'permissionModeOptions' | 'detachedPermissionLabel' | 'selectedPermissionMode' | 'onPermissionModeChange'>
+    | 'permissionModeOptions' | 'detachedPermissionLabel' | 'selectedPermissionMode' | 'onPermissionModeChange' | 'permissionMenuFooter'>
 type View = 'device' | 'harness' | 'model' | 'effort' | 'permission'
 export type CreationConfiguration = {
   options: SessionpageSessionCreateOptions | null; selection: CreateSelection
@@ -118,11 +118,6 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
           value={existingModel?.detachedPermissionLabel?.name ?? existingModel?.permissionModeOptions?.[existingModel.selectedPermissionMode ?? '']?.name ?? t('permission')}
           disabled={busy} onClick={() => setView('permission')} />}
         {!phone && !!selectedHarness?.permissionModes.length && <Summary dimension="permission" title={t('permission')} value={configuration?.selection.permissionMode ? tm(`agentWatch.create.permission.${configuration.selection.permissionMode}.name`) : tm('agentWatch.create.modelDefault')} onClick={() => setView('permission')} />}
-        {!existingSession && configuration && selectedHarness?.sandbox && <div className="gg-phone-composer-choice gg-phone-composer-switch" data-testid="phone-sandbox-option">
-          <span>{translateSessionMessage('composer.sandbox')}</span>
-          <span className="gg-phone-composer-summary-value flex"><Switch aria-label={translateSessionMessage('composer.sandbox')} checked={!!configuration.selection.sandbox} disabled={busy}
-            onCheckedChange={sandbox => configuration.onChange({ ...configuration.selection, sandbox })} /></span>
-        </div>}
         {nativeSkills}
       </>}
       {!existingSession && view === 'harness' && configuration?.options && <div role="radiogroup">
@@ -144,13 +139,16 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
         {existingPermissions.map(([id, option]) => <Choice key={id} id={id} dimension="permission" name={option.name} description={option.disabled ? translateSessionMessage('taskConfig.reviewUnavailable') : option.description}
           selected={existingModel?.selectedPermissionMode === id} disabled={busy || option.disabled}
           onClick={() => { existingModel?.onPermissionModeChange?.(id); setView('device') }} />)}
-      </div> : view === 'permission' && configuration && <div role="radiogroup">
+        {existingModel?.permissionMenuFooter}
+      </div> : view === 'permission' && configuration && <><div role="radiogroup">
         <Choice id="" dimension="permission" name={tm('agentWatch.create.modelDefault')} selected={!configuration.selection.permissionMode} onClick={() => select({ ...configuration.selection, permissionMode: null })} />
         {selectedHarness?.permissionModes.map((mode) => <Choice key={mode} id={mode} dimension="permission" name={tm(`agentWatch.create.permission.${mode}.name`)}
           description={mode === 'ai-review' && autoReview?.disabled ? translateSessionMessage(autoReviewReason(autoReview.reason)) : undefined}
           disabled={mode === 'ai-review' && autoReview?.disabled}
           selected={configuration.selection.permissionMode === mode} onClick={() => select({ ...configuration.selection, permissionMode: mode })} />)}
-      </div>}
+      </div>
+      {!existingSession && selectedHarness?.sandbox && <IsolatedRunRow on={!!configuration.selection.sandbox} disabled={busy}
+        onChange={sandbox => configuration.onChange({ ...configuration.selection, sandbox })} />}</>}
     </PhoneComposerSheet>
   </>
 }

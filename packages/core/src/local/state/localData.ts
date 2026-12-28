@@ -127,6 +127,7 @@ export const DATA = {
   'pending-app-storage': 'computer',
   'pending-error-summaries.json': 'computer',
   recordings: 'computer',
+  'resource-history': 'computer',
   'resource-traces': 'computer',
   ssh: 'computer',
   'ssh-machines.json': 'computer',
