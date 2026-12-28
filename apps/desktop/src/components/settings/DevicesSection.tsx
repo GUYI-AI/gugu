@@ -56,7 +56,7 @@ import { useDeviceRemoval } from './useDeviceRemoval'
 import { SettingsGroup, SettingsNote, SettingsPage } from './SettingsPrimitives'
 import { DeviceActionsPage } from './DeviceActionsPage'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
-import { withoutCloudComputer } from '../../lib/cloudComputerDevice'
+import { canRemoveDevice, withoutCloudComputer } from '../../lib/cloudComputerDevice'
 import { deviceMachineFor, deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { useDeviceMachineSections } from '../../lib/deviceMachines'
 import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
@@ -562,7 +562,7 @@ function DeviceRow({
   const detailsId = `device-recovery-${device.device_id}`
   const renderRemovalItems = () => {
     const multiple = configurationCount > 1
-    if (!multiple && (configurationCount !== 1 || model.kind === 'this')) return null
+    if (!multiple && (configurationCount !== 1 || !canRemoveDevice(device))) return null
     return <>
       <MenuSeparator />
       <MenuItem key={multiple ? "versions" : "device"} danger icon={<Unplug size={16} />}
@@ -768,7 +768,7 @@ function DeviceRow({
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedDetail.current = null
       }}>
       {bootNotice}
-      {replacedBy && <ReplacedHint by={replacedBy} onRemove={onRemove} />}
+      {replacedBy && canRemoveDevice(device) && <ReplacedHint by={replacedBy} onRemove={onRemove} />}
       {ssh ? <DeviceRecoveryPanel key={device.device_id + recovery} deviceId={device.device_id} state={recovery} name={device.label}
         version={model.version} address={sshAddress} progress={upgradePercent} onDone={closeDetails} listFacts={renderFacts()} /> : <>
         {(update || signedOutText) && <div className="gg-device-update">

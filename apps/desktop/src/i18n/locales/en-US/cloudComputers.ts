@@ -118,14 +118,12 @@ export default {
     "renew": "Renew",
     "renewPrice": "Renew ¥{{price}}",
     "agents": "Agents on it",
+    "recentAgents": "Recently seen agents",
+    "unknownAgents": "The agent list is currently unavailable",
     "noAgents": "None yet",
     "next": "next {{when}}",
     "noAgentsHint": "Choose “Cloud computer” when you create an agent",
-    "machine": "This machine",
-    "deleteTitle": "Delete this cloud computer",
-    "deleteHint": "No refund. You can reopen an empty one for free until it expires",
-    "deleteHintExpired": "Its files are deleted too",
-    "delete": "Delete"
+    "machine": "This machine"
   },
   "lost": {
     "youCan": "You can",
@@ -160,16 +158,6 @@ export default {
     "oldGone": "Your old files do not come back",
     "oldDeleted": "They were deleted with the old one",
     "reopen": "Reopen for free"
-  },
-  "deleteDialog": {
-    "title": "Delete this cloud computer?",
-    "body": "These are deleted with it and cannot be recovered:",
-    "files": "All files on it",
-    "agents_one": "{{count}} agent",
-    "agents_other": "{{count}} agents",
-    "schedules_one": "{{count}} scheduled task",
-    "schedules_other": "{{count}} scheduled tasks",
-    "note": "No refund. Until {{date}} you can reopen an empty one for free."
   },
   "buyPage": {
     "title": "Buy a cloud computer",

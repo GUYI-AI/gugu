@@ -1,16 +1,15 @@
-// 管理:醒没醒、时长和到期、上面的智能体、删除;以及挡在前面的事(收回、到期、积分用完、叫不醒)怎么办。
-import { useState, type ReactNode } from 'react'
+// 管理:醒没醒、时长和到期、上面的智能体;以及挡在前面的事(收回、到期、积分用完、叫不醒)怎么办。
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
-import { AskSheet, AskText } from '@/components/ui/Ask'
 import { Progress } from '@/components/ui/Progress'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { formatCalendarDay, formatRelativeTime } from '@/i18n/format'
-import { deleteCloudComputer, provisionCloudComputer, sleepCloudComputer, type CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
+import { provisionCloudComputer, sleepCloudComputer, type CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
 import { formatCredits } from '@/lib/billing'
 import { wakeCloudComputer } from '@/lib/devices/cloudComputer'
 import { useSpendingPower } from '@/lib/billing/useSpendingPower'
-import { ArrowUpRight, ChevronRight, Files, SquareTerminal, CalendarClock } from '@/lib/icons'
+import { ArrowUpRight, ChevronRight } from '@/lib/icons'
 import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { openDashboard } from '@/lib/session/openDashboard'
 import { useAuth } from '@/store/auth'
@@ -150,45 +149,13 @@ function useFoot({ trouble, planId }: ComputerView, price: number | undefined, o
   }
 }
 
-function DeleteDialog({ agents, until, onClose, onDeleted }: {
-  agents: AgentOnComputer[]
-  /** 到这天前删了还能免费重开;null = 已经到期。 */
-  until: string | null
-  onClose: () => void
-  onDeleted: () => void
-}) {
-  const { t } = useTranslation('cloudComputers')
-  const { busy, run } = useAction()
-  const schedules = agents.reduce((count, agent) => count + (agent.schedule?.count ?? 0), 0)
-  return (
-    <AskSheet
-      onClose={onClose}
-      zIndex="var(--z-settings-modal)"
-      testId="cloud-computer-delete-dialog"
-      title={t('deleteDialog.title')}
-      actions={<>
-        <Button onClick={onClose}>{t('cancel')}</Button>
-        <Button variant="danger" disabled={busy} onClick={() => run(async () => { await deleteCloudComputer(); onDeleted() })}>{t('manage.delete')}</Button>
-      </>}
-    >
-      <AskText>{t('deleteDialog.body')}</AskText>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        <li className="flex items-center gap-2"><Files className="size-4" aria-hidden />{t('deleteDialog.files')}</li>
-        {agents.length > 0 && <li className="flex items-center gap-2"><SquareTerminal className="size-4" aria-hidden />{t('deleteDialog.agents', { count: agents.length })}</li>}
-        {schedules > 0 && <li className="flex items-center gap-2"><CalendarClock className="size-4" aria-hidden />{t('deleteDialog.schedules', { count: schedules })}</li>}
-      </ul>
-      {until && <AskText>{t('deleteDialog.note', { date: day(until) })}</AskText>}
-    </AskSheet>
-  )
-}
-
-function Agents({ agents, onOpen }: { agents: AgentOnComputer[]; onOpen?: (agent: AgentOnComputer) => void }) {
+function Agents({ agents, partial, onOpen }: { agents: AgentOnComputer[]; partial: boolean; onOpen?: (agent: AgentOnComputer) => void }) {
   const { t } = useTranslation('cloudComputers')
   const line = useAgentLine()
   return (
-    <SettingsGroup title={t('manage.agents')}>
+    <SettingsGroup title={t(partial ? 'manage.recentAgents' : 'manage.agents')}>
       {agents.length === 0
-        ? <SettingsRow title={t('manage.noAgents')} description={t('manage.noAgentsHint')} />
+        ? <SettingsRow title={t(partial ? 'manage.unknownAgents' : 'manage.noAgents')} description={partial ? undefined : t('manage.noAgentsHint')} />
         : agents.map((agent) => (
           <SettingsRow key={agent.conversationId} title={agent.title} description={line(agent) ?? undefined}
             onClick={onOpen ? () => onOpen(agent) : undefined}
@@ -201,8 +168,7 @@ function Agents({ agents, onOpen }: { agents: AgentOnComputer[]; onOpen?: (agent
 function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props & { view: ComputerView; period: CloudComputerPeriod }) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords()
-  const [asking, setAsking] = useState(false)
-  const agents = useAgentsOn(data.snapshot.deviceId)
+  const { agents, partial } = useAgentsOn(data.snapshot.deviceId)
   const gone = view.trouble === 'gone'
   const hero = useHero(view, period, data.snapshot.reason)
   const foot = useFoot(view, offerOf(data.billing, view.planId)?.priceCny, onNewAgent)
@@ -215,15 +181,12 @@ function Computer({ data, view, period, onBack, onNewAgent, onOpenAgent }: Props
             <Hours data={data} />
             <Until period={period} gone={gone} />
           </SettingsGroup>
-          <Agents agents={agents} onOpen={onOpenAgent} />
+          <Agents agents={agents} partial={partial} onOpen={onOpenAgent} />
           <SettingsGroup title={t('manage.machine')}>
             <SettingsRow title={words.name(view.planId)} description={words.spec(period)} />
-            <SettingsRow title={t('manage.deleteTitle')} description={t(gone ? 'manage.deleteHintExpired' : 'manage.deleteHint')}
-              control={<Button size="sm" variant="ghost" onClick={() => setAsking(true)} data-testid="cloud-computer-delete">{t('manage.delete')}</Button>} />
           </SettingsGroup>
         </>
       )}
-      {asking && <DeleteDialog agents={agents} until={gone ? null : period.endsAt} onClose={() => setAsking(false)} onDeleted={() => { setAsking(false); onBack() }} />}
     </Page>
   )
 }

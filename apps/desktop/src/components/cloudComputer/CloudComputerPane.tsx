@@ -5,7 +5,7 @@ import { ReadFailed } from '@/components/ui/ReadFailed'
 import { Unknown } from '@/components/ui/Unknown'
 import { cloudComputerUsage, useCloudComputerUsage, useMyCloudComputer, usePayingCloudComputer } from '@/lib/billing/myCloudComputer'
 import { cloudComputer, useCloudComputer } from '@/lib/devices/cloudComputer'
-import { retryOf, valueOf } from '@/lib/replica'
+import { refreshFailure, retryOf, valueOf } from '@/lib/replica'
 import { messageForUser } from '@/lib/userFacingError'
 import '@/i18n/registerCloudComputersCatalog'
 import type { AgentOnComputer } from './agents'
@@ -56,12 +56,13 @@ export function CloudComputerPane({ onNewAgent, onOpenAgent }: Props) {
   // 时长同理:刚交到手上那一刻读到的还是空的,进它那一页时再问一次。
   useEffect(() => { if (page === 'mine') void cloudComputerUsage.refresh() }, [page])
 
-  const failed = billingReading.state === 'error' ? billingReading : cloudReading.state === 'error' ? cloudReading : null
+  const failed = refreshFailure(billingReading) ? billingReading : refreshFailure(cloudReading) ? cloudReading : null
+  const error = failed && refreshFailure(failed)
   const notOpen = cloud?.available === false
   if (failed || notOpen) {
     return (
       <div className="p-4">
-        <ReadFailed kind="page" message={t('loadFailed')} advice={failed ? messageForUser(failed.error) : undefined}
+        <ReadFailed kind="page" message={t('loadFailed')} advice={error ? messageForUser(error) : undefined}
           onRetry={(failed && retryOf(failed)) ?? (() => cloudComputer.refresh())} />
       </div>
     )
@@ -73,7 +74,7 @@ export function CloudComputerPane({ onNewAgent, onOpenAgent }: Props) {
   const list = () => setPage('list')
   const newAgent = onNewAgent && snapshot.deviceId ? (prompt?: string) => onNewAgent(snapshot.deviceId!, prompt) : undefined
 
-  if (page === 'buy') return <BuyPage billing={billing} onBack={list} onPaying={() => setPage('mine')} />
+  if (page === 'buy' && billing.onSale.length > 0) return <BuyPage billing={billing} onBack={list} onPaying={() => setPage('mine')} />
   if (page === 'mine' && view.kind !== 'none') {
     return <Mine data={data} onBack={list} onBuy={() => setPage('buy')} onNewAgent={newAgent} onOpenAgent={onOpenAgent} />
   }

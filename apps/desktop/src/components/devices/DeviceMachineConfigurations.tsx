@@ -5,6 +5,7 @@ import { deviceVersionLabel } from '../../lib/devices/deviceVersionLabel'
 import { formatRelativeTime } from '@/lib/relativeTime'
 import { SettingsGroup, SettingsRow } from '../settings/SettingsPrimitives'
 import { Check } from '@/lib/icons'
+import { canRemoveDevice } from '../../lib/cloudComputerDevice'
 import { Button } from '../ui/Button'
 
 export type DeviceConfigurationActions = { remove: (device: Device) => void; uninstall: (device: Device) => void; canUninstall: (device: Device) => boolean }
@@ -22,7 +23,7 @@ export function DeviceMachineConfigurations({ devices = [], actions, selectedDev
         aria-pressed={onSelect ? device.device_id === selectedDeviceId : undefined}
         data-selected={onSelect && device.device_id === selectedDeviceId || undefined}
         control={onSelect && device.device_id === selectedDeviceId ? <Check size={16} aria-hidden="true" /> : undefined} description={[deviceVersionLabel(device.tier, t), status, device.capabilities.app_version].filter(Boolean).join(metadataSeparator())}
-      />{actions && !device.is_current_device ? <div className="flex flex-wrap justify-end gap-2 px-4 pb-3">
+      />{actions && canRemoveDevice(device) ? <div className="flex flex-wrap justify-end gap-2 px-4 pb-3">
           <Button variant="ghost" size="sm" data-testid={`device-configuration-remove-${device.device_id}`} onClick={() => actions.remove(device)}>{t('devices.remove.version.confirm')}</Button>
           {actions.canUninstall(device) && <Button variant="ghost" size="sm" data-testid={`device-configuration-uninstall-${device.device_id}`} onClick={() => actions.uninstall(device)}>{t('devices.menu.uninstall')}</Button>}
         </div> : null}</div>

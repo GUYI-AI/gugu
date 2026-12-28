@@ -44,6 +44,7 @@ import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirec
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { connectionStateOf } from '@/components/connection/connectionState'
+import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
 import { CloudWakeAction } from '../../components/session-watch/CloudWakeAction'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
 import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
@@ -645,7 +646,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     </span>
   ) : null
 
-  const actions = <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+  const actions = <CloudWakeAction credit={wakeCredit} final={!!wakeIssue && !cloudComputerRetryHelps(wakeIssue.kind)} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
   const targetBusy = creating || (submittedAttempt !== null && !otherGroupAttempt)
   const controls = <>
     {errorNotice}

@@ -333,7 +333,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
   const wakeMachine = useCallback(() => { if (machine) void remoteHostsStore.wakeCloudComputer(machine); }, [machine]);
   const cloudTrouble = useCloudComputerTalk(machine, {
-    wakeFailed: !!machine && remoteHostsStore.wakeFailure(machine) !== null,
+    wakeFailed: machine ? remoteHostsStore.wakeFailure(machine) : null,
     wake: wakeMachine,
     manage: () => openAppsLocation({ tab: 'computer' }),
   });

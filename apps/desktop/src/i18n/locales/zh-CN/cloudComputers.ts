@@ -118,14 +118,12 @@ export default {
     "renew": "续费",
     "renewPrice": "续费 ¥{{price}}",
     "agents": "上面的智能体",
+    "recentAgents": "最近看到的智能体",
+    "unknownAgents": "暂时无法确认这台机器上的智能体",
     "noAgents": "还没有",
     "next": "下次 {{when}}",
     "noAgentsHint": "新建智能体时选「云电脑」就行",
-    "machine": "这台机器",
-    "deleteTitle": "删除这台云电脑",
-    "deleteHint": "不退钱，到期前可以免费重开一台空的",
-    "deleteHintExpired": "上面的文件会一起删掉",
-    "delete": "删除"
+    "machine": "这台机器"
   },
   "lost": {
     "youCan": "你可以",
@@ -160,16 +158,6 @@ export default {
     "oldGone": "原来的文件不会回来",
     "oldDeleted": "删除的时候已经一起删掉了",
     "reopen": "免费重开"
-  },
-  "deleteDialog": {
-    "title": "删除这台云电脑？",
-    "body": "下面这些会一并删除，且无法恢复：",
-    "files": "上面的全部文件",
-    "agents_one": "{{count}} 个智能体",
-    "agents_other": "{{count}} 个智能体",
-    "schedules_one": "{{count}} 个定时任务",
-    "schedules_other": "{{count}} 个定时任务",
-    "note": "不退钱。{{date}} 前可以免费重开一台空的。"
   },
   "buyPage": {
     "title": "购买云电脑",

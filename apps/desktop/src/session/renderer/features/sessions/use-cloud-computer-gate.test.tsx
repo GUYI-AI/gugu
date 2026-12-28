@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => ({
   connection: 'asleep' as string,
-  cloudHost: true,
+  cloudHost: true, bought: false,
   failure: { reason: 'timeout', code: null as string | null, message: 'x' },
   provisionSession: vi.fn(async () => {}),
   mountProject: vi.fn(async () => {}),
@@ -15,7 +15,7 @@ const env = vi.hoisted(() => ({
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
   remoteHostsStore: {
     connectionState: () => env.connection,
-    device: () => ({ label: '云电脑', cloudComputerHost: env.cloudHost }),
+    device: () => ({ label: '云电脑', cloudComputerHost: env.cloudHost, cloudComputerBought: env.bought }),
     wakeFailure: () => env.failure,
   },
 }));
@@ -36,7 +36,7 @@ let root: Root;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   env.connection = 'asleep';
-  env.cloudHost = true;
+  env.cloudHost = true; env.bought = false;
   env.failure = { reason: 'timeout', code: null, message: 'x' };
   env.provisionSession.mockClear();
   env.mountProject.mockClear();
@@ -63,6 +63,15 @@ describe('useCloudComputerGate', () => {
     env.connection = 'connected';
     act(() => root.render(createElement(Probe, { kind: 'ready' })));
     expect(seen).toBeNull();
+  });
+
+  it('keeps the actual credit refusal for a purchased machine without hiding it as an assistant host', () => {
+    env.connection = 'offline';
+    env.cloudHost = false;
+    env.bought = true;
+    env.failure = { reason: 'refused', code: 'credits_exhausted', message: 'provider-only detail' };
+    act(() => root.render(createElement(Probe, { kind: 'provision-error' })));
+    expect(seen).toMatchObject({ deviceId: 'cloud', failure: env.failure });
   });
 
   it('does not report an offline wake quota for another kind of failure or a regular machine', () => {

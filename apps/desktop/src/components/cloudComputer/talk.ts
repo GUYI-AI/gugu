@@ -10,7 +10,7 @@ import { useReplica, valueOf } from '@/lib/replica'
 import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { openDashboard } from '@/lib/session/openDashboard'
 import '@/i18n/registerCloudComputersCatalog'
-import { cloudComputerView, type CloudComputerTrouble } from './view'
+import { cloudComputerView, wakeTrouble, type CloudComputerTrouble } from './view'
 import { day } from './words'
 
 export type CloudComputerTalk = {
@@ -73,12 +73,12 @@ function useWakeWhenPaid(deviceId: string | null, told: CloudComputerTrouble | n
  * `deviceId` 这条对话所在的机器;不是买来的那台云电脑 = null。
  * `wakeFailed`:这一端叫它没叫醒;`wake` 再叫一次。`manage` 去它那一页(换一台、退款);没有这条路的端不给。
  */
-export function useCloudComputerTalk(deviceId: string | null, { wakeFailed, wake, manage }: Ways & { wakeFailed: boolean }): CloudComputerTalk | null {
+export function useCloudComputerTalk(deviceId: string | null, { wakeFailed, wake, manage }: Ways & { wakeFailed: false | { code: string | null } | null }): CloudComputerTalk | null {
   const { t } = useTranslation('cloudComputers')
   const held = useBought(deviceId)
   const told = held?.view.trouble ?? null
   useWakeWhenPaid(deviceId, told, wake)
   if (!held) return null
-  const trouble = told ?? (wakeFailed ? 'wakefail' : null)
+  const trouble = told ?? (wakeFailed ? wakeTrouble(wakeFailed.code) ?? 'wakefail' : null)
   return trouble ? troubleTalk(t, trouble, held, { wake, manage }) : null
 }

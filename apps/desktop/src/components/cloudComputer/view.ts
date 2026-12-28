@@ -1,6 +1,6 @@
 // 云电脑两页此刻该画什么:账单库说买没买(lib/billing/myCloudComputer),管家说那台机器怎么样(/state)。
 // 每一页都只读这一个结果,列表、详情、交付页说的话因此总对得上。
-import type { CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
+import { cloudComputerFailureKindOf, cloudComputerRetryHelps, type CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import type { CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
 
 /** 挡在用户面前的事,最要紧的在前。 */
@@ -15,8 +15,14 @@ export type CloudComputerView =
   | { kind: 'spare'; planId: string }
   | { kind: 'computer'; planId: string; trouble: CloudComputerTrouble | null; power: 'awake' | 'asleep' | 'waking' }
 
-/** 账号或钱的事:叫不醒,也不是用户在这里能办的。 */
-const BLOCKING = new Set(['refund_pending', 'account_banned', 'account_unsupported'])
+/** The wake response can be newer than both the account and the controller snapshot. */
+export function wakeTrouble(code: string | null): CloudComputerTrouble | null {
+  if (!code) return null
+  if (code === 'computer_lost') return 'lost'
+  if (code === 'expired') return 'gone'
+  if (code === 'credits_exhausted') return 'out'
+  return cloudComputerRetryHelps(cloudComputerFailureKindOf({ code })) ? null : 'blocked'
+}
 
 export function cloudComputerView(mine: CloudComputerPeriod | null, snapshot: CloudComputerSnapshot, paying: string | null): CloudComputerView {
   // 退掉的、到期而什么都没留下的,都当没有。
@@ -42,7 +48,5 @@ function delivered(mine: CloudComputerPeriod, snapshot: CloudComputerSnapshot): 
   // 重开、换机也是一次交付,走同一页。
   if (snapshot.state === 'provisioning') return { kind: 'delivering', planId, failed: false }
   if (snapshot.state === 'error' && snapshot.progress) return { kind: 'delivering', planId, failed: true }
-  if (snapshot.reason === 'credits_exhausted') return computer('out')
-  if (snapshot.reason && BLOCKING.has(snapshot.reason)) return computer('blocked')
-  return computer(snapshot.state === 'error' ? 'wakefail' : null)
+  return computer(wakeTrouble(snapshot.reason ?? null) ?? (snapshot.state === 'error' ? 'wakefail' : null))
 }

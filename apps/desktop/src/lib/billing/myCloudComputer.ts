@@ -173,8 +173,3 @@ export async function sleepCloudComputer(): Promise<void> {
   await client().sleep()
   await changed()
 }
-
-export async function deleteCloudComputer(): Promise<void> {
-  await client().remove()
-  await changed()
-}

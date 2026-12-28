@@ -161,13 +161,14 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const computersTab = useCloudComputersTab();
   // Where on the Apps page (apps-location): the tab, the open App page; changes go through apps-location.
   const location = currentAppsLocation();
-  const tab = location.tab;
+  // A remembered tab can disappear when the last offer is withdrawn.
+  const tab = location.tab === 'computer' && !computersTab ? 'agents' : location.tab;
   const installedPlace = installedPlaceOf(location);
   // Kept across the tabs: the forge sends people to the skill market and they come back to what they had picked.
   const [forging, setForging] = useState<Forging | null>(null);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
-    if (next === tab) return;
+    if (next === location.tab) return;
     moveAppsLocation((place) => {
       // The Installed place the tabs share.
       const carried = installedPlaceOf(place);

@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import type { CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import type { CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
-import { cloudComputerView } from '@/components/cloudComputer/view'
+import { canRemoveDevice, withoutCloudComputer } from '@/lib/cloudComputerDevice'
+import { cloudComputerView, wakeTrouble } from '@/components/cloudComputer/view'
 
 const period = (state: CloudComputerPeriod['state'], extra: Partial<CloudComputerPeriod> = {}): CloudComputerPeriod => ({
   planId: 'standard', cpuCores: 2, memoryGb: 4, diskGb: 12, state, endsAt: null, filesUntil: null, canReopen: false, ...extra,
@@ -38,4 +39,25 @@ describe('cloudComputerView', () => {
   it('offers reopening a deleted one while paid time is left', () => {
     expect(cloudComputerView(period('active', { canReopen: true }), at('none'), null).kind).toBe('spare')
   })
+})
+
+describe('a purchased machine stays under cloud management', () => {
+  it('lists it as a selectable machine but never as an ordinary removal target', () => {
+    const bought = { device_id: 'paid', cloud_computer_bought: true as const }
+    const other = { device_id: 'other', is_current_device: false }
+    expect(withoutCloudComputer([bought, other], 'paid')).toEqual([bought, other])
+    expect(withoutCloudComputer([{ device_id: 'assistant' }, other], 'assistant')).toEqual([other])
+    expect(canRemoveDevice(bought)).toBe(false)
+    expect(canRemoveDevice(other)).toBe(true)
+    expect(canRemoveDevice({ is_current_device: true })).toBe(false)
+  })
+
+  it.each(['expired', 'computer_lost', 'refund_due', 'refund_pending', 'account_banned', 'account_unsupported'])(
+    'does not turn a terminal %s response into a retry on a stale active bill', reason => {
+      const trouble = wakeTrouble(reason)
+      expect(trouble).toBeTruthy()
+      expect(trouble).not.toBe('wakefail')
+      expect(cloudComputerView(period('active'), at('error', { reason }), null)).toMatchObject({ kind: 'computer', trouble })
+    },
+  )
 })

@@ -43,7 +43,7 @@ interface Props {
 }
 
 export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, showMarketTabs, installedOpen, onCloseInstalled, onCreateAgent }: Props) {
-  const [area, setArea] = useState(initialArea)
+  const [choice, setArea] = useState(initialArea)
   const [requestedApp, setRequestedApp] = useState(() => appDetail ? { link: appDetail, installed: true } : undefined)
   useEffect(() => { if (appDetail) setRequestedApp({ link: appDetail, installed: true }) }, [appDetail])
   const { devices, phones } = useDevicesStore()
@@ -55,6 +55,7 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
     return { desktopDevices, thisPhone: endpoints.find(device => device.is_current_device && isPhoneDevice(device)) ?? null }
   }, [devices, phones, homeId])
   const computersTab = useCloudComputersTab()
+  const area = choice === 'computer' && !computersTab ? 'agents' : choice
   const areas: readonly Area[] = computersTab ? [...AREAS, 'computer'] : AREAS
   const catalogHost = desktopDevices.find(device => device.is_online) ?? desktopDevices[0] ?? null
   return <QueryClientProvider client={queryClient}>

@@ -17,3 +17,8 @@ export function isCloudComputer(device: CloudComputerRow, cloudDeviceId: string 
 export function withoutCloudComputer<T extends CloudComputerRow>(devices: readonly T[], cloudDeviceId: string | null): T[] {
   return devices.filter((device) => !isCloudComputer(device, cloudDeviceId))
 }
+
+/** Removing a device also removes its agents. Purchased machines belong to the cloud controller. */
+export function canRemoveDevice(device: Pick<Device, 'cloud_computer_bought' | 'is_current_device'>): boolean {
+  return !device.is_current_device && !device.cloud_computer_bought
+}

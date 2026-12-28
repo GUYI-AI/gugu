@@ -8,8 +8,11 @@ export function useAgentsOn(deviceId: string | null) {
   usePhoneSessionDirectory()
   const directory = useSyncExternalStore(subscribeDeviceSessions, liveDeviceSessions)
   const device = useDirectoryDevices().find((one) => one.device_id === deviceId)
-  const sessions = device ? deviceSessionsOf(device, directory).sessions : []
-  return sessions.filter((session) => session.agent && !session.parentConversationId)
+  const result = device && deviceSessionsOf(device, directory)
+  return {
+    agents: (result?.sessions ?? []).filter(session => session.agent && !session.parentConversationId),
+    partial: !result || !result.hostOnline || result.loading || result.cached || !!result.error,
+  }
 }
 
-export type AgentOnComputer = ReturnType<typeof useAgentsOn>[number]
+export type AgentOnComputer = ReturnType<typeof useAgentsOn>['agents'][number]
