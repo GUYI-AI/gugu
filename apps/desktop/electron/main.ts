@@ -782,6 +782,7 @@ registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: ()
 const {
   remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
 } = installDesktopFileHost({
+  macHelper: () => deviceActionsRuntime().macHelper(),
   readAuth,
   requireAuth,
   accountProcessDevice: accountProcessHost?.deviceId,
