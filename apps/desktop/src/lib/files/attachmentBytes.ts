@@ -176,26 +176,46 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
   if (variant === 'thumb') return readAttachmentThumbnail(source, metadata, onLink)
   // @@@local-first: bytes already known are shown without waiting for the server; only what is not here is authorized and
   // fetched.
+  const signal = variant === 'shown' ? fileReadSignal() : undefined
   const known = metadata?.status === 'ready' ? metadata.revision : await knownFile(source)
-  const here = known ? await bytesHere(known, variant, progress) : null
+  const here = known ? await (joinShown(known, signal, progress, onLink) ?? keptBytes(known)) : null
+  signal?.throwIfAborted()
   if (here) {
     if (source.kind === 'item') confirmKnownFile(source, known!)
     return here
   }
-  // A preview's progress is also told to previews of the same bytes that join this read (shownReads).
-  let key: string | null = null
-  const told: FileProgress | undefined = variant === 'shown' ? (...at) => { progress?.(...at); if (key) shownProgress.tell(key, ...at) } : progress
+  // Keep reports with this attempt. A disposed handle can still speak after a retry of the same bytes.
+  const reports: ShownProgress | undefined = signal ? { signal, listeners: new Set(progress ? [progress] : []) } : undefined
+  const told: FileProgress | undefined = reports ? (...at) => {
+    if (reports.signal.aborted) return
+    reports.latest = at
+    reports.listeners.forEach(listener => listener(...at))
+  } : progress
   const file = await resolveAttachment(source, { exactStickerSha: exactSha, ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(known ? { lastKnown: known } : {}) })
   if (file.status !== 'ready') return file
-  onLink?.(file.revision)
-  key = file.revision.sha256 === null ? null : fullKey(file.reader.accountId, file.revision.sha256)
-  // A preview of these bytes may have begun reading since.
-  const found = await bytesHere(file.revision, variant, progress)
-  if (found) {
-    await file.dispose()
-    await rememberFile(source, file.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))
-    return found
-  }
+  return readResolvedBytes(source, file, reports, progress, onLink)
+}
+
+/** Join a preview if possible. Only the owner keeps its handle open to read the file. */
+async function readResolvedBytes(source: AttachmentSource, file: FileHandle, reports?: ShownProgress, progress?: FileProgress, onLink?: (link: FileRevision) => void): Promise<ReadBytes> {
+  const signal = reports?.signal
+  const key = file.revision.sha256 === null ? null : fullKey(file.reader.accountId, file.revision.sha256)
+  let opening = false
+  try {
+    signal?.throwIfAborted()
+    onLink?.(file.revision)
+    // Another preview can start during either lookup. No await between the last miss and holdShown.
+    const found = joinShown(file.revision, signal, progress) ?? await keptBytes(file.revision) ?? joinShown(file.revision, signal, progress)
+    if (found) {
+      reports?.listeners.clear()
+      const bytes = await found
+      signal?.throwIfAborted()
+      await rememberFile(source, file.revision, true).catch((error: unknown) => log.warn({ error }, 'file not remembered'))
+      return bytes
+    }
+    signal?.throwIfAborted()
+    opening = true
+  } finally { if (!opening) await file.dispose() }
   // Bytes can display before acknowledgement. Only accepted reads are kept on the web, where there is no desktop main.
   const read = shownFileBlob(file).then(({ blob, acknowledged }) => ({
     blob,
@@ -213,9 +233,9 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
       throw error
     }),
   }))
-  if (key && variant === 'shown') holdShown(key, read)
+  if (key && reports) holdShown(key, read, reports)
   const { blob, acknowledged } = await read
-  if (variant === 'shown') return { status: 'ready', blob, link: file.revision, acknowledged }
+  if (reports) return { status: 'ready', blob, link: file.revision, acknowledged }
   void acknowledged.catch(() => undefined)
   return { status: 'ready', blob, link: file.revision }
 }
@@ -250,22 +270,29 @@ async function readAttachmentThumbnail(source: AttachmentSource, metadata?: File
   } finally { await preview.dispose() }
 }
 
-/**
- * These bytes already read: a preview's read of them in this run (finished, or on its way: joined with its
- * progress), else, where there is no main process, the copy the page kept. This machine's disk is the resolver's (`here`).
- */
-async function bytesHere(revision: FileRevision, variant: AttachmentVariant | 'shown', progress?: FileProgress): Promise<ReadBytes | null> {
-  if (!revision.sha256) return null
+/** One synchronous lookup: a miss allows the caller to publish its own read in the same turn. */
+function joinShown(revision: FileRevision, signal: AbortSignal | undefined, progress?: FileProgress, onLink?: (link: FileRevision) => void) {
+  signal?.throwIfAborted()
+  if (!signal || !revision.sha256) return
   const key = fullKey(fileReader().accountId, revision.sha256)
-  const held = variant === 'shown' ? shownReads.get(key) : undefined
-  if (held) {
-    const stop = progress ? shownProgress.listen(key, progress) : () => undefined
-    try {
-      const { blob, acknowledged } = await held.read
-      touchShown(key)
-      return { status: 'ready', blob, link: revision, acknowledged }
-    } finally { stop() }
+  const held = shownReads.get(key)
+  if (!held || held.reports?.signal.aborted) return
+  const reports = held.reports
+  if (reports) {
+    onLink?.(revision)
+    if (progress) {
+      if (reports.latest) progress(...reports.latest)
+      reports.listeners.add(progress)
+    }
   }
+  return held.read.then(({ blob, acknowledged }) => {
+    if (shownReads.get(key) === held) touchShown(key)
+    return { status: 'ready' as const, blob, link: revision, acknowledged }
+  })
+}
+
+async function keptBytes(revision: FileRevision): Promise<ReadBytes | null> {
+  if (!revision.sha256) return null
   const blob = await keptAttachmentCopy(revision.sha256, revision.content_type)
   return blob ? { status: 'ready', blob, link: revision } : null
 }
@@ -279,19 +306,25 @@ async function bytesHere(revision: FileRevision, variant: AttachmentVariant | 's
  */
 export const SHOWN_KEEP_BYTES = 32 * 1024 ** 2
 type ShownRead = { blob: Blob; acknowledged: Promise<void> }
-const shownReads = new Map<string, { read: Promise<ShownRead>; size?: number }>()
-const shownProgress = listeners<Parameters<FileProgress>>()
-onAccountChange(() => shownReads.clear())
-function holdShown(key: string, read: Promise<ShownRead>) {
-  const entry: { read: Promise<ShownRead>; size?: number } = { read }
+type ShownProgress = { signal: AbortSignal; listeners: Set<FileProgress>; latest?: Parameters<FileProgress> }
+type ShownEntry = { read: Promise<ShownRead>; reports?: ShownProgress; size?: number }
+const shownReads = new Map<string, ShownEntry>()
+onAccountChange(() => {
+  for (const entry of shownReads.values()) entry.reports?.listeners.clear()
+  shownReads.clear()
+})
+function holdShown(key: string, read: Promise<ShownRead>, reports: ShownProgress) {
+  const entry: ShownEntry = { read, reports }
   shownReads.set(key, entry)
   const drop = () => { if (shownReads.get(key) === entry) shownReads.delete(key) }
+  const finish = () => { reports.listeners.clear(); delete entry.reports }
   read.then(({ blob, acknowledged }) => {
+    finish()
     acknowledged.catch(drop)
     if (shownReads.get(key) !== entry) return
     entry.size = blob.size
     touchShown(key)
-  }, drop)
+  }, () => { finish(); drop() })
 }
 /** The most recently opened last; past SHOWN_KEEP_BYTES the oldest read ones go (a read on its way stays). */
 function touchShown(key: string) {
@@ -349,10 +382,7 @@ export async function sessionThumb(source: AttachmentSource, metadata?: FileMeta
   return bytes
 }
 
-/**
- * What a read says while it is on its way (a thumbnail's link, a preview's progress) goes to every surface showing that
- * source or bytes, each listening while it is mounted: the read itself is shared by all of them.
- */
+/** A thumbnail's link goes to each mounted surface showing that source. */
 function listeners<T extends unknown[]>() {
   const sets = new Map<string, Set<(...args: T) => void>>()
   return {
