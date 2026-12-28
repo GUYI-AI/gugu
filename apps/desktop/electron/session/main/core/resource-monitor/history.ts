@@ -1,12 +1,45 @@
 import Database from 'better-sqlite3';
-import { sqlite } from '@main/db/client';
+import { app } from 'electron';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { dataPath } from '@gugu/core/local/state/localData';
+import { openPhysicalDatabase } from '@main/db/physical-connection';
 import { RESOURCE_HISTORY_LIMITS, RESOURCE_RECENT_WINDOW_MS, resourceTotals, type ResourceHistory, type ResourcePageSummary, type ResourcePoint, type ResourceSnapshot } from '@shared/resource-monitor';
 
 const POINT_COLUMNS = 'id,timestamp,cpu,memory,run_id AS runId,long_frames AS longFrames,slow_interactions AS slowInteractions,style_layout_ms AS styleLayoutMs,page_interval_ms AS pageIntervalMs';
 
 /** Local bounded history; SQLite reuses deleted pages. No timer or whole-history memory cache. */
 export class ResourceHistoryStore {
-  constructor(private readonly connection: Database.Database, private readonly limits = RESOURCE_HISTORY_LIMITS) {}
+  private db?: Database.Database;
+  constructor(private readonly userData: () => string, private readonly limits = RESOURCE_HISTORY_LIMITS) {}
+
+  // @@@window-history - One sampler measures the whole desktop. The window owns no account session database.
+  // Resolve userData on first use, after startup has selected the window's profile.
+  private get connection(): Database.Database {
+    if (this.db) return this.db;
+    const directory = dataPath(this.userData(), 'resource-history');
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const db = openPhysicalDatabase(join(directory, 'history.sqlite'));
+    try {
+      db.pragma('journal_mode = WAL');
+      db.exec(`CREATE TABLE IF NOT EXISTS resource_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp INTEGER NOT NULL, run_id TEXT NOT NULL,
+        cpu REAL, memory INTEGER, bytes INTEGER NOT NULL, snapshot TEXT NOT NULL,
+        long_frames INTEGER, slow_interactions INTEGER, style_layout_ms REAL, page_interval_ms INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_resource_history_timestamp_bytes ON resource_history(timestamp, bytes);`);
+      this.db = db;
+      return db;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }
+
+  close(): void {
+    this.db?.close();
+    this.db = undefined;
+  }
 
   append(snapshot: ResourceSnapshot): number {
     const json = JSON.stringify(snapshot);
@@ -86,4 +119,4 @@ export class ResourceHistoryStore {
     } finally { reader.close(); }
   }
 }
-export const resourceHistory = new ResourceHistoryStore(sqlite);
+export const resourceHistory = new ResourceHistoryStore(() => app.getPath('userData'));
