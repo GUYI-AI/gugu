@@ -3,7 +3,7 @@ import { copyFile, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promis
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { and, eq, ne } from 'drizzle-orm';
-import { canonicalPath, localPath, type CanonicalPath } from '@gugu/session-core/files';
+import { canonicalPath, type CanonicalPath } from '@gugu/session-core/files';
 import { db, type AppDb, type DrizzleTx } from '@main/db/client';
 import { projects, workspaces } from '@main/db/schema';
 import { KV } from '@main/db/kv';
@@ -18,9 +18,6 @@ import type { OpenedOutput } from '@gugu/session-core/acp/client';
  * rewritten once into it, so nothing past them ever compares two spellings of one folder. An App's source the account has a
  * copy of now is the copy (moved-paths.ts). The link itself stays on disk:
  * paths outside these records (an old chat's file link, a tool's history) still open through it.
- *
- * Only aliases Gugu made are followed: any other link may have taken a folder's place since it was recorded, and the
- * record keeps naming the folder, not where that link leads (sandbox-plan.ts refuses such a folder).
  *
  * Recorded before it is changed (`file`): what each row was, for a rollback. Idempotent: a row already canonical is left.
  * A row whose canonical spelling another row already holds is left as it is and said (`conflicts`): two records of one
@@ -38,24 +35,13 @@ function readRecord(file: string): CanonicalPathMigrationRecord {
   return parsed;
 }
 
-/** A server's `accounts/<id>` is its link to `account` (server-boot.cjs): what was recorded through it is in `account`. */
-function pastAccountLink(value: string): string {
-  const home = process.env.GUGU_SERVER_HOME;
-  if (!home) return value;
-  for (const spelled of [path.resolve(home), canonicalPath(home)]) {
-    const [links, id, ...inside] = path.relative(spelled, value).split(path.sep);
-    if (links === 'accounts' && id) return path.join(canonicalPath(home), 'account', ...inside);
-  }
-  return value;
-}
-
-function currentPath(value: string): CanonicalPath | null {
-  if (!path.isAbsolute(value)) return null;
-  const spelled = pastAccountLink(path.resolve(localPath(value)));
-  const moved = newPlaceOf(spelled), real = canonicalPath(moved);
-  // Where Gugu moved nothing, the folder must be where its record says: a different real path is a link on the way.
-  return moved !== spelled || real === spelled ? real : null;
-}
+const canonicalOrNull = (value: string): CanonicalPath | null => {
+  try { return canonicalPath(value); } catch { return null; }
+};
+const currentPath = (value: string): CanonicalPath | null => {
+  const known = canonicalOrNull(value);
+  return known && canonicalOrNull(newPlaceOf(known));
+};
 
 type CanonicalPathMigration = {
   moved: CanonicalPathMigrationRecord['moved'];
