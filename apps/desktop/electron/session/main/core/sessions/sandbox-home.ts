@@ -2,7 +2,6 @@ import { cp, lstat, mkdir, readdir, rm, symlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
 import { homePath } from '@gugu/core/local/state/localData';
-import { PROJECT_CONFIG_FILE_NAMES } from '@shared/core/project-settings/project-settings';
 
 /**
  * @@@sandbox-home - every sandboxed session has a config folder of its own, for its engine's settings, state and records.
@@ -13,9 +12,6 @@ export function sandboxFolder(sessionId: string): string {
   if (!/^[\w-]+$/.test(sessionId)) throw new Error(`Not a session id: ${sessionId}`);
   return homePath(resolveGuguHome(process.env), 'sandbox-homes', sessionId);
 }
-
-/** What a sandbox may not write in its project: Gugu runs the scripts these name outside it. */
-export const sandboxDenyWrite = (project: string): string[] => PROJECT_CONFIG_FILE_NAMES.map((name) => join(project, name));
 
 /** The config folder of this sandboxed session's engine. */
 export const sandboxConfigRoot = (sessionId: string): string => join(sandboxFolder(sessionId), 'config');

@@ -1,5 +1,5 @@
-// Wire session bridges and shared MCP, then start the device runtime with the current desktop or server host.
-import type { BrowserWindow } from 'electron'
+// Wire session bridges and shared MCP, then start the device runtime: in an account's process or a server, never in the
+// desktop window, whose accounts run in processes of their own.
 import {
   createDeviceRuntimeHostLoop,
   type DeviceCapabilities,
@@ -39,10 +39,6 @@ interface DeviceRuntimeStartDeps {
   SERVER_MODE: boolean
   /** main.ts `const ACCOUNT_HELD`. */
   ACCOUNT_HELD: boolean
-  /** Account processes are on (@@@account-processes): each account's process is its device, so the window runs none. */
-  accountProcessesOwnDevice: boolean
-  /** main.ts `let mainWindow`: read on entry and again at the end, as before. */
-  mainWindow: () => BrowserWindow | null
   /** The sign-in itself (foundation/account.ts `signedIn`): this runtime also sees to a change of account. */
   signedInProvider: () => RuntimeAuthProvider
   anotherAccount: (accountId: string) => boolean
@@ -54,15 +50,14 @@ interface DeviceRuntimeStartDeps {
   signedInMcpServerFor: (grantKey: string, subjectId: string, name: string) => Promise<{ url: string; headers: Record<string, string> }>
   /** main.ts `const integrationMcpLogger`. */
   integrationMcpLogger: ReturnType<typeof createLogger>
-  /** main.ts `let deviceRuntimeHost`: created here when still empty, then started now or when the window has loaded. */
+  /** main.ts `let deviceRuntimeHost`: created here when still empty, then started. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
   setDeviceRuntimeHost: (host: DeviceRuntimeHost) => void
   ensureServerTunnelEndpoint: () => void
   /** main.ts `let watchOwnerConnections`: read each time the lease is renewed. */
   watchOwnerConnections: () => (() => void) | null
-  /** main.ts `let desktopClosureBootReady`: read each time the host asks whether an owner may work. */
-  desktopClosureBootReady: () => boolean
-  desktopClosureHost: () => { isPaused: (owner: string) => Promise<boolean> }
+  /** The status lines follow the signed-in account: each time the lease is renewed. */
+  followStatusLines: () => void
   createPrimaryDeviceRpcHandlers: NonNullable<DeviceRpcSubscriptionOptions['createHandlers']>
   /** A reader asked for a file this device keeps (`files.upload`, its payload as the channel delivered it). */
   uploadHeldFile: (request: unknown) => void
@@ -87,16 +82,15 @@ interface DeviceRuntimeStartDeps {
 }
 
 function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
-  if (deps.accountProcessesOwnDevice) return
+  if (!deps.SERVER_MODE) return
   const {
-    SERVER_MODE, ACCOUNT_HELD, mainWindow, signedInProvider, anotherAccount, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
+    ACCOUNT_HELD, signedInProvider, anotherAccount, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, signedInMcpServerFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
-    ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
+    ensureServerTunnelEndpoint, watchOwnerConnections, followStatusLines,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilities, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler, restartForAccount,
   } = deps
-  if (!mainWindow() && !SERVER_MODE) return
   const hostAuthProvider = signedInProvider()
   if (primaryGuguMcpHost() == null) setPrimaryGuguMcpHost(createDesktopGuguMcpHost(stableMcpPersistence('gugu-mcp')))
   // 一个收口:任何一家拿得到咕咕自己那台 MCP,就同样拿得到已连接的集成(见 setSessionIntegrationBridge)。
@@ -116,9 +110,9 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     env: process.env,
     deviceKind: deviceKind(),
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
-    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections()?.() },
+    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections()?.(); followStatusLines() },
     authProvider: hostAuthProvider,
-    ownerWorkAllowed: async owner => SERVER_MODE ? !ACCOUNT_HELD : desktopClosureBootReady() && !await desktopClosureHost().isPaused(owner),
+    ownerWorkAllowed: async () => !ACCOUNT_HELD,
     // @@@session-data-dir 每个账号一份会话数据:换成别的账号 ⇒ 重启,进它的目录(owner 已先落盘)。
     anotherAccount: { is: anotherAccount, handOver: restartForAccount },
     makeIdentityClient: (accessToken) =>
@@ -167,10 +161,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     onAuthExpired: (message) => { void showAuthExpiredNotification(message) },
     ...(serverAuth() ? { onDeviceRemoved: serverDeviceRemovedHandler(serverAuth()!) } : {}),
   }))
-  // The server's auth lives in main, so its runtime can start without waiting for a window.
-  const start = () => { deviceRuntimeHost()?.start() }
-  if (SERVER_MODE || !mainWindow()) start()
-  else mainWindow()!.webContents.once('did-finish-load', start)
+  deviceRuntimeHost()?.start()
 }
 
 export function createDeviceRuntimeStarter(readDeps: () => DeviceRuntimeStartDeps): () => void {

@@ -23,7 +23,7 @@ import { sessionSandboxed } from './sandbox-plan';
 import { endSessionSandbox, recordSessionSandbox } from '../../../../foundation/session-sandbox';
 import type { EmdashSessionIdentity } from './emdash-mcp-injector';
 import type { ClaudeReviewRunContext } from '../agents/claude-reviewer';
-import { prepareEmdashPlatformSession, releaseEmdashPlatformSession, releaseEmdashPlatformSessionForClosure } from './emdash-platform-injector';
+import { prepareEmdashPlatformSession, releaseEmdashPlatformSession } from './emdash-platform-injector';
 import { injectEmdashPromptDetached } from './inject-prompt';
 import { invokesCommand } from '@gugu/session-core/acp/commands';
 import { lookupHarnessModelCatalog } from '../agents/harness-model-catalog';
@@ -82,7 +82,6 @@ interface AcpAttempt {
   facts: Facts | null;
   identity: EmdashSessionIdentity | null;
   platformPreparation?: Promise<string | null>;
-  lateTeardown?: Promise<void>;
   /** A close before the start answers belongs to that start's typed result. */
   starting?: Promise<boolean>;
   stopping: boolean;
@@ -109,7 +108,6 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
       return admission;
     },
     teardown: (have) => teardownAcpAttempt(attempt, have),
-    closureDrain: () => drainAcpAttemptClosure(attempt),
     onExit: (have, cb) => watchAcpAttemptExit(attempt, have, cb),
     onStartStep: (cb) => watchAcpStartStep(sessionId, cb),
     onAgent: (_have, cb) => watchAcpAgent(attempt, cb),
@@ -457,22 +455,13 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
     else if (attempt.platformPreparation) {
       // The attempt can stop before the platform stage took the ticket (its issue may still be out, or never answer):
       // settle only the generation this early operation owns, without waiting for it.
-      attempt.lateTeardown = attempt.platformPreparation.then(generation => generation ? releaseEmdashPlatformSession(sessionId, generation) : undefined);
-      void attempt.lateTeardown.catch((error: unknown) => log.warn('early platform preparation could not settle', { sessionId, error: String(error) }));
+      void attempt.platformPreparation.then(generation => generation ? releaseEmdashPlatformSession(sessionId, generation) : undefined)
+        .catch((error: unknown) => log.warn('early platform preparation could not settle', { sessionId, error: String(error) }));
     }
   } finally {
     attempt.startup.finish();
     endSessionSandbox(sessionId, attempt);
   }
-}
-
-async function drainAcpAttemptClosure(attempt: AcpAttempt): Promise<void> {
-  const { sessionId } = attempt;
-  if (attempt.lateTeardown) await attempt.lateTeardown;
-  if (!attempt.facts?.platformModel) return;
-  const generation = await attempt.platformPreparation;
-  if (!generation) throw new Error('Platform release is unconfirmed');
-  await releaseEmdashPlatformSessionForClosure(sessionId, generation);
 }
 
 function watchAcpAttemptExit(attempt: AcpAttempt, have: Pick<StageOut, 'process'>, cb: (exit: ExitFact) => void): () => void {

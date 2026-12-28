@@ -44,6 +44,7 @@ import { rendererLogger } from '../lib/log'
 import { enqueueReaction, registerReactions, wishReaction } from '../lib/outbox/kinds/reaction'
 const storeLog = rendererLogger('chat/store')
 const NOT_READ: ListLoad = { read: false, state: 'idle' }
+const NO_IDENTITIES: ReturnType<typeof imSelectors.identitiesById> = {}
 export function ChatProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth(), user = active ? authenticatedUser : null
   const { toast } = useToast()
@@ -55,7 +56,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const [chats, setChats] = useState<ChatItem[]>([])
   const chatsRef = useRef<ChatItem[]>(chats)
   const publishChats = useCallback((rows: ChatItem[]) => { chatsRef.current = rows; setChats(rows) }, [])
-  const [identitiesById, setIdentitiesById] = useState<ReturnType<typeof imSelectors.identitiesById>>({})
+  // null until the identity library has been read: a name not held before that is not known to be missing.
+  const [identities, setIdentities] = useState<ReturnType<typeof imSelectors.identitiesById> | null>(null)
+  const identitiesById = identities ?? NO_IDENTITIES, identitiesRead = identities !== null
   const [profilesById, setProfilesById] = useState<ReturnType<typeof imSelectors.profilesById>>({})
   const [activeChatId, setActiveChatIdState] = useActiveChatTransitionState()
   const [chatsLoad, setChatsLoad] = useState<ListLoad>(NOT_READ) // failed = 最近一次读失败了(#2118:空着不是「没有」)
@@ -141,7 +144,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     }
     imRepositoryRef.current = repository
     bindMessageWindows(userId, cache)
-    subscribeIdentities(repository, setIdentitiesById, setProfilesById) // the names before the rows that draw them
+    subscribeIdentities(repository, setIdentities, setProfilesById) // the names before the rows that draw them
     accountRef.current = createAccountList({
       repository, listeners: accountListeners, publish: publishChats, load: setChatsLoad, alerts: () => alertsRef.current,
       removed: chatId => onRemovedRef.current(chatId),
@@ -569,7 +572,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       value={{
         getImRepository,
         subscribeAccountRevision, conversations,
-        identitiesById, profilesById,
+        identitiesById, identitiesRead, profilesById,
         chats: listedChats,
         activeChatId,
         ...line,

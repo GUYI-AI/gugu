@@ -67,6 +67,7 @@ export function PersonContactRow({
 export function GroupSectionRow({
   group,
   selected,
+  picked,
   pinned = false,
   facts,
   onSelect,
@@ -74,6 +75,7 @@ export function GroupSectionRow({
 }: {
   group: ContactGroupChat
   selected: boolean
+  picked?: boolean
   pinned?: boolean
   facts: GroupRowFacts
   onSelect: () => void
@@ -86,10 +88,14 @@ export function GroupSectionRow({
         role="button"
         tabIndex={0}
         data-group-id={group.id}
+        aria-pressed={picked}
         selected={selected}
         pinned={pinned}
         emphasis={facts.calls > 0 || facts.news}
-        leading={<AvatarUnread calls={facts.calls} news={facts.news} marked={facts.marked}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>}
+        leading={<>
+          {picked !== undefined && <SelectionCheckbox checked={picked} />}
+          <AvatarUnread calls={facts.calls} news={facts.news} marked={facts.marked}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>
+        </>}
         title={groupDisplayName(group)}
         meta={facts.activityAt ? formatCalendarDay(facts.activityAt) : undefined}
         subtitle={<GroupMembersLine facts={facts} />}

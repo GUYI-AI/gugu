@@ -4,8 +4,6 @@ export type ExecOptions = {
   maxBuffer?: number;
   signal?: AbortSignal;
   timeoutMs?: number;
-  /** A step of what the person did, where the command alone cannot say so: it runs as in their terminal. */
-  person?: boolean;
 };
 
 export type ExecResult = {
@@ -34,8 +32,7 @@ export class ExecError extends Error {
 }
 
 export type BoundExec = {
-  /** The program that runs these args, for a caller that starts it itself. */
-  program(args: readonly string[]): Promise<string>;
+  readonly file: string;
   readonly cwd: string;
   readonly env?: NodeJS.ProcessEnv;
   exec(args: string[], options?: ExecOptions): Promise<ExecResult>;

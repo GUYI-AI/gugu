@@ -295,7 +295,10 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
         written: null,
       };
       this.logs.set(session.id, entry);
-      await this.publish(session.id, entry, readStatusLog(entry.state), false, this.now(), { persist: false });
+      // @@@born-working - 生下来就在跑的会话,这次出生就是它的开工:首轮的 start 读数没变、不再发布,
+      // 进程内的读者(设备在场上报、活动记录)只能从这一笔拿到活动时间。库里的时间建行时已经写了。
+      await this.publish(session.id, entry, readStatusLog(entry.state), false, this.now(),
+        { persist: false, ...(status === 'working' ? { active: true as const } : {}) });
     });
   }
 

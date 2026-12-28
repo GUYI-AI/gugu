@@ -131,8 +131,6 @@ export interface BackgroundWatch {
 export interface AppPlatform {
   accountClosure: AccountClosureNative
   accountClosureV2?: AccountClosureV2Native
-  /** Bind the account captured by an explicit human action; never startup/reconciliation. */
-  resumeAgentsAfterAccountClosure?: (expectedOwnerId: string) => Promise<void>
   kind: 'electron' | 'capacitor' | 'web'
   /** What follows the brand's name in the window title. */
   documentTitleSuffix: string

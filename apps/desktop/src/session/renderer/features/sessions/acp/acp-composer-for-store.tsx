@@ -1140,7 +1140,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       {/* Every send of a task page is in custody until the transcript has it, so its bubbles always show here. */}
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection
         inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
-      <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
+      <SessionHostQuestion sessionId={store.runtimeSessionId} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={heldRun?.requestId} />
       <VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient)}
         reachable={callMachine === null || callMachine === thisDeviceId} anchor={composerSlot} />

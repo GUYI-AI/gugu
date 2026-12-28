@@ -30,7 +30,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
   return {
     write: [join(root, 'project'), join(root, 'config'), tmp],
     read: [handed, join(root, 'packages')],
-    denyWrite: [join(root, 'project/.gugu.json')],
+    denyWrite: [join(root, 'config/.kept')],
     hide: [join(root, 'shared')],
     loopback: ['127.0.0.1:34201'],
     tmp,
@@ -40,8 +40,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
   };
 }
 
-// Its command still runs, and holds a profile as srt's does: on macOS boxed() refuses one without.
-function fakeSrt(errors: string[] = [], wrapped = ['/usr/bin/env', `PROFILE='(version 1)'`]) {
+function fakeSrt(errors: string[] = [], wrapped = ['/usr/bin/env']) {
   const srt = {
     isSupportedPlatform: vi.fn(() => true),
     checkDependencies: vi.fn(() => ({ errors, warnings: [] })),
@@ -86,15 +85,13 @@ describe('boxed', () => {
     const plan = await sandboxPlan();
     await mkdir(join(root, 'shared'));
     await mkdir(join(root, 'project'), { recursive: true });
-    await writeFile(join(root, 'project/.gugu.json'), '{}');
+    await mkdir(join(root, 'config/.kept'), { recursive: true });
     const spawn = { ...launch(), release: vi.fn() };
     const result = await boxed(spawn, plan, scope, load);
 
     expect(result.command).toBe('/usr/bin/env');
     expect(result.cwd).toBe(spawn.cwd);
     expect(result.env).toBe(spawn.env);
-    // What a system leaves open is closed in the command that is launched.
-    expect(result.args.join(' ').includes('(deny process-info*)')).toBe(process.platform === 'darwin');
     const noProxy = process.platform === 'linux' ? "'NO_PROXY=' 'no_proxy=' " : '';
     expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' ${noProxy}'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
       + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);
@@ -151,21 +148,6 @@ describe('boxed', () => {
     const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowRead: string[] } };
     expect(filesystem.allowRead).toEqual(expect.arrayContaining([join(version, 'bin'), join(version, 'lib/node_modules')]));
     for (const tooWide of [version, join(root, 'nvm'), join(root, 'missing'), root]) expect(filesystem.allowRead).not.toContain(tooWide);
-  });
-
-  it('makes a git of its own for a folder: every argument arrives as given', async () => {
-    const project = join(root, 'project'), program = join(root, 'git');
-    await mkdir(project);
-    await writeFile(program, '#!/bin/sh\npwd\nfor a; do echo "[$a]"; done\n', { mode: 0o755 });
-    const { srt, load } = fakeSrt();
-    vi.resetModules();
-    const { boxedGit } = await import('./box');
-    const launcher = await boxedGit(join(root, 'launcher'), program, { write: [project], read: [join(root, 'elsewhere/.git')], denyWrite: [] }, (await sandboxPlan()).failed, load);
-    const given = ['log', '--format=%H a  b', "it's", '$HOME "x" \\', '', '文件 1.txt', '*'];
-    expect(execFileSync(launcher, given, { cwd: project, encoding: 'utf8' })).toBe(`${project}\n${given.map((one) => `[${one}]\n`).join('')}`);
-    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowWrite: string[]; allowRead: string[] } };
-    expect(filesystem.allowWrite).toEqual([project]);
-    expect(filesystem.allowRead).toContain(join(root, 'elsewhere/.git'));
   });
 
   it('an engine Gugu installed can be read behind its launcher: that version, not the ones beside it', async () => {

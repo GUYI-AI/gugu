@@ -315,8 +315,6 @@ export const enUSSessionWorkflowMessages = {
   'changes.pushed': 'Pushed',
 
   'pr.files': 'Files',
-  'pr.filesUnavailable': 'Files are not shown',
-  'pr.filesNotFetched': 'A session with the sandbox on works in this folder, so Gugu does not fetch by itself. Fetch the commits of PR #{number} and its files appear here.',
   'pr.copyLink': 'Copy PR link',
   'pr.statusOpen': 'Open',
   'pr.statusMerged': 'Merged',
@@ -1041,8 +1039,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'changes.pushed': '已推送',
 
   'pr.files': '文件',
-  'pr.filesUnavailable': '看不到改动的文件',
-  'pr.filesNotFetched': '有开着沙盒的会话在这个文件夹里工作，所以咕咕不会自动拉取。拉取 PR #{number} 的提交后，这里会列出文件。',
   'pr.copyLink': '复制 PR 链接',
   'pr.statusOpen': '待合并',
   'pr.statusMerged': '已合并',

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 type Mutation = <T>(owner: string | null, operation: () => Promise<T>) => Promise<T>
 
-function setup(serverMode = false, accountProcesses = false) {
+function setup(serverMode = false) {
   const boot = Promise.withResolvers<void>()
   const requireAuthWrite = vi.fn(async (_owner: string) => {})
   const underAuth = vi.fn(async (operation: () => Promise<unknown>) => operation())
@@ -15,11 +15,9 @@ function setup(serverMode = false, accountProcesses = false) {
   const state = { pushedHumanAuth: undefined as unknown, humanAuthRevision: 0 }
   let hooks: { mutate: Mutation; set: (auth: unknown) => void } | null = null
   const globals = {
-    SERVER_MODE: serverMode, accountProcessHost: accountProcesses ? { accountChanged } : null, desktopClosureReady: boot, desktopClosureHost,
+    SERVER_MODE: serverMode, accountProcessHost: serverMode ? null : { accountChanged }, desktopClosureReady: boot, desktopClosureHost,
     state, errorSummaryConsent: { identityChanged: vi.fn() },
-    runtimeAuthFromSupabaseTokens: vi.fn(), sessionLifeLeaveIfChanging: vi.fn(),
-    sessionLifeEnter: vi.fn(), onHumanAuthSessionChanged: vi.fn(),
-    createClosureAuthChange: vi.fn(),
+    runtimeAuthFromSupabaseTokens: vi.fn(), onHumanAuthSessionChanged: vi.fn(),
     createHumanAuthSessionIpc: (given: { mutate: Mutation; set: (auth: unknown) => void }) => { hooks = given; return given.mutate },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
@@ -41,12 +39,13 @@ describe('desktop closure auth mutation', () => {
   // Review (round 3): the account processes follow the window's identity the moment it is set in memory, not once the
   // write to disk is done (a slow write would leave them on the account before).
   it('has the account processes follow the window identity as soon as it is set', () => {
-    const f = setup(false, true)
+    const f = setup()
     f.hooks.set({ userId: 'next' })
     expect(f.state.pushedHumanAuth).toEqual({ userId: 'next' })
     expect(f.accountChanged).toHaveBeenCalledOnce()
   })
 
+  // The window writes and erases the sign-in, so a renewal arriving after a deletion erased it must not put it back.
   it('enters the desktop fence after boot and verifies the next owner before writing', async () => {
     const f = setup()
     const result = f.mutate('next', f.operation)
@@ -77,15 +76,4 @@ describe('desktop closure auth mutation', () => {
     expect(f.desktopClosureHost).not.toHaveBeenCalled()
   })
 
-  // The window still writes and erases the sign-in when the accounts run in their own processes: a renewal arriving
-  // after a deletion erased it must not put it back.
-  it('refuses a closed account its sign-in write when the accounts run in their own processes', async () => {
-    const f = setup(false, true)
-    f.boot.resolve()
-    const error = new Error('closure_not_prepared')
-    f.requireAuthWrite.mockRejectedValueOnce(error)
-    await expect(f.mutate('closed', f.operation)).rejects.toBe(error)
-    expect(f.requireAuthWrite).toHaveBeenCalledExactlyOnceWith('closed')
-    expect(f.operation).not.toHaveBeenCalled()
-  })
 })

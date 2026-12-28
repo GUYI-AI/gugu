@@ -18,7 +18,6 @@ import {
 import { UI_EVENTS } from '../shared/ui-events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
-import { accountProcessModeOn } from '../shared/account-process-mode'
 import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
 import { documentStorage, removeStoredPreferences, storedPreferenceStrings } from '../shared/device-preferences'
 
@@ -58,8 +57,8 @@ function sendRendererCommandReady(domain: RendererCommandDomain): void {
 }
 
 // @@@sessionpage BOOT lane — the session-page renderer reaches its main-process host through a GENERIC
-// `window.electronAPI` surface: `invoke`/`eventSend`/`eventOn`/`getPathForFile`/`requestWirePort`. We
-// merge those five members into gugu's EXISTING `electronAPI` object (below) so both APIs coexist on one
+// `window.electronAPI` surface: `invoke`/`eventSend`/`eventOn`/`getPathForFile`. We
+// merge those four members into gugu's EXISTING `electronAPI` object (below) so both APIs coexist on one
 // bridge — gugu's colon-namespaced channels (`updates:check`, `window:*`) and the session page's dot-namespaced RPC
 // channels (`viewState.getAll`, `projects.getProjects`) route disjointly through the same
 // `ipcRenderer.invoke`; gugu's named wrappers are untouched (additive keys, no collisions).
@@ -72,33 +71,8 @@ function emdashGetPathForFile(file: File): string {
   return electronWebUtils.getPathForFile(file)
 }
 
-// Inlined wire-port request (mirrors @gugu/session-wire/api requestWirePort, kept out of the preload build so
-// preload stays lean). Bridges a MessageChannelMain port from main into the DOM: `ipcRenderer.once` grabs
-// the transferred port from main's `event.sender.postMessage('<ch>:port', …, [port2])`, then re-posts it
-// into the shared DOM window so the session-page app-world's `awaitWirePort` `message` listener receives it.
-function emdashRequestWirePort(channel: string): Promise<void> {
-  const portChannel = `${channel}:port`
-  const connectChannel = `${channel}:connect`
-  return new Promise<void>((resolve, reject) => {
-    const listener = (event: Electron.IpcRendererEvent, value: unknown): void => {
-      try {
-        const port = (event as unknown as { ports?: unknown[] }).ports?.[0] ?? value
-        window.postMessage({ kind: portChannel }, '*', [port] as unknown as Transferable[])
-        resolve()
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)))
-      }
-    }
-    ipcRenderer.once(portChannel, listener)
-    Promise.resolve(ipcRenderer.invoke(connectChannel)).catch((error: unknown) => {
-      ipcRenderer.removeListener(portChannel, listener)
-      reject(error instanceof Error ? error : new Error(String(error)))
-    })
-  })
-}
-
 contextBridge.exposeInMainWorld('electronAPI', {
-  // @@@sessionpage — generic RPC/event/wire surface the session-page renderer expects (additive).
+  // @@@sessionpage — generic RPC/event surface the session-page renderer expects (additive).
   invoke: ((channel: string, ...args: unknown[]): Promise<unknown> => ipcRenderer.invoke(channel, ...args)) as AttachmentUploadIpc['invoke'] & ((channel: string, ...args: unknown[]) => Promise<unknown>),
   eventSend: (channel: string, data: unknown): void => ipcRenderer.send(channel, data),
   eventOn: (channel: string, cb: (data: unknown) => void): (() => void) => {
@@ -107,7 +81,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener(channel, wrapped)
   },
   getPathForFile: emdashGetPathForFile,
-  requestWirePort: emdashRequestWirePort,
   selectDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-directory'),
   selectFile: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-file'),
   checkForUpdates: (): Promise<unknown> => ipcRenderer.invoke('updates:check'),
@@ -125,35 +98,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; replaces?: string }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
-  // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
-  // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
-  // Accounts in their own processes: the session page's host is the account's process (account-process-host-bridge.ts).
-  accountProcessMode: accountProcessModeOn(),
-  commitAccountSignOut: accountProcessModeOn()
-    ? (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId)
-    : undefined,
+  // The window signs out through main's decision, and never touches its sign-in ahead of the ordinary sign-out.
+  commitAccountSignOut: (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId),
   // The accounts signed in here, and one's sign-in for a switch to it (account-process/page-sign-ins.ts).
-  listPageSignIns: accountProcessModeOn()
-    ? (): Promise<ListedPageSignIn[]> => ipcRenderer.invoke('page-sign-ins:list')
-    : undefined,
-  describePageSignIn: accountProcessModeOn()
-    ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
-    : undefined,
-  forgetPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:forget', accountId)
-    : undefined,
-  lostPageSignIn: accountProcessModeOn()
-    ? (accountId: string, disabled?: boolean): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId, disabled)
-    : undefined,
-  openPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
-    : undefined,
-  renewPageSignIn: accountProcessModeOn()
-    ? (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens)
-    : undefined,
-  leavePageSignIn: accountProcessModeOn()
-    ? (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next)
-    : undefined,
+  listPageSignIns: (): Promise<ListedPageSignIn[]> => ipcRenderer.invoke('page-sign-ins:list'),
+  describePageSignIn: (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space),
+  forgetPageSignIn: (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:forget', accountId),
+  lostPageSignIn: (accountId: string, disabled?: boolean): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId, disabled),
+  openPageSignIn: (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId),
+  renewPageSignIn: (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens),
+  leavePageSignIn: (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next),
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   onHumanAuthRenewal: (listener: (accessToken: string) => void): (() => void) => {

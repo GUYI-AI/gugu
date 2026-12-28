@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 通讯录群聊页:群行说里面有谁(人 / Agent)、最近一次动静与未读,按动静排;
+// 通讯录群聊页:群行说里面有谁(人 / Agent)、最近一次动静与未读,按首字母分段;
 // 点开的抽屉就是群资料(群号、成员数、成员按人 / Agent 分开),❌ 大头像、❌「群类型」。群的文件夹只在群详情的「文件夹」一节。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
@@ -27,7 +27,7 @@ const chat = (id: string, name: string, members: string[], lastMessageAt: string
   last_message_preview: null, first_unread: count ? { message_id: 'unread-1', seq: 1 } : null, calls: count, first_call: null, is_pinned: false, is_muted: false,
 }) as unknown as ChatItem
 const chats = [
-  chat('old', 'Old group', ['owner-1', 'alice'], '2026-11-10T00:00:00Z'),
+  chat('old', 'Archive', ['owner-1', 'alice'], '2026-11-10T00:00:00Z'),
   chat('desk', 'Desk', ['owner-1', 'coder', 'review'], '2026-11-21T09:00:00Z', 3),
   chat('quiet', 'Quiet', ['owner-1'], null),
 ]
@@ -47,10 +47,12 @@ async function render() {
 const row = (id: string) => harness.container.querySelector(`[data-testid="contacts-section-pane"] [data-group-id="${id}"]`) as HTMLElement
 
 describe('contacts Groups page', () => {
-  it('rows say who is inside, the last activity and unread; newest activity first', async () => {
+  it('rows say who is inside, the last activity and unread; sections follow the displayed name', async () => {
     await render()
     const ids = [...harness.container.querySelectorAll<HTMLElement>('[data-testid="contacts-section-pane"] [data-group-id]')].map((r) => r.dataset.groupId)
-    expect(ids).toEqual(['desk', 'old', 'quiet'])
+    expect(ids).toEqual(['old', 'desk', 'quiet'])
+    const labels = harness.container.querySelectorAll('[data-directory-letters] [data-slot="section-label"]')
+    expect([...labels].map(label => label.textContent)).toEqual(['A', 'D', 'Q'])
     expect(row('desk').textContent).toContain('1 人，2 个智能体')
     expect(row('desk').querySelector('[data-slot="chip"][data-shape="count"]')?.textContent).toBe('3')
     expect(row('desk').hasAttribute('data-emphasis')).toBe(true)

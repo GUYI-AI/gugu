@@ -238,6 +238,25 @@ export default {
     "searchEveryone": "在{{brand}}中搜索",
     "title": "搜索「{{query}}」"
   },
+  "categories": {
+    "heading": "我的分组",
+    "create": "新建分组",
+    "name": "分组名称",
+    "rename": "重命名分组",
+    "edit": "编辑分组",
+    "delete": "删除分组",
+    "confirm": "删除「{{name}}」？",
+    "explain": "只删除这个分组，联系人和群聊都会保留。",
+    "add": "加入分组",
+    "members": "添加成员",
+    "empty": "分组里还没有成员",
+    "failed": "分组读取失败",
+    "writeFailed": "分组未保存",
+    "duplicate": "已有同名分组",
+    "pinned": "置顶",
+    "count_one": "{{count}} 个",
+    "count_other": "{{count}} 个"
+  },
   "sectionPane": {
     "counted": "{{label}}（{{count}}）",
     "agents": "智能体",

@@ -61,8 +61,7 @@ export async function getProjectById(projectId: string): Promise<LocalProject | 
 export async function getLocalProjectByPath(path: string): Promise<LocalProject | undefined> {
   // 必须按 provider 过滤：库里还留着已下架的 SSH 远程项目行(#6264),路径可能与本机目录重名,
   // 而且那是另一台机器上的路径,不能拿本机的写法去规范化。
-  // 库里记的是写入那一刻的规范写法(`@@@canonical-path`),输入规范一次按值查。记下之后搬走、原处留链接的文件夹,
-  // 记录不跟着走(migrate-canonical-paths.ts),按它现在的位置查不到。
+  // 库里的路径都是规范写法(写入时规范、旧行开机迁移过,`@@@canonical-path`),输入规范一次就能按值查。
   // 同一文件夹有多行时取最早的那行。
   const [row] = await db
     .select()

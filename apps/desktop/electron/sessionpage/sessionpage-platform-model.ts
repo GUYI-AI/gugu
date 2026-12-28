@@ -1,5 +1,5 @@
 import { egress } from '@gugu/core/shared/egress'
-import { PlatformClosureReleaseProofs, performPlatformRelease } from './platform-release-proof'
+import { performPlatformRelease } from './platform-release'
 import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import { writeSessionSettingsFile, SESSION_SETTINGS_FILE_PREFIX as SETTINGS_FILE_PREFIX } from './session-settings-file'
 import { CLAUDE_TUI_BASE_SETTINGS } from './claude-tui-settings'
@@ -85,7 +85,7 @@ import {
 } from '../session/main/core/agents/claude-reviewer'
 import { edition } from '@gugu/edition/main'
 import type { TicketPayer } from '@gugu/edition-api/contract/main'
-import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
+import { requireRuntimeAuth } from '@gugu/core'
 import { dataPath } from '@gugu/core/local/state/localData'
 import type { InboxStartRefusal } from '@gugu/core/local/agent/agentInboxReader'
 
@@ -98,7 +98,6 @@ const activeAccessSessions = new Map<string, {
   payer?: TicketPayer
   accessSessionId: string
   authProvider: RuntimeAuthProvider
-  desktopAuthKnown?: Promise<void>
   /** 在途保活定时器(只在中转上有请求没回完时存在,见 holdLeaseWhileInFlight);会话一结束就必须清掉。 */
   keepAliveTimer?: ReturnType<typeof setTimeout>
   /** Relay requests whose response has not ended yet. */
@@ -139,10 +138,6 @@ const activeAccessSessions = new Map<string, {
   launch: SessionpagePlatformModel
   observationSink?: (observation: PlatformCredentialRuntimeObservation) => void
 }>()
-
-const platformClosureReleaseProofs = new PlatformClosureReleaseProofs()
-/** Unit fixtures reuse synthetic access ids; production tickets are unique. */
-export function clearPlatformClosureProofsForTest(): void { platformClosureReleaseProofs.clearForTest() }
 
 /**
  * #6264 由宿主供给凭据的终端会话(claude 的取票脚本、回环代理)活过宿主进程重启。
@@ -201,7 +196,6 @@ export function configurePlatformRelayPersistence(input: { dataDir: string; log:
 
 /** Test seam. */
 export function resetPlatformRelayPersistenceForTest(): void {
-  platformClosureReleaseProofs.clearForTest()
   relayPersistence = null
   relayRestore = null
   beginRelayRestore = null
@@ -286,7 +280,6 @@ type RelayRestoreInput = {
   bootTasks?: SessionBootTasks
   authProvider: RuntimeAuthProvider
   liveSessions: () => Promise<ReadonlySet<string>>
-  desktopAuthKnown?: Promise<void>
 }
 
 let relayRestore: Promise<RelayRestoreResult> | null = null
@@ -352,13 +345,11 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
       // 账本里没有这张票了(已被结清):认回也拿不到钱包,让第一次要票时重签(rotate 会带同一条会话的身份)。
       persistence.log.warn('认回的平台票不在账本里,第一次要票时重签', { sessionId: record.key, error: String(error) })
     }
-    platformClosureReleaseProofs.open(record.key, record.accessSessionId)
     credentialRoutes.set(record.credentialRoute, record.key)
     activeAccessSessions.set(record.key, {
       ...(edition.funding.stored(record) ? { payer: edition.funding.stored(record) } : {}),
       accessSessionId: record.accessSessionId,
       authProvider: input.authProvider,
-      desktopAuthKnown: input.desktopAuthKnown,
       // 令牌没落盘:置空并标「续期失败」,第一次有人来要票时 credentialForRuntimeRequest 以同一条会话重签。
       token: '',
       relayUrl: '',
@@ -457,13 +448,6 @@ async function proxyPlatformRequest(
   if (!held?.credentialRoute) throw new Error('platform credential proxy session is not active')
   const credential = async () => {
     try {
-      // Restoring an old route is local and may precede the renderer's first real auth result.
-      // Wait here, not in boot or rotation, so a timed-out/disconnected caller cannot mint later.
-      if (held.desktopAuthKnown) {
-        await withinCredentialDeadline(held.desktopAuthKnown, RUNTIME_AUTH_REFRESH_TIMEOUT_MS)
-        held.desktopAuthKnown = undefined
-        if (response.destroyed || activeAccessSessions.get(sessionId) !== held) throw new Error('Platform relay request ended while waiting for login')
-      }
       return await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
     } catch (error) {
       if (error instanceof PlatformCredentialUnavailableError) throw error
@@ -1139,7 +1123,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
   const modelId = held.modelId
   const protocol = held.protocol
 
-  const pending = platformClosureReleaseProofs.rotation(sessionId, held.accessSessionId, async rotation => {
+  const pending = (async () => {
     // rotate 只由真实使用触发(取票命令 / 回环中转的请求、恢复闸的 ensureReady),走的是完整签发路径,
     // 服务端照常查登录、额度与模型上架。
     const issuedAt = serverNow()
@@ -1154,12 +1138,11 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
       // harness 进程还是原来那个,它的可切清单是启动时那份 —— 新票继承旧票记下的那一份。
       keepFromAccessSessionId: held.accessSessionId,
     })
-    rotation.issued(replacement.accessSessionId)
     // The session may have been released while issue() was in flight. Do not commit a replacement
     // for a generation that teardown already removed; otherwise the new server lease would outlive
     // the conversation that owned it. (The replacement token lives only in memory — nothing to delete.)
     if (activeAccessSessions.get(sessionId) !== held) {
-      await rotation.revoke(replacement.accessSessionId, () => revokePlatformModelAccess(held.authProvider, replacement.accessSessionId)).catch((error: unknown) => {
+      await revokePlatformModelAccess(held.authProvider, replacement.accessSessionId).catch((error: unknown) => {
         log.error(
           { sessionId, accessSessionId: replacement.accessSessionId, err: error },
           '已结束会话的 replacement session 撤销失败',
@@ -1203,7 +1186,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     observeLease(held, replacement.accessSessionId, () => ({
       leaseExpiresAt: replacement.expiresAt, operation: 'issue', outcome: 'success', classification: 'lease-reissued',
     }))
-    await rotation.revoke(previousAccessSessionId, () => revokePlatformModelAccess(held.authProvider, previousAccessSessionId)).catch((error: unknown) => {
+    await revokePlatformModelAccess(held.authProvider, previousAccessSessionId).catch((error: unknown) => {
       log.error({ sessionId, accessSessionId: previousAccessSessionId, err: error }, '平台模型旧会话撤销失败')
     })
     log.info(
@@ -1211,7 +1194,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
       '平台模型凭据已重新签发，运行中的 harness 将继续使用原进程',
     )
     return true
-  })
+  })()
   held.rotationPromise = pending
   try {
     return await pending
@@ -1996,7 +1979,6 @@ async function activatePlatformLaunch(
     switchableModels,
     ...(launchReview ? { autoReview: launchReview.review } : {}),
   }
-  platformClosureReleaseProofs.open(input.sessionId, launch.access.accessSessionId)
   credentialRoutes.set(credentialRoute, input.sessionId)
   activeAccessSessions.set(input.sessionId, {
     ...(launch.access.payer ? { payer: launch.access.payer } : {}),
@@ -2167,22 +2149,12 @@ export async function releasePlatformModelForSession(
     return
   }
   forgetReviewRoute(sessionId)
-  await performPlatformRelease(platformClosureReleaseProofs, sessionId, held, {
+  await performPlatformRelease(sessionId, held, {
     log,
     detachLive: () => { activeAccessSessions.delete(sessionId); relayPersistence?.sessions.remove(sessionId) },
     detachRoute: () => { if (held.credentialRoute) credentialRoutes.delete(held.credentialRoute) },
     revoke: () => revokePlatformModelAccess(held.authProvider, held.accessSessionId),
   }, expectedAccessSessionId !== undefined)
-}
-
-/** Strict closure acknowledgement comes from the actual native attempt. An
- * absent live record alone is never evidence that a previous release worked. */
-export async function releasePlatformModelForClosure(sessionId: string, generation: string) {
-  platformClosureReleaseProofs.sealAdmission(sessionId, generation)
-  const current = activeAccessSessions.get(sessionId)?.accessSessionId
-  if (current && platformClosureReleaseProofs.sameLifetime(sessionId, generation, current))
-    await releasePlatformModelForSession(sessionId, current).catch(() => undefined)
-  return platformClosureReleaseProofs.require(sessionId, generation)
 }
 
 /**

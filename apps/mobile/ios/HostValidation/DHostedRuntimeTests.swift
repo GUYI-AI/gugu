@@ -47,6 +47,8 @@ final class DHostedRuntimeTests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         let environment = ProcessInfo.processInfo.environment
+        // Only the run that prepares those roots sets this.
+        try XCTSkipIf(environment["GUGU_D_ISOLATION_UUID"] == nil, "Needs the isolated Simulator its acceptance run prepares")
         guard Bundle.main.bundleIdentifier == "app.gugu.chat",
               let expectedUDID = environment["GUGU_D_EXPECTED_SIMULATOR_UDID"],
               UUID(uuidString: expectedUDID) != nil,

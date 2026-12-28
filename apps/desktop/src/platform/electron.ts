@@ -1,4 +1,4 @@
-import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
+import { nativeDesktopAccountClosureV2 } from './desktopAccountClosureV2'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
@@ -65,8 +65,6 @@ async function saveThroughMainDialog(blob: Blob, filename: string): Promise<{ sa
 export const electronPlatform: AppPlatform = {
   accountClosure: nativeDesktopAccountClosure,
   accountClosureV2: nativeDesktopAccountClosureV2,
-  // Only a window hosting the sessions leaves agents paused after a cancel, to be resumed by hand.
-  ...(electronApi()?.accountProcessMode ? {} : { resumeAgentsAfterAccountClosure: resumeDesktopAgentsAfterAccountClosure }),
   kind: 'electron',
   documentTitleSuffix: ' Desktop',
   authCallbacks: electronAuthCallbacks,
