@@ -147,6 +147,29 @@ describe('会话的最近活动跟着每一轮走', () => {
     expect(published).toEqual([]);
   });
 
+  it('a session born working is announced as active: its first start changes no reading, so the birth is the only say', async () => {
+    const said: (number | undefined)[] = [];
+    const stop = agentStatusWriter.on('agent:status', ({ activityAt }) => {
+      said.push(activityAt);
+    });
+    try {
+      const born = `born-${clock}`;
+      seed(born, 'claude', 'pty', 'working');
+      await agentStatusWriter.birth({ id: born, projectId: 'p1', agentStatus: 'working', agentStatusDetail: 'running' });
+      await deliver(event(born, 'claude', 'start'));
+      expect(said).toEqual([expect.any(Number)]);
+      expect(lastActive(born)).toBe(BORN); // the row got its time when it was created
+
+      // A fork or an import is born idle: nothing has run.
+      const idle = `forked-${clock}`;
+      seed(idle, 'claude', 'pty', 'idle');
+      await agentStatusWriter.birth({ id: idle, projectId: 'p1', agentStatus: 'idle', agentStatusDetail: 'plain' });
+      expect(said[1]).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
   it('a restart is activity: it moves it to the moment of the restart', async () => {
     const id = `restart-${clock}`;
     seed(id, 'claude', 'acp', 'idle');
