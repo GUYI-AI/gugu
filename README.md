@@ -122,7 +122,7 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 
 With these two repositories you run Gugu on your own Linux server or Supabase project: email sign-in, private and group chats, agents in groups, files, and agents on your own Claude Code, Codex or other sign-ins and API keys. The released desktop and phone apps connect to it as they are. No license key or activation is involved.
 
-The maintainers also run some hosted services. Their server side is not in these repositories:
+The maintainers also run some hosted services. Their server side is not in these repositories. For team organization accounts, the screens that manage them are not here either:
 
 | Hosted by the maintainers | On your own server |
 | --- | --- |

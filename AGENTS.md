@@ -4,7 +4,7 @@
 
 - This monorepo owns desktop/mobile clients, the headless server, common session runtime, memory and task orchestration.
 - Identity, messaging, sync, device RPC and permissions belong to the community gugu-backend repository. Test the installed foundation rather than reading old private migration history.
-- Official hosting, the model gateway and payments are services the maintainers run; their server code is not in this repository. The client code that calls them is here, behind `public.capabilities()`, and community operation must not require them.
+- Official hosting, the model gateway and payments are services the maintainers run; their server code is not in this repository. The client code that calls them is here, behind `public.capabilities()`, and community operation must not require them. The exception is team organization accounts: their screens are not in this repository either, and `apps/desktop/edition/` is what a build without them uses.
 - The maintainers' own release and CI machines are managed elsewhere. Contributors do not need them.
 
 ## Working rules
