@@ -23,13 +23,14 @@ export function useSpaceRows(shownId: string | null): { space: Space; title: str
   const personalCount = all.filter(space => space.kind === 'personal').length
   return all.map(space => {
     const elsewhere = onAnotherServer(space)
-    // Several personal accounts here: each says which one by its email. One on another server says which server.
+    // Several personal accounts here: each says which one by its email. One on another server says which server,
+    // first: a narrow row cuts the end off.
     const what = ended(space) ?? (space.kind === 'organization' ? t(edition.settings.organizationLabelKey) : personalCount > 1 ? space.email : null)
     const where = !elsewhere ? null : space.server ? new URL(space.server).host : t('shell.spaceOfficial')
     return {
       space, elsewhere,
       title: space.kind === 'personal' ? t('shell.spacePersonal') : space.name ?? space.email ?? '',
-      subtitle: where === null ? what : [ended(space) ?? (space.kind === 'personal' ? what : null), where].filter(Boolean).join(' · '),
+      subtitle: where === null ? what : [where, space.kind === 'personal' ? what : ended(space)].filter(Boolean).join(' · '),
     }
   })
 }
