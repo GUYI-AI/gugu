@@ -15,6 +15,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { runProgram } from '../foundation/run-program'
 
 type AskpassQuestion = {
   prompt: string
@@ -42,7 +43,7 @@ type AskpassSession = {
 
 // askpass 进程本身:连套接字、发一行 JSON、收一行 JSON。故意写成不依赖任何包的一小段。
 // 两种起法(见 askpassProgram):macOS / Linux 当主脚本跑,提问是第一个参数;Windows 经 NODE_OPTIONS 预载,提问是
-// node 本要当主脚本的那个参数 —— 从原始命令行取(process.argv[1] 已被改成绝对路径),并让 node 不去跑它。
+// 命令行的最后一个参数 —— 从原始命令行取,并让 node 不去跑任何主脚本。
 // 预载会被 ssh 起的别的 node 程序(ProxyCommand)一起继承,那些进程名字对不上,什么都不做。
 const ASKPASS_JS = `'use strict'
 const net = require('net')
@@ -76,6 +77,24 @@ if (!preload || program(process.execPath) === program(process.env.GUGU_ASKPASS_N
 }
 `
 
+/** 这台机器上 `ssh -V` 的那一行(写在 stderr)。 */
+const installedSshVersion = async () => (await runProgram('ssh', ['-V'])).stderr
+
+/**
+ * Windows 上 SSH_ASKPASS 的值:ssh 按它起咕咕的 exe,提问是最后一个参数。
+ *
+ * @@@askpass-argument - 提问的文字不归咕咕定,必须原样作为脚本参数到达。Windows 自带的那种 ssh 把 `.exe ` 之后的部分当固定
+ * 参数放在提问前面 ⇒ 用一个固定的脚本名占住 node 的脚本位(预载让 node 不去跑它)。Git 带的那种把整个值当文件名,只能给
+ * 文件名;它从 8.5 起在服务器的话前面加 `(user@host) `,更老的不接。
+ */
+function windowsAskpassCommand(executable: string, sshVersion: string): string {
+  // Windows 自带的 ssh 区分大小写地找 `.exe `。
+  if (sshVersion.startsWith('OpenSSH_for_Windows')) return `${executable.replace(/\.exe$/i, '.exe')} askpass`
+  const [, major, minor] = /^OpenSSH_(\d+)\.(\d+)/.exec(sshVersion) ?? []
+  if (Number(major) > 8 || (Number(major) === 8 && Number(minor) >= 5)) return executable
+  throw new Error(`Gugu cannot ask for a password through this ssh (${sshVersion.trim()}); use OpenSSH 8.5 or newer`)
+}
+
 /**
  * ssh 该去执行什么。
  *
@@ -85,7 +104,12 @@ if (!preload || program(process.execPath) === program(process.env.GUGU_ASKPASS_N
  * 全路径里有非 ASCII 字符(中文用户名)就是「CreateProcessW failed error:2」,什么都问不出来。按名字找时当前目录排在
  * PATH 前面,NoDefaultCurrentDirectoryInExePath 让 Windows 跳过它,同名文件顶替不了。
  */
-function askpassProgram(dir: string, nodeExecutable: string, jsPath: string): NodeJS.ProcessEnv {
+async function askpassProgram(
+  dir: string,
+  nodeExecutable: string,
+  jsPath: string,
+  sshVersion: () => Promise<string>,
+): Promise<NodeJS.ProcessEnv> {
   if (process.platform !== 'win32') {
     const wrapperPath = path.join(dir, 'askpass.sh')
     fs.writeFileSync(
@@ -98,7 +122,7 @@ function askpassProgram(dir: string, nodeExecutable: string, jsPath: string): No
   // 沿用 process.env 里那一项的大小写(多半是 `Path`):调用方是 `{ ...process.env, ...env }`,换个写法就成了两项。
   const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
   return {
-    SSH_ASKPASS: path.basename(nodeExecutable),
+    SSH_ASKPASS: windowsAskpassCommand(path.basename(nodeExecutable), await sshVersion()),
     [pathKey]: `${path.dirname(nodeExecutable)};${process.env[pathKey] ?? ''}`,
     NoDefaultCurrentDirectoryInExePath: '1',
     ELECTRON_RUN_AS_NODE: '1',
@@ -116,6 +140,7 @@ export async function startAskpass(options: {
   dir: string
   nodeExecutable: string
   handler: AskpassHandler
+  sshVersion?: () => Promise<string>
 }): Promise<AskpassSession> {
   const token = crypto.randomBytes(24).toString('hex')
   const jsPath = path.join(options.dir, 'askpass.cjs')
@@ -124,6 +149,12 @@ export async function startAskpass(options: {
   const socketPath = isWindows
     ? `\\\\.\\pipe\\gugu-askpass-${crypto.randomBytes(8).toString('hex')}`
     : path.join(options.dir, 'askpass.sock')
+  const program = await askpassProgram(
+    options.dir,
+    options.nodeExecutable,
+    jsPath,
+    options.sshVersion ?? installedSshVersion,
+  )
   const server = net.createServer((socket) => {
     let buffered = ''
     let answered = false
@@ -174,7 +205,7 @@ export async function startAskpass(options: {
 
   return {
     env: {
-      ...askpassProgram(options.dir, options.nodeExecutable, jsPath),
+      ...program,
       SSH_ASKPASS_REQUIRE: 'force',
       // OpenSSH 8.4 之前没有 SSH_ASKPASS_REQUIRE:没有终端、且有 DISPLAY 时才用 askpass。
       DISPLAY: process.env.DISPLAY || 'gugu:0',
