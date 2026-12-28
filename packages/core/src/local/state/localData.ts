@@ -73,6 +73,7 @@ export const HOME = {
   'file-cache': 'again',
   attachments: 'again',
   'device-reads': 'again',
+  // Not made again, but not carried whole either: each account's copies move by its records (kept-files-carry.ts).
   'project-files': 'again',
 } as const satisfies Record<string, Owner>
 

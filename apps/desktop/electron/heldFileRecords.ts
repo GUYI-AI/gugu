@@ -73,6 +73,22 @@ function putRevision(records: Records, ownerId: string, revision: FileRevision):
   return true
 }
 
+/** Every account's records in a home, as they are. */
+export const heldRecords = (env: NodeJS.ProcessEnv) => readRecords(env)
+
+/** Records another home kept of this account's files (`@@@kept-files-carry`): those this one lacks join as its oldest. */
+export function adoptProjectFiles(older: Record<string, FileRevision>, ownerId: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const found = Object.entries(older)
+  if (!found.length) return Promise.resolve()
+  return mutateRecords(env, records => {
+    const mine = records[ownerId] ?? {}
+    const added = found.filter(([item]) => !Object.hasOwn(mine, item))
+    if (!added.length) return false
+    records[ownerId] = Object.fromEntries([...added, ...Object.entries(mine)].slice(-FILE_CACHE_MAX))
+    return true
+  })
+}
+
 /** A file this device just published: its record goes into the cache. */
 export async function rememberProjectFile(revision: FileRevision, ownerId: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   requireFileRevision(revision)
