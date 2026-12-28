@@ -1,7 +1,7 @@
 /**
- * A program in a sandboxed session reaches for a host that is not one of Gugu's services: the person is asked in that
- * session, unless it is at full access (as Claude Code's bypassPermissions connects with no prompt) or they said there not
- * to ask about this host again. What srt refuses by itself, a name that leads to this computer, stays refused.
+ * A program in a sandboxed session reaches for a place on the internet: the person is asked in that session, unless it is
+ * at full access (as Claude Code's bypassPermissions connects with no prompt) or they said there not to ask about this
+ * host again. This computer and its network are never asked about: the box refuses them itself (`box.ts`).
  */
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp';
 import { eq } from 'drizzle-orm';

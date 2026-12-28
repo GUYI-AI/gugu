@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { readdir, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
@@ -13,13 +13,14 @@ import type { AgentHostAcpSpawn } from '@gugu/session-core/agents/plugins';
 import type { Scope } from '@gugu/session-wire/util';
 import { linux } from './linux';
 import { mac } from './mac';
+import { NOT_INTERNET, onInternet } from './network';
 
 /**
  * @@@box - the one place an engine is put inside srt (sandbox-runtime), and the one that knows how systems differ.
  *
  * No plan (the sandbox is off) returns the very spawn it was given and never loads srt. With one, the engine and every
  * command it runs can write the plan's folders (but for its `denyWrite`), read those plus the programs themselves, reach Gugu's own
- * local services and the hosts a person allows (`AskHost`), and use local ports as srt's `allowLocalBinding` has it. Those
+ * local services and the places on the internet a person allows (`AskHost`), and use local ports as srt's `allowLocalBinding` has it. Those
  * services hold the real model keys, so no real key is inside. Whatever stops the box from starting fails the launch; it never
  * runs without one instead. srt keeps one instance a process, so each session's box has a process of its own (`process.ts`).
  */
@@ -53,7 +54,7 @@ function here(): BoxSystem {
 
 type Srt = typeof import('@anthropic-ai/sandbox-runtime').SandboxManager;
 export type SrtLoader = () => Promise<Srt>;
-/** Whether a program inside may reach this host, which is not one of Gugu's own services. */
+/** Whether a program inside may reach this host on the internet. */
 export type AskHost = (host: string) => Promise<boolean>;
 
 const loadSrt: SrtLoader = async () => (await import('@anthropic-ai/sandbox-runtime')).SandboxManager;
@@ -70,11 +71,14 @@ async function startSrt(load: SrtLoader, ask: AskHost, words: Words, scope: Scop
   const asking = new Map<string, Promise<boolean>>();
   await srt.initialize(
     {
-      network: { allowedDomains: [], deniedDomains: [], allowLocalBinding: true },
+      // Checked again as it connects: by then a name can have another address.
+      network: { allowedDomains: [], deniedDomains: [], deniedResolvedAddresses: NOT_INTERNET, allowLocalBinding: true },
       filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
       allowPty: true,
     },
+    // Asked for each place that is not one of Gugu's own services. What is not on the internet is nobody's to allow.
     async ({ host }) => {
+      if (!await onInternet(host)) return { allow: false, reason: 'Gugu\'s sandbox reaches the internet, but not this computer or its local network' };
       let answer = asking.get(host);
       if (!answer) {
         answer = ask(host).finally(() => asking.delete(host));
@@ -183,7 +187,6 @@ export async function boxed(
   ask: AskHost,
   load: SrtLoader = loadSrt
 ): Promise<AgentHostAcpSpawn> {
-  scope.add(async () => { await Promise.all([plan.tmp, plan.handed].map((folder) => rm(folder, { recursive: true, force: true }))); });
   const srt = await startSrt(load, ask, plan.failed, scope);
   const home = await realpath(homedir());
 

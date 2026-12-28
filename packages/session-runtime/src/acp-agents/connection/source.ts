@@ -187,7 +187,7 @@ async function provisionAcpConnection(
     });
 
   // Sandbox off: the same spawn object comes back untouched. On: srt wraps it or the start fails here.
-  let launch: AgentHostAcpSpawn;
+  let launch: Awaited<ReturnType<typeof boxedSpawn>>;
   try {
     launch = await boxedSpawn(spawn.data, input.runContext.sandbox, scope,
       { entry: deps.boxEntry, ask: input.askSandboxHost, logger: deps.logger });
@@ -223,6 +223,9 @@ async function provisionAcpConnection(
     }
   );
   if (isErr(connection)) throw connection.error;
+  // Stopped from here, not by the session's owner: the session says its adapter is gone, and can be started again.
+  void launch.lost?.then(() => { if (!scope.disposed) return connection.data.stopProcess(); })
+    .catch((error: unknown) => deps.logger.error('sandbox: the program of an ended box did not stop', { key, error: String(error) }));
 
   return {
     key,

@@ -9,6 +9,9 @@ import type { AgentHostAcpSpawn } from '@gugu/session-core/agents/plugins';
 import { boxed, type SrtLoader } from './box';
 import { boxedSpawn } from './host';
 
+const worker = vi.hoisted(() => ({ spawn: vi.fn() }));
+vi.mock('@gugu/session-wire/worker', () => ({ spawnWorker: worker.spawn }));
+
 let root: string;
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'sandbox-spawn-test-')));
@@ -60,6 +63,10 @@ function fakeSrt(errors: string[] = [], wrapped = ['/usr/bin/env']) {
   const load: SrtLoader = vi.fn(async () => srt as never);
   return { srt, load };
 }
+
+/** The callback srt calls for a host no list allows. */
+const reachOf = (srt: ReturnType<typeof fakeSrt>['srt']) =>
+  (srt.initialize.mock.calls as unknown as [unknown, (at: { host: string }) => Promise<unknown>][])[0]![1];
 
 describe('boxed', () => {
   it('with the sandbox off returns the very launch it was given and starts no box', async () => {
@@ -116,8 +123,6 @@ describe('boxed', () => {
     await scope.dispose();
     expect(srt.reset).toHaveBeenCalledOnce();
     expect(srt.unregisterCommandNetworkLists).toHaveBeenCalledWith(commandId);
-    await expect(stat(plan.tmp)).rejects.toThrow('ENOENT');
-    await expect(stat(plan.handed)).rejects.toThrow('ENOENT');
   });
 
   it('asks once for connections to a host that wait together, and again for a later one', async () => {
@@ -125,16 +130,26 @@ describe('boxed', () => {
     const answers: ((allow: boolean) => void)[] = [];
     const ask = vi.fn(() => new Promise<boolean>((resolve) => answers.push(resolve)));
     await boxed(launch(), await sandboxPlan(), createScope(), ask, load);
-    const reach = (srt.initialize.mock.calls as unknown as [unknown, (at: { host: string }) => Promise<unknown>][])[0]![1];
-    const together = Promise.all([reach({ host: 'registry.npmjs.org' }), reach({ host: 'registry.npmjs.org' })]);
-    expect(ask).toHaveBeenCalledTimes(1);
+    const reach = reachOf(srt);
+    const together = Promise.all([reach({ host: '93.184.215.14' }), reach({ host: '93.184.215.14' })]);
+    await vi.waitFor(() => expect(ask).toHaveBeenCalled());
     answers[0]!(true);
     expect(await together).toEqual([true, true]);
-    const later = reach({ host: 'registry.npmjs.org' });
-    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask).toHaveBeenCalledTimes(1);
+    const later = reach({ host: '93.184.215.14' });
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
     answers[1]!(false);
     expect(await later).toMatchObject({ allow: false });
   });
+
+  it.each(['127.0.0.1', 'localhost', '[::1]', '169.254.169.254', '192.168.1.1', '10.1.2.3'])(
+    'refuses %s without asking, though the answer would be yes, as at full access', async (host) => {
+      const { srt, load } = fakeSrt();
+      const ask = vi.fn(async () => true);
+      await boxed(launch(), await sandboxPlan(), createScope(), ask, load);
+      expect(await reachOf(srt)({ host })).toMatchObject({ allow: false });
+      expect(ask).not.toHaveBeenCalled();
+    });
 
   it('git inside knows the person\'s name, and has settings of its own to write', async () => {
     const plan = await sandboxPlan();
@@ -185,5 +200,34 @@ describe('boxed', () => {
     await symlink(join(root, 'v2'), join(root, 'current'));
     await expect(boxed({ ...launch(), executable: join(root, 'current/bin/claude') }, await sandboxPlan(), createScope(), refuse, load))
       .rejects.toThrow(/^LINKED .*current\/bin\/claude$/);
+  });
+});
+
+describe('boxedSpawn', () => {
+  it('a box that ends by itself is said so and takes its questions back; its folders go with the session', async () => {
+    let exit!: () => void;
+    let asked!: (event: { id: string; host: string }) => void;
+    const scope = createScope();
+    const plan = await sandboxPlan();
+    worker.spawn.mockResolvedValueOnce({
+      scope: scope.child('box'),
+      whenExited: new Promise<void>((resolve) => { exit = resolve; }),
+      client: {
+        asked: { subscribe: async (_: unknown, { onEvent }: { onEvent: typeof asked }) => { asked = onEvent; return () => {}; } },
+        wrap: async () => ({ command: '/usr/bin/env', args: [] }),
+        answer: async () => {},
+      },
+    });
+    let signal!: AbortSignal;
+    const { lost } = await boxedSpawn(launch(), plan, scope, { entry: '/box.js', logger: console as never,
+      ask: (_, ends) => { signal = ends; return new Promise<boolean>(() => {}); } });
+    asked({ id: '1', host: 'example.com' });
+    expect(signal.aborted).toBe(false);
+    exit();
+    await lost;
+    expect(signal.aborted).toBe(true);
+    await scope.dispose();
+    await expect(stat(plan.tmp)).rejects.toThrow('ENOENT');
+    await expect(stat(plan.handed)).rejects.toThrow('ENOENT');
   });
 });
