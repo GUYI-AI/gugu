@@ -527,6 +527,7 @@ export default {
     "changeAddress": "{{address}}, change address",
     "connected": "Self-hosted Gugu",
     "signOut": "Sign out",
+    "leaveForOfficial": "Sign out and go to official Gugu",
     "fault": {
       "incomplete": "The address is incomplete. It looks like gugu.example.com",
       "offline": "You are offline",

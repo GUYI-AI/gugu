@@ -2,8 +2,12 @@
 // `ownServer()` reads it, and handed to native code that calls the backend. Changing the server reloads the page.
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { PHONE_OWN_SERVER_KEY as STORAGE_KEY, type OwnServer } from '@gugu/core/cloud/ownServer'
+import { openCarriedLink } from '@/platform/capacitorOpenedLinks'
 import { probeServer, type OwnServerFault, type OwnServerHost, type OwnServerProbe } from '../../../shared/own-server'
 import { BRAND_KEY, BRAND_POSTER_KEY, forgetLook, storeLook } from '../../../shared/brand-storage'
+
+// A link that goes along to the new server waits here over the reload, and is read once.
+const LINK_KEY = 'gugu.own-server-link'
 
 const native = registerPlugin<{
   set(server: OwnServer): Promise<void>
@@ -25,7 +29,7 @@ async function probe(url: string): Promise<OwnServerProbe> {
 
 export const phoneOwnServerHost: OwnServerHost = {
   probe,
-  async connect(url, _link, look) {
+  async connect(url, link, look) {
     const answer = await probe(url)
     if (!answer.ok) return answer
     // Saved first: on iOS the native side answers by rebuilding the page, which reads this.
@@ -34,8 +38,10 @@ export const phoneOwnServerHost: OwnServerHost = {
     if (look) storeLook(localStorage, look)
     else forgetLook(localStorage)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(answer.server))
+    if (link) localStorage.setItem(LINK_KEY, link)
     await native.set(answer.server).catch((error: unknown) => {
       localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(LINK_KEY)
       // Still on the server it was on, so still in that one's look.
       for (const [key, value] of before) if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value)
       throw error
@@ -51,6 +57,14 @@ export const phoneOwnServerHost: OwnServerHost = {
   },
 }
 
+export function openCarriedOverLink(): void {
+  const link = localStorage.getItem(LINK_KEY)
+  if (!link) return
+  localStorage.removeItem(LINK_KEY)
+  openCarriedLink(link)
+}
+
 if (Capacitor.isNativePlatform()) {
   Object.assign(globalThis, { guguOwnServerHost: phoneOwnServerHost })
+  openCarriedOverLink()
 }
