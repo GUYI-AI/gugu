@@ -119,6 +119,7 @@ function createFollow(first: FollowParams): SessionFollow {
       return reading
     },
     fillHeld: createHeldTurnReader({
+      scope: () => ({ run: state.run, epoch: state.stream.timeline.cursor?.epoch ?? null, closed: state.closed }),
       pages: {
         snapshot: (limit) => follow.params.client.fetchSnapshot(deviceId, sessionId, limit),
         older: (beforeTurnId, limit) => follow.params.client.fetchOlder(deviceId, sessionId, beforeTurnId, limit),
