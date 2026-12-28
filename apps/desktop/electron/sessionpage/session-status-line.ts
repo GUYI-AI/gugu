@@ -19,20 +19,17 @@ const log = createLogger('session-status-line')
 const STATUS_ENGINE_ID = 'gugu-session-status'
 /** 一句话看最新的几轮。 */
 const TURNS_READ = 3
+/** 正在跑的那一轮要等运行时报上来;运行时卡住时最多等这么久,按记录里已有的写。 */
+const LIVE_WAIT_MS = 5_000
 const MODEL_TIMEOUT_MS = 30_000
 const CLOUD_TIMEOUT_MS = 15_000
 
 async function newestTurns(sessionId: string): Promise<readonly TranscriptTurn[]> {
   // Loaded on first use, like the other host readers of the timeline service.
-  const { acquire, release } = await import('@main/core/session-timeline/timeline-entries')
-  // Nobody reads on after this: a timeline opened only for the line closes with it.
-  const opened = await acquire(sessionId, { once: true })
-  if (!opened.ok) throw new Error(`session status: could not read the timeline of ${sessionId}`)
-  try {
-    return (await opened.value.timeline.getSnapshot({ limit: TURNS_READ })).turns
-  } finally {
-    release(opened.value)
-  }
+  const { readNewestTurns } = await import('@main/core/session-timeline/timeline-entries')
+  const read = await readNewestTurns(sessionId, { limit: TURNS_READ, liveWaitMs: LIVE_WAIT_MS })
+  if (!read.ok) throw new Error(`session status: could not read the timeline of ${sessionId}`)
+  return read.value
 }
 
 /** 主人本人和主人名下的智能体;查不到的一律当别人。自己会话直发来的不用查,见 `readStatusActivity`。 */
