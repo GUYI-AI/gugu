@@ -58,10 +58,18 @@ describe('钥匙那一行', () => {
   })
 
   it('关联到机器:加一个 -o IdentityFile=…,已经有了不重复加,别的选项原样留着', () => {
-    expect(withGuguIdentity(undefined, '/d/ssh/id_ed25519')).toEqual(['-o', 'IdentityFile=/d/ssh/id_ed25519'])
+    expect(withGuguIdentity(undefined, '/d/ssh/id_ed25519')).toEqual(['-o', 'IdentityFile="/d/ssh/id_ed25519"'])
     const once = withGuguIdentity(['-J', 'jump'], '/d/ssh/id_ed25519')
-    expect(once).toEqual(['-J', 'jump', '-o', 'IdentityFile=/d/ssh/id_ed25519'])
+    expect(once).toEqual(['-J', 'jump', '-o', 'IdentityFile="/d/ssh/id_ed25519"'])
     expect(withGuguIdentity(once, '/d/ssh/id_ed25519')).toEqual(once)
+  })
+
+  // ssh 按空白切 `-o` 的值、把 `%` 当展开记号:Beta 的数据目录、macOS 的 Application Support 都带空格。
+  it('钥匙路径带空格 / 百分号:两处 IdentityFile 都加引号、百分号写成两个', () => {
+    const keyPath = '/Users/a/Library/Application Support/100%/ssh/id_ed25519'
+    const flag = 'IdentityFile="/Users/a/Library/Application Support/100%%/ssh/id_ed25519"'
+    expect(withGuguIdentity(undefined, keyPath)).toEqual(['-o', flag])
+    expect(verifyKeySshArgs({ destination: 'alice@box', display: 'box' }, keyPath)).toContain(flag)
   })
 
   it('装:复用已认证的连接(ControlMaster=no),没有就单连;验:只用这把钥匙、不许问、不复用', () => {
@@ -71,7 +79,7 @@ describe('钥匙那一行', () => {
     expect(install.slice(-4)).toEqual(['--', 'alice@box', 'sh', '-s'])
     expect(installKeySshArgs(target, null)).toContain('ControlPath=none')
     const verify = verifyKeySshArgs(target, '/d/ssh/id_ed25519')
-    for (const opt of ['BatchMode=yes', 'ControlPath=none', 'PreferredAuthentications=publickey', 'IdentitiesOnly=yes', 'IdentityFile=/d/ssh/id_ed25519']) {
+    for (const opt of ['BatchMode=yes', 'ControlPath=none', 'PreferredAuthentications=publickey', 'IdentitiesOnly=yes', 'IdentityFile="/d/ssh/id_ed25519"']) {
       expect(verify).toContain(opt)
     }
     expect(verify.slice(-3)).toEqual(['--', 'alice@box', 'exit 0'])
@@ -400,7 +408,7 @@ describe('装好之后把钥匙关联到机器', () => {
       install: async () => ({ status: 'installed', keyPath: '/d/ssh/id_ed25519' }),
     })
     expect(await ok(machine, '/tmp/cm', 'pw')).toEqual({ status: 'installed' })
-    expect(s.list()[0]!.options).toEqual(['-J', 'jump', '-o', 'IdentityFile=/d/ssh/id_ed25519'])
+    expect(s.list()[0]!.options).toEqual(['-J', 'jump', '-o', 'IdentityFile="/d/ssh/id_ed25519"'])
     const s2 = store([machine])
     const bad = createMachineKeyInstaller({ store: s2, keyDir: '/d/ssh', install: async () => ({ status: 'failed', reason: 'not-accepted' }) })
     expect(await bad(machine, null, 'pw')).toEqual({ status: 'failed', reason: 'not-accepted' })
