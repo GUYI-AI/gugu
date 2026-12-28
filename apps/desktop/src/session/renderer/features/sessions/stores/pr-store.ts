@@ -142,11 +142,17 @@ export class PrStore {
     void rpc.pullRequests.syncChecks(this.projectId, pr.url, pr.headRefOid);
   }
 
+  /** Asked for by the person: the one way the changes are fetched where Gugu does not fetch by itself. */
+  async fetchFiles(pr: PullRequest): Promise<void> {
+    const resource = this.getFiles(pr);
+    resource.setValue(await this._fetchPrFiles(pr, true));
+  }
+
   dispose(): void {
     for (const entry of this._prFiles.values()) entry.resource.dispose();
   }
 
-  private async _fetchPrFiles(pr: PullRequest): Promise<GitChange[]> {
+  private async _fetchPrFiles(pr: PullRequest, asked = false): Promise<GitChange[]> {
     const baseRef = commitRef(pr.baseRefOid);
     const headRef = commitRef(pr.headRefOid);
     const range = mergeBaseRange(baseRef, headRef);
@@ -173,23 +179,27 @@ export class PrStore {
 
     const first = await tryRange();
     if (first) return first;
-    if (!(await rpc.gitRepository.fetchesByItself(this.projectId, this.workspaceId)))
-      throw new Error(translateSessionMessage('pr.filesNotFetched', { number: prNumberFromIdentifier(pr.identifier) ?? '' }));
+    if (!asked && !(await rpc.gitRepository.fetchesByItself(this.projectId, this.workspaceId)))
+      throw new Error(translateSessionMessage('pr.filesNotFetched'));
 
-    await rpc.gitRepository.fetch(this.projectId, this.workspaceId);
+    const fetched = await rpc.gitRepository.fetch(this.projectId, this.workspaceId);
     const prNumber = prNumberFromIdentifier(pr.identifier);
-    if (prNumber) {
-      await rpc.gitRepository.fetchPrForReview(
-        this.projectId,
-        prNumber,
-        pr.headRefName,
-        pr.headRepositoryUrl,
-        isForkPr(pr)
-      );
-    }
+    const fetchedPr = prNumber
+      ? await rpc.gitRepository.fetchPrForReview(
+          this.projectId,
+          prNumber,
+          pr.headRefName,
+          pr.headRepositoryUrl,
+          isForkPr(pr)
+        )
+      : undefined;
 
     const retry = await tryRange();
-    return retry ?? [];
+    if (retry) return retry;
+    // A failed step is only worth saying when the files are still missing: the other may have brought the commits.
+    const failed = [fetchedPr, fetched].find((result) => result?.success === false);
+    if (asked && failed?.success === false) throw new Error('message' in failed.error ? failed.error.message : undefined);
+    return [];
   }
 }
 

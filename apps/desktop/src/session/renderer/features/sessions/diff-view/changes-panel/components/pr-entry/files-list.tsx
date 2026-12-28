@@ -1,5 +1,7 @@
 import type { GitChange } from '@gugu/session-core/git';
 import { observer } from 'mobx-react-lite';
+import { useState } from 'react';
+import { notify } from '@/lib/notices';
 import { usePrefetchDiffModels } from '@renderer/features/sessions/diff-view/changes-panel/hooks/use-prefetch-diff-models';
 import { activeDiffResource } from '@renderer/features/sessions/diff-view/pane-selectors';
 import {
@@ -8,6 +10,8 @@ import {
   useWorkspaceId,
   useWorkspaceSurface,
 } from '@renderer/features/sessions/session-view-context';
+import { vcsFailureText } from '@renderer/features/sessions/vcs-failure';
+import { Button } from '@renderer/lib/ui/button';
 import { EmptyState } from '@renderer/lib/ui/empty-state';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { commitRef, refsEqual } from '@shared/core/git/utils';
@@ -22,6 +26,7 @@ export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullReque
   const workspace = useWorkspace();
   const sessionView = useWorkspaceSurface();
   const prStore = sessionView.prStore!;
+  const [fetching, setFetching] = useState(false);
   const { mode: viewMode } = useChangesViewMode('pr');
 
   const prNumber = getPrNumber(pr) ?? undefined;
@@ -81,7 +86,26 @@ export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullReque
     );
   };
 
-  if (!data && error) return <EmptyState label={translate('pr.filesUnavailable')} description={error} />;
+  const fetchFiles = () => {
+    setFetching(true);
+    void prStore
+      .fetchFiles(pr)
+      .catch((failure) => notify({ title: vcsFailureText('fetch pull request', failure, translate, 'git.fetchRemoteFailed'), tier: 'error' }))
+      .finally(() => setFetching(false));
+  };
+
+  if (!data && error)
+    return (
+      <EmptyState
+        label={translate('pr.filesUnavailable')}
+        description={error}
+        action={
+          <Button variant="outline" size="sm" disabled={fetching} onClick={fetchFiles}>
+            {translate('pr.getChanges')}
+          </Button>
+        }
+      />
+    );
 
   return (
     <ChangesListOrTree

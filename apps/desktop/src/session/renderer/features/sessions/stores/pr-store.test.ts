@@ -26,7 +26,19 @@ it('a review page lacking a PR\'s commits fetches them by itself where it may', 
 
 it('where it may not fetch, it says why there are no files instead of listing none', async () => {
   rpc.fetchesByItself.mockResolvedValue(false);
-  await expect(files()).rejects.toThrow('PR #7');
+  await expect(files()).rejects.toThrow('pr.filesNotFetched');
   expect(rpc.fetch).not.toHaveBeenCalled();
   expect(rpc.fetchPrForReview).not.toHaveBeenCalled();
+});
+
+it('asked for, it fetches where it may not by itself, and a failed step is said only when the files are still missing', async () => {
+  const store = new PrStore('p', 'w', undefined as never, undefined as never);
+  const asked = () => store['_fetchPrFiles'](pr, true);
+  rpc.fetch.mockResolvedValue({ success: true });
+  rpc.fetchPrForReview.mockResolvedValue({ success: false, error: { type: 'git_error', message: 'fatal: no such ref' } });
+  await expect(asked()).rejects.toThrow('fatal: no such ref');
+  expect(rpc.fetchesByItself).not.toHaveBeenCalled();
+
+  rpc.getChangedFiles.mockResolvedValueOnce({ success: false }).mockResolvedValue({ success: true, data: { changes: [{ path: 'greet.js' }] } });
+  await expect(asked()).resolves.toEqual([{ path: 'greet.js' }]);
 });
