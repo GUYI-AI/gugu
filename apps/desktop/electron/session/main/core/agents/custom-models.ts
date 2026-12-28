@@ -15,6 +15,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { loginShellEnv } from '@main/utils/userEnv';
+import type { ConnectionTarget } from './connection-completion';
 import { connectionLaunches } from './connection-launches';
 import { migrateCustomModels } from './custom-model-migration';
 import { describeDiscoveryIssues, discoverLocalConnections, discoveredSecret, discoveryIdentity, keyLast4, type DiscoveredConnection } from './local-connection-discovery';
@@ -524,6 +525,41 @@ export function claudeReviewSessionFacts(record: CustomModelConnection, modelId:
     connectionId: record.id, endpoint: matched.endpoint.baseUrl, models: record.models,
     ...(record.removed ? { removed: true } : {}), ...(matched.converted ? { converted: true } : {}),
   };
+}
+
+/** The order tried for a model picked in Settings, which no engine vouches for. */
+const PICKED_PROTOCOLS: readonly ModelProtocol[] = ['openai-chat-completions', 'anthropic-messages', 'openai-responses', 'gemini-generate-content'];
+
+/**
+ * A connection's model as Gugu asks it itself, with no engine in between: at the address the session's engine reaches
+ * it (`providerId`), or for a model picked in Settings the first that serves it. Null when it cannot be asked now
+ * (connection or model removed, no readable key, no address).
+ */
+async function connectionModelTarget({ connectionId, modelId }: CustomModelRef, providerId?: string): Promise<(ConnectionTarget & { model: string }) | null> {
+  migrateCustomModelConnections();
+  const meta = (await registry.getAccount(namespace, connectionId))?.meta?.customModel;
+  if (!meta || meta.removed || !modelId) return null;
+  if (!providerId && !meta.models.some(({ id }) => id === modelId)) return null;
+  if (!await readConnectionSecret(connectionId)) return null;
+  const connection = { ...meta, keySaved: true };
+  const matched = providerId
+    ? matchForHarness(providerId, connection, modelId).matched
+    : PICKED_PROTOCOLS.map((nativeProtocol) => matchCustomModel({ connection, modelId, hasModel: true, nativeProtocol, protocols: PICKED_PROTOCOLS }))
+      .find((match) => match.endpoint);
+  if (!matched?.endpoint) return null;
+  const { protocol } = matched.endpoint;
+  const local = await customModelForwarder(resolveCustomRoute);
+  return { endpoint: customModelRoute(local.endpoint, connectionId, protocol, matched.routeId), apiKey: local.apiKey, protocol, model: modelId };
+}
+
+/** The connection model a `custom:` setting value names. */
+export const pickedConnectionTarget = (ref: CustomModelRef) => connectionModelTarget(ref);
+
+/** The connection model the session itself runs on; null for one on its engine's own sign-in or a Gugu model. */
+export async function sessionConnectionTarget(sessionId: string) {
+  const row = db.select({ provider: sessions.provider, config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  const ref = customModelRefFromOption(row?.config?.model);
+  return ref && row?.provider ? connectionModelTarget(ref, row.provider) : null;
 }
 
 /** Pi reads one models.json per surface. Its providers describe shared records, independent of the starting session. */
