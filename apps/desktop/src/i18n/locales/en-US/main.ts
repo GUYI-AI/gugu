@@ -692,6 +692,8 @@ export default {
     "backToMy": "Back to Me",
     "close": "Close settings",
     "general": {
+      "sandboxRule": "Sandbox rule: confirm before adding to a group",
+      "sandboxRuleRequired": "Turned on by your organization",
       "composerHints": "Hints",
       "groupDetailsEntryHint": "Group details entry hints",
       "groupDetailsEntryHintDescription": "Highlight where to find group announcements and members",

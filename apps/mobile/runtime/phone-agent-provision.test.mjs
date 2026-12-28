@@ -24,7 +24,7 @@ function fixture(status) {
       calls.push([schema, name, args])
       if (name === 'start_agent_provision_operation' || name === 'complete_agent_provision') return {}
       if (name === 'settle_agent_provision_terminal') return provisionRow
-      if (name === 'add_group_agent') {
+      if (name === 'add_group_agent_v2') {
         // Model the installed backend's required actor and task-aware signature.
         if (!args.p_as_user_id || !Object.hasOwn(args, 'p_as_task')) throw new Error('RPC signature mismatch')
         if (status === 'denied') throw new Error('member_limit_reached')
@@ -47,15 +47,15 @@ for (const status of ['joined', 'pending_approval']) {
       const fx = fixture(status)
       const action = { harness: 'pi', prompt: 'Create one phone task', chatId: groupId }
       const first = await fx.provision('request-1043', action, caller)
-      assert.deepEqual(fx.calls.filter(([, name]) => name === 'add_group_agent'), [[
-        'chat', 'add_group_agent', {
+      assert.deepEqual(fx.calls.filter(([, name]) => name === 'add_group_agent_v2'), [[
+        'chat', 'add_group_agent_v2', {
           p_chat_id: groupId, p_agent_user_id: agentId, p_message: null,
-          p_as_user_id: caller?.agentUserId ?? ownerId, p_as_task: true,
+          p_as_user_id: caller?.agentUserId ?? ownerId, p_as_task: true, p_confirmed: !caller,
         },
       ]])
       assert.deepEqual(first.birth_group, { chatId: groupId, status })
       assert.deepEqual(await fx.provision('request-1043', action, caller), first)
-      assert.equal(fx.calls.filter(([, name]) => name === 'add_group_agent').length, 1)
+      assert.equal(fx.calls.filter(([, name]) => name === 'add_group_agent_v2').length, 1)
     })
   }
 }
@@ -69,7 +69,7 @@ test('a denied birth-group request remains failed rather than claiming membershi
 test('creation outside a group does not request membership', async () => {
   const fx = fixture('joined')
   await fx.provision('no-group-1043', { prompt: 'Create task' })
-  assert.equal(fx.calls.some(([, name]) => name === 'add_group_agent'), false)
+  assert.equal(fx.calls.some(([, name]) => name === 'add_group_agent_v2'), false)
   assert.equal(fx.agent.birthGroup, undefined)
 })
 

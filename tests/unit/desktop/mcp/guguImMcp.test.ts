@@ -1768,13 +1768,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const target = '11111111-1111-4111-8111-111111111111'
     const h = harness(['agent-1'])
     const baseRpc = h.deps.restRpc
-    const rpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => name === 'request_group_invitation_as'
+    const rpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => name === 'request_group_invitation_as_v2'
       ? { status: 'pending', chat_id: '00000000-0000-4000-8000-000000000001', invitation_id: 'invite-1', invitee_user_id: target }
       : baseRpc(name, body, profile))
     h.deps.restRpc = rpc
     const result = JSON.parse(await callTool('message_invite', { chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: [`user:${target}`], text: '请协助评审' }, h.deps))
-    expect(rpc).toHaveBeenCalledWith('request_group_invitation_as', {
-      p_chat_id: '00000000-0000-4000-8000-000000000001', p_as_user_id: 'agent-1', p_invitee_user_id: target, p_message: '请协助评审',
+    expect(rpc).toHaveBeenCalledWith('request_group_invitation_as_v2', {
+      p_chat_id: '00000000-0000-4000-8000-000000000001', p_as_user_id: 'agent-1', p_invitee_user_id: target, p_message: '请协助评审', p_confirmed: false,
     })
     expect(result).toMatchObject({ status: 'pending', invitee_user_id: `user:${target}` })
     expect(h.calls.inserts).toHaveLength(0)
@@ -1784,7 +1784,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await expect(callTool('message_invite', { chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: [], text: '请加入' }, h.deps)).rejects.toThrow(/exactly one/)
     const rpc = h.deps.restRpc
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
-      if (name === 'request_group_invitation_as') throw new Error('Group does not allow this member to invite')
+      if (name === 'request_group_invitation_as_v2') throw new Error('Group does not allow this member to invite')
       return rpc(name, body, profile)
     }
     await expect(callTool('message_invite', { chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:someone'], text: '请加入' }, h.deps)).rejects.toThrow(/does not allow/)
@@ -4829,7 +4829,7 @@ describe('write tools refuse unknown keys (#6840)', () => {
     const r = await client.callTool({ name: 'message_invite', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:alice'], text: 'join us', force: true } })
     expect(r.isError).toBe(true)
     expect(text(r)).toMatch(/不认识的参数 force;合法参数:chat_id、to_user_ids、text/)
-    expect(h.calls.rpcs.map(([name]) => name)).not.toContain('request_group_invitation_as')
+    expect(h.calls.rpcs.map(([name]) => name)).not.toContain('request_group_invitation_as_v2')
   })
 
   test('a read tool still ignores a key it does not know', async () => {

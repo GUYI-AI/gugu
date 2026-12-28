@@ -15,6 +15,8 @@ const DENIAL_KEYS: Record<string, string> = {
   cloud_agent: 'chatService.errors.cloudAgentGroupUnsupported',
   agent_not_owned: 'group.join.denied.agentNotOwned',
   actor_not_member: 'group.join.denied.notMember',
+  // The group changed between the question and the addition (@@@invite-confirm).
+  invite_confirmation_required: 'group.join.denied.confirmationRequired',
   group_archived: 'group.join.denied.groupArchived',
   not_a_group: 'group.join.denied.groupArchived',
   join_request_requester_left: 'group.join.denied.requesterLeft',

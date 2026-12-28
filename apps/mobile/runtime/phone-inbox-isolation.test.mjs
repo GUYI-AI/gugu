@@ -117,7 +117,7 @@ function fakeCloud(agentId) {
       if (name === 'mark_read_on_deliver') { inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1); return {} }
       if (name === 'chat_facts') return [{ kind: 'dm', group_prompt: null, source_chat_id: null }]
       if (name === 'list_member_ids') return [{ user_id: agentId }, { user_id: ownerId }]
-      if (name === 'add_group_agent') return { chat_id: args.p_chat_id, status: 'pending_approval' }
+      if (name === 'add_group_agent_v2') return { chat_id: args.p_chat_id, status: 'pending_approval' }
       if (name === 'send_message_idempotent') { if (!messages.some((message) => message.p_message_id === args.p_message_id)) messages.push(args); return [{ id: args.p_message_id }] }
       throw new Error(`unexpected ${schema} RPC ${name}`)
     },

@@ -21,6 +21,7 @@ import '@/mobile/phone-look.css'
 // The real New agent page and folder tree at phone widths; only devices, mounts, the remembered folder and the host answer.
 type Last = { deviceId: string; path: string } | undefined
 const fixture = vi.hoisted(() => ({ owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[] }))
+vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
 vi.mock('@/platform', async original => {
   const { platform } = await original<typeof import('@/platform')>()
   return { platform: { ...platform, capabilities: { ...platform.capabilities, phoneAgentHost: true } } }

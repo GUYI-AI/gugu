@@ -5,9 +5,10 @@ import { sessionpageLegOfView, type Session } from '@shared/core/sessions/sessio
 import { i18n } from '@/i18n/runtime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
+import { confirmNewAgent } from '@/lib/groups/inviteConfirm';
 import { productEventReporter } from '@/lib/diagnostics/productEvents';
 import { awaitFirstTurn } from '../first-turn-event';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { findAcpChatStore } from '@renderer/features/sessions/acp/acp-chat-resource-manager';
 import { getSessionPageStore, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
 import {
@@ -561,7 +562,7 @@ export function useCreateSessionCallback({
     return true;
   }, [selectedProjectId, unanswered, unsent, finishSubmission, draft, onCreated, agentCardChatId, navigate, onClose, initialSession]);
 
-  const handleCreateSession = useCallback(() => {
+  const startCreation = useCallback(() => {
     if (creating() || !canCreate) return;
     // @@@pending-agent-card - the chat's page leaves from what it shows now, before its draft is taken below.
     if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
@@ -588,6 +589,19 @@ export function useCreateSessionCallback({
       setDeliveryError(rawSessionFailure(error));
     });
   }, [canCreate, creating, createSessionNow, settleUnanswered, unanswered, draft, initialSession, firstTurnTransport, agentCardChatId, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
+
+  // An agent born into a chat is asked about before anything is created (@@@invite-confirm); on a no the words stay in the
+  // box. What goes after a yes is what the box holds by then.
+  const latestStart = useRef(startCreation);
+  useLayoutEffect(() => { latestStart.current = startCreation; });
+  const handleCreateSession = useCallback(() => {
+    if (!birthChatId) return startCreation();
+    if (creating() || !canCreate) return;
+    void confirmNewAgent(birthChatId, initialSession.sandbox).then(
+      (go) => { if (go) latestStart.current(); },
+      (error: unknown) => setDeliveryError(rawSessionFailure(error)),
+    );
+  }, [birthChatId, canCreate, creating, initialSession.sandbox, setDeliveryError, startCreation]);
 
   return { handleCreateSession, canCreate, deliveryError };
 }

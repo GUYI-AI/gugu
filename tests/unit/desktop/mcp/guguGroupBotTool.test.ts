@@ -35,7 +35,7 @@ type Call = [string, Record<string, unknown>, string | undefined]
 function harness(answers: Record<string, unknown> = {}) {
   const calls: Call[] = []
   const defaults: Record<string, unknown> = {
-    group_bots: [BOT_ROW], my_bots: [MY_ROW], create_group_bot: [{ agent_user_id: BOT, token: TOKEN }], rotate_bot_token: ROTATED,
+    group_bots: [BOT_ROW], my_bots: [MY_ROW], create_group_bot_v2: [{ agent_user_id: BOT, token: TOKEN }], rotate_bot_token: ROTATED,
     set_bot_disabled: null, remove_owned_agent: null, search_users: [{ id: BOT, gugu_number: 4242 }],
   }
   const restRpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => {
@@ -152,8 +152,8 @@ describe('group_bot', () => {
     expect(readFileSync(tokenFile, 'utf8')).toBe(ROTATED)
     expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
     expect(h.calls).toEqual([
-      ['create_group_bot', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: 'Hermes' }, 'identity'],
-      ['create_group_bot', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: null }, 'identity'],
+      ['create_group_bot_v2', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: 'Hermes', p_confirmed: false }, 'identity'],
+      ['create_group_bot_v2', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: null, p_confirmed: false }, 'identity'],
       ['rotate_bot_token', { p_agent_user_id: BOT }, 'identity'],
     ])
     for (const result of h.results) {
@@ -203,7 +203,7 @@ describe('group_bot', () => {
     expect(await h.call('delete', { bot: `user:${BOT}` })).toEqual({ ok: true })
     expect(existsSync(tokenFile)).toBe(false)
     expect(await h.call('delete', { bot: `user:${BOT}` })).toEqual({ ok: true })
-    expect(h.calls.map(([name]) => name)).toEqual(['create_group_bot', 'remove_owned_agent', 'remove_owned_agent'])
+    expect(h.calls.map(([name]) => name)).toEqual(['create_group_bot_v2', 'remove_owned_agent', 'remove_owned_agent'])
   })
 
   it('disable, enable and delete name only the bot; gugu:<number> resolves to its user id', async () => {
@@ -231,7 +231,7 @@ describe('group_bot', () => {
 
   it.each([
     ['list', { chat_id: GROUP }, 'group_bots'],
-    ['create', { chat_id: GROUP, name: 'Muse' }, 'create_group_bot'],
+    ['create', { chat_id: GROUP, name: 'Muse' }, 'create_group_bot_v2'],
     ['rotate', { bot: `user:${BOT}` }, 'rotate_bot_token'],
     ['disable', { bot: `user:${BOT}` }, 'set_bot_disabled'],
     ['delete', { bot: `user:${BOT}` }, 'remove_owned_agent'],

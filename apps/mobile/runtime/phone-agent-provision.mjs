@@ -88,8 +88,9 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
     }
     if (request.birthGroupChatId && !agent.birthGroup) {
       try {
-        // The UI acts as the owner; an Agent caller must retain its own group authority.
-        const joined = await cloud.rpc('chat', 'add_group_agent', { p_chat_id: request.birthGroupChatId, p_agent_user_id: agent.agentUserId, p_message: null, p_as_user_id: caller?.agentUserId ?? ownerId, p_as_task: true })
+        // The UI acts as the owner; an Agent caller must retain its own group authority. A person creating here was asked
+        // about the sandbox rule in the app; a caller Agent cannot confirm, and the database ignores it if it says so.
+        const joined = await cloud.rpc('chat', 'add_group_agent_v2', { p_chat_id: request.birthGroupChatId, p_agent_user_id: agent.agentUserId, p_message: null, p_as_user_id: caller?.agentUserId ?? ownerId, p_as_task: true, p_confirmed: !caller })
         if (!joined || !['joined', 'pending_approval'].includes(joined.status)) throw new Error('The group chat did not confirm the agent as joined or pending approval')
         agent.birthGroup = { chatId: request.birthGroupChatId, status: joined.status }
       } catch (error) { agent.birthGroup = { chatId: request.birthGroupChatId, status: 'failed', error: error.message } }

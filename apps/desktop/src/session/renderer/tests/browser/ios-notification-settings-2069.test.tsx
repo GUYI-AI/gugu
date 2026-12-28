@@ -22,6 +22,12 @@ vi.mock('@capacitor/core', async original => {
     isPluginAvailable: (name: string) => name === 'GuguPushNotifications',
   } }
 })
+// The account's settings open the native sign-in store, which this page does not have.
+vi.mock('@/lib/ownSettings', () => ({ useOwnUserSetting: () => ({ state: 'value', value: false }), updateOwnSettingsKey: vi.fn() }))
+vi.mock('@/lib/groups/sandboxRule', async () => {
+  const { replica } = await import('@/lib/replica')
+  return { sandboxRuleOn: () => false, writeSandboxRule: vi.fn(), sandboxRuleRequired: replica({ name: 'sandboxRuleRequired', scope: 'account', read: async () => false }) }
+})
 vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: {
   checkPermissions: native.check,
 } }))

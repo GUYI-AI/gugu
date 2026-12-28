@@ -14,6 +14,7 @@ import { AuthContext, type AuthUser } from './store/auth'
 import { ChatProvider } from './store/chat'
 import { setPresenceBusContext } from './lib/agentPresenceStore'
 import { ToastProvider } from './components/Toast'
+import { InviteConfirmHost } from './components/InviteConfirmHost'
 import { Tooltip } from './components/ui/Tooltip'
 import { ShareIntakeHost } from './mobile/share-intake/ShareIntakeHost'
 import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
@@ -223,6 +224,7 @@ function AppScreens() {
             <QueryClientProvider client={queryClient}>
               <edition.shell.Overlays />
               <IOSHostRoot />
+              <InviteConfirmHost />
               <ReferralLinkPrompt />
               {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
               {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}

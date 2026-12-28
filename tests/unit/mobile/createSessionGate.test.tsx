@@ -51,6 +51,8 @@ vi.mock('../../../apps/desktop/src/store/auth', async (original) => ({
   ...(await original<typeof import('../../../apps/desktop/src/store/auth')>()),
   useAuth: () => ({ user: { id: 'create-gate-owner' } }),
 }))
+const invite = vi.hoisted(() => ({ ask: vi.fn() }))
+vi.mock('../../../apps/desktop/src/lib/groups/inviteConfirm', async (original) => ({ ...await original<object>(), confirmNewAgent: invite.ask }))
 vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', () => ({
   useMachineLabel: () => ({ label: () => 'This phone', isHome: () => false }),
 }))
@@ -107,6 +109,7 @@ const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0],
 let removeOwnedAgentEntry: () => void
 const scrollTo = Element.prototype.scrollTo
 beforeEach(async () => {
+  invite.ask.mockReset().mockResolvedValue({ confirmed: false })
   settingsRead.read = async () => ({})
   store.error = null
   store.loading = false
@@ -484,6 +487,22 @@ describe('phone first-send host readiness', () => {
     expect(request.initialMessageId).toMatch(/^[0-9a-f-]{36}$/)
     expect(onCreated).toHaveBeenCalledExactlyOnceWith(remote, expect.objectContaining({ conversationId: 'made' }),
       { id: request.initialMessageId, text: 'Keep one bubble', sentAt: expect.any(Number) }, expect.anything())
+  })
+
+  it('creates nothing in a group until the person agrees, and gives the words back when they do not', async () => {
+    prepareCodex()
+    store.devices = [remote]
+    invite.ask.mockResolvedValueOnce(null)
+    await harness.render(createNode(CreateSessionPage, { agentCardGroup: { chatId: 'group-1', name: 'Group' }, onBack: vi.fn(), onCreated: vi.fn() }))
+    await pickCodex()
+    await write('Look at the build')
+    await act(async () => { send().click() })
+    expect(invite.ask).toHaveBeenCalledExactlyOnceWith('group-1', undefined)
+    expect(rpc.create).not.toHaveBeenCalled()
+    await until('the words are back', () => !send().disabled)
+    await act(async () => { send().click() })
+    expect(rpc.create).toHaveBeenCalledOnce()
+    expect(rpc.create.mock.calls[0]?.slice(0, 2)).toEqual([remote.device_id, expect.objectContaining({ chatId: 'group-1', prompt: 'Look at the build' })])
   })
 
   it('sends the first message to the selected group without a destination hint', async () => {

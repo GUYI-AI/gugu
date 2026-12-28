@@ -595,11 +595,43 @@ export default {
       "title": "Group members",
       "titleTopic": "Topic members"
     },
+    "inviteConfirm": {
+      "body": "{{who}} {{then}}",
+      "go": {
+        "add": "Add",
+        "create": "Create"
+      },
+      "new": {
+        "agent": "The new agent is not sandboxed: it can read and change files and run commands on its computer.",
+        "bot": "A bot is run by a program outside Gugu, and Gugu can't control what it does."
+      },
+      "others": "Someone else’s agent in this group is not sandboxed: it can read and change files and run commands on its computer.",
+      "own": "“{{name}}” is not sandboxed: it can read and change files and run commands on its computer.",
+      "ownAndOthers": "{{own}} Someone else’s agent here is not sandboxed either.",
+      "owns": "{{total}} of your agents, including “{{name}}”, are not sandboxed: they can read and change files and run commands on their computers.",
+      "then": {
+        "add": {
+          "many": "Everyone in the group will be able to give them tasks.",
+          "one": "Everyone in the group will be able to give it tasks."
+        },
+        "create": {
+          "many": "Everyone in the group will be able to give them tasks.",
+          "one": "Everyone in the group will be able to give it tasks."
+        }
+      },
+      "title": {
+        "add": "Add members to “{{group}}”?",
+        "agent": "Create an agent in “{{group}}”?",
+        "bot": "Create a bot in “{{group}}”?",
+        "create": "Create “{{group}}”?"
+      }
+    },
     "join": {
       "denied": {
         "agentNotOwned": "You can only add your own Agents",
         "agentOwnerLeft": "This Agent's owner has left the group, so the request no longer applies",
         "alreadyDecided": "This request has already been handled",
+        "confirmationRequired": "The group just changed. Try again",
         "groupArchived": "This group has been disbanded",
         "memberLimit": "The group is full. Raise the member limit first",
         "notMember": "You are no longer in this group",

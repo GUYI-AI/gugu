@@ -36,6 +36,7 @@ const fixture = vi.hoisted(() => ({
   chooseDirectory: vi.fn(async () => null),
   paths: ['/tour-fixture/first-folder', '/tour-fixture/second-folder'],
 }));
+vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }));
 vi.mock('@renderer/features/sessions/open-folder-project', () => ({ openFolderProject: fixture.openFolder }));
 vi.mock('@renderer/features/sessions/group-agent-folder', async original => ({
   ...await original<object>(), useGroupFolderMemory: () => ({ userId: null, memory: { state: 'value', value: null, stale: false, error: null } }),

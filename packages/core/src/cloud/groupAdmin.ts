@@ -25,6 +25,16 @@ export interface GroupInvitationReceipt extends Record<string, unknown> {
   status: GroupJoinStatus | 'pending' | 'accepted' | 'rejected'
 }
 
+/**
+ * What the sandbox rule says of an addition before it is made (chat.check_invite_policy_as). `confirm`: the person is asked
+ * first, told their own agents that are not sandboxed and only whether other people's are there too.
+ */
+export type InvitePolicyAnswer =
+  | { answer: 'allow' | 'refuse' }
+  | { answer: 'confirm'; ownAgents: { id: string; name: string }[]; othersAgents: boolean }
+/** Stands in for an agent about to be created, which has no id yet. */
+export const NEW_AGENT = 'agent'
+
 function record(value: unknown, operation: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${operation}: database returned no authoritative result`)
@@ -110,9 +120,20 @@ export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
       const row = await object('add_group_agent', client.rpc('add_group_agent', { p_chat_id: chatId, p_agent_user_id: agent, p_message: null, p_as_user_id: actor, p_as_task: asTask }), { chat_id: chatId })
       return confirmStatus(row, ['joined', 'pending_approval', 'already_member'], 'add_group_agent: unexpected membership result') as GroupJoinReceipt
     },
-    async invite(chatId: string, target: string, text: string): Promise<GroupInvitationReceipt> {
-      const row = await object('request_group_invitation_as', client.rpc('request_group_invitation_as', { p_chat_id: chatId, p_invitee_user_id: target, p_message: text, p_as_user_id: actor }), { chat_id: chatId })
-      return confirmStatus(row, ['joined', 'pending', 'already_member', 'pending_approval'], 'request_group_invitation_as: invitation was not confirmed') as GroupInvitationReceipt
+    /** `chatId` null: a group about to be created. The addition is judged again; asking first puts one question to the person for everybody picked. */
+    async checkInvitePolicy(chatId: string | null, invitees: readonly string[]): Promise<InvitePolicyAnswer> {
+      const row = record(await call(client.rpc('check_invite_policy_as', { p_chat_id: chatId, p_invitees: invitees, p_as_user_id: actor })), 'check_invite_policy_as')
+      if (row.answer === 'allow' || row.answer === 'refuse') return { answer: row.answer }
+      if (row.answer !== 'confirm' || !Array.isArray(row.own_agents) || typeof row.others_agents !== 'boolean') throw new Error('check_invite_policy_as: database returned no answer')
+      return { answer: 'confirm', othersAgents: row.others_agents, ownAgents: row.own_agents.map((agent) => {
+        const { id, display_name } = record(agent, 'check_invite_policy_as')
+        return { id: String(id), name: String(display_name) }
+      }) }
+    },
+    /** `confirmed`: the person was asked about the sandbox rule and agreed. */
+    async invite(chatId: string, target: string, text: string, confirmed = false): Promise<GroupInvitationReceipt> {
+      const row = await object('request_group_invitation_as_v2', client.rpc('request_group_invitation_as_v2', { p_chat_id: chatId, p_invitee_user_id: target, p_message: text, p_as_user_id: actor, p_confirmed: confirmed }), { chat_id: chatId })
+      return confirmStatus(row, ['joined', 'pending', 'already_member', 'pending_approval'], 'request_group_invitation_as_v2: invitation was not confirmed') as GroupInvitationReceipt
     },
     async invitations(sent: boolean, includeDecided = true) {
       return list('list_group_invitations_as', client.rpc('list_group_invitations_as', { p_sent: sent, p_include_decided: includeDecided, p_as_user_id: actor }))

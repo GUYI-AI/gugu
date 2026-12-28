@@ -18,6 +18,7 @@ import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner
 import { createDesktopSessionAdmission } from './account-closure-host'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
 import { provisionSessionpageAgentForSession, setSessionpageAgentCardRevoker } from './sessionpage/emdash-agent-provisioning'
+import { reportAgentSandboxes } from './sessionpage/agent-sandbox-report'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createDesktopSessionTuiHostContext, createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
 import { createHostLocalSessionSource } from './sessionpage/local-session-source'
@@ -273,6 +274,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
     emdash.setEmdashIdentityProvisioner(request =>
       provisionSessionpageAgentForSession({ surface: 'acp', ...request }, sessionpageIdentityDeps))
+    reportAgentSandboxes(sessionpageIdentityDeps)
     const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
       state.primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost(),
     ])

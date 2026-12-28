@@ -15,6 +15,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...(await original<object>()), confirmNewAgent: async () => ({ confirmed: false }) }));
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
 const installAgents = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/components/firstRun/agent-installer', () => ({ installAgents }));
