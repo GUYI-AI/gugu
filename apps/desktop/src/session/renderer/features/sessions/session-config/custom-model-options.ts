@@ -52,20 +52,24 @@ function unavailableFields(connection: CustomModelConnection, model: CustomModel
   const protocolName = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
   const required = protocols.map(protocolName).join(' / ');
   const actual = connection.endpoints.map(({ protocol }) => protocolName(protocol)).join(' / ');
-  const reason = cause === 'unsupported' ? translate('customModels.unsupported', { harness })
-    : cause === 'protocol' ? translate(connection.preset ? 'customModels.protocolPreset' : 'customModels.protocolCustom',
-      { harness, required, actual, provider: connection.name }) : undefined;
-  const disabled = reason ? { disabled: true, disabledReason: reason } : {};
-  const incoming = protocols[0];
-  if (cause !== 'protocol' || !incoming || repairMachine === undefined) return disabled;
   const endpoint = connection.endpoints.find(({ protocol }) => accepted.includes(protocol));
   const route = connection.routes?.find(({ outgoing, modelId, baseUrl }) =>
     (!modelId || modelId === model.id) && accepted.includes(outgoing) &&
     (baseUrl || connection.endpoints.some(({ protocol }) => protocol === outgoing)));
+  // A route converts to a protocol the engine accepts and needs an address that speaks it: with neither, only another engine helps.
+  const routable = Boolean(endpoint ?? route);
+  const protocolKey = connection.preset
+    ? routable ? 'customModels.protocolPreset' : 'customModels.protocolPresetSwitch'
+    : routable ? 'customModels.protocolCustom' : 'customModels.protocolCustomSwitch';
+  const reason = cause === 'unsupported' ? translate('customModels.unsupported', { harness })
+    : cause === 'protocol' ? translate(protocolKey, { harness, required, actual, provider: connection.name }) : undefined;
+  const disabled = reason ? { disabled: true, disabledReason: reason } : {};
+  const incoming = protocols[0];
+  if (cause !== 'protocol' || !incoming || !routable || repairMachine === undefined) return disabled;
   const disabledAction: ComposerModelOption['disabledAction'] = {
     label: translate('customModels.addRouteForModel'),
     open: (onClose) => openCustomModelRouteRepair({ machine: repairMachine, connection, onClose,
-      route: { incoming, outgoing: route?.outgoing ?? endpoint?.protocol ?? incoming, modelId: model.id, baseUrl: route?.baseUrl } }),
+      route: { incoming, outgoing: route?.outgoing ?? endpoint!.protocol, modelId: model.id, baseUrl: route?.baseUrl } }),
   };
   return { ...disabled, disabledAction };
 }

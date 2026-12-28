@@ -60,4 +60,17 @@ describe('saved model options in the composer', () => {
       },
     });
   });
+
+  it('offers no route when neither an address nor a saved route speaks what the engine accepts, and says to change engine', () => {
+    const codex: typeof agent = {
+      id: 'codex', name: 'Codex',
+      capabilities: { modelProtocols: ['openai-responses'], customModel: { convertFrom: ['openai-chat-completions'] } },
+    };
+    const id = customModelOptionId({ connectionId: 'fixture', modelId: 'chat' });
+    for (const [preset, reason] of [[null, 'customModels.protocolCustomSwitch'], ['deepseek', 'customModels.protocolPresetSwitch']] as const) {
+      const option = customComposerOptions([connection({ preset })], codex, translate, 'remote')[id];
+      expect(option).toMatchObject({ disabled: true, disabledReason: reason });
+      expect(option?.disabledAction).toBeUndefined();
+    }
+  });
 });
