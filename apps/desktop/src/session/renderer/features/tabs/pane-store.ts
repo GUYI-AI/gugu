@@ -118,8 +118,6 @@ interface PaneSplitter {
   pairRole?(tabId: string): 'start' | 'end' | undefined;
   /** The side pane, drawn joined into this pane's strip (only for the main pane while paired). */
   pairSide?(): { paneId: string; pane: PaneStore } | undefined;
-  /** This pane is the side of a pair: its tab is drawn in the main pane's strip, it has no strip of its own. */
-  isSide?(): boolean;
   /** The one strip this pane is drawn in (with the side of a pair), left to right. */
   stripTabIds?(): string[];
   /** 拆开. */
@@ -377,16 +375,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     return id && this.entries.has(id) ? id : undefined;
   }
 
-  /** All entries of the given kind, in tab-order. */
-  entriesOfKind<E extends TabEntry>(kind: string): E[] {
-    const result: E[] = [];
-    for (const id of this.tabOrder) {
-      const entry = this.entries.get(id);
-      if (entry?.kind === kind) result.push(entry as unknown as E);
-    }
-    return result;
-  }
-
   /** 屏上显示着的那一枚这种页签(并排时两枚里种类对得上的那枚;两枚同种 = 点着的那枚)。 */
   activeEntryOfKind<E extends TabEntry>(kind: string): E | undefined {
     const focused = this.entries.get(this.resolvedActiveTabId ?? '');
@@ -396,18 +384,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
       if (entry?.kind === kind) return entry as unknown as E;
     }
     return undefined;
-  }
-
-  /** All resources of the given kind, in tab-order. */
-  resourcesOfKind<T extends TabResource>(kind: string): T[] {
-    const result: T[] = [];
-    for (const id of this.tabOrder) {
-      const entry = this.entries.get(id);
-      if (entry?.kind !== kind) continue;
-      const resource = this._resources.get(id);
-      if (resource) result.push(resource as T);
-    }
-    return result;
   }
 
   /** Resource of the tab of this kind shown on screen (either half of a pair), if any. */
@@ -771,11 +747,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
   /** The side pane drawn joined into this strip, while this is the main pane of a pair. */
   get pairSide(): { paneId: string; pane: PaneStore } | undefined {
     return this._layoutSplitter?.pairSide?.();
-  }
-
-  /** This pane holds the side of a pair: it has no strip of its own. */
-  get isPairSide(): boolean {
-    return this._layoutSplitter?.isSide?.() ?? false;
   }
 
   /** 关闭右侧页签:这一枚右边的都关掉(照 VS Code / Chrome)。 */

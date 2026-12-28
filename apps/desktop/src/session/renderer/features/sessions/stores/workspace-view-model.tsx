@@ -404,14 +404,6 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   // Actions
   // -------------------------------------------------------------------------
 
-  activateLastTabOfKind(kind: 'session' | 'file' | 'diff' | 'browser' | 'terminal'): void {
-    const tabId = [...this.activePane.tabOrder]
-      .reverse()
-      .find((id) => this.activePane.entries.get(id)?.kind === kind);
-    if (!tabId) return;
-    this.activePane.setActiveTab(tabId);
-  }
-
   setSidebarTab(v: SidebarTab): void {
     this.sidebarTab = v;
   }

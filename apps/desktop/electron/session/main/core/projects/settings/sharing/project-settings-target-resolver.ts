@@ -3,9 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions, projects as projectsTable } from '@main/db/schema';
 import type {
-  ProjectSettingsWriteTarget,
   ProjectSettingsWriteTargetOption,
-  WriteProjectConfigRequest,
 } from '@shared/core/project-settings/project-settings';
 import type { ProjectProvider } from '../../project-provider';
 import { resolveWorkspace } from '../../utils';
@@ -16,21 +14,11 @@ export type ProjectSettingsResolvedTarget = ProjectSettingsWriteTargetOption & {
   configPath: string;
 };
 
-function stripTarget(target: ProjectSettingsWriteTargetOption): ProjectSettingsWriteTarget {
-  if (target.type === 'project') return { type: 'project' };
-  return { type: 'workspace', workspaceId: target.workspaceId };
-}
-
 function stripResolvedTarget(
   target: ProjectSettingsResolvedTarget
 ): ProjectSettingsWriteTargetOption {
   const { configPath: _configPath, fileSystem: _fileSystem, ...option } = target;
   return option;
-}
-
-function targetKey(target: ProjectSettingsWriteTarget): string {
-  if (target.type === 'project') return 'project';
-  return `workspace:${target.workspaceId}`;
 }
 
 /** 一条会话挂着的、不是项目根目录的工作区(它自己的 worktree):可以单独写一份配置。 */
@@ -93,32 +81,6 @@ export function getProjectSettingsWriteTargets(
   targets: ProjectSettingsResolvedTarget[]
 ): ProjectSettingsWriteTargetOption[] {
   return targets.map(stripResolvedTarget);
-}
-
-export async function resolveProjectSettingsTarget(
-  project: ProjectProvider,
-  request: Pick<WriteProjectConfigRequest, 'target'>,
-  resolvedTargets: ProjectSettingsResolvedTarget[]
-): Promise<ProjectSettingsResolvedTarget | null> {
-  const target = resolvedTargets.find(
-    (candidate) => targetKey(stripTarget(candidate)) === targetKey(request.target)
-  );
-  if (target) return target;
-
-  if (request.target.type === 'workspace') {
-    const workspace = await resolveWorkspace(project.projectId, request.target.workspaceId);
-    if (!workspace) return null;
-    return {
-      type: 'workspace',
-      workspaceId: request.target.workspaceId,
-      label: 'Workspace',
-      path: workspace.path,
-      fileSystem: workspace.fileSystem,
-      configPath: workspace.configPath,
-    };
-  }
-
-  return null;
 }
 
 function resolveProjectFileSystem(project: ProjectProvider): IFileSystem | null {
