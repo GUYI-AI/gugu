@@ -426,18 +426,25 @@ class AppService implements IInitializable, IDisposable {
       );
     }
 
-    const quoted = (p: string) =>
-      process.platform !== 'win32' ? `'${p.replace(/'/g, "'\\''")}'` : `"${p.replace(/"/g, '""')}"`;
+    // @@@windows-open-in - cmd looks for a program in its current folder before PATH, so on Windows the command starts
+    // in the home folder, not in the folder being opened. `%NAME%` expands even inside quotes, a trailing `\` would
+    // escape the closing quote, and Windows Terminal reads `;` as its own separator.
+    const windows = process.platform === 'win32';
+    const quoted = (p: string) => windows
+      ? `"${p.replace(/%/g, '"^%"').replace(/\\$/, '\\\\')}"`
+      : `'${p.replace(/'/g, "'\\''")}'`;
     const commands: string[] = platformConfig?.openCommands ?? [];
     const command = commands
-      .map((cmd) => cmd.replace('{{path}}', quoted(opened)).replace('{{path_raw}}', opened))
+      .map((cmd) => cmd
+        .replace('{{path}}', () => quoted(opened))
+        .replace('{{path_wt}}', () => quoted(opened.replaceAll(';', '\\;'))))
       .join(' || ');
 
     if (!command) throw new Error('Unsupported platform or app');
 
     await new Promise<void>((resolve, reject) => {
       // 「用 X 打开」:起的是要人看见的那个程序。
-      exec(command, { cwd, env: buildExternalToolEnv(), windowsHide: false }, (err) => {
+      exec(command, { cwd: windows ? homedir() : cwd, env: buildExternalToolEnv(), windowsHide: false }, (err) => {
         if (err) return reject(err);
         resolve();
       });
