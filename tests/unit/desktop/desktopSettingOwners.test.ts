@@ -118,7 +118,8 @@ it.each(['resolve', 'reject'])('retires a previous account batch on a switch eve
   expect(all).toHaveBeenCalledTimes(2)
 })
 
-it.each([false, true])('preserves a local read still in flight when the batch returns (written=%s)', async written => {
+it.each([['fetch', false], ['fetch', true], ['reread', false], ['reread', true]] as const)(
+  'preserves a local %s still in flight when the batch returns (written=%s)', async (method, written) => {
   const batch = Promise.withResolvers<unknown>()
   const single = Promise.withResolvers<unknown>()
   const started = Promise.withResolvers<void>()
@@ -130,7 +131,7 @@ it.each([false, true])('preserves a local read still in flight when the batch re
   const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
   publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
   const loading = client.prefetchAllAppSettings()
-  const reading = client.appSettingsModel.fetch('keyboard', 'local')
+  const reading = client.appSettingsModel[method]('keyboard', 'local')
   await started.promise
   if (written) client.appSettingsModel.set(['keyboard', 'local'], meta({ 'app.settings': 'Mod+N' }) as never)
   batch.resolve({ keyboard: meta({ 'app.settings': 'Mod+O' }) })
