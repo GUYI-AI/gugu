@@ -298,7 +298,7 @@ function previewDrawerFor(contentType: string): ImagePreviewDrawer | null {
  */
 const offeringPreviews = new Map<string, Promise<void>>()
 const PREVIEW_WAIT_MS = 5_000
-async function previewOffered(sha256: string, signal?: AbortSignal): Promise<void> {
+export async function previewOffered(sha256: string, signal?: AbortSignal): Promise<void> {
   const offer = offeringPreviews.get(sha256)
   if (offer) await Promise.race([offer, waitForAttachmentRetry(PREVIEW_WAIT_MS, signal)])
 }
