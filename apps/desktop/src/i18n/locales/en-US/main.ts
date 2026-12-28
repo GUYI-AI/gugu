@@ -564,7 +564,6 @@ export default {
     "emailRequired": "Enter your email address",
     "failed": "The operation failed. Try again later.",
     "welcome": "Welcome to {{brand}}",
-    "subtitle": "Sign in and start working with AI",
     "emailLabel": "Email",
     "phone": {
       "label": "Phone number",
