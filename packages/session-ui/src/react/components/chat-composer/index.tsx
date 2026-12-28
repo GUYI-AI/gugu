@@ -60,7 +60,6 @@ export type {
   ComposerNoticeVariant,
   ComposerPermissionModeOption,
 } from './composer-options';
-export { stopReasonNotice } from './composer-notice';
 export {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   formatAttachmentSize,

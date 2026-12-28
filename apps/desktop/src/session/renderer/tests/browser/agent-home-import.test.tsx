@@ -4,7 +4,7 @@ import { agentConfigImportHomes, openAgentHomeImportPage } from '@renderer/featu
 import { readAgentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { AgentHomePreparationStatus } from '@/components/settings/data-import/AgentHomePreparationStatus'
 import { AgentHomeSkippedFiles } from '@/components/settings/data-import/AgentHomeSkippedFiles'
-import { QwenConfigImport } from '@/components/settings/data-import/QwenConfigImport'
+import { AgentConfigImport } from '@/components/settings/data-import/AgentConfigImport'
 import { AgentConfigImport } from '@/components/settings/data-import/AgentConfigImport'
 import { firstInstallImportHomes, holdFirstInstallImportNotices, showFirstInstallImportNotice, watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
 import { Sheet } from '@/components/ui/Sheet'
@@ -66,7 +66,7 @@ it('lets a person choose Qwen configuration groups and keeps hooks unchecked ini
   calls.reimportHome.mockResolvedValue({ success: true, data: { issues: [] } })
   harness = createReactHarness()
   await harness.render(<Sheet ariaLabel="Settings" onClose={() => undefined} zIndex="var(--z-settings)">
-    <QwenConfigImport />
+    <AgentConfigImport providerId="qwen" />
   </Sheet>)
   const row = () => document.querySelector('[data-testid="qwen-config-import"]')!
   await expect.poll(() => row()?.querySelectorAll('input[type="checkbox"]').length).toBe(3)

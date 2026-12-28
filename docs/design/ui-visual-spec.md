@@ -985,26 +985,6 @@ Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而
    > 这把尺子**因为错误的理由也读 0**。⇒ **阳性对照必须选已知非零的那个**；
    > 用已知为零的对象作对照，等于没有对照。本节的取值以真 Chromium computed style 为准。
 
-   **同时记下一条尚未收敛的重复**：`code` / `mermaid` / `table` 各自**手抄了一遍**同一条面公式
-   （`1px solid var(--border)` + `radiusLg`），三份定义处。这与 §6.1 把 `popupShadowMd` 与三份
-   手抄合并成一档是同一类问题，但合并属于 token 级改写；只并其中一部分同样会造出第四种刻度，
-   所以与本缺口一起留给它自己的批次 —— ✅ **2026-09-03 收尾时并了**：那条公式
-   （`1px solid var(--border)` + 基准圆角）现在只有一份定义，在
-   `packages/session-chat-ui/src/styles/effects.css.ts` 的 `artifactSurface`，
-   三个块 spread 它。名字取自契约测试里已有的领域词「artifact surface」。
-
-   > ⚠️ **导出的是规则对象，不是 class —— 这一点是被实测逼出来的。**
-   > 先用 `style([artifactSurface, {…}])` 组合过一版，三个块全瞎了（mermaid 契约测试报
-   > `no mermaid wrapper: expected +0 to be 1`）。根因在 vanilla-extract 源码：
-   > `composeStylesIntoSet(set, ...className.trim().split(' '))` —— 组合的导出是**空格分隔
-   > 的多个类名**，而这三个文件都用 `globalStyle(\`${x} svg\`)` 拿它拼选择器，
-   > `"a b"` 一插进去就变成后代选择器 `.a .b svg`，再也匹配不到任何东西。
-   > ⇒ **谁的 class 会被拼进选择器，谁就不能用 composition。**
-   >
-   > 可达性有证：把 `artifactSurface` 的圆角临时改成 `radiusXl`，24 条契约测试红，
-   > 且 `code` / `mermaid` / `table` **三种块全部**报 `expected 14 to be 8` ——
-   > 这一份定义确实到达了三处，不是三处各自留着旧值恰好一样。
-
 5. **markdown 块的裁剪来自 `content-visibility`，而不是 `overflow`（P3 第五批实测）。**
    `packages/session-chat-ui/src/components/engine/block-frame.css.ts` 的 `pblock` 写着
    `overflow: visible`，读起来像「这个 frame 不裁剪」。真正拦住 measure-vs-render 瞬时失配的是

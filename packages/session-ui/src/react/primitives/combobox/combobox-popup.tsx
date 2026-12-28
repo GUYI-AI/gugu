@@ -428,26 +428,3 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
 );
 
 // ── Helper: dismiss button ────────────────────────────────────────────────────
-
-/** Small icon-only dismiss button used inside ComboboxPopup headers. */
-export function ComboboxPopupDismiss({
-  onClick,
-  className,
-}: {
-  onClick?: () => void;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onMouseDown={(e) => {
-        e.preventDefault();
-        onClick?.();
-      }}
-      className={cx(styles.popupDismiss, className)}
-      aria-label="Dismiss"
-    >
-      <XIcon style={{ width: '0.75rem', height: '0.75rem' }} />
-    </button>
-  );
-}
