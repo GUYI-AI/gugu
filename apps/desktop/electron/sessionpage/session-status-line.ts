@@ -6,10 +6,11 @@ import type { EditionStatusLines } from '@gugu/edition-api/contract/main'
 import { edition } from '@gugu/edition/main'
 import { createLogger } from '../lib/logger'
 import { subscribeDesktopOwnerBroadcast } from '../owned-agent-changes'
-import { callUtilityModel } from '../platform-utility-model'
 import { boundAgentSessions } from '../session/main/core/sessionpage/sessionpage-session-agent'
 import { createSessionStatusLines, type SessionStatusLineDeps } from '../session-status-line'
+import { SESSION_STATUS_DEFAULT_MODEL } from '../../src/session/shared/core/sessions/session-status-line'
 import { supabase } from '../supabase'
+import { askUtilityModel } from './utility-model'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage-agent-identity'
 import { appSettingsService, sessionHostLocale } from './host-api/session-state'
 
@@ -83,8 +84,9 @@ function sessionStatusLineDeps(
     generate: async (input) => {
       const authProvider = desktopAuthProvider()
       if (!authProvider) return { outcome: 'signed-out' }
-      return callUtilityModel({
+      return askUtilityModel({
         ...input,
+        guguModelId: SESSION_STATUS_DEFAULT_MODEL,
         authProvider,
         engineId: STATUS_ENGINE_ID,
         timeoutMs: MODEL_TIMEOUT_MS,
