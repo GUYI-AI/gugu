@@ -85,10 +85,9 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   // answered as such (the window clears it again), never as a sign-out that did not happen.
   ipcMain.handle('account-sign-out:commit', async (event, ownerId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
-    if (!deps.accountProcesses) throw new Error('Accounts run in this window: its sign-out is not decided ahead')
     if (typeof ownerId !== 'string' || ownerId !== deps.accountId()) throw new Error('The account signing out is not the one signed in here')
     if (!await deps.terminalsStopped()) throw new Error('A Claude terminal of this account is still running')
-    await deps.accountProcesses.leave(null)
+    await deps.accountProcesses!.leave(null)
     return clear('signed-out').then(() => ({ cleanupFailed: null }), (error: unknown) => {
       createLogger('auth/sign-out').error({ error: String(error) }, 'Signed out; the window\'s sign-in mirror is still to be removed')
       return { cleanupFailed: String(error) }

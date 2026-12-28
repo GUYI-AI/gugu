@@ -16,10 +16,10 @@ export async function readDisplayIdentities(ids: readonly string[], signal: Abor
   const rows = await fetchInChunks([...new Set(ids.filter(Boolean))], async (chunk) => { const { data, error } = await identityDb.from('users').select(DISPLAY_IDENTITY_SELECT).in('id', chunk).abortSignal(signal); if (error) throw new Error(error.message); return data ?? [] })
   return rows.map(displayIdentityFromRow)
 }
-export async function readRequiredDisplayIdentities(ids: readonly string[]): Promise<DisplayIdentity[]> {
+export async function readRequiredDisplayIdentities(ids: readonly string[], signal?: AbortSignal): Promise<DisplayIdentity[]> {
   if (ids.some((id) => typeof id !== 'string' || id.trim() === '')) throw new Error('Canonical identity candidate has no id')
   const required = [...new Set(ids)]
-  const identities = await readDisplayIdentities(required)
+  const identities = await readDisplayIdentities(required, signal)
   const byId = new Map(identities.map((identity) => [identity.id, identity]))
   return required.map((id) => { const identity = byId.get(id); if (!identity) throw new Error(`Canonical identity ${id} was not returned`); return identity })
 }

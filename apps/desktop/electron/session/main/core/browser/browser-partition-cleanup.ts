@@ -3,57 +3,50 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
-import { ACCOUNT_BROWSER_PREFIX, accountBrowserPrefix, BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX } from '@shared/browser';
+import { accountBrowserPrefix, renamedBrowserPartitionDir } from '@shared/browser';
+import { renamedAppPartitionDir } from '@shared/extensions/partition';
 import { dataPath } from '@gugu/core/local/state/localData';
 
 const PERSIST_PREFIX = 'persist:';
-const CURRENT_DIR_PREFIX = BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
-const LEGACY_DIR_PREFIX = LEGACY_BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
+/** The computer's, under this naming and the ones before; of them, a session's or a chat's page. */
+const COMPUTERS = /^persist:(?:b-[pic](?:-|$)|(?:gugu|emdash)-browser-(?!account-))/;
+const PAGES = /^persist:(?:b-[ic]-|(?:gugu|emdash)-browser-isolated-)/;
 
 function defaultPartitionsDir(): string {
   return dataPath(app.getPath('userData'), 'Partitions');
 }
 
-function isKeptPartition(name: string, dirPrefix: string): boolean {
-  return name.startsWith(`${dirPrefix}-profile`) || name.startsWith(`${dirPrefix}-isolated-`);
-}
+/** The folder an earlier naming's partition, the built-in browser's or an App's, has now; null: not one of those. */
+export const renamedPartitionDir = (name: string): string | null => renamedBrowserPartitionDir(name) ?? renamedAppPartitionDir(name);
 
 /**
- * 内置浏览器的分区改过名(`persist:emdash-browser…` → `persist:gugu-browser…`)。一个分区的 cookie、登录态、
- * 本地存储都在 `userData/Partitions/<分区名去掉 persist:>` 这个目录里 —— 只改名字不搬目录,用户在内置浏览器
- * 里登过的站点就会全部掉线,而且界面上不会有任何提示。
- *
- * 所以要在打开任何浏览器会话**之前**(开机时、注册 RPC 之前)同步把目录挪过去:
- * - 只挪具名配置(`-profile…`)和按任务隔离(`-isolated-…`)的目录;旧标签页分区保留,只由用户明确清除浏览数据
- * - 新名字的目录已经存在就两边都不动 —— 两份都有数据时不替用户挑
+ * A partition's cookies, sign-ins and storage are the folder userData/Partitions/<name>, so a new naming
+ * (@@@short-partitions in browser.ts) takes the folders along, before any page opens. Renamed, never copied or deleted;
+ * where both names have a folder both stay. A rename that fails throws: going on would open an empty partition in its
+ * place, and the person would be signed out of every site for good.
  */
-export function migrateLegacyBrowserPartitionDirs(partitionsDir: string = defaultPartitionsDir()): void {
+export function renamePartitionDirs(partitionsDir: string = defaultPartitionsDir()): void {
   let names: string[];
   try {
     names = readdirSync(partitionsDir);
-  } catch {
-    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
   }
-  for (const name of names) {
-    if (!isKeptPartition(name, LEGACY_DIR_PREFIX)) continue;
-    const target = `${CURRENT_DIR_PREFIX}${name.slice(LEGACY_DIR_PREFIX.length)}`;
+  // gugu- before emdash-: where both would take one name, the later build's folder does.
+  for (const name of names.sort().reverse()) {
+    const target = renamedPartitionDir(name);
+    if (target === null) continue;
     if (existsSync(join(partitionsDir, target))) {
-      log.warn('Browser partition: legacy and current directories both exist; leaving both', {
-        legacy: name,
-        current: target,
-      });
+      log.warn('Partition: the old and the new folder both exist; leaving both', { old: name, current: target });
       continue;
     }
     try {
       renameSync(join(partitionsDir, name), join(partitionsDir, target));
-      log.info('Browser partition: moved legacy directory to its new name', { from: name, to: target });
     } catch (error) {
-      log.warn('Browser partition: failed to move legacy directory', {
-        from: name,
-        to: target,
-        error: String(error),
-      });
+      throw new Error(`Could not rename the folder of saved sign-ins ${join(partitionsDir, name)} to ${target}: ${String(error)}`, { cause: error });
     }
+    log.info('Partition: renamed folder', { from: name, to: target });
   }
 }
 
@@ -82,8 +75,10 @@ export async function listPersistedBrowserPartitions(
   }
   const older = accountId === null || signedInBefore() === accountId;
   return entries.filter((entry) => entry.isDirectory()).map((entry) => `${PERSIST_PREFIX}${entry.name}`).filter((partition) => {
-    if (partition.startsWith(ACCOUNT_BROWSER_PREFIX)) return accountId !== null && partition.startsWith(accountBrowserPrefix(accountId));
-    return older && [BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX].some((prefix) => partition.startsWith(`${prefix}-`)
-      && !(accountId !== null && partition.startsWith(`${prefix}-isolated-`)));
+    if (accountId === null) return COMPUTERS.test(partition);
+    if (partition.startsWith(accountBrowserPrefix(accountId))) return true;
+    // Left where both namings had a folder.
+    if (partition.startsWith(`persist:gugu-browser-account-${accountId}-`)) return true;
+    return older && COMPUTERS.test(partition) && !PAGES.test(partition);
   });
 }

@@ -7,6 +7,8 @@ import type { PaneLayoutStore } from '../tabs/pane-layout-store';
 import type { SessionTabContext } from '../tabs/core/session-tab-context';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings';
+import { isUnregistered } from '../sessions/stores/session-page-guards';
+import { getSessionPageStore } from '../sessions/stores/session-selectors';
 import { desktopLiveWindowTransport, desktopSourceTab } from './desktop-transport';
 import { liveWindowConversationKey, useLiveWindowConversation } from './use-live-window-conversation';
 import type { LiveWindowContext, LiveWindowKind } from './types';
@@ -37,8 +39,11 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
   const pageShown = useContext(SurfaceShownContext);
   const machine = machineRegistry.machineOf(projectId);
   const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId ?? sessionId;
+  // A session this page is still creating has no row on its host, which would refuse to read its live picture
+  // ("Projection task has ended"). The page's state is observed: this draws again once the host has the row.
+  const page = getSessionPageStore(projectId, sessionId);
   const context: LiveWindowContext = { conversationId: sessionId, deviceId: machine ?? 'local', sessionId, agentId,
-    privateAgentChat: true, shown: shown && pageShown };
+    privateAgentChat: true, shown: shown && pageShown && !(page && isUnregistered(page)) };
   const transport = useMemo(() => desktopLiveWindowTransport(machine), [machine]);
   // The lifetime-bound host observer remains authoritative when another tab evicts this chat's React view.
   const connected = !machine || remoteHostsStore.connectionState(machine) === 'connected';

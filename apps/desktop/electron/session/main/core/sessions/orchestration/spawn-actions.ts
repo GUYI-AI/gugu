@@ -9,6 +9,7 @@ import { encodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { platformOptionId } from '@shared/platform-model-id';
 import { getPlugin } from '../../agents/plugin-registry';
 import { resolveWorkspace } from '@main/core/projects/utils';
+import { assertTerminalModeAllowed } from '@main/core/settings/terminal-visibility';
 import { otherMachines, resolveSpawnParent } from '../session-family';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { mapSessionRowToSession, recordedSessionModelOption } from '../utils';
@@ -171,6 +172,8 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
     if (!(await otherMachines().isThisDevice(deviceId))) {
       if (!input.extensionName) throw new Error('App spawn needs the installed App name');
       const { title, harness, model, transport, cwd, chat } = input;
+      // Unnamed, the other computer picks; it asks its own switch either way.
+      if (transport) await assertTerminalModeAllowed(transport);
       return await otherMachines().appSpawn({ extensionId: input.extensionId, extensionName: input.extensionName }, deviceId, {
         action: 'spawn', prompt: input.prompt, spawn: { title, harness, model, transport, cwd, chat },
       });

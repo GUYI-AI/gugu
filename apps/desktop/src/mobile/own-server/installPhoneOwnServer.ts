@@ -2,7 +2,10 @@
 // `ownServer()` reads it, and handed to native code that calls the backend. Changing the server reloads the page.
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { PHONE_OWN_SERVER_KEY as STORAGE_KEY, type OwnServer } from '@gugu/core/cloud/ownServer'
+import { readServerAnswer } from '@gugu/core/cloud/optionalServices'
+import { keepServerAnswer, SERVER_ANSWER_KEY } from '@gugu/core/cloud/serverAnswer'
 import { openCarriedLink } from '@/platform/capacitorOpenedLinks'
+import { rendererLogger } from '@/lib/platform/log'
 import { probeServer, type OwnServerFault, type OwnServerHost, type OwnServerProbe } from '../../../shared/own-server'
 import { BRAND_KEY, BRAND_POSTER_KEY, forgetLook, storeLook } from '../../../shared/brand-storage'
 
@@ -32,11 +35,15 @@ export const phoneOwnServerHost: OwnServerHost = {
   async connect(url, link, look) {
     const answer = await probe(url)
     if (!answer.ok) return answer
+    // Without it the page there draws as for an unanswered server, which its own read then corrects.
+    const theirs = await readServerAnswer(answer.server, (input, init) => fetch(input, init))
+      .catch((error: unknown) => { rendererLogger('own-server').warn({ error: String(error) }, 'capabilities not read before the move'); return null })
     // Saved first: on iOS the native side answers by rebuilding the page, which reads this.
-    const before = [BRAND_KEY, BRAND_POSTER_KEY].map(key => [key, localStorage.getItem(key)] as const)
+    const before = [BRAND_KEY, BRAND_POSTER_KEY, SERVER_ANSWER_KEY].map(key => [key, localStorage.getItem(key)] as const)
     // A phone's page storage is one for every server: what the last one wore does not go along to the next.
     if (look) storeLook(localStorage, look)
     else forgetLook(localStorage)
+    if (theirs) keepServerAnswer(localStorage, answer.server.url, theirs)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(answer.server))
     if (link) localStorage.setItem(LINK_KEY, link)
     await native.set(answer.server).catch((error: unknown) => {

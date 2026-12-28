@@ -7,9 +7,8 @@ import type {
   SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
 import { sessionListFromDigest, startSessionListSync, type SessionListSync, type SessionpageSessionListClient } from './session-list-sync'
-import { useSelect, type Readable, type SelectStore } from '@/lib/selectStore'
+import { useSelect, type Readable } from '@/lib/selectStore'
 import { platform } from '@/platform'
-import type { ContactsContextValue } from '@/store/contactsContext'
 import type { DevicesContextValue } from '@/store/devicesContext'
 import { log } from '@renderer/utils/logger'
 
@@ -43,7 +42,7 @@ const EMPTY: DeviceSessions = { projects: [], sessions: [], cached: true, loadin
 // Keep the single directory and its subscribers on that document, not in either bundle.
 type DirectoryRetry = { ownerId: string; run: () => void | Promise<void> }
 type DeviceSync = { sync: SessionListSync; holders: Set<() => boolean> }
-type DirectoryState = { store?: DevicesContextValue; contacts?: SelectStore<ContactsContextValue>; devices: readonly Device[]; live: Readonly<Record<string, DeviceSessions>>; listeners: Set<() => void>; retries: Map<string, DirectoryRetry>; syncs: Map<string, DeviceSync>; stopForeground: (() => void) | null; phoneReaders: number; demandListeners: Set<() => void> }
+type DirectoryState = { store?: DevicesContextValue; devices: readonly Device[]; live: Readonly<Record<string, DeviceSessions>>; listeners: Set<() => void>; retries: Map<string, DirectoryRetry>; syncs: Map<string, DeviceSync>; stopForeground: (() => void) | null; phoneReaders: number; demandListeners: Set<() => void> }
 const DIRECTORY_KEY = '__GUGU_SESSION_DIRECTORY__' as const
 const newDirectory = (): DirectoryState => ({ devices: [], live: {}, listeners: new Set(), retries: new Map(), syncs: new Map(), stopForeground: null, phoneReaders: 0, demandListeners: new Set() })
 const fallback = newDirectory()
@@ -196,18 +195,6 @@ export function publishDevicesStore(store: DevicesContextValue): void {
 
 export function useShellDevicesStore(): DevicesContextValue | undefined {
   return useSyncExternalStore(subscribeDeviceSessions, () => directoryState().store)
-}
-
-/** The shell's contacts store, for the session page's own React root, as its devices are. */
-export function publishContactsStore(store: SelectStore<ContactsContextValue>): void {
-  const state = directoryState()
-  if (state.contacts === store) return
-  state.contacts = store
-  for (const listener of state.listeners) listener()
-}
-
-export function useShellContactsStore(): SelectStore<ContactsContextValue> | undefined {
-  return useSyncExternalStore(subscribeDeviceSessions, () => directoryState().contacts)
 }
 
 /** Each synchronizer removes only the device it owns; computer cleanup must preserve phone summaries. */

@@ -459,8 +459,7 @@ export default {
         "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
         "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
         "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
-        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" },
-        "own": { "name": "Use the harness's own settings", "desc": "Follows the harness's own permission settings" }
+        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" }
       },
       "effort": "Reasoning effort",
       "permissionLabel": "Permission mode",

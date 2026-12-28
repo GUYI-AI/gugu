@@ -108,6 +108,9 @@ export interface CloudMarketEntry {
    * 清单请求的大小于是不随扩展数 × 图标大小增长。
    */
   iconUrl: string | null;
+  /** Optional catalog cover, independent of the ZIP and the release's immutable screenshot list. */
+  coverUrl?: string;
+  replacedPosterUrl?: string;
   /** 弃用:划掉、不推荐;可指替代扩展。null = 正常。 */
   deprecated: { note: string | null; replacedBy: string | null } | null;
   /** 这一版这台机器装不装得了。清单只放能装的最新一版,所以通常是 null;全都装不了时放最新版并说明原因。 */
@@ -153,6 +156,8 @@ export const marketIndexSchema = z.object({
       id: z.string(),
       /** 官方精选(#7059)。可选:旧的目录没有这一键,读作 false。 */
       featured: z.boolean().optional(),
+      cover: marketPath.optional().catch(undefined),
+      coverReplaces: marketPath.optional().catch(undefined),
       /** 首启默认组(161 10-15)。可选:没有这一键读作 false。 */
       firstRun: z.boolean().optional(),
       deprecated: z.object({ note: z.string().nullable(), replacedBy: z.string().nullable() }).nullable(),

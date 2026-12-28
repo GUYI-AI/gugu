@@ -24,8 +24,9 @@ import { bindMessageWindows, seedCacheFromDisk } from './chatDiskWindow'
 import { platform } from '../platform'
 import { bindOutboxActions, createOutboxWiring, type OutboxWiring } from './chatOutboxWiring'
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
-import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftStore } from './chatContext'
+import { ChatStoreProvider, useChatStoreHandle, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftStore } from './chatContext'
 import { attachChatLine } from '../lib/chatLineChannel'
+import { publishShellStores } from '../lib/shellStores'
 import { conversationShown } from '../lib/conversationChannel'
 import { prepareUnreadOpen, type OpeningRead } from '../lib/conversationReads'
 import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
@@ -45,6 +46,14 @@ import { enqueueReaction, registerReactions, wishReaction } from '../lib/outbox/
 const storeLog = rendererLogger('chat/store')
 const NOT_READ: ListLoad = { read: false, state: 'idle' }
 const NO_IDENTITIES: ReturnType<typeof imSelectors.identitiesById> = {}
+
+/** The session page's React root reads this store too (lib/shellStores.ts). */
+function PublishShellChat() {
+  const handle = useChatStoreHandle()
+  useLayoutEffect(() => { publishShellStores({ chat: handle }) }, [handle])
+  return null
+}
+
 export function ChatProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth(), user = active ? authenticatedUser : null
   const { toast } = useToast()
@@ -594,6 +603,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         ...draftAttachmentContext,
       }}
     >
+      <PublishShellChat />
       {children}
     </ChatStoreProvider>
   )

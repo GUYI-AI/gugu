@@ -181,6 +181,12 @@ export function customModelEffortCapability<T extends HarnessEffort | undefined>
   return added.length ? { ...harnessEffort, effortOptions: { ...harnessEffort?.effortOptions, ...Object.fromEntries(added) } } as T : harnessEffort;
 }
 
+/** The levels declared for a model: the ones the person checked, else the matched catalog entry's. */
+export function customModelListedEfforts(entry: Pick<CustomModelEntry, 'effortCatalog' | 'efforts'> | undefined): readonly string[] {
+  const catalog = entry?.effortCatalog;
+  return entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : []);
+}
+
 /**
  * The levels a session on this model can choose: the ones the person checked, else the matched catalog entry's, kept
  * to those the harness can send. None while thinking is off.
@@ -189,8 +195,7 @@ export function customModelEfforts(
   entry: Pick<CustomModelEntry, 'effortCatalog' | 'efforts' | 'persistent' | 'thinking'> | undefined,
   harnessEffort: HarnessEffort | undefined,
 ): string[] | null {
-  const catalog = entry?.effortCatalog;
-  const listed = entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : []);
+  const listed = customModelListedEfforts(entry);
   const declared: string[] = [...listed.filter((id) => id !== PERSISTENT), ...(entry?.persistent ? [PERSISTENT] : [])];
   const capability = customModelEffortCapability(harnessEffort, declared);
   const options = capability?.kind === 'selectable' ? capability.effortOptions : undefined;

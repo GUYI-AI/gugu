@@ -22,7 +22,7 @@ import {
 } from '@gugu/core/cloud/remoteTunnel'
 import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'
 import { frpcConfig, killStaleFrpc, startFrpc, type FrpcRunner } from './frpc-runner'
-import { buildEnsureMasterArgs, buildMuxControlArgs, type SshTarget } from './ssh-install/logic'
+import { buildEnsureMasterArgs, buildMuxControlArgs, quotedOptionPath, type SshTarget } from './ssh-install/logic'
 import { sshBatchArgs } from './ssh-batch'
 import type { TunnelProblem, TunnelState } from '../../shared/tunnel-machines'
 
@@ -49,12 +49,6 @@ export function upsertKnownHost(text: string, alias: string, hostKey: string): s
   const lines = text.split('\n').filter((line) => line.trim() && line.split(/\s+/)[0] !== alias)
   lines.push(`${alias} ${hostKey}`)
   return `${lines.join('\n')}\n`
-}
-
-/** ssh 选项值里带空格的路径要加引号(OpenSSH 按空白切值)。路径里有引号 / 换行就不收。纯函数。 */
-export function quotedOptionPath(file: string): string {
-  if (/["\r\n]/.test(file)) throw new Error('路径里有引号或换行')
-  return `"${file}"`
 }
 
 /**

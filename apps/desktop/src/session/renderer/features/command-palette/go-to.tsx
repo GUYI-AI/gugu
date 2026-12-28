@@ -2,7 +2,7 @@ import { useObserver } from 'mobx-react-lite';
 import { useState } from 'react';
 import { followLink } from '@/lib/guguLinks';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
-import { pickSections } from '@/lib/pick/pickSections';
+import { pickSections, TOPICS_SHOWN, type PickSection } from '@/lib/pick/pickSections';
 import { conversationSections, useOrderAtOpen } from '@/lib/pick/sources';
 import { useSidebarChatView } from '@/lib/sidebarChatsBridge';
 import { refreshFailure, ofMachine, replica, retryOf, useReplica } from '@/lib/replica';
@@ -39,7 +39,7 @@ const goToSearch = replica({
 /** How many conversations, topics or people are drawn before 「还有更多」. */
 const ROWS_SHOWN = 20;
 
-function useGoToDestinations(search: string, tasksSettled: boolean) {
+function useGoToDestinations(search: string, tasks: readonly FoundItem[], tasksSettled: boolean): PickSection<FoundItem>[] {
   const { translate } = useSessionMessages();
   const named = useNamedItems(!!search.trim());
   const conversations = useOrderAtOpen(named.conversations);
@@ -49,12 +49,28 @@ function useGoToDestinations(search: string, tasksSettled: boolean) {
   const hereId = summaries.get(viewed)?.sourceChatId ?? viewed;
   const group = summaries.get(hereId);
   const here = group?.kind === 'group' ? { id: hereId, name: group.alias || group.name || '' } : null;
-  // With no query, wait for tasks before showing conversations so the list does not jump.
-  const shown = search ? conversations : conversations.filter(chat => tasksSettled && (listed.has(chat.id) || chat.parentId === hereId));
+  const agents = { id: 'tasks', title: translate(search ? 'palette.tasks' : 'palette.recentTasks'), items: tasks, recalled: true };
+  if (!search) {
+    // Both recent lists are local. Keep DMs behind the agent read so an agent and its DM share one row.
+    // Topics live under their source conversation and never have a top-level sidebar row.
+    const topics = conversations.filter(chat => {
+      if (!chat.parentId || (chat.parentId !== hereId && !listed.has(chat.parentId))) return false;
+      const topic = summaries.get(chat.id);
+      return topic?.kind === 'topic' && !topic.hidden && topic.status !== 'archived';
+    });
+    const shown = conversations.filter(chat => listed.has(chat.id));
+    const groups = shown.filter(chat => summaries.get(chat.id)?.kind === 'group');
+    return [
+      { id: 'recent-topics', title: translate('palette.recentTopics'), items: topics, show: TOPICS_SHOWN },
+      { id: 'recent-groups', title: translate('palette.recentGroups'), items: groups, show: TOPICS_SHOWN },
+      agents,
+      { id: 'chats', title: translate('palette.chats'), items: tasksSettled ? shown : [], show: ROWS_SHOWN },
+    ];
+  }
   return [
-    ...conversationSections(shown, here, !!search, translate).map(section => ({ show: ROWS_SHOWN, ...section })),
-    // Only show contacts when searching. An unused contact should not appear among recent conversations.
-    { id: 'contacts', title: translate('palette.contacts'), items: search ? named.people : [], show: ROWS_SHOWN },
+    agents,
+    ...conversationSections(conversations, here, true, translate).map(section => ({ show: ROWS_SHOWN, ...section })),
+    { id: 'contacts', title: translate('palette.contacts'), items: named.people, show: ROWS_SHOWN },
   ];
 }
 
@@ -93,10 +109,9 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
     }));
   });
   const tasks = useOrderAtOpen(sessions ?? [], results && !stale ? search : null);
-  const destinations = useGoToDestinations(search, !!sessions || !!failed);
+  const destinations = useGoToDestinations(search, tasks, !!sessions || !!failed);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const sections = pickSections<FoundItem>([
-    { id: 'tasks', title: translate(search ? 'palette.tasks' : 'palette.recentTasks'), items: tasks, recalled: true },
     ...destinations,
     { id: 'search', recalled: true, items: search ? [{
       id: 'search-messages', name: translate('palette.searchMessages', { query: search }), open: () => openGlobalSearch({ text: search }),
@@ -123,7 +138,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
       <div ref={keys.setList} data-stale={stale || undefined} aria-busy={stale || undefined} role="listbox" aria-label={translate('palette.switchPlaceholder')}
         className="min-h-0 flex-1 overflow-y-auto border-t border-foreground/[0.08] px-2 pb-2">
         {failed && <ReadFailedLine className="p-2" message={translate('palette.searchFailed')} onRetry={retryOf(reading)} />}
-        {!sessions && !failed && (
+        {!sessions && !failed && (search || !sections.length) && (
           <div data-testid="go-to-pending" className="px-2 pt-2">{[0, 1, 2].map((row) => <Unknown key={row} className="my-2 block w-48" />)}</div>
         )}
         <PickList sections={sections} onMore={(id) => setExpanded((open) => new Set([...open, id]))} row={(row) => (

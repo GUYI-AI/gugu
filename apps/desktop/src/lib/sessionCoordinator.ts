@@ -239,43 +239,12 @@ export class SessionCoordinator {
   }
   getAccessToken(): string | null { return this.snapshot.session?.access_token ?? null }
   /**
-   * #5025 「还不知道是谁」与「没人登录」必须是两个答案。
-   *
-   * 只看会话快照的问法对这两件事都返回 `null`,而主进程的开机归属过滤把 `null` 当成「不知道 ⇒ 全放行」。
-   * 于是 boot-restoring 期间问一次,拿到的是一个**看起来正常、实际上错**的答案:过滤静默失效,日志照常打
-   * 「已重注册 N 条」。真机 29 次冷启动实测,那条 race 中位 1.7s,一次都没触发超时 —— 坏的从来不是等待
-   * 时长,是答案本身。所以这里不返回快照,而是**等状态定下来**再答,并把「定没定」跟归属一起交出去。
-   *
-   * 预算用完仍未定 ⇒ 如实回 `decided:false`,由调用方决定怎么兜底,❌ 不假装是「没登录」。
+   * Who is signed in; null = nobody known. While the session is still being restored the snapshot's null is not an answer,
+   * so the account it is being restored for (read from storage at start) is given instead.
    */
-  waitForDecidedOwner(waitMs: number): Promise<{ decided: boolean; userId: string | null }> {
-    const read = () => {
-      if (this.snapshot.status !== 'boot-restoring')
-        return { decided: true, userId: this.snapshot.session?.user.id ?? null }
-      // 恢复还没落地,但「上一次是谁」在启动那一刻就已经从持久化里同步读出来了(boot candidate)。
-      // 归属判断问的正是这个,所以拿它直接作答,❌ 不必等一次网络刷新。
-      // 拿它作答是安全的:候选若最终恢复失败,应用就是登出态,那时本来也不该按任何账号注册。
-      const candidate = this.deps.getPersistedSessionState().bootCandidate
-      if (candidate) return { decided: true, userId: candidate.user.id }
-      // 没有候选 ⇒ 没有要恢复的东西,restore 很快会落到 anonymous。此时才真的「还不知道」。
-      return { decided: false, userId: null }
-    }
-    const first = read()
-    if (first.decided) return Promise.resolve(first)
-    return new Promise((resolve) => {
-      let unsubscribe: (() => void) | null = null
-      let timer: ReturnType<typeof setTimeout> | null = null
-      let settled = false
-      const finish = () => {
-        if (settled) return
-        settled = true
-        if (timer !== null) clearTimeout(timer)
-        unsubscribe?.()
-        resolve(read())
-      }
-      timer = setTimeout(finish, Math.max(0, waitMs))
-      unsubscribe = this.subscribe(() => { if (this.snapshot.status !== 'boot-restoring') finish() })
-    })
+  ownerId(): string | null {
+    if (this.snapshot.status !== 'boot-restoring') return this.snapshot.session?.user.id ?? null
+    return this.deps.getPersistedSessionState().bootCandidate?.user.id ?? null
   }
 
   beginInteractiveLogin(): number { this.choices += 1; return ++this.interactiveAttempt }

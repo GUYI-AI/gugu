@@ -14,13 +14,14 @@ import { desc, eq, isNull, sql } from 'drizzle-orm';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults';
 import {
-  GUGU_PERMISSION_MODES,
   NEW_SESSION_PERMISSION_MODE,
+  PERMISSION_TIERS,
   type GuguPermissionMode,
 } from '@gugu/session-core/acp';
 import {
   type SessionpageAgentAuthState,
   type SessionpageHarnessOption,
+  type SessionpagePermissionMode,
   type SessionpageSessionCreateLastUsed,
   type SessionpageSessionCreateModels,
   type SessionpageSessionCreateModelsRequest,
@@ -123,10 +124,10 @@ function offeredSessionViews(agent: AgentPayload): SessionpageSessionView[] {
  * 手机这一格按 harness 列、不分展示 ⇒ 只列它给的**每一种**展示都兑现得了的档(antigravity 的只读只在聊天面板腿,
  * 两种展示都给 ⇒ 不列),选了也不会在建会话时被那一腿拒掉。
  */
-function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
+function declaredPermissionModes(agent: AgentPayload): SessionpagePermissionMode[] {
   const legs = offeredSessionViews(agent).map(sessionpageLegOfView);
   // 规划由 `/plan` 进出,不在新建时的档位里。
-  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (mode !== 'plan' || agent.id === 'mimocode') && (
+  return PERMISSION_TIERS.filter((mode) => mode !== 'ai-review' && (mode !== 'plan' || agent.id === 'mimocode') && (
     legs.length === 0
       ? agentSupportsPermissionMode(agent.capabilities, mode)
       : legs.every((leg) => agentSupportsPermissionMode(agent.capabilities, mode, leg))));

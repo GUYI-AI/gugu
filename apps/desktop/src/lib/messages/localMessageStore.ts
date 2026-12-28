@@ -203,12 +203,17 @@ class AccountRows {
         record({ store: 'tombstones', put: { accountId, chatId, messageId } satisfies TombstoneRecord })
       },
       clearDeparture: chatId => {
-        this.chat(chatId)
-        if (this.tombstones.get(chatId)!.delete('')) record({ store: 'tombstones', delete: [accountId, chatId, ''] })
+        // A listed topic may still be cold. Clear the one departure key in
+        // this transaction without loading its messages or individual tombstones.
+        if (!this.loaded.has(chatId) || this.tombstones.get(chatId)!.delete('')) {
+          record({ store: 'tombstones', delete: [accountId, chatId, ''] })
+        }
       },
       access: chatId => this.access.get(chatId),
       putAccess: row => {
-        this.link(row, this.access.get(row.chatId))
+        const old = this.access.get(row.chatId)
+        if (old && old.sourceChatId === row.sourceChatId && old.viewV === row.viewV) return
+        this.link(row, old)
         this.access.set(row.chatId, row)
         record({ store: 'access', put: { ...row, accountId } satisfies AccessRecord })
       },

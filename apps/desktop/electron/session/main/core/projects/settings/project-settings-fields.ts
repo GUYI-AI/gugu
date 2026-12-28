@@ -5,7 +5,6 @@ import {
 } from '@shared/core/project-settings/project-settings';
 
 type ShareableFieldAccessor = {
-  path: string[];
   get(settings: ShareableProjectSettings): unknown;
   set(settings: ShareableProjectSettings, value: unknown): void;
   clear(settings: ShareableProjectSettings): void;
@@ -35,7 +34,6 @@ function normalizePatterns(patterns: string[] | undefined): string[] {
 
 export const SHAREABLE_FIELD_ACCESSORS = {
   preservePatterns: {
-    path: ['preservePatterns'],
     get: (settings) => settings.preservePatterns,
     set: (settings, value) => {
       settings.preservePatterns = value as string[] | undefined;
@@ -49,7 +47,6 @@ export const SHAREABLE_FIELD_ACCESSORS = {
     },
   },
   shellSetup: {
-    path: ['shellSetup'],
     get: (settings) => settings.shellSetup,
     set: (settings, value) => {
       settings.shellSetup = value as string | undefined;
@@ -60,7 +57,6 @@ export const SHAREABLE_FIELD_ACCESSORS = {
     displayValue: (settings) => displayText(settings.shellSetup),
   },
   'scripts.setup': {
-    path: ['scripts', 'setup'],
     get: (settings) => settings.scripts?.setup,
     set: (settings, value) => {
       ensureScripts(settings).setup = value as string | undefined;
@@ -72,7 +68,6 @@ export const SHAREABLE_FIELD_ACCESSORS = {
     displayValue: (settings) => displayText(settings.scripts?.setup),
   },
   'scripts.run': {
-    path: ['scripts', 'run'],
     get: (settings) => settings.scripts?.run,
     set: (settings, value) => {
       ensureScripts(settings).run = value as string | undefined;
@@ -84,7 +79,6 @@ export const SHAREABLE_FIELD_ACCESSORS = {
     displayValue: (settings) => displayText(settings.scripts?.run),
   },
   'scripts.teardown': {
-    path: ['scripts', 'teardown'],
     get: (settings) => settings.scripts?.teardown,
     set: (settings, value) => {
       ensureScripts(settings).teardown = value as string | undefined;

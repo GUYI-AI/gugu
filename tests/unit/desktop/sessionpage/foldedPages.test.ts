@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { createHeldTurnReader, withWholeTurns, type WholePages } from '../../../../apps/desktop/src/components/session-watch/folded-pages'
 
+const cursor = { epoch: 'e', seq: 1 }
 const turn = (id: string, held: boolean): TranscriptTurn => ({
   id, role: 'assistant', startedAt: 1, outcome: null, itemIds: ['a'],
   items: [{ kind: 'execute-tool-call', id: 'a', seq: 1, toolCallId: 'a', title: 'cat', status: 'done', ...(held ? { held: true } : { outputText: 'whole' }) }],
@@ -12,15 +13,15 @@ const turn = (id: string, held: boolean): TranscriptTurn => ({
 function reader(shown: TranscriptTurn[], machine: TranscriptTurn[]) {
   let turns = shown
   const pages: WholePages = {
-    snapshot: vi.fn(async (limit: number) => ({ turns: machine.slice(-limit) })),
+    snapshot: vi.fn(async (limit: number) => ({ cursor, turns: machine.slice(-limit) })),
     older: vi.fn(async (before: string, limit: number) => {
       const at = machine.findIndex((t) => t.id === before)
-      return { turns: machine.slice(Math.max(0, at - limit), at) }
+      return { epoch: cursor.epoch, turns: machine.slice(Math.max(0, at - limit), at) }
     }),
   }
   const failed = vi.fn()
-  const fill = createHeldTurnReader({ pages, turns: () => turns, land: (whole) => { turns = withWholeTurns(turns, whole) }, failed })
-  return { fill, pages, failed, turns: () => turns }
+  const fill = createHeldTurnReader({ pages, scope: () => ({ run: 1, epoch: cursor.epoch, closed: false }), turns: () => turns, land: (whole) => { turns = withWholeTurns(turns, whole) }, failed })
+  return { fill, pages, failed, turns: () => turns, push: (next: TranscriptTurn[]) => { turns = next } }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -60,4 +61,123 @@ describe('folded pages: a held turn is read whole once its row comes out from be
     await vi.advanceTimersByTimeAsync(30)
     expect((r.turns()[0]!.items[0] as { outputText?: string }).outputText).toBe('whole')
   })
+
+  it('fills the original stub without dropping a newer step or an updated status', async () => {
+    const first = turn('t', true)
+    const delayed = Promise.withResolvers<Awaited<ReturnType<WholePages['snapshot']>>>()
+    const r = reader([first], [])
+    vi.mocked(r.pages.snapshot).mockReturnValueOnce(delayed.promise)
+    r.fill('t:a')
+    await vi.advanceTimersByTimeAsync(30)
+    const extra = { ...first.items[0]!, id: 'b', seq: 2 }
+    const updated = { ...first, endedAt: 250, items: [...first.items, extra] }
+    r.push([updated])
+    const full = turn('t', false)
+    delayed.resolve({ cursor, turns: [full] })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.turns()).toEqual([{ ...updated, items: [...full.items, extra] }])
+  })
+
+  it('rejects a delayed read after the same turn id is reissued with new stubs', async () => {
+    const r = reader([turn('t', true)], [])
+    const delayed = Promise.withResolvers<Awaited<ReturnType<WholePages['snapshot']>>>()
+    vi.mocked(r.pages.snapshot).mockReturnValueOnce(delayed.promise)
+    r.fill('t:a')
+    await vi.advanceTimersByTimeAsync(30)
+    const fresh = turn('t', true)
+    r.push([fresh])
+    delayed.resolve({ cursor, turns: [turn('t', false)] })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.turns()[0]).toBe(fresh)
+  })
+})
+
+it('preserves a changed same-id item and ordering while filling its unchanged held sibling', async () => {
+  const first = turn('t', true)
+  const b = { ...first.items[0]!, id: 'b', seq: 2 }
+  const c = { ...first.items[0]!, id: 'c', seq: 3 }
+  const initial = { ...first, items: [...first.items, b, c] }
+  const r = reader([initial], [])
+  const old = Promise.withResolvers<Awaited<ReturnType<WholePages['snapshot']>>>()
+  vi.mocked(r.pages.snapshot).mockReturnValueOnce(old.promise)
+  r.fill('t:a')
+  await vi.advanceTimersByTimeAsync(30)
+  const full = turn('t', false)
+  const revised = { ...full.items[0]!, title: 'revised' } as TranscriptTurn['items'][number]
+  const next = { ...first, endedAt: 250, items: [b, revised] }
+  r.push([next])
+  const fullB = { ...full.items[0]!, id: 'b', seq: 2 }
+  old.resolve({ cursor, turns: [{ ...full, items: [...full.items, fullB, { ...fullB, id: 'c', seq: 3 }] }] })
+  await vi.advanceTimersByTimeAsync(1)
+  expect(r.turns()).toEqual([{ ...next, items: [fullB, revised] }])
+  expect(r.turns()[0]!.items[1]).toBe(revised)
+})
+
+it('does not let an earlier failed sibling unlock the still unresolved newest read', async () => {
+  const first = turn('one', true), last = turn('two', true)
+  const r = reader([first, last], [turn('one', false), turn('two', false)])
+  const current = Promise.withResolvers<Awaited<ReturnType<WholePages['snapshot']>>>()
+  vi.mocked(r.pages.snapshot).mockReturnValueOnce(current.promise)
+  vi.mocked(r.pages.older).mockRejectedValueOnce(new Error('older failed'))
+  r.fill('one:a')
+  r.fill('two:a')
+  await vi.advanceTimersByTimeAsync(31)
+  r.fill('two:a')
+  await vi.advanceTimersByTimeAsync(31)
+  expect(r.pages.snapshot).toHaveBeenCalledTimes(1)
+  current.resolve({ cursor, turns: [turn('two', false)] })
+  await vi.advanceTimersByTimeAsync(31)
+  expect(r.failed).toHaveBeenCalledTimes(1)
+  expect(r.turns()[1]).toEqual(turn('two', false))
+})
+it('drops an obsolete failure once a whole push has replaced the last requested stub', async () => {
+  const r = reader([turn('t', true)], [])
+  const old = Promise.withResolvers<Awaited<ReturnType<WholePages['snapshot']>>>()
+  vi.mocked(r.pages.snapshot).mockReturnValueOnce(old.promise)
+  r.fill('t:a')
+  await vi.advanceTimersByTimeAsync(30)
+  expect(r.pages.snapshot).toHaveBeenCalledTimes(1)
+  const pushed = turn('t', false)
+  r.push([pushed])
+  old.reject(new Error('superseded'))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(r.turns()[0]).toBe(pushed)
+  expect(r.failed).not.toHaveBeenCalled()
+})
+
+it('leaves a retained stub alone when the current start has changed during the read', async () => {
+  const first = turn('t', true)
+  const r = reader([first], [])
+  const old = Promise.withResolvers<Awaited<ReturnType<WholePages['snapshot']>>>()
+  vi.mocked(r.pages.snapshot).mockReturnValueOnce(old.promise)
+  r.fill('t:a')
+  await vi.advanceTimersByTimeAsync(30)
+  expect(r.pages.snapshot).toHaveBeenCalledTimes(1)
+  const current = { ...first, startedAt: 2, items: [...first.items] }
+  r.push([current])
+  old.resolve({ cursor, turns: [turn('t', false)] })
+  await vi.advanceTimersByTimeAsync(1)
+  expect(r.turns()[0]).toBe(current)
+  expect(r.failed).not.toHaveBeenCalled()
+})
+
+it('reads a new start on the second signal even when the previous read still owns the same stub', async () => {
+  const first = turn('t', true)
+  const fresh = { ...turn('t', false), startedAt: 2 }
+  const r = reader([first], [fresh])
+  const old = Promise.withResolvers<Awaited<ReturnType<WholePages['snapshot']>>>()
+  vi.mocked(r.pages.snapshot).mockReturnValueOnce(old.promise)
+  r.fill('t:a')
+  await vi.advanceTimersByTimeAsync(30)
+  r.push([{ ...first, startedAt: 2, items: [...first.items] }])
+  r.fill('t:a')
+  await vi.advanceTimersByTimeAsync(30)
+  const callsBeforeOldCompletion = vi.mocked(r.pages.snapshot).mock.calls.length
+  const before = r.turns()[0]
+  old.reject(new Error('old start'))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(callsBeforeOldCompletion).toBe(2)
+  expect(before).toEqual(fresh)
+  expect(r.turns()[0]).toBe(before)
+  expect(r.failed).not.toHaveBeenCalled()
 })

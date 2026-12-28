@@ -10,7 +10,7 @@ import { installDeferredMessageDelivery } from '@main/core/sessions/session-defe
 import { sessionLife } from '@main/core/sessions/session-life'
 import { searchService } from '@main/core/search/search-service'
 import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service'
-import { migrateLegacyBrowserPartitionDirs } from '@main/core/browser/browser-partition-cleanup'
+import { renamePartitionDirs } from '@main/core/browser/browser-partition-cleanup'
 import { projectSettingsService } from '@main/core/projects/settings/project-settings-service'
 import { mcpLibraryService } from '@main/core/mcp-library/service'
 import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
@@ -40,8 +40,8 @@ export function prepareSessionHostApps(
 ): void {
   searchService.initialize()
   workspaceFileIndexService.initialize()
-  // 分区改名后的目录搬迁:必须赶在任何浏览器会话打开之前(下面注册 RPC 之前)同步做完,见函数注释。
-  if (browserFeatures) migrateLegacyBrowserPartitionDirs()
+  // Before any page opens, so ahead of the RPC registration below. The desktop window's own is in window-host-boot.ts.
+  if (browserFeatures) renamePartitionDirs()
 
   prepareApps()
 
@@ -56,11 +56,12 @@ export async function initializeSessionHostSettings(setStopActivityCollector: (s
   projectSettingsService.initialize()
   prSyncScheduler.initialize()
   setStopActivityCollector(installActivityCollector())
-  automationsService.start(runQueuedAutomation)
   appService.initialize()
   await appSettingsService.initialize()
   // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
   await settleTerminalEnabled().catch((e: unknown) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
+  // After the terminal switch has a value: a schedule already due runs at once, and creating its session asks the switch.
+  automationsService.start(runQueuedAutomation)
   // #2548 一张表侧栏的第一次启动:项目里置顶的会话一并固定到左侧栏(标记守着,只一次)。失败不拦启动:标记没写,下次启动重来。
   try {
     upgradeProjectPinsToSidebarOnce()

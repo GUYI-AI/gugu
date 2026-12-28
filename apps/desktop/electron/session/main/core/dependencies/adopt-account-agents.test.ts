@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,6 +57,18 @@ describe.skipIf(process.platform === 'win32')('adoptAccountAgents', () => {
     await expect(stat(old('mise', 'data', 'installs', 'http-gugu-codex'))).rejects.toThrow();
     await expect(stat(old('mise-bin', 'codex'))).rejects.toThrow();
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('runs a launcher that spells the account folder another way than it is named now', async () => {
+    await installed('pi', 'npm-pi', '24.21.0');
+    // The same folder reached through a link: the install was published under one name, the account is opened under another.
+    const linked = path.join(root, 'linked home');
+    await symlink(account(), linked);
+
+    expect(await adoptAccountAgents(linked, warn)).toEqual(['pi']);
+
+    expect(execFileSync(now('mise-bin', 'pi'), { encoding: 'utf8' })).toBe(now('mise', 'data', 'installs', 'node', '24.21.0', 'bin', 'node') + '\n');
+    expect(await readFile(now('mise-bin', 'pi'), 'utf8')).not.toContain('account');
   });
 
   it("copies the node an npm agent runs on, leaving the account's for its connectors", async () => {

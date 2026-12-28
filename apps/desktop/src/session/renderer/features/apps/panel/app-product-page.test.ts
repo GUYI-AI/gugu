@@ -76,6 +76,17 @@ async function render({ api = listingOf(null), ...props }: Record<string, unknow
 }
 
 describe('App 的产品页 (#7059)', () => {
+  it('replaces only the exact earlier poster while keeping actual screenshots in order', async () => {
+    const coverUrl = 'https://download.example/cover.jpg';
+    const replacedPosterUrl = 'https://download.example/old.jpg';
+    const screenshots = ['https://download.example/first.png', replacedPosterUrl, 'https://download.example/last.png'];
+    const subject = { manifest: pomodoro, cloud: Object.assign({}, cloud('1.2.0'), { coverUrl, replacedPosterUrl }) };
+    await render({ subject, api: listingOf({ about: { en: 'Focus.' }, screenshots }) }, async document => {
+      const images = document.querySelectorAll<HTMLImageElement>('[data-testid="app-product-preview"] img');
+      expect(Array.from(images, image => image.src)).toEqual([coverUrl, screenshots[0], screenshots[2]]);
+    });
+  });
+
   it('opens the selected screenshot in the shared image gallery when the picture itself is clicked', async () => {
     const opened = vi.fn();
     const unregister = registerImageViewerHost(opened);

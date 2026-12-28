@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { app } from 'electron';
+import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import pidusage from 'pidusage';
 import { ptySessionRegistry } from '@main/core/pty/pty-session-registry';
 import { appSettingsService } from '@main/core/settings/settings-service';
@@ -165,7 +166,7 @@ async function completeSnapshot(
 ): Promise<ResourceSnapshot> {
   const [renderers, countersOn] = await Promise.all([
     collectRendererMetrics(),
-    appSettingsService.get('resourceMonitor').then((settings) => settings.pageCounters, () => false),
+    !accountProcessModeOn() && appSettingsService.get('resourceMonitor').then((settings) => settings.pageCounters, () => false),
   ]);
   // Checked after the awaits: a sample still running when monitoring stops must not attach to the window again.
   const totals = await readPageTotals(renderers, countersOn && timer !== null);
@@ -373,7 +374,8 @@ export function setResourceMonitorOpen(
 
 export async function reconcileResourceSampler(): Promise<void> {
   try {
-    const { enabled } = await appSettingsService.get('resourceMonitor');
+    // Only an account host has persistent sampler settings. The window's on-demand timer must expire independently.
+    const enabled = !accountProcessModeOn() && (await appSettingsService.get('resourceMonitor')).enabled;
     if (enabled || Date.now() < demandUntil) startResourceSampler();
     else stopResourceSampler();
   } catch (err) {

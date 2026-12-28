@@ -7,7 +7,6 @@ import {
   type ProjectSettingsPatch,
   type ProjectSettings,
   type ProjectSettingsPage,
-  type WriteProjectConfigRequest,
 } from '@shared/core/project-settings/project-settings';
 import { projectSettingsChangedChannel } from '@shared/core/projects/projectEvents';
 import type { UpdateProjectSettingsError } from '@shared/projects';
@@ -18,7 +17,6 @@ import {
   getProjectSettingsWriteTargets,
   resolveAllProjectSettingsTargets,
 } from './sharing/project-settings-target-resolver';
-import { shareProjectSettingsToConfig as writeSharedProjectSettingsToConfig } from './sharing/share-project-settings-to-config';
 
 type ProjectSettingsHooks = {
   'project-settings:changed': (event: {
@@ -80,22 +78,6 @@ class ProjectSettingsService implements Hookable<ProjectSettingsHooks>, IInitial
     const updatedSettings = await project.data.settings.get();
     this.emitSettingsChanged(projectId, updatedSettings);
     return ok(updatedSettings);
-  }
-
-  async shareProjectSettingsToConfig(
-    projectId: string,
-    request: WriteProjectConfigRequest
-  ): Promise<Result<ProjectSettingsPage, UpdateProjectSettingsError>> {
-    const project = this.requireProject(projectId);
-    if (!project.success) return project;
-
-    const resolvedTargets = await resolveAllProjectSettingsTargets(project.data);
-    const result = await writeSharedProjectSettingsToConfig(project.data, request, resolvedTargets);
-    if (!result.success) return result;
-
-    const page = await this.getProjectSettingsPageForProject(project.data);
-    this.emitSettingsChanged(projectId, page.settings);
-    return ok(page);
   }
 
   private requireProject(projectId: string): Result<ProjectProvider, UpdateProjectSettingsError> {

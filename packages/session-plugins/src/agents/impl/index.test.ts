@@ -1412,9 +1412,11 @@ describe('pluginRegistry', () => {
     // kilocode gains `"--agent","ask",` (+16); every other provider keeps its bytes.
     // OpenCode's terminal runs 2.x only: `["--prompt","foundation prompt"]` → `["--standalone"]` and the first message
     // in `GUGU_OPENCODE_FIRST_PROMPT` (+32); every other provider keeps its bytes.
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32);
+    // claude blanks CLAUDE_CODE_EFFORT_LEVEL on every launch: `"--settings","{\"env\":{…}}",` (+61); every other
+    // provider keeps its bytes (the snapshot without that pair hashes as before).
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32 + 61);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      '88fce9a4148f52a9c2b6cdfcac24ce3b2a18db4327ca01acc6bbf37efcaec9b9'
+      'c5e5aa2fbcf556fdcedd2c9099e224c844c5fdc0c9ad24e5672a835fa57983f5'
     );
   });
 
@@ -1437,6 +1439,8 @@ describe('pluginRegistry', () => {
         '--dangerously-skip-permissions',
         '--model',
         'glm-5.2',
+        '--settings',
+        '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":""}}',
         'N3 first turn',
       ],
       env: {},
@@ -1458,13 +1462,13 @@ describe('pluginRegistry', () => {
 
     const ultracode = buildCommand({ ...base, effort: 'ultracode' });
     expect(ultracode.args).toContain('--settings');
-    expect(ultracode.args).toContain('{"ultracode":true}');
+    expect(ultracode.args).toContain('{"env":{"CLAUDE_CODE_EFFORT_LEVEL":""},"ultracode":true}');
     expect(ultracode.args).not.toContain('--effort');
 
     const high = buildCommand({ ...base, effort: 'high' });
     expect(high.args).toContain('--effort');
     expect(high.args).toContain('high');
-    expect(high.args).not.toContain('{"ultracode":true}');
+    expect(high.args).toContain('{"env":{"CLAUDE_CODE_EFFORT_LEVEL":""}}');
   });
 
   it('each entry has required string fields', () => {

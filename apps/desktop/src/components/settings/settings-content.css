@@ -29,8 +29,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   column-gap: var(--spacing-2xl);
 }
 .gg-settings-detail:not([data-mobile]) .gg-settings-row-description { max-width: var(--settings-row-description-max-width); }
-/* Let Chinese descriptions beside compact controls use the text column. */
-.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger']), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'])) {
+/* Keep the same Chinese text column while a compact control is still a placeholder. */
+.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], .gg-settings-compact-placeholder), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], .gg-settings-compact-placeholder)) {
   --settings-row-description-max-width: none;
 }
 /* @@@untitled-groups - no gap between untitled groups that follow one another, and the line their rows have. */

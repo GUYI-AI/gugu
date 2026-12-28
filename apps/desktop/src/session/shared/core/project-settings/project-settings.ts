@@ -109,11 +109,6 @@ export const SHAREABLE_PROJECT_SETTINGS_WRITE_FIELDS = [
   'scripts.teardown',
 ] as const satisfies ShareableProjectSettingsWriteField[];
 
-export type WriteProjectConfigRequest = {
-  target: ProjectSettingsWriteTarget;
-  fields: ShareableProjectSettingsWriteField[];
-};
-
 export type ProjectSettingsOverrideSource = {
   label: string;
   path: string;

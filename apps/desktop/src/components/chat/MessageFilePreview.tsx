@@ -116,6 +116,7 @@ function progressOf(read: ReadProgress | undefined, size: number, t: TFunction<'
   const { done, total, stalled } = read
   // The line carrying them is stuck: said in place of "reading" until bytes flow again.
   const label = t(stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')
+  if (stalled && !done && !total) return { loadingLabel: label }
   const bytes = formatAttachmentSize(done)
   return total > 0
     ? { loadingLabel: label + ' ' + bytes + ' / ' + formatAttachmentSize(total), loadingFraction: done / total }

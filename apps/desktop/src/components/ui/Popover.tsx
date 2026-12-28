@@ -103,12 +103,12 @@ export function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Pro
   return <PopoverPrimitive.Title data-slot="popover-title" className={cn('font-medium', className)} {...props} />
 }
 
-/** Settings explanations open on hover and also on touch, so they use a popover. */
-export function InfoTooltip({ label, content, contentClassName = 'max-w-xs' }:
-  { label: string; content: ReactNode; contentClassName?: string }) {
+/** Explanations open on touch too, so they use a popover; on hover as well unless the caller wants a press. */
+export function InfoTooltip({ label, content, contentClassName = 'max-w-xs', openOnHover = true }:
+  { label: string; content: ReactNode; contentClassName?: string; openOnHover?: boolean }) {
   return (
     <PopoverRoot>
-      <PopoverTrigger openOnHover delay={150} aria-label={label}
+      <PopoverTrigger openOnHover={openOnHover} delay={150} aria-label={label}
         className="text-foreground-muted inline-flex h-4 w-4 items-center justify-center transition-colors hover:text-foreground active:opacity-70">
         <Info className="h-3.5 w-3.5" aria-hidden="true" />
       </PopoverTrigger>

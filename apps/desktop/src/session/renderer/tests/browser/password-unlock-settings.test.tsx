@@ -1,4 +1,4 @@
-import { act, useRef, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import type { PasswordBetaUi, PasswordSnapshot, PasswordSyncView } from '@gugu/core/shared/passwordBetaProtocol';
@@ -24,10 +24,10 @@ const listeners = new Set<() => void>();
 const invoke = vi.fn<PasswordBetaUi['invoke']>();
 
 function Frame({ children }: { children?: ReactNode }) {
-  const actions = useRef<HTMLDivElement>(null);
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   return <Pane paneRole="detail" className="gg-settings-detail">
-    <PaneHeader title="密码" actions={<div ref={actions} data-testid="password-actions" />} />
-    <div className="gg-settings-body"><PasswordSection actionsHost={() => actions.current} /></div>
+    <PaneHeader title="密码" actions={<div ref={setActions} data-testid="password-actions" />} />
+    <div className="gg-settings-body"><PasswordSection actionsHost={actions} /></div>
     {children}
   </Pane>;
 }
@@ -214,4 +214,17 @@ it('shows a refusal that arrived unseen, keeps it closed once closed, and shows 
 
   await awayAndBack(snapshot({ state: 'joining', code: '246810' }));
   await vi.waitFor(() => expect(joinCard()?.textContent).toContain('246 810'));
+});
+
+it('keeps the password action in the header through a parent render with unchanged data', async () => {
+  current = ready();
+  await render(false);
+  const header = () => harness.container.querySelector('[data-testid="password-actions"] button');
+  await vi.waitFor(() => expect(header()).not.toBeNull());
+  const action = header();
+  const list = () => harness.container.querySelector('[data-testid="password-settings"] .gg-settings-group')!.getBoundingClientRect().top;
+  const top = list();
+  await render(true);
+  expect(header()).toBe(action);
+  expect(list()).toBe(top);
 });

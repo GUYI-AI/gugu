@@ -137,6 +137,9 @@ vi.mock('../session-index/session-index', () => ({
   indexedTurnCount: index.count,
   indexFoldedRecord: index.fold,
 }));
+// The fake database below is written by replacing its arrays, which nothing can observe: as after another connection's
+// commit, every row is read again. What a real database notes is in `session-list.db.test.ts`.
+vi.mock('./session-list-changes', () => ({ takeSessionListChanges: () => 'all' }));
 vi.mock('@main/db/client', () => ({
   db: {
     select: () => ({

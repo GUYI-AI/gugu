@@ -9,7 +9,7 @@ export * from './contract';
 export { resolveSessionFile as resolveClaudeSessionFile } from './sources/claude-jsonl';
 export { resolveRolloutFile, rolloutPrefixes } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
-export { identityKeys } from './runtime-turn';
+export { identityKeys, ranFrom } from './runtime-turn';
 export { slimTurn } from './slim-turn';
 export { JournalUnreachableError, journalFileMissing, journalRecordsIn, unreachableLink, journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
 export { ReadBounds } from './sources/tail-reader';
@@ -22,7 +22,7 @@ export {
   type SessionTimelineDeps,
   type TurnFeed,
 } from './timeline';
-export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type FoldSegment, type TurnFoldDeps } from './turn-fold';
+export { FOLD_CHECKPOINT_VERSION, journalRevertIndex, TurnFold, type FoldChange, type FoldCheckpoint, type FoldSegment, type TurnFoldDeps } from './turn-fold';
 export { learnable } from './host-prompts';
 
 export {

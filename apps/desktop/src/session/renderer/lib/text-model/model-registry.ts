@@ -8,7 +8,7 @@ import { observable, runInAction } from 'mobx';
 import { diffHunks, mergeThreeWay } from '@/session/app-runtime/apply-from';
 import { unsavedDraft } from '@/session/app-runtime/unsaved-draft';
 import { draftStore, type DraftCall } from '@shared/core/editor/draft';
-import type { DiffViewState, FileViewState } from '@renderer/lib/editor/diff-view-state';
+import type { DiffViewState } from '@renderer/lib/editor/diff-view-state';
 import { EDITOR_CONFIRM_FILE_BYTES } from '@renderer/lib/editor/file-size-limits';
 import { HEAD_REF, type GitRef } from '@shared/core/git/types';
 import { gitRefToString, refsEqual } from '@shared/core/git/utils';
@@ -32,8 +32,6 @@ const loadTextModel = loadOnce(() => import('./text-model').then((module) => mod
 interface BufferModelEntry {
   type: 'buffer';
   model: TextModel;
-  /** The file editor's cursor and scroll, saved between tab switches. */
-  viewState: FileViewState | null;
   refs: number;
   projectId: string;
   workspaceId: string;
@@ -118,8 +116,7 @@ export class TextModelRegistry {
 
   /**
    * Diff editor view states keyed by `${originalUri}::${modifiedUri}`.
-   * Saves and restores scroll/selection for the diff editor across tab switches,
-   * mirroring how BufferModelEntry.viewState works for regular file tabs.
+   * Saves and restores scroll/selection for the diff editor across tab switches.
    * Entries are swept out when either constituent model is evicted (see unregisterModel).
    */
   private diffViewStates = new Map<string, DiffViewState>();
@@ -482,7 +479,6 @@ export class TextModelRegistry {
       workspaceId,
       filePath,
       language,
-      viewState: null,
       external,
     };
     this.modelMap.set(uri, entry);
@@ -635,17 +631,6 @@ export class TextModelRegistry {
   // Attach / view state
   // ---------------------------------------------------------------------------
 
-  /** The file editor's saved cursor and scroll for this buffer. */
-  viewState(uri: string): FileViewState | null {
-    const entry = this.modelMap.get(uri);
-    return entry?.type === 'buffer' ? entry.viewState : null;
-  }
-
-  saveViewState(uri: string, state: FileViewState): void {
-    const entry = this.modelMap.get(uri);
-    if (entry?.type === 'buffer') entry.viewState = state;
-  }
-
   // ---------------------------------------------------------------------------
   // Diff view state — scroll/cursor preservation across diff tab switches
   // ---------------------------------------------------------------------------
@@ -729,10 +714,6 @@ export class TextModelRegistry {
     return this.modelMap.get(uri)?.model;
   }
 
-  filePathForUri(uri: string): string | undefined {
-    return this.modelMap.get(uri)?.filePath;
-  }
-
   /** Current text content of the buffer model. */
   getValue(uri: string): string | null {
     const entry = this.modelMap.get(uri);
@@ -761,11 +742,6 @@ export class TextModelRegistry {
   /** True if a buffer model is registered for this URI. */
   hasModel(uri: string): boolean {
     return this.modelMap.get(uri)?.type === 'buffer';
-  }
-
-  /** True while a programmatic disk reload is in progress (suppresses false dirty flag). */
-  isReloadingFromDisk(uri: string): boolean {
-    return this.reloadingFromDisk.has(uri);
   }
 
   /**
