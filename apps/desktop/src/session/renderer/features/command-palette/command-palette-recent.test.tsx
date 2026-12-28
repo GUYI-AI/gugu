@@ -4,6 +4,7 @@ import type { Session as RendererSession } from '@supabase/supabase-js';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { publishRendererSession } from '@/lib/sessionPublication';
 import { clearViewState } from '@/lib/viewStateTable';
 import { queryClient as replicaQueries } from '@/lib/replica';
@@ -156,6 +157,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  publishChatSummaries([]);
   queryClient.clear();
   host.remove();
   for (const id of allIds) sessionRegistry.release(id);
@@ -298,17 +300,44 @@ describe('palette search reading', () => {
     }
   });
 
-  it('with nothing typed: the recent tasks, then the conversations the sidebar lists; people and the rest only for typed words', async () => {
-    const found = (id: string, over: Partial<FoundItem> = {}): FoundItem => ({ id, name: `fresh ${id}`, face: () => null, open: () => {}, ...over });
-    fixture.named = { conversations: [...Array.from({ length: 22 }, (_, index) => found(`g${index}`)), found('quiet'), found('topic', { parentId: 'g0' })], people: [found('lin')] };
-    fixture.inSidebar = new Set(Array.from({ length: 22 }, (_, index) => `g${index}`));
+  it('opens with separate three-row topic and group lists, then agents and remaining DMs', async () => {
+    const found = (id: string, over: Partial<FoundItem> = {}): FoundItem => ({ id, name: `fresh ${id}`, face: () => null, open: vi.fn(), ...over });
+    const groups = Array.from({ length: 22 }, (_, index) => found(`g${index}`));
+    const topics = Array.from({ length: 5 }, (_, index) => found(`topic${index}`, { parentId: 'g0' }));
+    publishChatSummaries(groups.map(({ id }) => ({ id, kind: 'group', first_unread: null, calls: 0 })));
+    const listed = [...groups, ...topics, found('dm', { sameAs: 'someone' })];
+    fixture.named = { conversations: [...listed, found('quiet')], people: [found('lin')] };
+    fixture.inSidebar = new Set(listed.map(item => item.id));
     const sections = () => [...host.querySelectorAll('[data-pick-section]')].map(el => [el.getAttribute('data-pick-section'), el.querySelectorAll('[data-testid="go-to-row"]').length]);
+    const expand = (id: string) => act(async () => { host.querySelector<HTMLButtonElement>(`[data-pick-more="${id}"]`)!.click(); });
     await emptyPalette();
-    expect(sections()).toEqual([['tasks', 10], ['chats', 20]]);
-    await act(async () => { (host.querySelector('[data-pick-more="chats"]') as HTMLButtonElement).click(); });
-    expect(sections()).toEqual([['tasks', 10], ['chats', 22]]);
+    expect(sections()).toEqual([['recent-topics', 3], ['recent-groups', 3], ['tasks', 10], ['chats', 1]]);
+    expect(host.querySelector('[data-pick-disclosure]')).toBeNull();
+    await expand('recent-groups');
+    expect(sections()).toEqual([['recent-topics', 3], ['recent-groups', 22], ['tasks', 10], ['chats', 1]]);
+    await expand('recent-topics');
+    expect(sections()).toEqual([['recent-topics', 5], ['recent-groups', 22], ['tasks', 10], ['chats', 1]]);
     await typed('fresh');
-    await vi.waitFor(() => expect(sections()).toEqual([['tasks', 10], ['chats', 20], ['topics', 1], ['contacts', 1], ['search', 1]]));
+    await vi.waitFor(() => expect(sections()).toEqual([['tasks', 10], ['chats', 20], ['topics', 5], ['contacts', 1], ['search', 1]]));
+  });
+
+  it('selects the first topic by default and moves directly from topics to groups by keyboard', async () => {
+    const openTopic = vi.fn(), openGroup = vi.fn();
+    publishChatSummaries([{ id: 'group', kind: 'group', first_unread: null, calls: 0 }]);
+    fixture.named.conversations = [
+      { id: 'group', name: 'Group', face: () => null, open: openGroup },
+      { id: 'topic', name: 'Topic', parentId: 'group', face: () => null, open: openTopic },
+    ];
+    fixture.inSidebar = new Set(['group', 'topic']);
+    const press = (key: string) => act(async () => {
+      host.querySelector('[data-testid="go-to-input"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    });
+    await emptyPalette();
+    await press('Enter');
+    expect(openTopic).toHaveBeenCalledTimes(1);
+    await press('ArrowDown');
+    await press('Enter');
+    expect(openGroup).toHaveBeenCalledTimes(1);
   });
 
   it('holds the result rows while the words are being searched, never "no results" first', async () => {
