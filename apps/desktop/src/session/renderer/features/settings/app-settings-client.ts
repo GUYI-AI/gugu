@@ -16,6 +16,8 @@ const settingsLog = rendererLogger('settings');
 
 /** This device's host is `local`; another machine's settings (#6264, machine-scoped rows) are keyed by its device id. */
 export const LOCAL_SETTINGS_HOST_KEY = 'local';
+let startupRead: Promise<void> | null = null;
+let newerKeys: Set<AppSettingsKey> | null = null;
 
 /**
  * @@@app-settings-read-model — every settings key of every host is one entry of this model. The whole local set is
@@ -26,6 +28,8 @@ export const appSettingsModel = replica({
   name: 'appSettings',
   ...ofMachine,
   read: async (_device, key: AppSettingsKey, host: string) => {
+    // A direct reread without observers never enters the query cache's fetching state.
+    if (host === LOCAL_SETTINGS_HOST_KEY) newerKeys?.add(key);
     try {
       return await settingsRpcOn(host).getWithMeta(key) as SettingsMeta<AppSettingsKey>;
     } catch (error) {
@@ -45,20 +49,34 @@ export function settingsRpcOn(host: string): SettingsRpc['appSettings'] {
   return (host === LOCAL_SETTINGS_HOST_KEY ? rpc : rpcOn(host)).appSettings;
 }
 
-let startupRead: Promise<void> | null = null;
-// The settings are the account's, and its own process may keep them: another account shown reads its own.
-onAccountChange(() => { startupRead = null; });
+// A switch invalidates the actual in-flight read, including an A → B → A transition.
+onAccountChange(() => { startupRead = null; newerKeys = null; });
 
-/** Once per account shown; a failed read is tried again by the next caller. */
+/** The startup batch fills local settings only where no newer answer has arrived. */
 export function prefetchAllAppSettings(): Promise<void> {
-  startupRead ??= (async () => {
-    const all = await rpc.appSettings.getAll() as { [K in AppSettingsKey]: SettingsMeta<K> };
-    for (const key of Object.keys(all) as AppSettingsKey[]) appSettingsModel.set([key, LOCAL_SETTINGS_HOST_KEY], all[key]);
-  })().catch((error: unknown) => {
-    startupRead = null;
-    throw error;
+  if (startupRead) return startupRead;
+  const updated = new Set<AppSettingsKey>();
+  newerKeys = updated;
+  const stop = appSettingsModel.subscribe([], ({ args: [key, host], reading, fetching }) => {
+    // A bulk set would also supersede the single-key read that is still in flight.
+    if (host === LOCAL_SETTINGS_HOST_KEY && (fetching || (reading.state === 'value' && !reading.stale))) updated.add(key);
   });
-  return startupRead;
+  async function load(): Promise<void> {
+    const all = await rpc.appSettings.getAll() as { [K in AppSettingsKey]: SettingsMeta<K> };
+    for (const key of Object.keys(all) as AppSettingsKey[]) {
+      if (startupRead !== request) return;
+      if (!updated.has(key)) appSettingsModel.set([key, LOCAL_SETTINGS_HOST_KEY], all[key]);
+    }
+  }
+  const request = load().catch((error: unknown) => {
+    if (startupRead === request) startupRead = null;
+    throw error;
+  }).finally(() => {
+    stop();
+    if (newerKeys === updated) newerKeys = null;
+  });
+  startupRead = request;
+  return request;
 }
 
 export function mergeAppSettingsValue<K extends AppSettingsKey>(
