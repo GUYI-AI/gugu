@@ -14,7 +14,6 @@ export default {
     "credits": "Credits left",
     "low": "Low · {{credits}}",
     "readFailedShort": "Couldn't load",
-    "fullUsage": "View full usage"
   },
   "referrals": {
     "accountCount": "{{count}} invited",
@@ -50,7 +49,6 @@ export default {
     },
     "loading": "Loading…",
     "unavailable": "Could not load invitation information. Try again.",
-    "retry": "Retry",
     "refresh": "Refresh count",
     "codeDisabled": "This code is disabled and cannot be shared.",
     "copied": "Copied",
@@ -341,8 +339,6 @@ export default {
       "add": "Add attachment"
     },
     "tool": {
-      "groupCount_one": "{{count}} tool call",
-      "groupCount_other": "{{count}} tool calls",
       "cancelledPrefix": "Cancelled: ",
       "cancelReason": "Cancelled because: ",
       "errorHeader": "Error: ",
@@ -401,7 +397,6 @@ export default {
       "showMore_one": "Show 1 more",
       "showMore_other": "Show {{count}} more",
       "showLess": "Collapse",
-      "renameSave": "Save"
     },
     "output": {
       "machineOnly": "Opens only on the device",
@@ -449,25 +444,22 @@ export default {
     },
     "create": {
       "pickMachine": "Choose machine",
-      "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
-      "project": "Folder",
       "harness": "Harness",
       "model": "Model",
       "permission": {
-        "plan": { "name": "Plan only", "desc": "Produces a plan only; does not run tools" },
-        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
-        "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
-        "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
-        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" },
-        "own": { "name": "Use the harness's own settings", "desc": "Follows the harness's own permission settings" }
+        "plan": { "name": "Plan only" },
+        "read-only": { "name": "Ask for approval" },
+        "edit": { "name": "Accept edits" },
+        "ai-review": { "name": "Approve for me" },
+        "full-access": { "name": "Full access" },
+        "own": { "name": "Use the harness's own settings" }
       },
       "effort": "Reasoning effort",
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
       "modelDefault": "Default",
-      "modelDefaultHint": "Not set: uses the harness default model",
       "modelLoading": "Reading the model list from the device…",
       "modelFailed": "Could not read the model list",
       "modelNone": "No options in this group",
