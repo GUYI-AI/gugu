@@ -9,10 +9,10 @@ import { queryClient } from '@/lib/replica';
 import { dismissNotice, persistentNotices } from '@/lib/notices';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
 
-const f = vi.hoisted(() => ({ install: vi.fn(), status: vi.fn(), probe: vi.fn(), list: vi.fn(), cancel: vi.fn() }));
+const f = vi.hoisted(() => ({ install: vi.fn(), status: vi.fn(), probe: vi.fn(), list: vi.fn(), cancel: vi.fn(), progress: vi.fn((): unknown => null) }));
 vi.mock('react-i18next', async (importOriginal) => ({ ...(await importOriginal<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
-  useAgentInstallationStatuses: () => ({ installAsync: f.install }), useAgentInstallProgress: () => null,
+  useAgentInstallationStatuses: () => ({ installAsync: f.install }), useAgentInstallProgress: f.progress,
 }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ state: 'value', value: [{ id: 'codex', name: 'Codex' }, { id: 'claude', name: 'Claude Code' }], stale: false, error: null }) }));
 // This computer's saved record: it outlives the mounted provider, as the settings store outlives a quit.
@@ -47,7 +47,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', InitialResizeObserver);
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   record.wanted = []; f.cancel.mockReset().mockResolvedValue(true);
-  f.install.mockReset(); f.probe.mockReset().mockResolvedValue(undefined); f.list.mockReset().mockResolvedValue([]); f.status.mockReset().mockResolvedValue({ used: { kind: 'auto' }, installations: [{ isActive: true, provenance: { ours: true, kind: 'mise' }, status: 'available' }] });
+  f.progress.mockReset().mockReturnValue(null); f.install.mockReset(); f.probe.mockReset().mockResolvedValue(undefined); f.list.mockReset().mockResolvedValue([]); f.status.mockReset().mockResolvedValue({ used: { kind: 'auto' }, installations: [{ isActive: true, provenance: { ours: true, kind: 'mise' }, status: 'available' }] });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); queryClient.clear(); });
@@ -67,6 +67,16 @@ describe('managed installations survive leaving the selection step (#7582)', () 
     expect(host.querySelector('[data-testid="first-run-install-notification"]')).toBeNull();
     expect(record.wanted).toEqual([]);
     expect(f.status).toHaveBeenCalledWith('codex'); expect(f.status).toHaveBeenCalledWith('claude');
+  });
+  it.each([
+    ['with a total', { bytesDone: 6_300_000, bytesTotal: 168_600_000 }, '6.0 MB / 160.8 MB'],
+    ['without one', { bytesDone: 6_300_000 }, '6.0 MB'],
+  ])('says how much has arrived, %s', async (_, bytes, amount) => {
+    f.install.mockReturnValue(new Promise(() => {}));
+    f.progress.mockReturnValue({ phase: 'downloading', elapsedMs: 1000, ...bytes });
+    record.wanted = ['claude'];
+    await act(async () => root.render(<><NoticeHost /><AgentInstallHost /></>));
+    expect(host.querySelector('[data-testid="install-progress-detail"]')?.textContent).toBe(amount);
   });
   it('Cancel can be pressed again on a retry, when the first one lost the race to a failure', async () => {
     const first = Promise.withResolvers<unknown>();
