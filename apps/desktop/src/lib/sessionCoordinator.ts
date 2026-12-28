@@ -202,7 +202,7 @@ export class SessionCoordinator {
    *  in its place, or by the login page. */
   private lostAccount: string | null = null
   /** The account being taken as the page boots on the server it was moved to (arrive). */
-  private arrivingAt: string | null = null
+  private arriving = false
   /** Why the window's mirror is cleared: decided where the sign-in ends, read when the queued clear runs. */
   private mirrorEnd: 'lost' | 'signed-out' = 'signed-out'
   private mirrorVersion = 0
@@ -347,7 +347,7 @@ export class SessionCoordinator {
    * the one this page showed last, which is not drawn on the way. One that cannot be taken leaves the boot as it was.
    */
   private async arrive(accountId: string): Promise<void> {
-    this.arrivingAt = accountId
+    this.arriving = true
     try {
       await this.deps.loadPersistedSession()
       if (this.deps.getPersistedSessionState().bootCandidate?.user.id !== accountId) {
@@ -357,7 +357,7 @@ export class SessionCoordinator {
       }
     } catch (error) {
       rendererLogger('auth/session').error({ error: String(error) }, 'The account moved here to be shown could not be taken')
-    } finally { this.arrivingAt = null }
+    } finally { this.arriving = false }
     if (this.active) await this.restore()
   }
 
@@ -706,10 +706,13 @@ export class SessionCoordinator {
     this.scheduleRetry(purpose, work, retry)
   }
 
+  /** Booting, with no account being moved here (arrive): what the page showed last is what it shows. */
+  private get awaitingFirstSession(): boolean { return this.snapshot.status === 'boot-restoring' && !this.arriving }
+
   private async handleAuthChange(event: string, session: Session | null): Promise<void> {
     if (!this.active || event === 'PASSWORD_RECOVERY' || this.leaving) return
     if (session) {
-      if (event === 'INITIAL_SESSION' && this.snapshot.status === 'boot-restoring' && !this.arrivingAt)
+      if (event === 'INITIAL_SESSION' && this.awaitingFirstSession)
         await this.acceptSession(event, session, true, { generation: this.generation })
       else if ((event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED')
         && this.workIsCurrent(sessionWork(this.generation, session)))

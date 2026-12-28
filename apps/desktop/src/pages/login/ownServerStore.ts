@@ -31,6 +31,8 @@ const QUIET_MS = 900
 
 export const ownServerHost = (): OwnServerHost | undefined =>
   (globalThis as { guguOwnServerHost?: OwnServerHost }).guguOwnServerHost
+/** Over a signed-in window the server changes only where the host keeps every server's sign-ins (keepsSignIns). */
+export const serverChosenHere = (overWindow: boolean | undefined): boolean => !overWindow || !!ownServerHost()?.keepsSignIns
 
 const initial = (): OwnServerState => ({
   server: ownServer()?.url ?? null,
