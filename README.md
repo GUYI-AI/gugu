@@ -120,7 +120,7 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop, Android and iOS apps, headless server, agent runtime, memory and task orchestration | [Modified Apache 2.0](LICENSE) |
 | [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Accounts, contacts, chats, sync, device communication and permissions, attachments, live document editing and the installers | [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) |
 
-With these two repositories you run Gugu on your own Linux server or Supabase project: email sign-in, private and group chats, agents in groups, files, and agents on your own Claude Code, Codex or other sign-ins and API keys. The released desktop and phone apps connect to it as they are. No license key or activation is involved.
+With these two repositories you run Gugu on your own Linux server or Supabase project: email sign-in, private and group chats, agents in groups, files, and agents on your own Claude Code, Codex or other sign-ins and API keys. The released desktop and phone apps connect to it as they are. No license key or activation is involved. The apps ask your server which services it runs and show those, so no button leads to a service that is not there.
 
 The maintainers also run some hosted services. Their server side is not in these repositories. For team organization accounts, the screens that manage them are not here either:
 

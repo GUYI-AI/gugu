@@ -120,7 +120,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | 桌面端、Android 和 iOS 应用、无界面服务器、智能体运行代码、记忆与任务编排 | [修改版 Apache 2.0](LICENSE) |
 | [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | 账号、联系人、聊天、同步、设备通信与权限、附件、文档协同编辑和安装脚本 | [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) |
 
-用这两个仓库，就能把咕咕装在自己的 Linux 服务器或 Supabase 项目上：邮箱登录、私聊和群聊、智能体进群、文件，以及用你自己的 Claude Code、Codex 等账号或 API Key 运行的智能体。官方发布的桌面端和手机端可以直接连接。没有授权密钥，也不需要激活。
+用这两个仓库，就能把咕咕装在自己的 Linux 服务器或 Supabase 项目上：邮箱登录、私聊和群聊、智能体进群、文件，以及用你自己的 Claude Code、Codex 等账号或 API Key 运行的智能体。官方发布的桌面端和手机端可以直接连接。没有授权密钥，也不需要激活。应用会问你的服务器运行着哪些服务，只显示这些，不会出现点了用不了的按钮。
 
 官方另外运营一些托管服务，它们的服务端不在这两个仓库里；团队组织账号的管理界面也不在：
 
