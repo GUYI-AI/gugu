@@ -38,8 +38,6 @@ export interface BoxSystem {
   bundle(file: string): string | undefined;
   /** Done outside before a box whose programs get these variables. */
   prepare(env: NodeJS.ProcessEnv): Promise<void>;
-  /** srt's command, with what srt leaves open here closed. */
-  closed(argv: readonly string[]): readonly string[];
   /** Variables of programs inside that are this system's alone. */
   env: readonly string[];
   whyRefused(): Promise<{ said: 'ubuntu' | 'denied'; command?: string }>;
@@ -168,7 +166,7 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, de
     allowWrite: [...write],
     denyWrite: [...here().ruled(denyWrite)],
   } }, undefined, cwd, { commandId });
-  const [program, ...args] = here().closed(argv);
+  const [program, ...args] = argv;
   if (!program) throw new Error('srt returned no command');
   return [program, ...args];
 }
