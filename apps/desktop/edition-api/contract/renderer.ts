@@ -113,6 +113,11 @@ export interface RendererEdition {
      * once the person has chosen to connect to it. A refusal or a failure never holds the switch.
      */
     serverLook?: (server: OwnServer) => Promise<StoredLook | null>
+    /**
+     * A link pasted into the server address box that says which server it is for (an invitation): that server, and the
+     * app's own form of the link, which goes along with the connect. null: the text is an address.
+     */
+    serverLink?: (text: string) => { server: string; link: string } | null
   }
   account: {
     /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */

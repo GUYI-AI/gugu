@@ -34,6 +34,7 @@ export const HOME = {
   'file-revisions': 'account',
   'file-saved': 'account',
   'held-files.json': 'account',
+  'held-files-window.json': 'account',
   'human-tool-results': 'account',
   // The command-line tools the person connected, with their sign-ins; the account's agents find them through its launchers.
   'integration-tools': 'account',
@@ -73,6 +74,7 @@ export const HOME = {
   'file-cache': 'again',
   attachments: 'again',
   'device-reads': 'again',
+  // Not made again, but not carried whole either: each account's copies move by its records (kept-files-carry.ts).
   'project-files': 'again',
 } as const satisfies Record<string, Owner>
 
