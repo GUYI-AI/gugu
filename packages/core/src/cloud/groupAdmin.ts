@@ -32,25 +32,26 @@ function record(value: unknown, operation: string): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+/** An RPC's data, or its error with the SQLSTATE: a caller can tell a transient rollback (40P01) from a refusal. */
+export async function rpcData(response: ReturnType<GroupAdminRpcClient['rpc']>): Promise<unknown> {
+  const { data, error } = await response
+  if (error) throw Object.assign(new Error(error.message), error.code ? { code: error.code } : {})
+  return data
+}
+
 /** actor is supplied by the authenticated app or trusted MCP session, never a model argument. */
 export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
   if (!actor.trim()) throw new Error('A group operation requires an explicit actor')
 
-  async function call(response: ReturnType<GroupAdminRpcClient['rpc']>): Promise<unknown> {
-    const { data, error } = await response
-    // The SQLSTATE travels with the message: a caller can tell a transient rollback (40P01) from a refusal.
-    if (error) throw Object.assign(new Error(error.message), error.code ? { code: error.code } : {})
-    return data
-  }
   async function object(name: string, response: ReturnType<GroupAdminRpcClient['rpc']>, expected: Record<string, unknown> = {}) {
-    const row = record(await call(response), name)
+    const row = record(await rpcData(response), name)
     for (const [key, value] of Object.entries(expected)) {
       if (row[key] !== value) throw new Error(`${name}: database did not confirm ${key}`)
     }
     return row
   }
   async function list(name: string, response: ReturnType<GroupAdminRpcClient['rpc']>) {
-    const rows = await call(response)
+    const rows = await rpcData(response)
     if (!Array.isArray(rows)) throw new Error(`${name}: database returned no list`)
     return rows.map((row) => record(row, name))
   }

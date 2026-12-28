@@ -1,4 +1,4 @@
-import { isFileNotFoundError } from '@gugu/session-core/files';
+import { isFileNotFoundError, type IFileSystem } from '@gugu/session-core/files';
 import { err, ok } from '@gugu/session-shared';
 import { workspaceWatches } from './workspace-watches';
 import { createRPCController } from '@shared/lib/ipc/rpc';
@@ -46,6 +46,21 @@ async function resolveWorkspaceFiles(projectId: string, workspaceId: string) {
     return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
 
   return ok({ env, fileSystem: env.fileSystem });
+}
+
+/** 绝对路径按原样读,相对路径按工作区解析 —— 读给界面显示的两支同一条分岔。 */
+async function readByPath<R>(projectId: string, workspaceId: string, filePath: string,
+  read: (fileSystem: IFileSystem, path: string) => Promise<R>) {
+  const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
+  if (!resolved.success) return resolved;
+  const { env, fileSystem } = resolved.data;
+
+  if (isAbsoluteMachinePath(filePath)) return await read(fileSystem, filePath);
+  const target = resolveWorkspacePath(env.path, filePath);
+  if (!target.success) {
+    return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
+  }
+  return await read(fileSystem, target.data.path);
 }
 
 const workspaceFileMethods = {
@@ -264,22 +279,8 @@ const workspaceFileMethods = {
    * 页面引用的图一律裂图 —— 而同一个文件用浏览器面板打开却正常,
    * 产品甚至允许用户改写并保存那张图。拦住「看」而放行「改」不是边界,是漏掉的旧管道。
    */
-  readImage: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const { env, fileSystem } = resolved.data;
-
-    if (isAbsoluteMachinePath(filePath)) {
-      return await readWorkspaceImage(fileSystem, filePath);
-    }
-
-    const target = resolveWorkspacePath(env.path, filePath);
-    if (!target.success) {
-      return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
-    }
-
-    return await readWorkspaceImage(fileSystem, target.data.path);
-  },
+  readImage: (projectId: string, workspaceId: string, filePath: string) =>
+    readByPath(projectId, workspaceId, filePath, readWorkspaceImage),
 
   /**
    * 把一份图片或 PDF 读成 data URL,交给界面里的渲染器(#5269)。
@@ -287,20 +288,8 @@ const workspaceFileMethods = {
    * 绝对路径按原样读(附件的副本、任何工作区之外的文件都是这一支),相对路径按工作区解析 ——
    * 与 `readExternalFile` / `readFile` 那一对是同一条分岔,❌ 不另立第三种寻址方式。
    */
-  readInlineBinary: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const { env, fileSystem } = resolved.data;
-
-    if (isAbsoluteMachinePath(filePath)) {
-      return await readInlineBinaryDataUrl(fileSystem, filePath);
-    }
-    const target = resolveWorkspacePath(env.path, filePath);
-    if (!target.success) {
-      return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
-    }
-    return await readInlineBinaryDataUrl(fileSystem, target.data.path);
-  },
+  readInlineBinary: (projectId: string, workspaceId: string, filePath: string) =>
+    readByPath(projectId, workspaceId, filePath, readInlineBinaryDataUrl),
 
   ...workspaceWatches,
 
