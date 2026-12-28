@@ -258,9 +258,8 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       applyAccess({ chatId, sourceChatId })
       if (!departed(sourceChatId)) store.clearDeparture(chatId)
     }
-    const listed = new Set(topics)
-    return store.accessChildren(sourceChatId).map(child => child.chatId)
-      .filter(chatId => (asked === null || chatId === asked) && !listed.has(chatId) && !departed(chatId)).map(removeChat)
+    const known = store.accessChildren(sourceChatId).map(child => child.chatId)
+    return missingTopics(known, topics, asked).filter(chatId => !departed(chatId)).map(removeChat)
   }
 
   function write(operation: ImMessageWrite, ev?: number): ImMessageWrite[] {
@@ -386,30 +385,38 @@ function writtenChat(write: ImMessageWrite): string {
     : write.type === 'topicList' ? write.sourceChatId : write.chatId
 }
 
-/**
- * Load the histories the synchronous merge may touch. Only a departure or a topic list
- * can remove child histories. Opening a readable group changes only its own view.
- */
-export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) => readonly string[],
-  source: (chatId: string) => string | null): Set<string> {
+// A partial reply can remove only the requested topic. Plan and apply the same removals.
+function missingTopics(known: readonly string[], topics: readonly string[], asked: string | null): string[] {
+  const listed = new Set(topics)
+  return known.filter(id => (asked === null || asked === id) && !listed.has(id))
+}
+
+function chatsOfWrites(writes: ImMessageBatch['writes'], children: (chatId: string) => readonly string[]): Set<string> {
   const chats = new Set<string>()
-  for (const write of batch.writes) {
+  for (const write of writes) {
     const id = writtenChat(write)
     chats.add(id)
     if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
     if (write.type === 'topicList') {
       // A listed topic only needs its access row and departure key. A later write
       // in the same batch can drop a topic that this write has just linked.
-      if (batch.writes.length > 1) for (const topic of write.topics) chats.add(topic)
-      const listed = new Set(write.topics)
-      for (const child of children(id)) {
-        if ((write.asked === null || write.asked === child) && !listed.has(child)) chats.add(child)
-      }
+      if (writes.length > 1) for (const topic of write.topics) chats.add(topic)
+      for (const child of missingTopics(children(id), write.topics, write.asked)) chats.add(child)
     }
     if (write.type === 'chatAccess' && write.access.unreadable) {
       for (const child of children(id)) chats.add(child)
     }
   }
+  return chats
+}
+
+/**
+ * Load the histories the synchronous merge may touch. Only a departure or a topic list
+ * can remove child histories. Opening a readable group changes only its own view.
+ */
+export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) => readonly string[],
+  source: (chatId: string) => string | null): Set<string> {
+  const chats = chatsOfWrites(batch.writes, children)
   for (const range of [...batch.ranges ?? [], ...batch.verified ?? []]) chats.add(range.chatId)
   if (batch.channel) chats.add(batch.channel.chatId)
   if (batch.openedFrom) chats.add(batch.openedFrom.chatId)
