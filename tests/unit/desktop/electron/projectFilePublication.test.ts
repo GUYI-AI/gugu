@@ -170,7 +170,7 @@ function fixture(upload = false, identity = { accountId: 'owner', deviceId: 'dev
   const preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
   const uploads = vi.fn(async () => upload)
   const publish = createProjectFilePublisher({ identity: async () => ({ accountId, deviceId: identity.deviceId }),
-    store: async () => store, rpc, env, preview, uploads })
+    store: async () => store, accountEnv: () => env, rpc, preview, uploads })
   return { publish, rpc, uploads, preview, account: (value: string) => { accountId = value } }
 }
 describe('a device that keeps what it sends publishes it from its device store', () => {

@@ -47,8 +47,6 @@ export interface SessionLifePorts {
   adapter(sessionId: string): LegAdapter;
   /** The runtime forks whose life depends on this session; a fork's own parent, or null for a persisted session. */
   forks(sessionId: string): readonly string[];
-  /** Every open side chat, entered (sent to) or not. */
-  allForks(): readonly string[];
   parentOf(sessionId: string): string | null;
   /** Hydrate and receipt recovery require the canonical binding to name this account (unknown owner = false). */
   ownedBy(sessionId: string, userId: string): Promise<boolean>;
@@ -248,8 +246,6 @@ export class SessionLife {
   private authSettled = false;
   /** The last queued auth transition; null = idle. The only fact saying whether a transition is in progress. */
   private tail: Promise<void> | null = null;
-  /** v3.1 #7: from leave's first interrupt until the epoch advances, nothing may start a run. */
-  private leaving = false;
   /** #3884: the host process is quitting; see beginHostQuit. Never reset: the process is ending. */
   private quitting = false;
 
@@ -257,8 +253,8 @@ export class SessionLife {
 
   /**
    * #3884 The host is quitting (an update install or a quit) and is about to close the MCP endpoints and the runtime an
-   * engine needs. From here on nothing starts. A start in flight is stopped the way a sign-out of the current owner stops
-   * it: its rows stay queued and the next host starts it when the same owner signs in (enter → signed-in). Otherwise the
+   * engine needs. From here on nothing starts. A start in flight is held (interrupt sign-out): its rows stay queued and
+   * the next host starts it when the same owner signs in (enter → signed-in). Otherwise the
    * engine fails its handshake on an endpoint the quit just closed, and after the restart the session says it could not
    * start. Ready sessions are left to the host's own teardown.
    */
@@ -277,7 +273,7 @@ export class SessionLife {
   inputOwnerFence(ownerUserId: string): () => void {
     const epoch = this.epoch;
     const assert = () => {
-      if (!ownerUserId || this.account !== ownerUserId || this.epoch !== epoch || this.leaving || this.tail !== null) {
+      if (!ownerUserId || this.account !== ownerUserId || this.epoch !== epoch || this.tail !== null) {
         throw Object.assign(new Error('The original attachment input owner is no longer active'), { code: 'attachment_creation_unverified' });
       }
     };
@@ -297,20 +293,14 @@ export class SessionLife {
     return entry;
   }
 
-  /**
-   * The caller must await this before it replaces or clears its credentials: old-epoch teardown still uses them.
-   * A rejection means sign-out did not complete (epoch unchanged); the caller decides whether to retry.
-   */
-  signOut(): Promise<void> { return this.transition(() => this.leave()); }
-
   signIn(userId: string): Promise<void> {
     return this.transition(() => this.enter(userId));
   }
 
   /**
-   * The account's credentials under these sessions change (a subscription switch, v3.2): the sign-out window, scoped to
-   * them. They are held (interrupt sign-out, so no settle restarts one on the old credentials), `swap` runs once all are
-   * down, then the same account signs back in — a session with a queued head starts on the new credentials (row 14).
+   * The account's credentials under these sessions change (a subscription switch, v3.2). They are held (interrupt
+   * sign-out, so no settle restarts one on the old credentials), `swap` runs once all are down, then the same account
+   * signs back in — a session with a queued head starts on the new credentials (row 14).
    */
   rotate(sessionIds: readonly string[], swap: () => Promise<void>): Promise<void> {
     return this.transition(async () => {
@@ -332,7 +322,7 @@ export class SessionLife {
   }
 
   private transition(run: () => Promise<void>): Promise<void> {
-    // Idle: run now, so a sign-out's interrupts land before the caller replaces its credentials.
+    // Idle: run now, so a credential switch's interrupts are sent before the caller goes on.
     const next = this.tail ? this.tail.then(run) : run();
     const tail: Promise<void> = next.catch(() => undefined).then(() => {
       this.authSettled = true;
@@ -342,39 +332,10 @@ export class SessionLife {
     return next;
   }
 
-  private async leave(): Promise<void> {
-    const ownerUserId = this.account;
-    if (ownerUserId === null) return;
-    this.leaving = true;
-    try {
-      // A side chat exists only for this account's run: every open one ends (an unsent one too, or the next account
-      // would start it on this account's parent binding) instead of waiting for a sign-in that cannot reach it.
-      for (const sessionId of new Set([...this.entries.keys(), ...this.ports.allForks()])) {
-        this.send(sessionId, this.ports.parentOf(sessionId) === null
-          ? { k: 'interrupt', reason: 'sign-out', ownerUserId } : { k: 'interrupt', reason: 'delete' });
-      }
-      for (const [sessionId, entry] of this.entries) {
-        await this.drain(entry);
-        if (this.entries.get(sessionId) !== entry) continue; // a fork's delete removed it
-        if (!terminal(entry.life)) throw new Error(`Session ${sessionId} did not finish sign-out teardown`);
-      }
-    } finally {
-      // v3.1 #10: a failed leave leaves the epoch where it was and reopens the account to starts.
-      this.leaving = false;
-    }
-    // Old-epoch receipts remain valid through teardown; only terminal sessions cross the epoch.
-    this.epoch += 1;
-    this.account = null;
-    this.entries.clear();
-    // The old account's failed starts go with it: no retry timer of theirs may fire into the next account.
-    for (const sessionId of [...this.startRetries.keys()]) this.dropStartRetry(sessionId);
-    this.restartWaiting.clear();
-    this.restartStarting.clear();
-  }
-
   private async enter(userId: string): Promise<void> {
     if (this.account === userId) return;
-    await this.leave();
+    // A change of account ends the process: a second account never enters this one.
+    if (this.account !== null) throw new Error('This process already serves another account');
     this.account = userId;
     this.epoch += 1;
     for (const sessionId of this.ports.sessions()) {
@@ -462,7 +423,7 @@ export class SessionLife {
   }
 
   private deliver(sessionId: string, seq: Seq): void {
-    const refused = this.account === null ? 'no account is signed in' : this.leaving ? 'sign-out is in progress'
+    const refused = this.account === null ? 'no account is signed in'
       : this.quitting ? 'the app is quitting' : null;
     if (refused) {
       // The row stays queued; a later sign-in of its owner or an explicit start consumes it.
@@ -475,7 +436,6 @@ export class SessionLife {
   /** Explicit user intent may enter identity to establish a previously unresolved binding. */
   start(sessionId: string, origin: 'user-open' | 'retry' | 'reconfigure' = 'user-open'): void {
     if (this.account === null) throw new Error('Sign in before starting this session');
-    if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
     // A page remount or a delivery wake isn't permission to replace a legacy terminal, even after Stop killed it.
     const { life } = this.entry(sessionId);
@@ -569,7 +529,7 @@ export class SessionLife {
   }
 
   private mayRestart(sessionId: string): boolean {
-    if (this.account === null || this.leaving || this.quitting) return false;
+    if (this.account === null || this.quitting) return false;
     const entry = this.entries.get(sessionId);
     return !!entry && shouldStartAfterOutage(entry.life, this.ports.store(sessionId).pending(sessionId));
   }
@@ -647,7 +607,7 @@ export class SessionLife {
     const cause = life.kind === 'failed' ? life.hold.cause.message
       : life.kind === 'archived' ? 'The session is archived'
       : life.hold ? `The session is held: ${life.hold.reason}` : 'The pending session has no active runtime';
-    if (this.account === null || this.leaving) return { state: 'blocked', cause: 'The session is signed out' };
+    if (this.account === null) return { state: 'blocked', cause: 'The session is signed out' };
     const mayRecover = shouldStartAfterOutage(life, store.pending(sessionId))
       || (life.kind === 'dormant' && life.hold === null && shouldStartOnHydrate(life, store.pending(sessionId)));
     if (!mayRecover) {
@@ -764,7 +724,7 @@ export class SessionLife {
     const observed = this.entries.get(sessionId), recoveryEpoch = observed?.recoveryEpoch ?? 0;
     const scope = { account, epoch, recoveryEpoch, observed };
     const confirmation = claimResendConfirmation(scope, messageId, resend, options);
-    if (!account || this.leaving || !await this.ports.ownedBy(sessionId, account) || !this.recoveryAccountMatches(scope)) {
+    if (!account || !await this.ports.ownedBy(sessionId, account) || !this.recoveryAccountMatches(scope)) {
       return refuseRecovery(resend, 'This account cannot resend this input');
     }
     const entry = this.entry(sessionId);
@@ -792,7 +752,7 @@ export class SessionLife {
   }
 
   private recoveryAccountMatches(scope: RecoveryScope): boolean {
-    return this.account === scope.account && this.epoch === scope.epoch && !this.leaving;
+    return this.account === scope.account && this.epoch === scope.epoch;
   }
 
   private recoveryEntryMatches(sessionId: string, entry: Entry, scope: RecoveryScope): boolean {
@@ -953,14 +913,14 @@ export class SessionLife {
    * This deliberately does not read or serialize the pending input projection. */
   async stoppedReadFence(sessionId: string): Promise<(() => boolean) | null> {
     const entry = this.entry(sessionId);
-    if (entry.life.kind !== 'dormant' || this.leaving) return null;
+    if (entry.life.kind !== 'dormant') return null;
     const version = entry.version, epoch = this.epoch;
     await this.drain(entry);
     if (this.entries.get(sessionId) !== entry || entry.version !== version || this.epoch !== epoch
-      || entry.life.kind !== 'dormant' || this.leaving)
+      || entry.life.kind !== 'dormant')
       throw Object.assign(new Error('The stopped session changed while preparing history'), { code: 'scope_changed' });
     return () => this.entries.get(sessionId) === entry && entry.version === version
-      && this.epoch === epoch && !this.leaving && entry.life.kind === 'dormant';
+      && this.epoch === epoch && entry.life.kind === 'dormant';
   }
 
   private async drain(entry: Entry): Promise<void> {
