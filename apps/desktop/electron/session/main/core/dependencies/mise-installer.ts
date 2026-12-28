@@ -1,6 +1,7 @@
 import { runProgram } from '../../../../foundation/run-program';
 import { constants as fsConstants } from 'node:fs';
 import { access, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import path from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
@@ -538,12 +539,22 @@ class MiseInstallOperation {
     }
   }
 
+  /** Every account's process installs into the computer's folder: one that finds another at this agent waits, and
+   * then finds it installed. */
+  private async lockWork(): Promise<() => Promise<void>> {
+    for (;;) {
+      try { return await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error)); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ELOCKED') throw error; }
+      await sleep(1_000, undefined, { signal: this.operationSignal });
+    }
+  }
+
   async perform(): Promise<MiseOperationResult> {
     try {
       this.signal.throwIfAborted();
       try { await access(this.mise); } catch { throw new Error('Bundled installation engine is missing. Reinstall Gugu.'); }
       await mkdir(this.work, { recursive: true });
-      this.releaseLock = await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error));
+      this.releaseLock = await this.lockWork();
       try { await access(this.config); } catch { await writeFile(this.config, ''); }
       if (this.operation === 'uninstall') {
         const selected = this.request.selectedPath;

@@ -53,6 +53,8 @@ export const HOME = {
 
   // One per harness, not per account: account processes use the machine's where it is (config-root.ts @@@agent-homes-shared).
   'agent-homes': 'computer',
+  // The programs Gugu installs, one copy for every account and server (managed-agent-home.ts).
+  agents: 'computer',
   'auth.json': 'computer',
   'desktop-user-data-path': 'computer',
   'device-runtime-owner.json': 'computer',
@@ -65,7 +67,6 @@ export const HOME = {
   'terminal-starts': 'computer',
 
   'acp-bridges': 'again',
-  agents: 'again',
   bin: 'again',
   cache: 'again',
   'capability-packages': 'again',

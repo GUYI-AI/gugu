@@ -9,16 +9,21 @@ import type { createLogger } from './lib/logger'
 import { pinDesktopPointerMedia } from './linux-pointer-media'
 import { getArgValue } from './process-args'
 import { configureOwnServer } from './own-server-host'
+import { OWN_SERVER_ENV } from '@gugu/core/cloud/ownServer'
 import { enterUserDataDirectory } from './working-directory'
 import { dataPath } from '@gugu/core/local/state/localData'
+
+/** This computer's data folder, before a typed server moves the launch into a folder of its own. */
+let computerData: { userData: string; isolated: boolean }
 
 export function configureDesktopUserData(
   serverMode: boolean,
   writeSharedUserDataPointer: (directory: string) => void,
-): string | undefined {
+): void {
   const userDataDir = getArgValue('--user-data-dir') ?? process.env.GUGU_USER_DATA_DIR
   // Resolve a relative override before leaving the launch directory.
   if (userDataDir) app.setPath('userData', resolve(userDataDir))
+  computerData = { userData: app.getPath('userData'), isolated: Boolean(userDataDir) }
   // @@@own-server - a typed server moves this launch to that server's data directory, treated like an isolated
   // profile from here on. Server processes inherit both from the window that spawned them.
   const ownDirectory = serverMode ? undefined : configureOwnServer()
@@ -30,7 +35,15 @@ export function configureDesktopUserData(
     // Only the default desktop owns the headless pointer. An isolated profile may disappear after testing.
     if (!userDataDir && !ownDirectory) writeSharedUserDataPointer(directory)
   }
-  return ownDirectory ?? userDataDir
+}
+
+/** The Gugu home of a launch on the built-in server: the computer's, whichever server is typed (a typed one moves
+ * GUGU_HOME, never this). */
+function computerGuguHome(tier: string, env: NodeJS.ProcessEnv): string {
+  const chosen = env[OWN_SERVER_ENV] ? env.GUGU_OWN_SERVER_LAUNCH_HOME : env.GUGU_HOME
+  if (chosen) return chosen
+  if (computerData.isolated) return dataPath(computerData.userData, 'gugu-home')
+  return tier === 'production' ? resolveGuguHome({ ...env, GUGU_HOME: '' }) : join(homedir(), `.gugu${tierSuffix(tier)}`)
 }
 
 // @@@tmux-outside-appimage - An AppImage's files sit in a mount that goes when the app quits. A tmux server run from it
@@ -48,19 +61,20 @@ function copyOfTmux(bundled: string, guguHome: string): string {
 }
 
 export function configureDesktopRuntimeEnvironment(
-  userDataDir: string | undefined,
   tier: string,
   distribution: string,
   log: (message: string) => void,
 ): void {
   const env = process.env
+  const window = env.GUGU_SERVER_MODE !== '1'
   // @@@home-unify Desktop, CLI and runtime share the default account home. Test profiles keep a private home.
+  const computerHome = computerGuguHome(tier, env)
+  // Where the programs Gugu installs live (managed-agent-home.ts @@@computer-agents). Worked out at every start of the
+  // window; its account processes inherit it.
+  if (window) env.GUGU_TOOLS_HOME = computerHome
   if (!env.GUGU_HOME) {
     const legacy = dataPath(app.getPath('userData'), 'gugu-home')
-    let home = legacy
-    if (!userDataDir) {
-      home = tier === 'production' ? resolveGuguHome(env) : join(homedir(), `.gugu${tierSuffix(tier)}`)
-    }
+    const home = computerHome
     if (legacy !== home && existsSync(legacy) && !existsSync(home)) {
       mkdirSync(dirname(home), { recursive: true })
       renameSync(legacy, home)
@@ -74,7 +88,6 @@ export function configureDesktopRuntimeEnvironment(
   // is handed paths into the app that just quit (on Linux, into an AppImage mount that is gone; released builds put
   // tmux's there). The window works out its own; a server-mode process keeps what this run's window handed it.
   // The question is which process this is, so not `screenOf()`: an account process has a window too but is not it.
-  const window = env.GUGU_SERVER_MODE !== '1'
   if (window) delete env.GUGU_MCP_STDIO_RELAY_ENTRY // session-plugins' GUGU_MCP_STDIO_RELAY_ENTRY_ENV, set only if empty
   if (!env.GUGU_TMUX_BIN || (window && env.GUGU_TMUX_BIN.endsWith(join('tmux-bundle', 'tmux')))) {
     const resources = app.isPackaged ? process.resourcesPath : app.getAppPath()
