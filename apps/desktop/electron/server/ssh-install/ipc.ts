@@ -118,6 +118,30 @@ export function registerServerSshInstallIpc(options: {
         const shared = options.sharedControlPath?.() ?? null
         controlPath = shared ?? workspaceControlPath(workDir)
         keepConnection = shared !== null
+        // 「下次免密」:答密码时勾了就装钥匙(复用还开着的那条连接;装不上不改装机结果),返回这台机器往后带的 ssh 选项。
+        // @@@key-before-mapping - 映射一记下,窗口就按它开设备连接;钥匙还没装好时开,只会落下一句「需要登录」。
+        const installKeyIfAsked = async (): Promise<string[] | undefined> => {
+          const keyRequest = prompts.takeKeyRequest()
+          if (!keyRequest || !options.keyDir) return target.options
+          run.update((draft) => {
+            draft.keyInstall = { status: 'working' }
+          })
+          const outcome = await (options.installKey ?? installGuguKeyWithPassword)({
+            target,
+            controlPath,
+            password: keyRequest.password,
+            keyDir: options.keyDir,
+            log: (message, detail) => log.info(detail ?? {}, message),
+          }).catch((error: unknown) => {
+            log.warn({ err: error instanceof Error ? error.message : String(error) }, '「下次免密」没做成')
+            return { status: 'failed' as const, reason: 'unreachable' as const }
+          })
+          run.update((draft) => {
+            draft.keyInstall = outcome.status === 'installed' ? { status: 'installed' } : { status: 'failed', reason: outcome.reason }
+          })
+          // 装好并验证过,才把钥匙关联到这台机器(只多一个 IdentityFile)。
+          return outcome.status === 'installed' && outcome.keyPath ? withGuguIdentity(target.options, outcome.keyPath) : target.options
+        }
         const final = await runSshInstall(target, run, {
           spawnSsh: systemSpawnSsh(env),
           mintGrant: cloudMintGrant(options.getAuth),
@@ -125,11 +149,12 @@ export function registerServerSshInstallIpc(options: {
           currentUserId: async () => (await options.getAuth())?.userId ?? null,
           existingDevice: cloudExistingDevice(options.getAuth, options.channel === 'stable' ? 'production' : options.channel),
           rememberExistingDevice: async (deviceId, userId) => {
+            const machineOptions = await installKeyIfAsked()
             const auth = await options.getAuth()
             if (abort.signal.aborted || auth?.userId !== userId) throw new Error('The desktop account changed or the operation was cancelled before saving the SSH connection')
             options.rememberMachine({ deviceId, ownerUserId: userId, destination: target.destination,
               ...(target.port !== undefined ? { port: target.port } : {}),
-              ...(target.options?.length ? { options: target.options } : {}), display: target.display, addedAt: new Date().toISOString() })
+              ...(machineOptions?.length ? { options: machineOptions } : {}), display: target.display, addedAt: new Date().toISOString() })
           },
           controlPath,
           ...(keepConnection ? { controlPersist: SHARED_CONTROL_PERSIST } : {}),
@@ -161,29 +186,8 @@ export function registerServerSshInstallIpc(options: {
             log.warn({ err: error instanceof Error ? error.message : String(error) }, '记不下这台机器的 SSH 直连映射')
           }
         }
-        if (!result?.alreadySignedIn) remember(target.options)
-        // 「下次免密」:整件事做成了、答密码时勾了,才去装钥匙(复用还开着的那条连接;装不上不改装机结果)。
-        // 装好并验证过,才把钥匙关联到这台机器(再记一次,只多一个 IdentityFile)。
-        const keyRequest = prompts.takeKeyRequest()
-        if (result?.deviceId && keyRequest && options.keyDir) {
-          run.update((draft) => {
-            draft.keyInstall = { status: 'working' }
-          })
-          const outcome = await (options.installKey ?? installGuguKeyWithPassword)({
-            target,
-            controlPath,
-            password: keyRequest.password,
-            keyDir: options.keyDir,
-            log: (message, detail) => log.info(detail ?? {}, message),
-          }).catch((error: unknown) => {
-            log.warn({ err: error instanceof Error ? error.message : String(error) }, '「下次免密」没做成')
-            return { status: 'failed' as const, reason: 'unreachable' as const }
-          })
-          if (outcome.status === 'installed' && outcome.keyPath) remember(withGuguIdentity(target.options, outcome.keyPath))
-          run.update((draft) => {
-            draft.keyInstall = outcome.status === 'installed' ? { status: 'installed' } : { status: 'failed', reason: outcome.reason }
-          })
-        }
+        // 已经登着这个账号的机器在 rememberExistingDevice 里记过了。
+        if (result?.deviceId && !result.alreadySignedIn) remember(await installKeyIfAsked())
       } catch (error) {
         // 走到这里的只有本机这头的准备工作出错(建目录、开 askpass);四步本身的失败 runSshInstall 自己记。
         if (!run.snapshot().finished) {
