@@ -5,7 +5,8 @@ import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
 import { notify, dismissNotice } from '../../lib/notices'
 import { openApp } from '../appSlot/useOpenApp'
-import { useReplica } from '../../lib/replica'
+import { refreshFailure, useReplica } from '../../lib/replica'
+import { transferBudgetText } from '../../lib/files/transferBudgetText'
 import { fileStorageUsage } from './fileStorageUsage'
 
 // Dismissal lasts until a verified healthy read, including when the composer remounts.
@@ -48,6 +49,14 @@ function ManagerStorageNotice({ userId, chatId, latest }: { userId: string; chat
   }, [key])
 
   const data = usage.state === 'value' ? usage.value : undefined
+  // Said only once retries are over: a refusal that asking again cannot change. One card, whichever group met it.
+  const failed = refreshFailure(usage)
+  useEffect(() => {
+    if (failed) {
+      notify({ key: `file-storage-unreadable:${userId}`, title: () => t('attachmentView.storageUnreadable'),
+        description: () => transferBudgetText(failed) ?? '', tier: 'error', ongoing: true })
+    } else if (data) dismissNotice(`file-storage-unreadable:${userId}`)
+  }, [data, failed, userId, t])
   useEffect(() => {
     // Missing data is unknown, and a failed refresh leaves the verified facts intact.
     if (!data) return

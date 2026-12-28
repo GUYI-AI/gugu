@@ -116,7 +116,9 @@ describe('group manager storage notice', () => {
     await tick(10 * 60_000)
     expect(rpc).toHaveBeenCalledTimes(1)
     expect(console.error).toHaveBeenCalledTimes(1)
-    expect(shown()).toBeUndefined()
+    // Nothing is retrying any more, so the manager is told: one card, no row in the composer.
+    expect(shown()).toMatchObject({ key: 'file-storage-unreadable:user-1', tier: 'error', ongoing: true })
+    expect(noticeText(shown()?.title)).toBe('attachmentView.storageUnreadable')
     expect(harness.container.textContent).toBe('')
   })
   it('stops polling a verified reading once the installation answers not configured', async () => {
