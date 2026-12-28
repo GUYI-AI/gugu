@@ -378,7 +378,7 @@ export const kimiSessionBundleDescriptor = {
    * 属已知边界,别声称覆盖到了。
    *
    * ⚠️ 这里**不动** `coexistence.pause`:kimi 是双腿的家,pause 记 ACP 腿更强的 `protocol-cancel`,
-   * 中断键只由本字段记录(判据见 core 的 `tuiInterruptSurfaceRequirement`)。
+   * 中断键只由本字段记录(判据见 core 的 `declaresSessionTuiLeg`)。
    */
   // ⚠️ 与 `surfaces` / `sessionpage` 同一个开关 —— registry 的校验器明写「tui interrupt
   //    declared without a tui surface: the bytes have nowhere to go」。取证照旧留着,

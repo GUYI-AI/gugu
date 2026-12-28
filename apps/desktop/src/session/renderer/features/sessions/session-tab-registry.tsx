@@ -55,7 +55,5 @@ export const sessionTabView = createTabView(
   { makePersistor: (ctx) => createSessionTabPersistor(ctx as SessionTabContext) }
 );
 
-export const { useTabLayout, useTabSelection, TabLayoutProvider } = sessionTabView;
-
 // Keep the registry export for consumers that still import it directly.
 export const sessionTabRegistry = sessionTabView.registry;

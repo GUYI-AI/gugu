@@ -2028,21 +2028,6 @@ export function heldPlatformModelForSession(sessionId: string): SessionpagePlatf
   return activeAccessSessions.get(sessionId)?.launch ?? null
 }
 
-/** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */
-export function claudePlatformSearchSession(sessionId: string): {
-  model: string | null
-  relayUrl: string
-  callableRoutes: PlatformCallableRoutes | undefined
-} | null {
-  const held = activeAccessSessions.get(sessionId)
-  if (held?.providerId !== 'claude') return null
-  return {
-    model: held.launch.model,
-    relayUrl: held.relayUrl,
-    callableRoutes: held.launch.modelCapability?.platformCallableRoutes,
-  }
-}
-
 /** The host admits this session's credential at request time (relay or ticket command): an expired lease is rotated there, in place. */
 export function platformRequestsUseCredentialProxy(sessionId: string): boolean {
   return activeAccessSessions.has(sessionId)
@@ -2178,17 +2163,6 @@ export async function releasePlatformModelsForSurface(surface: InjectionSurface)
  */
 function canOutliveHost(sessionId: string): boolean {
   return relayPersistence?.sessions.list().some((record) => record.key === sessionId) ?? false
-}
-
-/**
- * Sessions whose ticket this host holds and which keep running past it in tmux (their route persists, #6264): the
- * ones an account identity migration cannot settle by pausing session life, because the terminal process is not
- * stopped and still sends requests on the old identity's ticket.
- */
-export function heldPlatformSessionsThatOutliveHost(): string[] {
-  return [...activeAccessSessions.entries()]
-    .filter(([sessionId, held]) => held.surface === 'tui' && canOutliveHost(sessionId))
-    .map(([sessionId]) => sessionId)
 }
 
 export async function releasePlatformModelsAtExit(liveDetachedSessions: ReadonlySet<string> | null): Promise<void> {

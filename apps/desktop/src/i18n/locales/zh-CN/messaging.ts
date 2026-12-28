@@ -113,7 +113,6 @@ export default {
       "cloud": "咕咕云",
       "local": "本机"
     },
-    "attachment": "[附件]",
     "backToList": "返回对话列表",
     "backToListUnread": "返回对话列表，别处有 {{count}} 条未读",
     "conversationProfile": "查看对话资料",
@@ -128,7 +127,6 @@ export default {
     "loadingMessages": "正在读取消息…",
     "management": {
       "notificationFailed": "通知设置失败：{{reason}}",
-      "notifications": "消息通知",
       "pin": "置顶对话",
       "pinFailed": "置顶设置失败：{{reason}}",
       "unpin": "取消置顶对话"
@@ -1027,7 +1025,6 @@ export default {
     "sendFailed": "发送失败"
   },
   "shareIntake": {
-    "back": "返回",
     "failures": "无法读取：{{names}}",
     "listSeparator": "、",
     "noChats": "暂无对话",

@@ -35,7 +35,6 @@ vi.mock('@main/core/sessions/session-journal', async (original) => ({
   ...(await original<object>()), commitLeftRunningTurns: h.commit, keepLeftHeldTurnsWhole: async () => {},
 }));
 vi.mock('../running-turns', () => ({ watchRunningTurns: async () => ({ dispose: () => {}, committed: async () => {} }) }));
-vi.mock('./native-prompt-preparation', () => ({ connectNativePromptPreparation: async () => () => {} }));
 vi.mock('../idle-compaction-setting', () => ({ pushIdleCompactionSetting: async () => {} }));
 vi.mock('@main/core/sessions/session-conversation-live', () => ({
   openNativeConversationPreviews: () => ({ reset: () => {}, dispose: () => {}, update: async () => {} }),

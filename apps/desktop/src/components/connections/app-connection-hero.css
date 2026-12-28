@@ -1,6 +1,5 @@
 /* One surface and fixed slots on desktop and phone; no backdrop samples from retained message layers. */
-.ta-app-connection-hero,
-.ta-phone .ta-app-connection-hero {
+.ta-app-connection-hero {
   display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 16px;
   border-radius: var(--ta-radius-card, var(--radius-surface)); background: var(--ta-glass, var(--card));
   box-shadow: var(--ta-glass-fx, none); text-align: center; isolation: isolate;

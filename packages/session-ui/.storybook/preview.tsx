@@ -9,7 +9,6 @@ import 'devicon/devicon.min.css';
 // @@@task-fusion (#2802) — 包按源码消费,不再有 lib 产物 `dist/style.css`;
 // @gugu/session-chat-ui 的入口(src/index.tsx)自己就带 styles/global.css 副作用。
 import '@gugu/session-chat-ui';
-import '../src/react/chat-ui/chat-theme.css';
 // Opt-in element-defaults (body bg/fg, scrollbars, selection) using --em-* tokens.
 import '../src/styles/base.css';
 

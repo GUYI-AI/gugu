@@ -27,6 +27,3 @@ export const projectVisibilityChangedChannel = defineEvent<{
   projectId: string;
   project: Project | null;
 }>('project:visibility-changed');
-
-/** A user reconnected the retained root; even the same path needs a fresh provider after recovery. */
-export const projectRootRestoredChannel = defineEvent<{ project: Project }>('project:root-restored');

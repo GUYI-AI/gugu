@@ -60,7 +60,6 @@ export const permissionDecisionSchema = z.object({
   requestId: z.string(),
   optionId: z.string(),
 });
-export type PermissionDecision = z.infer<typeof permissionDecisionSchema>;
 
 /** Runtime-advertised mode ids that mean the agent may act without asking. */
 const DESTRUCTIVE_PERMISSION_MODE_PATTERN =

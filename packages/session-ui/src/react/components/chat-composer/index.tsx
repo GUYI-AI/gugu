@@ -41,7 +41,6 @@ export type {
   CommandBehavior,
   ContextMentionProvider,
   PromptEditorRef,
-  RenderMentionIcon,
 } from '../prompt-editor/types';
 export type { ContextUsage } from './context-usage-indicator';
 export type { ComposerQueuedPrompt } from './queued-prompts-band';
@@ -60,7 +59,6 @@ export type {
   ComposerNoticeVariant,
   ComposerPermissionModeOption,
 } from './composer-options';
-export { stopReasonNotice } from './composer-notice';
 export {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   formatAttachmentSize,

@@ -254,11 +254,6 @@ export function useAgentHomes(
   )
 }
 
-/** #2569 This group has a row in the one list right now: the chat list draws it. Before the chat list has loaded, none is drawn. */
-export function groupHasRow(chatId: string, listedGroups: ReadonlySet<string> | null): boolean {
-  return listedGroups !== null && listedGroups.has(chatId)
-}
-
 /**
  * Rows of the one list that are not a conversation and never stand among the conversations: a top-level task whose
  * session has no 咕咕 identity (so no agent conversation stands for it).

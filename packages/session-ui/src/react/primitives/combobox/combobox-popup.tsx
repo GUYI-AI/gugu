@@ -15,7 +15,6 @@
 
 import { useUiPopupZIndex, useUiPortalContainerOrBody } from '@session-ui/react/lib/portal-container';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { XIcon } from '../../../icons'
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import * as styles from './combobox-popup.css';
@@ -428,26 +427,3 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
 );
 
 // ── Helper: dismiss button ────────────────────────────────────────────────────
-
-/** Small icon-only dismiss button used inside ComboboxPopup headers. */
-export function ComboboxPopupDismiss({
-  onClick,
-  className,
-}: {
-  onClick?: () => void;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onMouseDown={(e) => {
-        e.preventDefault();
-        onClick?.();
-      }}
-      className={cx(styles.popupDismiss, className)}
-      aria-label="Dismiss"
-    >
-      <XIcon style={{ width: '0.75rem', height: '0.75rem' }} />
-    </button>
-  );
-}

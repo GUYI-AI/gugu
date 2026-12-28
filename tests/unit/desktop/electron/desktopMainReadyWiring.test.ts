@@ -24,7 +24,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     'installBuiltRendererProtocol', 'registerDefaultDesktopProtocol', 'setupRendererCommandIpcHandlers',
     'refreshApplicationMenu', 'hydrateLoginShellPath', 'ensureWindowsNpmGlobalBinInPath',
     'installLocalSessionLiveHooks', 'installDesktopPasswordVaultHost', 'installDesktopProjectHost',
-    'setSessionpageAgentCardRevoker', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
+    'setSessionpageAgentCardRevoker', 'startInstallationCapabilities', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
     'resumeDeclaredUploads', 'purgeUpdaterCacheOnce', 'reportInstallerFailuresOnce', 'sweepDesktopStartupSettings',
     'startDesktopServerRuntime', 'fatalSessionpageBoot', 'focusMainWindow',
   ]
@@ -86,7 +86,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop } },
     startNativeInbox: () => { record('native-inbox'); return { dispose: noop, identityChanged: () => record('publication-identity-changed'), authRefreshed: () => record('publication-auth-refreshed') } },
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
-    createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
+    desktopClosureHost: noop, revokeAgentCards: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
     createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
     SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,

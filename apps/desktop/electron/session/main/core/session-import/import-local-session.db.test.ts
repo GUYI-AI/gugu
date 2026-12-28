@@ -64,7 +64,7 @@ vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
 import { bindLocalSession } from './bind-local-session';
 import { importLocalSession } from './import-local-session';
 import { humanizeRpcError } from '@renderer/features/session-import/humanize-error';
-import { localizeImportError } from '@renderer/features/session-import/import-error-copy';
+import { tryLocalizeImportError } from '@renderer/features/session-import/import-error-copy';
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from '@renderer/localization/messages-session-workflows';
 
 /**
@@ -77,7 +77,8 @@ function uiSays(error: Error, locale: 'en' | 'zh'): string {
   const translate = ((key: string, values?: Record<string, unknown>) =>
     (catalog[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String({ brand, ...values }[name] ?? ''))) as never;
   const wrapped = new Error(`Error invoking remote method 'sessionImport.importLocalSession': Error: ${error.message}`);
-  return localizeImportError(humanizeRpcError(wrapped, 'unknown'), translate);
+  const said = humanizeRpcError(wrapped, 'unknown');
+  return tryLocalizeImportError(said, translate) ?? said;
 }
 
 const CLAUDE_SESSION = '11111111-2222-3333-4444-555555555555';

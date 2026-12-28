@@ -28,7 +28,7 @@ export {
   type Serializable,
   type SerializedError,
 } from './result/index';
-export { Secret, secret, isSecret, reveal, REDACTED } from './secret';
+export { Secret, secret, isSecret, REDACTED } from './secret';
 export { Emitter } from './emitter';
 export { isDeepEqual } from './deep-equal';
 export {

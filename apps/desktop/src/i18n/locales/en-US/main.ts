@@ -14,7 +14,6 @@ export default {
     "credits": "Credits left",
     "low": "Low · {{credits}}",
     "readFailedShort": "Couldn't load",
-    "fullUsage": "View full usage"
   },
   "referrals": {
     "accountCount": "{{count}} invited",
@@ -50,7 +49,6 @@ export default {
     },
     "loading": "Loading…",
     "unavailable": "Could not load invitation information. Try again.",
-    "retry": "Retry",
     "refresh": "Refresh count",
     "codeDisabled": "This code is disabled and cannot be shared.",
     "copied": "Copied",
@@ -341,8 +339,6 @@ export default {
       "add": "Add attachment"
     },
     "tool": {
-      "groupCount_one": "{{count}} tool call",
-      "groupCount_other": "{{count}} tool calls",
       "cancelledPrefix": "Cancelled: ",
       "cancelReason": "Cancelled because: ",
       "errorHeader": "Error: ",
@@ -401,7 +397,6 @@ export default {
       "showMore_one": "Show 1 more",
       "showMore_other": "Show {{count}} more",
       "showLess": "Collapse",
-      "renameSave": "Save"
     },
     "output": {
       "machineOnly": "Opens only on the device",
@@ -449,9 +444,7 @@ export default {
     },
     "create": {
       "pickMachine": "Choose machine",
-      "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
-      "project": "Folder",
       "harness": "Harness",
       "model": "Model",
       "permission": {
@@ -466,7 +459,6 @@ export default {
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
       "modelDefault": "Default",
-      "modelDefaultHint": "Not set: uses the harness default model",
       "modelLoading": "Reading the model list from the device…",
       "modelFailed": "Could not read the model list",
       "modelNone": "No options in this group",

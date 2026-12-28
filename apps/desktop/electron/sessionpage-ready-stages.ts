@@ -13,7 +13,6 @@ import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-w
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import { installDesktopSessionIdentity, startNativeInbox, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
-import { createDesktopSessionAdmission } from './account-closure-host'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
 import { provisionSessionpageAgentForSession, setSessionpageAgentCardRevoker } from './sessionpage/emdash-agent-provisioning'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
@@ -75,8 +74,6 @@ interface SessionReadyState {
 interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   'crossMachine' | 'deviceActionCaller' | 'deviceActionsRuntime' | 'getSessionpageLocalDelivery' | 'localSessionPeers'> {
   state: SessionReadyState
-  /** main.ts `const ACCOUNT_HELD`. */
-  ACCOUNT_HELD: boolean
   accountId: Account['accountId']
   readAuth: Account['auth']
   desktopAuthProvider: Account['provider']
@@ -122,7 +119,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   const {
-    state, ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
+    state, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
     getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
@@ -232,7 +229,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     state.watchOwnerConnections = ownerConnections.watch
     emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { sessionDatabaseReaders?.stop(); ownerConnections.dispose() })
-    emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission(ACCOUNT_HELD))
     // 退役助理的项目登记清理(desktop-project-host)。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)

@@ -8,7 +8,7 @@ import { machineRegistry, type MachineListSource } from '@renderer/lib/machine-r
 import { machineLinkState, subscribeMachineLink } from '@renderer/lib/machine-clients';
 import { readWorkspace } from '@/lib/workspace/workspace';
 import { log } from '@renderer/utils/logger';
-import { projectCreatedChannel, projectDeletedChannel, projectRootRestoredChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
+import { projectCreatedChannel, projectDeletedChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
 import type { LocalProject, OpenProjectError, OpenProjectSuccess } from '@shared/projects';
 import type { ProjectViewSnapshot } from '@shared/view-state';
@@ -94,13 +94,6 @@ export class ProjectManagerStore {
         });
         this.navigation().revalidate();
       }
-    }));
-    this._stopEvents.push(events.on(projectRootRestoredChannel, ({ project }) => {
-      runInAction(() => {
-        this.projects.get(project.id)?.mountedProject?.dispose();
-        this.projects.set(project.id, createUnmountedProject(project, 'idle'));
-      });
-      void this.mountProject(project.id).catch(error => log.error('Failed to mount restored root', { projectId: project.id, error }));
     }));
     // 会话建在一个还没挂载的项目里:先挂载项目(它读回来的列表里就有这一条),再交给项目的 sessionManager。
     this._stopEvents.push(events.on(sessionCreatedChannel, ({ session }) => {

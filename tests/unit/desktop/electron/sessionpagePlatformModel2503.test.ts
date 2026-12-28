@@ -127,12 +127,10 @@ const {
   checkpointPlatformModelForSession,
   credentialHelperFile,
   relayKeyHelperFile,
-  heldPlatformSessionsThatOutliveHost,
   configurePlatformRelayPersistence,
   restorePlatformRelaySessions,
   resetPlatformRelayPersistenceForTest,
   heldPlatformModelForSession,
-  claudePlatformSearchSession,
   platformRequestsUseCredentialProxy,
   assertUserModelAllowed,
   codexPlatformInjection,
@@ -1052,7 +1050,6 @@ describe('#2503 session-page sessions carry the designated model', () => {
       // glm-5.3 has no Auto mode reviewer picked, so the same block also removes Auto mode.
       expect(settings.permissions).toEqual({ deny: ['WebSearch'], disableAutoMode: 'disable' })
       expect(settings.permissions.deny).not.toContain('WebFetch')
-      expect(claudePlatformSearchSession(SESSION)?.callableRoutes).toEqual(launch.access.callableRoutes)
     } finally {
       await releasePlatformModelForSession(SESSION)
     }
@@ -1448,21 +1445,6 @@ describe('#4467 宿主退出只留下一个宿主认得回来的票', () => {
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-pi')
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-proxy')
     expect(heldPlatformModelForSession('conv-pi')).toBeNull()
-  })
-  it('names the held sessions that keep running past the host: terminal ones whose route persists', async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), 'gugu-relay-persist-'))
-    configurePlatformRelayPersistence({ dataDir, log: createLogger('test') })
-    try {
-      await restorePlatformRelaySessions({ authProvider, liveSessions: async () => new Set() })
-      expect(heldPlatformSessionsThatOutliveHost()).toEqual([])
-      await startBoth()
-      expect(heldPlatformSessionsThatOutliveHost().sort()).toEqual(['conv-pi', 'conv-proxy'])
-      await releasePlatformModelForSession('conv-proxy')
-      expect(heldPlatformSessionsThatOutliveHost()).toEqual(['conv-pi'])
-    } finally {
-      resetPlatformRelayPersistenceForTest()
-      await rm(dataDir, { recursive: true, force: true })
-    }
   })
 })
 

@@ -1156,7 +1156,6 @@ export default {
     "filesCloud": "Upload to the cloud",
     "filesMachineHint": "Files stay on the device they were sent from. The first time someone who cannot reach that device opens one, the device uploads it to the cloud, where it then stays. While that device is offline, such a file cannot be opened.",
     "filesCloudHint": "Every file sent from this device is stored in the cloud.",
-    "retry": "Retry",
     "retentions": {
       "1d": "1 day",
       "7d": "7 days",
