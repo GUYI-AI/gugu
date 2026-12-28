@@ -2,7 +2,9 @@ import type { IDisposable } from '@gugu/session-shared';
 import { computed, makeObservable, observable, reaction, runInAction } from 'mobx';
 import { getAppSettingValueSnapshot } from '@renderer/features/settings/app-settings-client';
 import { makeFileLinkHandlers } from '@renderer/features/sessions/stores/open-file-in-file-editor';
+import { onLocalHostLinkChange } from '@renderer/lib/electron-api';
 import { rpc } from '@renderer/lib/ipc';
+import { machineRegistry } from '@renderer/lib/machine-routing';
 import { PtySession } from '@renderer/lib/pty/pty-session';
 import { Resource } from '@renderer/lib/stores/resource';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
@@ -20,6 +22,7 @@ export class TerminalManagerStore implements IDisposable {
   /** Session layer keyed by terminal id — created alongside data, connected lazily. */
   sessions = observable.map<string, PtySession>();
   private readonly _disposeReaction: () => void;
+  private readonly _offLink: () => void;
   /** New terminals whose shell has not started yet: the tab is open, the record only exists here. */
   private readonly _starting = new Map<string, { gridMeasured(dims?: { cols: number; rows: number }): void; created: Promise<Terminal | undefined> }>();
 
@@ -32,6 +35,11 @@ export class TerminalManagerStore implements IDisposable {
       () => rpc.terminals.getTerminalsForSession(sessionId, projectId),
       [{ kind: 'demand' }]
     );
+
+    // This computer's account process, started again, has none of these shells and knows nothing the page subscribed.
+    this._offLink = machineRegistry.machineOf(projectId) ? () => undefined : onLocalHostLinkChange((open) => {
+      if (open) for (const session of this.sessions.values()) session.reconnect();
+    });
 
     makeObservable(this, {
       terminals: observable,
@@ -190,6 +198,7 @@ export class TerminalManagerStore implements IDisposable {
 
   dispose(): void {
     this._disposeReaction();
+    this._offLink();
     for (const session of this.sessions.values()) {
       session.destroy();
     }

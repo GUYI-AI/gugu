@@ -348,7 +348,7 @@ export function signInOf(account: string, getAuth: () => Promise<RuntimeAuth | n
   }
 }
 
-/** The window's account process host: null unless GUGU_ACCOUNT_PROCESS_MODE=1. */
+/** The window's account process host: null in every process but the window. */
 export function createDesktopAccountProcessHost(options: {
   accountId: () => string | null
   /** An account process reported its device: the window announces it (local-device-identity.ts). */

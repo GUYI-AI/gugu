@@ -24,7 +24,6 @@ interface PasswordVaultHostDeps {
   crossMachine: () => CrossMachineSessions
   crossMachineRequester: () => ReturnType<typeof createDeviceRpcRequester> | null
   mainWindow: () => BrowserWindow | null
-  SERVER_MODE: boolean
   desktopClosureBootReady: () => boolean
   isAccountSealed: (owner: string) => Promise<boolean>
   deviceActionsRuntime: () => DeviceActionsRuntime
@@ -35,7 +34,7 @@ interface PasswordVaultHostDeps {
 export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): void {
   const {
     emdash, getSessionpageAuth, localDeviceId, crossMachine, crossMachineRequester, mainWindow,
-    SERVER_MODE, desktopClosureBootReady, isAccountSealed, deviceActionsRuntime, appPresence, notify,
+    desktopClosureBootReady, isAccountSealed, deviceActionsRuntime, appPresence, notify,
   } = deps
   const screen = screenOf()
   if (screen !== 'here') {
@@ -80,7 +79,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     window: mainWindow,
     account: async () => {
       const owner = (await getSessionpageAuth())?.userId ?? null
-      return owner && !SERVER_MODE && desktopClosureBootReady() && await isAccountSealed(owner) ? null : owner
+      return owner && desktopClosureBootReady() && await isAccountSealed(owner) ? null : owner
     },
     device: localDeviceId,
     deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
