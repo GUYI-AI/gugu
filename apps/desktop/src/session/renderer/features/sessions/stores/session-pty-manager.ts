@@ -6,7 +6,7 @@ import { sessionRegistry } from './session-registry';
 import { getSessionPageStore } from './session-selectors';
 import { sessionStartupFailures } from './session-startup-failures';
 import { sessionLifeView } from './session-life-views';
-import { onLocalHostLinkChange } from '@renderer/lib/electron-api';
+import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { events, rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionDeliveryFailedChannel } from '@shared/core/sessions/sessionEvents';
@@ -77,10 +77,8 @@ class SessionPtyManager {
       () => sessionLifeView(sessionId)?.kind === 'ready',
       (ready) => { if (ready) this._reconciler.retry(sessionId); }
     );
-    // This computer's account process, started again, runs none of these terminals and knows nothing the page subscribed.
-    if (!machineRegistry.machineOf(sessionId)) onLocalHostLinkChange((open) => {
-      if (open) this._reconciler.restart(sessionId);
-    });
+    // Its machine's host is reachable again, maybe as another process that runs none of these terminals.
+    onMachineReconnected(machineRegistry.machineOf(sessionId), () => this._reconciler.restart(sessionId));
     events.on(sessionDeliveryFailedChannel, (payload) => {
       if (payload.sessionId !== this.sessionId) return;
       this._surfacedFailures.add(payload.sessionId);

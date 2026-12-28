@@ -6,6 +6,7 @@ import { appInstallAskOf } from '@shared/extensions/host-actions';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpcOn } from '@renderer/lib/ipc';
+import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
@@ -44,10 +45,11 @@ export function useSessionHostAsk(
       settlements = next;
       setAsk(askOf(settlements, sources, includeDiscussion));
     };
-    const there = rpcOn(machineRegistry.machineOf(sessionId));
+    const machine = machineRegistry.machineOf(sessionId);
+    const there = rpcOn(machine);
     let close = () => undefined as void;
-    // @@@host-ask-reread: one snapshot and subscription per epoch. Read again on skipped seqs or an epoch reset.
-    // A closed epoch drops its late snapshot and closes its late subscription.
+    // @@@host-ask-reread: one snapshot and subscription per epoch. Read again on skipped seqs, an epoch reset, or
+    // the machine's host reachable again (it no longer holds this subscription). A closed epoch drops its late snapshot and closes its late subscription.
     const open = () => {
       close();
       const subscriptionId = crypto.randomUUID();
@@ -89,7 +91,11 @@ export function useSessionHostAsk(
       );
     };
     open();
-    return () => close();
+    const offBack = onMachineReconnected(machine, open);
+    return () => {
+      offBack();
+      close();
+    };
   }, [sessionId, sources, includeDiscussion, following]);
   return following ? ask : heldAsk;
 }
