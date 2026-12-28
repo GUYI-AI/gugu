@@ -153,7 +153,7 @@ export function ContextThresholdMenu({ threshold, label, autoCompact }: { thresh
       </Popover.Trigger>
       {/* The usage panel opens up from the composer's right end, so this list opens on its left, outside it (the
           sideOffset clears the panel's own padding); it flips only when that side has no room. */}
-      <Popover.Content side="left" align="start" sideOffset={12} className={cx(menu.menuSurfaceOnPopover, styles.detailSubmenu)}
+      <Popover.Content side="left" align="start" sideOffset={8} className={cx(menu.menuSurfaceOnPopover, styles.detailSubmenu)}
         collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}>
         {open && <ContextThresholdChoices threshold={threshold} autoCompact={autoCompact} onCommit={() => setOpen(false)} />}
       </Popover.Content>

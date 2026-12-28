@@ -140,6 +140,8 @@ function reportUncaught(report: (message: string) => Promise<unknown>): void {
     return error && typeof error === 'object' && typeof error.message === 'string' ? `${String(error.name ?? 'Error')}: ${error.message}` : fallback;
   };
   window.addEventListener('error', (event: UncaughtErrorEvent) => {
+    // Not an exception: a ResizeObserver callback changed the layout, and the browser delivers the rest in the next frame.
+    if (event.error === null && event.message.startsWith('ResizeObserver loop ')) return;
     const thrownAt = event.filename ? { file: event.filename, line: event.lineno } : null;
     // Thrown in the runtime's own file: the App's line that called it instead (below).
     const at = thrownAt?.file.includes(APP_RUNTIME_PREFIX) ? (appFrameOf(event.error) ?? thrownAt) : thrownAt;

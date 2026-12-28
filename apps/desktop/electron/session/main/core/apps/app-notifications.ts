@@ -1,41 +1,8 @@
 import { Notification } from 'electron';
-import { fileRefOf, isWorkspace, workspaceSession, type AppFileRef, type AppPlace } from '@shared/extensions/app-runtime-protocol';
-import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
-import { log, notificationFocus, notificationPreferences, sessionActions, sessionHostLocale } from '../session-extension-services';
-import { localizedManifestText } from '@shared/extensions/catalog';
-import { extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
+import { fileRefOf, isWorkspace, workspaceSession, type AppFileRef } from '@shared/extensions/app-runtime-protocol';
+import { log, notificationPreferences } from '../session-extension-services';
+import type { ExtensionManifest } from '@shared/extensions/manifest';
 
-interface AppNotifierDeps {
-  manifestOf(appId: string): ExtensionManifest;
-  /** The interface language: the App's name in the title is the one its manifest gives there. */
-  locale(): string;
-  /** Settings → Notifications, the same two switches agent banners obey. */
-  notificationSettings(): Promise<{ enabled: boolean; sound: boolean }>;
-  systemUsable(): Promise<boolean>;
-  /**
-   * `shown` settles when the system answers: resolved once the banner is actually on screen,
-   * rejected with the reason when the system refuses it (e.g. gugu is not allowed to notify).
-   */
-  show(banner: { title: string; body: string; silent: boolean; onClick: () => void }): { close(): void; shown: Promise<void> };
-  focusApp(): void;
-  /** Brings what a click opens on screen: a tab (by kind) in a session, the App in a chat's panel or on its own page, a file. */
-  open(
-    target:
-      | { session: string; tabKind: string }
-      | { chat: string; extensionId: string }
-      | { own: string }
-      | { file: BannerFile },
-  ): Promise<void>;
-  /** The click, to the background page and to the App's pages where it opened (null: the background page alone). */
-  deliver(appId: string, event: ExtensionHostEvent, opened: AppPlace | { session: string } | 'own' | null): void;
-  onError(message: string, error: unknown): void;
-  now(): number;
-}
-
-/**
- * Enough for a few distinct requests for attention in quick succession; a page that
- * posts in a loop is stopped and told why, instead of burying every other banner.
- */
 /** A file a banner's click opens: a chat's, or a session's working copy's (a project's has no place a banner opens it). */
 type BannerFile = AppFileRef & { id: string };
 
@@ -69,7 +36,7 @@ const MAX_TAG = 64;
 const MAX_DATA_BYTES = 8 * 1024;
 
 /** What a click opens (`open`): a tab of the App in a session, the App in a chat's panel, or a file where it lives. */
-type BannerOpen = { session: string; tab: string } | { chat: string } | { file: BannerFile };
+export type BannerOpen = { session: string; tab: string } | { chat: string } | { file: BannerFile };
 
 function parseOpen(manifest: ExtensionManifest, raw: unknown): BannerOpen | null {
   if (raw === undefined || raw === null) return null;
@@ -93,97 +60,26 @@ function parseOpen(manifest: ExtensionManifest, raw: unknown): BannerOpen | null
   return { session: id, tab };
 }
 
-function createAppNotifier(deps: AppNotifierDeps) {
-  const byTag = new Map<string, { close(): void }>();
-
-  function parse(manifest: ExtensionManifest, raw: Record<string, unknown>) {
-    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
-    if (!title) throw new Error('notify needs a title');
-    if (title.length > MAX_TITLE) throw new Error(`title is longer than ${MAX_TITLE} characters`);
-    const body = raw.body === undefined ? '' : typeof raw.body === 'string' ? raw.body.trim() : null;
-    if (body === null) throw new Error('body must be a string');
-    if (body.length > MAX_BODY) throw new Error(`body is longer than ${MAX_BODY} characters`);
-    const tag = raw.tag === undefined ? undefined : typeof raw.tag === 'string' ? raw.tag : null;
-    if (tag === null || (tag !== undefined && (tag.length === 0 || tag.length > MAX_TAG))) {
-      throw new Error(`tag must be a non-empty string of at most ${MAX_TAG} characters`);
-    }
-    let data: unknown;
-    if (raw.data !== undefined) {
-      const json = JSON.stringify(raw.data);
-      if (json === undefined) throw new Error('data must be JSON-serialisable');
-      if (Buffer.byteLength(json) > MAX_DATA_BYTES) throw new Error(`data is larger than ${MAX_DATA_BYTES} bytes`);
-      data = JSON.parse(json) as unknown;
-    }
-    // Named by the call, as every target is; naming none, the App's own page opens.
-    return { title, body, tag, data, open: parseOpen(manifest, raw.open) };
+export function parse(manifest: ExtensionManifest, raw: Record<string, unknown>) {
+  const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+  if (!title) throw new Error('notify needs a title');
+  if (title.length > MAX_TITLE) throw new Error(`title is longer than ${MAX_TITLE} characters`);
+  const body = raw.body === undefined ? '' : typeof raw.body === 'string' ? raw.body.trim() : null;
+  if (body === null) throw new Error('body must be a string');
+  if (body.length > MAX_BODY) throw new Error(`body is longer than ${MAX_BODY} characters`);
+  const tag = raw.tag === undefined ? undefined : typeof raw.tag === 'string' ? raw.tag : null;
+  if (tag === null || (tag !== undefined && (tag.length === 0 || tag.length > MAX_TAG))) {
+    throw new Error(`tag must be a non-empty string of at most ${MAX_TAG} characters`);
   }
-
-  function eventFor(parsed: { tag?: string | undefined; data?: unknown }): ExtensionHostEvent {
-    return {
-      type: 'notificationClicked',
-      ...(parsed.tag === undefined ? {} : { tag: parsed.tag }),
-      ...(parsed.data === undefined ? {} : { data: parsed.data }),
-    };
+  let data: unknown;
+  if (raw.data !== undefined) {
+    const json = JSON.stringify(raw.data);
+    if (json === undefined) throw new Error('data must be JSON-serialisable');
+    if (Buffer.byteLength(json) > MAX_DATA_BYTES) throw new Error(`data is larger than ${MAX_DATA_BYTES} bytes`);
+    data = JSON.parse(json) as unknown;
   }
-
-  async function notify(input: { extensionId: string; request: Record<string, unknown> }): Promise<{ shown: true }> {
-    const manifest = deps.manifestOf(input.extensionId);
-    const parsed = parse(manifest, input.request);
-    // Said, not swallowed: an extension that thinks its banner went out will never
-    // tell its user "turn notifications on to get these".
-    const { enabled, sound } = await deps.notificationSettings();
-    if (!enabled) {
-      throw new Error('system notifications are turned off in gugu settings');
-    }
-    if (!(await deps.systemUsable())) throw new Error('this computer has no system notification service running');
-    admitBanner(`app:${input.extensionId}`, deps.now());
-
-    const tagKey = parsed.tag === undefined ? null : `${input.extensionId}\u0000${parsed.tag}`;
-    if (tagKey) byTag.get(tagKey)?.close();
-
-    const banner = deps.show({
-      title: `${localizedManifestText(manifest, deps.locale()).name}: ${parsed.title}`,
-      body: parsed.body,
-      silent: !sound,
-      onClick: () => {
-        if (tagKey && byTag.get(tagKey) === banner) byTag.delete(tagKey);
-        deps.focusApp();
-        const event = eventFor(parsed);
-        const open = parsed.open;
-        void deps
-          .open(
-            !open
-              ? { own: input.extensionId }
-              : 'session' in open
-                ? { session: open.session, tabKind: extensionTabKind(input.extensionId, open.tab) }
-                : 'chat' in open
-                  ? { chat: open.chat, extensionId: input.extensionId }
-                  : open,
-          )
-          .catch((error: unknown) => deps.onError('could not open what a banner click names', error))
-          // Delivered either way: the page may still act on the click even if it could not be brought up.
-          .finally(() =>
-            deps.deliver(
-              input.extensionId,
-              event,
-              !open ? 'own' : 'file' in open ? null : 'chat' in open ? { chat: open.chat } : { session: open.session },
-            ),
-          );
-      },
-    });
-    if (tagKey) byTag.set(tagKey, banner);
-    // 等系统答复再回话:调完「显示」就说成功,系统随后拒绝时扩展还以为发出去了(#6387 实机:
-    // 开发版没拿到通知权限,横幅被拒,notify 却回了 shown)。
-    try {
-      await banner.shown;
-    } catch (error) {
-      if (tagKey && byTag.get(tagKey) === banner) byTag.delete(tagKey);
-      throw error;
-    }
-    return { shown: true };
-  }
-
-  return { notify };
+  // Named by the call, as every target is; naming none, the App's own page opens.
+  return { title, body, tag, data, open: parseOpen(manifest, raw.open) };
 }
 
 /**
@@ -197,78 +93,64 @@ function refusalReason(systemError: string): string {
   return `the system did not show the notification: ${systemError}`;
 }
 
-// Retain banners until close/click/refusal, including device banners without an App tag.
-const live = new Set<import('electron').Notification>();
+/**
+ * @@@live-banners - Every banner whose click still counts, oldest first, with what ends it: a click, the person closing it,
+ * the system's refusal, a replacement, another account shown (endBanners), or MAX_LIVE newer ones. A banner that slipped
+ * into the system's notification list is not over: Windows says `close` with `timedOut` for that, macOS says nothing, and
+ * a click there still arrives.
+ */
+const live = new Map<import('electron').Notification, (reason: string) => void>();
+const MAX_LIVE = 100;
+
+/** The window shows another account: no click on the banners so far counts any more, and whoever waits for one is told. */
+export function endBanners(): void {
+  for (const end of [...live.values()]) end('The account changed before the system showed the notification');
+}
 
 function showSystemBanner(
   Notification: typeof import('electron').Notification,
-  source: 'extension' | 'device',
-  { title, body, silent, onClick }: { title: string; body: string; silent: boolean; onClick?: () => void },
-): ReturnType<AppNotifierDeps['show']> {
+  source: 'extension' | 'device' | 'agent',
+  { title, body, silent }: { title: string; body: string; silent: boolean },
+) {
   const banner = new Notification({ title, body, silent });
-  live.add(banner);
-  const release = () => live.delete(banner);
-  banner.on('close', release);
-  const shown = new Promise<void>((resolve, reject) => {
-    banner.on('show', () => {
-      log.info(`notification: ${source} banner shown`, { title });
-      resolve();
-    });
-    banner.on('failed', (_event, error) => {
-      release();
-      log.warn(`notification: OS refused ${source} banner`, { error: String(error) });
-      reject(new Error(refusalReason(String(error))));
-    });
+  const click = Promise.withResolvers<boolean>();
+  const shown = Promise.withResolvers<void>();
+  const release = (clicked: boolean) => {
+    live.delete(banner);
+    click.resolve(clicked);
+  };
+  const end = (reason: string) => {
+    release(false);
+    shown.reject(new Error(reason));
+  };
+  live.set(banner, end);
+  if (live.size > MAX_LIVE) live.values().next().value?.('Too many newer notifications');
+  banner.on('close', ({ reason }) => {
+    if (reason !== 'timedOut') end('The notification closed before the system showed it');
   });
-  banner.on('click', () => {
-    release();
-    onClick?.();
+  banner.once('click', () => release(true));
+  banner.once('show', () => {
+    log.info(`notification: ${source} banner shown`, { title });
+    shown.resolve();
   });
-  banner.show();
-  return { shown, close: () => { release(); banner.close(); } };
+  banner.once('failed', (_event, error) => {
+    release(false);
+    log.warn(`notification: OS refused ${source} banner`, { error: String(error) });
+    shown.reject(new Error(refusalReason(String(error))));
+  });
+  try {
+    banner.show();
+  } catch (error) {
+    release(false);
+    throw error;
+  }
+  return { shown: shown.promise, clicked: click.promise, close: () => { release(false); banner.close(); } };
 }
 
-let notifier: ReturnType<typeof createAppNotifier> | null = null;
+export const showAgentBanner = (banner: { title: string; body: string; silent: boolean }) => showSystemBanner(Notification, 'agent', banner);
 
-/** The live path: the bridge's `notify` verb lands here. */
-export async function showAppNotification(
-  input: { extensionId: string; request: Record<string, unknown> },
-  deliver: AppNotifierDeps['deliver'],
-): Promise<{ shown: true }> {
-  if (!notifier) {
-    const [{ appsService }, preferences, focusApp, orchestration, { agentSessionContext }, { actInWindow }, files] = await Promise.all([
-      import('./apps-root'), notificationPreferences(), notificationFocus(), sessionActions(),
-      import('./app-agent-context'), import('./app-bridge-relay'), import('./app-files'),
-    ]);
-    const projectOf = async (sessionId: string) => {
-      const projectId = (await agentSessionContext(sessionId))?.projectId;
-      if (!projectId) throw new Error(`No session ${sessionId} on this computer`);
-      return projectId;
-    };
-    notifier = createAppNotifier({
-      manifestOf: (id) => appsService().get(id).manifest,
-      locale: sessionHostLocale,
-      ...preferences,
-      show: (banner) => showSystemBanner(Notification, 'extension', banner),
-      focusApp,
-      open: async (target) => {
-        if ('session' in target) {
-          await orchestration.revealAppTabInSession({ projectId: await projectOf(target.session), sessionId: target.session, tabKind: target.tabKind });
-        } else if ('chat' in target) {
-          await actInWindow({ kind: 'openApp', extensionId: target.extensionId, chatId: target.chat });
-        } else if ('own' in target) {
-          await actInWindow({ kind: 'openApp', extensionId: target.own });
-        } else if (isWorkspace(target.file)) {
-          const sessionId = workspaceSession(target.file)!;
-          await orchestration.openSessionFileForApp({ projectId: await projectOf(sessionId), sessionId, path: target.file.id, ask: false });
-        } else {
-          await actInWindow({ kind: 'openChatFile', chatId: target.file.chat ?? (await files.chatOfItem(target.file.id)), itemId: target.file.id });
-        }
-      },
-      deliver,
-      onError: (message, error) => log.warn(`extension banner: ${message}`, { error: String(error) }),
-      now: () => Date.now(),
-    });
-  }
-  return await notifier.notify(input);
+/** The one native outlet, shared with device and agent notifications. Only the window calls this for Apps. */
+export function showAppBanner(banner: { appId: string; title: string; body: string; silent: boolean }, account?: string) {
+  admitBanner(JSON.stringify([account, banner.appId]), Date.now());
+  return showSystemBanner(Notification, 'extension', banner);
 }

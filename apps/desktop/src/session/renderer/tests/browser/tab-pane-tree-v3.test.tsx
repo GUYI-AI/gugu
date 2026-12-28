@@ -1,6 +1,6 @@
 import { DndContext } from '@dnd-kit/core';
 import { act, useEffect } from 'react';
-import { runInAction } from 'mobx';
+import { reaction, runInAction } from 'mobx';
 import { afterAll, afterEach, expect, it } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
@@ -9,6 +9,7 @@ import { createTabProvider, createTabRegistry } from '@renderer/features/tabs/co
 import { PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { PaneTreeView } from '@renderer/features/tabs/pane-tree-view';
 import { PaneContent } from '@renderer/features/tabs/pane-content';
+import { PaneDimensionProvider } from '@renderer/features/tabs/pane-dimension-provider';
 import { PaneContext } from '@renderer/features/tabs/pane-context';
 import { tabFullscreen, WORKSPACE_ANCHOR } from '@renderer/features/tabs/tab-fullscreen';
 import { WINDOW_CONTROL_BAR_HEIGHT_PX } from '@/lib/window-chrome';
@@ -255,6 +256,22 @@ it('a page shown again after being hidden in a narrow window fills its cell, and
   expect(box(first).width + box(second).width).toBeGreaterThan(990);
   expect(box(first).height).toBe(pageHeight);
   expect(box(second).height).toBe(pageHeight);
+});
+
+it('a page shown again as the window widens is told the width it lands at, ❌ one on the way there', async () => {
+  await mount(360);
+  const paneOf = (paneId: string) => layout.groups.find((group) => group.paneId === paneId)!.pane;
+  await act(() => harness.render(<PaneTreeView layout={layout} renderPane={(id, _first, _last, part) => (part === 'bar' ? null : <PaneDimensionProvider sink={paneOf(id)}><div /></PaneDimensionProvider>)} />));
+  const hidden = layout.groups.find((group) => group.paneId !== layout.activePaneId)!.pane;
+  await until('both pages are measured side by side', () => layout.groups.every(({ pane }) => !!pane.dimensions && pane.dimensions.width < 501));
+  harness.container.style.width = '600px';
+  await until('the real tree narrows', () => !!harness.container.querySelector('[data-pane-tree-narrow]'));
+  const told: number[] = [];
+  const stop = reaction(() => hidden.dimensions!.width, (width) => told.push(width));
+  harness.container.style.width = '900px';
+  await until('the hidden page is measured in its new cell', () => hidden.dimensions!.width, (width) => width > 400 && width < 460);
+  stop();
+  expect(told).toEqual([hidden.dimensions!.width]);
 });
 
 it('splitting and closing a pane keep the pane that stays mounted, its page the same node', async () => {

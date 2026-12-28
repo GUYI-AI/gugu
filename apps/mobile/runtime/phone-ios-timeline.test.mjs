@@ -59,3 +59,62 @@ test('an admitted interruption stays before its running successor in the real in
   assert.equal(result.turns[0].outcome.phoneInterruption.jobId, older.context.jobId)
   assert.equal(result.turns[1].outcome, undefined)
 })
+
+test('a failed turn shows its reason in the private chat: the provider error, or the host stopping a looping turn', async () => {
+  const said = '429 Too Many Requests: rate limit exceeded'
+  const failed = job('failed'); failed.error = said
+  failed.events = [
+    { type: 'message_end', message: { role: 'user', content: failed.prompt, timestamp: 1 } },
+    { type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'error', errorMessage: said, timestamp: 2 } },
+  ]
+  const looped = job('failed'); looped.error = 'Stopped: message_send was refused 3 times with the same arguments'
+  looped.events = [
+    { type: 'message_end', message: { role: 'user', content: looped.prompt, timestamp: 3 } },
+    { type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'aborted', errorMessage: 'This operation was aborted', timestamp: 4 } },
+  ]
+  const result = await readNativeTimeline({ ...input(), jobs: [failed, looped] })
+  assert.deepEqual(result.turns.map(turn => [turn.outcome.kind, turn.outcome.detail]), [['error', said], ['error', looped.error]])
+})
+
+test('a stopped reply ran until the stop', async () => {
+  const stopped = job('cancelled')
+  stopped.events = [{ type: 'message_end', message: { role: 'user', content: stopped.prompt, timestamp: 1_000 } }]
+  stopped.cancelledAtMs = 13_000
+  const [turn] = (await readNativeTimeline({ ...input(), jobs: [stopped] })).turns
+  assert.equal(turn.outcome.kind, 'cancelled')
+  assert.equal(turn.endedAt - turn.startedAt, 12_000)
+})
+
+test('a reply stopped before the phone recorded anything is not timed from the task before', async () => {
+  const done = job('done'), stopped = job('cancelled')
+  done.events = [{ type: 'message_end', message: { role: 'user', content: done.prompt, timestamp: 1_000 } },
+    { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }], stopReason: 'stop', timestamp: 2_000 } }]
+  stopped.cancelledAtMs = 7_200_000
+  const turn = (await readNativeTimeline({ ...input(), jobs: [done, stopped] })).turns[1]
+  assert.equal(turn.outcome.kind, 'cancelled')
+  assert.equal(turn.endedAt - turn.startedAt, 0)
+})
+
+test('after the calendar is lost the owner keeps the session, with one line where the agent stopped seeing it', async () => {
+  const said = (epoch, text, more = {}) => {
+    const row = { ...job('done'), prompt: text, ...more }
+    row.context.contextEpoch = epoch
+    row.events = [{ type: 'message_end', message: { role: 'user', content: text } }, { type: 'message_end', message: { role: 'assistant', content: `Re: ${text}`, stopReason: 'stop' } }]
+    return row
+  }
+  const lines = turns => turns.flatMap(turn => turn.items).map(item => item.text ?? item.title)
+  const args = { ...input(), accessChanged: 'ACCESS CHANGED' }
+  // Only the second task read the calendar; the agent continues neither.
+  args.jobs = [said('one', 'hello'), said('one', 'dinner at eight', { contextInvalidated: true })]
+  const lost = await readNativeTimeline(args)
+  const before = ['hello', 'Re: hello', 'dinner at eight', 'Re: dinner at eight', 'ACCESS CHANGED']
+  assert.deepEqual(lines(lost.turns), before)
+  assert.equal(lost.turns.at(-1).outcome.kind, 'done')
+  // A notice would be folded into "Worked for 0s"; this row always stands in the chat.
+  assert.equal(lost.turns.at(-1).items[0].kind, 'context-reset')
+  args.jobs.push(said('two', 'next'))
+  const next = await readNativeTimeline({ ...args, method: 'after', cursor: lost.cursor })
+  assert.equal(next.ok, true)
+  assert.deepEqual(lines(next.batch.turns), ['next', 'Re: next'])
+  assert.deepEqual(lines((await readNativeTimeline(args)).turns), [...before, 'next', 'Re: next'])
+})

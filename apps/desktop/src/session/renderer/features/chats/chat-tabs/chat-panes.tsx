@@ -1,4 +1,5 @@
 import { CONVERSATION_CAPSULE_CLASS, CONVERSATION_CAPSULE_LAYER_CLASS } from '../../tabs/tab-bar/conversation-capsule';
+import { CapsuleHalo } from '../../tabs/tab-bar/capsule-halo';
 import { OwnedAgentChatBoundary } from '../owned-agent-chat-boundary';
 import { DndContext } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
@@ -141,6 +142,7 @@ export const ChatTabChip = observer(function ChatTabChip({
       <div className={CONVERSATION_CAPSULE_LAYER_CLASS} {...data}>
         <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title="">
           {labelSlot ?? <span className="truncate" title={label}>{label}</span>}
+          {labelSlot && <CapsuleHalo key={tab?.tabId} />}
         </div>
       </div>
     );

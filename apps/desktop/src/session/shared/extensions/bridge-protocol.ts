@@ -241,7 +241,10 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // page's session's; one the sheet does not list ticks nothing. Refused with `to`, with a draft of `refs` and without `my-agent`
 // offered. `gugu.pickAgent({ preselect })` now refuses an empty or non-string one it used to ignore. An older host ignores
 // `dispatch`'s and ticks the session's agent.
-export const EXTENSION_API_VERSION = 85;
+// 86 (unsaved-draft.ts): `files.draft(file, text, { base })` keeps the file's text the edits were typed against,
+// `files.draftWithBase(file)` reads both, and `codemirror.unsavedDraft` is how gugu's own editors keep a draft. An older host
+// has neither member.
+export const EXTENSION_API_VERSION = 86;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -928,10 +931,6 @@ export const BRIDGE_VERBS = {
   projectionClosed: { needs: 'agents:tools', hosts: ['program'] },
   projectionInputResult: { needs: 'agents:tools', hosts: ['program'] },
   projectionWatch: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaOpen: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaAnswer: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaSign: { needs: 'agents:tools', hosts: ['page'] },
-  projectionMediaClose: { needs: 'agents:tools', hosts: ['page'] },
   projectionUnwatch: { needs: 'agents:tools', hosts: ['page'] },
   projectionSend: { needs: 'agents:tools', hosts: ['page'] },
   /** The App's own sandboxed page, in the host's dialog shell. No new authority or per-call consent. */
@@ -1308,7 +1307,7 @@ export const BRIDGE_ERRORS = {
   'content-changed': 'it changed since you read it: read again, merge, save',
   'too-large': 'over the limit: an upload 25 MB, a forward from a working copy 512 MiB, a call to another computer 1 MB, an App data file 8 MB',
   'rate-limited': 'too often: later ones go through',
-  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run. With `detail.reason` `transfer-full` a transfer allowance is used up (`detail.scope`, `detail.kind`): asking again before it resets gets the same answer, so do not retry it on your own. With `detail.reason` `no-live-documents` (`files.open` of a document) this installation runs no document service: it never opens live here, so do not retry it at all',
+  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run. With `detail.reason` `transfer-full` a transfer allowance is used up (`detail.scope`, `detail.kind`): asking again before it resets gets the same answer, so do not retry it on your own. With `detail.reason` `no-live-documents` the requested file needs a document service that this installation does not run. Do not retry. Markdown documents open as read-only snapshots here',
   'not-installed': 'that computer has not got your App',
   'version-mismatch': 'that computer has another version of it',
   'machine-outdated': 'that computer\'s gugu is too old for the call; `detail.machine` names it, and gugu offers the update',

@@ -7,7 +7,7 @@ import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
 import { dialogWindowFor, getMainWindow } from '@main/app/window';
 import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
-import { defaultDownloadPath } from '@main/core/download-path';
+import { askSaveTarget } from '@main/core/save-dialog';
 import { textContextMenuItems } from '@shared/text-context-menu';
 import { isWebLink, linkMenuEntries } from '@shared/link-menu';
 import { revealFile } from './file-handlers';
@@ -491,7 +491,8 @@ class AppService implements IInitializable, IDisposable {
     }
     const result = await dialog.showOpenDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
-      properties: ['openDirectory'],
+      // createDirectory is macOS-only: without it the panel has no "New Folder" button.
+      properties: ['openDirectory', 'createDirectory'],
       message: args.message,
       defaultPath: args.defaultPath,
     });
@@ -499,22 +500,18 @@ class AppService implements IInitializable, IDisposable {
     return canonicalPath(result.filePaths[0]);
   }
 
-  async saveTextFile(args: {
-    title: string;
-    defaultPath: string;
-    content: string | AsyncIterable<string>;
-  }): Promise<string | undefined> {
-    const result = await dialog.showSaveDialog(dialogWindowFor(getMainWindow())!, {
-      title: args.title,
-      defaultPath: defaultDownloadPath(args.defaultPath),
-      filters: [
-        { name: 'JSON', extensions: ['json'] },
-        { name: 'All files', extensions: ['*'] },
-      ],
+  /** A save dialog on the main window for a file of the given name's type. */
+  askSavePath({ title, defaultPath }: { title?: string; defaultPath: string }): Promise<string | null> {
+    const type = extname(defaultPath).slice(1);
+    return askSaveTarget(getMainWindow()?.webContents ?? null, defaultPath, {
+      title, filters: [{ name: type.toUpperCase(), extensions: [type] }, { name: 'All files', extensions: ['*'] }],
     });
-    if (result.canceled || !result.filePath) return undefined;
-    await writeFile(result.filePath, args.content, 'utf8');
-    return result.filePath;
+  }
+
+  async saveTextFile({ content, ...asked }: { title: string; defaultPath: string; content: string }): Promise<string | null> {
+    const path = await this.askSavePath(asked);
+    if (path) await writeFile(path, content, 'utf8');
+    return path;
   }
 
 }

@@ -9,6 +9,7 @@ import {
 import {
   openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
+  openCodeFamilyTextOnly,
 } from '../../helpers/opencode-family-permission-config';
 import { opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
 import { parseOpenCodeFamilyConfig, type OpenCodeFamilyConfigSpec } from '../../helpers/opencode-family-session-config';
@@ -85,7 +86,7 @@ export const opencodeSessionBundleDescriptor = {
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
-      sourceChangeSession: 'replace',
+      sourceChangeSession: 'preserve',
     },
   },
   /**
@@ -310,6 +311,7 @@ const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec & { subagent
   approvalGatedKeys: ['edit', 'bash', 'webfetch', 'websearch', 'external_directory', 'doom_loop'],
   subagentKey: 'task',
 };
+export const OPENCODE_TEXT_ONLY = openCodeFamilyTextOnly('OPENCODE_CONFIG_CONTENT', OPENCODE_FAMILY_PERMISSION_SPEC);
 
 /**
  * @@@opencode-1x-subagent-approval - OpenCode 1.x drops a subagent's permission request over ACP: it looks the child

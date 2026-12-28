@@ -1,6 +1,6 @@
 /**
  * Every kind of view-state entry that reaches the disk, with its caps (client state model: a persisted model declares its
- * limits). The whole store is handed to the renderer synchronously before its first frame.
+ * limits). The renderer reads the whole store before it draws the account.
  *
  * maxBytes bounds a model's entries together (key plus serialized value, in UTF-16 units), not each one: a single entry
  * may use all of it (one long draft is kept whole). Over maxEntries or maxBytes, a model drops its least recently written

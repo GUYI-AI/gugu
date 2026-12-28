@@ -8,7 +8,7 @@ import { projectManager } from '@main/core/projects/project-manager';
 import { classifyCreateFailure } from '@main/core/session-timeline/create-failure';
 import { launchCreatedSession } from '@main/core/session-timeline/launch-created-session';
 import { recordStartFailure } from '@main/core/session-timeline/start-failures';
-import { generateRandom } from '@main/core/sessions/name-generation/generateSessionName';
+import { randomSessionName } from '@shared/core/sessions/random-session-name';
 import {
   commitCreateSession,
   finalizeCreateSession,
@@ -175,7 +175,7 @@ export async function executeSessionCreate(
     assertValidAutomationInput({ triggerConfig: automation.triggerConfig, agentConfig });
     const sessionConfig = automation.sessionConfig;
     const sessionId = randomUUID();
-    const sessionName = run.generatedSessionName ?? generateRandom();
+    const sessionName = run.generatedSessionName ?? randomSessionName();
 
     const projectResult = await ensureProjectOpen(projectId);
     if (!projectResult.success) {

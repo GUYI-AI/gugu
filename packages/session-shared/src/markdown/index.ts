@@ -1,7 +1,6 @@
 export {
   stringifyMention,
   draftWithPills,
-  fileCiteDraft,
   fileCite,
   pillCite,
   fileLabelParts,

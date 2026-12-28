@@ -2,13 +2,13 @@ import type { ImMessageBatch, ImMessageRange } from '../session/shared/core/im-m
 import { chatDb } from './supabase'
 import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
 import {
-  channelMessageWrite, readConversationEvent, requireConversationCount as count, requireConversationRecord as record,
+  channelMessageWrite, conversationAttached, readConversationEvent, requireConversationCount as count, requireConversationRecord as record,
   ROOM_KINDS, type NumberedEvent, type RoomVersions,
 } from './conversationChannel'
 import { ingestMessages, readMessageCoverage } from './messageIngest'
 import { askPeople, peopleFromRows, type Identity, type PeopleAsk } from './displayIdentity'
 import { openedImRepository } from './imRepository'
-import { messageWindow } from './messageWindows'
+import { messageWindow, messageWindowGeneration, messageWindowStamp } from './messageWindows'
 
 /**
  * @@@conversation-reads — the three reads of an open conversation (delivery contract §5): open_chat when it opens,
@@ -74,25 +74,81 @@ function openedTail(chatId: string, sent: readonly ImMessageRange[], latest: Cha
  * view of the conversation too (@@@view-v): if that view changed since the rows were stored (I hid messages for myself),
  * the server answers the conversation as if opened for the first time, and that one answer replaces the stored rows
  * (their drop and the new rows in one write), so the list never shows them emptied, nor hidden rows a second read long.
- * Rows stored before their view was known are read once more, from nothing, when the view turns out to differ.
+ * No stored view version means no range can be confirmed. Ask directly for the replacement page instead of
+ * sending those ranges first and discarding the answer (the server always answers a numeric view version).
  */
-export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
-  const coverage = await readMessageCoverage(viewerId, chatId)
-  const answer = await askOpen(viewerId, chatId, coverage.ranges, coverage.viewV)
-  if (answer.opened.viewV === coverage.viewV || coverage.viewV !== null || !coverage.ranges.length) return land(viewerId, answer)
-  return land(viewerId, await askOpen(viewerId, chatId, [], null))
+export async function openConversation(viewerId: string, chatId: string, early?: OpeningRead): Promise<OpenedConversation> {
+  const generation = messageWindowGeneration(viewerId)
+  const checkGeneration = () => {
+    if (generation !== messageWindowGeneration(viewerId)) throw new DOMException('Conversation account changed', 'AbortError')
+  }
+  const { batch, opened, people, sent } = early?.matches(viewerId, chatId)
+    ? await early.answer
+    : await askFromStore(viewerId, chatId, readMessageCoverage(viewerId, chatId))
+  checkGeneration()
+  // Publish identities before their messages. Either await can outlive a logout and reopen of the same account.
+  if (people.length) {
+    const repository = await openedImRepository(viewerId)
+    checkGeneration()
+    await repository.putIdentities(people, sent)
+    checkGeneration()
+  }
+  await ingestMessages(viewerId, batch)
+  return opened
 }
 
 /** A fresh, authorized reference after rejoining can precede opening the room. Confirm its view
  * through the same membership-checked open. Do not publish a page, move the read position or clear individual hides. */
 export async function confirmRejoinedView(viewerId: string, chatId: string, signal: AbortSignal) {
   signal.throwIfAborted()
-  const { opened } = await askOpen(viewerId, chatId, [], null)
+  const generation = messageWindowGeneration(viewerId)
+  const coverage = readMessageCoverage(viewerId, chatId)
+  if (!(await coverage).departed) return false
   signal.throwIfAborted()
-  await ingestMessages(viewerId, { writes: [{ type: 'chatAccess', access: { chatId, viewV: opened.viewV } }] })
+  const { batch, opened } = await askFromStore(viewerId, chatId, coverage)
+  signal.throwIfAborted()
+  if (generation !== messageWindowGeneration(viewerId)) throw new DOMException('Conversation account changed', 'AbortError')
+  await ingestMessages(viewerId, {
+    openedFrom: batch.openedFrom,
+    writes: [{ type: 'chatAccess', access: { chatId, viewV: opened.viewV } }],
+  })
+  return true
 }
 
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
+
+async function askFromStore(viewerId: string, chatId: string, coverage: ReturnType<typeof readMessageCoverage>) {
+  const { ranges, viewV, departed } = await coverage
+  const answer = await askOpen(viewerId, chatId, viewV === null ? [] : ranges, viewV)
+  answer.batch.openedFrom = { chatId, viewV, ...(departed && { departed }) }
+  return answer
+}
+
+export type OpeningRead = {
+  chatId: string
+  matches: (viewer: string, id: string) => boolean
+  answer: Promise<OpenAnswer>
+}
+
+/** Reading coverage is local. Only a confirmed click starts open_chat, before laying out the old rows.
+ * The provider hands the result to the conversation's single reader, even if the response beat the mount. */
+export function prepareUnreadOpen(viewerId: string, chatId: string): (() => OpeningRead | undefined) | undefined {
+  if (conversationAttached(viewerId, chatId)) return
+  const generation = messageWindowGeneration(viewerId)
+  const stamp = messageWindowStamp(viewerId, chatId)
+  const matches = (viewer: string, id: string) => viewer === viewerId && id === chatId &&
+    generation === messageWindowGeneration(viewer) && stamp === messageWindowStamp(viewer, id)
+  const coverage = readMessageCoverage(viewerId, chatId)
+  // A failed local read is still reported to the reader on click. The row can leave without being opened.
+  void coverage.catch(() => undefined)
+  return () => {
+    if (!matches(viewerId, chatId) || conversationAttached(viewerId, chatId)) return
+    const answer = askFromStore(viewerId, chatId, coverage)
+    // A superseded selection has no consumer. The selected one awaits this same promise, including its error.
+    void answer.catch(() => undefined)
+    return { chatId, matches, answer }
+  }
+}
 
 function hasOpeningPage(viewerId: string, tail: ImMessageRange): boolean {
   if (tail.fromSeq === 1) return true
@@ -114,13 +170,6 @@ async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMess
   const answer = openedBatch(chatId, viewerId, data, stored)
   // Answered from nothing: the stored ranges were not read, so it confirms none of them.
   return { ...viewV !== null && answer.opened.viewV !== viewV ? openedBatch(chatId, viewerId, data, []) : answer, sent }
-}
-
-async function land(viewerId: string, { batch, opened, people, sent }: OpenAnswer): Promise<OpenedConversation> {
-  // The people first, so the rows paint with their names (a first open no longer waits for a second read).
-  if (people.length) await (await openedImRepository(viewerId)).putIdentities(people, sent)
-  await ingestMessages(viewerId, batch)
-  return opened
 }
 
 function roomVersions(value: unknown, what: string): RoomVersions {

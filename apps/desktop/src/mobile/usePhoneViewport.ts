@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core'
+import { setKeyboardInset } from '@gugu/session-ui/react/primitives'
 import { createContext, useInsertionEffect, useLayoutEffect, useState } from 'react'
 
 /** How the keyboard moves to where it was last told to be: the native shell's own duration (ms) and CSS easing. */
@@ -95,18 +96,6 @@ function readViewport(keyboardVisible: boolean | null = null, native: NativeKeyb
 const keyboard: { visible: boolean | null; native: NativeKeyboard | null } = { visible: null, native: null }
 const readers = new Set<() => void>()
 
-/**
- * @@@phone-keyboard-inset - How much of the page the keyboard covers, as `--phone-keyboard-inset` on the root: where a box
- * outside the phone shell's height reads where the page ends (a body-level sheet's `bottom`, a `100dvh` that subtracts
- * it), and where the composer stops padding the safe area the keyboard covers. Written with the shell's own height, in the
- * same commit and before any layout effect measures (usePhoneViewport), so a box that reads it never moves a frame apart
- * from the shell. In a browser the keyboard resizes the page or its visual viewport itself, so it is
- * 0 there. Present while any shell is mounted (the first-run page and the product can both be); the last one gone removes it.
- */
-function writeKeyboardInset(inset: number) {
-  document.documentElement.style.setProperty('--phone-keyboard-inset', `${inset}px`)
-}
-
 function refresh() {
   if (readers.size === 0) return
   if (document.visibilityState === 'hidden') keyboard.visible = null
@@ -154,7 +143,7 @@ function unlisten() {
   for (const type of DOCUMENT_EVENTS) document.removeEventListener(type, refresh)
   document.removeEventListener('focusout', afterFocus)
   window.removeEventListener('gugu:phone-keyboard', onKeyboard)
-  document.documentElement.style.removeProperty('--phone-keyboard-inset')
+  setKeyboardInset(null)
   keyboard.visible = null
   keyboard.native = null
 }
@@ -184,7 +173,9 @@ export function usePhoneViewport(enabled: boolean): PhoneViewport {
       if (readers.size === 0) unlisten()
     }
   }, [enabled])
-  // Before any layout effect: a box in the shell measures itself in its own (keyboard follow), which runs before this one.
-  useInsertionEffect(() => { if (enabled) writeKeyboardInset(snapshot.keyboardInset ?? 0) }, [enabled, snapshot.keyboardInset])
+  // @@@phone-keyboard-inset - to the boxes that read it, in the same commit as the shell's own height and before any layout
+  // effect: a box in the shell measures itself in its own (keyboard follow), which runs before this one. In a browser the
+  // keyboard resizes the page or its visual viewport itself, so it is 0 there.
+  useInsertionEffect(() => { if (enabled) setKeyboardInset(snapshot.keyboardInset ?? 0) }, [enabled, snapshot.keyboardInset])
   return enabled ? snapshot : INACTIVE
 }

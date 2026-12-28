@@ -25,6 +25,7 @@ import { useGroupInviteJoin } from '../../lib/groups/groupInviteJoin'
 import { GroupInviteCard } from '../groups/GroupInviteCard'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
+import { AskSheet, AskText } from '../ui/Ask'
 import { Sheet } from '../ui/Sheet'
 import { useTranslation } from 'react-i18next'
 import { GroupInviteActions } from '../chat/GroupInviteShare'
@@ -33,6 +34,7 @@ import { groupRoster } from '../../hooks/useRoomCollab'
 import { useReplica, retryOf } from '../../lib/replica'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { publicGroupInvite } from '../../lib/groups/publicGroupInvite'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 /** The group card's invite actions (copy link and QR code). */
 export function GroupInviteRow({ group }: { group: ContactGroupChat }) {
@@ -61,74 +63,33 @@ export function GroupJoinConfirmDialog({
   onCancel: () => void
 }) {
   const { t } = useTranslation('contacts')
-  const mobile = useMobileShell()
   const groupName = useGroupDisplayName(group)
   // #855 — guard against a double-click double-join (the join RPC's `joining` guard reads a stale
   // closure on concurrent calls, so disable at the button on first confirm).
   const [submitting, setSubmitting] = useState(false)
   // @@@group-join-mode (#1018 step3 #858) — approval 群文案为「申请加入」+ 审批提示。
   const isApproval = group.join_mode === 'approval'
-  return (
-    <Sheet
-      onClose={onCancel}
-      desktopWidth="380px"
-      focusFrame={mobile}
-      testId={AUTOMATION_TEST_IDS.groupJoinConfirmDialog}
-      ariaLabel={t('groupInvite.confirmTitle')}
+  const title = t(isApproval ? 'groupInvite.requestTitle' : 'groupInvite.joinTitle')
+  const card = <div className="flex flex-col gap-1 rounded-[var(--radius-surface)] border border-[var(--border-color)] px-4 py-3 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]">
+    <div className="truncate text-[length:var(--font-body)] leading-[var(--lh-body)] font-semibold text-[var(--fg)]">{groupName}</div>
+    <div>{t('groupInvite.groupNumberHash', { number: group.public_id })}</div>
+    <div>{t('groupInvite.memberCount', { count: group.member_count })}</div>
+  </div>
+  const actions = <>
+    <Button onClick={onCancel}>{t('common.cancel')}</Button>
+    <Button
+      variant="primary"
+      data-testid={AUTOMATION_TEST_IDS.groupJoinConfirmButton}
+      disabled={submitting}
+      onClick={() => { if (submitting) return; setSubmitting(true); onConfirm() }}
     >
-      <div className="gg-group-join-confirm-body"
-        style={{ position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}
-      >
-        {mobile && <PhoneBottomSheetHeader title={t(isApproval ? 'groupInvite.requestTitle' : 'groupInvite.joinTitle')} onClose={onCancel} />}
-        <div style={{ padding: 20 }}>
-          {!mobile && <div style={{ fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--fg)', marginBottom: 8 }}>
-            {isApproval ? t('groupInvite.requestTitle') : t('groupInvite.joinTitle')}
-          </div>}
-          <div
-            style={{
-              border: '1px solid var(--border-color)',
-              borderRadius: 'var(--radius-surface)',
-              background: 'var(--card)',
-              padding: '12px 16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4
-            }}
-          >
-            <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', fontWeight: 600, color: 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {groupName}
-            </div>
-            <div style={{ fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--text-secondary)' }}>
-              {t('groupInvite.groupNumberHash', { number: group.public_id })}
-            </div>
-            <div style={{ fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--text-secondary)' }}>
-              {t('groupInvite.memberCount', { count: group.member_count })}
-            </div>
-          </div>
-          {isApproval ? (
-            <div style={{ fontSize: 'var(--font-body)', color: 'var(--text-secondary)', marginTop: 8, lineHeight: 'var(--lh-body)' }}>
-              {t('groupInvite.approvalHint')}
-            </div>
-          ) : null}
-        </div>
-        <div style={{ height: 56, borderTop: '1px solid var(--border-subtle)', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
-          <Button
-            onClick={onCancel}
-          >
-            {t('common.cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            data-testid={AUTOMATION_TEST_IDS.groupJoinConfirmButton}
-            disabled={submitting}
-            onClick={() => { if (submitting) return; setSubmitting(true); onConfirm() }}
-          >
-            {isApproval ? t('groupInvite.requestJoin') : t('groupInvite.join')}
-          </Button>
-        </div>
-      </div>
-    </Sheet>
-  )
+      {isApproval ? t('groupInvite.requestJoin') : t('groupInvite.join')}
+    </Button>
+  </>
+  return <AskSheet onClose={onCancel} testId={AUTOMATION_TEST_IDS.groupJoinConfirmDialog} ariaLabel={t('groupInvite.confirmTitle')} title={title} actions={actions}>
+    {card}
+    {isApproval ? <AskText>{t('groupInvite.approvalHint')}</AskText> : null}
+  </AskSheet>
 }
 
 function PublicGroupInviteRow({
@@ -251,10 +212,7 @@ export function GroupInviteJoinModal({
         {reading.state === 'unknown' ? (
           <div style={{ padding: 16, color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)' }}>{t('groupInvite.lookingUp')}</div>
         ) : reading.state === 'error' ? (
-          <div style={{ padding: 16, color: 'var(--danger-fg)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)' }}>
-            {t('groupInvite.lookupFailed')}{' '}
-            <Button variant="ghost" size="sm" onClick={retryOf(reading)}>{t('common.retry')}</Button>
-          </div>
+          <ReadFailed kind="block" className="p-4" message={t('groupInvite.lookupFailed')} onRetry={retryOf(reading)} />
         ) : (
           <>
             <PublicGroupInviteSearchResult direct={mobile} lookup={reading.value} canJoin={joinToken != null} joining={joining} joinError={joinError} onJoin={onJoin} />

@@ -5,17 +5,14 @@ import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { accountBrowserPrefix, browserProfilePartition } from '@shared/browser';
 import {
-  clearOldElectronPartition,
   listPersistedBrowserPartitions,
   migrateLegacyBrowserPartitionDirs,
 } from './browser-partition-cleanup';
 
-const electronSessions = vi.hoisted(() => ({ cleared: [] as Array<[string, unknown]> }));
-vi.mock('electron', () => ({
-  app: { getPath: () => '/nonexistent-user-data' },
-  session: { fromPartition: (partition: string) => ({ clearData: async (options?: unknown) => { electronSessions.cleared.push([partition, options]); } }) },
-}));
+const shown = vi.hoisted(() => ({ account: null as string | null, userData: '/nonexistent-user-data' }));
+vi.mock('electron', () => ({ app: { getPath: () => shown.userData } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const created: string[] = [];
@@ -32,6 +29,7 @@ function partitionsDir(partitions: Record<string, string>): string {
 }
 
 afterEach(() => {
+  Object.assign(shown, { account: null, userData: '/nonexistent-user-data' });
   for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -90,7 +88,7 @@ describe('explicit browsing-data cleanup', () => {
     });
 
     migrateLegacyBrowserPartitionDirs(dir);
-    const persisted = await listPersistedBrowserPartitions(dir);
+    const persisted = await listPersistedBrowserPartitions(null, dir);
 
     expect(readdirSync(dir).sort()).toEqual([
       'emdash-browser-profile',
@@ -107,25 +105,24 @@ describe('explicit browsing-data cleanup', () => {
       'persist:gugu-browser-isolated-Project-Task', 'persist:gugu-browser-profile', 'persist:gugu-browser-tab-2',
     ]);
 
-    const legacy = vi.fn();
-    const clear = vi.fn(async (_partition: string, _kind: string) => true);
+    const clear = vi.fn(async (_kind: string, _partitions: readonly string[]) => true);
     const inert: unknown = new Proxy(function () { return inert; }, {
       get: (_target, key) => key === 'then' ? undefined : key === Symbol.iterator ? function* () {} : inert,
     });
+    const registered = ['persist:gugu-browser-isolated-live'];
     const imports: Record<string, Record<string, unknown>> = {
       '@shared/lib/ipc/rpc': { createRPCController: (controller: unknown) => controller },
-      '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', browserProfilePartition: (id: string) => id === 'default' ? 'persist:gugu-browser-profile' : `persist:gugu-browser-profile-${id}`, isBrowsingDataKind: (kind: string) => kind === 'all' },
-      '@main/core/settings/settings-service': { appSettingsService: { get: async () => ({ profiles: [{ id: 'work' }] }) } },
-      './browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: ['persist:gugu-browser-isolated-live'] } },
-      './browser-data-clear': { clearBrowserData: clear },
-      './browser-partition-cleanup': { clearPartitionBrowsingData: legacy, listPersistedBrowserPartitions: () => listPersistedBrowserPartitions(dir) },
+      '@shared/browser': { DEFAULT_BROWSER_PROFILE_ID: 'default', accountBrowserPrefix, browserProfilePartition, isBrowsingDataKind: (kind: string) => kind === 'all' },
+      '@main/core/browser/browser-webcontents-registry': { browserWebContentsRegistry: { registeredPartitions: registered, clearBrowsingData: clear } },
+      './browser-partition-cleanup': { listPersistedBrowserPartitions: (account: string | null) => listPersistedBrowserPartitions(account, dir) },
+      '@main/core/apps/apps-root': { pageStorageAccount: () => shown.account },
     };
-    const entry = join(__dirname, 'browser-desktop-controller.ts');
+    const entry = join(__dirname, 'controller.ts');
     const compiled = ts.transpileModule(readFileSync(entry, 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     });
     const requireBuiltin = createRequire(import.meta.url);
-    const module = { exports: {} as { browserDesktopController: { clearBrowsingData: (kind: string) => Promise<{ success: boolean }> } } };
+    const module = { exports: {} as { browserController: { clearBrowsingData: (kind: string, profileIds: string[]) => Promise<void> } } };
     // Vite supplies import.meta.env in the app; the CommonJS VM receives the same environment explicitly.
     runInNewContext(compiled.outputText.replaceAll('import.meta.env', 'testImportMetaEnv'), {
       testImportMetaEnv: { DEV: false },
@@ -134,43 +131,43 @@ describe('explicit browsing-data cleanup', () => {
       module, exports: module.exports,
     });
     expect(clear).not.toHaveBeenCalled();
-    expect(await module.exports.browserDesktopController.clearBrowsingData('all')).toEqual({ success: true });
-    const targets = clear.mock.calls.map(([partition]) => partition);
-    // A profile's own old partition is cleared by clearBrowserData with it, not a second time here.
-    expect(legacy.mock.calls).toEqual(persisted.filter(partition => !targets.includes(partition)).map(partition => [partition, 'all']));
-    expect(targets).toEqual(expect.arrayContaining([
-      'persist:gugu-browser-profile', 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
+    await module.exports.browserController.clearBrowsingData('all', ['work']);
+    expect(clear).toHaveBeenCalledOnce();
+    expect(clear).toHaveBeenCalledWith('all', expect.arrayContaining([
+      ...persisted, 'persist:gugu-browser-profile', 'persist:gugu-browser-profile-work', 'persist:gugu-browser-isolated-live',
     ]));
-    expect(clear.mock.calls.every(([, kind]) => kind === 'all')).toBe(true);
-    expect(new Set(targets).size).toBe(targets.length);
-    expect(targets).not.toContain('persist:gugu-extension-paper-desk');
+    const targets = clear.mock.calls[0] as unknown as [string, string[]];
+    expect(new Set(targets[1]).size).toBe(targets[1].length);
+    expect(targets[1]).not.toContain('persist:gugu-extension-paper-desk');
+
+    // An account is shown while a page of the one before it is still registered.
+    shown.account = 'b';
+    registered.splice(0, 1, 'persist:gugu-browser-account-a-isolated-live', 'persist:gugu-browser-account-b-isolated-live');
+    await module.exports.browserController.clearBrowsingData('all', ['work']);
+    expect((clear.mock.calls[1] as unknown as [string, string[]])[1].sort()).toEqual([
+      'persist:gugu-browser-account-b-isolated-live', 'persist:gugu-browser-account-b-profile', 'persist:gugu-browser-account-b-profile-work',
+    ]);
+  });
+
+  it('of an account: its own, and the ones from before accounts had theirs when it was the one signed in then', async () => {
+    const dir = partitionsDir({
+      'gugu-browser-account-a-profile': '', 'gugu-browser-account-a-isolated-one': '', 'gugu-browser-account-b-profile': '',
+      'gugu-browser-profile': '', 'emdash-browser-tab-1': '', 'gugu-browser-isolated-project-task-one': '', 'gugu-extension-a.paper-desk': '',
+    });
+    const of = async (account: string | null) => (await listPersistedBrowserPartitions(account, dir)).map((name) => name.slice('persist:'.length)).sort();
+    shown.userData = partitionsDir({});
+    writeFileSync(join(shown.userData, 'accounts-before.json'), JSON.stringify({ accounts: [], signedIn: 'a' }));
+    expect(await of('a')).toEqual(['emdash-browser-tab-1', 'gugu-browser-account-a-isolated-one', 'gugu-browser-account-a-profile', 'gugu-browser-profile']);
+    expect(await of('b')).toEqual(['gugu-browser-account-b-profile']);
+    // The accounts' sessions run in the window: the computer's only.
+    expect(await of(null)).toEqual(['emdash-browser-tab-1', 'gugu-browser-isolated-project-task-one', 'gugu-browser-profile']);
   });
 
   it('an absent partition directory is empty, but an inspection failure is not an empty successful cleanup', async () => {
     const dir = partitionsDir({});
-    expect(await listPersistedBrowserPartitions(join(dir, 'missing'))).toEqual([]);
+    expect(await listPersistedBrowserPartitions(null, join(dir, 'missing'))).toEqual([]);
     const file = join(dir, 'not-a-directory');
     writeFileSync(file, 'not a readable partition directory');
-    await expect(listPersistedBrowserPartitions(file)).rejects.toMatchObject({ code: 'ENOTDIR' });
-  });
-});
-
-describe('a standalone profile is cleared with its old Electron partition', () => {
-  it('clears the old partition when it exists, so the next first open has no logins to migrate back', async () => {
-    const dir = partitionsDir({ 'gugu-browser-profile-work': 'session=work' });
-    electronSessions.cleared = [];
-    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'all', dir);
-    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'cookies', dir);
-    expect(electronSessions.cleared).toEqual([
-      ['persist:gugu-browser-profile-work', undefined],
-      ['persist:gugu-browser-profile-work', { dataTypes: ['cookies'] }],
-    ]);
-  });
-
-  it('opens no Electron session for a profile the built-in browser never had', async () => {
-    const dir = partitionsDir({});
-    electronSessions.cleared = [];
-    await clearOldElectronPartition('persist:gugu-browser-profile-work', 'all', dir);
-    expect(electronSessions.cleared).toEqual([]);
+    await expect(listPersistedBrowserPartitions(null, file)).rejects.toMatchObject({ code: 'ENOTDIR' });
   });
 });

@@ -25,8 +25,6 @@ type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
 type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
 
 interface DesktopReadyDeps {
-  /** The window's accounts run their sessions in their own processes (shared/account-process-mode.ts): none boot here. */
-  sessionsInAccountProcesses: boolean
   hasSingleInstanceLock: boolean
   SERVER_MODE: boolean
   IS_TEST_MODE: boolean
@@ -72,9 +70,11 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     // Install egress before any service can open a connection.
     installHostEgress()
     if (!hasSingleInstanceLock) return false
-    // The MCP endpoints handed to agents belong to the sessions: with accounts in their own processes, the window runs
-    // none, so it binds none back (each account's process does, as any session host).
-    if (!deps.sessionsInAccountProcesses) {
+    // Before the MCP endpoints below: a tool call that fails on the network answers in this language.
+    installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
+    // The MCP endpoints handed to agents belong to the sessions: the window runs none, so it binds none back (each
+    // account's process does, as any session host).
+    if (SERVER_MODE) {
       startPersistedMcpHosts({
         state,
         stableMcpPersistence: mcpHosts.stableMcpPersistence,
@@ -100,10 +100,9 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     return true
   }
 
-  function installLocaleAndPasskeys(): void {
-    installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
+  function installPasskeys(): void {
     try {
-      enableMacTouchIdPasskeys()
+      enableMacTouchIdPasskeys(loadEmdashBridge)
     } catch (error) {
       createLogger('webauthn').error({ err: error }, 'Touch ID 通行密钥没开成,内置浏览器照旧(网站会以为这台电脑没有指纹)')
     }
@@ -111,7 +110,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
 
   function prepareRenderer(): void {
     installBuiltRendererProtocol(protocol, { appPath: app.getAppPath(), mainEntryPath })
-    registerDefaultDesktopProtocol(GUGU_LINK_SCHEME, IS_TEST_MODE)
+    // Not from a server (an account's own process is one): the entry an AppImage writes is the window's to write.
+    if (!SERVER_MODE) registerDefaultDesktopProtocol(GUGU_LINK_SCHEME, IS_TEST_MODE)
     setupRendererCommandIpcHandlers()
     // The native menu is installed after app readiness and before the window opens.
     refreshApplicationMenu()
@@ -144,13 +144,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     return loadEmdashBridge()
   }
 
-  function startHostRuntime(sessionHostBoot: Promise<void> | undefined): void {
-    if (!SERVER_MODE) {
-      loadMainWindowContents()
-      void sessionHostBoot?.then(() => {
-        loadEmdashBridge()?.startSessionpageSearchBackfill(createLogger('search/backfill'))
-      }).catch((error: unknown) => createLogger('search/backfill').error({ error: String(error) }, 'Search backfill could not start after backend boot'))
-    }
+  function startHostRuntime(): void {
+    if (!SERVER_MODE) loadMainWindowContents()
     startDeviceRuntimeWhenRendererReady()
     resumeDeclaredUploads()
     // ❌ The server uses its own background, idle-only updater. Do not use the desktop updater UI.
@@ -189,7 +184,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   ): Promise<void> {
     if (!installHostServices()) return
     await reapDesktopStartupEngines(reapLog)
-    installLocaleAndPasskeys()
+    installPasskeys()
     await removeRetiredDesktopCodexRuns(retiredRunsLog)
     prepareRenderer()
     let sessionModule: EmdashBridgeModule
@@ -205,11 +200,11 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     const emdash = configureSessionEnvironment(sessionModule)
     let sessionHostBoot: Promise<void> | undefined
     // The account's process is this computer's session host: the window answers only what is its own.
-    if (emdash && deps.sessionsInAccountProcesses) {
+    if (emdash && !SERVER_MODE) {
       emdash.bootWindowHost(ipcMain)
-      sessionpageReady.installPasswordVault(emdash)
+      sessionpageReady.installWindowServices(emdash)
     }
-    if (emdash && !deps.sessionsInAccountProcesses) {
+    if (emdash && SERVER_MODE) {
       const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
       await sessionpageReady.publishSessionOwner(emdash)
       const actions = sessionpageReady.installSessionActions(emdash, identity)
@@ -217,9 +212,11 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       sessionHostBoot = boot.boot
       await boot.ready
     }
-    startHostRuntime(sessionHostBoot)
-    if (SERVER_MODE) await launchServer(sessionHostBoot)
-    else launchDesktop()
+    startHostRuntime()
+    if (SERVER_MODE) return launchServer(sessionHostBoot)
+    launchDesktop()
+    // @@@boot-smoke scripts/appimage-boot-smoke.sh and windows-boot-smoke.mjs wait for these words.
+    createLogger('window').info('window boot OK')
   }
   return startDesktop
 }

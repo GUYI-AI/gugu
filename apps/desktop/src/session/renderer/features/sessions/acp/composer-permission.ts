@@ -1,5 +1,7 @@
 import type { ComposerPermissionRequest } from '@gugu/session-ui/react/components';
-import { describeToolCall } from '@gugu/session-core/session-record/live-requests';
+import { diffLines } from '@gugu/session-core/acp/client';
+import type { ApprovalFacts, ApprovalWireFacts } from '@gugu/session-core/session-record/contract';
+import { approvalFacts, approvalHeadline, describeToolCall, namedTool } from '@gugu/session-core/session-record/live-requests';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import type { AcpChatStore } from './acp-chat-store';
 
@@ -8,10 +10,10 @@ type Translate = (key: SessionMessageLookupKey, values?: Record<string, string |
 
 /**
  * A pending request as either end holds it: the runtime's own (`toolCall` present) or the host timeline's settlement
- * (`tool`, and `detail` already written out).
+ * (`tool`, `detail` already written out, and what it is about as the host read it).
  */
 type ApprovalSource = Pick<QueueItem, 'requestId' | 'toolCallId' | 'waitKind' | 'title' | 'description' | 'options' | 'toolCall' | 'subject'>
-  & { tool?: string; detail?: string };
+  & { tool?: string; detail?: string } & ApprovalWireFacts;
 
 /** The button for each answer kind. A refusal is per request (the card offers no standing "always deny"). */
 const OPTION_LABEL: Partial<Record<string, SessionMessageLookupKey>> = {
@@ -41,32 +43,75 @@ export function toComposerPermission(
   // plan review offers three allow_always ("…clear context and use auto mode", "…use auto mode", "…bypass permissions").
   const shared = (kind: string) => req.options.filter((option) => option.kind === kind).length > 1;
   const question = req.waitKind === 'question';
-  // The same "what it will touch" the host writes on the settlement for the phone (`describeToolCall`).
-  const detail = question ? undefined : (req.toolCall && describeToolCall(req.toolCall)?.trim()) || req.detail;
+  const options = req.options.map((o) => {
+    const key = question || shared(o.kind) ? undefined : labels[o.kind];
+    return { optionId: o.optionId, name: o.name, kind: o.kind, label: key && translate(key) };
+  });
+  if (question) return { requestId: req.requestId, title: req.title, description: req.description, options };
+  const facts = req.toolCall ? approvalFacts(req.title, req.toolCall, req.subject) : settledFacts(req);
+  const title = approvalHeading(req, facts, translate);
+  const detail = shownDetail(req, title);
+  const diff = req.toolCall?.kind === 'patch-tool-call' ? diffLines(req.toolCall.contentBlocks ?? []) : [];
   return {
     requestId: req.requestId,
-    title: question ? req.title : approvalHeading(req, translate),
+    title,
+    about: req.waitKind === 'plan' ? 'plan' : facts.about ?? 'command',
     detail,
-    // The explanation stays only when the detail does not already say it (a command's own description).
-    description: req.description && !(detail && detail.includes(req.description.trim())) ? req.description : undefined,
-    options: req.options.map((o) => {
-      const key = question || shared(o.kind) ? undefined : labels[o.kind];
-      return { optionId: o.optionId, name: o.name, kind: o.kind, label: key && translate(key) };
-    }),
+    ...(diff.length ? { diff } : {}),
+    description: explanation(req, title, detail),
+    options,
   };
 }
 
 /**
- * The card's question, by what the call is, the same on every harness: a call the agent names (Claude's `Bash`, an MCP
- * tool) is 「允许 Bash？」; an unnamed command 「运行命令？」, an unnamed file change 「应用文件改动？」; anything else
- * keeps the request's own title.
+ * The same "what it will touch" the host writes on the settlement for the phone (`describeToolCall`). The host leaves it
+ * out where it only repeats the request's title (a command the request is titled with): where the card's heading does
+ * not say that title, it is what would run.
  */
-function approvalHeading(req: ApprovalSource, translate: Translate): string {
-  const call = req.toolCall;
-  // A settlement's `tool` falls back to the title when the provider names no tool (a Codex command): not a name then.
-  const named = call ? (call.kind === 'mcp-tool-call' ? req.title : call.toolName) : req.tool !== req.title ? req.tool : undefined;
-  if (named) return translate('composer.approvalAllowTool', { tool: named });
-  if (call?.kind === 'execute-tool-call' || req.subject?.type === 'command') return translate('composer.approvalRunCommand');
-  if (call?.kind === 'patch-tool-call') return translate('composer.approvalApplyChanges');
-  return req.title || translate('composer.approvalRequested');
+function shownDetail(req: ApprovalSource, heading: string): string | undefined {
+  if (req.toolCall) return describeToolCall(req.toolCall)?.trim() || req.detail;
+  return req.detail || (req.title && !heading.includes(req.title) ? req.title : undefined);
+}
+
+/** What a settlement says the request is (`ApprovalWireFacts`). */
+function settledFacts(req: ApprovalSource): ApprovalFacts {
+  if (req.readFiles) return { about: 'read', files: req.readFiles };
+  return req.about ? req : olderHostFacts(req.subject);
+}
+
+/** An older computer's settlement says nothing about what the request is; its subject still does. */
+function olderHostFacts(subject: ApprovalSource['subject']): ApprovalFacts {
+  const kind = subject?.type === 'tool_call' ? (subject.toolCall as { kind?: unknown } | undefined)?.kind : undefined;
+  if (subject?.type === 'command' || kind === 'execute') return { about: 'command' };
+  return kind === 'edit' ? { about: 'edit' } : {};
+}
+
+/** The explanation, less what the title or the command already says. */
+function explanation(req: ApprovalSource, title: string, detail: string | undefined): string | undefined {
+  const subject = req.subject?.type === 'command' ? req.subject : undefined;
+  let text = req.description ?? '';
+  // A command's description arrives as words, command and folder on lines of their own (`permissionDescription`).
+  for (const part of [subject?.cwd, subject?.command, detail, title]) {
+    if (typeof part === 'string' && part && (text === part || text.endsWith(`\n${part}`))) text = text.slice(0, -part.length).trim();
+  }
+  return text && !(detail && detail.includes(text)) ? text : undefined;
+}
+
+/**
+ * The card's first line (`approvalHeadline`, which the answered card in the transcript reads too). A settlement's
+ * `tool` falls back to the title when the provider names no tool: not a name then.
+ */
+function approvalHeading(req: ApprovalSource, facts: ApprovalFacts, translate: Translate): string {
+  const named = req.toolCall ? namedTool(req.title, req.toolCall) : req.tool !== req.title ? req.tool : undefined;
+  const line = approvalHeadline(facts, named, req.title);
+  switch (line.kind) {
+    case 'said': return line.text;
+    case 'runCommand': return translate('composer.approvalRunCommand');
+    case 'editFile': return translate('composer.approvalEditFile', { file: line.file });
+    case 'editFiles': return translate('composer.approvalEditFiles', { count: line.count });
+    case 'readFile': return translate('composer.approvalReadFile', { file: line.file });
+    case 'changeFiles': return translate('composer.approvalApplyChanges');
+    case 'allowTool': return translate('composer.approvalAllowTool', { tool: line.tool });
+    case 'requested': return translate('composer.approvalRequested');
+  }
 }

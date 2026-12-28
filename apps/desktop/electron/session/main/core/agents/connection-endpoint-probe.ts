@@ -22,6 +22,29 @@ function endpointRequest(input: Endpoint) {
   return { root, headers };
 }
 
+/** How providers name a model's window: Anthropic and Gemini state input alone; DeepSeek and Kimi count output in it too. */
+const INPUT_FIELDS = ['max_input_tokens', 'inputTokenLimit'];
+const TOTAL_FIELDS = ['context_window', 'context_length'];
+/** Left for the answer out of a window that counts it: Claude Code's `max_tokens`; at most a quarter of a small window. */
+const OUTPUT_RESERVE = 32_000;
+
+const statedTokens = (entry: object, fields: string[]) => fields.map((field) => Reflect.get(entry, field) as unknown)
+  .find((value): value is number => Number.isSafeInteger(value) && (value as number) > 0);
+
+function inputWindow(entry: object): number | undefined {
+  const total = statedTokens(entry, TOTAL_FIELDS);
+  return statedTokens(entry, INPUT_FIELDS) ?? (total && total - Math.min(OUTPUT_RESERVE, Math.floor(total / 4)));
+}
+
+/** The input windows a model list states, by model id; nothing for a list that states none. */
+function listedWindows(entries: readonly { id: string }[], name: (id: string) => string): { windows?: Record<string, number> } {
+  const windows = entries.flatMap((entry) => {
+    const window = inputWindow(entry);
+    return window ? [[name(entry.id), window] as const] : [];
+  });
+  return windows.length ? { windows: Object.fromEntries(windows) } : {};
+}
+
 /**
  * The live picker only reads provider metadata. An explicit connection test can also check a named model.
  * https://platform.claude.com/docs/en/api/models/list
@@ -47,16 +70,13 @@ export async function listEndpointModels(
     const gemini = input.protocol === 'gemini-generate-content';
     const data = gemini ? content?.models : content?.data;
     if (!Array.isArray(data)) return { kind: 'unlisted', reason: 'no-list' };
-    const models = [
-      ...new Set(
-        data
-          .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
-            entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
-          .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry))
-          .map(({ id }) => gemini ? id.trim().replace(/^models\//, '') : id.trim())
-      ),
-    ].sort((a, b) => a.localeCompare(b));
-    return models.length > 0 ? { kind: 'listed', models } : { kind: 'unlisted', reason: 'no-list' };
+    const offered = data
+      .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
+        entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
+      .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry));
+    const name = (id: string) => gemini ? id.trim().replace(/^models\//, '') : id.trim();
+    const models = [...new Set(offered.map(({ id }) => name(id)))].sort((a, b) => a.localeCompare(b));
+    return models.length > 0 ? { kind: 'listed', models, ...listedWindows(offered, name) } : { kind: 'unlisted', reason: 'no-list' };
   }, trace);
   return result.ok ? result.value : { kind: 'unlisted', reason: result.reason };
 }
@@ -67,33 +87,13 @@ export async function listEndpointModels(
  */
 export const PROBE_OUTPUT_TOKENS = 16;
 
-/** Try a tiny request only after the person asks to test a named model. */
-export async function verifyEndpointModel(input: Endpoint, modelId: string, fetchImpl?: Fetch): Promise<ConnectionModelList> {
-  const { root, headers } = endpointRequest(input);
-  headers.set('content-type', 'application/json');
-  const messages = [{ role: 'user', content: 'OK' }];
-  const probes = {
-    'anthropic-messages': { path: '/messages/count_tokens', payload: { model: modelId, messages } },
-    'openai-responses': { path: '/responses', payload: { model: modelId, input: 'OK', max_output_tokens: PROBE_OUTPUT_TOKENS, store: false } },
-    'openai-chat-completions': { path: '/chat/completions', payload: { model: modelId, messages, max_completion_tokens: PROBE_OUTPUT_TOKENS } },
-    'gemini-generate-content': {
-      path: `/models/${encodeURIComponent(modelId.replace(/^models\//, ''))}:countTokens`,
-      payload: { contents: [{ parts: [{ text: 'OK' }] }] },
-    },
-  };
-  const { path, payload } = probes[input.protocol];
-  const result = await requestEndpoint<ConnectionModelList>(fetchImpl, root + path, { method: 'POST', headers, body: JSON.stringify(payload) }, input.env, async (response) => {
-    if (response.ok) return { kind: 'connected' };
-    return { kind: 'unlisted', reason: response.status === 401 || response.status === 403 ? 'unauthorized' : 'unreachable' };
-  }, { protocol: input.protocol, deadline: input.deadline });
-  return result.ok ? result.value : { kind: 'unlisted', reason: result.reason };
-}
-
 type ProtocolProbe = CustomModelProtocolProbe;
 type ProbeReason = ProtocolProbe['failures'][number]['reason'];
+/** What one request about a named model came to. */
+type ModelAnswer = 'connected' | Exclude<ProbeReason, 'no-model'>;
 
 /** The smallest generating request each protocol accepts; any 2xx proves the address speaks it. */
-async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelId: string): Promise<'connected' | ProbeReason> {
+async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelId: string): Promise<ModelAnswer> {
   const { root, headers } = endpointRequest(input);
   headers.set('content-type', 'application/json');
   const messages = [{ role: 'user', content: 'OK' }];
@@ -108,7 +108,7 @@ async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelI
   };
   const probe = probes[input.protocol];
   if (!probe) return 'refused';
-  const result = await requestEndpoint<'connected' | ProbeReason>(fetchImpl, root + probe.path, { method: 'POST', headers, body: JSON.stringify(probe.payload) }, input.env, async (response) => {
+  const result = await requestEndpoint<ModelAnswer>(fetchImpl, root + probe.path, { method: 'POST', headers, body: JSON.stringify(probe.payload) }, input.env, async (response) => {
     if (response.ok) return 'connected';
     if (response.status === 401 || response.status === 403) return 'unauthorized';
     return await saysModelNotServed(response) ? 'model-not-found' : 'refused';
@@ -116,16 +116,32 @@ async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelI
   return result.ok ? result.value : result.reason;
 }
 
-const MODEL_NOT_SERVED = /model_not_found|not_found_error[^}]{0,200}\bmodel\b|\bmodels?\b[^"\n]{0,160}\b(?:not found|does not exist|not supported)\b/i;
+const MODEL_NOT_SERVED = /model_not_found|"(?:UnsupportedModel|ModelNotOpen)"|not_found_error[^}]{0,200}\bmodel\b|\bmodels?\b[^"\n]{0,160}\b(?:not found|does not exist|not supported)\b/i;
 
 /**
  * The address's own word that it does not offer the model: OpenAI and the relays shaped like it answer `model_not_found`,
- * Anthropic a `not_found_error` naming the model, Gemini a 404 saying the model is not found. Only that word is read
- * (as a yes/no), never passed on.
+ * Anthropic a `not_found_error` naming the model, Gemini a 404 saying the model is not found, Volcengine Ark
+ * `UnsupportedModel` (outside the coding plan) or `ModelNotOpen` (not activated for the account):
+ * https://docs.volcengine.com/docs/ark/error-codes. Only that word is read (as a yes/no), never passed on.
  */
 async function saysModelNotServed(response: Response): Promise<boolean> {
   if (response.status !== 400 && response.status !== 404) return false;
   return MODEL_NOT_SERVED.test((await response.text().catch(() => '')).slice(0, 4096));
+}
+
+/**
+ * Asks each known endpoint about one model, side by side, only after the person asks to test it. One that takes it is
+ * enough: a provider may serve a model on some of its protocols only.
+ */
+export async function askEndpointsForModel(
+  endpoints: readonly { protocol: ModelProtocol; baseUrl: string }[],
+  input: { modelId: string; apiKey: string; env?: NodeJS.ProcessEnv },
+  fetchImpl?: Fetch,
+): Promise<ModelAnswer> {
+  const deadline = AbortSignal.timeout(CUSTOM_MODEL_PROBE_DEADLINE_MS);
+  const answers = await Promise.all(endpoints.map(({ protocol, baseUrl }) =>
+    sendMinimal(fetchImpl, { endpoint: baseUrl, protocol, apiKey: input.apiKey, env: input.env, deadline }, input.modelId)));
+  return (['connected', 'model-not-found', 'unauthorized'] as const).find((answer) => answers.includes(answer)) ?? answers[0] ?? 'unreachable';
 }
 
 /**
@@ -165,7 +181,10 @@ export async function probeEndpointProtocols(
   // What the last OpenAI-shaped list said is the reported reason, as before Gemini lists were read.
   const lastOpenAi = listed[openaiBases.length - 1];
   if (!models.length) failures.push({ step: 'models', reason: lastOpenAi?.kind === 'unlisted' ? lastOpenAi.reason : 'no-list' });
-  if (input.listOnly) return { endpoints: [], models, failures };
+  // An address can list on several of its shapes and state windows on one; the first to state a model's is kept.
+  const windows: Record<string, number> = Object.assign({}, ...listed.map(list => list.kind === 'listed' ? list.windows : undefined).reverse());
+  const stated = Object.keys(windows).length ? { windows } : {};
+  if (input.listOnly) return { endpoints: [], models, ...stated, failures };
   const modelId = input.modelId ?? models[0];
   if (!modelId) {
     for (const protocol of order) failures.push({ step: protocol, reason: 'no-model' });
@@ -176,7 +195,7 @@ export async function probeEndpointProtocols(
   // asked one after another and the asking stopped there. A protocol that did carry it is never hidden by another's word.
   const firstUnserved = all.findIndex((answer) => answer.unserved);
   const answers = firstUnserved >= 0 && !all.some((answer) => answer.connected) ? all.slice(0, firstUnserved + 1) : all;
-  return probeOutcome(answers, models, failures);
+  return { ...probeOutcome(answers, models, failures), ...stated };
 }
 
 async function probeProtocol(

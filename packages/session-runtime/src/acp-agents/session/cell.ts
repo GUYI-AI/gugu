@@ -34,10 +34,12 @@ import type {
   SessionUsage,
   SessionPromptReceipt,
   StopReason,
+  ToolApproval,
   ToolCallItem,
   TranscriptTurn,
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp';
+import { helpLinkSchema } from '@gugu/session-core/acp';
 import {
   providerRejectedMissingSession,
   AcpTranscriptParser,
@@ -51,13 +53,14 @@ import {
   runningBackgroundCommands,
   withDeclaredCategories,
 } from '@gugu/session-core/acp';
+import { toolApproval } from '@gugu/session-core/session-record/live-requests';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, commandToken, goalAcceptsTokenBudget, invokesCommand, isWithheldCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
-import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
+import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
-import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
+import { classifyTurnFailure, refusedTurnOutcome, type CredentialRefusal } from './turn-failure';
 import {
   type Command,
   type DomainEvent,
@@ -76,11 +79,11 @@ import type {
 } from './cell-deps';
 import { PermissionBroker, selectAutoApproveOption } from './permission-broker';
 import { RawAcpLog, type RawAcpEvent } from './raw-log';
-import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, type PromptRequest, type PromptResult } from './prompt-request';
+import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, turnFailedResult, type PromptRequest, type PromptResult } from './prompt-request';
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
-import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
+import { failedTurnText, isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
 import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
 import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
 import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
@@ -243,19 +246,21 @@ export class SessionCell {
   /** Cancellation/teardown retires native admissions started before that boundary, even after ready/resume. */
   private nativeAdmissionGeneration = 0;
   private nativePersonStopGeneration = 0;
+  /** The turn gugu stopped so a message could go in: its outcome says so, ❌ that the person stopped it. */
+  private stoppedForMessageTurn: string | undefined;
   /** Cancellation would also withdraw inputs already admitted by the native adapter. */
   private nativeInputAfterStart = false;
-  /** 这一轮被这一家以「正常结束」掩盖的失败(见 `acp.turnFailure`)。 */
-  private providerTurnFailure: string | null = null;
   /**
-   * stderr 那一行认出的失败(`acp.turnFailure.fromStderrLine`)。两家的 stderr 失败说的都是「什么都没说就结束」
-   * 那一种(Antigravity 执行器开头就挂、MiMo 的错误被 ACP 腿吞掉),所以只在这一轮一个字都没出时才算(复核 93)。
+   * stderr 那一行认出的失败(`acp.turnFailure.fromStderrLine`)。它说的是「什么都没说就结束」那一种
+   * (MiMo 的错误被 ACP 腿吞掉),所以只在这一轮一个字都没出时才算(复核 93)。
    */
   private providerStderrFailure: string | null = null;
   /** 那一家自己的报错说明是凭据不能用(见 `acp.turnFailure.fromStderrLine`)。 */
   private providerTurnSignIn = false;
-  /** 这一轮来要票、咕咕没签出来的原因码(见 `noteCredentialRefusal`)。 */
-  private credentialRefusal: string | null = null;
+  /** 这一轮来要票、咕咕没签出来(见 `noteCredentialRefusal`)。 */
+  private credentialRefusal: CredentialRefusal | null = null;
+  /** See `noteGatewayRefusal`. */
+  private gatewayRefusal: string | null = null;
   private turnHadAgentOutput = false;
   /** Live settings and prompt admission share this barrier. */
   private readonly liveSettings: LiveSettingsCapability | undefined;
@@ -306,7 +311,8 @@ export class SessionCell {
     this.supportsSteering = deps.supportsSteering === true;
     this.liveSettings = deps.liveSettings;
     this.pendingSessionContext = deps.sessionContext?.trim() || null;
-    this.machine = new SessionMachine(deps.sessionId);
+    // A setting is still being confirmed, or one was not: waiting messages stay in the queue until it is.
+    this.machine = new SessionMachine(deps.sessionId, () => this.settingsInFlight > 0 || this.settingsBlockedReason !== null);
     this.transcript = new AcpTranscriptParser({ sessionId: deps.sessionId, newTurnReference: () => `source:${crypto.randomUUID()}` });
     this.rawLog = new RawAcpLog({
       sessionId: deps.sessionId,
@@ -511,7 +517,6 @@ export class SessionCell {
   beginReplay(at = Date.now()): void {
     this.replayHistoryUnknown = false;
     this.recordedDeliveryIds = undefined;
-    this.transcript.setTurnIndexBase(0);
     this.replayingHistory = true;
     this.replayedEvents = [];
     this.promptSequence += 1;
@@ -531,7 +536,7 @@ export class SessionCell {
    * message is read for it.
    */
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
-    this.lastTurnError = outcome?.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome?.kind === 'error' ? failedTurnText(outcome) : null;
     this.foldingReplay = true;
     try {
       for (const event of this.replayedEvents.splice(0)) this.push(event);
@@ -558,11 +563,6 @@ export class SessionCell {
    */
   useRecordedDeliveries(ids: readonly string[] | null): void {
     this.recordedDeliveryIds = ids ? new Set(ids) : null;
-  }
-
-  /** #980 没有重放把回合序号顶上去:从宿主给的序号接着数,❌ 与库里上一次运行的同名回合撞号。 */
-  continueTurnIndexAt(base: number): void {
-    this.transcript.setTurnIndexBase(base);
   }
 
   private reconcileReplayedQueue(): void {
@@ -698,6 +698,8 @@ export class SessionCell {
 
   push(event: NormalizedEvent, submitted = false): void {
     if (event.kind === 'ignored' || !this.acceptConfigUpdate(event)) return;
+    // Not transcript and not turn state: the question's words are already there as the agent's message.
+    if (event.kind === 'harness_ask') return void this.deps.callbacks?.onAsked?.(event.ask);
     if (event.kind === 'config') event = { ...event, options: withDeclaredCategories(event.options, this.liveSettings) };
     if (event.kind === 'commands') event = { ...event, commands: event.commands.filter(({ name }) => !isWithheldCommand(commandToken(name), this.deps.withheldCommands)) };
     if (event.kind === 'terminal_snapshots') {
@@ -710,7 +712,7 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'transcript_path') {
-      if (event.path === this.reportedTranscriptPath) return;
+      if (this.deps.sandboxed || event.path === this.reportedTranscriptPath) return;
       this.reportedTranscriptPath = event.path;
       this.deps.callbacks?.onSessionStateChanged?.();
       return;
@@ -767,7 +769,7 @@ export class SessionCell {
       && this.machine.phase.kind === 'ready') {
       const classified = classifyTurnFailure({ at: 'prompt', cause: event.error, providerId: this.deps.providerId,
         hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-        credentialRefusal: this.credentialRefusal });
+        credentialRefusal: this.credentialRefusal, gatewayRefusal: this.gatewayRefusal });
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
       this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
     }
@@ -801,12 +803,11 @@ export class SessionCell {
   }
 
   private ignoreProviderFailureText(event: NormalizedEvent): boolean {
-    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return true;
     if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
       this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
         sessionId: this.sessionId,
         providerId: this.deps.providerId,
-        refusal: this.credentialRefusal,
+        refusal: this.credentialRefusal.code,
         text: event.text,
       });
       return true;
@@ -848,6 +849,7 @@ export class SessionCell {
     if (event.kind === 'tool_call') {
       this.fillToolCall(this.machine.pendingPermissions.find((request) => request.toolCall?.toolCallId === event.toolCallId)?.toolCall ?? null);
     }
+    if (event.kind === 'tool_call' || event.kind === 'tool_update') this.stampApproval(event.toolCallId);
     if (event.kind === 'tool_call' || event.kind === 'tool_update') this.scheduleQueuedSteering();
   }
 
@@ -1004,8 +1006,7 @@ export class SessionCell {
   }
 
   private releaseQueueAfterEdit(): void {
-    if (this.machine.phase.kind === 'ready' && this.settingsInFlight === 0
-      && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0) {
+    if (this.machine.phase.kind === 'ready' && this.machine.pendingPermissions.length === 0) {
       this.applyEvent({ type: 'AdmissionReady' });
     }
   }
@@ -1061,13 +1062,19 @@ export class SessionCell {
   }
 
   /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
-  async cancel(turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(turnId?: string, personStop?: true, forMessage?: true, beforeStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
+    // The first stop says why: a message sent while the person's stop is still landing leaves it theirs.
+    const stopping = this.machine.phase.kind === 'cancelling';
     const dispatchResult = this.dispatchFor<AcpCancelTurnError>({ type: 'Cancel' }, [
       'invalid_state',
     ]);
     if (!dispatchResult.success) return dispatchResult;
+    // A message steered into this turn and not read yet stays in the queue the stop keeps.
+    if (beforeStop) this.closeRequested = true;
     this.nativeAdmissionGeneration += 1;
+    if (personStop) this.stoppedForMessageTurn = undefined;
+    else if (forMessage && !stopping) this.stoppedForMessageTurn = this.transcript.activeTurn?.id;
     if (personStop) {
       this.nativePersonStopGeneration = this.nativeAdmissionGeneration;
       this.pendingNativeSteers = [];
@@ -1223,8 +1230,12 @@ export class SessionCell {
     }
   }
 
-  resolvePermission(requestId: string, optionId: string): Result<void, InvalidStateError> {
-    if (!this.machine.pendingPermissions.some((p) => p.requestId === requestId)) {
+  /** Answers approvals whose call the stream has not named yet (see `stampApproval`), by tool call id. */
+  private readonly unstampedApprovals = new Map<string, ToolApproval>();
+
+  resolvePermission(requestId: string, optionId: string, note?: string): Result<void, InvalidStateError> {
+    const request = this.machine.pendingPermissions.find((p) => p.requestId === requestId);
+    if (!request) {
       return acpErr.invalidState(`No resolver for requestId '${requestId}'`);
     }
     const dispatchResult = this.dispatchFor<InvalidStateError>(
@@ -1238,6 +1249,12 @@ export class SessionCell {
       requestId,
       optionId,
     });
+    // Before the agent goes on, so the answered card stands ahead of what the answer led to.
+    const approval = permissionWaitKind(request) === 'approval' ? toolApproval(request, optionId, note) : undefined;
+    if (approval && request.toolCall) {
+      this.unstampedApprovals.set(request.toolCall.toolCallId, approval);
+      this.stampApproval(request.toolCall.toolCallId);
+    }
     this.permissions.settle(requestId, optionId);
     return ok();
   }
@@ -1403,7 +1420,11 @@ export class SessionCell {
       }
       // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
       const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
-      this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
+      const reason = causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`;
+      // "Model 'x' not found" alone reads as a wrong name; where it was asked tells a wrong path from a missing model.
+      const { modelCheckedAt } = this.deps;
+      this.settingsBlockedReasons.set(dimension, dimension === 'model' && modelCheckedAt
+        ? reason.replace(/Model '[^']*' not found/, (refusal) => `${refusal} at ${modelCheckedAt}`) : reason);
       return result;
     }
     this.recordLiveSettingConfirmation(dimension, startupOnly, result.data);
@@ -1460,7 +1481,6 @@ export class SessionCell {
 
   private finishSetting(): void {
     this.settingsInFlight = Math.max(0, this.settingsInFlight - 1);
-    if (this.settingsInFlight !== 0 || this.settingsBlockedReason) return;
     if (this.machine.phase.kind === 'ready') this.applyEvent({ type: 'AdmissionReady' });
   }
 
@@ -1666,30 +1686,10 @@ export class SessionCell {
     return 'acp-config-option';
   }
 
-  private async sendQueuedPromptAfterSettings(
-    prompt: QueuedPrompt,
-  ): Promise<Result<SessionPromptResult, AcpSendPromptError>> {
-    if (!this.settingsInFlight && !this.settingsBlockedReason) {
-      return this.sendPromptInternal(prompt, { fromQueue: true, skipAdmission: true });
-    }
-    await this.settingsTail;
-    if (this.settingsBlockedReason) {
-      // The machine dequeued this prompt at the turn boundary before the setting result arrived.
-      // Put it back so an explicit retry can send it after the setting is resolved; this is the
-      // one failure class where retaining the queued prompt is part of the contract.
-      this.dispatch({ type: 'QueuePrompt', prompt });
-      this.deps.logger.error('SessionCell: queued prompt held because live setting was not confirmed', {
-        sessionId: this.sessionId,
-        reason: this.settingsBlockedReason,
-        promptId: prompt.id,
-      });
-      return acpErr.invalidState(this.settingsBlockedReason);
-    }
-    return this.sendPromptInternal(prompt, { fromQueue: true, skipAdmission: true });
-  }
-
   private openTurnCompletion(): void {
     if (this.activeTurnCompletion) return;
+    // Cleared as a turn opens: a replay, or the tail of the last turn, also passes through the transcript.
+    this.turnHadAgentOutput = false;
     this.activeTurnCompletion = new Promise<Result<SessionPromptResult, AcpSendPromptError>>((resolve) => {
       this.resolveActiveTurnCompletion = resolve;
     });
@@ -1698,11 +1698,10 @@ export class SessionCell {
   private closeTurnCompletion(result: Result<SessionPromptResult, AcpSendPromptError> = ok({ queued: false })): void {
     this.retrying = null;
     this.nativeInputAfterStart = false;
-    this.providerTurnFailure = null;
     this.providerStderrFailure = null;
     this.providerTurnSignIn = false;
     this.credentialRefusal = null;
-    this.turnHadAgentOutput = false;
+    this.gatewayRefusal = null;
     const resolve = this.resolveActiveTurnCompletion;
     this.dequeueAfterFailure = true;
     this.requeuedAfterTokenBoundary = false;
@@ -1727,7 +1726,7 @@ export class SessionCell {
   private releaseDispatch(): void {
     // Closing keeps the queue for the closing side to decide (#743), like WorkEnded in endWork.
     if (this.closeRequested) return;
-    if (this.machine.phase.kind === 'ready' && this.settingsInFlight === 0 && !this.settingsBlockedReason) {
+    if (this.machine.phase.kind === 'ready') {
       // The drain sends the next queued batch; its failure is reported as endWork reports it.
       try { this.applyEvent({ type: 'AdmissionReady' }); } catch (error) {
         this.deps.logger.error('SessionCell: queued dispatch failed', { sessionId: this.sessionId, error });
@@ -1763,7 +1762,7 @@ export class SessionCell {
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.settleTurn(outcome, Date.now(), opts?.foreground);
     this.lastWorkEndedAt = Date.now();
-    this.lastTurnError = outcome.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
+    this.lastTurnError = outcome.kind === 'error' ? failedTurnText(outcome) : null;
     this.settleRequests();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.emitTranscriptChanged();
@@ -1787,7 +1786,8 @@ export class SessionCell {
       // ⇒ 人排的话凭空没了(2026-10-28 07:34:06)。关的时候不出队,队列原样留给关闭那一侧决定去留。
       // A turn that ended before running still records its outcome (machine: WorkEnded in ready).
       if (working || this.machine.phase.kind === 'ready') this.applyEvent({ type: 'WorkEnded', outcome: machineOutcome(outcome),
-        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.closeRequested) ? { dequeueQueuedPrompt: false } : {}) });
+        ...((opts?.dequeueQueuedPrompt === false || this.context().dispatchPending || this.closeRequested)
+          ? { dequeueQueuedPrompt: false } : {}) });
       // Commands can finish without ever reporting running. Their explicit completion releases
       // the same lane; WorkEnded in ready records the outcome but does not itself drain it.
       if (!working && opts?.dequeueQueuedPrompt !== false) this.releaseDispatch();
@@ -1800,7 +1800,7 @@ export class SessionCell {
 
   private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
     return outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      ? turnFailedResult(outcome)
       : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 
@@ -1853,7 +1853,7 @@ export class SessionCell {
     } : () => finish();
     // Some providers report a swallowed failure on stderr, independently of their result pipe.
     if (event.stopReason === 'end_turn' && this.deps.turnFailure?.watchesStderr
-      && !this.turnHadAgentOutput && !this.providerTurnFailure && !this.providerStderrFailure) {
+      && !this.turnHadAgentOutput && !this.providerStderrFailure) {
       void new Promise(resolve => setTimeout(resolve, STDERR_FAILURE_GRACE_MS)).then(settle);
     } else settle();
   }
@@ -1876,7 +1876,7 @@ export class SessionCell {
       const reason = event.stopReason;
       this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
         || reason === 'max_tokens' || reason === 'max_turn_requests'
-        ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
+        ? this.settledOutcome(reason, event.usage) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
     }
   }
 
@@ -1884,12 +1884,15 @@ export class SessionCell {
     // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
     // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
     const requeued = this.requeuedAfterTokenBoundary;
+    // The link is kept once, on the outcome: the turn keeps the rest of the end event.
+    const { helpLink, ...meta } = event._meta ?? {};
+    const foreground = event._meta ? { ...event, _meta: meta } : event;
     const classified = classifyTurnFailure({ at: 'prompt', providerId: this.deps.providerId,
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-      credentialRefusal: this.credentialRefusal });
+      credentialRefusal: this.credentialRefusal, gatewayRefusal: this.gatewayRefusal, helpLink: helpLinkSchema.safeParse(helpLink).data });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-    if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
+    if (this.endWork(classified.outcome, { foreground, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
   }
 
@@ -2089,12 +2092,8 @@ export class SessionCell {
 
   private sendQueuedPromptEffect(effect: Extract<Effect, { type: 'sendPrompt' }>): void {
     const outgoing = this.composeQueuedBatch(effect.sources);
-    void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
-      // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
-      // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
-      // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
-      // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
-      // 不是有读数的路径 —— 它红不了,别把它当判据。
+    void this.sendPromptInternal(outgoing, { fromQueue: true, skipAdmission: true }).then((result) => {
+      // 出队发送必须**真的开轮**:`queued: true` 说明 decide 又把它排了回去。
       if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
         // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
         // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
@@ -2158,10 +2157,17 @@ export class SessionCell {
    * 结算时按原因说(`guguReason`);在它之后这一家自己写进回复的那块报错(claude 的「apiKeyHelper is failing」)
    * 不是拒绝方的话,❌ 进转录。`null` = 同一轮里后来签出来了,撤掉。只在回合进行中认,回合结束时清。
    */
-  noteCredentialRefusal(code: string | null): void {
+  noteCredentialRefusal(refusal: CredentialRefusal | null): void {
     const phase = this.machine.phase.kind;
     if (phase !== 'working' && phase !== 'cancelling') return;
-    this.credentialRefusal = code;
+    this.credentialRefusal = refusal;
+  }
+
+  /** The host's relay saw the gateway refuse a request of this turn, and tells it before the harness gets the answer. */
+  noteGatewayRefusal(body: string): void {
+    const phase = this.machine.phase.kind;
+    if (phase !== 'working' && phase !== 'cancelling') return;
+    this.gatewayRefusal = body;
   }
 
   /** 见 `acp.turnFailure.fromStderrLine`:只在回合进行中认;记下,结算时这一轮一个字都没出才算(见 `providerStderrFailure`)。 */
@@ -2173,21 +2179,8 @@ export class SessionCell {
     this.providerStderrFailure = this.providerStderrFailure ? `${this.providerStderrFailure}\n${message}` : message;
   }
 
-  /** 见 `acp.turnFailure.fromAgentMessage`:只在回合进行中认;认出来就记下、这块文字不进转录(它会作为失败详情出现)。 */
-  private takeProviderFailureMessage(event: NormalizedEvent): boolean {
-    const classify = this.deps.turnFailure?.fromAgentMessage;
-    if (!classify || event.kind !== 'message' || event.role !== 'assistant') return false;
-    const failure = classify(event.text);
-    if (!failure) return false;
-    const phase = this.machine.phase.kind;
-    if (phase === 'working' || phase === 'cancelling') {
-      this.providerTurnFailure = this.providerTurnFailure ? `${this.providerTurnFailure}\n${failure}` : failure;
-    }
-    return true;
-  }
-
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
-  private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
+  private settledOutcome(stopReason: StopReason, usage: IdleAgentState['usage']): TranscriptTurnOutcome {
     // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
     // the host knows it sent the cancel; every reader takes the outcome from here (turn-identity C6).
     // A harness that reports a turn it gave up on as cancelled (`turnFailure.cancelledWithoutCancel`): when the host
@@ -2196,19 +2189,25 @@ export class SessionCell {
       return { kind: 'error', reason: 'prompt_failed' };
     }
     if (stopReason === 'cancelled' || this.machine.phase.kind === 'cancelling') {
-      return { kind: 'cancelled', reason: 'cancelled' };
+      const forMessage = this.stoppedForMessageTurn !== undefined && this.stoppedForMessageTurn === this.transcript.activeTurn?.id;
+      return { kind: 'cancelled', reason: forMessage ? 'interrupted_for_message' : 'cancelled' };
     }
     const refused = this.deps.hostCredentials ? refusedTurnOutcome(this.credentialRefusal) : null;
     if (stopReason === 'end_turn' && refused) return refused;
     const stderrFailure = this.turnHadAgentOutput ? null : this.providerStderrFailure;
-    const failure = [this.providerTurnFailure, stderrFailure].filter(Boolean).join('\n');
-    if (stopReason === 'end_turn' && failure) {
+    if (stopReason === 'end_turn' && stderrFailure) {
       return {
         kind: 'error',
         reason: 'prompt_failed',
-        detail: failure,
-        ...(stderrFailure && this.providerTurnSignIn ? { signInRequired: true } : {}),
+        detail: stderrFailure,
+        ...(this.providerTurnSignIn ? { signInRequired: true } : {}),
       };
+    }
+    // @@@empty-reply - a model gateway that loses its upstream can answer with a well-formed reply that has nothing in
+    // it, and the engine ends the turn `end_turn` (claude asks once more first). Its own count tells this from a turn that
+    // never called a model (a slash command): tokens were spent and none were written.
+    if (stopReason === 'end_turn' && !this.turnHadAgentOutput && usage?.outputTokens === 0 && Number(usage.totalTokens) > 0) {
+      return { kind: 'error', reason: 'empty_reply' };
     }
     return outcomeFromStopReason(stopReason);
   }
@@ -2407,7 +2406,6 @@ export class SessionCell {
     // Project each insert only at dispatch, never into a turn Stop may already have sealed.
     const hostSteer = steered && (opts?.noQueue === true || opts?.sendNow === true);
     if (!nativeSteer && !hostSteer) recordUserMessage();
-    this.projectPromptTurnContext(messageId, turnContext);
     const requestId = started ? this.latestTurnEnvelope!.requestId : crypto.randomUUID();
     // One line per outcome of this send, keyed by the host message id: inserted = the provider echoed it natively;
     // unknown = it may have reached the provider; failed = it never did.
@@ -2477,22 +2475,6 @@ export class SessionCell {
           }
         : {}),
     };
-  }
-
-  private projectPromptTurnContext(messageId: string, turnContext: string | null): void {
-    // 原生插话要等 agent 受理(`injected`)才算发出:它回 `promptRequired` 时这句还没进去(#7087)。
-    // 转录里画成它自己的一行(来自哪个扩展由信封写明),跟在这一句后面、同属这一轮 ——
-    // `steering` 让它不另开一轮(一轮只由人/投递的那一句开),请求里它是一个块(见 turnContextBlocks)。
-    if (turnContext) {
-      this.transcript.pushEvent({
-        kind: 'message',
-        role: 'user',
-        messageId: `${messageId}-context`,
-        text: turnContext,
-        steering: true,
-      });
-      this.emitTranscriptChanged();
-    }
   }
 
   private refusePromptAttempt(requestId: string, request: PromptRequest, started: boolean, before: PromptProjection, error: unknown): void {
@@ -2591,7 +2573,8 @@ export class SessionCell {
     // Bind the exact native bytes to the person's own prompt, without putting any marker on the wire: a record holds
     // the native prompt, and the host restores what the person sent from this receipt (`host-prompts.ts`).
     submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt),
-      ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}) };
+      ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}),
+      ...(attempt.turnContext ? { [TURN_CONTEXT_SENT]: nativePromptDigest(attempt.turnContext) } : {}) };
     if (!nativeSteer && !attempt.hostSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
     this.rawLog.record({
       kind: 'prompt',
@@ -3124,6 +3107,18 @@ export class SessionCell {
     if (Object.keys(patch).length === 0) return;
     const { toolCallId } = source;
     this.push({ kind: 'tool_update', toolCallId, ...patch });
+  }
+
+  /**
+   * Keeps a person's answer on the call it was about (`ToolApproval`), so the transcript draws the answered card. Some
+   * agents name the call in the stream only once it is allowed: the answer waits for that line.
+   */
+  private stampApproval(toolCallId: string): void {
+    const approval = this.unstampedApprovals.get(toolCallId);
+    const turn = this.transcript.activeTurn;
+    if (!approval || !turn || !findToolCall(turn.items, makeToolId(turn.id, toolCallId), toolCallId)) return;
+    this.unstampedApprovals.delete(toolCallId);
+    this.push({ kind: 'tool_update', toolCallId, approval });
   }
 
   private buildPermissionToolCall(

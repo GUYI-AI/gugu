@@ -24,6 +24,13 @@ function buildDetachedPrompt(prepared: string, opts?: DetachedPromptOptions, def
   };
 }
 
+/** A thrown error's own code arrives on its `cause`; the chat's failure reason reads this one. */
+function detachedFailure(error: unknown): SerializedError {
+  const serialized = toSerializedError(error);
+  return (error as { cause?: { code?: unknown } } | null)?.cause?.code === 'credits_exhausted'
+    ? { ...serialized, code: 'credits_exhausted' } : serialized;
+}
+
 /** Host-only admission path: return before the provider turn completes. */
 export async function injectEmdashPromptDetached(
   sessionId: string,
@@ -45,7 +52,7 @@ export async function injectEmdashPromptDetached(
     outcome: result.queued ? 'queued' : 'started',
     // Observe rejection when the RPC is created, even if admission's caller has not returned yet.
     // Its owner consumes the result; neither cancellation nor a real fault becomes an orphan rejection.
-    completion: client.waitPromptDetached({ requestId: result.requestId }).then(() => ok(undefined), error => err(toSerializedError(error))),
+    completion: client.waitPromptDetached({ requestId: result.requestId }).then(() => ok(undefined), error => err(detachedFailure(error))),
     turnId: result.requestId,
   };
 }

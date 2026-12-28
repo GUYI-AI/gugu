@@ -14,6 +14,15 @@ import type { RecipeVariants } from '@vanilla-extract/recipes';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
 
+/**
+ * A finger leaves `:hover` on the button it tapped until the next tap elsewhere, so every hover here sits in
+ * `(hover: hover)`. A media rule is emitted after its style's plain selectors and would win over them: `:where(:not(…))`
+ * (no specificity) keeps a button that is open or chosen in that look while the pointer is on it.
+ */
+const HELD = '[aria-expanded="true"], [aria-pressed="true"], [aria-selected="true"], [data-pressed], [data-selected], [data-popup-open], [data-active="true"]';
+const restHover = `&:hover:where(:not(${HELD}))`;
+const toneHover = '&:hover:where(:not([data-active="true"], [aria-pressed="true"], [aria-selected="true"], [data-pressed], [data-popup-open]))';
+
 // Pre-create base style so we can attach globalStyle child selectors
 const controlBase = style({
   display: 'inline-flex',
@@ -60,8 +69,10 @@ export const controlVariants = recipe({
         // on interaction via the surface cascade vars below.
         backgroundColor: 'transparent',
         color: vars.foregroundMuted,
+        '@media': { '(hover: hover)': { selectors: {
+          [restHover]: { backgroundColor: vars.surfaceHover, color: vars.foreground },
+        } } },
         selectors: {
-          '&:hover': { backgroundColor: vars.surfaceHover, color: vars.foreground },
           '&[aria-expanded="true"]': {
             backgroundColor: vars.surfaceSelected,
             color: vars.foreground,
@@ -96,11 +107,13 @@ export const controlVariants = recipe({
         backgroundColor: vars.primaryButtonBackground,
         color: vars.primaryButtonForeground,
         borderColor: vars.primaryButtonBorder,
+        '@media': { '(hover: hover)': { selectors: {
+          '&:hover': { opacity: 0.88 },
+        } } },
         selectors: {
           // @@@state-ladder-mix 实色填充钮的反馈走**透明度阶梯**,不换底色、不缩放
           // (product spec「反馈的克制」;与咕咕主体的 .gg-fill 同一配方)。
           // 以前 hover 换成 primaryButtonBackgroundHover 是另一种色,与主体那半边对不上。
-          '&:hover': { opacity: 0.88 },
           '&[aria-expanded="true"]': { opacity: 0.88 },
           '&[data-popup-open]': { opacity: 0.88 },
           '&[data-active="true"]': { opacity: 0.88 },
@@ -110,15 +123,14 @@ export const controlVariants = recipe({
       secondary: {
         backgroundColor: vars.surfaceBaseEmphasis,
         color: vars.foregroundMuted,
+        '@media': { '(hover: hover)': { selectors: {
+          [restHover]: { backgroundColor: vars.surfaceBaseEmphasisHover, color: vars.foregroundMuted },
+        } } },
         selectors: {
           // @@@state-ladder-mix 与 ghost/primary 同批补上真按下态(`:active`)。
           // 消费者之一是 permission-band 的 Allow/Deny(SplitButton variant="secondary")。
           '&:active:not(:disabled):not([data-disabled])': {
             backgroundColor: `var(--em-surface-press, ${vars.surfaceBaseEmphasisSelected})`,
-          },
-          '&:hover': {
-            backgroundColor: vars.surfaceBaseEmphasisHover,
-            color: vars.foregroundMuted,
           },
           '&[aria-expanded="true"]': {
             backgroundColor: vars.surfaceBaseEmphasisSelected,
@@ -175,12 +187,9 @@ export const controlVariants = recipe({
         backgroundColor: 'transparent',
         padding: 0,
         color: vars.foreground,
-        selectors: {
-          '&:hover': {
-            textDecoration: 'underline',
-            textUnderlineOffset: '2px',
-          },
-        },
+        '@media': { '(hover: hover)': { selectors: {
+          '&:hover': { textDecoration: 'underline', textUnderlineOffset: '2px' },
+        } } },
       },
     },
 
@@ -198,8 +207,10 @@ export const controlVariants = recipe({
       variants: { variant: 'ghost', size: 'link' },
       style: {
         backgroundColor: 'transparent',
+        '@media': { '(hover: hover)': { selectors: {
+          [restHover]: { backgroundColor: 'transparent' },
+        } } },
         selectors: {
-          '&:hover': { backgroundColor: 'transparent' },
           '&[aria-expanded="true"]': { backgroundColor: 'transparent' },
           '&[aria-pressed="true"]': { backgroundColor: 'transparent' },
           '&[aria-selected="true"]': { backgroundColor: 'transparent' },
@@ -215,11 +226,11 @@ export const controlVariants = recipe({
       variants: { variant: 'ghost', tone: 'destructive' },
       style: {
         color: vars.foregroundDestructive,
+        '@media': { '(hover: hover)': { selectors: {
+          '&:hover': { color: vars.foregroundDestructive },
+          [toneHover]: { backgroundColor: vars.surfaceDestructiveHover },
+        } } },
         selectors: {
-          '&:hover': {
-            backgroundColor: vars.surfaceDestructiveHover,
-            color: vars.foregroundDestructive,
-          },
           '&[data-active="true"]': { backgroundColor: vars.surfaceDestructiveSelected },
           '&[aria-pressed="true"]': { backgroundColor: vars.surfaceDestructiveSelected },
           '&[aria-selected="true"]': { backgroundColor: vars.surfaceDestructiveSelected },
@@ -233,11 +244,11 @@ export const controlVariants = recipe({
       variants: { variant: 'ghost', tone: 'warning' },
       style: {
         color: vars.foregroundWarning,
+        '@media': { '(hover: hover)': { selectors: {
+          '&:hover': { color: vars.foregroundWarning },
+          [toneHover]: { backgroundColor: vars.surfaceWarningHover },
+        } } },
         selectors: {
-          '&:hover': {
-            backgroundColor: vars.surfaceWarningHover,
-            color: vars.foregroundWarning,
-          },
           '&[data-active="true"]': { backgroundColor: vars.surfaceWarningSelected },
           '&[aria-pressed="true"]': { backgroundColor: vars.surfaceWarningSelected },
           '&[aria-selected="true"]': { backgroundColor: vars.surfaceWarningSelected },
@@ -251,11 +262,11 @@ export const controlVariants = recipe({
       variants: { variant: 'ghost', tone: 'info' },
       style: {
         color: vars.foregroundInfo,
+        '@media': { '(hover: hover)': { selectors: {
+          '&:hover': { color: vars.foregroundInfo },
+          [toneHover]: { backgroundColor: vars.surfaceInfoHover },
+        } } },
         selectors: {
-          '&:hover': {
-            backgroundColor: vars.surfaceInfoHover,
-            color: vars.foregroundInfo,
-          },
           '&[data-active="true"]': { backgroundColor: vars.surfaceInfoSelected },
           '&[aria-pressed="true"]': { backgroundColor: vars.surfaceInfoSelected },
           '&[aria-selected="true"]': { backgroundColor: vars.surfaceInfoSelected },
@@ -269,11 +280,11 @@ export const controlVariants = recipe({
       variants: { variant: 'ghost', tone: 'success' },
       style: {
         color: vars.foregroundSuccess,
+        '@media': { '(hover: hover)': { selectors: {
+          '&:hover': { color: vars.foregroundSuccess },
+          [toneHover]: { backgroundColor: vars.surfaceSuccessHover },
+        } } },
         selectors: {
-          '&:hover': {
-            backgroundColor: vars.surfaceSuccessHover,
-            color: vars.foregroundSuccess,
-          },
           '&[data-active="true"]': { backgroundColor: vars.surfaceSuccessSelected },
           '&[aria-pressed="true"]': { backgroundColor: vars.surfaceSuccessSelected },
           '&[aria-selected="true"]': { backgroundColor: vars.surfaceSuccessSelected },
@@ -289,8 +300,10 @@ export const controlVariants = recipe({
         backgroundColor: vars.backgroundDestructive,
         borderColor: vars.borderDestructive,
         color: vars.foregroundDestructive,
+        '@media': { '(hover: hover)': { selectors: {
+          '&:hover:where(:not([data-active="true"], [data-pressed]))': { backgroundColor: vars.surfaceDestructiveHover },
+        } } },
         selectors: {
-          '&:hover': { backgroundColor: vars.surfaceDestructiveHover },
           '&[data-active="true"]': { backgroundColor: vars.surfaceDestructiveSelected },
           '&[data-pressed]': { backgroundColor: vars.surfaceDestructiveSelected },
         },

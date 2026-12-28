@@ -1,7 +1,9 @@
 import type { IncomingMessage, IncomingHttpHeaders, ServerResponse } from 'node:http'
 import { finished, pipeline, Readable } from 'node:stream'
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web'
-import { egress, EgressError, egressErrorText } from '@gugu/core/shared/egress'
+import { egress, EgressError } from '@gugu/core/shared/egress'
+import { egressErrorText } from '../egress/error-text'
+import { hostCopy } from '../host-locale-store'
 import { PlatformStreamTimingRecorder, type PlatformStreamTiming } from './platform-stream-timing'
 import { PlatformHttpErrorRecorder, type PlatformHttpErrorDiagnostic } from './platform-http-error'
 
@@ -32,6 +34,8 @@ export interface CredentialProxyOptions {
   warn: (event: { kind: 'connection' | 'stream'; status?: number; code?: string; headerNames?: string[] }) => void
   streamTiming?: (timing: PlatformStreamTiming) => void
   httpError?: (diagnostic: PlatformHttpErrorDiagnostic) => void
+  /** The gateway refused this request for credits: its body as it came, awaited before the harness is answered. */
+  creditsRefused?: (body: string) => Promise<void>
   /**
    * Reads the whole body once: a request another connection serves (the Auto mode reviewer the user picked on
    * their own connection) goes there instead — its upstream, key and headers, its body — with no refresh or refusal
@@ -41,6 +45,16 @@ export interface CredentialProxyOptions {
 }
 
 export type CredentialProxyDivert = Pick<CredentialProxyOptions, 'upstream' | 'credential' | 'credentialHeaders' | 'body'>
+
+/** The gateway's `credits_exhausted`: `error.type` in its Anthropic shape, `error.code` in its OpenAI one. */
+function isCreditsRefusal(body: string): boolean {
+  try {
+    const { error } = JSON.parse(body) as { error?: { type?: unknown; code?: unknown } }
+    return error?.type === 'credits_exhausted' || error?.code === 'credits_exhausted'
+  } catch {
+    return false
+  }
+}
 
 /** The deadline bounds the caller, not the shared rotation: a late successful issue remains usable. */
 export async function withinCredentialDeadline<T>(pending: Promise<T>, timeoutMs = 2_000): Promise<T> {
@@ -210,7 +224,7 @@ export async function proxyPlatformCredentialRequest(
       if (!response.headersSent) {
         response.writeHead(502, { 'content-type': 'application/json' })
         response.end(JSON.stringify({ type: 'error', error: {
-          type: 'api_error', message: error instanceof EgressError ? egressErrorText(error.kind) : '模型请求未获得响应，请查看任务日志。',
+          type: 'api_error', message: error instanceof EgressError ? egressErrorText(error.kind) : hostCopy().egress.modelNoAnswer,
         } }))
       }
       else response.destroy()
@@ -219,7 +233,8 @@ export async function proxyPlatformCredentialRequest(
     const status = upstreamResponse.status
     const refuse = (refusal: { code: string; reason_code?: string; message: string }) => {
       if (harnessGone || response.headersSent) return
-      response.writeHead(409, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      // 402: final for Claude Code, which retries a 409 (and a 401/403 when the key comes from apiKeyHelper) for minutes.
+      response.writeHead(402, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
       response.end(JSON.stringify({ type: 'error', error: { type: 'permission_error', ...refusal } }))
     }
     if (options.refusal && (status === 401 || status === 403)) {
@@ -254,6 +269,10 @@ export async function proxyPlatformCredentialRequest(
         return
       }
       return send(next, true)
+    }
+    if (status === 400 && options.creditsRefused) {
+      const refused = await upstreamResponse.clone().text().catch(() => '')
+      if (isCreditsRefusal(refused)) await options.creditsRefused(refused)
     }
     const headers: Record<string, string | string[]> = {}
     for (const [name, value] of upstreamResponse.headers) {

@@ -47,6 +47,7 @@ it('keeps the newest canvas for preview, copy and download after an earlier rend
   expect(harness.container.querySelector('img')?.getAttribute('src')).toBe(newest.toDataURL())
 
   vi.useFakeTimers()
+  io.download.mockResolvedValue({ saved: true })
   const copy = Array.from(harness.container.querySelectorAll('button')).find(button => button.textContent === 'sharing.copyImage')!
   const download = Array.from(harness.container.querySelectorAll('button')).find(button => button.textContent === 'sharing.downloadImage')!
   await clickElement(copy)

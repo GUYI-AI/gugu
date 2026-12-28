@@ -9,7 +9,8 @@ interface AndroidPushDeps {
   save(scope: PushScope, binding: PushBinding & { token: string }, prefs: PushPreferences): Promise<PushReceipt>
   revoke(scope: PushScope, binding: PushBinding, receipt: PushReceipt): Promise<boolean>
   close(scope: PushScope, binding: PushBinding): Promise<void>
-  revokeNative(scope: PushScope): Promise<void>
+  /** `keepToken`: only this account's notifications go; the device keeps its push token for the next one. */
+  revokeNative(scope: PushScope, keepToken?: boolean): Promise<void>
   authority(confirmed: boolean): void
 }
 const samePushScope = (a: PushScope | null, b: PushScope | null): boolean =>
@@ -64,6 +65,21 @@ export class AndroidPushSync {
       // Durable close covers cold starts and lost registration acknowledgements.
       await this.deps.close(scope, binding)
       await this.deps.revokeNative(scope)
+      this.receipt = null
+    })
+    this.tail = run
+    return run
+  }
+  /** Another account is taken over this one (@@@phone-sign-ins): this login's registration goes, the login stays.
+   *  ❌ retire: it closes this installation to the login for good. */
+  release(scope: PushScope): Promise<void> {
+    ++this.epoch; this.current = null; this.deps.authority(false)
+    const run = this.tail.catch(() => undefined).then(async () => {
+      const binding = await this.deps.status(scope)
+      const held = this.receipt && samePushScope(scope, this.receipt.scope)
+        ? this.receipt : { binding, value: this.deps.restore?.(scope, binding) }
+      await this.deps.revokeNative(scope, true)
+      if (held.value && !await this.deps.revoke(scope, held.binding, held.value)) throw new Error('Push revocation was not confirmed')
       this.receipt = null
     })
     this.tail = run

@@ -71,7 +71,10 @@ it('rebuilds v1 once and carries only the complete-line offset across a move', a
   const v1 = { data: { version: 1, path: file, tail: { ino, size, mtimeMs, lineOffset: size } }, fingerprint: 'v1' };
   const { keys, point } = await read(root, v1);
   expect(keys).toEqual(['reset', 'gugu:one']);
-  expect(point!.data).toEqual({ version: 2, file: 'S.jsonl', lineOffset: Buffer.byteLength(first) });
+  expect(point!.data).toEqual({ version: 3, file: 'S.jsonl', lineOffset: Buffer.byteLength(first) });
+  // A pre-fix checkpoint can still hold a missing-entry notice for a complete background command.
+  const old = { ...point!, data: { version: 2, file: 'S.jsonl', lineOffset: Buffer.byteLength(first) } };
+  expect((await read(root, old)).keys).toEqual(['reset', 'gugu:one']);
   expect(JSON.stringify(point)).not.toContain(root);
   const moved = join(root, 'account');
   await mkdir(moved);

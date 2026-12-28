@@ -1,11 +1,11 @@
 import type { ClaudeReviewResolution } from '@gugu/session-core/models/auto-review-source';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
-import { antigravityCustomModelLaunch, claudeAcpPlatformSessionMeta, codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV, OPENCODE_FAMILY_CONNECTION_PROVIDER_ID, pluginRegistry } from '@gugu/session-plugins/agents';
+import { antigravityCustomModelLaunch, claudeAcpPlatformSessionMeta, codexPlatformModelFacts, GUGU_CODEX_CONVERTED_CONNECTION_ENV, GUGU_PLATFORM_MODELS_ENV, OPENCODE_FAMILY_CONNECTION_PROVIDER_ID, pluginRegistry } from '@gugu/session-plugins/agents';
 import { chatModel, customModelEfforts } from '@gugu/session-core/models/custom-model';
 import { writeSessionSettingsFile } from './session-settings-file';
 import { resolveAgentHomeEnv } from './agent-home';
 import { armReviewer, claudeReviewRunContext, resolveHostClaudeReviewer } from './claude-reviewer';
-import { resolveCustomModel, type ResolvedCustomModel } from './custom-models';
+import { noteConnectionLaunch, resolveCustomModel, type ResolvedCustomModel } from './custom-models';
 import { CLAUDE_CONNECTION_UNSET_ENV, CODEX_CONNECTION_UNSET_ENV, claudeApiKeyEnv, codexApiKeyConnectionArgs } from './harness-connection-launch';
 
 /** Where the session's Claude reads its settings: its env (the config root) and its folder (project and local files). */
@@ -16,7 +16,7 @@ async function reviewResolution(custom: ResolvedCustomModel, scope: ClaudeSettin
   return resolveHostClaudeReviewer({
     route: 'custom', mainModel: custom.models[0], platformModels: [],
     session: { connectionId: custom.connectionId, endpoint: custom.upstreamEndpoint, models: custom.entries,
-      ...(custom.removed ? { removed: true } : {}), ...(custom.converted ? { converted: true } : {}) },
+      ...(custom.converted ? { converted: true } : {}) },
     // The run context passes the env its CLI runs with; the ACP envelope resolves the same config root here.
     env: scope.env ?? { ...process.env, ...await resolveAgentHomeEnv('claude') },
     ...(scope.cwd ? { cwd: scope.cwd } : {}),
@@ -29,10 +29,22 @@ function claudeModelEnv(custom: ResolvedCustomModel, reviewer: string | undefine
     // Claude Code sees a gateway (our loopback forwarder) and defers MCP tools by default. Only an upstream
     // that declares tool search can accept those blocks. Otherwise declare the tools upfront.
     ...(custom.supportsToolSearch ? {} : { ENABLE_TOOL_SEARCH: 'false' }),
+    // Subagents asked for by alias (haiku, sonnet, opus) or by definition go out as claude-*, which an address without
+    // Claude models refuses (2.1.318 measured: 404, the subagent fails). There they all run on the subagent model the
+    // user set (CLAUDE_CODE_SUBAGENT_MODEL), else on the session's model.
+    // The ANTHROPIC_DEFAULT_*_MODEL variables would also work, but rename the picker's alias rows to this model.
+    // https://code.claude.com/docs/en/sub-agents#run-every-subagent-on-one-model
+    ...(custom.models[0] && !custom.servesClaude ? { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } : {}),
     // No reviewer = Auto mode is off for this session (the menu says why); nothing else is named in its place.
     ...(reviewer ? { CLAUDE_CODE_AUTO_MODE_MODEL: reviewer, CLAUDE_CODE_AUTO_MODE_SERVER: '0' } : {}),
     ...(custom.capabilities?.contextWindow ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(custom.capabilities.contextWindow) } : {}),
   };
+}
+
+/** Claude Code checks a model with one request on the messages path, or its chat form when the local router converts. */
+function claudeModelCheckAddress(custom: ResolvedCustomModel): string {
+  const { host, pathname } = new URL(custom.upstreamEndpoint + (custom.converted ? '/chat/completions' : '/v1/messages'));
+  return host + pathname;
 }
 
 // Stable loopback credentials let both Claude surfaces reuse this protected file until the host exits.
@@ -58,14 +70,16 @@ async function claudeModelSettings(custom: ResolvedCustomModel, reviewer: string
 
 export async function claudeCustomModelSessionMeta(sessionId: string, sourceSessionId?: string, scope: ClaudeSettingsScope = {}) {
   const custom = await resolveCustomModel('claude', sessionId, sourceSessionId);
+  await noteConnectionLaunch('claude', sessionId, custom);
   if (!custom) return null;
   const reviewer = armReviewer(sessionId, await reviewResolution(custom, scope));
   return claudeAcpPlatformSessionMeta({ settingsDocumentPath: await claudeModelSettings(custom, reviewer), env: {}, model: custom.models[0] });
 }
 
 /** The three native credential carriers retained by the custom-model contract. */
-export async function resolveCustomModelRunContext(providerId: string, sessionId: string, sourceSessionId?: string, acp = false, scope: ClaudeSettingsScope = {}): Promise<Partial<AgentRunContext>> {
+export async function resolveCustomModelRunContext(providerId: string, sessionId: string, sourceSessionId?: string, acp = false, scope: ClaudeSettingsScope & { besideSession?: boolean } = {}): Promise<Partial<AgentRunContext>> {
   const custom = await resolveCustomModel(providerId, sessionId, sourceSessionId);
+  if (!scope.besideSession) await noteConnectionLaunch(providerId, sessionId, custom);
   if (!custom) return {};
   const model = custom.models[0];
   const marker = { connectionId: custom.connectionId, customModel: { endpoint: custom.endpoint, ...(model ? { model } : {}) } };
@@ -74,6 +88,7 @@ export async function resolveCustomModelRunContext(providerId: string, sessionId
     const reviewer = armReviewer(sessionId, resolution);
     return {
       ...marker,
+      customModel: { ...marker.customModel, checkedAt: claudeModelCheckAddress(custom) },
       // No main model = the adapter's own default: the permission gate hides Auto mode before launch.
       ...(model?.trim() ? claudeReviewRunContext(resolution) : { autoReviewAllowed: false }),
       credentialEnv: claudeModelEnv(custom, reviewer),
@@ -90,7 +105,8 @@ export async function resolveCustomModelRunContext(providerId: string, sessionId
     });
     const selected = custom.entries.find(({ id }) => id === model);
     const catalog: Record<string, string> = model && selected ? { [GUGU_PLATFORM_MODELS_ENV]: codexPlatformModelFacts({ model, contextWindow: selected.contextWindow, reasoningEfforts: facts(selected).reasoningEfforts, models: custom.entries.filter(chatModel).map(facts) }) } : {};
-    return { ...marker, credentialEnv: { OPENAI_API_KEY: custom.apiKey, ...catalog }, unsetEnv: [...CODEX_CONNECTION_UNSET_ENV], extraArgs: codexApiKeyConnectionArgs(custom.name, custom.endpoint, custom.upstreamEndpoint, model) };
+    const converter: Record<string, string> = custom.converted ? { [GUGU_CODEX_CONVERTED_CONNECTION_ENV]: '1' } : {};
+    return { ...marker, credentialEnv: { OPENAI_API_KEY: custom.apiKey, ...catalog, ...converter }, unsetEnv: [...CODEX_CONNECTION_UNSET_ENV], extraArgs: codexApiKeyConnectionArgs(custom.name, custom.endpoint, custom.upstreamEndpoint, model) };
   }
   if (providerId === 'opencode' && acp && model) {
     return {

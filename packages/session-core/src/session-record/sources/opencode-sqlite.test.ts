@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RecordEntry, SessionRecordSource, TimelineAfterResult } from '../contract';
+import { decodeJournalTurn, resolveJournalTurn } from '../journal-v2';
 import { createSessionTimeline } from '../timeline';
 import {
   boundaryEntries,
@@ -198,6 +199,8 @@ describe('opencode sqlite 记录源', () => {
       .map(event => [event.kind === 'message' ? event.role : 'thinking', (event as { messageId: string }).messageId]);
     expect(ids).toContainEqual(['assistant', agent.id]);
     expect(ids).toContainEqual(['thinking', 'prt_reasoning_1']);
+    // It also says which message it belongs to, for the agents that stream it under that id.
+    expect(entries.find(entry => entry.event.kind === 'thinking')!.event).toMatchObject({ _meta: { guguReasoningMessageId: agent.id } });
     // The person's message id never reaches ACP; their parts keep the record's own.
     expect(ids.filter(([role]) => role === 'user').every(([, id]) => id!.startsWith('opencode:prt_'))).toBe(true);
   });
@@ -215,6 +218,24 @@ describe('opencode sqlite 记录源', () => {
       disposers.push(() => timeline.dispose());
       return { ...staged, timeline };
     }
+
+    it('finds reasoning a journal refers to by its message id, as MiMo and OpenCode 1.18 stream it', async () => {
+      let message = '';
+      const { timeline } = await build((fixture) => {
+        const text = fixture.parts.find(row => JSON.parse(row.data).type === 'text' && fixture.messages.some(m => m.id === row.message_id && JSON.parse(m.data).role === 'assistant'))!;
+        message = text.message_id;
+        for (const [id, words] of [['prt_reasoning_1', 'thinking it over'], ['prt_reasoning_2', ', twice']] as const) {
+          fixture.parts.push({ ...text, id, data: JSON.stringify({ type: 'reasoning', text: words }) });
+        }
+      });
+      const turns = (await timeline.getSnapshot()).turns;
+      const journal = decodeJournalTurn({ ...turns[0]!, items: [{ r: `message:${message}`, t: 'thinking', s: {
+        kind: 'thinking', id: `turn:thinking:${message}`, seq: 1, segmentId: message, status: 'done', startedAt: 1,
+      } }] })!;
+      const resolved = resolveJournalTurn(journal, turns, true, { path: '/rec.db', read: true });
+      expect(resolved.missing).toEqual([]);
+      expect(resolved.turn.items).toMatchObject([{ kind: 'thinking', text: 'thinking it over, twice' }]);
+    });
 
     it('completed 的工具 part 折成 done', async () => {
       const { timeline } = await build();

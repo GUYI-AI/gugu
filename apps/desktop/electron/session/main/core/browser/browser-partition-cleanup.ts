@@ -1,16 +1,17 @@
-import { existsSync, readdirSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app, session, type ClearDataOptions } from 'electron';
+import { app } from 'electron';
 import { log } from '@main/lib/logger';
-import { BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX, type BrowsingDataKind } from '@shared/browser';
+import { ACCOUNT_BROWSER_PREFIX, accountBrowserPrefix, BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX } from '@shared/browser';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 const PERSIST_PREFIX = 'persist:';
 const CURRENT_DIR_PREFIX = BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
 const LEGACY_DIR_PREFIX = LEGACY_BROWSER_PARTITION_PREFIX.slice(PERSIST_PREFIX.length);
 
-export function defaultPartitionsDir(): string {
-  return join(app.getPath('userData'), 'Partitions');
+function defaultPartitionsDir(): string {
+  return dataPath(app.getPath('userData'), 'Partitions');
 }
 
 function isKeptPartition(name: string, dirPrefix: string): boolean {
@@ -56,12 +57,20 @@ export function migrateLegacyBrowserPartitionDirs(partitionsDir: string = defaul
   }
 }
 
+function signedInBefore(): unknown {
+  const file = dataPath(app.getPath('userData'), 'accounts-before.json');
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { signedIn?: unknown }).signedIn : undefined;
+}
+
 /**
  * Existing browser partitions, including retired per-tab ones. Enumerating is
  * read-only: old partitions can contain unsaved site data. The explicit browsing
  * data controls may clear them; startup never removes them by their old name.
+ * Of an account, its own. Those from before accounts had theirs went to the one signed in then (window-data-carry.ts): it
+ * clears them too, but for a session's, which can be another account's that has not opened since.
  */
 export async function listPersistedBrowserPartitions(
+  accountId: string | null,
   partitionsDir: string = defaultPartitionsDir()
 ): Promise<string[]> {
   let entries;
@@ -71,57 +80,10 @@ export async function listPersistedBrowserPartitions(
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
-  return entries.filter((entry) => entry.isDirectory() &&
-    [CURRENT_DIR_PREFIX, LEGACY_DIR_PREFIX].some((prefix) =>
-      entry.name.startsWith(`${prefix}-`)
-    )
-  ).map((entry) => `${PERSIST_PREFIX}${entry.name}`);
-}
-
-// Only an explicit clear can touch a retired Electron profile. No page opens in it.
-const SITE_DATA_CLEAR_DATA_TYPES = [
-  'backgroundFetch',
-  'cacheStorage',
-  'fileSystems',
-  'indexedDB',
-  'localStorage',
-  'serviceWorkers',
-  'webSQL',
-] as unknown as NonNullable<ClearDataOptions['dataTypes']>;
-
-/**
- * The old Electron partition behind a standalone profile is cleared with it: its logins are what the first open of the
- * profile migrates (electron-login-migration.ts), so a cleared profile must not get them back. No directory, nothing to clear.
- */
-export async function clearOldElectronPartition(
-  partition: string,
-  kind: BrowsingDataKind,
-  partitionsDir: string = defaultPartitionsDir()
-): Promise<void> {
-  if (!partition.startsWith(PERSIST_PREFIX) || !existsSync(join(partitionsDir, partition.slice(PERSIST_PREFIX.length)))) return;
-  await clearPartitionBrowsingData(partition, kind);
-}
-
-export async function clearPartitionBrowsingData(
-  partition: string,
-  kind: BrowsingDataKind
-): Promise<void> {
-  const partitionSession = session.fromPartition(partition);
-  switch (kind) {
-    case 'all':
-      // No options clears every data type, more thoroughly than clearStorageData.
-      await partitionSession.clearData();
-      return;
-    case 'cookies':
-      await partitionSession.clearData({ dataTypes: ['cookies'] });
-      return;
-    case 'siteData':
-      await partitionSession.clearData({
-        dataTypes: SITE_DATA_CLEAR_DATA_TYPES,
-      });
-      return;
-    case 'cache':
-      await partitionSession.clearData({ dataTypes: ['cache'] });
-      return;
-  }
+  const older = accountId === null || signedInBefore() === accountId;
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => `${PERSIST_PREFIX}${entry.name}`).filter((partition) => {
+    if (partition.startsWith(ACCOUNT_BROWSER_PREFIX)) return accountId !== null && partition.startsWith(accountBrowserPrefix(accountId));
+    return older && [BROWSER_PARTITION_PREFIX, LEGACY_BROWSER_PARTITION_PREFIX].some((prefix) => partition.startsWith(`${prefix}-`)
+      && !(accountId !== null && partition.startsWith(`${prefix}-isolated-`)));
+  });
 }

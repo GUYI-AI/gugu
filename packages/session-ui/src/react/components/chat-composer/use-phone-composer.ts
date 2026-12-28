@@ -27,6 +27,7 @@ export function usePhoneComposer(
   const compact = useRef<DOMRect | null>(null);
   const motion = useRef<Animation[]>([]);
   const draftUnchanged = useRef(false);
+  const restoreAncestors = useRef(() => {});
   const stopMotion = useCallback(() => { for (const part of motion.current) part.cancel(); motion.current = []; }, []);
 
   const settle = useCallback(() => {
@@ -123,9 +124,9 @@ export function usePhoneComposer(
 
   useLayoutEffect(() => {
     if (!mobile || !expanded || !root.current) return;
-    const restore = releasePhoneEditorContainingBlocks(root.current);
+    restoreAncestors.current = releasePhoneEditorContainingBlocks(root.current);
     if (chatDraft && compact.current) motion.current = growPhoneEditor(root.current, compact.current, 'normal');
-    return () => { stopMotion(); restore(); };
+    return () => { stopMotion(); restoreAncestors.current(); };
   }, [mobile, expanded, root, chatDraft, stopMotion]);
 
   const collapse = useCallback(() => {
@@ -138,7 +139,12 @@ export function usePhoneComposer(
     requestAnimationFrame(() => {
       if (expandedRef.current || !node.isConnected || !node.hasAttribute('data-phone-expanded')) return;
       stopMotion();
-      motion.current = growPhoneEditor(node, compactPhoneEditor(node), 'reverse');
+      // Read the card's place with the ancestors as the closed page has them: releasing their overflow drops the
+      // agent conversation's sticky dock below the screen, and the card would fold down to there and jump back.
+      restoreAncestors.current();
+      const card = compactPhoneEditor(node);
+      restoreAncestors.current = releasePhoneEditorContainingBlocks(node);
+      motion.current = growPhoneEditor(node, card, 'reverse');
       motion.current[0].onfinish = settle;
     });
   }, [root, chatDraft, settle, stopMotion]);

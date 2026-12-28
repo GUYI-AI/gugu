@@ -457,10 +457,11 @@ export class ProjectSessionsStore {
           if (current && isUnregistered(current)) {
             current.phase = 'create-error';
             current.failure = { kind: 'raw', detail: message };
+            // @@@2504 — creation failed, so the session the optimistic phase minted never existed.
+            // Drop it instead of leaving a conversation whose birth status reads Working forever.
+            // One the host already told of (session:created) is a session: it keeps its data.
+            this._releaseSessionRegistries(id);
           }
-          // @@@2504 — creation failed, so the session the optimistic phase minted never existed.
-          // Drop it instead of leaving a conversation whose birth status reads Working forever.
-          this._releaseSessionRegistries(id);
         });
         throw e;
       });
@@ -611,6 +612,12 @@ export class ProjectSessionsStore {
     const session = this.sessions.get(sessionId);
     if (!session) return;
     await session.setPinned(isPinned);
+  }
+
+  /** Every session store goes, with what the registries hold for it, and this project stops listening to its host. */
+  forgetSessions(): void {
+    for (const sessionId of [...this.sessions.keys()]) this._removeSessionLocally(sessionId);
+    this.dispose();
   }
 
   dispose(): void {

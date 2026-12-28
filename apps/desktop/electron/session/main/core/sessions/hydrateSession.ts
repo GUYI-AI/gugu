@@ -4,11 +4,13 @@ import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contrac
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { sessionRowInProject } from './session-row-in-project';
+import { getPlugin } from '../agents/plugin-registry';
 import { resolveSession } from '../projects/utils';
-import { mapSessionRowToLifecycle } from './utils';
+import { mapSessionRowToSession } from './utils';
 import { clearProviderSessionMissing, markProviderSessionMissing } from './mark-provider-session-missing';
 import { clearProviderSessionId, setProviderSessionId } from './set-session-id';
 import { sessionLife } from './session-life';
+import { recordAbsent } from '../session-timeline/session-rows';
 import { sessionEngine } from './session-process';
 
 /**
@@ -32,6 +34,28 @@ export async function hydrateSession(
     }
     throw error;
   }
+}
+
+/**
+ * A first start whose engine ended before it was up for messages. With no record written, the id claimed below names no
+ * conversation: released, the next start is a first start again; kept, every retry would look for that record. A person may
+ * already have typed in the terminal, and a startup prompt may have begun its turn: then the claim stands.
+ */
+export async function releaseUnusedClaim(sessionId: string): Promise<void> {
+  const row = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  if (row?.config?.type !== 'pty' || row.config.initialPrompt) return;
+  if (await recordAbsent(sessionId)) await clearProviderSessionId(sessionId, sessionId);
+}
+
+/**
+ * A first start whose engine ended by itself, its channel up or not. An engine that names its own sessions and takes
+ * no other id (OpenCode's `ses_`) named none while the claim stands, so there is no session to resume: released, the
+ * retry is a first start and sends the startup prompt. It sends it again if the engine took it and ended unreported.
+ */
+export async function releaseUnreportedClaim(sessionId: string): Promise<void> {
+  const row = db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  const names = row?.provider ? getPlugin(row.provider).behavior.sessions?.validateProviderSessionId : undefined;
+  if (names && !names(sessionId)) await clearProviderSessionId(sessionId, sessionId);
 }
 
 /**
@@ -73,7 +97,7 @@ export async function spawnPtySession(
 
   try {
     await mount.sessions.startSession(
-      mapSessionRowToLifecycle(row, isResuming),
+      mapSessionRowToSession(row, isResuming),
       undefined,
       isResuming,
       opening ? config?.initialPrompt : undefined,

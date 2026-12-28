@@ -54,7 +54,7 @@ function usePhoneMarketTargets<T>(devices: readonly Device[], plans: Plans<T>) {
       status: unavailable ?? reading?.status,
       install: !unavailable && reading?.install ? async () => {
         const installed = await reading.install!()
-        if (installed) {
+        if (installed === true) {
           // What the reading is made of first (the device's installed list, its agents), then the reading.
           try {
             await Promise.all([installedApps.refresh(target.host.extensions.key), refreshAgentReadings(device.device_id)])
@@ -100,6 +100,7 @@ export function usePhoneAppInstallTargets(id: string, devices: readonly Device[]
           if (asks) {
             const prompt = installConsentPrompt({ ...ask, machine }, ask.manifest)
             const answer = await askInShell(prompt, crypto.randomUUID(), INSTALL_CONSENT_HUMAN_WINDOW_MS, ask.given, undefined, machine)
+            if (answer?.outcome === 'declined' || answer?.outcome === 'dismissed') return 'cancelled'
             if (answer?.outcome !== 'confirmed') return false
           }
           const result = await commitMarketInstall(host.extensions.api, ask)

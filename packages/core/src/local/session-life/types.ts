@@ -164,8 +164,10 @@ export type Effect =
 export interface PendingView {
   readonly queued: readonly Seq[]
   readonly dispatching: readonly Seq[]
-  /** Queued rows the person inserted (send now): first when the agent is idle, and in mid-reply where the harness takes it. */
+  /** Queued rows the person inserted (send now): ahead of what waits when the agent is idle, and in mid-reply where the harness takes it. */
   readonly inserted?: readonly Seq[]
+  /** The person's queued rows sent while no turn ran (a new session's first message, one that wakes a resting session): an inserted row never overtakes one. */
+  readonly opening?: readonly Seq[]
   /** In-flight inserts need disarming on refusal; unlike queued inserts, Stop still holds them. */
   readonly dispatchingInserts?: readonly Seq[]
   /** Queued rows that never go in mid-reply, inserted or not. */

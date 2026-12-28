@@ -15,21 +15,21 @@ import {
   type AttachError,
 } from '../foundation/server/attach-protocol'
 import type { ServerAccount } from './server-layout'
+import { cliText } from './cli-text'
 
 /** Released CLI callers may name the current identity, but cannot select a directory. */
 export function accountRequestError(account: ServerAccount | null, requested: string | null): string | null {
-  if (!account?.signedIn) return '这台机器上尚未登录咕咕账号。'
-  if (requested && requested !== account.userId) return `当前账号是 ${account.email ?? account.userId}，与请求的账号 ${requested} 不符。`
+  if (!account?.signedIn) return cliText().noGuguAccount
+  if (requested && requested !== account.userId) return cliText().otherAccount(account.email ?? account.userId, requested)
   return null
 }
 
 /** 连不上套接字时的人话:进程没在跑 / 太旧(还没有这个套接字)。 */
 export function describeConnectError(error: NodeJS.ErrnoException, email: string | null): string {
-  const who = email ?? '这个账号'
   if (error.code === 'ENOENT' || error.code === 'ECONNREFUSED') {
-    return `${who}的咕咕 server 未运行或版本太旧。执行 gugu-server status 查看。`
+    return cliText().account.unreachable(email)
   }
-  return `无法连接${who}的咕咕 server 进程:${error.message}`
+  return cliText().account.connectFailed(email, error.message)
 }
 
 /**
@@ -45,7 +45,7 @@ export function callAccountProcess(
     const decoder = new FrameDecoder()
     let settled = false
     const timer = options.timeoutMs === undefined ? null : setTimeout(() => {
-      done({ code: ATTACH_EXIT.serverNotRunning, message: '账号进程没有及时应答' })
+      done({ code: ATTACH_EXIT.serverNotRunning, message: cliText().account.noAnswerInTime })
     }, options.timeoutMs)
     const done = (outcome: { reply: Buffer } | { code: number; message: string }) => {
       if (settled) return
@@ -62,19 +62,19 @@ export function callAccountProcess(
       try {
         frames = decoder.push(chunk)
       } catch (error) {
-        return done({ code: 1, message: `协议出错:${error instanceof Error ? error.message : String(error)}` })
+        return done({ code: 1, message: cliText().account.protocolError(error instanceof Error ? error.message : String(error)) })
       }
       for (const frame of frames) {
         if (frame.type === FRAME.reply) return done({ reply: frame.payload })
         if (frame.type === FRAME.error) {
           const error = parseJson<AttachError>(frame.payload)
-          return done({ code: ATTACH_EXIT.refused, message: error?.message ?? '账号进程拒绝了这次请求' })
+          return done({ code: ATTACH_EXIT.refused, message: error?.message ?? cliText().account.refused })
         }
       }
     })
     socket.on('error', (error: NodeJS.ErrnoException) => {
       done({ code: ATTACH_EXIT.serverNotRunning, message: describeConnectError(error, account.email) })
     })
-    socket.on('close', () => done({ code: ATTACH_EXIT.serverNotRunning, message: '账号进程没有应答就断开了' }))
+    socket.on('close', () => done({ code: ATTACH_EXIT.serverNotRunning, message: cliText().account.hungUp }))
   })
 }

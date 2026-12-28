@@ -24,13 +24,6 @@ export type CreateScopeOptions = {
   onCleanupError?: (error: unknown, scope: ScopeCleanupErrorContext) => void;
 };
 
-export type ScopeDescription = {
-  label: string | undefined;
-  labelPath: string | undefined;
-  disposed: boolean;
-  children: ScopeDescription[];
-};
-
 type ScopeState = {
   label: string | undefined;
   labelPath: string | undefined;
@@ -145,27 +138,6 @@ function defaultCleanupErrorHandler(error: unknown, scope: ScopeCleanupErrorCont
     labelPath: scope.labelPath,
     error,
   });
-}
-
-export function describeScope(scope: Scope): ScopeDescription {
-  if (!(scope instanceof ScopeImpl)) {
-    return {
-      label: undefined,
-      labelPath: undefined,
-      disposed: scope.disposed,
-      children: [],
-    };
-  }
-  return describeScopeImpl(scope);
-}
-
-function describeScopeImpl(scope: ScopeImpl): ScopeDescription {
-  return {
-    label: scope.state.label,
-    labelPath: scope.state.labelPath,
-    disposed: scope.state.disposed,
-    children: [...scope.state.children].map((child) => describeScopeImpl(child)),
-  };
 }
 
 function createScopeLogger(logger: Logger, labelPath: string | undefined): Logger {

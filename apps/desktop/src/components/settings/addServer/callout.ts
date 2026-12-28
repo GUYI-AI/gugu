@@ -6,14 +6,16 @@ import { cn } from '../../../lib/cn'
  * 它们都长在「添加一台机器」那一块里、或确认页里,再画一圈框就是 box inside a box。
  * 色线只说状态:danger = 失败(destructive red is a state)、warn = 要人处理的提醒、ok = 装好了、
  * ask = SSH 此刻在问你(墨色:chrome is ink,❌ 借 live 蓝 —— 同屏正在跑的那一步才是 live)。
+ * quiet = 人自己停下的(取消),❌ 当失败标红。
  */
-type CalloutTone = 'danger' | 'warn' | 'ok' | 'ask'
+type CalloutTone = 'danger' | 'warn' | 'ok' | 'ask' | 'quiet'
 
 const RULE: Record<CalloutTone, string> = {
   danger: 'border-[var(--danger)]',
   warn: 'border-[var(--warn)]',
   ok: 'border-[var(--ok)]',
   ask: 'border-[var(--fg)]',
+  quiet: 'border-[var(--border-strong)]',
 }
 
 export function calloutClassName(tone: CalloutTone): string {

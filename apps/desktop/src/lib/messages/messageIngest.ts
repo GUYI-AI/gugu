@@ -7,6 +7,12 @@ import { createLocalMessageStore } from './localMessageStore'
 import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, messageWindowStamp, oweMessageWindow, owedMessageWindows, publishRemovals, setMessageWindow, type HeldRemovals } from '../messageWindows'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
 const commits = new Map<string, Promise<unknown>>()
+
+// A write reports its own failure to its caller. Subsequent reads need only the ordering.
+function pendingCommit(accountId: string) {
+  return commits.get(accountId)?.then(() => undefined, () => undefined)
+}
+
 /** One store per IndexedDB factory: the page has exactly one (unit tests hand each case a fresh one). */
 let phoneStore: { factory: IDBFactory; store: ReturnType<typeof createLocalMessageStore> } | undefined
 
@@ -30,13 +36,8 @@ function store(): MessageStore {
  */
 export async function retireClosedMessageAccount(accountId: string): Promise<void> {
   clearMessageWindows(accountId)
-  await commits.get(accountId)?.then(() => undefined, () => undefined)
+  await pendingCommit(accountId)
   if (!desktopIpc()) await phoneMessages().retireAccount(accountId)
-}
-
-/** Only the store's conversation-wide departure, never a locally hidden message. */
-export async function conversationDeparted(accountId: string, chatId: string) {
-  return (await store().hiddenIds(accountId, [{ chat_id: chatId, id: '' }])).includes('')
 }
 
 /** Filter display-only network results using the same tombstones that reject late page and channel writes. */
@@ -74,9 +75,10 @@ async function commitMessages(accountId: string, batch: ImMessageBatch | 'clear'
   }
   // A page arriving after explicit logout must not recreate the just-cleared local history.
   if (messageAccountClosed(accountId)) throw new DOMException('Local message account is closed', 'AbortError')
-  const accepted = await imMessages.ingest(accountId, batch)
   // Windows rebuilt since (the account opened again) were read from the store; they are not this write's to change.
   const current = () => messageWindowGeneration(accountId) === target.generation
+  if (batch.openedFrom && !current()) throw new DOMException('Conversation account changed', 'AbortError')
+  const accepted = await imMessages.ingest(accountId, batch)
   if (!current()) return accepted
   const { reads, held } = acceptMessageWrites(accountId, accepted)
   const main = [...new Set([...reads.filter(read => !read.root).map(read => read.chatId), ...owedMessageWindows(accountId)])]
@@ -145,7 +147,11 @@ export function readMessagePage(accountId: string, page: ImMessagePage): Promise
   return store().page(accountId, page)
 }
 
-export function readMessageCoverage(accountId: string, chatId: string): Promise<ImMessageCoverage> {
+export async function readMessageCoverage(accountId: string, chatId: string): Promise<ImMessageCoverage> {
+  // A leave already queued by the list precedes an open after rejoining. Its tombstone belongs in the
+  // opening snapshot. Writes arriving after this point still have to pass the transaction's access check.
+  const pending = pendingCommit(accountId)
+  if (pending) await pending
   return store().coverage(accountId, chatId)
 }
 

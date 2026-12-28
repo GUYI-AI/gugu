@@ -17,7 +17,6 @@ import { knownPictureSize } from '../../../../apps/desktop/src/lib/files/picture
 import { createAttachmentFileSelection } from '../../../../apps/desktop/src/lib/files/attachmentFileSelection'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { openOutboxStorage } from '../../../../apps/desktop/src/lib/outbox/storage'
-import { importLegacyWrites } from '../../../../apps/desktop/src/lib/outbox/legacy'
 import { installSessionInputOutbox, memoryOutboxStorage, settle, type InstalledSessionInputs } from '../../../helpers/sessionInputOutbox'
 
 // Only session inputs are under test; the App-notice kind reaches the cloud client.
@@ -292,37 +291,6 @@ it('stores a missing acknowledgement as its failure code and keeps a host refusa
   send = async () => { throw new SessionInputAdmissionError('Provider login expired', 'rejected') }
   await retrySessionInputs()
   await expect.poll(() => rows()[0]).toMatchObject({ id: input.id, admission: 'rejected', failure: { code: 'send-failed', message: 'Provider login expired' } })
-})
-
-it('moves the previous build\'s session inputs into the outbox once, keeping ids and refusals; a held one is sent for its host to hold', async () => {
-  const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('gugu.session-input-outbox.v1', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('inputs', { keyPath: ['accountId', 'id'] })
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-  const old: SessionInput[] = [
-    { id: 'plain', accountId: 'owner', deviceId: 'host', sessionId: 's', text: 'plain', createdAt: 1 },
-    { id: 'held', accountId: 'owner', deviceId: 'host', sessionId: 's', text: 'held', createdAt: 2, queued: true, sendQueue: { order: 2, afterInputId: 'plain' } } as SessionInput,
-    { id: 'refused', accountId: 'owner', deviceId: 'host', sessionId: 'r', text: 'refused', createdAt: 3, admission: 'rejected', failure: { code: 'send-failed', message: 'no' } },
-    { id: 'someone-else', accountId: 'other', deviceId: 'host', sessionId: 's', text: 'not mine', createdAt: 4 },
-  ]
-  await new Promise<void>((resolve, reject) => {
-    const tx = legacy.transaction('inputs', 'readwrite')
-    for (const row of old) tx.objectStore('inputs').put(row)
-    tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error)
-  })
-  legacy.close()
-  install({ send: () => new Promise<void>(() => {}) })
-  await importLegacyWrites('owner')
-  await settle()
-  expect(rows().map(row => [row.id, row.admission ?? null])).toEqual(expect.arrayContaining([
-    ['plain', null], ['held', null], ['refused', 'rejected'],
-  ]))
-  expect(rows().find(row => row.id === 'held')).not.toHaveProperty('sendQueue')
-  expect(rows().some(row => row.id === 'someone-else')).toBe(false)
-  await importLegacyWrites('owner')
-  expect(rows()).toHaveLength(3)
 })
 
 describe('what a person sees of an input, and the host head', () => {

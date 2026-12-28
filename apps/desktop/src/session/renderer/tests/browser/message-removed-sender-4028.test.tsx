@@ -52,7 +52,7 @@ it('the reply band above the composer marks a removed sender, and the draft keep
   setLocalePreference('zh-CN')
   harness = createReactHarness()
   const quote = { messageId: 'said', senderName: 'Codex 1', content: 'done', source: { sender_user_id: 'peer', to_user_ids: [], is_whisper: false } }
-  const identity = { id: 'peer', type: 'agent', display_name: 'Codex 1', avatar: null, gugu_number: null, bio: null, owner_user_id: 'owner', agent_public: null, desired_status: null, removed_at: '2026-11-27T01:00:00Z', device_id: null, category: null, is_official: null, local_path: null, created_at: null, updated_at: null } as const
+  const identity = { id: 'peer', type: 'agent', display_name: 'Codex 1', avatar: null, gugu_number: null, bio: null, owner_user_id: 'owner', desired_status: null, removed_at: '2026-11-27T01:00:00Z', device_id: null, category: null, is_official: null, local_path: null, created_at: null, updated_at: null } as const
   await renderWithAppProviders(harness, <ChatComposerContextBands chatId="group" quoteContent={quote} onQuoteConsumed={() => {}} onSend={async () => {}} />, { chat: { identitiesById: { peer: identity } } })
   expect(harness.container.textContent).toContain('Codex 1（已移除）')
   expect(quote.senderName, 'an excerpt quote sends the draft name as text, so it stays the bare name').toBe('Codex 1')

@@ -6,6 +6,8 @@ import { getEffectiveHotkey, useShortcutOverrides, type CommandId } from '@rende
 import { COMMANDS } from '@shared/commands';
 import { commandLabel } from '@renderer/lib/commands/command-copy';
 import { type BaseModalProps } from '@renderer/lib/modal/modal-provider';
+import { DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
+import { Input } from '@renderer/lib/ui/input';
 import { Shortcut } from '@renderer/lib/ui/shortcut';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -65,7 +67,7 @@ const LISTED = new Set<CommandId>([
   'app.closeWindow', 'app.confirm', 'app.focusNextPane', 'app.focusPreviousPane',
 ]);
 
-export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose }) => {
+export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = () => {
   const keyboard = useShortcutOverrides();
   const [query, setQuery] = useState('');
   const { translate } = useSessionMessages();
@@ -97,31 +99,20 @@ export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose 
 
   return (
     <div className="flex max-h-[80vh] flex-col">
-      <div className="flex items-center gap-3 border-b border-foreground/10 px-4 py-3">
-        <h2 className="shrink-0 text-sm font-semibold">{translate('keyboard.cheatSheetTitle')}</h2>
-        <input
-          type="text"
+      <DialogHeader className="gap-4 pb-4">
+        <DialogTitle className="shrink-0">{translate('keyboard.cheatSheetTitle')}</DialogTitle>
+        <Input
+          className="-my-1 flex-1"
           placeholder={translate('keyboard.cheatSheetSearch')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="w-full flex-1 rounded-md border border-foreground/10 bg-[var(--em-surface-input)] px-3 py-1.5 text-sm text-foreground placeholder:text-foreground-muted/60 focus:outline-none focus:border-border-1"
         />
-        <button
-          type="button"
-          onClick={() => onClose()}
-          className="shrink-0 rounded-sm p-1 text-foreground-muted transition-colors hover:text-foreground"
-          aria-label={translate('common.close')}
-        >
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path d="M1 1L13 13M1 13L13 1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-        </button>
-      </div>
-      <div className="grid min-h-0 flex-1 items-start gap-6 overflow-y-auto p-4 sm:grid-cols-2">
+      </DialogHeader>
+      <div className="grid min-h-0 flex-1 items-start gap-x-4 gap-y-5 overflow-y-auto border-y border-border px-3 py-4 sm:grid-cols-2">
         <div className="flex flex-col gap-5">{column(keyboard?.vimNavigation ? LEFT : LEFT.slice(1))}</div>
         <div className="flex flex-col gap-5">{column(RIGHT)}{section(translate('keyboard.help.own'), own)}</div>
       </div>
-      <div className="border-t border-foreground/10 px-4 py-2 text-tiny text-foreground-muted">{translate('keyboard.customizeHint')}</div>
+      <div className="px-5 py-2 text-xs text-foreground-muted">{translate('keyboard.customizeHint')}</div>
     </div>
   );
 };

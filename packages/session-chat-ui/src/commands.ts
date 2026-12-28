@@ -9,6 +9,7 @@
 import type { SessionpageOpenedFileChunk, SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import type { SessionPatch } from '@gugu/session-core/acp';
 import type { ViewportProtection } from './core/viewport-protection';
+import type { ServedPage } from './core/markdown/figures';
 import type { ChatAttachment, ChatMessage, OpenedOutput } from './model';
 
 /** Recorded patch operations for one file on one completed turn's Edited card. */
@@ -82,6 +83,8 @@ export type ChatCommands = {
   onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;
   onDiscardSend?: (itemId: string) => void;
+  /** Take a message that waits for the person's choice back into the composer; absent while its computer cannot be asked. */
+  onCancelSend?: (itemId: string) => void;
   /** A recycled row supplies live getters; the host returns its DOM-listener cleanup. */
   onMessageTextMount?: (target: { root: HTMLElement; menuRoot?: HTMLElement; files?: HTMLElement; itemId: string; message: () => ChatMessage; sender?: () => string | null; commands?: () => ChatCommands }) => void | (() => void);
   /**
@@ -97,6 +100,8 @@ export type ChatCommands = {
   conversationAgentUserId?: () => string | null;
   /** Recorded-conversation hosts can supply an event clock without freezing the UI scheduler. */
   conversationClock?: () => number;
+  /** The session page this transcript is drawn on, when what is clicked here opens beside it; null: a page with no room beside it (a phone's). */
+  conversationPage?: () => { kind: 'session'; projectId: string; sessionId: string } | null;
   /** Display name of the agent owning this transcript, supplied by its host. */
   conversationAgentName?: () => string | null;
   /** Authorized IM system notices stay visible in their process header, even when folded. */
@@ -285,6 +290,8 @@ export type ChatCommands = {
   onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block'; thumb?: HTMLElement | null }) => void;
   /** Opens a themed SVG figure in the host image viewer. */
   onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
+  /** Serves an html-render page at an address of its own (figures.ts `servePage`); without it a page is srcdoc. */
+  servePage?: () => ServedPage;
 
   /**
    * Called when the user clicks a resolved @-mention chip in the transcript.

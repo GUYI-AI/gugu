@@ -20,7 +20,7 @@ function loadWechatWiring(serverMode = false) {
     getSupabaseAnonKey: () => 'anon',
     createChatChannelsClient: vi.fn((config: ClientConfig) => config),
     app: { getPath: () => '/fixture/userdata' },
-    join,
+    dataPath: join,
     LegacyWechatStore: class {
       constructor(readonly path: string, readonly crypto: { decrypt: (bytes: Buffer) => string }) {}
     },

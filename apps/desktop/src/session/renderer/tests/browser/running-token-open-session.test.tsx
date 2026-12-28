@@ -25,7 +25,7 @@ vi.mock('@/components/session-watch/useAgentSessionRow', () => ({
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
 
 let harness: ReturnType<typeof createReactHarness> | null = null
-const token = (id: string, mine: boolean): RunningToken => ({ id, name: id, avatarUrl: null, avatarSeed: id, stateKey: 'running', toolCount: 11, lastActiveAt: null, mine })
+const token = (id: string, mine: boolean): RunningToken => ({ id, name: id, avatarUrl: null, avatarSeed: id, mine })
 const pill = (id: string) => document.querySelector<HTMLElement>(`.rtb-bar > [data-message-preview-trigger="${id}"]`)!
 const park = () => document.querySelector<HTMLElement>('[data-park]')!
 const card = () => document.querySelector<HTMLElement>('[data-testid="card"]')

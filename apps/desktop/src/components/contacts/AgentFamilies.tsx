@@ -45,10 +45,12 @@ function outline(root: AgentTreeNode, open: ReadonlySet<string>): Line[] {
 
 // @@@outline-rails - 竖线要落在父节点头像的正中:节点行左内距 + 头像半宽(多选时最前面是勾选圈,对它的正中)。
 // 每级缩进 = 竖线位置 + 4px,横臂伸过 4px 和子节点的左内距。一行 = 节点高 + 上下 2px,竖线一格一格接起来。
-// 几何三个数由所在页给:--node-pad 节点左右内距(默认 8px)、--node-gap 头像到名字(默认 8px)、--line-h 行高(默认 44px)。
+// 几何三个数由所在页给:--node-pad 节点左右内距(默认 8px)、--node-gap 头像到名字(默认同人行、群行)、--line-h 行高(默认 44px)。
+// 一行至少占满一列(ContactsGrid 的列宽),和同页的人行、群行一样:点名字右边的空处也打开,选中底同宽;名字更长时跟着名字走。
 // 桌面用默认;手机设备页(partners.css)给 0 / 12 / 48,和同页的群行、手机列表行同一套。
 const RAIL = 'absolute left-[var(--rail-x)] border-l-[1.5px] border-[var(--border-strong)]'
 const INDENT = 'relative h-full w-[var(--indent)] shrink-0'
+const ROW = 'gg-row flex h-full w-full min-w-0 cursor-pointer items-center rounded-[var(--radius-control)] !px-[var(--node-pad,8px)]'
 function Rails({ line }: { line: Line }) {
   if (line.depth === 0) return null
   return (
@@ -82,7 +84,7 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { tone } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = useShownAgentName({ name: displayName(contact), createdAt: contact.created_at ?? undefined })
-  const origin = useMyBot(contact.id)?.origin // gugu-dev#2745 「小M · Muse」: where the viewer's own bot runs
+  const origin = useMyBot(contact.id, { read: false })?.origin // gugu-dev#2745 「小M · Muse」: where the viewer's own bot runs
   const shown = origin ? `${name} · ${origin}` : name
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   return (
@@ -95,7 +97,7 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
         data-selected={selected || undefined}
         data-contact-option={picked === undefined ? undefined : contact.id}
         aria-pressed={picked}
-        className="gg-row flex h-full w-fit min-w-0 max-w-full cursor-pointer items-center gap-[var(--node-gap,8px)] rounded-[var(--radius-control)] !px-[var(--node-pad,8px)]"
+        className={cn(ROW, 'gap-[var(--node-gap,var(--row-gap))]')}
         onClick={() => onSelect(contact)}
         onKeyDown={rowKeyActivate(() => onSelect(contact))}
         onContextMenu={hasMenu ? onContextMenu : undefined}
@@ -103,7 +105,7 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
       >
         {picked === undefined ? null : <SelectionCheckbox checked={picked} />}
         <Avatar name={name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent agentStatus={tone ?? undefined} />
-        <span data-agent-name className="min-w-0 truncate text-[length:var(--font-body)] text-[var(--fg)]">{label ? label(contact, name) : shown}</span>
+        <span data-agent-name className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{label ? label(contact, name) : shown}</span>
       </div>
       {menuPos ? <NodeMenu contact={contact} menuFor={menuFor} x={menuPos.x} y={menuPos.y} onClose={closeMenu} /> : null}
     </div>
@@ -139,7 +141,7 @@ function Family({ root, ...props }: FamiliesProps & { root: AgentTreeNode }) {
   return (
     <div data-testid="agent-family" className="min-w-0">
       {outline(root, open).map((line) => (
-        <div key={line.key} className="flex h-[var(--line-h,44px)] min-w-0 items-center" {...(line.node ? agentHomeLine(line.node.contact.id) : undefined)}>
+        <div key={line.key} className="flex h-[var(--line-h,44px)] w-fit min-w-[min(100%,calc((100cqi_-_(var(--c-cols)_-_1)_*_2.5rem)_/_var(--c-cols)))] max-w-full items-center" {...(line.node ? agentHomeLine(line.node.contact.id) : undefined)}>
           <Rails line={line} />
           <div className="h-[calc(var(--line-h,44px)_-_4px)] min-w-0 flex-1">
             {line.fold ? (
@@ -156,7 +158,7 @@ function Family({ root, ...props }: FamiliesProps & { root: AgentTreeNode }) {
 function FoldRow({ count, open, label, onToggle }: { count: number; open: boolean; label: string; onToggle: () => void }) {
   return (
     <div role="button" tabIndex={0} title={label} aria-expanded={open} data-agent-fold={count} onClick={onToggle} onKeyDown={rowKeyActivate(onToggle)}
-      className="gg-row flex h-full w-fit cursor-pointer items-center rounded-[var(--radius-control)] !px-[var(--node-pad,8px)] text-[length:var(--font-body)] text-[var(--muted-fg)]">
+      className={cn(ROW, 'text-[length:var(--font-body)] text-[var(--muted-fg)]')}>
       {open ? label : `…+${count}`}
     </div>
   )
@@ -170,7 +172,7 @@ export function AgentFamilies({ forest, ...props }: FamiliesProps & { forest: re
       ? '[--rail-x:calc(var(--node-pad,8px)_+_var(--avatar-xs)/2)]' : '[--rail-x:calc(var(--node-pad,8px)_+_var(--avatar-sm)/2)]', '[--indent:calc(var(--rail-x)_+_4px)]')}>
       {families.length > 0 ? <ContactsGrid fill className="items-start gap-y-4">{families.map((root) => <Family key={root.contact.id} root={root} {...props} />)}</ContactsGrid> : null}
       {singles.length > 0 ? (
-        <ContactsGrid className={cn(families.length > 0 && '!mt-4 border-t border-[var(--border)] !pt-4')}>
+        <ContactsGrid className={cn(families.length > 0 && '!mt-4')}>
           {singles.map((node) => <div key={node.contact.id} className="h-[var(--line-h,44px)] min-w-0" {...agentHomeLine(node.contact.id)}><Node contact={node.contact} {...props} /></div>)}
         </ContactsGrid>
       ) : null}

@@ -8,14 +8,10 @@ import { SettingSwitch, SettingValue } from './SettingControls'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { DeviceScopePicker, DeviceScopeStatus } from '@renderer/features/remote-hosts/device-scope-picker'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
-import { EnableTmuxRow } from './SessionSettingsRows'
-import { terminalShown, useTerminalEnabled } from '../use-terminal-enabled'
 
 export function MachineSettingsCard() {
   const localProject = useAppSettingsKey('localProject')
   const { translate } = useSessionMessages()
-  // tmux 是终端的事:「终端」开关(本机,设置 → 通用)关着就不列。
-  const terminalEnabled = useTerminalEnabled()
 
   return (
     <SettingsGroup
@@ -65,7 +61,6 @@ export function MachineSettingsCard() {
           />
         }
       />
-      {terminalShown(terminalEnabled) ? <EnableTmuxRow /> : null}
     </SettingsGroup>
   )
 }

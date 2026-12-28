@@ -20,6 +20,15 @@ function host() {
 }
 
 describe('chat file menu', () => {
+  it('does not enumerate installed applications to offer download or reveal', async () => {
+    const h = host()
+    expect((await h.menu(source, 'menu')).map(i => i.label)).toEqual(['Download'])
+    h.local.mockResolvedValue(path)
+    expect((await h.menu(source, 'menu')).map(i => i.label)).toEqual([expect.stringMatching(/^Show in /), 'Copy Local Path', 'Save As…'])
+    expect(h.programs).not.toHaveBeenCalled()
+    expect(h.download).not.toHaveBeenCalled()
+    expect(h.withFile).not.toHaveBeenCalled()
+  })
   it('reads metadata only on opening, then hands the saved copy to the system', async () => {
     const h = host()
     const items = await h.menu(source)

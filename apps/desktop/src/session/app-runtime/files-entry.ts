@@ -1,6 +1,6 @@
 import { chatListOptionsOf, fileSearchOf, folderOf, placeOf, type AppFileEntry, type AppFileOpened, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import { guguError, refOf, type GuguHost } from './host';
-import { askingMain, fileKey, openFiles, OpenFile, storedTextFile } from './open-file';
+import { askingMain, fileKey, openFiles, OpenFile, StoredTextSnapshot, storedTextFile } from './open-file';
 import { syncLink } from './sync-link';
 import { workspaceStoredText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
@@ -46,6 +46,11 @@ async function openNow(host: GuguHost, requested: Promise<AppFileOpened>): Promi
   try {
     const opened = await requested;
     if (opened.entry.detailsPending) detailsOf = opened.docName;
+    if (opened.documentText !== undefined) {
+      const text = opened.documentText;
+      const snapshot = new StoredTextSnapshot(host, opened.entry, text, true);
+      return snapshot.handle(new Blob([text], { type: opened.entry.contentType }), 'no-live-documents');
+    }
     if (opened.bytes) return storedFile(host, opened.entry, opened.bytes);
     if (opened.chunked) return chunkedFile(host, opened.entry);
     const id = fileKey(opened.entry);

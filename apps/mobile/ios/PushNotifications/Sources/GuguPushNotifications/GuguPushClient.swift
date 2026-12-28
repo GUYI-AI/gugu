@@ -188,6 +188,24 @@ import Foundation
         return try await status(expectedBinding: expectedBinding)
     }
 
+    /// Another account is taken over this one with both staying signed in (@@@phone-sign-ins). The registration is removed
+    /// as by revoke, but one the server does not confirm is no longer held against the next account: its registration of
+    /// this installation and token replaces the row (mobile_push_register). The failure is still thrown, to be logged.
+    func leave(expectedBinding: GuguPushBinding) async throws {
+        try check(expectedBinding, ownerUI: true)
+        guard !retiring else { throw GuguPushFailure.busy }
+        let pending = rpc?.request.ticket
+        defer {
+            // A register still in flight must not come back as an unknown outcome after this.
+            if let pending, pending.binding == expectedBinding { serverClearedTickets.insert(pending.generation) }
+            known = known.filter { $0.value.ticket.binding != expectedBinding }
+            if uncertain?.ticket.binding == expectedBinding { uncertain = nil }
+            if waitingForClose?.binding == expectedBinding { waitingForClose = nil }
+        }
+        _ = try await retireCore(expectedBinding: expectedBinding,
+            validateBinding: { try self.check(expectedBinding) }, cleanupEvidence: nil)
+    }
+
     /// Only native retirement receives this validator; ordinary APIs cannot
     /// fall back to it when OwnerSession has sealed general publication.
     func retire(expectedBinding: GuguPushBinding, retirementBinding: @escaping RetirementBinding,

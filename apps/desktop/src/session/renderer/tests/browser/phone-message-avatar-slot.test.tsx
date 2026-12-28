@@ -8,6 +8,7 @@ import type { NotificationEntry } from '@/lib/notification-center'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
+import '@/mobile/phone-inbox.css'
 import '@/mobile/partners/partners.css'
 
 vi.mock('@/hooks/useAgentDisplayStatus', () => ({ useAgentDisplayStatuses: () => ({ codex: 'error' }) }))
@@ -28,14 +29,16 @@ const waiting: NotificationEntry = {
 }
 
 it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, width }))))(
-  '$theme $width: message avatar slots, title starts and attention anchors align', async ({ theme, width }) => {
+  '$theme $width: the bell and the message list it takes the place of share avatar slots, title starts and attention anchors', async ({ theme, width }) => {
     await page.viewport(width, 844)
     document.documentElement.dataset.theme = theme
     await renderWithAppProviders(harness,
       <div data-phone-shell="" style={{ width, padding: 8 }}><div data-phone-root-list="chats"><div role="listbox">
-        <div data-needs-you-list-slot=""><NotificationRow entry={waiting} mobile onOpen={() => {}} /></div>
-        <ListRow mobile title="group" leading={<Avatar name="group" variant="group" size={48} />} />
-        <ListRow mobile title="ordinary agent" leading={<Avatar name="ordinary agent" seed="codex" size={48} isAgent agentStatus="error" />} />
+        <div data-notification-scroll="" style={{ padding: '0 8px' }}><NotificationRow entry={waiting} mobile onOpen={() => {}} /></div>
+        <div data-notification-original-list="">
+          <ListRow mobile data-chat-row="" title="group" leading={<Avatar name="group" variant="group" size={40} />} />
+          <ListRow mobile data-chat-row="" title="ordinary agent" leading={<Avatar name="ordinary agent" seed="codex" size={40} isAgent agentStatus="error" />} />
+        </div>
       </div></div></div>,
       { chat: { identitiesById: { codex: displayIdentity('codex', { type: 'agent', display_name: 'Codex 1' }) } } },
     )
@@ -44,23 +47,23 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
     const slots = rows.map(row => row.querySelector<HTMLElement>('.gg-list-row-leading')!.getBoundingClientRect())
     const titles = rows.map(row => row.querySelector<HTMLElement>('.gg-list-row-title')!.getBoundingClientRect())
     for (const row of rows) expect(row.getBoundingClientRect().width).toBeGreaterThan(300)
-    for (const slot of slots) { expect(slot.width).toBe(48); expect(slot.height).toBe(48); expect(slot.x).toBe(slots[0].x) }
+    for (const slot of slots) { expect(slot.width).toBe(40); expect(slot.height).toBe(40); expect(slot.x).toBe(slots[0].x) }
     for (const title of titles) expect(title.x).toBe(slots[0].right + PHONE_INBOX_TITLE_GAP)
     const art = rows.map(row => row.querySelector<HTMLElement>('canvas, img[data-face], [data-avatar-empty]')!.getBoundingClientRect())
     art.forEach((rect, i) => {
-      expect(rect.width).toBe(48); expect(rect.height).toBe(48)
+      expect(rect.width).toBe(40); expect(rect.height).toBe(40)
       expect(rect.x + rect.width / 2).toBe(slots[i].x + slots[i].width / 2)
       expect(rect.y + rect.height / 2).toBe(slots[i].y + slots[i].height / 2)
     })
     // Every status mark is the avatar's bottom-right corner (Avatar.tsx @@@avatar-status-corner), 2px outside its edges:
-    // the pending task's own status and an ordinary agent's status (owner 11-24).
+    // an unread bell line's status and an ordinary agent's status (owner 11-24).
     const pending = rows[0].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
     const ordinary = rows[2].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
     for (const [mark, index] of [[pending, 0], [ordinary, 2]] as const) {
       expect(mark.right).toBe(slots[index].right + 2)
       expect(mark.bottom).toBe(slots[index].bottom + 2)
     }
-    // The status mark lives on the avatar, never at the row's end, and a needs-you row carries no count beside it.
+    // The status mark lives on the avatar, never at the row's end, and a bell line carries no count beside it.
     expect(rows[0].querySelector('.gg-list-row-trailing [role="img"]')).toBeNull()
     expect(rows[0].querySelector('[data-shape="count"]')).toBeNull()
   },

@@ -28,6 +28,9 @@ vi.mock('@main/lib/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
+// @@@shared-worker - an import that an earlier file left pending can load the resolver before the mocks above exist,
+// bound to the real PATH lookup and fs. Drop that copy.
+vi.resetModules();
 const {
   resolveAgentExecutable,
   clearResolvedPathCache,

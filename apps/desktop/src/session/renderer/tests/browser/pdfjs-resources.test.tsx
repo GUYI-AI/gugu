@@ -26,7 +26,7 @@ async function preview(url: string) {
   document.body.append(container)
   root = createRoot(container)
   const data = await (await fetch(url)).arrayBuffer()
-  await act(async () => root!.render(createElement(PdfPreview, { data })))
+  await act(async () => root!.render(createElement(PdfPreview, { title: 'report.pdf', data })))
   return container
 }
 

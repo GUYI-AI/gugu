@@ -38,12 +38,16 @@ final class NativeRichText {
         for (int index = 0; index < paragraphs.length(); index++) {
             JSONObject paragraph = paragraphs.getJSONObject(index);
             range(paragraph); positive(paragraph, "lineHeight");
-            for (String key : new String[]{"before", "after", "indent", "firstLineIndent"}) nonnegative(paragraph, key);
+            for (String key : new String[]{"top", "gap", "indent", "firstLineIndent"}) nonnegative(paragraph, key);
+            JSONArray tabs = paragraph.optJSONArray("tabs");
+            for (int tab = 0; tabs != null && tab < tabs.length(); tab++) {
+                if (!Double.isFinite(tabs.getDouble(tab)) || tabs.getDouble(tab) < 0) throw new JSONException("Invalid text dimension");
+            }
         }
         for (int index = 0; index < blocks.length(); index++) {
             JSONObject block = blocks.getJSONObject(index);
             range(block); color(block.getJSONObject("background"));
-            for (String key : new String[]{"insetLeft", "insetRight", "paddingTop", "paddingBottom", "radius", "trailingSpacing"}) nonnegative(block, key);
+            for (String key : new String[]{"insetLeft", "insetRight", "paddingTop", "paddingBottom", "radius"}) nonnegative(block, key);
         }
     }
 
@@ -86,9 +90,14 @@ final class NativeRichText {
             int indent = Math.round(nonnegative(paragraph, "indent") * scale);
             int first = Math.round(nonnegative(paragraph, "firstLineIndent") * scale);
             styled.setSpan(new LeadingMarginSpan.Standard(first, indent), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            if (paragraph.has("marker")) styled.setSpan(new TabStopSpan.Standard(indent), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            styled.setSpan(new Height(start, end, Math.max(1, Math.round(positive(paragraph, "lineHeight") * scale)),
-                    Math.round(nonnegative(paragraph, "before") * scale), Math.round(nonnegative(paragraph, "after") * scale)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            // Android measures a tab stop from where the line's text begins.
+            JSONArray tabs = paragraph.optJSONArray("tabs");
+            for (int tab = 0; tabs != null && tab < tabs.length(); tab++) {
+                styled.setSpan(new TabStopSpan.Standard(Math.round((float) tabs.getDouble(tab) * scale) - first), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            styled.setSpan(new Height(start, Math.max(1, Math.round(positive(paragraph, "lineHeight") * scale)),
+                    Math.round(nonnegative(paragraph, "top") * scale),
+                    (int) (nonnegative(paragraph, "gap") * scale)), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         body.setText(styled, TextView.BufferType.SPANNABLE);
         body.setCodeBlocks(blocks, scale);
@@ -107,15 +116,16 @@ final class NativeRichText {
         @Override public void updateDrawState(TextPaint paint) { paint.setTypeface(face); paint.setTextSize(size); }
     }
 
-    private static final class Height implements LineHeightSpan {
-        final int from, to, height, before, after;
-        Height(int from, int to, int height, int before, int after) { this.from = from; this.to = to; this.height = height; this.before = before; this.after = after; }
+    /** Lines of the page's height; the paragraph's first begins where the page's does, or a gap below lines that took more than the page's. */
+    static final class Height implements LineHeightSpan {
+        final int from, height, top, gap;
+        Height(int from, int height, int top, int gap) { this.from = from; this.height = height; this.top = top; this.gap = gap; }
         @Override public void chooseHeight(CharSequence text, int start, int end, int spanstartv, int v, Paint.FontMetricsInt metrics) {
             int natural = metrics.descent - metrics.ascent;
             if (natural <= 0) return;
             int ascent = height >= natural ? metrics.ascent - (height - natural) / 2 : Math.round(metrics.ascent * height / (float) natural);
-            metrics.ascent = ascent - (start <= from ? before : 0);
-            metrics.descent = ascent + height + (end >= to ? after : 0);
+            metrics.ascent = ascent - (start <= from ? Math.max(gap, top - v) : 0);
+            metrics.descent = ascent + height;
             metrics.top = metrics.ascent; metrics.bottom = metrics.descent;
         }
     }

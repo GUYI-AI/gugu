@@ -1,7 +1,7 @@
 import { devicesModel } from '@/store/devicesCache'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import { Monitor } from '@/lib/icons'
@@ -37,6 +37,7 @@ export const InstalledManager = observer(function InstalledManager({
   const { translate } = useSessionMessages()
   const { t, i18n } = useTranslation('main')
   const itemsRef = useRef<HTMLDivElement>(null)
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const selected = place.deviceId ?? LOCAL_IMPORT_DEVICE
   const setSelected = (id: string) => onPlace({ ...place, deviceId: id === LOCAL_IMPORT_DEVICE ? undefined : id, scroll: undefined, focusId: undefined, query: undefined })
   const choices = orderMachines(useInstalledMachines(), i18n.language)
@@ -69,6 +70,7 @@ export const InstalledManager = observer(function InstalledManager({
         section={section}
         remoteLabel={deviceId ? machine.label : undefined} itemsRef={itemsRef} scroll={place.scroll} focusId={place.focusId}
         query={place.query ?? ''} setQuery={(query) => onPlace({ ...place, query, focusId: undefined })}
+        unfolded={unfolded} setUnfolded={setUnfolded}
         searchLabel={section === 'skills' ? t('installedManager.searchSkills') : undefined} />
     </>
   )
@@ -96,7 +98,10 @@ export const InstalledManager = observer(function InstalledManager({
             ))}
           </MarketRailList>
         </MarketShellSlot>
-        {host.remote?.online === false ? renderItems([]) : section === 'skills' || section === 'connectors' ? (
+        {host.remote?.online === false ? (
+          // The person's own texts are the account's: they stay while the device they are looked at from is away.
+          section === 'skills' ? <InstalledSkills render={renderItems} onOpenApp={openApp} /> : renderItems([])
+        ) : section === 'skills' || section === 'connectors' ? (
           <FolderInstallations key={section} section={section} render={renderItems}>
             {withFolders => section === 'skills'
               ? <InstalledSkills render={withFolders} onOpenApp={openApp} />

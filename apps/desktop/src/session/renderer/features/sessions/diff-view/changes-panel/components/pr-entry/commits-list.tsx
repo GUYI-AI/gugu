@@ -7,6 +7,7 @@ import { usePrefetchDiffModels } from '@renderer/features/sessions/diff-view/cha
 import { activeDiffResource } from '@renderer/features/sessions/diff-view/pane-selectors';
 import {
   useSessionViewContext,
+  useWorkspace,
   useWorkspaceId,
   useWorkspaceSurface,
 } from '@renderer/features/sessions/session-view-context';
@@ -84,7 +85,7 @@ export const CommitRangeCommitsList = observer(function CommitRangeCommitsList({
   return (
     <ReadingSlot reading={first} placeholder="my-2 h-[125px] w-full" className="px-3 py-2" failed={() => translate('pr.commitsFailed')}>
       {() => commits.length === 0 ? <EmptyState label={empty.label} description={empty.description} /> : (
-        <div ref={setScroller} className="h-full overflow-x-hidden overflow-y-auto py-2">
+        <div ref={setScroller} className="h-full overflow-x-hidden overflow-y-auto py-2 [scrollbar-gutter:stable]">
           <GrowingList
             scroller={scroller}
             count={commits.length}
@@ -141,7 +142,7 @@ function CommitItem({
 
   return (
     <div className="flex items-stretch">
-      <div className="relative w-3.5 shrink-0">
+      <div className="relative ml-3 w-4 shrink-0">
         <div
           className={cn(
             'absolute left-1/2 top-0 h-[19px] w-px -translate-x-1/2 bg-border',
@@ -156,10 +157,10 @@ function CommitItem({
           )}
         />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 pr-1 pointer-fine:pr-0">
         <button
           className={cn(
-            'group flex w-full rounded-md px-1.5 py-1 text-left hover:bg-row-hover active:bg-row-press',
+            'group flex w-full rounded-md px-2 py-1 text-left hover:bg-row-hover active:bg-row-press',
             isExpanded && `bg-background-1 hover:bg-background-1 active:bg-background-1 ${STATE_LAYERS}`
           )}
           onClick={onToggleExpanded}
@@ -200,6 +201,7 @@ const CommitFilesList = observer(function CommitFilesList({ commit }: { commit: 
   const { translate } = useSessionMessages();
   const { projectId } = useSessionViewContext();
   const workspaceId = useWorkspaceId();
+  const workspace = useWorkspace();
   const sessionView = useWorkspaceSurface();
   const originalRef = useMemo(() => parentRefForCommit(commit), [commit]);
   const modifiedRef = useMemo(() => commitRefForCommit(commit), [commit]);
@@ -260,14 +262,15 @@ const CommitFilesList = observer(function CommitFilesList({ commit }: { commit: 
   };
 
   return (
-    <div className="pr-1 pb-1 pl-5">
+    <div className="pb-1">
       <ReadingSlot reading={files} placeholder="h-7 w-full" className="py-1" failed={() => translate('pr.filesFailed')}>
-        {(changes) => changes.length === 0 ? <div className="px-1 py-1 text-xs text-foreground-passive">{translate('pr.noFileChanges')}</div> : (
+        {(changes) => changes.length === 0 ? <div className="px-2 py-1 text-xs text-foreground-passive">{translate('pr.noFileChanges')}</div> : (
           <div className="flex flex-col gap-0.5">
             {changes.map((change) => (
               <ChangesListItem
                 key={change.path}
                 change={change}
+                rootPath={workspace.path}
                 isActive={change.path === activePath}
                 className="h-7"
                 onClick={() => openPreview(change)}

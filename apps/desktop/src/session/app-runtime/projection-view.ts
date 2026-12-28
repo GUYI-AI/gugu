@@ -1,9 +1,8 @@
 import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionInput } from '@shared/extensions/projection-protocol';
-import { ProjectionInputNotSent } from './projection-input-queue';
-import { projectionClient } from './projection-client';
+import { projectionClient, ProjectionInputNotSent } from './projection-client';
 import type { ProjectionHost } from './projection-source';
 import { installLocalTouchViewing } from './projection-local-touch';
-import { installProjectionPresentation } from './projection-presentation-view';
+import { installProjectionPresentation, type ProjectionPageCaption } from './projection-presentation-view';
 type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
 export type ProjectionViewState = 'connecting' | 'live' | 'input-paused' | 'closed';
 
@@ -14,11 +13,9 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   /** A host presentation can watch a thumbnail without admitting picture input. */
   interactive?: boolean;
   localTouchViewing?: boolean;
-  contextMenu?(point: { x: number; y: number; windowX: number; windowY: number }): void;
-  /** Shared host pictures can display App decorations; App pages may keep their own existing chrome. */
-  decorations?: boolean;
-  /** The page shows what an IME is composing as it changes (`composition` input), not only the committed text. */
-  composition?: boolean;
+  /** Shared host pictures can display decorations, with the host's page actions written by this in the viewer's language;
+   * App pages may keep their own existing chrome. */
+  decorations?: ProjectionPageCaption;
 } = {}) {
   const surface = document.createElement('div');
   surface.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;touch-action:none';
@@ -33,7 +30,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   input.autocomplete = 'off';
   input.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;resize:none';
   surface.append(image, input);
-  const presentation = options.decorations ? installProjectionPresentation(surface) : null;
+  const presentation = options.decorations ? installProjectionPresentation(surface, options.decorations) : null;
   root.append(surface);
   let frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null = null;
   let ready = false;
@@ -57,9 +54,10 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     options.error?.(error);
     if (recoveryAttempts++ < 3) void client?.reset().catch(options.error);
   };
-  const reset = () => { if (ready) void client?.reset().catch(pause); };
-  input.addEventListener('blur', reset);
-  window.addEventListener('blur', reset, { signal: lifetime.signal });
+  // Losing the focus hands the source back, with whatever keys and buttons were down there; the picture stays.
+  const letGo = () => { void client?.release().catch(pause); };
+  input.addEventListener('blur', letGo);
+  window.addEventListener('blur', letGo, { signal: lifetime.signal });
   const send = (value: ProjectionInput) => {
     const text = value.kind === 'text' ? { id: ++nextText, text: value.text, state: 'not-sent' as const } : undefined;
     if (text) pendingText.set(text.id, text);
@@ -123,11 +121,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     const at = point(event, true);
     if (at) send({ kind: 'pointer', action: 'up', button, ...at, modifiers: modifiers(event) });
   });
-  surface.addEventListener('contextmenu', event => {
-    event.preventDefault();
-    const at = options.contextMenu && point(event);
-    if (at) options.contextMenu?.({ ...at, windowX: event.clientX, windowY: event.clientY });
-  });
+  surface.addEventListener('contextmenu', event => event.preventDefault());
   surface.addEventListener('wheel', event => {
     const at = point(event);
     if (!at) return;
@@ -135,14 +129,10 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     send({ kind: 'wheel', ...at, deltaX: event.deltaX, deltaY: event.deltaY, modifiers: modifiers(event) });
   }, { passive: false });
   input.addEventListener('compositionstart', () => { composing = true; });
-  if (options.composition) input.addEventListener('compositionupdate', event => {
-    send({ kind: 'composition', text: event.data, cursor: event.data.length });
-  });
   input.addEventListener('compositionend', () => {
     composing = false;
     committed = input.value;
     if (committed) send({ kind: 'text', text: committed, source: 'ime' });
-    else if (options.composition) send({ kind: 'composition', text: '', cursor: 0 });
     input.value = '';
     setTimeout(() => { committed = null; }, 0);
   });
@@ -205,7 +195,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     setInteractive(value: boolean) {
       if (frozen || interactive === value) return;
       interactive = value; input.disabled = !ready || !interactive; surface.style.pointerEvents = value ? 'auto' : 'none';
-      if (!value) { input.blur(); reset(); }
+      if (!value) { input.blur(); letGo(); }
     },
     freeze,
     close: async () => {

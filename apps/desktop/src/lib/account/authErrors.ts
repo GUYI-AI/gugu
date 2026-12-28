@@ -9,10 +9,11 @@ import { i18n } from '@/i18n'
 import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { authSessionFailureCopy } from './authSessionFailureCopy'
 
-type AuthCopyKey = 'invalidEmail' | 'networkFailed' | 'otpInvalid' | 'rateLimited'
+type AuthCopyKey = 'emailNotAuthorized' | 'invalidEmail' | 'networkFailed' | 'otpInvalid' | 'rateLimited'
 
 function authCopy(key: AuthCopyKey): string {
   switch (key) {
+    case 'emailNotAuthorized': return i18n.t('auth.emailNotAuthorized', { ns: 'main' })
     case 'invalidEmail': return i18n.t('auth.invalidEmail', { ns: 'main' })
     case 'networkFailed': return i18n.t('auth.networkFailed', { ns: 'main' })
     case 'otpInvalid': return i18n.t('auth.otpInvalid', { ns: 'main' })
@@ -66,6 +67,9 @@ export function userVisibleAuthError(
   if (code === 'over_email_send_rate_limit' || /rate limit|too many requests/i.test(message)) {
     return authCopy('rateLimited')
   }
+
+  // Supabase's built-in sender only mails members of the project's organization: a self-hosted server without SMTP.
+  if (code === 'email_address_not_authorized') return authCopy('emailNotAuthorized')
 
   if ((code === 'validation_failed' && normalized.includes('email')) || code === 'email_address_invalid') {
     return authCopy('invalidEmail')

@@ -194,7 +194,7 @@ const InnerHeadRow = observer(function InnerHeadRow({
   const creating = useComposerVerb(chatId) === 'task';
   const newAgent = () => {
     setComposerVerb(chatId, 'task', '', { name, joinable: true });
-    showGroupOnScreen(chatId, false, windowId);
+    appState.history.step(() => showGroupOnScreen(chatId, false, windowId));
   };
   // #2600 挂了文件夹的群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
   const own = summary === null ? null : summaryLineRow(chatId, summary);

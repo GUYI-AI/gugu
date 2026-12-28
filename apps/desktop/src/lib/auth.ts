@@ -1,4 +1,5 @@
 import { dbPayload } from '@gugu/core/cloud/supabase'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import type { Session, User } from '@supabase/supabase-js'
 import { dataClient, identityDb, supabase } from './supabase'
 import { isOtpRejectedError, userVisibleAuthError } from './authErrors'
@@ -7,13 +8,13 @@ import { i18n } from '@/i18n'
 import { readDisplayIdentities } from './identityReadAdapter'
 import { loginOtpRequestKey, runLoginOtpRequest, type LoginOtpIntent, type LoginOtpMetadata } from './loginOtpTransport'
 import { signupConsentRequired, validSignupConsent } from './signupConsent'
-import { accountKindFromMetadata } from '@/features/team/accountKind'
+import { edition } from '@gugu/edition/shared'
 
 const authLog = rendererLogger('auth/otp')
 
 interface AuthUser {
   id: string
-  accountKind?: import('../session/shared/team/types').TeamAccountKind
+  accountKind?: string
   gugu_number?: number | null
   email: string
   nickname: string
@@ -22,7 +23,7 @@ interface AuthUser {
   onboardedAt?: string | null
 }
 
-interface AuthResult {
+export interface AuthResult {
   success: boolean
   userId?: string
   session?: Session
@@ -31,7 +32,16 @@ interface AuthResult {
   otpRejected?: boolean
 }
 
-type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' }
+export type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' | 'signup_refused' }
+/** The server takes no new account for this address: sign-up is off, or its sign-up hook turned it away. No code was
+ *  sent. A hook's words are the administrator's own, shown as written. */
+function signupRefusal(detail: { code?: string; message?: string } | undefined, status: number | undefined): string | undefined {
+  if (detail?.code === 'signup_disabled') return i18n.t('auth.signupClosed', { ns: 'main' })
+  // GoTrue reports a hook's error with no code of its own.
+  const fromHook = detail?.code === 'unknown' && status !== undefined && status >= 400 && status < 500 && status !== 429
+  return fromHook ? detail.message : undefined
+}
+
 function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: LoginOtpIntent): LoginOtpResult {
   const detail = error as { status?: number; code?: string; message?: string } | undefined
   const status = metadata.status ?? detail?.status
@@ -44,6 +54,8 @@ function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: Lo
   const cause = metadata.networkError ?? (status !== undefined && status !== detail?.status
     ? { status, code: detail?.code, message: detail?.message ?? String(error) } : error)
   const needsConsent = signupConsentRequired(error, status)
+  const refused = signupRefusal(detail, status)
+  if (refused) return { success: false, error: refused, reason: 'signup_refused', status, code: detail!.code }
   return {
     success: false,
     error: needsConsent ? i18n.t('auth.signup.consentRequired', { ns: 'main' })
@@ -75,9 +87,9 @@ export async function hydrateIdentityAuthUser(user: User, signal: AbortSignal): 
   if (!identityUser) return null
   return {
     id: user.id,
-    accountKind: accountKindFromMetadata(user.app_metadata),
+    accountKind: edition.accountKind(user.app_metadata),
     gugu_number: identityUser.gugu_number,
-    email: user.email ?? '',
+    email: accountEmail(user.email),
     nickname: identityUser.display_name,
     avatarUrl: identityUser.avatar ?? undefined,
     bio: identityUser.bio,

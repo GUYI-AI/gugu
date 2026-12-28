@@ -92,7 +92,6 @@ export const agentAuthDescriptorSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-export type AgentAuthMethod = z.infer<typeof authMethodSchema>;
 export type AgentAuthDescriptor = z.infer<typeof agentAuthDescriptorSchema>;
 
 export const agentAuthStatusSchema = z.discriminatedUnion('kind', [

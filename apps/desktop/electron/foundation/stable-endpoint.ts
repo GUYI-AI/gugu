@@ -11,10 +11,12 @@
  *  · 令牌:发出去的那些同样落盘(0600),新进程把它们原样认回来,❌ 重新随机。
  * 数据目录本身 0700、只归这个账号(server-permissions.ts),令牌与登录态同一个待遇。
  */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { Server } from 'node:net';
 import path from 'node:path';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 export type EndpointLog = {
   info: (message: string, fields?: Record<string, unknown>) => void;
@@ -48,6 +50,15 @@ export class PrivateJsonFile<T> {
   }
 }
 
+/** The secret a host's loopback keys come from, the same after a restart. Not kept without a store, or on a full disk. */
+export function storedSecret(store: PrivateJsonFile<{ secret?: string }> | undefined): string {
+  const stored = store?.read()?.secret;
+  if (typeof stored === 'string' && /^[0-9a-f-]{72}$/i.test(stored)) return stored;
+  const secret = randomUUID() + randomUUID();
+  store?.write({ secret });
+  return secret;
+}
+
 const ENDPOINTS_FILE = 'endpoints.json';
 
 type EndpointRecord = { ports?: Record<string, number> };
@@ -56,7 +67,7 @@ type EndpointRecord = { ports?: Record<string, number> };
 export class EndpointPorts {
   private readonly store: PrivateJsonFile<EndpointRecord>;
   constructor(dataDir: string) {
-    this.store = new PrivateJsonFile(path.join(dataDir, ENDPOINTS_FILE));
+    this.store = new PrivateJsonFile(dataPath(dataDir, ENDPOINTS_FILE));
   }
 
   get(name: string): number | null {

@@ -55,4 +55,15 @@ describe('provider errors at session start', () => {
     if (!result.success) expect(result.error.type).toBe('auth_required');
     await rt.dispose();
   });
+
+  it('takes Codex\'s 401 on finding the account\'s workspace as a sign-in to renew, not as an engine that did not start', async () => {
+    const h = makeAcpHarness();
+    const rt = new AcpRuntime(h.deps);
+    h.agent.newSession.mockRejectedValueOnce({ code: -32603, message: 'workspace routing discovery unauthorized (401)' });
+
+    const result = await rt.startSession(makeStartInput({ sessionId: 'conv-refused-auth' }));
+
+    expect(result).toMatchObject({ success: false, error: { type: 'auth_required' } });
+    await rt.dispose();
+  });
 });

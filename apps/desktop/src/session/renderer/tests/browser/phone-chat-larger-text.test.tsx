@@ -47,7 +47,7 @@ it.each([1, 1.25, 1.5, 2])('at %sx system text nothing in the phone chat is cut 
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
     {HOOKS.map(name => <MessageBubble key={name} msg={message({ id: name, is_mine: false, sender_user_id: null as unknown as string, content: 'Done.', via_webhook: 'hook', via_webhook_name: name })}
       compactMobile isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)}
-    <ChatBottomDock reserve={false} running above={<RunningTokenBar previewChatId={null} tokens={[{ id: 'lead', name: LEAD, avatarUrl: null, avatarSeed: 'lead', stateKey: 'running', toolCount: 0, lastActiveAt: null }]} />}>
+    <ChatBottomDock reserve={false} running above={<RunningTokenBar previewChatId={null} tokens={[{ id: 'lead', name: LEAD, avatarUrl: null, avatarSeed: 'lead' }]} />}>
       <ChatMessageComposer chatId={`text-${scale}`} currentUserId="owner" isGroupChat groupMembers={[{ id: 'lead', name: LEAD, type: 'agent' }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
     </ChatBottomDock>
   </LocalizationProvider></ThemeProvider>)
@@ -311,7 +311,7 @@ it.each([
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
-    <ChatBottomDock reserve={false} running above={<RunningTokenBar previewChatId={null} tokens={[{ id: 'queue', name: queued, avatarUrl: null, avatarSeed: 'queue', stateKey: 'running', toolCount: 0, lastActiveAt: null }]} />}>
+    <ChatBottomDock reserve={false} running above={<RunningTokenBar previewChatId={null} tokens={[{ id: 'queue', name: queued, avatarUrl: null, avatarSeed: 'queue' }]} />}>
       <ChatMessageComposer chatId={label} currentUserId="owner" isGroupChat groupMembers={[{ id: 'lead', name, type: 'agent', ownerDisplayName: owner }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
     </ChatBottomDock>
   </LocalizationProvider></ThemeProvider>)

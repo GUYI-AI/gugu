@@ -4,18 +4,19 @@ import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { registerCodeEditorHistory } from '@renderer/lib/editor/activeCodeEditor';
 import type { DiffSideState, DiffViewState } from '@renderer/lib/editor/diff-view-state';
 import type { TextModel } from '@renderer/lib/text-model/text-model';
-import { codeEditorExtensions } from './code-editor';
+import { codeEditorExtensions, type CodePhrases } from './code-editor';
 import { codeTheme } from './theme';
 import { bindModel } from './model-binding';
 import { diffOverview } from './diff-overview';
 
-export function createDiffController({ parent, original, modified, style, language, dark, saved, save }: {
+export function createDiffController({ parent, original, modified, style, language, dark, phrases, saved, save }: {
   parent: HTMLElement;
   original: TextModel;
   modified: TextModel;
   style: 'split' | 'unified';
   language: Extension;
   dark: boolean;
+  phrases?: CodePhrases;
   saved: DiffViewState | undefined;
   save: () => void;
 }) {
@@ -29,7 +30,8 @@ export function createDiffController({ parent, original, modified, style, langua
       { key: 'Alt-F5', run: goToNextChunk }, { key: 'Alt-Shift-F5', run: goToPreviousChunk },
     ]),
     lineNumbers(), overview ? diffOverview : [],
-    codeEditorExtensions({ model, language, theme: theme.of(codeTheme(dark)), editable }),
+    EditorView.editorAttributes.of(() => ({ class: original.doc.length > 0 && modified.doc.length > 0 ? '' : 'cm-one-sided' })),
+    codeEditorExtensions({ model, language, theme: theme.of(codeTheme(dark)), editable, phrases }),
   ];
   const config = (model: TextModel, editable: boolean, overview: boolean) => ({
     doc: model.doc, extensions: extensions(model, editable, overview),

@@ -1,3 +1,4 @@
+import { contactAliases } from '../../lib/contactsReplicas'
 import type { PromptLinkResolver, DraftLinkName } from '@gugu/session-ui/react/components'
 import { idPrefixMatches, uuidPrefixRange } from '@gugu/core/shared/idPrefix'
 import { parseShortRef } from '@gugu/core/shared/ui/guguLink'
@@ -26,13 +27,13 @@ function chatName(chat: ChatItem | null, getStore: ReadChatStore): DraftLinkName
   if (!chat || chat.status !== 'active') return null
   const peer = chat.peer_user_id ? getStore().identitiesById[chat.peer_user_id] : undefined
   const mark = chat.kind === 'group' || chat.kind === 'topic' ? chat.kind : peer?.type === 'agent' ? 'agent' : 'person'
-  return { name: mark === 'group' || mark === 'topic' ? chat.name : peer?.display_name ?? chat.name, mark }
+  return { name: mark === 'group' || mark === 'topic' ? chat.name : chat.peer_alias?.trim() || (peer?.display_name ?? chat.name), mark }
 }
 
 function messageName(row: MessageItem | null, chatId: string, getStore: ReadChatStore): string | null {
   if (!row || row.chat_id !== chatId || row.retracted_at) return null
   const identities = getStore().identitiesById
-  return linkPillMessageName(row, i18n.getFixedT(null, 'messaging'), linkPillMessageSender(identities[row.sender_user_id ?? '']))
+  return linkPillMessageName(row, i18n.getFixedT(null, 'messaging'), linkPillMessageSender(identities[row.sender_user_id ?? ''], contactAliases.peekValue()?.[row.sender_user_id ?? '']))
 }
 
 function sessionName(sessionId: string, href: string): string | null | undefined {

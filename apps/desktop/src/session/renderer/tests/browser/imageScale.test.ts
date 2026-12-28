@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { imageCommandHandlers, imagePreview, imageSize, scaleImage } from '@/lib/imagePreview'
+import { imageCommandHandlers, imagePreview, imageSize, markAiPicture, scaleImage } from '@/lib/imagePreview'
+import { aiImageMark } from '../../../../../shared/ai-image-mark'
 
 async function picture(width: number, height: number, type = 'image/png'): Promise<Blob> {
   const canvas = new OffscreenCanvas(width, height)
@@ -53,6 +54,38 @@ describe('scaleImage: the one image scaler for the renderer and for Electron mai
 
   it('rejects bytes it cannot decode', async () => {
     await expect(imageCommandHandlers.scale({ bytes: new Uint8Array([1, 2, 3]), contentType: 'image/jpeg', fit: 'width', max: 560, type: 'image/webp' })).rejects.toThrow()
+  })
+})
+
+describe('markAiPicture: the AI-generated label on a picture the desktop made', () => {
+  for (const type of ['image/png', 'image/jpeg', 'image/webp']) {
+    it(`draws the words in the lower right corner of a ${type}, same size and format, nowhere else`, async () => {
+      const marked = await markAiPicture(await picture(1024, 768, type))
+      expect(marked.type).toBe(type)
+      const bitmap = await createImageBitmap(marked), canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext('2d')!
+      context.drawImage(bitmap, 0, 0); bitmap.close()
+      expect([canvas.width, canvas.height]).toEqual([1024, 768])
+      const { plate } = aiImageMark(1024, 768)
+      const red = (x: number, y: number) => context.getImageData(x, y, 1, 1).data[0]!
+      // The fill is #cc3333: the dark plate dims it, the white words lift its green, the rest of the picture keeps it.
+      expect(red(10, 10)).toBeGreaterThan(190)
+      expect(red(1022, 766)).toBeGreaterThan(190)
+      const inside = context.getImageData(Math.ceil(plate.x), Math.ceil(plate.y), Math.floor(plate.width) - 1, Math.floor(plate.height) - 1).data
+      let white = 0, dimmed = 0
+      for (let i = 0; i < inside.length; i += 4) {
+        if (inside[i + 1]! > 220) white++
+        else if (inside[i]! < 140) dimmed++
+      }
+      expect(white).toBeGreaterThan(200)
+      expect(dimmed).toBeGreaterThan(1000)
+    })
+  }
+
+  it('answers main\'s `images` command, and rejects bytes it cannot decode', async () => {
+    const bytes = new Uint8Array(await (await picture(640, 480)).arrayBuffer())
+    const answer = await imageCommandHandlers.mark({ bytes, contentType: 'image/png' })
+    expect(await sizeOf(new Blob([answer.bytes], { type: 'image/png' }))).toEqual([640, 480])
+    await expect(imageCommandHandlers.mark({ bytes: new Uint8Array([1, 2, 3]), contentType: 'image/png' })).rejects.toThrow()
   })
 })
 

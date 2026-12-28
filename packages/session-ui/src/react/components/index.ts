@@ -6,6 +6,8 @@ export {
   ComposerModelMenu,
   modelMatchesSearch,
   resolveComposerModelPanel,
+  composerModelTriggerLabel,
+  composerTriggerEffort,
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   attachmentPreviewKind,
   formatAttachmentSize,
@@ -63,7 +65,6 @@ export type {
   ComposerPermissionRequest,
   ComposerPermissionOption,
 } from './chat-composer/approval-card';
-export { ConfirmationDialog, type ConfirmationDialogProps } from './confirmation-dialog';
 export { AttachmentViewerDialog, type AttachmentViewerDialogProps } from './attachment-viewer';
 export { ComboboxPopover, type ComboboxPopoverProps } from './combobox-popover';
 export { UpdateCard, type UpdateCardProps, type UpdateStatus } from './update-card/update-card';

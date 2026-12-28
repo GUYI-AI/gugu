@@ -56,6 +56,8 @@ export type RenderMentionIcon = (attrs: {
   name?: string;
   role?: MentionRole | null;
   engine?: string | null;
+  /** The box it is drawn in: 14 in a pill (the default), 20 in a menu row's icon slot. */
+  size?: number;
 }) => ReactNode | null;
 
 // ── Context mention provider ──────────────────────────────────────────────────
@@ -159,10 +161,6 @@ export interface PromptEditorRef {
   isComposing(): boolean;
   /** Imperatively insert a mention node at the current cursor position. */
   insertMention(item: MentionItem, options?: { keepSelection?: boolean }): void;
-  /** Ensure a mention node exists at the start of the editor, replacing duplicates. */
-  prependMention(item: MentionItem): void;
-  /** Remove all mention nodes with the given id. */
-  removeMention(id: string): void;
   /** Update the pending state for mention nodes with the given id. */
   setMentionPending(id: string, pending: boolean): void;
   /** The inline images in the document, in order (their attachment ids). */

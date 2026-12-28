@@ -86,6 +86,12 @@ export function turnAnchor(turn: Pick<TranscriptTurn, 'items'>): string | null {
   return first?.revertAnchor ?? null;
 }
 
+// @@@command-completion - the reducer creates the completion row on the turn it updates. Its synthetic
+// id names no separate tool invocation in that turn's record. Only the launch has a call to look up.
+export function recordCallId(item: { kind?: string; toolCallId?: unknown }): string | undefined {
+  return item.kind !== 'background-command-done-tool-call' && typeof item.toolCallId === 'string' ? item.toolCallId : undefined;
+}
+
 const ownIdsOf = new WeakMap<TranscriptTurn, readonly string[]>();
 
 /**
@@ -98,7 +104,8 @@ export function ownIds(turn: TranscriptTurn): readonly string[] {
   if (!ids) {
     const found = new Set<string>();
     const visit = (item: { kind?: string; id?: string; role?: string; _meta?: Record<string, unknown>; toolCallId?: string; compactionId?: string; children?: unknown[] }) => {
-      if (item.toolCallId && item.kind !== 'background-command-done-tool-call') found.add(`tool:${item.toolCallId}`);
+      const call = recordCallId(item);
+      if (call) found.add(`tool:${call}`);
       if (item.kind === 'compaction' && item.compactionId) found.add(`compaction:${item.compactionId}`);
       const own = ownMessageId(item);
       if (own) found.add(`message:${own}`);
@@ -119,7 +126,8 @@ export function ownIds(turn: TranscriptTurn): readonly string[] {
 export function identityKeys(turn: Pick<TranscriptTurn, 'items'>): Set<string> {
   const keys = new Set<string>();
   const visit = (item: { kind?: string; id?: string; role?: string; _meta?: Record<string, unknown>; toolCallId?: string; compactionId?: string; children?: unknown[] }) => {
-    if (item.toolCallId) keys.add(`tool:${item.toolCallId}`);
+    const call = recordCallId(item);
+    if (call) keys.add(`tool:${call}`);
     if (item.kind === 'compaction' && item.compactionId) keys.add(`compaction:${item.compactionId}`);
     if ((item.kind === 'message' || item.kind === 'thinking') && item.id) {
       // The turn id in an item id differs between the runtime and a record; the agent's message id does not.

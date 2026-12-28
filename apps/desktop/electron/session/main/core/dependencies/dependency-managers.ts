@@ -113,6 +113,8 @@ export async function cleanupOldManagedAgentVersionsAtLaunch(): Promise<void> {
     }
   }
   if (!targets.size) return;
+  // People wait for the first look at the agents. Both start programs, which Windows may hold for long.
+  await offeredAgentsInventoried;
   // One tmux reading for the whole launch (@@@unregistered-transition).
   const removeUnregistered = await launchMayRemoveUnregistered();
   for (const target of targets.values()) await cleanupOldManagedAgentVersions(target, 'launch', removeUnregistered);

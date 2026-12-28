@@ -35,8 +35,8 @@ export interface SessionCapabilityBundle {
   /** #6387 Skills installed extensions bring to this session. */
   extensionSkills?: readonly ExtensionSkill[];
   /**
-   * Who the agent is and its groups' rules, read at this start (`sessionContextOf`), for a harness that has no
-   * SessionStart hook to read it itself (`SESSION_CONTEXT_AT_OPEN`). Absent for every other harness: they run the hook.
+   * Who the agent is, its expert and its groups' rules, read at this start (`sessionContextOf`), for a harness that
+   * takes it in its system prompt (`SESSION_CONTEXT_IN_SYSTEM_PROMPT`). Absent for every other harness.
    */
   sessionContext?: string;
   env: Readonly<Record<string, string | undefined>>;

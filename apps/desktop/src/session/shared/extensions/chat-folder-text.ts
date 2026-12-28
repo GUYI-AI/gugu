@@ -50,14 +50,14 @@ export async function readChatFolderTextWith(platform: ChatFolderReadPlatform, r
 /**
  * @@@document-read-once - a document's text is asked for once, never retried: its readers (an App's page, App download,
  * the 「今天」 page, a preview) cannot say "retrying", so a failure is said at once and a slow answer is waited for. One
- * ask may take this long: the function gives the document service 35 s (gugu-supabase attachments `documentNow`), and
+ * ask may take this long: the function gives the document service 35 s (gugu-backend attachments `documentNow`), and
  * this leaves it room to answer. The longest a reader waits.
  */
 const DOCUMENT_READ_DEADLINE_MS = 40_000;
 
 /**
  * A file-download answer that is not `ready`, said as the status the readers already decide by. The function answers
- * these with HTTP 200 (gugu-supabase file_transfer_download_as). `gone`: deleted, or not this reader's to see (an item
+ * these with HTTP 200 (gugu-backend file_transfer_download_as). `gone`: deleted, or not this reader's to see (an item
  * reference never says which); `denied`: a member refused the message (#710). `missing` and `expired` cannot happen to a
  * text document (it holds no object); if they do, there is no text to read: not there, as `gone`. Any other (`pending`
  * is a device-kept file's) is no status: a failure, said as such.

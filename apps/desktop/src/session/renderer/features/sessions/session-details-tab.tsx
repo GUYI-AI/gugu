@@ -1,6 +1,8 @@
 import { observer } from 'mobx-react-lite';
 import { lazy, Suspense } from 'react';
 import { Info } from '@/lib/icons';
+import { createInstructionsNav } from '@/components/agentsettings/instructionsNav';
+import { i18n } from '@/i18n/runtime';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { TabResource } from '../tabs/core/tab-provider';
 import { createTabProvider } from '../tabs/core/tab-provider-registry';
@@ -13,7 +15,11 @@ const detailsMark = (sessionId: string) => <Suspense fallback={<Info size={14} /
 
 type SessionDetailsState = { sessionId: string };
 export class SessionDetailsResource implements TabResource {
+  /** The 指令 page open in this tab, if any. */
+  readonly instructions = createInstructionsNav();
   constructor(readonly state: SessionDetailsState) {}
+  /** Text not saved yet: the tab stays mounted while another is in front. */
+  get holdsUnsaved(): boolean { return this.instructions.holds(); }
   dispose() {}
 }
 
@@ -26,6 +32,7 @@ export const sessionDetailsTabProvider = createTabProvider<'session-details', Se
   resourceKey: () => 'session-details',
   isPersistent: () => false,
   initialize: (entry) => new SessionDetailsResource(entry.state),
+  onBeforeClose: (_entry, resource) => resource.instructions.mayLeave((key) => i18n.t(key, { ns: 'agents' })),
   dispose: (_entry, resource) => resource.dispose(),
   TabBarItem: observer(function SessionDetailsTabItem({ tab, host, ctx }) {
     const { translate } = useSessionMessages();

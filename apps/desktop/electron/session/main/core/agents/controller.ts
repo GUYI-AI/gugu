@@ -18,6 +18,7 @@ import { hostDependencyStore } from '../dependencies/host-dependency-store';
 import { providerOverrideSettings } from '../settings/provider-settings-service';
 import {
   buildAgentIconMap,
+  buildAgentMetadataList,
   buildManagementAgentPayloads,
   buildAgentPayload,
   buildAgentPayloads,
@@ -30,6 +31,10 @@ import { lookupHarnessModelCatalog, probeHarnessModelCatalog } from './harness-m
 import { wireHarnessModelCatalog } from './harness-model-catalog-wiring';
 import { cancelAgentInstall, installAgent, updateAgent } from './agent-installs';
 import { managedVersionActions } from './managed-versions-controller';
+import { readInstructionFiles, writeInstructionFile } from './instruction-files';
+import { pushInstructionsToSession } from '../sessions/instructions-push';
+import { log } from '@main/lib/logger';
+import { instructionsInEffect, readAgentInstructions, writeAgentInstructions } from '@gugu/core/local/agent/agentInstructions';
 
 /** Enrich a manager HostDependency snapshot with latestVersion/updateAvailable from the coordinator. */
 const enrichHostDep = (
@@ -63,6 +68,9 @@ export const agentsController = createRPCController({
     await ensureAgentDependenciesProbed(mgr);
     return buildAgentPayloads(mgr.platform, mgr, enrichHostDep);
   },
+
+  /** The agents offered and what each can do, without looking for their CLIs: whether one is installed is `list`'s. */
+  listOffered: async () => buildAgentMetadataList(),
 
   /** 全量图标表 —— 每个注册过的家都有一份,与上架闸无关(见 buildAgentIconMap)。 */
   listIcons: async () => buildAgentIconMap(),
@@ -126,16 +134,7 @@ export const agentsController = createRPCController({
   cancelInstall: cancelAgentInstall,
   update: updateAgent,
 
-  uninstall: async (id: AgentProviderId, method?: InstallMethod) => {
-    const mgr = await getDependencyManager();
-    const result = await mgr.uninstall(id, method);
-    if (!result.success) return result;
-    const previous = await hostDependencyStore.getSelection('local', id);
-    await hostDependencyStore.setSelection('local', id,
-      previous?.registry ? { kind: 'auto', registry: previous.registry } : null);
-    await mgr.probe(id);
-    return result;
-  },
+  uninstall: async (id: AgentProviderId, method?: InstallMethod) => (await getDependencyManager()).uninstall(id, method),
 
   // ── Settings ─────────────────────────────────────────────────────────────────
 
@@ -239,6 +238,22 @@ export const agentsController = createRPCController({
       ? await (await import('./codex-subscription-catalog')).readCodexModelCatalog(options, false)
       : await lookupHarnessModelCatalog(id, options);
     return { ...lookup, gugu } satisfies AgentModelCatalogAnswer;
+  },
+  /** The instruction files the engine reads by itself, in a project folder and its home (agent settings, read only). */
+  instructionFiles: (agentUserId: string) => readInstructionFiles(agentUserId),
+  writeInstructionFile: (agentUserId: string, path: string, text: string, from: string) => writeInstructionFile(agentUserId, path, text, from),
+  /** The agent's own instructions, in its file on this machine, and whether a session of it holds them as they are. */
+  readInstructions: async (agentUserId: string) => {
+    const now = await readAgentInstructions(agentUserId);
+    return { ...now, inEffect: instructionsInEffect(agentUserId, now) };
+  },
+  /** Writes them when the file is still at `from` (the hash read); a change made in between answers its text instead. */
+  writeInstructions: async (agentUserId: string, text: string, from: string) => {
+    const result = await writeAgentInstructions(agentUserId, text, from);
+    // Handed to its live session for the next turn; the save does not wait for it.
+    if (result.ok) void pushInstructionsToSession(agentUserId).catch((error: unknown) =>
+      log.error('Owner instructions: not handed to the session', { agentUserId, error }));
+    return result;
   },
   /** Disposable target read: it never replaces the default-model catalog/cache. */
   targetModelCatalog: async (id: string, leg: SessionpageLeg, model: string) => {

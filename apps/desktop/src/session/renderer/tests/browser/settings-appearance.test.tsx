@@ -76,9 +76,8 @@ it.each([
     await userEvent.hover(pane.querySelector<HTMLElement>('.gg-pane-title')!)
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     await paint()
-    const role = mobile ? 'tablist' : 'radiogroup'
     const label = (key: string) => i18n.t(`settings.general.${key}`, { ns: 'main' })
-    const appearance = controls(pane, role, label('theme'))!
+    const appearance = controls(pane, 'tablist', label('theme'))!
     const options = [...appearance.querySelectorAll<HTMLButtonElement>('button')]
     expect(options.map(button => button.textContent)).toEqual(['light', 'dark', 'system'].map(label))
     const geometry = options.map(button => {

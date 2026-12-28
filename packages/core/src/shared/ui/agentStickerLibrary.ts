@@ -73,12 +73,33 @@ export async function readAgentSticker(rpc: StickerRpc, name: string): Promise<F
   return new File([bytes], mime === 'image/png' ? 'sticker.png' : 'sticker.webp', { type: mime })
 }
 
+// message_send's optional sticker and file fields: off unless the call gives them a value. Two are not: whisper false
+// publishes a reply to a whisper, and folder "" is the top folder; leaving either out means something else.
+const SEND_OPTIONS = ['sticker_name', 'sticker_id', 'sticker_format', 'reuse_sticker_from', 'file', 'file_path', 'files', 'file_name', 'mime_type', 'stamp', 'temporary', 'read_only']
+const blank = (value: unknown): boolean => value === undefined || value === null || value === false || (typeof value === 'string' && !value.trim()) ||
+  (Array.isArray(value) && value.every(blank)) || (typeof value === 'object' && !Array.isArray(value) && Object.values(value as ObjectRow).every(blank))
+
+/**
+ * @@@unset-send-options - some models fill every optional field of message_send with "", false or empty file rows
+ * (gugu-dev#3034). Those fields were never given: drop them before the call is routed, so they cannot turn a text reply
+ * into a refused sticker or file send. For the same reason no option's schema demands a non-empty value: a model that
+ * fills every field writes "x" where "" is refused (sticker_name and reuse_sticker_from had minLength 1).
+ * to_user_ids [] (addresses no one), whisper false and folder "" mean something, and stay.
+ */
+/** Whether a message_send option carries a value: "", false, null and empty file rows do not. */
+export const givenSendOption = (value: unknown): boolean => !blank(value)
+
+export function withoutUnsetSendOptions(args: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(args).filter(([key, value]) => !SEND_OPTIONS.includes(key) || !blank(value)))
+}
+
 export function stickerNameForSend(args: Record<string, unknown>) {
   if (args.sticker_id !== undefined || args.sticker_format !== undefined) throw new Error('message_send: built-in stickers are no longer available')
   if (args.sticker_name === undefined) return undefined
   if (!stickerLabel(args.sticker_name)) throw new Error('message_send: use a saved sticker name')
-  if (args.whisper === true || ['reuse_sticker_from', 'file', 'file_path', 'files', 'file_name', 'mime_type', 'folder', 'stamp', 'temporary', 'read_only'].some(key => args[key] !== undefined)) {
-    throw new Error('message_send: use sticker_name by itself as an ordinary group image, without whisper or file options')
+  const others = ['reuse_sticker_from', 'file', 'file_path', 'files', 'file_name', 'mime_type', 'folder', 'stamp', 'temporary', 'read_only', 'whisper'].filter(key => givenSendOption(args[key]))
+  if (others.length) {
+    throw new Error(`message_send: sticker_name sends one saved sticker by itself, but this call also gave ${others.join(', ')}. To send text, leave out sticker_name and ${others.join(', ')}; to send the sticker, give only chat_id and sticker_name. Nothing was sent.`)
   }
   return args.sticker_name
 }

@@ -3,7 +3,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 // Relative, not `@gugu/core`: the Hermes adapter runs this file under plain node, where only relative imports resolve.
 import { STORED_PICTURE_SIZES } from '../../../core/src/shared/ui/fileLinkLines.ts';
 import type { TurnAnnotation } from './models/turn-annotations';
-import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
+import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
 
 /**
  * The text an agent records for a prompt: its text blocks (resources as their text) joined by line, as Hermes submits it
@@ -22,7 +22,7 @@ export function nativePromptText(blocks: unknown): { text: string; images: { dat
   return { text: texts.join('\n'), images };
 }
 
-export { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent };
+export { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, TURN_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent };
 
 /**
  * A recorded user message's `_meta` key: the digest of its text as the record holds it, taken before the session context

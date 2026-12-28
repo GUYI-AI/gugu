@@ -74,6 +74,15 @@ afterEach(async () => {
 })
 
 describe('useGroupMentionProvider', () => {
+  it('finds a member by my alias and still writes their own name', async () => {
+    await render()
+    const { mentionProvider, members, pickOf } = getProvider()
+    const [item] = await mentionProvider.search('pil')
+    expect([item!.id, item!.label, item!.name]).toEqual(['person', 'Alice', 'Alice'])
+    expect(members.find((member) => member.id === 'person')?.alias).toBe('Pilot')
+    expect(pickOf(item!)).toEqual({ userId: 'person', displayName: 'Alice' })
+  })
+
   it('offers the same pinyin matches from full-width keyboards without outranking an exact name', async () => {
     await render({ groupMembers: [
       { id: 'zhang', name: '张三', type: 'human' },
@@ -108,7 +117,6 @@ describe('useGroupMentionProvider', () => {
     queryClient.clear()
     const read = vi.spyOn(contactsService, 'getContactAliases').mockReturnValue(new Promise(() => {}))
     await render()
-    expect(read).not.toHaveBeenCalled()
     expect((await getProvider().mentionProvider.search('Ali')).map(item => item.id)).toEqual(['person'])
     await getProvider().mentionProvider.search('')
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1))

@@ -30,6 +30,8 @@ import {
   APP_LISTED_SESSION_METHOD,
   APP_FOLDER_TERMINAL_OFFER_METHOD,
   APP_MEMBER_FACES_METHOD,
+  APP_OPEN_IN_MENU_METHOD,
+  APP_REMEMBER_OPEN_IN_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
   APP_CHOOSE_CREDENTIAL_METHOD,
   APP_APPROVE_SCRIPTS_METHOD,
@@ -236,6 +238,12 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     const { resyncInstalledAppTabs } = await import('./register-app-tabs');
     await resyncInstalledAppTabs();
     return { ok: true };
+  },
+  [APP_OPEN_IN_MENU_METHOD]: async () => (await import('@renderer/lib/ipc')).rpc.app.openInMenu(),
+  [APP_REMEMBER_OPEN_IN_METHOD]: async (app: unknown) => {
+    const { isValidOpenInAppId } = await import('@shared/openInApps');
+    if (!isValidOpenInAppId(app)) throw new Error('Unknown Open in program');
+    await (await import('@renderer/lib/ipc')).rpc.app.rememberOpenIn(app);
   },
   /** Members' faces (`lib/memberFaces.ts`). Imported when asked, as above. */
   [APP_MEMBER_FACES_METHOD]: async (params: unknown): Promise<Record<string, string>> => {

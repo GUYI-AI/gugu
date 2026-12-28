@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ToolNode, TranscriptItem, TranscriptTurn } from '../acp/client';
-import { projectMessagePreview } from './message-preview';
+import { previewActivityLine, projectMessagePreview } from './message-preview';
 
 function envelope(chat: string, body = 'hi', msg = 'msg:1'): string {
   return [
@@ -47,15 +47,6 @@ function turn(id: number, items: TranscriptItem[], done = true): TranscriptTurn 
 }
 
 describe('预览投影', () => {
-  it('只说了 [NO_REPLY] 的回合不往群里推那一声;带正文的照推', () => {
-    const { entries } = projectMessagePreview([
-      turn(1, [user(envelope('111')), said('[NO_REPLY][NO_REPLY]')]),
-      turn(2, [user(envelope('111', 'hi', 'msg:2')), said('[NO_REPLY] 不过补充一句')]),
-      turn(3, [user(envelope('111', 'hi', 'msg:3')), said('[NO_RE')], false),
-    ]);
-    expect(entries.filter((entry) => entry.kind === 'text').map((entry) => entry.kind === 'text' && entry.text)).toEqual(['[NO_REPLY] 不过补充一句']);
-  });
-
   it('出正文与工具类别;thinking 原文、工具参数与输出一个字都不出', () => {
     const preview = projectMessagePreview([
       turn(1, [user(envelope('207974')), think('我在想 owner 的密码'), tool('read-tool-call'), tool('read-tool-call'), said('读完了,开始改')]),
@@ -196,7 +187,7 @@ describe('预览投影', () => {
     ]);
   });
 
-  it('多行长话:压成一段、只留尾部,卡片看到的一定是最近那几句', () => {
+  it('多行长话:只留尾部,卡片看到的一定是最近那几句', () => {
     const input = user(envelope('207974'));
     const long = `- 第一步读完了代码
 - 第二步${'改了很多东西'.repeat(20)}
@@ -206,9 +197,30 @@ describe('预览投影', () => {
     expect(entry).toMatchObject({ kind: 'text', truncated: true });
     if (entry?.kind !== 'text') throw new Error('expected text');
     expect(entry.text.endsWith('最后:测试全绿,准备提交')).toBe(true);
-    expect(entry.text).not.toMatch(/\n/);
     expect(entry.text.length).toBeLessThanOrEqual(70);
   });
+});
+
+it('says how the last turn failed without the page addressed to the person’s account', () => {
+  const failed = { kind: 'error', reason: 'prompt_failed', detail: 'Verify your account to continue.' } as const;
+  const outcome = { ...failed, helpLink: { label: 'Verify your account', url: 'https://accounts.google.com/?plt=fixture' } };
+  expect(projectMessagePreview([{ ...turn(1, [user(envelope('111'))]), outcome }]).ended).toEqual(failed);
+});
+
+it('keeps the line breaks of a reply and reopens a code block the tail cuts into', () => {
+  const entry = (text: string) => projectMessagePreview([turn(1, [user(envelope('207974')), said(text)])]).entries[1];
+  expect(entry('## 结论\n\n| 门店 |  跌幅 |\n')).toMatchObject({ text: '## 结论\n\n| 门店 | 跌幅 |' });
+  const code = 'select *\n'.repeat(20);
+  expect(entry(`~~~~sql\n${code}~~~~\n查完了`)).toMatchObject({ text: expect.stringMatching(/^~~~~\n[\s\S]*\n~~~~\n查完了$/) });
+  expect(entry(`\`\`\`\n${code}\`\`\`\n${'好'.repeat(80)}`)).toMatchObject({ text: '好'.repeat(70) });
+});
+
+it('takes link and picture addresses out before the cut, outside code', () => {
+  const entry = (text: string) => projectMessagePreview([turn(1, [user(envelope('207974')), said(text)])]).entries[1];
+  const address = `https://example.test/${'segment/'.repeat(12)}chart.png`;
+  expect(entry(`![三季度复购率](${address})`)).toMatchObject({ text: '![]()', truncated: false });
+  expect(entry(`见[报告](${address})和 \`rows[0](x)\``)).toMatchObject({ text: '见[报告]()和 `rows[0](x)`' });
+  expect(entry(`[${'长'.repeat(80)}](${address}) 好了`)).toMatchObject({ text: `${'长'.repeat(64)} 好了` });
 });
 
 it('starts the 70-unit message tail on a whole character', () => {
@@ -217,4 +229,17 @@ it('starts the 70-unit message tail on a whole character', () => {
   expect(entry('前🌿' + tail)).toMatchObject({ text: tail, truncated: true });
   expect(entry('🌿' + tail.slice(1))).toMatchObject({ text: '🌿' + tail.slice(1), truncated: false });
   expect(entry('前前' + tail)).toMatchObject({ text: '前' + tail, truncated: true });
+});
+
+it('卡片顶行的时间是 agent 最近一次动静,不是回合开头,也不算别人发来的输入', () => {
+  const at = (item: TranscriptItem, clock: Record<string, number>) => ({ ...item, ...clock }) as TranscriptItem;
+  const running = { ...turn(1, [
+    at(user(envelope('111')), { at: 900 }),
+    at(said('开工'), { at: 200 }),
+    at(tool('execute-tool-call'), { at: 300, completedAt: 500 }),
+  ], false), startedAt: 100 } as TranscriptTurn;
+  expect(previewActivityLine({ turns: [running], recentActions: ['Bash'], lastActionAt: 300 })).toEqual({ toolCalls: 1, activeAt: 500 });
+  // A subagent's call is in no turn's items; the record still times it.
+  expect(previewActivityLine({ turns: [running], recentActions: ['Bash', 'Read'], lastActionAt: 700 })).toEqual({ toolCalls: 2, activeAt: 700 });
+  expect(previewActivityLine({ turns: [] })).toEqual({ toolCalls: 0, activeAt: null });
 });

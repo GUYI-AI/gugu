@@ -4,6 +4,8 @@ import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import type { SessionPaneTab, SessionPaneTabsResult } from '@gugu/session-core/session-record/contract';
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
 import { defineEvent } from '@shared/lib/ipc/events';
+import type { CommandId } from '@shared/commands';
+import type { TabNavigationDirection } from '@shared/shortcuts';
 
 /** A working copy's file or folder moved (`to`: its path there now) or deleted (`to` null): what shows it follows. */
 export const workingCopyMovedChannel = defineEvent<{ workspace: string; from: string; to: string | null }>('app:working-copy-moved');
@@ -31,6 +33,16 @@ export const menuQuitRequestedChannel = defineEvent<void>('menu:quit-requested')
 export const externalLinkOpenRequestedChannel = defineEvent<{ url: string }>(
   'external-link:open-requested'
 );
+
+export const tabNavigationShortcutChannel = defineEvent<{
+  source: { kind: 'browser'; browserId: string };
+  direction: TabNavigationDirection;
+}>('tab-navigation:shortcut');
+
+export const browserAppShortcutChannel = defineEvent<{
+  source: { kind: 'browser'; browserId: string };
+  commandId: CommandId;
+}>('browser:app-shortcut');
 
 export const notificationFocusSessionChannel = defineEvent<{
   projectId: string;

@@ -9,6 +9,7 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { createUnmountedProject, isUnregisteredProject } from './project';
 import { ProjectPathConflictError } from './project-creation-error';
 import { ProjectManagerStore } from './project-manager';
+import { disposeAcpChatResources, getAcpChatResourceManager } from '@renderer/features/sessions/acp/acp-chat-resource-manager';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
@@ -90,6 +91,10 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await im
 vi.mock('@renderer/lib/stores/view-state-cache', () => ({
   viewStateCache: {
     read: vi.fn(() => undefined),
+    holds: () => true,
+    whenHeld: (run: () => void) => run(),
+    onAccount: () => () => {},
+    takeLegacyLayout: () => new Map(),
   },
 }));
 
@@ -276,6 +281,47 @@ describe('ProjectManagerStore project creation', () => {
       expect(store.load()).toBe(next);
       expect(mocks.getProjects).toHaveBeenCalledTimes(2);
     } finally { store.dispose(); }
+  });
+
+  it('drops what it read for one account with its page, and reads the next one’s (gugu-dev#3014)', async () => {
+    mocks.getProjects.mockResolvedValue([localProject({ id: 'first-account' })]);
+    const store = new ProjectManagerStore(() => appState.navigation);
+    vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
+    await store.load();
+    const forgetSessions = vi.fn();
+    const dispose = vi.fn();
+    store.projects.set('first-account', { mountedProject: { sessionManager: { forgetSessions }, dispose } } as never);
+
+    store.forgetAccount();
+
+    expect(forgetSessions).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(store.projects.size).toBe(0);
+    mocks.getProjects.mockResolvedValue([localProject({ id: 'second-account' })]);
+    await store.load();
+    expect([...store.projects.keys()]).toEqual(['second-account']);
+  });
+
+  it('does not list a project read for the account that went away meanwhile', async () => {
+    let answer: (projects: LocalProject[]) => void = () => {};
+    mocks.getProjects.mockReturnValueOnce(new Promise<LocalProject[]>((resolve) => { answer = resolve; }));
+    const store = new ProjectManagerStore(() => appState.navigation);
+    const reading = store.load();
+
+    store.forgetAccount();
+    answer([localProject({ id: 'first-account' })]);
+    await reading;
+
+    expect(store.projects.size).toBe(0);
+  });
+
+  it('gives a new chat store after the account’s page went away, even one still retained', () => {
+    const first = getAcpChatResourceManager('session-id', 'project-id').acquire('session-id');
+
+    disposeAcpChatResources();
+
+    expect(getAcpChatResourceManager('session-id', 'project-id').acquire('session-id')).not.toBe(first);
+    disposeAcpChatResources();
   });
 
   it('loads and mounts a project created outside the renderer store', async () => {

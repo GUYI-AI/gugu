@@ -4,6 +4,7 @@ import type {
   ProviderAccount,
   ProviderAccountRegistry,
 } from '@main/core/provider-accounts/provider-account-registry';
+import { unreadableAsNone } from '../../../../foundation/secrets/secret-unreadable';
 
 const LEGACY_SECRET_KEYS = {
   linear: 'emdash-linear-token',
@@ -116,8 +117,8 @@ export class IntegrationCredentialStore {
     if (!account) return null;
     if (keptByPlatform(account)) return toIntegrationAccount(account, {});
 
-    const read = await this.accounts.resolveSecretGeneration(integrationId, account.accountId);
-    const raw = read ? read.secret : await this.accounts.resolveSecret(integrationId, account.accountId);
+    const read = await this.accounts.resolveSecretGeneration(integrationId, account.accountId).catch(unreadableAsNone);
+    const raw = read ? read.secret : await this.accounts.resolveSecret(integrationId, account.accountId).catch(unreadableAsNone);
     const credentials = raw ? parseJson(raw) : null;
     if (!credentials || typeof credentials !== 'object' || Array.isArray(credentials)) return null;
 
@@ -126,7 +127,7 @@ export class IntegrationCredentialStore {
   }
 
   /**
-   * Store credentials derived from `prior` (a refresh, a check that renewed them) only if
+   * Store credentials derived from `prior` (a token refresh) only if
    * the account still holds the generation `prior` was read at. False when the person
    * disconnected or authorized again meanwhile: their change wins, nothing is written.
    */
@@ -156,7 +157,7 @@ export class IntegrationCredentialStore {
         accounts.push({ ...toIntegrationAccount(account, {}), connectedAt: account.createdAt, isDefault: account.isDefault });
         continue;
       }
-      const raw = await this.accounts.resolveSecret(integrationId, account.accountId);
+      const raw = await this.accounts.resolveSecret(integrationId, account.accountId).catch(unreadableAsNone);
       const credentials = raw ? parseJson(raw) : null;
       if (!credentials || typeof credentials !== 'object' || Array.isArray(credentials)) {
         this.logger.warn('Integration account has no readable credentials', { integrationId, accountId: account.accountId });

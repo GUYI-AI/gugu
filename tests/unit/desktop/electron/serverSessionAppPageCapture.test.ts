@@ -4,7 +4,7 @@ import { SessionAppPageCapture, type ScreencastFrame } from '../../../../apps/de
 import type { SessionAppPageScreenFrame } from '../../../../apps/desktop/electron/session/main/core/browser/server-session-browser';
 
 function fixture() {
-  const model = new BrowserPageFeedback(() => 'zh-CN'), frames: SessionAppPageScreenFrame[] = [];
+  const model = new BrowserPageFeedback(), frames: SessionAppPageScreenFrame[] = [];
   const state = { live: true, stopReply: Promise.resolve() as Promise<void>, startError: null as Error | null };
   const send = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
     if (method === 'Page.stopScreencast') return state.stopReply;
@@ -13,8 +13,7 @@ function fixture() {
     throw new Error(`Unexpected command ${method}`);
   });
   const failed = vi.fn();
-  const document = { id: 'one', controller: new AbortController() };
-  const capture = new SessionAppPageCapture(send, () => document, model, () => state.live, failed);
+  const capture = new SessionAppPageCapture(send, model, () => state.live, failed);
   let session = 0;
   const paint = (scale = 1): ScreencastFrame => {
     const frame = { data: '/9g=', sessionId: ++session, metadata: { deviceWidth: 800, deviceHeight: 600, pageScaleFactor: scale } };
@@ -22,7 +21,7 @@ function fixture() {
     return frame;
   };
   const calls = (method: string) => send.mock.calls.filter(([name]) => name === method);
-  return { model, state, frames, send, failed, capture, document, paint, calls,
+  return { model, state, frames, send, failed, capture, paint, calls,
     publish: (frame: SessionAppPageScreenFrame) => frames.push(frame) };
 }
 
@@ -53,6 +52,10 @@ describe('the page picture is Chrome\'s screencast', () => {
       expect(f.calls('Page.stopScreencast')).toHaveLength(f.calls('Page.startScreencast').length - 1);
       f.paint();
       expect(f.frames.at(-1)?.feedback).toMatchObject({ cursor: { x: 24, y: 36, click: expect.any(String) } });
+      // The viewer writes the caption in its own language, so the picture says which action it is.
+      f.model.dispatched('Input.insertText', { text: 'a' }, new Promise(() => {}));
+      f.paint(); f.paint();
+      expect(f.frames.at(-1)?.feedback?.action).toEqual({ id: expect.any(String), page: 'type', phase: 'running' });
     } finally { f.capture.stop(); }
   });
 
@@ -101,10 +104,6 @@ describe('the page picture is Chrome\'s screencast', () => {
       await f.capture.start(f.publish);
       f.paint();
       expect(f.frames).toHaveLength(1); expect(f.failed).toHaveBeenCalledOnce();
-      // A navigation aborts the document's commands: that is no failure of the picture.
-      f.document.controller.abort();
-      await f.capture.start(f.publish);
-      expect(f.failed).toHaveBeenCalledOnce();
     } finally { f.capture.stop(); }
   });
 });

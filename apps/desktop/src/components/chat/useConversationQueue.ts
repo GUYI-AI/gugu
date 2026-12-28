@@ -71,7 +71,9 @@ export function useConversationQueue(target: ConversationQueueTarget | null,
       onChangeQueuedPromptEdit: (text: string) => {
         const edit = editingRef.current
         const prompt = prompts.find(item => item.id === edit?.id)
-        if (!edit || !prompt || pending) return
+        // The composer also reports a draft that was put into it, as when a read taken before Save arrives after it and
+        // reopens the edit: writing that back would undo the save. Only changed words are written.
+        if (!edit || !prompt || pending || text === edit.text) return
         const next = { ...edit, text }
         editingRef.current = next
         setEditing(next)

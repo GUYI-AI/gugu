@@ -25,7 +25,8 @@ function Account({ children }: { children: ReactNode }) {
   const setDraft = useCallback((key: string, update: SetStateAction<string>) => setDrafts(previous => ({
     ...previous, [key]: typeof update === 'function' ? update(previous[key] ?? '') : update,
   })), []);
-  return <ChatStoreProvider value={{ ...defaults, drafts, setDraft }}>{children}</ChatStoreProvider>;
+  const keepDraft = useCallback((key: string, text: string) => setDraft(key, text), [setDraft]);
+  return <ChatStoreProvider value={{ ...defaults, drafts, setDraft, keepDraft }}>{children}</ChatStoreProvider>;
 }
 function Composer({ native = true, session = 'task' }: { native?: boolean; session?: string }) {
   draft = useSessionConversationDraft('host', session, native);

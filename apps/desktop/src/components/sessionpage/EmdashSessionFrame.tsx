@@ -17,8 +17,10 @@ import { platform } from '@/platform'
 import { i18n } from '@/i18n'
 import { useTheme, type Theme } from '@/store/theme'
 import { sessionSkinClassName } from './sessionSkin'
+import { markModalFrame } from './markModalFrame'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
+import { useFollowPageWait } from '@/lib/loading/pageWaitHold'
 import { hasStartupMotion, retainStartupMotion, subscribeStartupMotion } from '@/lib/startup-motion'
 import {
   createSessionHostWsClient,
@@ -188,8 +190,9 @@ const GUGU_SKIN_BRIDGE_CSS = `
    e2e/agent/taskpage-emdash-skin-shots.spec.ts(#6270 已删) 的 "Home ... label font-family" 诊断)。
    :where() 保零特异度,!important 只用来稳赢 preflight。
    .gg-md 的后代排除:共享 markdown 排版自己定字体(正文继承这里的 Sora、代码行 mono、公式 KaTeX),
-   被钉成 Sora 的是代码里的着色 span 和整棵 KaTeX 子树。 */
-.gugu-skin :where(:not(code):not(pre):not(kbd):not(samp):not([class*='mono']):not(.cm-editor):not(.cm-editor *):not(.xterm):not(.xterm *):not([class*='devicon']):not([class*='codicon']):not([data-chat-root], [data-chat-root] *, [data-chat-overlay], [data-chat-overlay] *):not(.gg-md *)) {
+   被钉成 Sora 的是代码里的着色 span 和整棵 KaTeX 子树。
+   [data-patch-row] 的后代同理:「本轮改动」页的代码行在 chat 根之外,钉成 Sora 就不是等宽了。 */
+.gugu-skin :where(:not(code):not(pre):not(kbd):not(samp):not([class*='mono']):not(.cm-editor):not(.cm-editor *):not(.xterm):not(.xterm *):not([class*='devicon']):not([class*='codicon']):not([data-chat-root], [data-chat-root] *, [data-chat-overlay], [data-chat-overlay] *):not(.gg-md *):not([data-patch-row] *)) {
   font-family: var(--em-font-sans) !important;
 }
 /* 图标字体排除(找茬 #8):会话页带 devicon(woff/ttf,element 级 font-family:'devicon')做技术/语言
@@ -207,7 +210,8 @@ const GUGU_SKIN_BRIDGE_CSS = `
 .gugu-skin samp,
 .gugu-skin [class*='mono'],
 .gugu-skin .cm-editor,
-.gugu-skin .cm-editor *,
+/* 编辑器里的两处是界面文字,留给 codemirror/theme 定字体:折叠行的灰条、查找框。 */
+.gugu-skin .cm-editor *:not(:where(.cm-collapsedLines, .cm-panels, .cm-panels *)),
 .gugu-skin .xterm {
   font-family: var(--em-font-mono) !important;
 }
@@ -230,11 +234,11 @@ const GUGU_SKIN_BRIDGE_CSS = `
 /* Home 入口的「卡片式」行(ActionListItem:rounded-lg + bg-background + p-4)以及仓库里
    同款「卡片行」惯用法(设置页各行、GitHub 连接卡等同一 rounded-lg+bg-background 组合)
    统一放大到 gugu 的卡片圆角 + 1px 描边,读出「卡片」而不是「按钮」的质感。 */
-.gugu-skin .rounded-lg.bg-background {
+.gugu-skin .rounded-lg.bg-background:not(.gg-settings-detail:not([data-mobile]) *) {
   border-radius: var(--radius-xl);
   border: 1px solid var(--border-color);
 }
-.gugu-skin .rounded-lg.bg-background:hover {
+.gugu-skin .rounded-lg.bg-background:not(.gg-settings-detail:not([data-mobile]) *):hover {
   background-color: var(--hover);
 }
 `
@@ -317,6 +321,8 @@ export function EmdashSessionFrame() {
   const holdsStartup = startupShown && loadState === 'loading' && !disconnected && !startedBehind
   // Held in the commit that mounts it: the wordmark leaves right after the first commit unless something holds it.
   useLayoutEffect(() => holdsStartup ? retainStartupMotion() : undefined, [holdsStartup])
+  // Mounted out of a whole-window wait (sign-in, an account switch), it keeps that one up the same way.
+  const holdsPageWait = useFollowPageWait(loadState === 'loading' && !disconnected && !startedBehind)
   // MainLayout places the frame over its slot in its own layout effect, after this one; a hidden slot leaves it 0 × 0.
   useEffect(() => {
     const box = rootRef.current?.getBoundingClientRect()
@@ -350,6 +356,7 @@ export function EmdashSessionFrame() {
     // gugu-skin 皮肤 + 跟随 gugu 当前主题的会话页主题类。
     mount.className = sessionSkinClassName(themeRef.current)
     mountRef.current = mount
+    const unmarkModal = markModalFrame(mount)
 
     // 会话页 React 真挂上内容(mount 出现子节点)→ 收起 loading 态。慢不算失败:等多久都只是加载态。
     const mountWatch = new MutationObserver(() => {
@@ -380,6 +387,7 @@ export function EmdashSessionFrame() {
     return () => {
       live = false
       mountWatch.disconnect()
+      unmarkModal()
       queueSessionPage(() => entry.then((page) => page.unmountSessionPage(), () => undefined))
     }
   }, [])
@@ -387,7 +395,7 @@ export function EmdashSessionFrame() {
   return (
     <div ref={rootRef} className="gg-session-frame">
       <div ref={hostRef} className="gg-session-frame-host" />
-      {loadState === 'loading' && !holdsStartup && (
+      {loadState === 'loading' && !holdsStartup && !holdsPageWait && (
         <div
           className="gg-session-frame-placeholder gg-session-frame-loading"
         >

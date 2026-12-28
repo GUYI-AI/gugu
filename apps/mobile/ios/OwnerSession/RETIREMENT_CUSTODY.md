@@ -46,6 +46,11 @@ it commits `RETIRED_EMPTY` before publishing anonymous/expired. A late refresh
 cannot cache or republish the retired login. Local success alone does not assert
 remote logout.
 
+The same step drops the phone's agent host (`abandonForLocalExit`): it stops
+locally, without the account's credentials and without waiting for the network,
+and the next sign-in configures a new one. The device row is not withdrawn; it
+goes offline when its heartbeats end.
+
 Local retirement also withdraws APNs registration and delivered notifications
 before admitting the credential write. After a successful empty-envelope commit,
 one best-effort native attempt uses only the captured original, unexpired access

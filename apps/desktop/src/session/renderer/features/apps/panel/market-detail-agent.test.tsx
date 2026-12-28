@@ -275,7 +275,7 @@ it('installs the missing managed copy from its radio once even with the local co
   await act(async () => inFlight.resolve({ success: true, data: {} }));
   await until('the successful host selection is shown', () => managedRadio()?.checked === true);
   expect(installedRadio()?.checked).toBe(false);
-  expect(f.setUsed).not.toHaveBeenCalled();
+  expect(f.setUsed).toHaveBeenCalledExactlyOnceWith('codex', { kind: 'method', method: 'mise' });
 });
 
 it.each(['failure', 'cancelled'] as const)('keeps the local copy selected after a managed install %s', async (outcome) => {

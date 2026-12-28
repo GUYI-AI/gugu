@@ -11,7 +11,7 @@ function projection(token = 'fixture-access-one') {
     account_id: 'workspace', refresh_token: 'never-leave-native-file' } });
 }
 async function authority() {
-  let view = projection();
+  let view: ReturnType<typeof projection> | null = projection();
   const requests: unknown[] = [];
   const server = createServer(async (request, response) => {
     expect(request.headers.authorization).toBe('Bearer fixture-local-route');
@@ -22,7 +22,7 @@ async function authority() {
   const address = server.address() as { port: number };
   return { env: { [CODEX_NATIVE_AUTH_ENDPOINT]: `http://127.0.0.1:${address.port}/native/fixture`,
     [CODEX_NATIVE_AUTH_BEARER]: 'fixture-local-route', [CODEX_NATIVE_AUTH_ROOT]: '/synthetic/native' }, requests,
-    update: (token: string) => { view = projection(token); } };
+    update: (token: string) => { view = projection(token); }, signOut: () => { view = null; } };
 }
 
 it('installs access-only ephemeral auth and a callback before the login RPC', async () => {
@@ -46,6 +46,12 @@ it('rereads on actual message delivery; an external update replaces access auth 
   expect(a.requests).toEqual([{ useToken: true }, { useToken: true }, { useToken: true }]);
 });
 
+it('a sign-in taken away while the conversation runs is said as a missing sign-in', async () => {
+  const a = await authority(); const session = await initializeNativeCodexSession(a.env, async () => undefined);
+  a.signOut();
+  await expect(session!.ensure()).rejects.toMatchObject({ code: -32000, data: { signIn: 'gone' } });
+});
+
 it('401 callback uses the current generation and refuses unchanged credentials or another workspace', async () => {
   const a = await authority(); const session = await initializeNativeCodexSession(a.env, async () => undefined);
   await expect(session!.refresh({ previousAccountId: 'different' })).rejects.toThrow('workspace changed');
@@ -64,6 +70,6 @@ it('platform routes do not contact the native authority or replace provider cred
 
 it('a missing native login fails before loading a stale managed OAuth file', async () => {
   const rpc = vi.fn();
-  await expect(initializeNativeCodexSession({ [CODEX_NATIVE_AUTH_ROOT]: '/missing/native' }, rpc)).rejects.toThrow('codex login');
+  await expect(initializeNativeCodexSession({ [CODEX_NATIVE_AUTH_ROOT]: '/missing/native' }, rpc)).rejects.toMatchObject({ code: -32000, data: { signIn: 'gone' } });
   expect(rpc).not.toHaveBeenCalled();
 });

@@ -3,7 +3,7 @@ import { sessionBootTasks } from './core/boot-tasks'
 // submodule (owner #43), NOT a set of gugu subsystems: it exposes exactly ONE boot entry here, and gugu
 // (the host) invokes it + bridges IPC — the host never reaches into the session backend's DB / pty /
 // services individually. `bootEmdashModule` runs the session backend's [SUBSYSTEM] init sequence inside
-// the host's already-ready electron-28 main, then registers this host's rpcRouter (rpc.ts hostRpcRouter) on the host ipcMain.
+// the host's already-ready electron-28 main, then registers the complete rpcRouter on the host ipcMain.
 //
 // Every [APP-BOOTSTRAP] / [SHARED-CONFLICT] step is deliberately NOT imported and NOT called — the host
 // owns them:  app-identity/userData repoint · app:// protocol scheme · application menu · main window ·
@@ -26,18 +26,16 @@ import { openLink, setSessionOpening } from './core/apps/gugu-links'
 import './core/sessions/spawn-model-selection' // load order only: used by ./agent-session-start
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
-import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import { appsService } from './core/apps/apps-root' // also loaded here for ./core/apps/host-app-management
+import { screenOf } from '../../../shared/device-kind'
 import '@shared/extensions/app-identity' // load order only: used by ./core/apps/host-app-management
 import './core/apps/preinstalled-apps' // load order only: used by ./boot-services
 import './core/apps/first-run-apps' // load order only: used by ./boot-prepare, including first-run-record
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
 import './core/apps/auto-update-apps' // load order only: boot services and App program, background and relay dependencies
 import './core/apps/app-session-snapshot' // load order only: used by ./core/apps/host-app-management
-// 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
-// utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
-// import 只会拿到复制品。
-import '@main/core/secrets/encrypted-app-secrets-store' // load order only: used by ./boot-services
+// 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,见 utils/userEnv.ts 的 setUserPathRefresher。
+import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
 import { interruptTuiTurn } from '@main/core/sessions/interrupt-tui-turn'
 import '../../foundation/egress/harness-proxy' // load order only: used by ./boot-lifecycle
 export { setUserPathRefresher } from './utils/userEnv'
@@ -46,8 +44,7 @@ export { setUserPathRefresher } from './utils/userEnv'
 export { setLoginShellEnvProvider } from './utils/userEnv'
 // #6264 这条终端会话是不是跑在咕咕平台模型上:平台令牌的持有表住宿主,由宿主注入(同上,❌ 相对 import)。
 export { setHostCredentialsProbe } from './core/agent-config/auth-expiry-from-turns'
-// 会话页这侧写给人看的字(agent 系统通知、设备答给界面的那一句)的注入口。会话页 ❌ 不 import 宿主的语言 store
-// (它有模块级状态,跨界只会拿到复制品) —— 由宿主把当下语言的那一块文案推进来(core/host-copy.ts)。
+// 会话页这侧写给人看的字(agent 系统通知、设备答给界面的那一句)的注入口:由宿主把当下语言的那一块文案推进来(core/host-copy.ts)。
 export { setSessionHostCopy } from './core/host-copy'
 export { setSystemNotificationsUsable } from './core/agent-hooks/system-notifications'
 export type { SessionHostCopy } from './core/host-copy'
@@ -67,22 +64,20 @@ import type { SessionSummary } from '@gugu/session-core/acp'
 import { sessionViewOfRuntime, type SessionView } from '@shared/core/sessions/sessions'
 
 import { registerRPCRouter } from '@shared/lib/ipc/rpc'
-// The host owns the recovery coordinator, but the session-page RPC router lives in
-// this separately bundled module graph. Re-export the setter so the host can
-// install the same gate in this bundle instead of mutating a duplicate module.
+// The host owns the recovery coordinator and installs its gate here, where the session-page RPC router reads it.
 export { setPlatformRecoveryReadyGate } from './core/sessions/platform-recovery-gate'
 export { setSessionAdmissionPreparation } from './core/sessions/session-admission-preparation'
 export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  captureSessionpageProjectionViewer, notifyAppAgentsChanged,
+  notifyAppAgentsChanged,
 } from '@main/core/apps/app-bridge' // also loads app-program-surface for ./boot-prepare
 import '@main/core/apps/app-agent-actions' // load order only: used by ./core/apps/host-app-management
 import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
-import { hostRpcRouter, rpcRouter } from '@main/rpc' // ← every controller; hostRpcRouter adds what this host's entry provides
+import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
 import '@main/db/maintenance-activity' // load order only: used by ./boot-services
@@ -170,7 +165,6 @@ import '@main/core/app/service' // load order only: used by ./boot-services
 import '@main/core/settings/settings-service' // load order only: used by ./boot-services
 import '@main/core/settings/terminal-visibility' // load order only: used by ./boot-services
 import '@main/core/sessions/sidebar-pin-upgrade' // load order only: used by ./boot-services
-import '@main/core/settings/keyboard-settings' // load order only: used by ./boot-services
 import '@main/core/browser/browser-profile-session' // load order only: used by ./boot-services
 import '@main/core/prompt-library/service' // load order only: used by ./boot-services
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
@@ -188,7 +182,7 @@ import './core/sessions/subscription-migration' // load order only: used by ./bo
 import '@main/core/session-timeline/write-bridge' // load order only: used by ./boot-services
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
-import { hasPendingSessionNames, loadSessionNames, reportSessionsOutsideHome, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
+import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
@@ -231,6 +225,7 @@ export {
   type PlatformModelCatalogResolver,
   type PlatformModelCatalogSnapshot,
 } from '@main/core/agents/platform-model-catalog-hook'
+export { setPlatformDraftResolver } from '@main/core/pull-requests/draft/platform-draft-hook'
 // @@@sessionpage TASKPAGE-FUSION — re-export the MCP-injector setter on the module boundary so the gugu
 // host can give session-page codex sessions the gugu MCP send tool + gugu identity at session start.
 export { sessionLife }
@@ -276,9 +271,8 @@ export {
 export { recordFailedSessionDirectMessage } from '@main/core/sessions/sendMessage'
 // A terminal session's delivery channel: the host's channel hooks tell Life it came up, or that it never will.
 export { markDeliveryLive, failDeliveryLive } from '@main/core/sessions/session-delivery-live'
-// @@@3816 — the session-page PTY provider lives in this bundle, while the authoritative local-session
-// ownership map lives in gugu main. Pass the binding/callback contract across the module boundary; do not
-// rely on the two bundles sharing a module-level Map.
+// @@@3816 — the session-page PTY provider lives here, the authoritative local-session ownership map in gugu main, which
+// hands in the binding/callback contract.
 export {
   setLocalSessionDeliveryBridge,
   type LocalSessionDeliveryBridge,
@@ -356,7 +350,8 @@ setTabAppManifestReader((id) => appsService().list().extensions.find(({ manifest
 
 export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
-  if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
+  // 账号各在自己进程里时,本机账号进程也按 server 起,但它有窗口(经本机链路):和桌面走同一条。
+  if (screenOf() === 'none') setRemotePaneOpener(sharedRemotePaneRoute())
   // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
   else setRemoteSessionViewers(sharedRemotePaneRoute())
   const electronIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain })
@@ -403,11 +398,11 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER, installAppBridgeRelay)
 
   await initializeSessionHostDatabase()
+  void encryptedAppSecretsStore.resealByWindow()
   installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
   // Task names: a bound task is named by its roster identity (session-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
   await loadSessionNames()
-  await reportSessionsOutsideHome()
   await loadAcpForkHandshakes()
   await initializeSessionHostProxy()
 
@@ -422,7 +417,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   })
 
   // --- Surface #1: the RPC router registration (index.ts:183). ---
-  registerRPCRouter(hostRpcRouter(), app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
+  registerRPCRouter(rpcRouter, app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
 
   startSessionHostReconciliation()
 
@@ -447,19 +442,12 @@ export { disposeEmdashModule }
  * `getAcpRuntimeClient().sendPrompt(...)` call sessionCreate.ts uses; throws (fail-loud) when the target is
  * not a live session so the delivery never silently degrades to a pty write or a durable requeue.
  */
-const { runEmdashExtensionAction } = createHostAppManagement(HEADLESS_SERVER)
+// An account's process of this computer is built as a server and has a window all the same: App tabs open there.
+const { runEmdashExtensionAction } = createHostAppManagement(screenOf() === 'none')
 export { runEmdashExtensionAction }
 export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture }
 
-/**
- * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,
- * 宿主据此不理它;失败带原因回去,由宿主按用户语言告诉人 —— 人点了链接正在等。
- */
 export { setSessionOpening }
-
-export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
-  return await openLink(url)
-}
 
 const { cancelSessionTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,
@@ -631,22 +619,14 @@ export { emdashSessionpageSessionFacts, sessionpageSessionDigest } from './core/
 /**
  * 手机看管 agent 的设备 RPC 处理器(`taskpage.*`)。
  *
- * ⚠️ **必须从这里导出、由宿主经桥拿**,❌ 宿主别再直接
- * `import … from './session/main/core/session-timeline/device-rpc'` ——
- * 那条静态 import 会把整条 session-timeline 链一起打进 electron main 的 rollup,
- * 于是同一份模块在**两个 bundle 里各有一份实例**:
- *   · 读侧(时间线)只读磁盘,两份都能跑,看不出问题;
- *   · 写侧要运行时状态(session message router、conversation provider 手里的 pty),
- *     而那些状态只装在桥这一份里 ⇒ 手机发消息恒报
- *     `no session message router is installed`,而桌面自己发一切正常。
- * 这也是本文件顶注说的「宿主只调唯一入口 + 桥接 IPC,从不单独伸手进会话页后端的
- * DB / pty / services」那条规矩 —— 伸手进去的代价就是上面这种「读得到、发不出」。
+ * 从这里导出、由宿主经桥拿,❌ 宿主别直接静态 `import … from './session/main/core/session-timeline/device-rpc'`:
+ * 会话后端只由 main.ts 在 app.whenReady 里按需加载,静态 import 会让整条 session-timeline 链在窗口起来之前就跑。
  */
 export { createSessionpageSessionDeviceRpcHandlers } from './core/session-timeline/device-rpc'
-export { captureSessionpageProjectionViewer }
 /** #6264 经云端中转的附件:这台机器取中转桶的实现(宿主按自己的登录态拼好交回给上面那组处理器)。 */
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'
+export { sessionsLeavingInterrupts, stopTerminalsBeforeLeaving } from './core/sessions/account-leave'
 
 /** Refresh the account heartbeat at authorization boundaries, without waiting
  * for the periodic report. The connection service belongs to this bundle. */

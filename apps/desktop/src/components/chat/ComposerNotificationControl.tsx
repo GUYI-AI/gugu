@@ -8,6 +8,8 @@ import { menuButtonRowClassName, menuSurfaceClassName } from '@/components/ui/Me
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useDevicePreferences } from '@/lib/devicePreferences'
 import { markComposerNotificationIntroSeen, useComposerNotificationIntroSeen } from '../../lib/messages/composerNotificationIntro'
+import { shownAs } from '../../lib/contactDisplayName'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import type { ComposerNotification, NotificationMember } from './composerNotificationModel'
 import './composer-notification.css'
 
@@ -38,6 +40,8 @@ export function ComposerNotificationControl({ preview, status, coming, userId, m
     marked.current?.setAttribute('data-phone-notice', '')
   }, [phone])
   const copy = (key: string, values?: Record<string, string | number>) => t('composer.notification.' + key, values)
+  const aliases = useContactAliases()
+  const nameOf = (member: NotificationMember) => shownAs(member.name, aliases[member.id])
   const role = (member: NotificationMember) => copy(member.type === 'human' ? 'human' : member.role)
   // The phone says nothing for the moment of the lookup, but holds the line's row: the card rises once, with the first
   // character, and stays up while a change of recipients is looked up, however long that takes.
@@ -53,9 +57,9 @@ export function ComposerNotificationControl({ preview, status, coming, userId, m
   const filteredEveryone = kind === 'everyone' && !preview.everyoneAccepted
   const toldAgents = recipients.filter(member => member.type === 'agent').length
   const label = kind === 'everyone' ? !filteredEveryone ? copy('everyone') : toldAgents ? copy('listening', { count: toldAgents }) : copy('noAgents')
-    : kind === 'passive' ? copy(phone || preview.blockedCount > 0 ? 'noAgents' : 'passive')
+    : kind === 'passive' ? copy('noAgents')
     : kind === 'listening' ? copy('listening', { count: recipients.length }) : recipients.length === 1
-      ? copy('one', { name: recipients[0].name }) : copy(kind, { count: recipients.length })
+      ? copy('one', { name: nameOf(recipients[0]) }) : copy(kind, { count: recipients.length })
   const title = kind === 'passive' ? copy(!agents.length ? 'noAgentsTitle' : preview.rawActiveCount ? 'filteredPassiveTitle' : 'passiveTitle')
     : kind === 'everyone' ? !filteredEveryone ? copy('everyoneTitle') : toldAgents ? copy('filteredEveryoneTitle', { count: toldAgents }) : copy('noAgentsTitle')
     : copy(kind === 'listening' ? 'listeningTitle' : kind === 'mentions' ? 'mentionsTitle' : 'directedTitle', { count: recipients.length })
@@ -63,8 +67,8 @@ export function ComposerNotificationControl({ preview, status, coming, userId, m
   const seen = () => { if (userId && !introSeen) markComposerNotificationIntroSeen(userId) }
   const mention = (member: NotificationMember) => { setOpen(false); seen(); onMention(member) }
   const row = (member: NotificationMember) => <div role="listitem" key={member.id}>
-    <ButtonPrimitive className={`${menuButtonRowClassName} composer-notification-row`} aria-label={copy('one', { name: member.name })}
-      onClick={() => mention(member)}><Face member={member} /><span className="composer-notification-name">{member.name}</span>
+    <ButtonPrimitive className={`${menuButtonRowClassName} composer-notification-row`} aria-label={copy('one', { name: nameOf(member) })}
+      onClick={() => mention(member)}><Face member={member} /><span className="composer-notification-name">{nameOf(member)}</span>
       <span className="composer-notification-role">{role(member)}</span><span className="composer-notification-at" aria-hidden="true">@</span></ButtonPrimitive>
   </div>
   return <div className="composer-notification" data-slot="composer-notification" ref={place} data-testid="composer-notification" data-kind={kind}>
@@ -72,9 +76,9 @@ export function ComposerNotificationControl({ preview, status, coming, userId, m
       {recipients.length > 0 && kind !== 'everyone' && <div className="composer-notification-stack" aria-label={title}>
         {recipients.slice(0, 5).map((member, index) => <Tooltip.Root key={member.id}>
           <Tooltip.Trigger render={<Button type="button" variant="ghost" className="composer-notification-avatar" data-order={index}
-            aria-label={copy('one', { name: member.name })} onClick={() => mention(member)}><Face member={member} /></Button>} />
+            aria-label={copy('one', { name: nameOf(member) })} onClick={() => mention(member)}><Face member={member} /></Button>} />
           <Tooltip.Portal><Tooltip.Positioner side="top" sideOffset={8}><Tooltip.Popup className="composer-notification-tooltip">
-            <strong>{member.name}</strong><span>{role(member)}</span><small>{copy('mentionPerson')}</small>
+            <strong>{nameOf(member)}</strong><span>{role(member)}</span><small>{copy('mentionPerson')}</small>
           </Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal>
         </Tooltip.Root>)}
         {[3, 5].map(limit => recipients.length > limit && <Tooltip.Root key={limit}>
@@ -83,7 +87,7 @@ export function ComposerNotificationControl({ preview, status, coming, userId, m
           </Popover.Trigger>} />
           <Tooltip.Portal><Tooltip.Positioner side="top" sideOffset={8}><Tooltip.Popup className="composer-notification-tooltip">
             <strong>{copy('more', { count: recipients.length - limit })}</strong>
-            {recipients.slice(limit).map(member => <span className="composer-notification-overflow-name" key={member.id}><Face member={member} size={16} />{member.name}</span>)}
+            {recipients.slice(limit).map(member => <span className="composer-notification-overflow-name" key={member.id}><Face member={member} size={16} />{nameOf(member)}</span>)}
             <small>{copy('showAll')}</small>
           </Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal>
         </Tooltip.Root>)}

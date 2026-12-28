@@ -1,12 +1,13 @@
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
-import { messageForUser } from '@/lib/userFacingError';
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTopicsOfChat } from '../../hooks/useTopics'
 import { subscribeRoomChanges } from '../../lib/roomChanges'
 import { subscribeTopicLineChanges } from '../../lib/topicLineChanges'
-import { Button } from '../ui/Button'
 import { AgentFloodThresholdSetting } from './AgentFloodThresholdSetting'
+import { SettingsSelectRow } from './groupSettingsUi'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { messageForUser } from '@/lib/userFacingError'
 
 function GroupThreshold({ chatId }: { chatId: string }) {
   const [revision, setRevision] = useState(0)
@@ -19,7 +20,6 @@ function GroupThreshold({ chatId }: { chatId: string }) {
 
 function TopicThresholds({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
-  const selectId = useId()
   const [selectedId, setSelectedId] = useState('')
   const [revision, setRevision] = useState(0)
   const { topics, loading, error, reload } = useTopicsOfChat(chatId)
@@ -36,16 +36,10 @@ function TopicThresholds({ chatId }: { chatId: string }) {
   }, [chatId, selectedTopicId])
   return <>
     {loading ? <AwaitingNetwork><p className="text-sm text-[var(--text-secondary)]">{t('common.loading')}</p></AwaitingNetwork> : null}
-    {error ? <div role="alert">
-      {messageForUser(error)}
-      <Button variant="ghost" size="sm" onClick={reload}>{t('common.retry')}</Button>
-    </div> : null}
+    {error ? <ReadFailed kind="block" message={messageForUser(error)} onRetry={reload} /> : null}
     {selected ? <>
-      <label htmlFor={selectId} className="block pt-3 pb-1 text-sm font-medium text-[var(--fg)]">{t('group.settings.agentFloodTopics')}</label>
-      <select id={selectId} value={selected.chat_id} onChange={(event) => setSelectedId(event.target.value)}
-        className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--card)] px-2 py-1 text-sm text-[var(--fg)]">
-        {topics?.map((topic) => <option key={topic.chat_id} value={topic.chat_id}>{topic.name}</option>)}
-      </select>
+      <SettingsSelectRow title={t('group.settings.agentFloodTopics')} value={selected.chat_id} onChange={setSelectedId}
+        options={(topics ?? []).map((topic) => [topic.chat_id, topic.name] as const)} />
       <AgentFloodThresholdSetting key={selected.chat_id} chatId={selected.chat_id} inherits revision={revision} />
     </> : null}
   </>

@@ -51,7 +51,7 @@ export const innerSectionEmptyClass = 'pe-2 ps-[42px] py-1 text-[length:var(--fo
  * 没有创建入口时是这一列顶上那条 40px 的带(#2548 提议稿:和左边列表顶上那一行、正文的页签条平齐),❌ 再在上面垫一条空带;
  * 带里空着的地方照样拖得动窗口(同页签条,按钮自己退订,index.css @@@titlebar-no-drag)。
  */
-// 钮取顶栏那一档(28):收起后浮出的展开钮(ListColumnToggle)就是这一档,收起前后同一枚大小,❌ 32 一点就缩。
+// 钮取顶栏那一档(28):收起后浮出的展开钮就是这一档,收起前后同一枚大小,❌ 32 一点就缩。
 const HEAD_BUTTON_PX = TITLEBAR_ACTION_SLOT_WIDTH_PX;
 const HEAD_BUTTON_GAP_PX = TITLEBAR_ACTION_SLOT_GAP_PX;
 

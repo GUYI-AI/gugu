@@ -9,7 +9,6 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { presentationAttention } from '@gugu/core/shared/agentStatusPresentation'
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
-import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
 
 /**
  * A host whose session list was read live this time: the bell reads its journal when that list changes. `journal`: the host
@@ -28,8 +27,7 @@ export type NeedsYouSession = {
 
 /** Acknowledge through the task host's existing read bit; never clear its error or settle an ask. */
 export async function markNeedsYouSessionSeen(row: Pick<NeedsYouSession, 'deviceId' | 'local' | 'phoneHost'> & { session: Pick<SessionpageSessionSummary, 'conversationId'> }): Promise<void> {
-  if (row.phoneHost) return invokePhoneHost(row.deviceId, 'sessions.markSessionSeen', [row.session.conversationId])
-  await machineRpc(row.deviceId, row.local).sessions.markSessionSeen(row.session.conversationId)
+  await machineRpc(row.deviceId, row.local, row.phoneHost).sessions.markSessionSeen(row.session.conversationId)
 }
 
 /** A remote host's list: listed only when read live (not a cached copy, not an error); fresh once it is done loading. */

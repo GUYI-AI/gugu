@@ -3,6 +3,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import { readFirstLines } from '@gugu/core/local/agent/transcriptInventory';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { isReceiptTurn } from '@gugu/core/local/agent/transcriptSource';
 
 import { claudeFilePatch } from '../../acp/transport/claude-file-patch';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
@@ -40,8 +41,9 @@ import { hasEvent, initialTree, keepNode, markTurn, type RecordFork, type Record
 import { withSubagentSources } from './subagent-sources';
 
 
-/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读（升哪个号：`turn-fold.ts` @@@version-knobs）。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。 */
-const CLAUDE_RESUME_VERSION = 9;
+/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读（升哪个号：`turn-fold.ts` @@@version-knobs）。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。10: 失败的 `/compact` 按它报错输出那行的 id（`failedCompactionEntries`）。 */
+// 11: remember which background commands a later task notification can finish across a resume.
+const CLAUDE_RESUME_VERSION = 11;
 type Launch = { name: string; input: unknown };
 type ClaudeResumeData = {
   version: number;
@@ -51,6 +53,7 @@ type ClaudeResumeData = {
   seenUuids: string[];
   lastUuid: string | null;
   launches: Record<string, Launch>;
+  backgroundTasks: string[];
   childRoots: Record<string, string[]>;
   /** Includes earlier files in a continuation chain, not just the live tail. */
   consumedFiles?: Array<[string, number]>;
@@ -209,6 +212,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
           // 先清去重表再转发：TailReader 在 onRestart 之后紧接着把整份文件当"新行"送进来，
           // 不清的话每一条都会撞上 seenUuids 被丢掉 —— 订阅者拿到一条空时间线。
           this.launches = {};
+          this.backgroundTasks.clear();
           this.compaction = null;
           this.summaries = {};
           this.childRoots = {};
@@ -247,6 +251,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath === null || tailPath !== data.tailPath) return false;
     if (tailPath !== path) this.reader!.retarget(tailPath);
     this.launches = data.launches;
+    this.backgroundTasks = new Set(data.backgroundTasks);
     this.compaction = data.compaction ?? null;
     this.summaries = data.summaries ?? {};
     this.childRoots = data.childRoots;
@@ -281,6 +286,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       seenUuids: [...this.seenUuids],
       lastUuid: this.lastUuid,
       launches: this.launches,
+      backgroundTasks: [...this.backgroundTasks],
       compaction: this.compaction,
       summaries: this.summaries,
       childRoots: this.childRoots,
@@ -625,9 +631,10 @@ function failedCompactionEntries(record: Record<string, unknown>, uuid: string, 
   const output = localCommandOutput(record);
   if (output === null) return entries;
   const at = parseTimestamp(record.timestamp);
-  // The error is Claude's own words: the row keeps them out of its copy (user-copy-leak).
+  // The error is Claude's own words: the row keeps them out of its copy (user-copy-leak). The line that holds them is the
+  // compaction's: live, the adapter names it (its error output's frame carries this uuid), as it names a boundary line.
   const failed: RecordEntry = { key: `claude:${uuid}#compaction`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction',
-    compactionId: messageId ?? uuid, status: 'failed', trigger: 'manual', ...(output ? { error: output } : {}) } };
+    compactionId: uuid, status: 'failed', trigger: 'manual', ...(output ? { error: output } : {}) } };
   return [held, failed, boundaryEntry(`claude:${uuid}`, parseTimestamp(record.timestamp), { kind: 'turn_end', stopReason: 'end_turn', ...(messageId ? { messageId } : {}) })];
 }
 
@@ -768,18 +775,19 @@ function decodeClaudeRecord(
  * @@@merged-inputs - Claude takes the inputs that queued while it worked in together, as one user line with a text
  * block each (`mergedSendUuids`): a delivery and the words the person typed after it land in one line. Under one
  * message id they would fold into one text, the envelope first, and read as the person's words. Each run of blocks
- * from one source is a message of its own: deliveries side by side stay one batch, as the delivery reader reads them;
- * a later run goes into the same turn (`steering`). `null` at an index = not a user text block.
+ * from one source is a message of its own: deliveries side by side stay one batch, as the delivery reader reads them,
+ * and each block drawn as a receipt is alone, as its reader takes the whole text. A later run goes into the same turn
+ * (`steering`). `null` at an index = not a user text block.
  */
 function inputRuns(items: readonly ClaudeRecordItem[], messageId: string | null): Array<{ messageId: string | null; run: number } | null> {
   let run = -1;
-  let delivered: boolean | null = null;
+  let last: 'delivery' | 'receipt' | 'words' | null = null;
   return items.map((item) => {
     if (item.kind !== 'text' || item.role !== 'user') return null;
-    const delivery = isDeliveryEnvelope(item.text);
-    if (delivery !== delivered) {
+    const source = isDeliveryEnvelope(item.text) ? 'delivery' : isReceiptTurn(item.text) ? 'receipt' : 'words';
+    if (source !== last || source === 'receipt') {
       run += 1;
-      delivered = delivery;
+      last = source;
     }
     return { messageId: run === 0 || messageId === null ? messageId : `${messageId}#${run}`, run };
   });

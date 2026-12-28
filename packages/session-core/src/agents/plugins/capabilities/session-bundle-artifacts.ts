@@ -57,6 +57,11 @@ export interface JsonOverlay {
    * 管理员自己的同名事件 hooks 与咕咕的并存,❌ 不因为「同一个事件也有人装了 hook」就拒绝起会话。
    */
   concatArraysUnder?: readonly string[];
+  /**
+   * Entries an earlier version wrote into a file every session shares and no version writes any more: those under `table`
+   * that run `program` and carry one of `names` are removed, unless this patch writes them.
+   */
+  retire?: { table: string; program: string; names: readonly string[] };
   mode: 0o600;
 }
 

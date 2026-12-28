@@ -1,3 +1,5 @@
+// Read by both the live Codex bridge (`codex-app-server-acp.mjs`) and the rollout parser (`session-record/sources/
+// codex-jsonl.ts`): a change here changes Codex history too and bumps its `resumeVersion` (@@@version-knobs).
 import { readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isRenderableImage, mimeTypeFromName } from '../../../../core/src/shared/imageMime.mjs';

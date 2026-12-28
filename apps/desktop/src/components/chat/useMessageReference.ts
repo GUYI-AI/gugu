@@ -3,7 +3,7 @@ import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import { currentAuthSessionSignal } from '@/lib/authSessionLoss'
 import { readAuthorizedReplyPreviews } from '@/lib/chat'
 import { confirmRejoinedView } from '@/lib/conversationReads'
-import { conversationDeparted, visibleMessageRows } from '@/lib/messageIngest'
+import { visibleMessageRows } from '@/lib/messageIngest'
 import type { MessageReferenceTarget } from '@gugu/session-shared/markdown/dialect'
 import { readMessageReference, widgetForOriginal, type WidgetOriginMessage } from '../../lib/widgetRegistry'
 import { replica, useReplica, type Replica } from '../../lib/replica'
@@ -97,11 +97,8 @@ export type SentReplyTarget = { chatId: string; messageId: string }
 async function confirmDepartures(owner: string, keys: { id: string; chat_id: string }[], visible: { id: string }[], session: AbortSignal) {
   const shown = new Set(visible.map(row => row.id))
   const chats = new Set(keys.filter(row => !shown.has(row.id)).map(row => row.chat_id))
-  const restored = await mapWithConcurrency([...chats], async id => {
-    if (!readChatSummaries()?.has(id) || !(await conversationDeparted(owner, id))) return false
-    await confirmRejoinedView(owner, id, session)
-    return true
-  })
+  const restored = await mapWithConcurrency([...chats], async id =>
+    !!readChatSummaries()?.has(id) && confirmRejoinedView(owner, id, session))
   return restored.some(Boolean)
 }
 

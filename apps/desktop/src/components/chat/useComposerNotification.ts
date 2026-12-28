@@ -2,6 +2,7 @@ import type { ReplySource } from '@gugu/core/shared/replyDelivery'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import type { GroupRosterCandidate } from '@/lib/mention'
 import { useReplica } from '@/lib/replica'
+import { annotationFileItemId } from '@renderer/features/sessions/annotations/session-annotations'
 import type { ComposerDelivery } from './composerAddress'
 import { composerNotification } from './composerNotificationModel'
 import { notificationAudience } from './notificationAudience'
@@ -22,8 +23,14 @@ export function useComposerNotification(input: {
   // The line needs the roster only for roles, and for whether the room has agents at all: the phone knows the latter.
   const agents = input.agents ?? (namesAgents ? [] : null)
   const shown = input.enabled && !!input.chatId && !!agents
+  // Of the comments, the server reads only the file each is on, so that is all the preview asks with: nothing to build
+  // and nothing to ask again while a comment's words change.
+  const commented = plan.annotations.flatMap(item => {
+    const fileItemId = annotationFileItemId(item)
+    return fileItemId ? [{ fileItemId }] : []
+  })
   const audience = useReplica(notificationAudience, shown && input.chatId
-    ? [input.chatId, plan.named.length ? plan.named : null, plan.replyId] : null)
+    ? [input.chatId, plan.named.length ? plan.named : null, plan.replyId, commented.length ? commented : null] : null)
   const preview = shown && audience.state === 'value' && agents
     ? composerNotification(audience.value, input.members, agents, plan.explicit, namesAgents) : null
   // Someone the answer names may not be among the members read so far: the phone keeps its row until they are.

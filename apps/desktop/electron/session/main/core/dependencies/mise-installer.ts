@@ -1,4 +1,4 @@
-import { execInProcessGroup } from '@gugu/session-core/exec';
+import { runProgram } from '../../../../foundation/run-program';
 import { constants as fsConstants } from 'node:fs';
 import { access, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,6 +19,7 @@ import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { sameRelease, selectInstallSources, type InstallSourceCandidate } from './install-source-race';
+import { nodeArchiveUrl, nodeMirrorEnvironment, rankDownloadMirrors } from './download-mirrors';
 
 const IDLE_MS = 60_000;
 /** 装到一半时多久往日志里记一笔进度:卡住时日志里要看得出停在哪一步(#7199 那次 2.5 分钟一行都没有)。 */
@@ -49,23 +50,6 @@ export function bundledMisePath(): string {
     ? path.join(process.resourcesPath, 'mise-bundle')
     : path.join(app.getAppPath(), 'mise-bundle', osName + '-' + process.arch);
   return path.join(root, 'mise', 'bin', process.platform === 'win32' ? 'mise.exe' : 'mise');
-}
-
-/**
- * Launch the bundled mise once, in the background at startup. Windows Defender scans the unsigned mise.exe on its
- * first launch only (10-35 s on a clean machine, see `MISE_COMMAND_TIMEOUT_MS`); paying that here keeps it out of
- * the person's first agent install. Later launches take 0.1-0.2 s, so this runs on every start without state.
- */
-export async function warmBundledMise(): Promise<void> {
-  const mise = bundledMisePath();
-  const root = path.join(managedAgentPrefix(), 'mise');
-  const started = Date.now();
-  try {
-    await runMiseProcess(mise, ['--version'], { cwd: path.dirname(mise), env: miseEnvironment(root, path.join(root, 'global.toml')), signal: AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS) });
-    log.info('[mise-installer] bundled mise warmed', { ms: Date.now() - started });
-  } catch (error) {
-    log.warn('[mise-installer] bundled mise warm-up failed', { ms: Date.now() - started, error: String(error) });
-  }
 }
 
 function shellQuote(value: string): string { return "'" + value.replaceAll("'", "'\\''") + "'"; }
@@ -306,10 +290,10 @@ class MiseInstallOperation {
     this.timer = setTimeout(() => { this.idle = true; this.attemptAbort.abort(); }, IDLE_MS);
   }
 
-  private run(args: string[], cancellable = true, onOutput?: (line: string) => void) {
+  private run(args: string[], cancellable = true, onOutput?: (line: string) => void, env = this.env) {
     const deadline = args[0] === 'install' ? undefined : AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS);
     const signals = [...(cancellable ? [this.signal] : []), ...(deadline ? [deadline] : [])];
-    return runMiseProcess(this.mise, args, { cwd: this.work, env: this.env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
+    return runMiseProcess(this.mise, args, { cwd: this.work, env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
   }
 
   private async inventory(toolName: string = this.tool): Promise<InventoryRow[]> {
@@ -429,16 +413,34 @@ class MiseInstallOperation {
     };
   }
 
+  /** The Node an npm package runs on: from the faster mirror, from the other one if that fails. */
+  private async installNode(version: string, onOutput: (line: string) => void): Promise<void> {
+    let failure: unknown;
+    for (const mirror of await rankDownloadMirrors((each) => nodeArchiveUrl(version, each), this.baseEnv)) {
+      this.signal.throwIfAborted();
+      const env = await installerEnvironment(nodeArchiveUrl(version, mirror), { ...this.baseEnv, ...nodeMirrorEnvironment(mirror) });
+      log.info('[mise-installer] Node download source', { version, mirror });
+      try {
+        await this.run(['install', 'node@' + version], true, onOutput, env);
+        return;
+      } catch (error) {
+        this.signal.throwIfAborted();
+        log.warn('[mise-installer] Node download failed', { version, mirror, error: String(error) });
+        failure = error;
+      }
+    }
+    throw failure;
+  }
+
   private async runInstall(distribution: MiseDistribution, candidate: string): Promise<void> {
     const repair = this.operation === 'install' && this.candidateExisted;
     const onOutput = this.installOutputHandler();
-    if (repair && distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
-      await this.run(['install', 'node@' + distribution.node], true, onOutput);
+    // Before the package: mise refuses to install an npm package whose Node is missing.
+    if (distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
+      await this.installNode(distribution.node, onOutput);
     }
     // Reinstall only the broken tool, not the Node runtime that other agents may be using.
-    const installArgs = repair ? ['install', '--force', candidate]
-      : distribution.kind === 'npm' ? ['install', 'node@' + distribution.node, candidate] : ['install', candidate];
-    await this.run(installArgs, true, onOutput);
+    await this.run(repair ? ['install', '--force', candidate] : ['install', candidate], true, onOutput);
   }
 
   private async verifyInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {
@@ -465,7 +467,7 @@ class MiseInstallOperation {
     // 装旧版必然被判「版本对不上」。
     const probeEnv = environmentWithNode(this.request.runEnv ?? process.env, nodeBin);
     // Windows 上 npm 装出来的入口是 `.cmd` 壳,Node 拒绝直接 spawn 它(#5719 家族),要经一层 cmd。
-    // `execInProcessGroup` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
+    // `runProgram` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
     // execFile 自带的超时只杀得到壳,真程序留成孤儿。
     // ❌ 从前这里手拼 `'"' + executable + '" --version'` 交给 execFile:Node 会把参数里的引号再转义一遍,
     //    cmd 收到的是 `\"C:\...\qwen.cmd\"`,报「系统找不到指定的路径」—— 装是装上了,验收那一步
@@ -478,7 +480,7 @@ class MiseInstallOperation {
         .catch(() => { throw new Error('Installed archive has no executable at ' + distribution.executable); });
     } else {
       await access(executable);
-      const actual = await execInProcessGroup(executable, ['--version'], {
+      const actual = await runProgram(executable, ['--version'], {
         env: probeEnv,
         signal: this.signal,
         timeout: 15_000,
@@ -567,8 +569,9 @@ class MiseInstallOperation {
       // 更新装的是检查报出来的那一个版本 —— 不知道是哪一个就不装(❌ 退回「各源的 latest 里挑一个」:
       // 那正是「提示有新版 → 从没同步的镜像重装旧版」的来路)。
       if (this.operation === 'update' && !this.request.version) throw new Error('An update needs the release the update check reported');
-      const old = await this.inventory();
+      // Before the first mise command: Windows may examine a new mise.exe for half a minute first.
       this.progress({ phase: 'resolving', elapsedMs: 0 });
+      const old = await this.inventory();
       const sourceSelection = await selectInstallSources({ target: this.target, source: this.request.source, env: this.baseEnv,
         signal: this.operationSignal, version: this.request.version });
       // Persist the decision before starting a potentially long download, as one structured line.

@@ -87,6 +87,17 @@ describe('approved A2A activity', () => {
     expect(t.head()!.textContent).toContain('Received 3 messages');
     expect(t.host.textContent).not.toContain('paused to take a new message');
   });
+  it.each([
+    { reason: 'interrupted_for_message' as const, says: false },
+    { reason: 'cancelled' as const, says: true },
+  ])('says on its process line that a turn was interrupted only when the person stopped it: $reason', async ({ reason, says }) => {
+    const stopped = { ...turn('stopped', [ordinary('Change the file', 'user'), ordinary('Changing it')]),
+      startedAt: 1_000, endedAt: 3_000, outcome: { kind: 'cancelled' as const, reason } };
+    const t = await mount(800, [turn('in', [delivery('incoming')]), stopped]);
+    await until('the reply is drawn', () => t.host.textContent!.includes('Changing it'));
+    expect(t.host.textContent!.includes('Interrupted after')).toBe(says);
+    expect(!!t.host.querySelector('[data-slot="turn-outcome"]')).toBe(says);
+  });
   it('still says a turn the person stopped was stopped', async () => {
     const records = [turn('in', [delivery('incoming')]), { ...turn('stopped', [ordinary('Half an answer')]), outcome: { kind: 'cancelled' as const, reason: 'cancelled' as const } }];
     const t = await mount(800, records);

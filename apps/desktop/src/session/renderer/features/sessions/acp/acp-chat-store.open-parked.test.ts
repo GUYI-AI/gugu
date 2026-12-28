@@ -686,6 +686,21 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
+  it('a first message its host refuses is drawn as failed, once, with its file and its resend, ❌ as still going', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    const text = 'Which products fall?\n\n[sales.csv](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)';
+    runInAction(() => store.chatState.session.setPendingPrompt({ id: 'first', text: 'Which products fall?', sentAt: 5000, starting: 'starting', held: true }));
+    Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [{ id: 'first', sessionId: store.runtimeSessionId,
+      accountId: 'test-owner', deviceId: null, text, createdAt: 5000, queued: false, admission: 'rejected', failure: { code: 'send-failed', message: 'refused' } }] });
+    inputsChanged();
+    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    expect(store.chatState.session.state.pendingMessages).toMatchObject([{ id: 'first', text, delivery: { state: 'failed', retryable: true } }]);
+    expect(store.affordances.isWorking).toBe(false);
+    store.dispose();
+  });
+
   it('a refused sender input or a settled, discardable host row can be let go; nothing else can', async () => {
     const { store } = storeFor();
     store.bootstrap();
@@ -1263,6 +1278,45 @@ describe('the first message keeps one place while its session starts', () => {
     expect(queued(store)).toEqual([]);
   });
 
+  // A host that draws the messages it holds in its timeline draws none of one the stop holds: the page's own copy, which
+  // waited for that timeline, stayed in the conversation beside the queue's, and the composer stayed busy with no stop (#6002).
+  it.each([
+    ['sent from this page', true],
+    ['the first message of a session this page created', false],
+  ])('stopped mid-start on a host that draws its held messages, %s: it waits in the queue alone, and deleting it leaves nothing', async (_name, sent) => {
+    inserts.local = true;
+    onTestFinished(() => { inserts.local = false; inputState().rows = []; inputsChanged(); });
+    const { store } = storeFor({ providerId: 'claude', ...(sent ? { providerSessionId: 'prov-old' } : { initialQueue: [{ text: '说一句你好', origin: 'manual' }] }) });
+    store.bootstrap();
+    await parked(store);
+    if (sent) {
+      Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [{ id: 'm-first', sessionId: store.runtimeSessionId,
+        accountId: 'test-owner', deviceId: null, text: '说一句你好', createdAt: 5000, queued: false }] });
+      inputsChanged();
+    } else runInAction(() => {
+      store.transcriptPendingId = 'm-first';
+      store.chatState.session.setPendingPrompt({ id: 'm-first', text: '说一句你好', sentAt: 5000, starting: 'starting', held: true });
+    });
+    life.pend(store.sessionId, 'starting', [row('queued')]);
+    inputState().rows = [];
+    inputsChanged();
+    expect(drawnCopies(store, 'm-first')).toHaveLength(1);
+    expect(store.affordances).toMatchObject({ isWorking: true, canCancel: true });
+
+    for (const kind of ['stopping', 'dormant'] as const) {
+      life.pend(store.sessionId, kind, [{ ...row('queued'), held: true }], 'user-stop');
+      expect(drawnCopies(store, 'm-first'), kind).toEqual([]);
+      expect(queued(store)).toEqual([{ id: 'm-first', text: '说一句你好', locked: false }]);
+      expect(store.affordances, kind).toMatchObject({ isWorking: false, canCancel: false });
+    }
+
+    life.pend(store.sessionId, 'dormant', [], 'user-stop');
+    expect(drawnCopies(store, 'm-first')).toEqual([]);
+    expect(queued(store)).toEqual([]);
+    expect(store.affordances.isWorking).toBe(false);
+    store.dispose();
+  });
+
   it('reopening a session the person stopped does not start it: the held message waits in the queue', async () => {
     create.mockImplementation(async () => liveSession());
     // A session the page itself starts on open (a persistent fork not yet forked): its stop still holds.
@@ -1276,6 +1330,80 @@ describe('the first message keeps one place while its session starts', () => {
 
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
     await vi.waitFor(() => expect(store.session).not.toBeNull());
+  });
+
+  it.each(['its host starts it', 'the person retries'])('a page whose session failed to start attaches once when %s', async (how) => {
+    // The page has done all it does on its own.
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+    attachment.calls.mockClear();
+    create.mockImplementation(async () => liveSession());
+    const failure = { at: 'channel', message: 'engine refused', cause: { name: 'Error', message: 'engine refused' } };
+    const { store } = storeFor({ providerId: 'claude', forkFromProviderSessionId: 'prov-parent' });
+    store.bootstrap();
+    await vi.waitFor(() => expect(life.start).toHaveBeenCalled());
+    life.settle(store.sessionId, 'failed', failure);
+    await vi.waitFor(() => expect(store.loadError).not.toBeNull());
+    await settled();
+    life.start.mockClear();
+
+    if (how === 'the person retries') {
+      store.retry();
+      await settled();
+    }
+    life.pend(store.sessionId, 'starting', []);
+    expect(store.loadError).toBeNull();
+    running.phases.set(store.sessionId, 'running');
+    life.settle(store.sessionId, 'ready');
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    await settled();
+    expect(attachment.calls).toHaveBeenCalledOnce();
+    expect(life.start).toHaveBeenCalledTimes(how === 'the person retries' ? 1 : 0);
+    store.dispose();
+  });
+
+  describe('an engine that exited, and its host starting the session again', () => {
+    const lost = { ...readyState, lifecycle: 'lost', failure: { message: 'ACP adapter exited unexpectedly (code 1)' } };
+    async function startingAgain() {
+      const live = liveSession();
+      create.mockImplementation(async () => live);
+      const { store } = storeFor();
+      running.phases.set(store.sessionId, 'running');
+      life.settle(store.sessionId, 'ready');
+      store.bootstrap();
+      await vi.waitFor(() => expect(store.session).not.toBeNull());
+      live.sessionState.push(lost as never);
+      await vi.waitFor(() => expect(store.loadError).toMatchObject({ kind: 'adapter_lost' }));
+      life.pend(store.sessionId, 'starting', []);
+      onTestFinished(() => store.dispose());
+      return { store, live };
+    }
+
+    it('says no more that the engine was lost, before this page hears from the new one', async () => {
+      const { store } = await startingAgain();
+      expect(store.loadError).toBeNull();
+      life.settle(store.sessionId, 'ready');
+      expect(store.loadError).toBeNull();
+    });
+
+    it('says why, when this start fails too', async () => {
+      const { store } = await startingAgain();
+      const message = 'engine refused';
+      life.settle(store.sessionId, 'failed', { at: 'channel', message, cause: { name: 'Error', message } });
+      expect(store.loadError?.message).toContain(message);
+    });
+
+    it.each(['lost', 'starting'])('does not say it again when the link comes back during the start (the host answers %s)', async (lifecycle) => {
+      const { store, live } = await startingAgain();
+      const said: unknown[] = [];
+      onTestFinished(reaction(() => store.loadError, (error) => { if (error) said.push(error); }, { fireImmediately: true }));
+      for (const reconnected of [...link.reconnected]) reconnected();
+      live.sessionState.push((lifecycle === 'lost' ? lost : { ...readyState, lifecycle }) as never, { kind: 'seed', mutationIds: [] } as never);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      life.settle(store.sessionId, 'ready');
+      live.sessionState.push(readyState);
+      await vi.waitFor(() => expect(store.session).not.toBeNull());
+      expect(said).toEqual([]);
+    });
   });
 
   it('a held delivery is not the person\'s to send or delete: it stays in the conversation, waiting, and a running turn keeps its place', async () => {

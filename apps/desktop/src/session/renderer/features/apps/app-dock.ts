@@ -89,7 +89,7 @@ export function openAppInWindow(appId: string): void {
 function leaveAppPage(appId: string): void {
   const navigation = appState.navigation;
   if (navigation.currentViewId !== 'app' || navigation.viewParamsStore.app?.appId !== appId) return;
-  returnToScreen();
+  appState.history.step(() => returnToScreen());
 }
 
 /**

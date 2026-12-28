@@ -126,6 +126,19 @@ describe('the transcript\'s small text in the master\'s tiers (#7333 母版补�
     expect(reading.inspected.cut).toBe(0)
   })
 
+  it.each([
+    ['its own sentence', 'Your calendar connection changed, so the agent can no longer see the messages above. You can keep chatting.'],
+    ['none', undefined],
+  ])('a context reset with %s says it whole, and without one that the engine started over', async (_, title) => {
+    const said = title ?? 'The engine started a new session. It does not have the earlier messages'
+    const reading = await renderAndMeasureUnit(contextResetUnitDef, { ...boundaryRows[2].data, ...(title && { title }) } as never, makeContractCtx({ width: 320 }), (host) => {
+      const label = host.querySelector<HTMLElement>('[data-slot="context-reset-label"]')
+      return { said: label?.textContent?.replace(/\s+/g, ' ').trim() === said ? 1 : 0, cut: label && label.scrollWidth > label.clientWidth + 0.5 ? 1 : 0 }
+    })
+    expect(reading.inspected).toEqual({ said: 1, cut: 0 })
+    expect(reading.dom).toBe(reading.computed)
+  })
+
   it('the session condition\'s action stays part of the sentence: on the label\'s line, same tier, no row of its own', async () => {
     const reading = await renderAndMeasureUnit(sessionConditionUnitDef, boundaryRows[3].data as never, makeContractCtx({ width: 420 }), (host): Record<string, number> => {
       const label = host.querySelector<HTMLElement>('[data-slot="session-condition-label"]')
@@ -190,14 +203,14 @@ const documentCard: TurnOutputsItem = {
 }
 const withMenu: ChatCommands = { onOpenOutput: () => undefined, outputOpenMode: () => ({ label: '侧边栏', menu: true }), onOutputMenu: () => undefined }
 
-describe('the delivery tile typography', () => {
-  it('keeps the title, format and open method within the square', async () => {
+describe('the delivered file typography', () => {
+  it('keeps the title, format and open method within the card', async () => {
     for (const width of [240, 420]) {
       const reading = await renderAndMeasureUnit(turnOutputsUnitDef, documentCard, makeContractCtx({ width }), host => {
         const tile = host.querySelector<HTMLElement>('[data-output-id="report"]')!
         const box = tile.getBoundingClientRect()
         const read: Record<string, number> = {}
-        for (const [name, selector] of [['title', 'strong'], ['format', 'small'], ['icon', '[data-file-icon]'], ['menu', '[data-slot="file-change-mode"]']]) {
+        for (const [name, selector] of [['title', '.gg-file-row-name'], ['format', '.gg-file-row-detail'], ['icon', '[data-file-icon]'], ['menu', '[data-slot="file-card-open-with"]']]) {
           readSlot(read, name, tile.querySelector(selector), box)
         }
         return read

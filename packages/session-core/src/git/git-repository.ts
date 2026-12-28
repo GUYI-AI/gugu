@@ -6,22 +6,13 @@ import type { IWatchService, WatchHandle } from '../services/fs-watch/api';
 import { realpathOrResolve } from '../services/fs-watch/impl/paths';
 import { CatFileBatch } from './cat-file-batch';
 import {
-  classifyCreateBranchError,
-  classifyDeleteBranchError,
   classifyFetchError,
   classifyFetchPrForReviewError,
-  classifyPushError,
-  toGitCommandError,
-  type CreateBranchError,
-  type DeleteBranchError,
   type FetchError,
   type FetchPrForReviewError,
-  type GitCommandError,
-  type PushError,
 } from './errors';
 import type { GitBranch, GitRefsModel, GitRemote, GitRemotesModel } from './models/refs';
 import type {
-  CreateBranchOptions,
   FetchPrForReviewOptions,
   GitRepoSnapshot,
   GitRepoUpdate,
@@ -268,55 +259,6 @@ export class GitRepository implements IGitRepository {
     }
   }
 
-  async addRemote(
-    name: string,
-    url: string
-  ): Promise<Result<{ sequences: GitSequences }, GitCommandError>> {
-    try {
-      await this.exec.exec(['remote', 'add', name, url]);
-      const remotes = await this.remotesModel.refresh();
-      return ok({ sequences: { remotes: remotes.sequence } });
-    } catch (error) {
-      return err(toGitCommandError(error));
-    }
-  }
-
-  async createBranch(
-    options: CreateBranchOptions
-  ): Promise<Result<{ sequences: GitSequences }, CreateBranchError>> {
-    const name = options.name;
-    const from = options.from ?? 'HEAD';
-
-    if (options.syncWithRemote) {
-      const remote = options.remote ?? 'origin';
-      const fetchResult = await this.fetch(remote);
-      if (!fetchResult.success) {
-        return err({ type: 'fetch_failed', remote, branch: from, error: fetchResult.error });
-      }
-    }
-
-    const base = options.syncWithRemote ? `${options.remote ?? 'origin'}/${from}` : from;
-    try {
-      await this.exec.exec(['branch', '--no-track', '--', name, base]);
-      await this.setBranchBaseConfig(name, base);
-      return ok({ sequences: { refs: await this.refreshRefs() } });
-    } catch (error) {
-      return err(classifyCreateBranchError(error, name, from));
-    }
-  }
-
-  async deleteBranch(
-    branch: string,
-    force = false
-  ): Promise<Result<{ sequences: GitSequences }, DeleteBranchError>> {
-    try {
-      await this.exec.exec(['branch', force ? '-D' : '-d', '--', branch]);
-      return ok({ sequences: { refs: await this.refreshRefs() } });
-    } catch (error) {
-      return err(classifyDeleteBranchError(error, branch));
-    }
-  }
-
   async fetchPrForReview(
     options: FetchPrForReviewOptions
   ): Promise<Result<{ sequences: GitSequences }, FetchPrForReviewError>> {
@@ -376,27 +318,6 @@ export class GitRepository implements IGitRepository {
       return ok({ sequences: { refs: await this.refreshRefs() } });
     } catch (error) {
       return err(classifyFetchPrForReviewError(error, options.prNumber));
-    }
-  }
-
-  async publishBranch(
-    branchName: string,
-    remote = 'origin'
-  ): Promise<Result<{ output: string; sequences: GitSequences }, PushError>> {
-    try {
-      const { stdout, stderr } = await this.exec.exec([
-        'push',
-        '--set-upstream',
-        remote,
-        '--',
-        branchName,
-      ]);
-      return ok({
-        output: (stdout || stderr).trim(),
-        sequences: { refs: await this.refreshRefs() },
-      });
-    } catch (error) {
-      return err(classifyPushError(error));
     }
   }
 
@@ -490,12 +411,6 @@ export class GitRepository implements IGitRepository {
     } catch {
       return false;
     }
-  }
-
-  private async setBranchBaseConfig(branchName: string, baseRef: string): Promise<void> {
-    try {
-      await this.exec.exec(['config', `branch.${branchName}.base`, baseRef]);
-    } catch {}
   }
 }
 

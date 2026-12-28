@@ -1,4 +1,5 @@
 import { parseAttachmentContent } from './attachmentModels.ts'
+import { givenSendOption } from './agentStickerLibrary.ts'
 import { conversationLink } from './guguLink.ts'
 
 /** A visible message—not a private gallery item, file ID, URL, or path. Authority lives in the same-room SQL RPC. */
@@ -6,8 +7,9 @@ export function resolveStickerReuse(args: Record<string, unknown>): string | und
   const id = args.reuse_sticker_from
   if (id === undefined) return undefined
   if (typeof id !== 'string' || !id.trim()) throw new Error('message_send: reuse_sticker_from must name one message from this chat')
-  if (args.whisper === true || ['reply_to_message_id', 'file', 'files', 'file_path', 'file_name', 'mime_type', 'folder', 'temporary', 'read_only', 'stamp'].some(key => args[key] !== undefined)) {
-    throw new Error('message_send: reuse_sticker_from is a main-timeline reply to that public image; omit other sticker, file, reply, or whisper options')
+  const others = ['reply_to_message_id', 'file', 'files', 'file_path', 'file_name', 'mime_type', 'folder', 'temporary', 'read_only', 'stamp', 'whisper'].filter(key => givenSendOption(args[key]))
+  if (others.length) {
+    throw new Error(`message_send: reuse_sticker_from is a main-timeline reply to that public image, but this call also gave ${others.join(', ')}. To send text, leave out reuse_sticker_from; to reuse the image, leave out ${others.join(', ')}. Nothing was sent.`)
   }
   return id
 }

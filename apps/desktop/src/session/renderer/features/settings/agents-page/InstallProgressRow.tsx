@@ -10,6 +10,25 @@ function installPercent(ratio: number): number {
   return ratio < 1 ? Math.min(99, Math.round(ratio * 100)) : 100
 }
 
+/** The bar alone; `null` = no denominator yet, so it only shows that something is moving. */
+export function InstallProgressTrack({ ratio, compact = false, className = 'mt-1 h-1.5' }: { ratio: number | null | undefined; compact?: boolean; className?: string }) {
+  const fill = compact ? 'bg-foreground' : 'bg-foreground-info'
+  return (
+    <div data-testid="install-progress-track" className={`overflow-hidden rounded-full bg-background-2 ${className}`}>
+      {/* 设置行只画有真实分母的进度;其他既有入口保留原有未知进度样式。 */}
+      {ratio != null ? (
+        <span
+          data-testid="install-progress-determinate"
+          className={`block h-full w-full origin-left ${fill} transition-transform duration-500 motion-reduce:transition-none`}
+          style={{ transform: `scaleX(${ratio})` }}
+        />
+      ) : (
+        <span data-testid="install-progress-indeterminate" className={`gg-progress-indeterminate block h-full w-[38%] ${fill}`} />
+      )}
+    </div>
+  )
+}
+
 /**
  * 安装进行中那一格：一句「在干什么、到哪了、多快、还要多久」＋ 取消 ＋ 一条进度条。
  *
@@ -22,20 +41,16 @@ function installPercent(ratio: number): number {
 export function InstallProgressRow({
   progress,
   onCancel,
-  compact = false,
-  label
+  compact = false
 }: {
   progress: AgentInstallProgress | null
   onCancel: () => void
   compact?: boolean
-  /** The caller's own line in place of the measured progress text (first run says why Gugu installs its own copy). */
-  label?: string
 }) {
   const { translate } = useSessionMessages()
   const [cancelRequested, setCancelRequested] = useState(false)
   const line = installProgressLine(progress, translate)
   const ratio = line?.ratio
-  const fill = compact ? 'bg-foreground' : 'bg-foreground-info'
   const heading =
     progress?.phase === 'downloading'
       ? translate('agentsPage.phaseDownloadingPackage')
@@ -44,8 +59,7 @@ export function InstallProgressRow({
   return (
     <>
       <div className="flex min-h-9 items-center gap-3">
-        {/* 调用方给了 label（首装说明为什么要装咕咕自己那份）就显示 label；否则实测读数优先，
-            这一拍还没有读数时才退回「正在下载…」。
+        {/* 实测读数优先，这一拍还没有读数时才退回「正在下载…」。
             ❌ 不给一个「正在安装…」了事 —— 那正是 owner 说的「提心吊胆，等半天」。 */}
         <div className="min-w-0 text-xs/5 text-foreground-muted">
           <p className="m-0" data-testid="install-progress-heading">
@@ -55,7 +69,7 @@ export function InstallProgressRow({
                 {ratio != null && `${metadataSeparator()}${installPercent(ratio)}%`}
               </>
             ) : (
-              (label ?? line?.text ?? translate('agentsPage.installingToGuguHome'))
+              (line?.text ?? translate('agentsPage.installingToGuguHome'))
             )}
           </p>
           {compact && line?.detail && <p className="m-0">{line.detail}</p>}
@@ -75,26 +89,7 @@ export function InstallProgressRow({
           {translate('agentsPage.installCancel')}
         </Button>
       </div>
-      {(!compact || ratio != null) && (
-        <div
-          data-testid="install-progress-track"
-          className="mt-1 h-1.5 overflow-hidden rounded-full bg-background-2"
-        >
-          {/* 设置行只画有真实分母的进度；其他既有入口保留原有未知进度样式。 */}
-          {ratio != null ? (
-            <span
-              data-testid="install-progress-determinate"
-              className={`block h-full w-full origin-left ${fill} transition-transform duration-500 motion-reduce:transition-none`}
-              style={{ transform: `scaleX(${ratio})` }}
-            />
-          ) : (
-            <span
-              data-testid="install-progress-indeterminate"
-              className="gg-progress-indeterminate block h-full w-[38%] bg-foreground-info"
-            />
-          )}
-        </div>
-      )}
+      {(!compact || ratio != null) && <InstallProgressTrack ratio={ratio} compact={compact} />}
     </>
   )
 }

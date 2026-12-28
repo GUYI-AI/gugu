@@ -18,7 +18,6 @@ vi.mock('@/lib/sessionPublication', async original => ({ ...await original<objec
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [], phones: [{ device_id: 'phone', is_online: true, capabilities: { host_kind: 'phone' } }] }) }))
 vi.mock('@/mobile/local-agent/phoneHostRpc', () => ({ invokePhoneHost: phone.send }))
 vi.mock('@/hooks/useLocalSessionDirectory', () => ({ useLocalSessionDirectory: () => undefined }))
-vi.mock('@/lib/outbox/legacy', () => ({ importLegacyWrites: async () => {} }))
 vi.mock('@/components/chat/ChatSummariesHost', () => ({ ChatSummariesHost: () => null }))
 vi.mock('@/components/chat/NativeConversationReadHost', () => ({ NativeConversationReadHost: () => null }))
 

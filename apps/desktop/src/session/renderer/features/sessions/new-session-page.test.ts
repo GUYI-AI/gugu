@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { runInAction } from 'mobx';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -59,11 +59,12 @@ const mocks = vi.hoisted(() => ({
   initialPrompt: undefined as string | undefined,
   onCreated: undefined as undefined | ((result: { projectId: string; sessionId: string }) => void),
   handleCreateSession: vi.fn(),
-  sessionSettings: { state: 'value', value: { autoApproveByDefault: false, includeIssueContextByDefault: false }, stale: false, error: null } as
+  sessionSettings: { state: 'value', value: { autoApproveByDefault: false }, stale: false, error: null } as
     | { state: 'value'; value: object; stale: boolean; error: null } | { state: 'error'; error: Error },
   reloadSettings: vi.fn(),
   // The chosen agent's models are read (`InitialSessionState.modelKnown`).
-  modelKnown: true
+  modelKnown: true,
+  providerError: null as string | null
 }));
 
 vi.mock('@/lib/connection', () => import('../../../../../../../tests/support/quietConnection'));
@@ -88,8 +89,6 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
     };
   },
   asMounted: (store: { mountedProject?: unknown } | undefined) => store?.mountedProject,
-  mountedProjectData: (store: { mountedProject?: { data?: unknown } } | undefined) =>
-    store?.mountedProject?.data ?? null,
   projectDisplayName: (store: { name?: string } | undefined) => store?.name,
   projectViewKind: () => 'ready',
   getProjectManagerStore: () => ({ projects: new Map() })
@@ -137,8 +136,8 @@ vi.mock('@renderer/features/sessions/hooks/useSessionSettings', () => ({
   useSessionSettings: () => ({ settings: mocks.sessionSettings, reload: mocks.reloadSettings })
 }));
 
-vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
-  SessionField: (props: { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
+vi.mock('@renderer/features/sessions/session-config/initial-session-field', () => ({
+  InitialSessionField: (props: { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
     mocks.sessionFieldProps = props;
     return React.createElement('div', { 'data-testid': 'active-session-composer', 'data-region': 'composer' },
       React.createElement('textarea', { 'aria-label': 'Task words', defaultValue: mocks.prompt ?? mocks.initialPrompt ?? '' }));
@@ -159,17 +158,13 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
     return {
       provider,
       modelKnown: mocks.modelKnown,
+      providerError: mocks.providerError,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
-      issueContextEditorOpen: false,
       remoteInstall: useRemoteInstallBeforeCreate(options?.remoteInstall?.machine ?? null, provider),
       // 「这一轮带了内容」把待发附件一并算上,所以这份替身也必须有附件。
       attachments: options?.draft?.attachments ?? [],
     };
   }
-}));
-
-vi.mock('@renderer/features/sessions/session-config/session-state-context', () => ({
-  SessionStateProvider: ({ children }: { children: React.ReactNode }) => children
 }));
 
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({
@@ -266,6 +261,7 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('./group-agent-folder', () => ({
   useGroupFolderMemory: () => ({ userId: 'tester', memory: folderMemory.error ? { state: 'error', error: folderMemory.error } : { state: 'value', value: folderMemory.value, error: null } }),
   rememberGroupFolder: folderMemory.remember,
+  noteGroupAgentFolder: vi.fn(),
   retryGroupFolderMemory: vi.fn(),
 }));
 
@@ -330,7 +326,7 @@ describe('NewSessionPage', () => {
     mocks.initialPrompt = undefined;
     mocks.onCreated = undefined;
     mocks.handleCreateSession.mockReset();
-    mocks.sessionSettings = { state: 'value', value: { autoApproveByDefault: false, includeIssueContextByDefault: false }, stale: false, error: null };
+    mocks.sessionSettings = { state: 'value', value: { autoApproveByDefault: false }, stale: false, error: null };
     mocks.reloadSettings.mockReset();
     mocks.modelKnown = true;
     vi.mocked(openFolderProject).mockReset().mockImplementation(async (_machine, path) => {
@@ -617,7 +613,7 @@ describe('NewSessionPage', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL');
     draft.setPrompt('carry these words');
     draft.setPending([{ chip: { id: 'image', name: 'image.png', kind: 'image', previewUrl: 'blob:cancel-task' }, file: new File(['image'], 'image.png') }]);
-    draft.setPendingMessage({ projectId: 'project-1', sessionId: 'old-task', prompt: 'old words', text: 'old words' });
+    draft.unsent.push({ projectId: 'project-1', sessionId: 'old-task' });
     draft.setDeliveryError({ kind: 'raw', detail: 'old failure' });
     setComposerVerb('chat-cancel', 'task');
 
@@ -629,7 +625,7 @@ describe('NewSessionPage', () => {
     expect(reopened).not.toBe(draft);
     expect(reopened.prompt).toBe('');
     expect(reopened.pending).toEqual([]);
-    expect(reopened.pendingMessage).toBeNull();
+    expect(reopened.unsent).toEqual([]);
     expect(reopened.deliveryError).toBeNull();
     expect(revoke.mock.calls.filter(([url]) => url === 'blob:cancel-task')).toHaveLength(1);
     revoke.mockRestore();
@@ -730,21 +726,17 @@ describe('NewSessionPage', () => {
   });
 
 
-  // #2569 the sample's first message, handed to the project it became: the person already pressed send in the sample.
+  // #2569 a first-screen card's words: pressing the card was pressing send.
   it('sends a handed-over draft once, as soon as the box can; not again, and not after the person edits it', async () => {
     const key = 'handoff-test';
     const draft = composerDrafts.forKey(key);
-    const handoff = {
-      hiddenContext: 'the sample context',
-      picked: { provider: 'codex' as const, model: null, platformModel: null, effort: null, permissionMode: 'full-access' as const, sessionView: 'general' as const },
-      sendWhenReady: true,
-    };
+    const handoff = { sendWhenReady: true };
     try {
       draft.setPrompt('周六下雨怎么办');
       draft.setHandoff(handoff);
       await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key }))));
       expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
-      expect(draft.handoff).toMatchObject({ hiddenContext: 'the sample context', sendWhenReady: false });
+      expect(draft.handoff).toMatchObject({ sendWhenReady: false });
       await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key, placeholder: 'again' }))));
       expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
 
@@ -754,57 +746,40 @@ describe('NewSessionPage', () => {
     } finally { composerDrafts.discard(key); }
   });
 
-  // #2589 review 3: the sample's box can still be mounted for a render after its draft moved to the project; it must not take
-  // the hand-off (it has no project to create the task in) — the project's box sends it.
-  it('a box with no project never auto-sends a handed-over draft: the project box it was handed to does', async () => {
-    const send = vi.fn();
-    const draft = composerDrafts.forKey('sample-test');
+  it('a first-screen card whose words cannot be sent stops waiting and leaves them in the box', async () => {
+    const key = 'stuck-card-test';
+    const draft = composerDrafts.forKey(key);
+    const show = () => act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key }))));
     try {
-      draft.setPrompt('周六下雨怎么办');
-      draft.setHandoff({
-        hiddenContext: 'the sample context',
-        picked: { provider: 'codex', model: null, platformModel: null, effort: null, permissionMode: 'full-access', sessionView: 'general' },
-        sendWhenReady: true,
-      });
-      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: undefined, draftKey: 'sample-test', sendWithoutProject: send }))));
-      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
-      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
-      expect(send).not.toHaveBeenCalled();
-      expect(draft.handoff?.sendWhenReady, 'left for the project box').toBe(true);
-    } finally { composerDrafts.discard('sample-test'); }
+      draft.setPrompt('chart this file');
+      draft.setHandoff({ sendWhenReady: true, words: 'chart this file' });
+      mocks.modelKnown = false;
+      mocks.providerError = 'not available';
+      await show();
+      expect(draft.handoff?.sendWhenReady, 'still being read').toBe(true);
+      mocks.modelKnown = true;
+      await show();
+      expect(draft.handoff?.sendWhenReady).toBe(false);
+      expect(draft.prompt).toBe('chart this file');
+      mocks.providerError = null;
+      await show();
+      expect(mocks.handleCreateSession, 'not sent later by itself').not.toHaveBeenCalled();
+    } finally { composerDrafts.discard(key); mocks.modelKnown = true; mocks.providerError = null; }
   });
 
   // Until the chosen agent's models are read the composer's model is null, and a send would ask for the agent's own
   // model, which nobody chose: a Claude agent then starts on its own sign-in and fails on a computer signed out of it.
   it('holds the send while the chosen agent\'s models are still being read, and lets it go once they are', async () => {
-    const send = vi.fn();
+    const show = () => act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: 'models-test' }))));
     mocks.prompt = '周六下雨怎么办';
     mocks.modelKnown = false;
     try {
-      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: undefined, draftKey: 'sample-test', sendWithoutProject: send }))));
+      await show();
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-      act(() => mocks.sessionFieldProps?.onSubmit?.());
-      expect(send).not.toHaveBeenCalled();
       mocks.modelKnown = true;
-      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: undefined, draftKey: 'sample-test', sendWithoutProject: send }))));
+      await show();
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
-      act(() => mocks.sessionFieldProps?.onSubmit?.());
-      expect(send).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', prompt: '周六下雨怎么办' }));
-    } finally { composerDrafts.discard('sample-test'); }
-  });
-
-  it('with no project yet, sending goes to sendWithoutProject (an agent picked, words written); blocked holds it', async () => {
-    const send = vi.fn();
-    mocks.prompt = '周六下雨怎么办';
-    try {
-      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: undefined, draftKey: 'sample-test', sendWithoutProject: send }))));
-      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
-      act(() => mocks.sessionFieldProps?.onSubmit?.());
-      expect(send).toHaveBeenCalledWith(expect.objectContaining({ provider: 'codex', prompt: '周六下雨怎么办' }));
-      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
-      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: undefined, draftKey: 'sample-test', sendWithoutProject: send, blocked: true }))));
-      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-    } finally { composerDrafts.discard('sample-test'); }
+    } finally { composerDrafts.discard('models-test'); mocks.modelKnown = true; }
   });
 
   // gugu-dev#2243: the New Agent page is the home view. With no folder it asks nothing until the person creates: no
@@ -871,7 +846,7 @@ describe('NewSessionPage', () => {
       // Design review 12-06: the ones that can be used, then the offline one, dimmed, at the bottom (`usableFirst`).
       expect(rows).toHaveLength(3);
       expect(rows.map((row) => Array.from(row.children, (line) => line.textContent))).toEqual([
-        ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C · 上次用的'],
+        ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C离线 · 上次用的'],
       ]);
       expect(rows.map((row) => row.getAttribute('aria-disabled') === 'true' || row.disabled)).toEqual([false, false, true]);
       await vi.waitFor(async () => {
@@ -1038,7 +1013,7 @@ describe('NewSessionPage', () => {
     folderDialog.open.mockClear();
     await act(async () => {
       root.render(localized(React.createElement(AgentCreationBlock, {
-        memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+        memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
       })));
     });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -1068,7 +1043,7 @@ describe('NewSessionPage', () => {
     try {
       await act(async () => {
         root.render(localized(React.createElement(AgentCreationBlock, {
-          memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+          memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
         })));
       });
       const trigger = () => container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent;
@@ -1111,8 +1086,9 @@ describe('NewSessionPage', () => {
     await renderPage();
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     });
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
     expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/first');
     const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]')).map(row => row.firstElementChild?.textContent);
     expect(rows).toEqual(['first', 'second']);
@@ -1129,17 +1105,40 @@ describe('NewSessionPage', () => {
       await renderPage();
       expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-      // While the remembered folder opens the trigger holds the unknown slot, ❌ 「选择文件夹」 replaced a moment later.
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"] [data-unknown]')).not.toBeNull();
+      // The trigger names the folder while it opens (another computer takes seconds): only the send waits.
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
       await act(async () => finish({ projectId: 'project-1', folder: { projectId: 'project-1', workspaceId: 'ws-project-1', path: '/work/project-1' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});
-        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
+        expect(mocks.createSessionCallbackProjectId).toBe('project-1');
       });
-      expect(mocks.createSessionCallbackProjectId).toBe('project-1');
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-1');
       expect(mocks.createSessionStateWorkspaceId).toBe('ws-project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {
+      folderMemory.value = undefined;
+    }
+  });
+
+  it('a folder on this computer opens with the backend link down', async () => {
+    myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-1', created_at: '2026-12-03T09:00:00Z' }];
+    folderMemory.value = { deviceId: 'this-computer', path: '/work/project-1' };
+    mocks.prompt = 'Explain the folder';
+    try {
+      // The mounts are read first: with the link down they would wait for it (a real window keeps them across restarts).
+      await renderPage();
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      vi.mocked(openFolderProject).mockClear();
+      onlineManager.setOnline(false);
+      await renderPage();
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+      });
+      expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
+    } finally {
+      onlineManager.setOnline(true);
       folderMemory.value = undefined;
     }
   });
@@ -1170,7 +1169,7 @@ describe('NewSessionPage', () => {
     try {
       await renderPage();
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(container.querySelector('[data-testid="place-read-failed"]')?.textContent).toBe('无法读取此对话上次使用的文件夹，请重试。');
+      expect(container.querySelector('[data-testid="place-read-failed"]')?.textContent).toBe('无法读取上次使用的文件夹，请重试。');
       expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     } finally {
@@ -1182,14 +1181,21 @@ describe('NewSessionPage', () => {
     myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-2', created_at: '2026-12-03T09:00:00Z' }];
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-2' };
     folderMemory.remember.mockClear();
+    mocks.prompt = 'Explain the folder';
+    let finish!: (result: Awaited<ReturnType<typeof openFolderProject>>) => void;
+    vi.mocked(openFolderProject).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     try {
       await renderPage();
       const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]'));
       expect(rows).toHaveLength(1);
       expect(rows[0]?.textContent).toBe('project-2本机 · 上次用的');
+      // The trigger names the folder before it is open. Nothing can be created until then, so nothing is there to remember.
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-2');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      await act(async () => finish({ projectId: 'project-2', folder: { projectId: 'project-2', workspaceId: 'ws-project-2', path: '/work/project-2' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});
-        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · project-2');
+        expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
       });
       await act(async () => mocks.onCreated?.({ projectId: 'project-2', sessionId: 's-1' }));
       expect(folderMemory.remember).toHaveBeenCalledWith('tester', NEW_SESSION_DRAFT_KEY, { deviceId: 'this-computer', path: '/work/project-2' });

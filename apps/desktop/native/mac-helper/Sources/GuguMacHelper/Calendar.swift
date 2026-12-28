@@ -127,7 +127,7 @@ func ekStatus(_ type: EKEntityType) -> [String: Any] {
         if let def = defaultContainer(type) { row["default"] = ["id": def.calendarIdentifier, "name": def.title] }
     } else {
         row["hint"] = status == "not_determined"
-            ? "Not asked yet: the person connects this group in 咕咕 → Settings → Devices on this computer (macOS asks once)."
+            ? "Not asked yet: the person connects this group in 咕咕 → Settings → Device control on this computer (macOS asks once)."
             : "Turn on 咕咕 in System Settings → Privacy & Security → \(type == .event ? "Calendars" : "Reminders") (Full Access)."
     }
     return row

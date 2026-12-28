@@ -7,24 +7,21 @@ import { TITLEBAR_LEFT_EDGE_GAP_PX } from '@/lib/window-chrome'
 import { getEffectiveHotkey, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts'
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider'
 import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
-import { useSessionMessages } from '@renderer/localization/use-session-messages'
 
 /**
  * The sidebar's toggle, published for the shortcut and 消息 (lib/panelToggles). It draws nothing: GUYI-AI/gugu#2548 the
  * collapse button and the bell are in the one list's head (sidebar-one-list-chrome), on the sidebar's own top band.
  */
 export const ShellSidebarToggle = observer(function ShellSidebarToggle() {
-  const { translate } = useSessionMessages()
   const keyboard = useShortcutOverrides()
   const { isLeftOpen, toggleLeft } = useWorkspaceLayoutContext()
   const hotkey = getEffectiveHotkey('app.toggleLeftSidebar', keyboard)
   const shortcut = hotkey ? formatHotkeyText(hotkey) : undefined
-  const label = translate(isLeftOpen ? 'session.collapseSidebar' : 'session.expandSidebar')
 
   useEffect(
     () =>
-      publishPanelToggle('list:sessions', { open: isLeftOpen, label, toggle: toggleLeft, shortcut }),
-    [isLeftOpen, label, shortcut, toggleLeft]
+      publishPanelToggle('list:sessions', { open: isLeftOpen, toggle: toggleLeft, shortcut }),
+    [isLeftOpen, shortcut, toggleLeft]
   )
 
   return null

@@ -5,11 +5,7 @@
  * 用量 / 活跃两页有自己的图表排版(usage.css,同样靠容器查询换列),这里只让它们的分区标题
  * 和其它页落在同一条左缘上。
  *
- * 写成类而不是行内样式:主渲染进程的行内几何棘轮只减不增(scripts/checks/check-ui-visual-spec.mts)。
- *
- * ⚠️ 带 padding 的几条都写成「元素 + 类」(div.gg-settings-row …):tokens.css 那条全局重置
- * `*:not(.gugu-skin …) { padding: 0 }` 与单类同权重,而它在打包顺序里排在本文件**后面**
- * (main.tsx 先 import App 再 import tokens.css)—— 单类写的内边距会被静默清零(usage.css 实撞过)。 */
+ * 写成类而不是行内样式:主渲染进程的行内几何棘轮只减不增(scripts/checks/check-ui-visual-spec.mts)。 */
 
 /* 字阶(#7333 视觉规范):行标题 = 紧凑界面 --font-body(14/20),说明与脚注 = --font-caption(12/18),
    组标题 14/20 半粗。App 对话面板与连接器页(app-conversation.css 的 --ta-fs-row / --ta-fs-sub)读同一对 token。
@@ -96,6 +92,14 @@ div.gg-settings-row {
 .gg-settings-row + .gg-settings-row { border-top: 1px solid var(--border); }
 .gg-settings-row[role='button'] { cursor: pointer; }
 .gg-settings-row[aria-disabled='true'] { cursor: default; }
+/* @@@row-choice — a phone choice (SettingsChoice) is its row's setting, so a press anywhere on the row is a press on it:
+   the button's ::after covers the row. ⚠️ No box between the button and the row may be positioned or transformed, or the
+   cover shrinks to that box. What else the row holds (after the choice: the "other" text, an info button; in the
+   description: the retry line) stays above the cover. */
+.gg-settings-row:has(.gg-settings-row-choice) { position: relative; isolation: isolate; }
+.gg-settings-row-choice::after { content: ''; position: absolute; inset: 0; }
+.gg-settings-row-choice ~ *,
+.gg-settings-row-description [data-refresh-failed] { position: relative; z-index: 1; }
 
 .gg-settings-row-leading {
   grid-area: lead;
@@ -375,7 +379,7 @@ div.gg-settings-identity {
 .gg-settings-identity-number { display: inline-flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
 .gg-settings-identity-number > span:first-child { flex-shrink: 0; }
 .gg-settings-nav-pane[data-mobile] div.gg-settings-identity {
-  column-gap: var(--spacing-sm);
+  column-gap: var(--spacing-md);
   row-gap: var(--spacing-xs);
   padding: var(--spacing-sm) 0 var(--spacing-lg);
 }
@@ -390,10 +394,23 @@ div.gg-settings-identity {
 }
 /* 手机「我的」是开放分组:不套卡、行间不画线,铺在全线渐变上(v7.12,owner 10-26)。 */
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-caption {
-  padding-inline: var(--spacing-lg);
+  padding-inline: 0;
 }
+/* Two edges, as in the message list: 16 for the face and what heads a group, 68 for every name (16 + 40 + 12). An icon
+   stands in the middle of the face's column. */
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item {
   min-height: calc(var(--control-h-touch) + var(--spacing-sm));
+  /* A pressed row is tinted from edge to edge of the screen, like a row of the message list; its focus ring stays inside. */
+  width: calc(100% + 2 * var(--spacing-lg));
+  margin-inline: calc(-1 * var(--spacing-lg));
+  padding-inline: var(--spacing-lg);
+  gap: var(--spacing-md);
+  border-radius: 0;
+  outline-offset: -2px;
+}
+.gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-list-row-leading {
+  width: var(--avatar-md);
+  justify-content: center;
 }
 .gg-settings-nav-pane[data-mobile] > .gg-settings-nav-header {
   padding-inline: var(--spacing-md);
@@ -401,10 +418,19 @@ div.gg-settings-identity {
 .gg-settings-nav-pane[data-mobile] div.gg-settings-nav-body {
   padding-inline: var(--spacing-md);
 }
+.gg-settings-nav-pane[data-mobile] div.gg-settings-nav-scroll {
+  margin-inline: calc(-1 * var(--spacing-lg));
+  padding-inline: var(--spacing-lg);
+}
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-list-row-leading svg {
   width: var(--icon-lg);
   height: var(--icon-lg);
 }
+/* A space's 28px mark (@@@me-spaces) centres on the icon column, so its name starts where the other rows' text does. */
+.gg-settings-nav-space-mark { display: flex; justify-content: center; width: var(--icon-lg); }
+.gg-settings-nav-space-mark > * { flex: none; }
+/* The team's drawn face fills the mark: the icon size above is for the row icons, and would leave it off centre. */
+.gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-settings-nav-space-mark [data-group-face] svg { width: 100%; height: 100%; }
 
 /* 页名与内页正文共用一条左缘。只移动标题车道,右上关闭钮仍在弹窗边缘。 */
 .gg-settings-detail:not([data-mobile]) > .gg-pane-header {
@@ -429,7 +455,7 @@ div.gg-settings-identity {
    already sits 20 below its title) → name 12 → tagline 4 →
    version line 4 → actions 20 → status 8 → icon credit 32. */
 .gg-about { display: flex; flex-direction: column; align-items: center; text-align: center; }
-.gg-about-icon { display: block; object-fit: cover; margin-top: var(--spacing-md); }
+.gg-about-icon { display: block; object-fit: contain; margin-top: var(--spacing-md); }
 .gg-about-brand {
   margin-top: var(--spacing-md);
   font-size: var(--font-heading);
@@ -446,3 +472,7 @@ div.gg-settings-identity {
 .gg-about-status { margin-top: var(--spacing-sm); }
 .gg-about-credit { margin-top: calc(var(--spacing-2xl) + var(--spacing-sm)); }
 .gg-about-credit-link { color: inherit; text-decoration: underline; }
+
+.gg-account-phone { display: flex; align-items: center; gap: 8px; }
+.gg-account-phone > span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.gg-account-phone input.gg-settings-input { flex: 1; min-width: 0; }
