@@ -52,10 +52,16 @@ function useGoToDestinations(search: string, tasks: readonly FoundItem[], tasksS
   const agents = { id: 'tasks', title: translate(search ? 'palette.tasks' : 'palette.recentTasks'), items: tasks, recalled: true };
   if (!search) {
     // Both recent lists are local. Keep DMs behind the agent read so an agent and its DM share one row.
-    const shown = conversations.filter(chat => listed.has(chat.id) || chat.parentId === hereId);
+    // Topics live under their source conversation and never have a top-level sidebar row.
+    const topics = conversations.filter(chat => {
+      if (!chat.parentId || (chat.parentId !== hereId && !listed.has(chat.parentId))) return false;
+      const topic = summaries.get(chat.id);
+      return topic?.kind === 'topic' && !topic.hidden && topic.status !== 'archived';
+    });
+    const shown = conversations.filter(chat => listed.has(chat.id));
     const groups = shown.filter(chat => summaries.get(chat.id)?.kind === 'group');
     return [
-      { id: 'recent-topics', title: translate('palette.recentTopics'), items: shown.filter(chat => chat.parentId), show: TOPICS_SHOWN },
+      { id: 'recent-topics', title: translate('palette.recentTopics'), items: topics, show: TOPICS_SHOWN },
       { id: 'recent-groups', title: translate('palette.recentGroups'), items: groups, show: TOPICS_SHOWN },
       agents,
       { id: 'chats', title: translate('palette.chats'), items: tasksSettled ? shown : [], show: ROWS_SHOWN },

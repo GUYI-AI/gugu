@@ -304,9 +304,14 @@ describe('palette search reading', () => {
     const found = (id: string, over: Partial<FoundItem> = {}): FoundItem => ({ id, name: `fresh ${id}`, face: () => null, open: vi.fn(), ...over });
     const groups = Array.from({ length: 22 }, (_, index) => found(`g${index}`));
     const topics = Array.from({ length: 5 }, (_, index) => found(`topic${index}`, { parentId: 'g0' }));
-    publishChatSummaries(groups.map(({ id }) => ({ id, kind: 'group', first_unread: null, calls: 0 })));
-    const listed = [...groups, ...topics, found('dm', { sameAs: 'someone' })];
-    fixture.named = { conversations: [...listed, found('quiet')], people: [found('lin')] };
+    const excluded = [found('archived', { parentId: 'g0' }), found('hidden', { parentId: 'g0' }), found('unlisted', { parentId: 'quiet' })];
+    publishChatSummaries([
+      ...groups.map(({ id }) => ({ id, kind: 'group', first_unread: null, calls: 0 })),
+      ...[...topics, ...excluded].map(({ id, parentId }) => ({ id, kind: 'topic', source_chat_id: parentId, first_unread: null, calls: 0,
+        status: id === 'archived' ? 'archived' as const : 'active' as const, hidden: id === 'hidden' })),
+    ]);
+    const listed = [...groups, found('dm', { sameAs: 'someone' })];
+    fixture.named = { conversations: [...listed, ...topics, ...excluded, found('quiet')], people: [found('lin')] };
     fixture.inSidebar = new Set(listed.map(item => item.id));
     const sections = () => [...host.querySelectorAll('[data-pick-section]')].map(el => [el.getAttribute('data-pick-section'), el.querySelectorAll('[data-testid="go-to-row"]').length]);
     const expand = (id: string) => act(async () => { host.querySelector<HTMLButtonElement>(`[data-pick-more="${id}"]`)!.click(); });
@@ -318,17 +323,20 @@ describe('palette search reading', () => {
     await expand('recent-topics');
     expect(sections()).toEqual([['recent-topics', 5], ['recent-groups', 22], ['tasks', 10], ['chats', 1]]);
     await typed('fresh');
-    await vi.waitFor(() => expect(sections()).toEqual([['tasks', 10], ['chats', 20], ['topics', 5], ['contacts', 1], ['search', 1]]));
+    await vi.waitFor(() => expect(sections()).toEqual([['tasks', 10], ['chats', 20], ['topics', 8], ['contacts', 1], ['search', 1]]));
   });
 
   it('selects the first topic by default and moves directly from topics to groups by keyboard', async () => {
     const openTopic = vi.fn(), openGroup = vi.fn();
-    publishChatSummaries([{ id: 'group', kind: 'group', first_unread: null, calls: 0 }]);
+    publishChatSummaries([
+      { id: 'group', kind: 'group', first_unread: null, calls: 0 },
+      { id: 'topic', kind: 'topic', source_chat_id: 'group', first_unread: null, calls: 0 },
+    ]);
     fixture.named.conversations = [
       { id: 'group', name: 'Group', face: () => null, open: openGroup },
       { id: 'topic', name: 'Topic', parentId: 'group', face: () => null, open: openTopic },
     ];
-    fixture.inSidebar = new Set(['group', 'topic']);
+    fixture.inSidebar = new Set(['group']);
     const press = (key: string) => act(async () => {
       host.querySelector('[data-testid="go-to-input"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
     });
