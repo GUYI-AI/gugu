@@ -188,3 +188,17 @@ it.each(['before', 'after'])('does not settle a message from a status read made 
     emit('session.idle')
     await expect(completion).resolves.toBeUndefined()
   }), 5_000)
+
+it.each([204, 500])('asks whether the turn still runs when the stream is lost after a follow-up POST answered %s', status =>
+  withServe(status, async (serve, _posted, emit, edge, dropStream, askedStatus) => {
+    emit('session.status', { status: { type: 'busy' } })
+    await vi.waitFor(() => expect(serve.isTurnInFlight()).toBe(true))
+    // A follow-up to a running turn gets no busy frame of its own before the engine's next step.
+    await serve.injectPrompt('synthetic follow-up').catch(() => {})
+    await dropStream()
+    const asked = askedStatus()
+    emit('server.connected')
+    ;(await asked).end('{}')
+    await vi.waitFor(() => expect(serve.isTurnInFlight()).toBe(false))
+    expect(edge.mock.calls).toEqual([[{ type: 'start' }], [{ type: 'stop' }]])
+  }), 5_000)

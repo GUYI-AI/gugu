@@ -333,7 +333,8 @@ export class OpencodeServeSession {
   private sse: http.ClientRequest | null = null
   private disposed = false
   private busy = false
-  /** What a status answer may settle: each busy frame starts a new one. Null from a prompt's POST to the next busy frame. */
+  /** What a status answer may settle: each busy frame starts a new one. Null from a prompt's POST to the next busy
+   * frame, or until the stream is lost: a busy frame still owed may be lost with it, so the next subscription asks. */
   private turn: object | null = {}
   /** Waiters for the next terminal turn signal (idle → resolve, error → reject), created before each POST. */
   private turnWaiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = []
@@ -648,6 +649,7 @@ export class OpencodeServeSession {
       // /event would be asked again at once, forever.
       res.on('close', () => {
         if (this.disposed) return
+        this.turn ??= {}
         serveLogger().warn({ port: this.port, status: res.statusCode }, 'opencode serve /event stream ended')
         this.noticeBackendGone()
         if (res.statusCode === 200 && this.isAlive()) this.connectEventStream()
