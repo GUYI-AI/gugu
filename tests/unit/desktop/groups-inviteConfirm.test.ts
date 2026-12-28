@@ -35,3 +35,33 @@ it('a refusal stops the addition', async () => {
   admin.checkInvitePolicy.mockResolvedValue({ answer: 'refuse' })
   await expect(confirmInvite('group', ['a'], 'add')).rejects.toThrow('invite_refused_agent_to_agent')
 })
+
+const no = Object.assign(new Error('agent_archived'), { code: '42501' })
+
+it('one person who cannot be added leaves the others to be asked about and added', async () => {
+  admin.checkInvitePolicy.mockImplementation(async (_chatId: string, ids: readonly string[]) => {
+    if (ids.includes('gone')) throw no
+    return { ...ask, othersAgents: true }
+  })
+  const go = confirmInvite('group', ['a', 'gone'], 'add')
+  await vi.waitFor(() => expect(shownInviteQuestion()).not.toBeNull())
+  expect(admin.checkInvitePolicy).toHaveBeenLastCalledWith('group', ['a'])
+  shownInviteQuestion()!.settle(true)
+  await expect(go).resolves.toEqual({ confirmed: true })
+})
+
+it('where nobody picked can be added, the additions themselves say why', async () => {
+  admin.checkInvitePolicy.mockRejectedValue(no)
+  await expect(confirmInvite('group', ['gone'], 'add')).resolves.toEqual({ confirmed: false })
+  await expect(confirmNewAgent('group')).rejects.toThrow('agent_archived')
+})
+
+it('a person the question could not be asked about is not added along with the confirmed others', async () => {
+  admin.checkInvitePolicy.mockImplementation(async (_chatId: string, ids: readonly string[]) => {
+    if (ids.length > 1) throw no
+    if (ids[0] === 'unreached') throw new Error('Failed to fetch')
+    return { ...ask, othersAgents: true }
+  })
+  await expect(confirmInvite('group', ['a', 'unreached'], 'add')).rejects.toThrow('Failed to fetch')
+  expect(shownInviteQuestion()).toBeNull()
+})
