@@ -1,1 +1,1 @@
-export { useCapability, useCapabilityAnswer } from '@/lib/installationCapabilities'
+export { refreshCapabilities, useCapability, useCapabilityAnswer } from '@/lib/installationCapabilities'
