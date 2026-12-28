@@ -344,6 +344,8 @@
   gap: 12px;
 }
 .mk-shot {
+  /* Before a lazy image has an intrinsic width, keep its caption readable. */
+  min-width: 120px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
