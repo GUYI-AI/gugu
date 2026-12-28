@@ -32,7 +32,6 @@ import { publishNativeMessagePreviewChanged } from '../../session-timeline/nativ
 import { createHistoryReverter } from './history-revert';
 import { commitLeftRunningTurns, keepLeftHeldTurnsWhole, revertJournal } from '@main/core/sessions/session-journal';
 import { watchRunningTurns } from '../running-turns';
-import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
 import { clearProviderSessionMissing, markProviderSessionMissing } from '@main/core/sessions/mark-provider-session-missing';
 import { isResidentNeverRun } from '@main/core/sessions/never-run-session';
@@ -317,8 +316,6 @@ const acpWorker = lazyWorker(
           void conversationPreviews.update(event).catch((error: unknown) => log.error('Failed to update personal conversation preview', { sessionId: event.sessionId, error }));
         },
       }));
-      // #881 Each provider request's turn admission is answered here, in the host, for the runtime.
-      handle.scope.add(await connectNativePromptPreparation(handle.client, log));
       // #3005 The worker starts with idle compaction on; tell it the person's setting before any timer can fire.
       void pushIdleCompactionSetting(handle.client as AcpRuntimeProcessClient);
       handle.scope.add(

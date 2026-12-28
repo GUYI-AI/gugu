@@ -58,7 +58,6 @@ export {
   bootEmdashModule,
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
-  setSessionAdmissionPreparation,
   connectionLocal,
   readCurrentActivityInput,
   readCurrentOwnerPanelInput,
