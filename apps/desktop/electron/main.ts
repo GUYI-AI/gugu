@@ -350,7 +350,7 @@ const SERVER_MODE = process.env.GUGU_SERVER_MODE === '1'
 // Said by the window as it starts the process of an account its closure holds (account-processes.ts): no work runs here.
 const ACCOUNT_HELD = process.env.GUGU_ACCOUNT_HELD === '1'
 
-const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPointer)
+configureDesktopUserData(SERVER_MODE, writeSharedUserDataPointer)
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
 // installConsoleBridge:存量 console.* 立刻进文件(逐个改成结构化调用是增量的事)。
 // 未捕获异常/未处理拒绝在这之前是彻底静默的 —— 打包后连崩在哪都不知道。
@@ -405,7 +405,7 @@ registerFileViewerMenus(app, () => hostCopy().fileViewerMenu, (error) => {
 declare const __GUGU_TIER__: string
 declare const __GUGU_BUILD_DISTRIBUTION__: string
 
-configureDesktopRuntimeEnvironment(userDataDir, __GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__, message => console.log(message))
+configureDesktopRuntimeEnvironment(__GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__, message => console.log(message))
 // ────────────────────────────────────────────────────────────────────────────
 
 const hasSingleInstanceLock = acquireDesktopInstance(SERVER_MODE)

@@ -350,6 +350,17 @@ describe('application-owned mise lifecycle', () => {
     expect(await readFile(launcher(), 'utf8')).toBe('previous launcher');
   });
 
+  it("waits for another account's install of the same agent to end, then installs", async () => {
+    const work = path.join(home, 'agents/mise/operations/agent');
+    await mkdir(work, { recursive: true });
+    const release = await lockfile.lock(work, { realpath: false });
+    const running = runMiseOperation({ mise: { target, operation: 'install' } });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(mocks.run).not.toHaveBeenCalled();
+    await release();
+    expect(await running).toMatchObject({ success: true });
+  });
+
   it('reports a lock-release failure after publication without hiding that the new entry is active', async () => {
     const lock = lockfile.lock;
     vi.spyOn(lockfile, 'lock').mockImplementationOnce(async (...args) => {

@@ -511,6 +511,7 @@ export default {
     "changeAddress": "{{address}}，改地址",
     "connected": "已连接到自部署的咕咕",
     "signOut": "退出登录",
+    "leaveForOfficial": "退出并返回咕咕官方",
     "fault": {
       "incomplete": "地址还不完整，像这样：gugu.example.com",
       "offline": "现在没有网络",
@@ -548,7 +549,6 @@ export default {
     "emailRequired": "请填写邮箱地址",
     "failed": "操作失败，请稍后重试",
     "welcome": "欢迎来到{{brand}}",
-    "subtitle": "登录你的账号，开始与 AI 协作",
     "emailLabel": "邮箱",
     "phone": {
       "label": "手机号",

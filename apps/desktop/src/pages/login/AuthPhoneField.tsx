@@ -15,10 +15,9 @@ export function AuthPhoneField({ value, onChange }: { value: string; onChange: (
     input.setSelectionRange(caret, caret)
   }
   return <>
-    <label htmlFor="gugu-auth-phone" className="gugu-auth-label">{t('auth.phone.label')}</label>
     <div className="gugu-auth-tel">
       <span aria-hidden="true">+86</span>
-      <input id="gugu-auth-phone" className="gugu-auth-input" type="tel" inputMode="numeric" autoComplete="tel-national"
+      <input id="gugu-auth-phone" className="gugu-auth-input" type="tel" inputMode="numeric" autoComplete="tel-national" aria-label={t('auth.phone.label')}
         value={spacedPhone(value)} placeholder={t('auth.phone.placeholder')} onChange={edit} />
     </div>
     {/* Signing in by phone first would open a second, empty account for someone who has one by email. */}
