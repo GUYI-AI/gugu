@@ -337,6 +337,44 @@ it('uses connected-machine discovery for the existing prompt and stops publishin
   expect(calls.importHome).not.toHaveBeenCalled()
 })
 
+it('asks a connected machine once, however often its link reopens, and only for homes never imported', async () => {
+  calls.scanHomes.mockResolvedValue({ success: true, data: [] })
+  const stop = watchFirstInstallImportNotices('once-account')
+  calls.linkState.set('remote-once', 'open'); calls.each!('remote-once')
+  const asked = () => calls.scanHomes.mock.calls.filter(([input]) => input.unimportedOnly).length
+  await expect.poll(asked).toBe(1)
+  calls.links.get('remote-once')!(); calls.links.get('remote-once')!()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(asked()).toBe(1)
+  expect(calls.scanHomes).toHaveBeenCalledWith({ providerIds: ['codex', 'qwen'], unimportedOnly: true })
+  stop()
+})
+
+it('asks a machine again when the link reopens after a read that failed', async () => {
+  let remote = 0
+  // Only the machine's read (`unimportedOnly`) fails, and only its first one; this computer's own read does not.
+  calls.scanHomes.mockImplementation(async (input: { unimportedOnly?: boolean }) => input.unimportedOnly && ++remote === 1
+    ? { success: false, error: { type: 'fixture' } } : { success: true, data: [] })
+  const stop = watchFirstInstallImportNotices('retry-account')
+  calls.linkState.set('remote-retry', 'open'); calls.each!('remote-retry')
+  await expect.poll(() => remote).toBe(1)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  calls.links.get('remote-retry')!()
+  await expect.poll(() => remote).toBe(2)
+  stop()
+})
+
+it('raises a card the person already closed without asking its machine', async () => {
+  const closed = vi.spyOn(persistentNotices, 'closed').mockReturnValue(true)
+  const stop = watchFirstInstallImportNotices('closed-account')
+  calls.linkState.set('remote-closed', 'open'); calls.each!('remote-closed')
+  expect(calls.notice.mock.calls.map(([notice]) => notice.key)).toContain('gugu.firstInstallImport.v1:closed-account:remote-closed')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(calls.scanHomes).not.toHaveBeenCalled()
+  stop()
+  closed.mockRestore()
+})
+
 it('resets explicit configuration choices when the target machine changes', async () => {
   calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }, { id: 'skills', count: 1 }] }] })
   harness = createReactHarness()

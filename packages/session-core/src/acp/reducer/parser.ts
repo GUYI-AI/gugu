@@ -113,18 +113,6 @@ export class AcpTranscriptParser {
     return findEntityOwner(this.state.transcript, event);
   }
 
-  /** Drop a local submitted row only after a receipt identifies its native echo. */
-  removeSubmittedMessage(messageId: string): void {
-    const update = (turn: TranscriptTurn): TranscriptTurn => {
-      const items = turn.items.filter(item => item.kind !== 'message'
-        || !(item.id === messageId || item.id.endsWith(`:${messageId}`)));
-      return items.length === turn.items.length ? turn : { ...turn, items,
-        initiator: items.some(item => item.kind === 'message' && item.role === 'user') ? 'user' : 'agent' };
-    };
-    this.state = { ...this.state, transcript: { committed: this.state.transcript.committed.map(update),
-      active: this.state.transcript.active ? update(this.state.transcript.active) : null } };
-  }
-
   /**
    * Explicitly close the active transcript turn.
    * The foreground owner supplies the boundary; a prompt receipt does not.

@@ -396,6 +396,8 @@ describe('session orchestration', () => {
     });
     mocks.workspaces.set('workspace-1', { path: '/repo/ws-1', fileSystem: { stat: mocks.stat } });
     mocks.workspaces.set('workspace-2', { path: '/repo/ws-2', fileSystem: { stat: mocks.stat } });
+    // These cases spawn on both transports: this computer has terminal mode on.
+    await appSettingsService.update('terminal', { ...await appSettingsService.get('terminal'), enabled: true });
 
     fixture.sqlite.exec(`
       INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project 1', '/repo');
@@ -3136,6 +3138,21 @@ describe('session orchestration', () => {
     expect(transportOfRow(terminalChild.session_id)).toBe('pty');
     await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalledTimes(1));
     expect(admittedTurns(terminalChild.session_id)).toEqual([]);
+  });
+
+  it('refuses a terminal child, named or inherited, while terminal mode is off, and leaves no session behind', async () => {
+    await appSettingsService.update('terminal', { ...await appSettingsService.get('terminal'), enabled: false });
+    const rows = () => fixture.sqlite.prepare('SELECT id FROM sessions').all().length;
+    const spawn = (extra: object) => runSessionAction(context, { action: 'spawn', prompt: 'go', ...extra }) as Promise<{ session_id: string; transport: string }>;
+
+    await expect(spawn({ transport: 'pty' })).rejects.toThrow('transport: "acp"');
+    makePtyCaller();
+    await expect(spawn({})).rejects.toThrow('transport: "acp"');
+    expect(rows()).toBe(1);
+    expect(mocks.ptyStartSession).not.toHaveBeenCalled();
+
+    await expect(spawn({ transport: 'acp' })).resolves.toMatchObject({ transport: 'acp' });
+    expect(rows()).toBe(2);
   });
 
   it('reads the calling session and its preview when local get omits the target', async () => {

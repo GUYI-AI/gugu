@@ -183,6 +183,8 @@ const HOST_CATALOG = {
         feishuPersonalUnconfirmed: '飞书未能确认个人账号的授权，请重新连接。',
         authorizationInvalid: '授权已失效，请重新连接。',
       },
+      /** 本机关着「终端（TUI）模式」时,谁要新建终端会话都收到这一句(人和智能体都读得到)。 */
+      terminalModeOff: '电脑「{computer}」没有开启「允许以终端（TUI）模式启动智能体」，所以没有新建终端会话。请改用通用（ACP）模式（session_spawn 传 transport: "acp"），或在那台电脑的设置 → 通用里开启它。',
       /** 沙盒开不起来、会话不能进沙盒时给人看的话。 */
       sandbox: {
         untested: '{agent} 还没在沙盒里测过，所以不能在沙盒里运行。请换一个智能体，或者新建一个不开沙盒的聊天。',
@@ -736,6 +738,7 @@ const HOST_CATALOG = {
         feishuPersonalUnconfirmed: 'Feishu could not confirm the authorization of your personal account. Connect again.',
         authorizationInvalid: 'The authorization is no longer valid. Connect again.',
       },
+      terminalModeOff: 'No terminal session was created: "Allow starting agents in terminal (TUI) mode" is off on the computer "{computer}". Use General (ACP) mode instead (session_spawn: pass transport "acp"), or turn it on in Settings → General on that computer.',
       sandbox: {
         untested: '{agent} has not been tested in the sandbox, so it cannot run there. Choose another agent, or start a new chat without the sandbox.',
         account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, start a new chat without it.',

@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: async () => {} }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: {}, nativeImage: {} }));
 // Only the assistant ownership UI helper is replaced; close/delete/archive below are real.
 vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()), retiredAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined } }));

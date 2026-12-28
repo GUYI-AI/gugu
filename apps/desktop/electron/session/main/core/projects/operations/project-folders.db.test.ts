@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   created: vi.fn(),
 }));
 
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: async () => {} }));
 vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
 // Admission to the birth chat is tested in createSession.test.ts; here the chat admits the agent.
 vi.mock('@main/core/sessions/session-birth-identity', () => ({ bindBirthIdentity: async () => ({ admitted: Promise.resolve() }) }));

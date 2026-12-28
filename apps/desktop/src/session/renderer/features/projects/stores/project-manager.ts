@@ -495,15 +495,6 @@ export class ProjectManagerStore {
     }
   }
 
-  removeUnregisteredProject(projectId: string): void {
-    runInAction(() => {
-      const store = this.projects.get(projectId);
-      if (store && isUnregisteredProject(store)) {
-        this.projects.delete(projectId);
-      }
-    });
-  }
-
   private _setAndOpenProject(id: string, project: LocalProject): void {
     runInAction(() => {
       const current = this.projects.get(id);

@@ -10,7 +10,8 @@ The client does not decide this at build time. At startup each process (Electron
 { "release": "20261215190000", "capabilities": ["billing", "platform_models", "cloud_computer", "..."] }
 ```
 
-A community installation answers no capabilities, so every entry below is absent rather than failing when used.
+A community installation offers none of the official services; it names only what it runs itself, such as
+`collab_files`. Whatever it does not name is absent from the client rather than failing when used.
 
 | Capability | What the client shows or calls only when it is offered |
 |---|---|

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelRefFromOption, customModelSentEffort, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelListedEfforts, customModelMetaSchema, customModelRefFromOption, customModelSentEffort, customModelThinks, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
@@ -458,6 +458,11 @@ async function resolveCustomRoute(connectionId: string, protocol: ModelProtocol,
   if (!apiKey) return null;
   return { endpoint, apiKey, ...(sessionId && meta && FAST_PROTOCOLS.includes(protocol) && sessionAsksFast(sessionId, connectionId, meta) ? { priority: true } : {}),
     serves: (model: string) => !!meta?.models.some(({ id }) => id === model),
+    efforts: async (model: string) => {
+      const entry = meta?.models.find(({ id }) => id === model);
+      if (!entry || !customModelThinks(entry)) return [];
+      return customModelListedEfforts(entry.efforts ? entry : (await enrichModelEntries([entry]))[0]);
+    },
     ...(compaction ? { currentModel: sessionModelOn(connectionId, sessionId, compaction.threadId) } : {}) };
 }
 

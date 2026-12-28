@@ -84,6 +84,9 @@ function settingsRow(config: () => Record<string, unknown> | null) {
 // A save reads through the chunk cache (so a save that dies resumes); a finished or refused save leaves no chunks behind.
 const chunksLeft = () => readdir(tempRoot).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error })
 
+/** A sha's folder name in the file store and the file cache. */
+const folder = (sha256: string) => sha256.slice(0, 32)
+
 describe('downloads consume one file and leave no cached chunks behind', () => {
   const remote = (content: Uint8Array = bytes) => {
     const stored = { ...revision, source: 'managed-object' as const }
@@ -112,7 +115,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     }
     const [a, b] = await Promise.all([save(), save()])
     expect(a.file_path).toBe(b.file_path)
-    expect(await readdir(join(home, 'file-store', revision.sha256!))).toEqual(['report.bin'])
+    expect(await readdir(join(home, 'file-store', folder(revision.sha256!)))).toEqual(['report.bin'])
     expect(digest(await readFile(a.file_path))).toBe(revision.sha256)
   })
   it('stores one sha once: read-only, a second name is the same bytes, and a changed file is fetched again', async () => {
@@ -129,7 +132,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     const [a, b] = await Promise.all([stat(first.file_path), stat(second.file_path)])
     expect(a.ino).toBe(b.ino)
     expect(a.mode & 0o777).toBe(0o444)
-    expect(await readdir(join(store, revision.sha256!))).toEqual(['renamed.bin', 'report.bin'])
+    expect(await readdir(join(store, folder(revision.sha256!)))).toEqual(['renamed.bin', 'report.bin'])
     expect(first.read_only).toBe(true)
     // An agent that forced a write changes both names, they are one file. Neither is handed out as these bytes, and the
     // edit is kept, moved aside.
@@ -139,7 +142,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     const healed = await saveAs('report.bin')
     expect(digest(await readFile(healed.file_path))).toBe(revision.sha256)
     expect((await stat(healed.file_path)).mode & 0o777).toBe(0o444)
-    expect(await readdir(join(store, revision.sha256!))).toEqual(['report.bin'])
+    expect(await readdir(join(store, folder(revision.sha256!)))).toEqual(['report.bin'])
     const aside = await readdir(join(store, '.changed'))
     expect(aside).toHaveLength(2)
     const kept = await Promise.all(aside.map(async id => { const [name] = await readdir(join(store, '.changed', id)); return readFile(join(store, '.changed', id, name!)) }))
@@ -158,11 +161,11 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     expect(x.ino).not.toBe(y.ino)
     expect([x.mode & 0o777, y.mode & 0o777]).toEqual([0o444, 0o444])
     expect(digest(await readFile(b.file_path))).toBe(revision.sha256)
-    expect((await readdir(join(home, 'file-store', revision.sha256!))).sort()).toEqual(['one.bin', 'two.bin'])
+    expect((await readdir(join(home, 'file-store', folder(revision.sha256!)))).sort()).toEqual(['one.bin', 'two.bin'])
   })
   it('where hard links are unavailable and another save got there first, the rename refused onto it is still a success', async () => {
     const { resolve } = remote()
-    const path = join(home, 'file-store', revision.sha256!, 'report.bin')
+    const path = join(home, 'file-store', folder(revision.sha256!), 'report.bin')
     fsHooks.link = async () => { throw Object.assign(new Error('no links'), { code: 'EPERM' }) }
     fsHooks.rename = async (from, to) => {
       if (to !== path) return actualRename(from, to)
@@ -174,7 +177,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     const saved = await saveToFileStore(file, home, 'report.bin')
     expect(digest(await readFile(saved.file_path))).toBe(revision.sha256)
     expect((await stat(saved.file_path)).mode & 0o777).toBe(0o444)
-    expect(await readdir(join(home, 'file-store', revision.sha256!))).toEqual(['report.bin'])
+    expect(await readdir(join(home, 'file-store', folder(revision.sha256!)))).toEqual(['report.bin'])
   })
   const savedTo = async (resolve: ReturnType<typeof remote>['resolve'], name: string) => {
     const file = await resolve(ref, actor)
@@ -246,7 +249,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     const [first, concurrent] = await Promise.all([save(), save()])
     expect(first.file_path).toBe(concurrent.file_path)
     expect(await readFile(first.file_path)).toEqual(bytes)
-    expect(await readdir(join(home, 'attachments', revision.sha256!))).toEqual(['file.bin'])
+    expect(await readdir(join(home, 'attachments', folder(revision.sha256!)))).toEqual(['file.bin'])
     expect(await chunksLeft()).toEqual([])
     const gets = fetcher.mock.calls.filter(([url]) => String(url) === 'https://objects.invalid/file').length
     await save()
@@ -367,7 +370,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     const file = await resolve(ref, actor)
     if (file.status !== 'ready') throw new Error('Missing fixture')
     await expect(saveFileHandle(file, join(home, 'attachments'), 'file.bin')).rejects.toThrow('SHA-256')
-    expect(await stat(join(home, 'attachments', revision.sha256!)).catch(() => null)).toBeNull()
+    expect(await stat(join(home, 'attachments', folder(revision.sha256!))).catch(() => null)).toBeNull()
     expect(await chunksLeft()).toEqual([])
   })
 
@@ -424,7 +427,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     if (file.status !== 'ready') throw new Error('Missing fixture')
     await expect(saveFileHandle(file, join(home, 'attachments'), 'file.bin')).rejects.toMatchObject({ message: 'The file is on Studio, which is offline.', code: 'host_offline' })
     expect(routes).not.toContain('file-download')
-    expect(await stat(join(home, 'attachments', revision.sha256!)).catch(() => null)).toBeNull()
+    expect(await stat(join(home, 'attachments', folder(revision.sha256!))).catch(() => null)).toBeNull()
   })
 
   it('removes the partial when cancellation arrives during the object read', async () => {
@@ -438,7 +441,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     const file = await resolve(ref, actor, { signal: controller.signal })
     if (file.status !== 'ready') throw new Error('Missing fixture')
     await expect(saveFileHandle(file, join(home, 'attachments'), 'file.bin')).rejects.toThrow('cancelled')
-    expect(await stat(join(home, 'attachments', revision.sha256!)).catch(() => null)).toBeNull()
+    expect(await stat(join(home, 'attachments', folder(revision.sha256!))).catch(() => null)).toBeNull()
   })
 })
 beforeEach(async () => {
@@ -639,7 +642,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(digest(Buffer.concat([await first.read(0, 524_288), await first.read(524_288, first.size - 524_288)]))).toBe(sha)
     await first.dispose()
     // In the cache, not in the store agents are handed paths into.
-    expect(await cached()).toEqual([sha])
+    expect(await cached()).toEqual([folder(sha)])
     await expect(stat(join(home, 'file-store'))).rejects.toMatchObject({ code: 'ENOENT' })
     const second = await read('remote')
     expect(digest(await second.read(0, second.size))).toBe(sha)
@@ -1217,8 +1220,8 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(digest(await readFile(saved.file_path))).toBe(sha)
     expect((await stat(saved.file_path)).mode & 0o777).toBe(0o444)
     // Its own file (a clone where the filesystem can), not a link: a path handed out never reaches the cache's bytes.
-    const [cachedName] = await readdir(join(home, 'file-cache', sha))
-    expect((await stat(saved.file_path)).ino).not.toBe((await stat(join(home, 'file-cache', sha, cachedName!))).ino)
+    const [cachedName] = await readdir(join(home, 'file-cache', folder(sha)))
+    expect((await stat(saved.file_path)).ino).not.toBe((await stat(join(home, 'file-cache', folder(sha), cachedName!))).ino)
   })
   it('releases known bytes when saving is cancelled or the picker rejects without asking the cloud', async () => {
     const { access, network } = cloud({})
@@ -1271,17 +1274,17 @@ describe('what the window reads over the network is kept in this machine\'s file
     const held = await read('a')
     await settle()
     await (await read('c')).dispose(); await settle()
-    expect(await cached()).toEqual([sha('a'), sha('c')].sort())
+    expect(await cached()).toEqual([sha('a'), sha('c')].map(folder).sort())
     // While `a` is being read nothing takes it, though the two newer copies alone fill the budget.
     await (await read('b')).dispose(); await settle()
-    expect(await cached()).toEqual([sha('a'), sha('b'), sha('c')].sort())
+    expect(await cached()).toEqual([sha('a'), sha('b'), sha('c')].map(folder).sort())
     expect(digest(await held.read(0, held.size))).toBe(sha('a'))
     // Let go, the cache is over its budget and trims at once, without waiting for the next write. What goes is the copy
     // used longest ago, which is `c`: `a` was in use until this moment, whether or not the system counted its reads.
     await held.dispose(); await settle()
-    expect(await cached()).toEqual([sha('a'), sha('b')].sort())
+    expect(await cached()).toEqual([sha('a'), sha('b')].map(folder).sort())
     for (const id of ['d', 'e'] as const) { await (await read(id)).dispose(); await settle() }
-    expect(await cached()).toEqual([sha('d'), sha('e')].sort())
+    expect(await cached()).toEqual([sha('d'), sha('e')].map(folder).sort())
     // A dropped copy is not lost: it is written again the next time it is wanted. A copy still here is not.
     expect(writes).toEqual({ a: 1, b: 2, c: 1, d: 1, e: 1 })
     const again = await read('a')
@@ -1294,7 +1297,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const directory = join(home, 'file-cache'), cache = createFileCache(directory, 2)
     const sha = (name: string) => digest(Buffer.from(name))
     const put = async (name: string) => {
-      const dir = join(directory, sha(name))
+      const dir = join(directory, folder(sha(name)))
       await mkdir(dir, { recursive: true })
       await writeFile(join(dir, name), name)
     }
@@ -1303,8 +1306,8 @@ describe('what the window reads over the network is kept in this machine\'s file
     const first = new Date(1_700_000_000_100), next = new Date(1_700_000_000_200)
     for (const [name, time] of [['a', first], ['b', next]] as const) {
       await put(name)
-      await utimes(join(directory, sha(name), name), time, time)
-      await utimes(join(directory, sha(name)), time, time)
+      await utimes(join(directory, folder(sha(name)), name), time, time)
+      await utimes(join(directory, folder(sha(name))), time, time)
     }
     const a = (await cache.read(sha('a')))!
     await a.dispose()
@@ -1312,13 +1315,13 @@ describe('what the window reads over the network is kept in this machine\'s file
     const c = (await cache.read(sha('c'), () => put('c')))!
     await c.dispose()
     await cache.idle()
-    expect(await cached()).toEqual([sha('a'), sha('c')].sort())
+    expect(await cached()).toEqual([sha('a'), sha('c')].map(folder).sort())
   })
   it('keeps a copy released before its cache listing returns', async () => {
     const directory = join(home, 'file-cache'), cache = createFileCache(directory, 2)
     const sha = (name: string) => digest(Buffer.from(name))
     const put = async (name: string, time?: number) => {
-      const dir = join(directory, sha(name)), path = join(dir, name)
+      const dir = join(directory, folder(sha(name))), path = join(dir, name)
       await mkdir(dir, { recursive: true })
       await writeFile(path, name)
       if (time) await utimes(path, time, time)
@@ -1332,12 +1335,12 @@ describe('what the window reads over the network is kept in this machine\'s file
     await utimes(dirname(a.path), first, first)
     await utimes(dirname(b.path), next, next)
     const release = vi.fn(a.dispose)
-    fsHooks.listing = { dir: join(directory, sha('a')), release }
+    fsHooks.listing = { dir: join(directory, folder(sha('a'))), release }
     const c = (await cache.read(sha('c'), () => put('c')))!
     try {
       await cache.idle()
       expect(release).toHaveBeenCalledOnce()
-      expect(await cached()).toEqual([sha('a'), sha('c')].sort())
+      expect(await cached()).toEqual([sha('a'), sha('c')].map(folder).sort())
     } finally { await c.dispose() }
   })
   it('reads a copy over the network once when two ask for it at the same time', async () => {
@@ -1382,7 +1385,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     // Refused: the file's record goes; its bytes stay a cache copy (another file may be the same bytes).
     await access.forgetFile('card')
     expect(await access.knownFile('card')).toBeNull()
-    expect(await cached()).toContain(revisions.card!.sha256)
+    expect(await cached()).toContain(folder(revisions.card!.sha256!))
     // Sent by the person: recorded, and it opens from the bytes here; sent as an agent, not.
     await access.recordSent(revisions.card!, { accountId: 'owner', actorId: 'agent' })
     expect(await access.knownFile('card')).toBeNull()

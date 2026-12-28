@@ -227,12 +227,15 @@ describe('CloudExtensionMarket.list', () => {
     const bytes = await zipOf({ 'manifest.json': '{}' });
     const site = siteOf([
       appOf('rich', [versionFor(bytes, 'rich', '1.0.0', { icon: 'media/rich/abc.png' })], {
+        cover: 'media/rich/cover.jpg', coverReplaces: 'media/rich/old.png',
         deprecated: { note: '换用 better-one', replacedBy: 'better-one' },
       }),
     ]);
     const { extensions: apps } = await marketOf(site).list();
     expect(apps[0]).toMatchObject({
       iconUrl: 'https://download.example/market/media/rich/abc.png',
+      coverUrl: 'https://download.example/market/media/rich/cover.jpg',
+      replacedPosterUrl: 'https://download.example/market/media/rich/old.png',
       releaseNotes: 'notes for 1.0.0',
       deprecated: { note: '换用 better-one', replacedBy: 'better-one' },
       compat: null,

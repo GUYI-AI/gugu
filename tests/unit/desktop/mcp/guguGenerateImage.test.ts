@@ -21,7 +21,7 @@ describe('generate_image', () => {
     expect(asked).toEqual([{ prompt: 'a red fox', size: '1024x1024' }])
     expect(out).toMatchObject({ content_type: 'image/png', size_bytes: PNG.length, model: 'image-cheap', price_cny: 0.16 })
     expect(out.file_path.startsWith(join(context.guguHome, 'file-store'))).toBe(true)
-    expect(out.file_path).toMatch(/\/[0-9a-f]{64}\/image-[0-9a-f]{12}\.png$/)
+    expect(out.file_path).toMatch(/\/[0-9a-f]{32}\/image-[0-9a-f]{12}\.png$/)
     expect(new Uint8Array(readFileSync(out.file_path))).toEqual(PNG)
     expect(statSync(out.file_path).mode & 0o222).toBe(0)
     expect(JSON.stringify(out)).not.toContain(Buffer.from(PNG).toString('base64'))

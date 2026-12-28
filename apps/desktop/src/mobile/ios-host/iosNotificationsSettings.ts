@@ -32,18 +32,7 @@ export class IOSNotificationsSettings {
     if ('error' in reply) throw new IOSAgentError(reply.error.code, reply.error.message)
     return reply.result
   }
-  async get(): Promise<IOSNotificationsValue> {
-    return valueReply(await this.invoke('appSettings.get', ['notifications'], this.readId()))
-  }
   async getWithMeta(): Promise<IOSNotificationsMeta> {
     return metaReply(await this.invoke('appSettings.getWithMeta', ['notifications'], this.readId()))
-  }
-  async update(input: IOSNotificationsValue, originalId: string): Promise<IOSNotificationsMeta> {
-    const value = valueReply(input)
-    const result = await this.invoke('appSettings.update', ['notifications', value], originalId)
-    if (result !== null) throw invalid()
-    const persisted = await this.getWithMeta()
-    if (persisted.value.enabled !== value.enabled || persisted.value.sound !== value.sound) throw invalid()
-    return persisted
   }
 }

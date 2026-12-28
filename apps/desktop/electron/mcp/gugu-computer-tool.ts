@@ -14,7 +14,7 @@ const schema = z.object({
 export function registerGuguComputerTools(server: McpServer, session: () => Promise<ComputerSession>, track: GuguMcpRequestTracker): void {
   registerGuguTool(server, {
     name: 'js',
-    description: 'Work the web pages, Gugu Apps and software open on this computer: read them, click, type, take pictures. Runs JavaScript that keeps its variables between calls. Start with `await cua.getState()`: it says what is open and how to use cua.',
+    description: 'For Browser Use (web pages and Gugu Apps) or Computer Use (desktop apps), start with `await cua.getState()`. Click, type or take screenshots. JavaScript variables persist.',
     schema,
   }, async (raw, signal) => {
     const { code, timeout_ms } = raw as z.infer<typeof schema>

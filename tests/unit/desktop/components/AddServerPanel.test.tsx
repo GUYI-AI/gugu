@@ -972,7 +972,7 @@ describe('taskpageNewSessionBridge', () => {
   })
 })
 
-describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', () => {
+describe('#6264 机器上限:平时不占界面,碰到了就地停下说清楚', () => {
   it('远程 SSH 登录那一步被上限拒:说清哪条上限、用了几台,句尾「升级会员」「移除一台机器」是句子里的强调色文字', async () => {
     const { emit } = installApi()
     const onUpgrade = vi.fn()

@@ -1,6 +1,6 @@
 import type { ClaudeReviewResolution } from '@gugu/session-core/models/auto-review-source';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
-import { antigravityCustomModelLaunch, claudeAcpPlatformSessionMeta, codexPlatformModelFacts, GUGU_CODEX_CONVERTED_CONNECTION_ENV, GUGU_PLATFORM_MODELS_ENV, OPENCODE_FAMILY_CONNECTION_PROVIDER_ID, pluginRegistry } from '@gugu/session-plugins/agents';
+import { antigravityCustomModelLaunch, claudeAcpPlatformSessionMeta, claudeSessionFlagSettings, codexPlatformModelFacts, GUGU_CODEX_CONVERTED_CONNECTION_ENV, GUGU_PLATFORM_MODELS_ENV, OPENCODE_FAMILY_CONNECTION_PROVIDER_ID, pluginRegistry } from '@gugu/session-plugins/agents';
 import { chatModel, customModelEfforts } from '@gugu/session-core/models/custom-model';
 import { writeSessionSettingsFile } from './session-settings-file';
 import { resolveAgentHomeEnv } from './agent-home';
@@ -53,7 +53,7 @@ const claudeSettingsFiles = new Map<string, Promise<string>>();
 async function claudeModelSettings(custom: ResolvedCustomModel, reviewer: string | undefined): Promise<string> {
   const document = {
     apiKeyHelper: `echo ${custom.apiKey}`,
-    env: { ...claudeModelEnv(custom, reviewer), ANTHROPIC_API_KEY: '' },
+    env: { ...claudeSessionFlagSettings(null).env, ...claudeModelEnv(custom, reviewer), ANTHROPIC_API_KEY: '' },
     // No reviewer: remove Auto mode, so the CLI's own mode switch cannot start it with a swapped-in reviewer.
     ...(reviewer ? {} : { permissions: { disableAutoMode: 'disable' } }),
   };

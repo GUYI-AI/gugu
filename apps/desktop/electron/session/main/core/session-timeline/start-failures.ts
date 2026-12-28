@@ -11,10 +11,10 @@ import { kv } from '@main/db/schema';
  *
  * 同步读写:会话列表(`listSessionStates`)是同步拼的。键按会话 id,会话起来了就清掉。
  */
-const PREFIX = 'session-start-failure:';
+export const START_FAILURE_KEY_PREFIX = 'session-start-failure:';
 
 function key(sessionId: string): string {
-  return `${PREFIX}${sessionId}`;
+  return `${START_FAILURE_KEY_PREFIX}${sessionId}`;
 }
 
 export function recordStartFailure(sessionId: string, code: string): void {

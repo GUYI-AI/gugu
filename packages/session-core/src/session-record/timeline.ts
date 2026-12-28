@@ -1,3 +1,4 @@
+import { isDeepEqual } from '@gugu/session-shared';
 import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { drawnWith, insertTurn, placeWaiting, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
 import { InsertEchoes } from './insert-echoes';
@@ -315,8 +316,8 @@ class RecordTimeline implements SessionTimeline {
   private liveReplyDirty = false;
   private terminals: readonly TerminalState[] = [];
   private terminalsDirty = false;
-  /** Per terminal: its published JSON and the seq it last changed at; the order of ids, and the seq it last changed at. */
-  private publishedTerminals = new Map<string, { json: string; seq: number }>();
+  /** Per terminal: the row last published and the seq it changed at; the order of ids, and the seq that changed at. */
+  private publishedTerminals = new Map<string, { terminal: TerminalState; seq: number }>();
   private terminalOrder = '';
   private terminalOrderSeq = 0;
   private liveReplyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -751,7 +752,10 @@ class RecordTimeline implements SessionTimeline {
   }
 
   syncTerminals(terminals: readonly TerminalState[]): void {
-    if (this.disposed || JSON.stringify(this.terminals) === JSON.stringify(terminals)) return;
+    // @@@terminal-identity - told on every change of the session, with each unchanged terminal the same object
+    // (`TerminalLiveRegistry`, kept by the replica's patches): only a new one is read. ❌ Serialising them to compare,
+    // which re-encodes megabytes of output for every streamed delta.
+    if (this.disposed || isDeepEqual(this.terminals, terminals)) return;
     this.terminals = terminals;
     this.terminalsDirty = true;
     this.publish();
@@ -1228,13 +1232,12 @@ class RecordTimeline implements SessionTimeline {
     return steps;
   }
 
-  /** Which terminals changed in this publish (by content), and whether their order or membership did. */
+  /** Which terminals changed in this publish (by content, @@@terminal-identity), and whether their order or membership did. */
   private stampTerminals(seq: number): void {
     const alive = new Set<string>();
     for (const terminal of this.terminals) {
       alive.add(terminal.terminalId);
-      const json = JSON.stringify(terminal);
-      if (this.publishedTerminals.get(terminal.terminalId)?.json !== json) this.publishedTerminals.set(terminal.terminalId, { json, seq });
+      if (!isDeepEqual(this.publishedTerminals.get(terminal.terminalId)?.terminal, terminal)) this.publishedTerminals.set(terminal.terminalId, { terminal, seq });
     }
     for (const id of [...this.publishedTerminals.keys()]) if (!alive.has(id)) this.publishedTerminals.delete(id);
     const order = this.terminals.map((terminal) => terminal.terminalId).join('\u0000');
