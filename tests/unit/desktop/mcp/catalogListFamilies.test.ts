@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { createDesktopGuguMcpHost, guguListedTools, guguMcpTools, LISTING_CONTEXT } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { registerGuguCatalogTools, type CatalogTool } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
-import { describeToolFamilies } from '../../../../apps/desktop/electron/mcp/register-gugu-tool.mjs'
+import { describeToolFamilies, registerGuguTool } from '../../../../apps/desktop/electron/mcp/register-gugu-tool.mjs'
 import { CLAUDE_CODE_MCP_TOOL_DESCRIPTION_BUDGET } from '../../../../apps/desktop/shared/mcp/mcp-tool-description-budget.mjs'
 
 /**
@@ -108,6 +108,20 @@ describe('the rows', () => {
     expect(first).toMatchObject({ total: 6, rows: '1-4', next: '5-6' })
     expect((await list({ rows: first.next! })).items).toHaveLength(2)
     expect(await list({ name: 'group_', rows: '2' })).toMatchObject({ total: 3, rows: '1-2', next: '3-3' })
+  })
+
+  it('on a tie, a tool found by its name or keywords comes before one that only says the words; an App\'s skill stays first', async () => {
+    const server = new McpServer({ name: 'catalog', version: '1' })
+    tool(server, 'html_preview', 'Draw a page.')
+    tool(server, 'chart_draw', 'Charts.')
+    registerGuguTool(server, { name: 'canvas', description: 'A surface.', schema: z.object({}), keywords: 'draw 画图' },
+      async () => ({ content: [] }), async (work) => work)
+    registerGuguCatalogTools(server, async () => [], undefined,
+      () => [{ name: 'sketch', extensionId: 'sketch', description: 'How to draw.', dir: '/apps/sketch' } as never])
+    const list = await listOf(server)
+    expect((await list({ name: 'draw' })).items.map((row) => row.skill ?? nameOf(row))).toEqual(['sketch', 'chart_draw', 'canvas', 'html_preview'])
+    const [found] = (await list({ name: '画图' })).items
+    expect(found).toEqual({ call: 'canvas()', about: 'A surface.' })
   })
 
   it('words still search everything, an exact name still gives the definition', async () => {

@@ -43,11 +43,16 @@ export function queryScore(query: string | undefined, text: string): number {
 
 /**
  * The rows of the best score only (#7335): "send a file" does not bring the whole catalog for its "a"; a whole name still
- * finds that one row. No words = every row; nothing matched = none.
+ * finds that one row. No words = every row; nothing matched = none. On a tie, a row whose `name` matches comes before one
+ * that only mentions the words; a row given no `name` (an App's skill, read before its tools) stays ahead.
  */
-export function bestKeywordMatches<Row>(entries: ReadonlyArray<{ row: Row; text: string }>, query: string | undefined): Row[] {
+export function bestKeywordMatches<Row>(entries: ReadonlyArray<{ row: Row; text: string; name?: string }>, query: string | undefined): Row[] {
   if (queryWords(query).length === 0) return entries.map((entry) => entry.row)
-  const scored = entries.map((entry) => ({ row: entry.row, hits: queryScore(query, entry.text) }))
+  const scored = entries.map((entry) => ({
+    row: entry.row,
+    hits: queryScore(query, entry.text),
+    named: entry.name === undefined ? Number.MAX_VALUE : queryScore(query, entry.name),
+  }))
   const best = Math.max(0, ...scored.map((entry) => entry.hits))
-  return best === 0 ? [] : scored.filter((entry) => entry.hits === best).map((entry) => entry.row)
+  return best === 0 ? [] : scored.filter((entry) => entry.hits === best).sort((a, b) => b.named - a.named).map((entry) => entry.row)
 }
