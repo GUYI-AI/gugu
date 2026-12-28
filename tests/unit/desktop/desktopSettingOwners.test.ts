@@ -81,3 +81,39 @@ it('the window is told the settings that take effect in it, on each change, and 
   await client.prefetchAllAppSettings()
   expect(of('window:account-settings').slice(2)).toEqual([{ keyboard: { 'app.settings': 'Mod+L' } }, { keyboard: { 'app.settings': 'Mod+K' } }])
 })
+
+it('does not let a late local batch replace an individual update, and still fills other keys', async () => {
+  const batch = Promise.withResolvers<unknown>()
+  desktop({ 'appSettings.getAll': () => batch.promise })
+  const client = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
+  const loading = client.prefetchAllAppSettings()
+  client.appSettingsModel.set(['keyboard', 'local'], meta({ 'app.settings': 'Mod+N' }) as never)
+  batch.resolve({ keyboard: meta({ 'app.settings': 'Mod+O' }), terminal: meta({ enabled: true }) })
+  await loading
+  expect(client.getAppSettingValueSnapshot('keyboard')).toEqual({ 'app.settings': 'Mod+N' })
+  expect(client.getAppSettingValueSnapshot('terminal')).toEqual({ enabled: true })
+})
+
+it.each(['resolve', 'reject'])('retires a previous account batch on a switch even if it will %s later', async mode => {
+  const batch = Promise.withResolvers<unknown>()
+  const all = vi.fn().mockReturnValueOnce(batch.promise).mockResolvedValue({ keyboard: meta({ 'app.settings': 'Mod+B' }) })
+  desktop({ 'appSettings.getAll': all })
+  const client = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
+  const first = client.prefetchAllAppSettings()
+  publishRendererSession('SIGNED_IN', { user: { id: 'b' } } as never)
+  await client.prefetchAllAppSettings()
+  if (mode === 'resolve') {
+    batch.resolve({ keyboard: meta({ 'app.settings': 'Mod+A' }) })
+    await first
+  } else {
+    batch.reject(new Error('first account left'))
+    await expect(first).rejects.toThrow('first account left')
+  }
+  expect(client.getAppSettingValueSnapshot('keyboard')).toEqual({ 'app.settings': 'Mod+B' })
+  await client.prefetchAllAppSettings()
+  expect(all).toHaveBeenCalledTimes(2)
+})
