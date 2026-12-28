@@ -54,7 +54,8 @@ export function prefetchAllAppSettings(): Promise<void> {
   if (startupRead) return startupRead;
   const updated = new Set<AppSettingsKey>();
   const stop = appSettingsModel.subscribe([], ({ args: [key, host], reading, fetching }) => {
-    if (host === LOCAL_SETTINGS_HOST_KEY && !fetching && reading.state === 'value' && !reading.stale) updated.add(key);
+    // A bulk set would also supersede the single-key read that is still in flight.
+    if (host === LOCAL_SETTINGS_HOST_KEY && (fetching || (reading.state === 'value' && !reading.stale))) updated.add(key);
   });
   async function load(): Promise<void> {
     const all = await rpc.appSettings.getAll() as { [K in AppSettingsKey]: SettingsMeta<K> };

@@ -117,3 +117,26 @@ it.each(['resolve', 'reject'])('retires a previous account batch on a switch eve
   await client.prefetchAllAppSettings()
   expect(all).toHaveBeenCalledTimes(2)
 })
+
+it.each([false, true])('preserves a local read still in flight when the batch returns (written=%s)', async written => {
+  const batch = Promise.withResolvers<unknown>()
+  const single = Promise.withResolvers<unknown>()
+  const started = Promise.withResolvers<void>()
+  desktop({
+    'appSettings.getAll': () => batch.promise,
+    'appSettings.getWithMeta': () => { started.resolve(); return single.promise },
+  })
+  const client = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
+  const loading = client.prefetchAllAppSettings()
+  const reading = client.appSettingsModel.fetch('keyboard', 'local')
+  await started.promise
+  if (written) client.appSettingsModel.set(['keyboard', 'local'], meta({ 'app.settings': 'Mod+N' }) as never)
+  batch.resolve({ keyboard: meta({ 'app.settings': 'Mod+O' }) })
+  await loading
+  expect(client.getAppSettingValueSnapshot('keyboard')).toEqual(written ? { 'app.settings': 'Mod+N' } : undefined)
+  single.resolve(meta({ 'app.settings': 'Mod+I' }))
+  await reading
+  expect(client.getAppSettingValueSnapshot('keyboard')).toEqual({ 'app.settings': written ? 'Mod+N' : 'Mod+I' })
+})
