@@ -47,7 +47,6 @@ beforeEach(async () => {
   mocks.db = fixture.db;
   mocks.tried = new Set(['claude', 'codex']);
   mocks.provision.mockClear();
-  vi.spyOn(process, 'getuid').mockReturnValue(1000);
   setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error('no identities in this test'); } });
   fixture.sqlite.exec(`
     INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project', '/repo');
@@ -99,12 +98,6 @@ describe('a new session', () => {
     expect(await create(ask)).toEqual({ success: false, error: { type: 'provision-failed', message: expect.stringContaining(why) } });
     expect(mocks.provision).not.toHaveBeenCalled();
     expect(await fixture.db.select().from(sessions)).toHaveLength(2);
-  });
-
-  it('that should be sandboxed is refused where Gugu runs as root', async () => {
-    vi.spyOn(process, 'getuid').mockReturnValue(0);
-    expect(await create({ sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('以 root 身份运行') } });
-    expect(await create({})).toMatchObject({ success: true });
   });
 
   it('that asks to be a sandboxed terminal is refused', async () => {

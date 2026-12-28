@@ -186,7 +186,6 @@ const HOST_CATALOG = {
       /** 沙盒开不起来、会话不能进沙盒时给人看的话。 */
       sandbox: {
         untested: '{agent} 还没在沙盒里测过，所以不能在沙盒里运行。请换一个智能体，或者新建一个不开沙盒的聊天。',
-        root: '咕咕现在以 root 身份运行，沙盒拦不住智能体读只有 root 能读的系统文件，所以不能开。请用普通用户运行咕咕，或者新建一个不开沙盒的聊天。',
         account: '沙盒还不支持用账号登录的智能体。请让这个会话改用咕咕额度，或你自己添加的模型；不需要沙盒的话，新建一个不开沙盒的聊天。',
         homeFolder: '这个会话的文件夹包含你的整个主目录，所以不能在沙盒里运行。请换一个项目文件夹。',
         chatOnly: '终端还不支持沙盒，所以开着沙盒的会话只能用聊天。',
@@ -739,7 +738,6 @@ const HOST_CATALOG = {
       },
       sandbox: {
         untested: '{agent} has not been tested in the sandbox, so it cannot run there. Choose another agent, or start a new chat without the sandbox.',
-        root: 'Gugu is running as root, and the sandbox cannot keep an agent away from system files that only root can read. Run Gugu as an ordinary user, or start a new chat without the sandbox.',
         account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, start a new chat without it.',
         homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run in the sandbox. Choose a project folder instead.',
         chatOnly: 'Terminals do not support the sandbox yet, so a sandboxed session can only be a chat.',
