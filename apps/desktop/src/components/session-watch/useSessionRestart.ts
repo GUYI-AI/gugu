@@ -6,6 +6,7 @@ import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
 import { machineRpc } from './sessionpage-rpc'
 import { recoverTimelineRead } from './timeline-read-recovery'
+import { readPhoneLife } from './useSessionLifeView'
 
 type RestartAttempt = { key: string; afterVersion: number }
 
@@ -49,7 +50,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     let timer: ReturnType<typeof setTimeout> | undefined
     const poll = async () => {
       try {
-        const next = await recoverTimelineRead(() => machineRpc(deviceId, local).sessions.lifeView(sessionId), recoveryAbort.signal)
+        const next = await recoverTimelineRead(() => readPhoneLife(deviceId, local, sessionId), recoveryAbort.signal)
         if (!active) return
         if (next.version > attempt.afterVersion) {
           observed.current = attempt
