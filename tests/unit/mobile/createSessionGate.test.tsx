@@ -644,7 +644,7 @@ describe('phone first-send host readiness', () => {
     }
     const pickedReading = deferred<SessionpageSessionCreateModels>()
     rpc.models.mockImplementation(async (_device: string, _harness: string, _view: unknown, model: string | null) =>
-      model === picked ? pickedReading.promise : { ...reading, selectedCredential: model === 'paid-model' ? 'uncredentialed' : 'credentialed' })
+      model === picked ? pickedReading.promise : { ...reading, selectedCredential: (model ?? before) === 'paid-model' ? 'uncredentialed' : 'credentialed' })
     modelList.real = true
     onTestFinished(() => { modelList.real = false })
     const said = () => !!harness.container.querySelector('[data-blocker="model_auth_required"]')
@@ -660,6 +660,38 @@ describe('phone first-send host readiness', () => {
     await act(async () => { pickedReading.reject(new Error('the machine did not answer')) })
     await until('unknown is not held', () => !send().disabled)
     expect(said()).toBe(false)
+  })
+
+  // Whether a remembered model is kept is its own read's answer, and what is sent after a fall back is judged by its own.
+  it.each([
+    { remembered: 'keeps a remembered model that runs when the default needs a sign-in', own: 'credentialed', byDefault: 'uncredentialed', platform: false, sent: 'free-model' },
+    { remembered: 'holds the send when neither the remembered model nor the default can run', own: 'uncredentialed', byDefault: 'uncredentialed', platform: false, sent: undefined },
+    { remembered: 'falls back to the platform default from a remembered model that needs a sign-in', own: 'uncredentialed', byDefault: 'credentialed', platform: true, sent: 'platform:spare' },
+    { remembered: 'falls back to the machine’s own default from a remembered model that needs a sign-in', own: 'uncredentialed', byDefault: 'credentialed', platform: false, sent: null },
+  ] as const)('$remembered', async ({ own, byDefault, platform, sent }) => {
+    prepareCodex()
+    rpc.options.mockResolvedValue({
+      ...options,
+      harnesses: [{ ...options.harnesses[0]!, id: 'claude', name: 'Claude Code' }],
+      lastUsed: { projectId: 'phone-project', harness: 'claude', sessionView: 'general', permissionMode: null, model: 'free-model', effort: null },
+    })
+    rpc.models.mockImplementation(async (_device: string, _harness: string, _view: unknown, model: string | null) => ({
+      harness: 'claude', transport: 'acp', selected: null, selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null, harnessAuth: 'signed-out',
+      selectedCredential: model === 'free-model' ? own : byDefault,
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, ...(platform ? [{ id: 'platform:spare', name: 'Spare', source: 'gugu' }] : [])],
+    }))
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Run what was used before')
+    const blocked = () => !!harness.container.querySelector('[data-blocker="model_auth_required"]')
+    await until('the pick is judged', () => sent === undefined ? blocked() : !send().disabled)
+    expect(blocked()).toBe(sent === undefined)
+    expect(send().disabled).toBe(sent === undefined)
+    if (sent === undefined) return
+    await act(async () => { send().click() })
+    // The machine's own default goes as no model named.
+    expect(rpc.create).toHaveBeenCalledOnce()
+    expect((rpc.create.mock.calls[0]![1] as { model?: string }).model).toBe(sent ?? undefined)
   })
 
   it('asks for a platform model instead of computer sign-in when the native phone has no eligible model', async () => {
