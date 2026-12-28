@@ -1,0 +1,57 @@
+import { afterEach, expect, it } from 'vitest';
+import { createReactHarness } from '../../../../../../../tests/support/testHarness';
+import { until } from '../../../../../../../tests/support/awaitCondition';
+import { DirectoryLetters } from '@/components/contacts/DirectoryLetters';
+import '@/i18n/registerContactsCatalog';
+import '@/styles/tokens.css';
+import '@/styles/desktop-shell.css';
+import '@renderer/index.css';
+
+let harness: ReturnType<typeof createReactHarness>;
+afterEach(() => harness?.cleanup());
+
+async function directory(items: string[], mobile = false) {
+  harness = createReactHarness();
+  await harness.render(<div data-contacts-body="" style={{ width: 620, height: 320, overflowY: 'auto' }}>
+    <DirectoryLetters items={items} name={name => name} pinned={name => name === 'Pinned'} mobile={mobile}
+      render={name => <div key={name} style={{ height: 58 }}>{name}</div>} />
+  </div>);
+  const pane = harness.container.querySelector<HTMLElement>('[data-contacts-body]')!;
+  const buttons = [...pane.querySelectorAll<HTMLButtonElement>('[role="group"] button')];
+  const current = () => pane.querySelector('[aria-current="location"]')?.textContent;
+  const pick = (letter: string) => buttons.find(button => button.textContent === letter)!.click();
+  return { pane, current, pick, buttons };
+}
+
+it('keeps useful initials only and highlights a short-list selection without moving the pane', async () => {
+  const { pane, current, pick, buttons } = await directory(['Pinned', 'Central', '事务', '9']);
+  expect(buttons.map(b => b.textContent)).toEqual(['C', 'S', '#']);
+  pick('S');
+  await until('short list selection', () => current() === 'S');
+  expect(pane.scrollTop).toBe(0);
+  expect(buttons[1].getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
+});
+
+it('tracks manual scrolling and distinguishes the last two targets at the same scroll limit', async () => {
+  const names = ['C', 'G', 'L', 'R'].flatMap(l => Array.from({ length: 6 }, (_, i) => l + i));
+  const { pane, current, pick } = await directory([...names, 'S', 'Y']);
+  const section = (key: string) => pane.querySelector<HTMLElement>(`[data-directory-section="${key}"]`)!;
+  pick('G');
+  await until('reach G', () => current() === 'G' && pane.scrollTop > 0);
+  pane.scrollTop += section('L').getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  await until('manual scroll moves the marker to L', () => current() === 'L');
+  pick('Y');
+  await until('jump to last section', () => current() === 'Y');
+  const end = pane.scrollTop;
+  pick('S');
+  await until('penultimate letter keeps its own marker', () => current() === 'S');
+  expect(pane.scrollTop).toBe(end);
+  expect(section('G').querySelector('.gg-c-grid')!.getBoundingClientRect().right)
+    .toBeLessThan(pane.querySelector('[role="group"]')!.getBoundingClientRect().left);
+});
+
+it('keeps phone section navigation separate from the desktop rail', async () => {
+  const { pane, buttons } = await directory(['Dong', 'Dana', 'Group'], true);
+  expect(buttons.map(b => b.textContent)).toEqual(['D', 'G']);
+  expect(pane.querySelector('[data-desktop-directory]')).toBeNull();
+});

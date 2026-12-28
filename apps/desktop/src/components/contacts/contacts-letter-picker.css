@@ -2,3 +2,48 @@ button.gg-contacts-letter-trigger { position: absolute; inset-block-end: var(--s
 div.gg-contacts-letter-picker { padding-bottom: max(var(--spacing-md), env(safe-area-inset-bottom)); }
 div.gg-contacts-letter-grid { display: grid; grid-template-columns: repeat(5, minmax(var(--control-h-touch), 1fr)); gap: var(--spacing-xs); padding: var(--spacing-md); }
 .gg-contacts-letter-grid > [data-slot='button'] { min-height: var(--control-h-touch); font-size: var(--font-title); }
+
+/* A section initial shares the first row. Separate sections from the avatar column to the date column. */
+[data-desktop-directory] { gap: var(--spacing-lg); }
+[data-desktop-directory] [data-directory-section] {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  padding-block: var(--spacing-xs);
+  position: relative;
+}
+[data-desktop-directory] [data-directory-section] + [data-directory-section]::before {
+  content: '';
+  position: absolute;
+  inset: 0 var(--row-pad) auto calc(36px + var(--row-pad));
+  border-block-start: 1px solid var(--border);
+}
+[data-desktop-directory] [data-directory-section] > .gg-section-label {
+  height: 56px;
+  font-size: var(--font-body);
+  font-weight: var(--font-weight-semibold);
+  color: var(--muted-fg);
+}
+[data-desktop-directory] [data-directory-section][data-pinned] { display: block; }
+[data-desktop-directory] [data-pinned] > .gg-section-label { height: var(--control-h-sm); font-size: var(--font-caption); }
+[data-desktop-directory] [data-pinned] > :last-child { margin-inline-start: 36px; }
+.gg-directory-index {
+  position: sticky;
+  flex: none;
+  align-self: flex-start;
+  max-height: min(65vh, 756px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding-inline: 2px;
+}
+.gg-directory-index .gg-directory-jump {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  margin-block: 1px;
+  font-size: var(--font-caption);
+  border-radius: 50%;
+}
+.gg-directory-index .gg-directory-jump[aria-current='location'] {
+  color: var(--bg);
+  background-color: var(--live-fg);
+}

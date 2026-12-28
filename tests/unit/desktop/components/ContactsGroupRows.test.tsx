@@ -53,6 +53,8 @@ describe('contacts Groups page', () => {
     expect(ids).toEqual(['old', 'desk', 'quiet'])
     const labels = harness.container.querySelectorAll('[data-directory-letters] [data-slot="section-label"]')
     expect([...labels].map(label => label.textContent)).toEqual(['A', 'D', 'Q'])
+    const index = harness.container.querySelector('[data-desktop-directory] [role="group"]')!
+    expect([...index.querySelectorAll('button')].map(button => button.textContent)).toEqual(['A', 'D', 'Q'])
     expect(row('desk').textContent).toContain('1 人，2 个智能体')
     expect(row('desk').querySelector('[data-slot="chip"][data-shape="count"]')?.textContent).toBe('3')
     expect(row('desk').hasAttribute('data-emphasis')).toBe(true)
