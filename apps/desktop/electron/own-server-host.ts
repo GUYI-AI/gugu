@@ -12,7 +12,8 @@ import {
 } from '../shared/own-server'
 import type { StoredLook } from '../shared/brand-storage'
 import { edition } from '@gugu/edition/shared'
-import { applyInstalledServer, installedServerPath } from './installed-server'
+import { loadNativeControls } from './mac-sidebar-window-controls'
+import { applyInstalledServer, applyMacServerHint, installedServerPath } from './installed-server'
 import { hostCopy } from './host-locale-store'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
@@ -63,19 +64,33 @@ export function configureOwnServer(): string | undefined {
   })
   startOnInstalledServer = async () => {
     const path = installedServerPath(process.platform, process.env.LOCALAPPDATA, app.getPath('appData'))
-    if (!path) return false
-    const result = await applyInstalledServer(path, !!server || existsSync(file), connect, async invalid => {
-      const copy = hostCopy().installedServer
-      const { response } = await dialog.showMessageBox({
-        type: 'error', message: invalid ? copy.invalid : copy.unavailable,
-        buttons: [copy.retry, copy.quit], cancelId: 1, defaultId: 0,
-      })
-      return response === 0
-    })
+    const saved = !!server || existsSync(file)
+    const result = path ? await applyInstalledServer(path, saved, connect, retryInstalledServer)
+      : process.platform === 'darwin' ? await applyMacServerHint(dataPath(root, 'own-server', 'installer-seen'), saved,
+        () => loadNativeControls()?.bundleServerDomain() ?? null, confirmInstalledServer, connect, retryInstalledServer)
+      : 'continue'
     if (result === 'quit') app.quit()
     return result !== 'continue'
   }
   return directory
+}
+
+async function confirmInstalledServer(origin: string) {
+  const copy = hostCopy().installedServer
+  const { response } = await dialog.showMessageBox({
+    type: 'question', message: copy.question, detail: origin + '\n\n' + copy.check,
+    buttons: [copy.connect, copy.skip], cancelId: 1, defaultId: 1,
+  })
+  return response === 0
+}
+
+async function retryInstalledServer(invalid: boolean) {
+  const copy = hostCopy().installedServer
+  const { response } = await dialog.showMessageBox({
+    type: 'error', message: invalid ? copy.invalid : copy.unavailable,
+    buttons: [copy.retry, copy.quit], cancelId: 1, defaultId: 0,
+  })
+  return response === 0
 }
 
 // Bound when the desktop chooses its data root, used after installing egress and before starting the sign-in page.

@@ -6,6 +6,7 @@ import { createLogger } from './lib/logger'
 
 type NativeControls = {
   setSpacing(handle: Buffer, margin: number, reduction: number): void
+  bundleServerDomain(): string | null
   bundleIcon(): Buffer
   restoreBundleIcon(png: Buffer): boolean
   setAppMenuTitle(title: string): void

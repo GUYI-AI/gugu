@@ -1,5 +1,5 @@
-import { existsSync, lstatSync, readFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { OWN_SERVER_ADDRESS, type OwnServerProbe } from '../shared/own-server'
 
 /** A per-user installer can supply an origin once. No command-line arguments, credentials or paths. */
@@ -38,4 +38,38 @@ export async function applyInstalledServer(path: string, alreadyConnected: boole
     if (!await retry(!origin)) return 'quit'
   }
   return 'continue'
+}
+
+/** Finder preserves this editable attribute even when the signed application is otherwise unchanged.
+ * Offer a normalized HTTPS domain before contacting it. The receipt belongs to the local user, never the bundle. */
+export async function applyMacServerHint(receipt: string, alreadyConnected: boolean,
+  readDomain: () => string | null, confirm: (origin: string) => Promise<boolean>,
+  connect: (origin: string) => Promise<OwnServerProbe>, retry: (invalid: boolean) => Promise<boolean>): Promise<'continue' | 'restart' | 'quit'> {
+  if (existsSync(receipt)) return 'continue'
+  const remember = () => {
+    mkdirSync(dirname(receipt), { recursive: true, mode: 0o700 })
+    writeFileSync(receipt, '', { mode: 0o600, flag: 'wx' })
+  }
+  if (alreadyConnected) {
+    remember()
+    return 'continue'
+  }
+  let confirmed: string | undefined
+  for (;;) {
+    const raw = readDomain()
+    if (raw === null) return 'continue'
+    const origin = /^[\p{L}0-9.-]+$/u.test(raw) && /\.\p{L}{2,}$/u.test(raw) && installedOrigin(raw)
+    if (origin) {
+      if (origin !== confirmed && !await confirm(origin)) {
+        remember()
+        return 'continue'
+      }
+      confirmed = origin
+      if ((await connect(origin)).ok) {
+        remember()
+        return 'restart'
+      }
+    }
+    if (!await retry(!origin)) return 'quit'
+  }
 }
