@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { ScreenBlockContext } from '@renderer/app/screen-block-context';
 import { i18n } from '@/i18n';
+import '@/i18n/registerMessagingCatalog';
 import { agentDetailsBridge, type AgentDetails } from '@/lib/agentDetailsBridge';
 import { installShellSlots, readShellSlots, type AgentPageSlotElement } from '@/lib/shellSlots';
 import type { ContactUser } from '@gugu/core/shared/types/contacts';
@@ -24,20 +25,27 @@ vi.mock('@renderer/features/sessions/session-view-context', () => ({
   useSessionViewContext: () => ({ projectId: 'p1' }),
   useWorkspaceViewModel: () => ({ paneLayout: { openBeside: () => undefined } }),
 }));
-const loaded = vi.hoisted(() => ({ session: true }));
+const loaded = vi.hoisted(() => ({ session: true, children: [] as string[] }));
+const open = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/features/sessions/open-session-in-session', () => ({ openSessionInSessionWhenReady: open }));
 vi.mock('@renderer/features/sessions/stores/session-registry', () => {
   const store = { data: { title: '小菜', providerId: 'codex', createdAt: 0, isPinned: false, isPinnedToSidebar: false } };
-  return { sessionRegistry: { get: () => (loaded.session ? { sessions: new Map([['s1', store]]) } : undefined), allSessions: () => new Map(loaded.session ? [['s1', store]] : []) } };
+  return { sessionRegistry: { get: () => (loaded.session ? { sessions: new Map([['s1', store]]) } : undefined), allSessions: () => [
+    ...(loaded.session ? [['s1', store] as const] : []),
+    ...loaded.children.map((title, i) => ['child-' + i, { ...store, seen: true, status: 'idle', detail: null,
+      data: { ...store.data, id: 'child-' + i, projectId: 'p' + i, title, parentSessionId: 's1' } }] as const),
+    ['nested', { ...store, data: { ...store.data, parentSessionId: 'child-0' } }] as const,
+  ] } };
 });
 vi.mock('@renderer/features/sessions/view/session-actions', () => ({ useSessionTabCommands: () => [] }));
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => binding } }));
 vi.mock('@renderer/features/live-window/LiveWindowDetailsCard', () => ({ LiveWindowDetailsCard: () => null }));
 vi.mock('@/lib/chatSummariesBridge', async (original) => ({ ...(await original<object>()), agentChatOf: () => null, setChatRowNotificationLevel: async () => undefined, useChatSummaries: () => undefined }));
-vi.mock('@/hooks/useShownAgentName', () => ({ useShownAgentName: ({ name }: { name: string }) => name }));
 vi.mock('@/lib/avatarIdentity', async (original) => ({ ...(await original<object>()), useAvatarIdentity: () => null }));
 vi.mock('@/store/chatContext', async (original) => ({ ...(await original<object>()), useChatStoreReader: () => () => ({ identitiesById: Object.fromEntries(contacts.map((contact) => [contact.id, contact])) }) }));
 vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: 'assistant' } }) }));
 
+const { appState } = await import('@renderer/lib/stores/app-state');
 const { TabContent } = await import('@renderer/features/sessions/session-details-tab-view');
 const { useOwnedAgentConversationEntry } = await import('@/hooks/useOwnedAgentConversationEntry');
 const { sessionDetailsTabProvider, SessionDetailsResource } = await import('@renderer/features/sessions/session-details-tab');
@@ -61,7 +69,7 @@ const model: AgentDetails = {
 
 let harness: ReturnType<typeof createReactHarness> | undefined;
 afterEach(() => {
-  harness?.cleanup(); harness = undefined; loaded.session = true; machine.away = null; ask.mockClear();
+  harness?.cleanup(); harness = undefined; loaded.session = true; loaded.children = []; open.mockClear(); machine.away = null; ask.mockClear();
   agentDetailsBridge().publish('mine', undefined);
 });
 
@@ -187,4 +195,47 @@ it('archives my agent from the ⋯ while its machine is away and its session is 
   await expect.poll(() => leave.mock.calls.length).toBe(1);
   expect(model.archive).toHaveBeenCalledOnce();
   expect(leave).toHaveBeenCalledWith('s1');
+});
+
+it('opens the direct children in a details page and keeps long names readable without a floating menu', async () => {
+  loaded.children = ['启动与登录', '进群补拉与桌面、手机端长聊天对照，第一轮与第二轮', 'Mac 拖装和签名更新', 'LongUnbrokenName'.repeat(4)];
+  await mount('mine');
+  const row = page.getByTestId('session-details-children');
+  await expect.element(row).toHaveTextContent('4');
+  await row.click();
+  const list = page.getByTestId('session-details-child-list');
+  await expect.element(list).toBeVisible();
+  expect(page.getByRole('menu').query()).toBeNull();
+  expect(page.getByTestId('session-details-search').query()).toBeNull();
+  expect(list.element().querySelectorAll('[data-slot="list-row"]')).toHaveLength(4);
+  expect(list.element().querySelector('input')).toBeNull();
+  const box = list.element() as HTMLElement;
+  box.style.width = '300px';
+  const titles = box.querySelectorAll<HTMLElement>('.gg-list-row-title');
+  expect(Array.from(titles, title => title.textContent)).toEqual(loaded.children);
+  expect(titles[3]!.clientHeight).toBeGreaterThan(titles[0]!.clientHeight);
+  for (const title of titles) {
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1);
+  }
+  await page.getByRole('button', { name: '返回' }).click();
+  await expect.element(row).toBeVisible();
+});
+
+it('filters a long list and opens the chosen child in its own project by keyboard', async () => {
+  loaded.children = Array.from({ length: 11 }, (_, i) => 'Team agent ' + i);
+  await mount('mine');
+  const navigate = vi.spyOn(appState.navigation, 'navigate').mockImplementation(() => undefined);
+  try {
+    await page.getByTestId('session-details-children').click();
+    const input = page.getByTestId('session-details-child-list').getByRole('searchbox');
+    await input.fill('no match');
+    await expect.element(page.getByRole('status')).toBeVisible();
+    await input.fill('  TEAM AGENT 10  ');
+    const child = page.getByTestId('session-details-child');
+    await expect.element(child).toHaveTextContent('Team agent 10');
+    (child.element() as HTMLElement).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(navigate).toHaveBeenCalledWith('session', { projectId: 'p10', sessionId: 'child-10' });
+    expect(open).toHaveBeenCalledExactlyOnceWith({ projectId: 'p10', sessionId: 'child-10' });
+  } finally { navigate.mockRestore(); }
 });
