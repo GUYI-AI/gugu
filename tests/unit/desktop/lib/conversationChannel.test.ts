@@ -31,14 +31,15 @@ function topicBus() {
     return () => { listening.delete(one) }
   }
   const on = (topic: string) => [...listening].filter(one => one.topic === topic)
+  const fell = (topic: string) => { if (standing.delete(topic)) for (const { onState } of on(topic)) onState?.('fell') }
   return {
-    listen: listen as Connection['listen'],
+    listen: listen as Connection['listen'], fell,
     stands: (topic: string) => standing.has(topic),
     onSettled: (listener: (topics: readonly string[]) => void) => { waves.add(listener); return () => { waves.delete(listener) } },
     emit: (topic: string, event: string, payload: unknown) => { for (const one of on(topic)) if (one.event === '*' || one.event === event) one.onEvent(payload, event) },
     /** The channel's join is answered, alone: after a fall, when it stood. */
     stood: (topic: string) => {
-      if (standing.delete(topic)) for (const { onState } of on(topic)) onState?.('fell')
+      fell(topic)
       standing.add(topic)
       for (const { onState } of on(topic)) onState?.('stood')
     },
@@ -416,6 +417,34 @@ describe('a conversation\'s channel', () => {
     r.answer(`chat:${CHAT}`); await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(2)
     r.stop()
+  })
+
+  it('a return queued behind a write but sent after the channel stood covers that join', async () => {
+    const r = rig()
+    const write = Promise.withResolvers<void>()
+    const extra = Promise.withResolvers<{ events: never[]; truncated: boolean }>()
+    try {
+      r.subscribed(); await settle()
+      r.ports.land.mockImplementationOnce(() => write.promise)
+      r.emit('message', message(6, 6)); await settle()
+      r.bus.fell(`chat:${CHAT}`)
+      r.wake()
+      r.join()
+      expect(r.ports.eventsSince).not.toHaveBeenCalled()
+      write.resolve(); await settle()
+      expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
+
+      // Another topic was slow to answer. Finishing the wave must not put a second read ahead of the live row.
+      r.ports.eventsSince.mockImplementationOnce(() => extra.promise)
+      r.answer(`chat:${CHAT}`); await settle()
+      r.emit('message', message(7, 7)); await settle()
+      expect(r.landed.map(span => span.evs)).toEqual([[7]])
+      expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
+    } finally {
+      write.resolve()
+      extra.resolve({ events: [], truncated: false })
+      r.stop()
+    }
   })
 
   it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
