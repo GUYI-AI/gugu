@@ -172,7 +172,7 @@ function activeBrowserTab() {
     workspaceId: 'workspace-1',
     sessionId: 'conversation-1',
     profileId: 'default',
-    partition: 'persist:gugu-browser-profile',
+    partition: 'persist:b-p',
     currentUrl: 'example.com',
     title: 'Example',
     isLoading: false,

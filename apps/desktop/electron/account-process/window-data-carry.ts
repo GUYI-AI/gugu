@@ -4,7 +4,7 @@ import { copyFile, link, lstat, mkdir, readdir, rename, rm, statfs } from 'node:
 import path from 'node:path'
 import { agentOwnerUserId, readDeviceRuntimeOwner } from '@gugu/core'
 import { dataPath, homePath, type DataName } from '@gugu/core/local/state/localData'
-import { accountBrowserPrefix, BROWSER_PARTITION_PREFIX, isolatedBrowserPartition } from '../../src/session/shared/browser'
+import { accountBrowserPrefix, renamedBrowserPartitionDir, shortBrowserId } from '../../src/session/shared/browser'
 import { APP_PARTITION_PREFIX, appPartition } from '../../src/session/shared/extensions/partition'
 import { BROUGHT_APP_SOURCES, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR } from '../../shared/session-layout'
 import {
@@ -211,6 +211,8 @@ function carrier({ windowData, accountData, machineHome, accountId, warn, stoppe
     { from: machineHome, to: accountHome, carried: name => !MACHINE.has(name) },
   ] }
   const carried: string[] = [], left: string[] = []
+  // What an earlier start left of the browser's is named as it was then; its folder has been renamed since.
+  before &&= before.map(one => one.replace(/(?<=^Partitions\/).+/, name => renamedBrowserPartitionDir(name) ?? name))
   const wanted = (name: string) => !before || before.some(one => one === name || name.startsWith(`${one}/`))
   function leave(names: string[], error: unknown): void {
     if (error instanceof CarryStoppedError) throw error
@@ -425,23 +427,25 @@ async function bringFiles(by: Carrier): Promise<boolean> {
  */
 async function bringPages(by: Carrier): Promise<void> {
   const sessions = new Set(await by.listed('Partitions', () => readDatabase(by.accountData, (db, has) => has('sessions') ? db.prepare('SELECT id FROM sessions').pluck().all() as string[] : []) ?? []))
-  const [browser, app] = [BROWSER_PARTITION_PREFIX, APP_PARTITION_PREFIX].map(prefix => prefix.slice(PERSIST.length)) as [string, string]
+  const app = APP_PARTITION_PREFIX.slice(PERSIST.length), own = accountBrowserPrefix(by.accountId).slice(PERSIST.length)
   const signedIn = accountsBefore(by.windowData)?.signedIn
+  const places = new Set([...sessions].map(shortBrowserId))
   const target = (name: string): string | null => {
-    if (name.startsWith(app)) return name.includes('.') ? null : appPartition(name.slice(app.length), by.accountId)
-    const isolated = name.startsWith(`${browser}-isolated-`), place = name.replace(/-unknown$/, '').slice(-36)
-    // A chat's page (`-unknown`: no session) goes as the websites' do.
-    if (isolated && !name.endsWith('-unknown')) return sessions.has(place) ? isolatedBrowserPartition(by.accountId, place) : null
-    if (!isolated && !name.startsWith(`${browser}-profile`)) return null
+    if (name.startsWith(app)) return name.includes('.') ? null : appPartition(name.slice(app.length), by.accountId).slice(PERSIST.length)
+    // The computer's (browser.ts): `b-i-<session>`, `b-c-<chat>` (a page with no session), `b-p[-<profile>]`.
+    const [, kind, rest = ''] = name.match(/^b-([icp])(?:-(.+))?$/) ?? []
+    if (!kind) return null
+    if (kind === 'i') return places.has(rest) ? `${own}i-${rest}` : null
     if (signedIn === undefined) throw new Error('Who was signed in could not be kept')
     if (signedIn !== by.accountId) return null
-    return isolated ? isolatedBrowserPartition(by.accountId, place) : `${accountBrowserPrefix(by.accountId)}${name.slice(browser.length + 1)}`
+    // A chat's page goes as the websites' do, to the account's isolated page of that chat.
+    return kind === 'c' ? `${own}i-${rest}` : `${own}p${rest && `-${rest}`}`
   }
   for (const name of await by.listed('Partitions', () => namesIn(by.inWindow('Partitions')))) {
     const from = by.inWindow('Partitions', name)
     await by.attempt(`Partitions/${name}`, async () => {
       const to = target(name)
-      return to !== null && by.whole(from, by.inWindow('Partitions', to.slice(PERSIST.length)), { skip: file => path.dirname(file) === from && file.endsWith('Cache') })
+      return to !== null && by.whole(from, by.inWindow('Partitions', to), { skip: file => path.dirname(file) === from && file.endsWith('Cache') })
     })
   }
 }

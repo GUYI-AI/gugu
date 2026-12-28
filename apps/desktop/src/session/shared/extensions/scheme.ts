@@ -13,5 +13,5 @@
  */
 export const APP_SCHEME = 'gugu-ext';
 
-/** Extension partitions are namespaced away from browser ones (persist:gugu-browser-*). */
+/** Extension partitions are namespaced away from browser ones (persist:b-*). */
 export const APP_PARTITION_PREFIX = 'persist:gugu-extension-';
