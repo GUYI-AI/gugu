@@ -109,6 +109,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openPageSignIn: (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId),
   renewPageSignIn: (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens),
   leavePageSignIn: (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next),
+  moveToPageSignIn: (accountId: string, server: string | null): Promise<void> => ipcRenderer.invoke('page-sign-ins:move', accountId, server),
+  arrivingPageSignIn: (): string | null => ipcRenderer.sendSync('page-sign-ins:arriving'),
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   onHumanAuthRenewal: (listener: (accessToken: string) => void): (() => void) => {
@@ -196,6 +198,7 @@ const brought = lookStorage && ipcRenderer.sendSync(OWN_SERVER_LOOK_CHANNEL) as 
 if (lookStorage && brought?.look) storeLook(lookStorage, brought.look)
 if (lookStorage && brought?.answer) keepServerAnswer(lookStorage, brought.url, brought.answer)
 contextBridge.exposeInMainWorld('guguOwnServerHost', {
+  keepsSignIns: true,
   probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
   connect: (url, link, look) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url, link, look),
   busyAgents: () => ipcRenderer.invoke(OWN_SERVER_BUSY_CHANNEL),

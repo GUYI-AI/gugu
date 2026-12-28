@@ -81,7 +81,7 @@ import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import './macWebAuthn' // load order only: used by ./mac-webauthn-host
 import { installDeepLinkHost } from './deep-link-host'
-import { linkHandedOver } from './own-server-host'
+import { linkHandedOver, setServerLeaveGate } from './own-server-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import '../shared/update-state' // load order only: used by ./update-host
 import './renderer-protocol' // load order only: used by ./desktop-ready-stages
@@ -952,14 +952,17 @@ async function terminalsGivenTimeToStop(): Promise<void> {
   const left = await Promise.race([stopped, sleep(TERMINALS_LEFT_MS, 'not stopped in time', { ref: false })])
   if (left !== null) relaunchLogger.warn({ reason: left }, 'The account was left with a Claude terminal running')
 }
+/** Before another account is shown, on this server or another: the person agrees to what it interrupts. */
+async function mayLeaveAccount(): Promise<boolean> {
+  const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
+  if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+  return terminalsStopped()
+}
+if (accountProcessHost) setServerLeaveGate(mayLeaveAccount)
 registerAccountSessionIpcHandlers({
   terminalsStopped,
   terminalsGivenTimeToStop,
-  mayLeaveAccount: async () => {
-    const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
-    if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
-    return terminalsStopped()
-  },
+  mayLeaveAccount,
   state,
   accountId: signedIn.accountId,
   humanAuthSessionIpc,

@@ -17,7 +17,7 @@ const renewedA = { ...a, access_token: 'access-account-a-renewed', refresh_token
 const issuedB = { access_token: b.access_token, refresh_token: b.refresh_token }
 const dead = () => new AuthApiError('Invalid Refresh Token: Already Used', 400, 'refresh_token_already_used')
 
-function harness(over: Partial<SessionCoordinatorDeps> = {}) {
+function harness(over: Partial<SessionCoordinatorDeps> = {}, kept: Partial<NonNullable<SessionCoordinatorDeps['pageSignIns']>> = {}) {
   const sequence: string[] = []
   const deps: SessionCoordinatorDeps = {
     getSession: () => new Promise(() => {}),
@@ -39,6 +39,7 @@ function harness(over: Partial<SessionCoordinatorDeps> = {}) {
       lost: vi.fn(async () => {}),
       restoreAside: vi.fn(async () => ({ data: { session: renewedA }, error: null })),
       renewed: vi.fn(async () => { sequence.push('renewed') }),
+      ...kept,
     },
     ...over,
   }
@@ -200,4 +201,14 @@ it('leaves alone a sign-in made while a switch waited its turn', async () => {
   await expect(queued).resolves.toBe('kept')
   expect(h.coordinator.getSnapshot().session?.user.id).toBe('account-c')
   expect(h.deps.restoreSession).not.toHaveBeenCalled()
+})
+
+it('takes the account the app was moved to this server to show, not the one this page showed last', async () => {
+  const h = harness({
+    getPersistedSessionState: () => ({ bootCandidate: a, warning: null }),
+    onAuthStateChange: callback => { queueMicrotask(() => callback('INITIAL_SESSION', a)); return { data: { subscription: { unsubscribe() {} } } } },
+  }, { arriving: () => 'account-b' })
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().user?.id).toBe('account-b'))
+  expect(h.sequence).not.toContain('mirror account-a')
+  expect(h.sequence.filter(step => ['main-commit', 'server-revoke', 'server-sign-out'].includes(step))).toEqual([])
 })

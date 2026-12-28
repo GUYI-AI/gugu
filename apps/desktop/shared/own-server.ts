@@ -7,9 +7,16 @@ import type { StoredLook } from './brand-storage'
 export type OwnServerScheme = 'https://' | 'http://'
 export type OwnServerFault =
   | 'offline' | 'not-found' | 'refused' | 'no-https' | 'silent' | 'cert-expired' | 'cert' | 'broken' | 'old' | 'no-gugu'
+  /** The server is fine; the person chose to stay on the one in use. */
+  | 'kept'
 export type OwnServerProbe = { ok: true; server: OwnServer } | { ok: false; fault: OwnServerFault }
 
 export interface OwnServerHost {
+  /**
+   * Every server's sign-ins are kept: moving to another signs nobody out, so the person may move while signed in.
+   * Absent: leaving a server signs its account out first.
+   */
+  keepsSignIns?: true
   probe(url: string): Promise<OwnServerProbe>
   /**
    * Saves the server and relaunches into it. Answers only when the server could not be used. The desktop opens

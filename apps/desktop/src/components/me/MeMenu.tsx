@@ -241,10 +241,10 @@ export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: {
         <IconButton aria-label={joinOptions.label} onClick={onCreateOrJoin} data-testid="me-space-create-or-join"><Plus /></IconButton>
       </Hint>}
     </div>
-    {rows.map(({ space, title, subtitle }) => <MeRow key={space.accountId} data-testid="me-space"
+    {rows.map(({ space, title, subtitle, elsewhere }) => <MeRow key={space.accountId} data-testid="me-space"
       data-account={space.accountId} data-signed-out={space.signedOut || undefined}
-      icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || space.kind === 'personal' ? subtitle : null}
-      onClick={() => { if (space.signedOut) onSignInAgain(space); else onSwitch(space) }} />)}
+      icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || elsewhere || space.kind === 'personal' ? subtitle : null}
+      onClick={() => { if (space.signedOut && !elsewhere) onSignInAgain(space); else onSwitch(space) }} />)}
   </div>
 }
 

@@ -131,6 +131,8 @@ export const DATA = {
   recordings: 'computer',
   'resource-history': 'computer',
   'resource-traces': 'computer',
+  // In each `own-server/<hash>` data folder: which server it is.
+  'server.json': 'computer',
   ssh: 'computer',
   'ssh-machines.json': 'computer',
   'wechat-channel': 'computer',
