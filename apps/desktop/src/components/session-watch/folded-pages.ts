@@ -1,6 +1,6 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { LeanPage, TimelineOlderResult, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
-import { turnHeld } from '@gugu/session-core/session-record/held-turn'
+import { itemHeld, turnHeld } from '@gugu/session-core/session-record/held-turn'
 
 /**
  * @@@folded-pages-reader — the one place a reader of another machine's timeline asks for pages in their folded form
@@ -40,6 +40,18 @@ async function wholeTurn(pages: WholePages, turns: readonly TranscriptTurn[], id
   return turn?.id === id ? turn : null
 }
 
+/**
+ * @@@folded-read-race - the page has no cursor to commit. A newer push can arrive while any of the
+ * grouped reads is in flight. mergeTurnPatch keeps unchanged items by reference, so only those exact
+ * stubs still belong to this read. Keep the current turn's order, metadata and additions.
+ */
+function fillUnchanged(requested: TranscriptTurn, current: TranscriptTurn, read: TranscriptTurn): TranscriptTurn | null {
+  const stubs = new Set(requested.items.filter(itemHeld))
+  const full = new Map(read.items.map(item => [item.id, item]))
+  const items = current.items.map(item => stubs.has(item) ? full.get(item.id) ?? item : item)
+  return items.some((item, i) => item !== current.items[i]) ? { ...current, items } : null
+}
+
 /** The turns with each held one replaced by its whole read; one revised meanwhile (no longer held) stays as it is. */
 export function withWholeTurns(turns: readonly TranscriptTurn[], whole: ReadonlyMap<string, TranscriptTurn>): TranscriptTurn[] {
   return turns.map((turn) => (turnHeld(turn) ? whole.get(turn.id) ?? turn : turn))
@@ -66,7 +78,15 @@ export function createHeldTurnReader(input: {
     try {
       const turns = input.turns()
       const read = await Promise.all(ids.map((id) => wholeTurn(input.pages, turns, id)))
-      const whole = new Map(read.flatMap((turn) => (turn ? [[turn.id, turn] as const] : [])))
+      const latest = new Map(input.turns().map(turn => [turn.id, turn]))
+      const whole = new Map<string, TranscriptTurn>()
+      for (const turn of read) {
+        if (!turn) continue
+        const before = turns.find(t => t.id === turn.id)
+        const current = latest.get(turn.id)
+        const filled = before && current && fillUnchanged(before, current, turn)
+        if (filled) whole.set(turn.id, filled)
+      }
       if (whole.size) input.land(whole)
     } catch (error) {
       input.failed(error)

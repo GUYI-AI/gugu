@@ -20,7 +20,7 @@ function reader(shown: TranscriptTurn[], machine: TranscriptTurn[]) {
   }
   const failed = vi.fn()
   const fill = createHeldTurnReader({ pages, turns: () => turns, land: (whole) => { turns = withWholeTurns(turns, whole) }, failed })
-  return { fill, pages, failed, turns: () => turns }
+  return { fill, pages, failed, turns: () => turns, push: (next: TranscriptTurn[]) => { turns = next } }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -59,5 +59,34 @@ describe('folded pages: a held turn is read whole once its row comes out from be
     r.fill('t1:a')
     await vi.advanceTimersByTimeAsync(30)
     expect((r.turns()[0]!.items[0] as { outputText?: string }).outputText).toBe('whole')
+  })
+
+  it('fills the original stub without dropping a newer step or an updated status', async () => {
+    const first = turn('t', true)
+    const delayed = Promise.withResolvers<{ turns: TranscriptTurn[] }>()
+    const r = reader([first], [])
+    vi.mocked(r.pages.snapshot).mockReturnValueOnce(delayed.promise)
+    r.fill('t:a')
+    await vi.advanceTimersByTimeAsync(30)
+    const extra = { ...first.items[0]!, id: 'b', seq: 2 }
+    const updated = { ...first, endedAt: 250, items: [...first.items, extra] }
+    r.push([updated])
+    const full = turn('t', false)
+    delayed.resolve({ turns: [full] })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.turns()).toEqual([{ ...updated, items: [...full.items, extra] }])
+  })
+
+  it('rejects a delayed read after the same turn id is reissued with new stubs', async () => {
+    const r = reader([turn('t', true)], [])
+    const delayed = Promise.withResolvers<{ turns: TranscriptTurn[] }>()
+    vi.mocked(r.pages.snapshot).mockReturnValueOnce(delayed.promise)
+    r.fill('t:a')
+    await vi.advanceTimersByTimeAsync(30)
+    const fresh = turn('t', true)
+    r.push([fresh])
+    delayed.resolve({ turns: [turn('t', false)] })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.turns()[0]).toBe(fresh)
   })
 })
