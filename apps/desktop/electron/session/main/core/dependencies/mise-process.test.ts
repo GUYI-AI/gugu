@@ -61,4 +61,5 @@ describe('miseProgress', () => {
   it('reads a rate in kilobytes', () => {
     expect(miseProgress(silent('15.0s', ' · 289 kB/s'), 0)).toMatchObject({ bytesDone: 2_100_000, bytesPerSecond: 289_000 });
   });
+
 });
