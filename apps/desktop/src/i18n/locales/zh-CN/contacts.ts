@@ -141,7 +141,7 @@ export default {
     "sendFailed": "发送失败：{{detail}}",
     "sending": "发送中…",
     "sent": "已发送",
-    "sentHint": "{{name}} 会在「新请求」里看到你的申请。",
+    "sentHint": "{{name}} 会在「新的请求」里看到你的申请。",
     "sentToast": "好友申请已发送",
     "showMyQr": "我的二维码",
     "waitingForReply": "等待对方回复（{{count}}）"
