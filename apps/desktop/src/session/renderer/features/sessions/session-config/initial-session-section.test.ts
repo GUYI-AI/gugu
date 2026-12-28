@@ -1519,6 +1519,7 @@ describe('useInitialSessionState', () => {
     });
 
     it('在这台桌面上用 SSH 装上的机器:与本机一样两种都给,默认「通用」', async () => {
+      settingsStore.set('terminal', { enabled: true });
       await renderRemote(true);
       expect(latestState?.sessionViewLock).toBeNull();
       expect(latestState?.sessionView).toBe('general');
@@ -1593,9 +1594,16 @@ describe('useInitialSessionState', () => {
     await act(async () => { latestState?.setSessionView('code'); });
     expect(latestState?.sessionView).toBe('code');
     expect(buildInitialSession(latestState!)?.type).toBe('pty');
+
+    // Switched off again, the earlier pick creates nothing the box no longer offers.
+    await act(async () => settingsStore.set('terminal', { enabled: false }));
+    expect(latestState?.sessionViewOffered).toBe(false);
+    expect(latestState?.sessionView).toBe('general');
+    expect(buildInitialSession(latestState!)?.type).toBe('acp');
   });
 
   it('a stored record\'s own view (automations) overrides only this box, never a global setting', async () => {
+    settingsStore.set('terminal', { enabled: true });
     await renderProbe('project-1');
 
     await act(async () => {
@@ -1603,7 +1611,7 @@ describe('useInitialSessionState', () => {
     });
 
     expect(latestState?.sessionView).toBe('code');
-    expect(settingsStore.get('terminal')).toBeUndefined();
+    expect(settingsStore.get('terminal')).toEqual({ enabled: true });
     expect(remembered()?.sessionView).toBeUndefined();
 
     await act(async () => root.unmount());
@@ -2236,6 +2244,7 @@ describe('InitialSessionField', () => {
 
   it('leaves the platform pick untouched when switching back to the code view', async () => {
     platformCatalog({ models: [GLM], agentDefault: null });
+    settingsStore.set('terminal', { enabled: true });
 
     await renderField();
     await selectModel('platform:glm-5.2');
