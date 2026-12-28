@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { HostCatalog } from '../../shared/host-localization'
 import type { CardListed, ChatNotificationPresentation, NotificationTap } from './types'
+import { pluginSubscription } from './pluginSubscription'
 
 // #3416 Android shows an account's new messages as one card through our native presenter (GuguChatNotificationsPlugin.java):
 // one conversation is drawn as that conversation (the other person's or the group's face, the real author per message),
@@ -64,23 +65,10 @@ export function listConversationNotifications(accountId: string, conversations: 
  * until the first listener). */
 export function subscribeConversationNotificationTaps(listener: (tap: NotificationTap) => void): () => void {
   if (!conversationNotificationsAvailable()) return () => undefined
-  let active = true
-  let handle: { remove: () => Promise<void> } | null = null
-  void native.addListener('opened', (data) => {
-    if (!active) return
+  return pluginSubscription((live) => native.addListener('opened', (data) => {
+    if (!live()) return
     const { chatId, messageId } = data
     if (typeof chatId !== 'string' || chatId.length === 0) return
     listener({ chatId, ...(typeof messageId === 'string' && messageId.length > 0 ? { messageId } : {}) })
-  }).then(
-    (registered) => {
-      handle = registered
-      if (!active) void registered.remove().catch(() => undefined)
-    },
-    () => undefined,
-  )
-  return () => {
-    if (!active) return
-    active = false
-    if (handle) void handle.remove().catch(() => undefined)
-  }
+  }))
 }

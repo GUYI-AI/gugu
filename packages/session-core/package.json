@@ -64,6 +64,7 @@
     "./acp": "./src/acp/index.ts",
     "./mcp": "./src/mcp/index.ts",
     "./git": "./src/git/index.ts",
+    "./git/diff-target": "./src/git/models/diff-target.ts",
     "./git/status-reader": "./src/git/status-reader.ts",
     "./git/status-worker": "./src/git/status-worker.ts",
     "./lib": "./src/lib/index.ts",

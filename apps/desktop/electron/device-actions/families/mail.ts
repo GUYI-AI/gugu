@@ -15,10 +15,13 @@ import {
   DEVICE_CONTROL,
   fail,
   isDate,
+  launchHidden,
   MAC_PRIVACY,
   num,
   ok,
+  preview,
   str,
+  strArray,
   TIME_HINT,
   type ActionDef,
   type ActionFamily,
@@ -407,22 +410,14 @@ export const MAIL_JXA_LIB = MAIL_LIB
 type ScriptResult = Record<string, unknown> & { error?: string }
 
 /** 「邮件」没开着就先在后台隐藏启动,❌ 让 JXA 把它连窗口一起拉起来;开着就不碰(❌ 把人正在用的窗口藏掉)。 */
-async function launchHidden(ctx: FamilyContext) {
-  const running = await ctx.deps.exec('/usr/bin/pgrep', ['-x', 'Mail'], { signal: ctx.signal, timeoutMs: 5000 })
-  if (running.code === 0) return
-  await ctx.deps.exec('/usr/bin/open', ['-g', '-j', '-b', 'com.apple.mail'], { signal: ctx.signal, timeoutMs: 15_000 })
-}
-
 async function mail(ctx: FamilyContext, script: string, input: unknown, options: { signal?: AbortSignal; timeoutMs?: number; launched?: boolean } = {}): Promise<ScriptResult> {
-  if (!options.launched) await launchHidden(ctx)
+  if (!options.launched) await launchHidden(ctx, 'Mail', 'com.apple.mail')
   const value = await ctx.deps.jxa(MAIL_LIB + script, input, { app: APP, signal: options.signal ?? ctx.signal, timeoutMs: options.timeoutMs ?? 280_000 })
   if (!value || typeof value !== 'object') throw new Error('the Mail script returned nothing')
   return value as ScriptResult
 }
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
-const strArray = (args: Args, key: string): string[] | undefined =>
-  Array.isArray(args[key]) && (args[key] as unknown[]).every((v) => typeof v === 'string') ? (args[key] as string[]).map((v) => v.trim()) : undefined
 const ids = (args: Args): number[] | undefined =>
   Array.isArray(args.messageIds) && (args.messageIds as unknown[]).every((v) => Number.isSafeInteger(v) && (v as number) > 0) ? (args.messageIds as number[]) : undefined
 const MESSAGE_IDS_ERROR = `messageIds must be 1-${MAX_LIMIT} positive integers`
@@ -431,7 +426,6 @@ function validMessageCount(args: Args): number {
   return count > MAX_LIMIT ? 0 : count
 }
 const messageHints = (args: Args) => ({ mailbox: str(args, 'mailbox') || undefined, accountId: str(args, 'accountId') || undefined })
-const preview = (text: string, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
 const subjectText = (args: Args) => preview(str(args, 'subject') || ask('noSubject'), 40)
 const quoteList = (items: string[], max = 5) => items.slice(0, max).map((s) => ask('mailTrashSubject', { subject: preview(s || ask('noSubject'), 30) })).join('') + (items.length > max ? ask('mailTrashMore', { count: items.length }) : '')
 
@@ -632,7 +626,7 @@ export function createMailFamily(): ActionFamily {
       async run(args, ctx) {
         const input = { messageId: num(args, 'messageId'), ...messageHints(args), maxContentLength: clampInt(num(args, 'maxContentLength'), PREVIEW_DEFAULT_CHARS, 1, 5000) }
         const timeoutMs = clampInt(num(args, 'timeoutMs'), PREVIEW_MAX_TIMEOUT_MS, 1000, PREVIEW_MAX_TIMEOUT_MS)
-        await launchHidden(ctx)
+        await launchHidden(ctx, 'Mail', 'com.apple.mail')
         // 自己的短超时:到点就停掉 osascript,回 timeout(❌ 等满整个调用的超时)。
         const local = new AbortController()
         const stop = () => local.abort()
@@ -892,7 +886,7 @@ export function createMailFamily(): ActionFamily {
       iconApp: '/System/Applications/Mail.app',
       settingsUrl: MAC_PRIVACY('Privacy_Automation'),
       async probe(ctx) {
-        await launchHidden(ctx)
+        await launchHidden(ctx, 'Mail', 'com.apple.mail')
         // 第一次会弹「允许咕咕控制邮件吗」:等人点(-1712 在 2 分钟左右回来),所以给足时间。
         await ctx.deps.jxa(PROBE_SCRIPT, {}, { app: APP, signal: ctx.signal, timeoutMs: 170_000 })
         return ok(null)

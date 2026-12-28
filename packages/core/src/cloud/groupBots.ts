@@ -1,4 +1,4 @@
-import type { GroupAdminRpcClient } from './groupAdmin'
+import { rpcData, type GroupAdminRpcClient } from './groupAdmin'
 
 // gugu-dev#2745 群机器人:别处运行的智能体拿一个密钥按 Telegram Bot API 接进一个群(后端 gugu-supabase #739)。
 // 谁能做什么由数据库判:群里的人都能建;资料、密钥、来自哪里、停用、删除只有创建者;收到什么由群主和管理员改。
@@ -69,11 +69,6 @@ export function botApiRoot(supabaseUrl: string): string {
 /** chat: the client on the chat schema; identity: on the identity schema. The caller is the signed-in person. */
 export function createGroupBots(chat: GroupAdminRpcClient, identity: GroupAdminRpcClient) {
   // Every call names its function and arguments literally: the release contract gate reads `.rpc('name', { keys })`.
-  async function call(response: ReturnType<GroupAdminRpcClient['rpc']>): Promise<unknown> {
-    const { data, error } = await response
-    if (error) throw Object.assign(new Error(error.message), error.code ? { code: error.code } : {})
-    return data
-  }
   const list = (name: string, data: unknown): unknown[] => {
     if (!Array.isArray(data)) throw new Error(`${name}: database returned no list`)
     return data
@@ -81,25 +76,25 @@ export function createGroupBots(chat: GroupAdminRpcClient, identity: GroupAdminR
 
   return {
     async list(chatId: string): Promise<GroupBot[]> {
-      return list('group_bots', await call(chat.rpc('group_bots', { p_chat_id: chatId }))).map(groupBotFromRow)
+      return list('group_bots', await rpcData(chat.rpc('group_bots', { p_chat_id: chatId }))).map(groupBotFromRow)
     },
     async mine(): Promise<MyBot[]> {
-      return list('my_bots', await call(identity.rpc('my_bots', {}))).map(myBotFromRow)
+      return list('my_bots', await rpcData(identity.rpc('my_bots', {}))).map(myBotFromRow)
     },
     /** The token comes back once, here; the database keeps only its hash. */
     async create(chatId: string, name: string, origin: string | null): Promise<{ id: string; token: string }> {
-      const rows = list('create_group_bot', await call(identity.rpc('create_group_bot', { p_chat_id: chatId, p_display_name: name, p_origin: origin })))
+      const rows = list('create_group_bot', await rpcData(identity.rpc('create_group_bot', { p_chat_id: chatId, p_display_name: name, p_origin: origin })))
       const row = (rows[0] ?? {}) as Record<string, unknown>
       const id = text(row.agent_user_id), token = text(row.token)
       if (rows.length !== 1 || !id || !token) throw new Error('create_group_bot: database returned no bot')
       return { id, token }
     },
     async rotate(botId: string): Promise<string> {
-      const token = text(await call(identity.rpc('rotate_bot_token', { p_agent_user_id: botId })))
+      const token = text(await rpcData(identity.rpc('rotate_bot_token', { p_agent_user_id: botId })))
       if (!token) throw new Error('rotate_bot_token: database returned no token')
       return token
     },
-    setOrigin: async (botId: string, origin: string | null) => { await call(identity.rpc('set_bot_origin', { p_agent_user_id: botId, p_origin: origin })) },
-    setDisabled: async (botId: string, disabled: boolean) => { await call(identity.rpc('set_bot_disabled', { p_agent_user_id: botId, p_disabled: disabled })) },
+    setOrigin: async (botId: string, origin: string | null) => { await rpcData(identity.rpc('set_bot_origin', { p_agent_user_id: botId, p_origin: origin })) },
+    setDisabled: async (botId: string, disabled: boolean) => { await rpcData(identity.rpc('set_bot_disabled', { p_agent_user_id: botId, p_disabled: disabled })) },
   }
 }

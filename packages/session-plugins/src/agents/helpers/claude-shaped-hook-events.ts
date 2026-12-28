@@ -1,5 +1,5 @@
 import type { CanonicalHookEvent } from '@gugu/session-core/agents/plugins';
-import { defaultHookEventParser } from '@gugu/session-core/agents/plugins/helpers';
+import { buildNestedJsonHookConfig, defaultHookEventParser, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
 
 /**
  * Claude 同形 hook payload 的共用解析 —— 几家(claude / qwen / codebuddy / qoder)的事件名与字段同形,
@@ -58,4 +58,16 @@ export function parsePermissionRequestHookEvent(
     };
   }
   return defaultHookEventParser(eventType, body);
+}
+
+/** The whole hook config of a harness that only adds its settings file and its name to the shared events. */
+export function buildClaudeShapedHookConfig(settingsPath: string, productName: string) {
+  return {
+    ...buildNestedJsonHookConfig(
+      settingsPath,
+      Object.entries(claudeShapedManagedHookEvents).map(([hookKey, event]) => ({ hookKey, command: makeStdinHookCommand(event) })),
+      'user'
+    ),
+    parseHookEvent: (eventType: string, body: Record<string, unknown>) => parsePermissionRequestHookEvent(productName, eventType, body),
+  };
 }
