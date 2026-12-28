@@ -130,8 +130,8 @@ function groupReading(rows: readonly (SourceReading | undefined)[], modelCount: 
 }
 
 /** Only count finished readings. A source without an upgrade has no extra sessions. */
-function importedSessionCount(saved: readonly CategoryGroup[], home?: AgentHomeScan) {
-  return saved.reduce((sum, result) => sum + (result.sessions ?? 0), home?.historyImport?.imported ?? 0)
+function importedSessionCount(saved: readonly CategoryGroup[], upgradedSessions = 0) {
+  return saved.reduce((sum, result) => sum + (result.sessions ?? 0), upgradedSessions)
 }
 
 function groupResult(providers: readonly ImportProvider[], results: RowsProps['results'], kept?: Reading<readonly ImportedSession[]>, upgraded?: Reading<readonly AgentHomeScan[]>) {
@@ -146,7 +146,7 @@ function groupResult(providers: readonly ImportProvider[], results: RowsProps['r
   return {
     inputs, history, home, refused, items: outcomes.filter(({ status }) => status === 'imported'),
     // A nonempty list already enumerates the sessions. Otherwise wait for both parts of the sum.
-    sessions: history?.length || (complete && saved ? importedSessionCount(saved, home) : undefined),
+    sessions: history?.length || (complete && saved ? importedSessionCount(saved, home?.historyImport?.imported) : undefined),
     missing: refused.length + (home?.upgradeIssues?.length ?? home?.oldSessionsSkipped ?? 0),
   }
 }
