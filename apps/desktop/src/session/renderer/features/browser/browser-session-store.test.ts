@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../../../../../shared/account-process-mode';
+import { accountBrowserPrefix } from '../../../shared/browser';
+import { shortId } from '../../../shared/short-id';
 
 let tell: (home: { accountId: string; deviceId: string } | null) => void;
 beforeEach(() => {
@@ -19,11 +21,11 @@ it('a saved tab opens with the sign-ins of the account shown now, whoever’s it
   const tab = { projectId: 'p', workspaceId: 'w', sessionId: 'own-chat', browserId: 'b1', initialUrl: 'https://site.test/' };
   // The accounts' sessions run in the window: the computer's.
   const saved = browserSessionStore.createSession(tab);
-  expect(saved.partition).toBe('persist:gugu-browser-profile');
+  expect(saved.partition).toBe('persist:b-p');
 
   tell({ accountId: 'a', deviceId: 'da' });
-  expect(browserSessionStore.restoreSession(saved).partition).toBe('persist:gugu-browser-account-a-profile');
+  expect(browserSessionStore.restoreSession(saved).partition).toBe(`${accountBrowserPrefix('a')}p`);
   tell({ accountId: 'b', deviceId: 'db' });
-  expect(browserSessionStore.restoreSession(saved).partition).toBe('persist:gugu-browser-account-b-profile');
-  expect(browserSessionStore.createSession({ ...tab, browserId: 'b2', profileId: 'isolated-per-session' }).partition).toBe('persist:gugu-browser-account-b-isolated-own-chat');
+  expect(browserSessionStore.restoreSession(saved).partition).toBe(`${accountBrowserPrefix('b')}p`);
+  expect(browserSessionStore.createSession({ ...tab, browserId: 'b2', profileId: 'isolated-per-session' }).partition).toBe(`${accountBrowserPrefix('b')}i-${shortId('own-chat')}`);
 });

@@ -16,7 +16,7 @@ function setup(browserFeatures: boolean) {
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     searchService: { initialize: action('search') },
     workspaceFileIndexService: { initialize: action('file-index') },
-    migrateLegacyBrowserPartitionDirs: action('browser-partitions'),
+    renamePartitionDirs: action('browser-partitions'),
     sweepAppSessionLeftovers,
     appsService: () => ({ list: () => {
       sweepAppSessionLeftovers()
@@ -120,7 +120,7 @@ describe('embedded startup services', () => {
   it('keeps the session status feed on headless hosts and defers only delivery for presence I/O', async () => {
     const f = setup(false)
     await f.run()
-    expect(f.globals.migrateLegacyBrowserPartitionDirs).not.toHaveBeenCalled()
+    expect(f.globals.renamePartitionDirs).not.toHaveBeenCalled()
     expect(f.globals.installAppAgentChangeFeed).not.toHaveBeenCalled()
     expect(f.globals.setSessionStatusFeed).toHaveBeenCalledExactlyOnceWith(f.globals.onAgentStatus)
     expect(f.globals.installDeferredMessageDelivery).not.toHaveBeenCalled()

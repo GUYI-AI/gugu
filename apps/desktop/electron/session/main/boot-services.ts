@@ -10,7 +10,7 @@ import { installDeferredMessageDelivery } from '@main/core/sessions/session-defe
 import { sessionLife } from '@main/core/sessions/session-life'
 import { searchService } from '@main/core/search/search-service'
 import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service'
-import { migrateLegacyBrowserPartitionDirs } from '@main/core/browser/browser-partition-cleanup'
+import { renamePartitionDirs } from '@main/core/browser/browser-partition-cleanup'
 import { projectSettingsService } from '@main/core/projects/settings/project-settings-service'
 import { mcpLibraryService } from '@main/core/mcp-library/service'
 import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
@@ -40,8 +40,8 @@ export function prepareSessionHostApps(
 ): void {
   searchService.initialize()
   workspaceFileIndexService.initialize()
-  // 分区改名后的目录搬迁:必须赶在任何浏览器会话打开之前(下面注册 RPC 之前)同步做完,见函数注释。
-  if (browserFeatures) migrateLegacyBrowserPartitionDirs()
+  // Before any page opens, so ahead of the RPC registration below. The desktop window's own is in window-host-boot.ts.
+  if (browserFeatures) renamePartitionDirs()
 
   prepareApps()
 
