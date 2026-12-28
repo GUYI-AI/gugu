@@ -8,7 +8,7 @@ vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { getSnapshot: 
 vi.mock('@/lib/authLogout', () => ({ logout: vi.fn() }))
 
 import { AuthProvider } from '@/components/AuthProvider'
-import { AuthContext, useAuth, type AuthContextValue } from '@/store/auth'
+import { AuthContext, useAuth } from '@/store/auth'
 
 function Who() {
   const { user, status } = useAuth()
@@ -32,6 +32,6 @@ it('gives the tree under it who is signed in', async () => {
 
 it('fails loudly in a tree without it, instead of reading as signed out', async () => {
   // Without the default the shared test setup adds: as the product has it.
-  ;(AuthContext as unknown as { _currentValue: AuthContextValue | null })._currentValue = null
+  Object.assign(AuthContext, { _currentValue: null })
   await expect(textOf(<Who />)).rejects.toThrow('no AuthProvider above this component')
 })

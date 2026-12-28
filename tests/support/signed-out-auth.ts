@@ -5,4 +5,4 @@ import { AuthContext, type AuthContextValue } from '@/store/auth'
 // mock makes requests be intercepted, which turns the browser's cache off. React keeps what a tree without a provider
 // reads in `_currentValue`.
 const signedOut: AuthContextValue = { user: null, loading: true, status: 'boot-restoring', updateUser: () => {}, logout: async () => ({ success: false }) }
-;(AuthContext as unknown as { _currentValue: AuthContextValue | null })._currentValue = signedOut
+Object.assign(AuthContext, { _currentValue: signedOut })
