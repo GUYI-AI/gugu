@@ -14,6 +14,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { resendNativeInputByPerson } from '@/lib/nativeInputResend';
 import { hostHasNoLifeView } from '@renderer/features/sessions/old-phone-host';
+import { isUnregisteredSession } from './unregistered-session-lookup';
 
 // Versions only compare within one machine and one link epoch (a restarted host counts from 1 again), so a link coming
 // back drops that machine's views.
@@ -142,6 +143,9 @@ export function sessionLifeView(sessionId: string): LifeView | null {
   const machine = machineRegistry.machineOf(sessionId);
   const key = viewKey(machine ?? '', sessionId);
   if (!listenOn(machine)) return views.get(key) ?? null;
+  // @@@creation-before-the-host - a session this page is still creating has no row on its host, which would refuse the
+  // read (`not found`). The page's state is observed, so what asked here asks again once the host has the row.
+  if (isUnregisteredSession(sessionId)) return views.get(key) ?? null;
   if (!requested.has(key)) {
     requested.add(key);
     void readLifeVia(desktopRoute(machine), sessionId).catch((error: unknown) => {
