@@ -17,8 +17,6 @@ export declare function extractClientRpcContract(
   },
 ): Map<string, ClientRpcCall>
 
-export declare function extractClientSchemas(rootDirs: string[]): string[]
-
 export interface ClientDataRelation {
   schema: string | null
   table: string
@@ -37,8 +35,3 @@ export declare function extractClientDataContract(
     tolerate?: (error: unknown, site: string) => boolean
   },
 ): Map<string, ClientDataRelation>
-
-export declare function extractClientEdgeFunctions(
-  rootDirs: string[],
-  hooks?: { reviewedNames?: (file: string, offset: number) => string[] | null },
-): Set<string>
