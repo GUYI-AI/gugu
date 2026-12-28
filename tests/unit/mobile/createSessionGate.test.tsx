@@ -587,6 +587,47 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
+  it('sends a model the computer can run although the engine account is signed out, and holds one it cannot', async () => {
+    prepareCodex()
+    rpc.models.mockImplementation(async (_device: string, harness: string, _view: unknown, model: string | null) => ({
+      harness, transport: 'acp', selected: 'free-model', selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null,
+      selectedCredential: model === 'paid-model' ? 'uncredentialed' : 'credentialed', harnessAuth: 'signed-out',
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, { id: 'paid-model', name: 'Paid model', source: 'harness' }],
+    }))
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await pickCodex()
+    await write('Run on the free model')
+    await until('the free model is ready', () => !send().disabled)
+    expect(harness.container.querySelector('[data-blocker="model_auth_required"]')).toBeNull()
+  })
+
+  it('does not send the own default on another model reading', async () => {
+    prepareCodex()
+    rpc.options.mockResolvedValue({
+      ...options,
+      harnesses: [{ ...options.harnesses[0]!, id: 'codex', name: 'Codex' }],
+      lastUsed: { projectId: 'phone-project', harness: 'codex', sessionView: 'general', permissionMode: null, model: 'free-model', effort: null },
+    })
+    const defaultReading = deferred<SessionpageSessionCreateModels>()
+    const reading: SessionpageSessionCreateModels = {
+      harness: 'codex', transport: 'acp', selected: 'paid-model', selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null, selectedCredential: 'credentialed', harnessAuth: 'signed-out',
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, { id: 'paid-model', name: 'Paid model', source: 'harness' }],
+    }
+    rpc.models.mockImplementation(async (_device: string, _harness: string, _view: unknown, model: string | null) =>
+      model === null ? defaultReading.promise : reading)
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Run on the default')
+    await until('the free model is ready', () => !send().disabled)
+    await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')!.click() })
+    await pickOwnDefault()
+    expect(send().disabled).toBe(true)
+    await act(async () => { defaultReading.resolve({ ...reading, selectedCredential: 'uncredentialed' }) })
+    await until('the default is held', () => !!harness.container.querySelector('[data-blocker="model_auth_required"]'))
+    expect(send().disabled).toBe(true)
+  })
+
   it('asks for a platform model instead of computer sign-in when the native phone has no eligible model', async () => {
     rpc.options.mockResolvedValue(options)
     rpc.models.mockResolvedValue({
