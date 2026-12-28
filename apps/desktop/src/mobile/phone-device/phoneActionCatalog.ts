@@ -705,10 +705,6 @@ export function phoneConfirmation(action: PhoneActionDefinition | undefined, arg
   }
 }
 
-function actionsOfGroup(group: PhoneActionGroup): PhoneActionDefinition[] {
-  return PHONE_ACTIONS.filter((action) => action.group === group)
-}
-
 // ── 可用性 ───────────────────────────────────────────────────────────────────
 
 /** 精确或大致位置给了一样就行:「我在哪」用大致位置(城区级)也答得上。 */
