@@ -10,8 +10,6 @@ import type { TabNavigationDirection } from '@shared/shortcuts';
 /** A working copy's file or folder moved (`to`: its path there now) or deleted (`to` null): what shows it follows. */
 export const workingCopyMovedChannel = defineEvent<{ workspace: string; from: string; to: string | null }>('app:working-copy-moved');
 
-// App editing actions (renderer → main, no payload)
-
 export type TerminalContextMenuAction = 'paste' | 'select-all' | 'clear' | 'open-link';
 
 export const terminalContextMenuActionChannel = defineEvent<{
