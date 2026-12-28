@@ -95,6 +95,7 @@ import {
   detailIdOf,
   appShelfOf,
   installedPlaceOf,
+  visibleMarketLocation,
   installedRowsOf,
   isInMarket,
   isOnRail,
@@ -160,18 +161,18 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // 云电脑:这套安装卖得了(有管家、有账单)才有这一栏。
   const computersTab = useCloudComputersTab();
   // Where on the Apps page (apps-location): the tab, the open App page; changes go through apps-location.
-  const location = currentAppsLocation();
-  // A remembered tab can disappear when the last offer is withdrawn.
-  const tab = location.tab === 'computer' && !computersTab ? 'agents' : location.tab;
+  const remembered = currentAppsLocation();
+  const location = useMemo(() => visibleMarketLocation(remembered, computersTab), [remembered, computersTab]);
+  const tab = location.tab;
   const installedPlace = installedPlaceOf(location);
   // Kept across the tabs: the forge sends people to the skill market and they come back to what they had picked.
   const [forging, setForging] = useState<Forging | null>(null);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
-    if (next === location.tab) return;
+    if (next === remembered.tab) return;
     moveAppsLocation((place) => {
       // The Installed place the tabs share.
-      const carried = installedPlaceOf(place);
+      const carried = installedPlaceOf(visibleMarketLocation(place, computersTab));
       return {
         ...place, tab: next, detail: undefined, scroll: undefined,
         installed: carried && { ...carried, scroll: undefined, query: undefined, focusId: undefined },
