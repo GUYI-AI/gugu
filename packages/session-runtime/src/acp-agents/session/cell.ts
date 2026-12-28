@@ -252,7 +252,7 @@ export class SessionCell {
   private providerStderrFailure: string | null = null;
   /** 那一家自己的报错说明是凭据不能用(见 `acp.turnFailure.fromStderrLine`)。 */
   private providerTurnSignIn = false;
-  /** 这一轮来要票、咕咕没签出来(见 `noteCredentialRefusal`)。 */
+  /** 咕咕拒了这一轮:取票没签出来,或网关按积分回绝了请求(见 `noteCredentialRefusal`)。 */
   private credentialRefusal: CredentialRefusal | null = null;
   private turnHadAgentOutput = false;
   /** Live settings and prompt admission share this barrier. */
@@ -2139,9 +2139,10 @@ export class SessionCell {
   }
 
   /**
-   * #7103 这一轮来要票、咕咕没签出来(谁拒绝谁说话):宿主在回绝取票**之前**递进来,所以这一家知道拿不到票之前它已经在这里。
-   * 结算时按原因说(`guguReason`);在它之后这一家自己写进回复的那块报错(claude 的「apiKeyHelper is failing」)
-   * 不是拒绝方的话,❌ 进转录。`null` = 同一轮里后来签出来了,撤掉。只在回合进行中认,回合结束时清。
+   * #7103 咕咕拒了这一轮(谁拒绝谁说话):宿主在把回绝交给这一家**之前**递进来,所以这一家知道之前它已经在这里。两种:
+   * 取票没签出来 —— 结算时按原因说(`guguReason`);在它之后这一家自己写进回复的那块报错(claude 的「apiKeyHelper is failing」)
+   * 不是拒绝方的话,❌ 进转录。网关按积分回绝请求(`credits_exhausted`)—— 这一家的报错就是网关那句话,照旧进转录,
+   * 失败只多记一条积分用完。`null` = 同一轮里后来放行了,撤掉。只在回合进行中认,回合结束时清。
    */
   noteCredentialRefusal(refusal: CredentialRefusal | null): void {
     const phase = this.machine.phase.kind;

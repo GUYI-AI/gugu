@@ -180,7 +180,7 @@ export type AcpAnnounceSessionInput = {
   voiceCallId?: string;
   voiceCallActive?: boolean;
   voiceCallPrompt?: string;
-  /** #7103 这一轮取票被咕咕拒了 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
+  /** #7103 咕咕拒了这一轮(取票被拒,或网关按积分回绝) / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
   credentialRefusal?: { code: string; said: string } | null;
 };
 
