@@ -113,9 +113,6 @@ import {
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
-// The first roster read is immediate. Each miss, including the last, consumes one delay.
-const ROSTER_BINDING_ATTEMPTS = 20;
-const ROSTER_BINDING_POLL_MS = 100;
 const autonomyDebugLogger = log.child({ scope: 'autonomy-debug' });
 
 class LocalSessionGenerationStaleError extends Error {
@@ -1384,43 +1381,32 @@ export class LocalSessionProvider implements SessionProvider {
     pty: Pty,
     admission: LocalSessionAdmission,
   ): Promise<void> {
-    for (let attempt = 0; attempt < ROSTER_BINDING_ATTEMPTS; attempt += 1) {
-      if (this.ptysBySession.get(ptySessionId) !== pty) {
-        throw new LocalSessionGenerationStaleError(
-          `session-page local-session PTY became stale before identity binding for ${session.id}`,
-        );
-      }
-      const agent = await localAgentForSession(session.id, process.env);
-      if (agent?.gugu_user_id) {
-        if (this.ptysBySession.get(ptySessionId) !== pty) {
-          throw new LocalSessionGenerationStaleError(
-            `session-page local-session PTY became stale before identity binding for ${session.id}`,
-          );
-        }
-        const binding: Parameters<typeof registerLocalSessionDelivery>[1] = {
-          sessionId: session.id,
-          providerId: session.providerId,
-          waitUntilReady: () => admission.waitUntilReady(),
-          sendMessage: (message, beforeAdmission) => this.sendMessage(session, {
-            id: message.id,
-            text: message.text,
-            kind: message.kind,
-          }, beforeAdmission, admission),
-        };
-        registerLocalSessionDelivery(agent.gugu_user_id, binding);
-        if (resolveSessionpageSessionIntegration(session.providerId, 'tui').nativeInput) {
-          // A message that found the extension away stayed unread; when it polls again, this live edge pulls it.
-          const forget = extensionInputChannels.track(admission.sourceId, () => {
-            if (this.ptysBySession.get(ptySessionId) === pty) registerLocalSessionDelivery(agent.gugu_user_id!, binding);
-          });
-          pty.onExit(forget);
-        }
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, ROSTER_BINDING_POLL_MS));
+    // session-life's identity stage wrote this binding before the process stage spawned the PTY: one read finds it.
+    const agent = await localAgentForSession(session.id, process.env);
+    if (this.ptysBySession.get(ptySessionId) !== pty) {
+      throw new LocalSessionGenerationStaleError(
+        `session-page local-session PTY became stale before identity binding for ${session.id}`,
+      );
     }
-    const waitSeconds = ROSTER_BINDING_ATTEMPTS * ROSTER_BINDING_POLL_MS / 1_000;
-    throw new Error(`session-page agent roster binding not found for ${session.id} after ${waitSeconds} seconds`);
+    if (!agent?.gugu_user_id) throw new Error(`session-page agent roster binding not found for ${session.id}`);
+    const binding: Parameters<typeof registerLocalSessionDelivery>[1] = {
+      sessionId: session.id,
+      providerId: session.providerId,
+      waitUntilReady: () => admission.waitUntilReady(),
+      sendMessage: (message, beforeAdmission) => this.sendMessage(session, {
+        id: message.id,
+        text: message.text,
+        kind: message.kind,
+      }, beforeAdmission, admission),
+    };
+    registerLocalSessionDelivery(agent.gugu_user_id, binding);
+    if (resolveSessionpageSessionIntegration(session.providerId, 'tui').nativeInput) {
+      // A message that found the extension away stayed unread; when it polls again, this live edge pulls it.
+      const forget = extensionInputChannels.track(admission.sourceId, () => {
+        if (this.ptysBySession.get(ptySessionId) === pty) registerLocalSessionDelivery(agent.gugu_user_id!, binding);
+      });
+      pty.onExit(forget);
+    }
   }
 
   private detachPty(ptySessionId: string): void {
