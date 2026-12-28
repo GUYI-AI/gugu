@@ -4,7 +4,7 @@ import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { copySnapshot, shaFolder } from '@gugu/core/local/files/fileSnapshots'
 import { etagOf, inWorkspace } from './sessionpage/host-api/project-files'
-import { attachmentDownloadName } from '@gugu/core/shared/attachmentDownloadName.mjs'
+import { attachmentDownloadName, nameRoom } from '@gugu/core/shared/attachmentDownloadName.mjs'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 
 const digest = async (file: string) => {
@@ -44,7 +44,8 @@ export async function importProjectFile(root: string, file: { path: string; name
     // Create and re-check each level: an existing .gugu or attachments symlink cannot escape the root.
     for (const path of ['.gugu', '.gugu/attachments']) await mkdir(await inWorkspace(root, path), { recursive: true, mode: 0o700 })
     const created = await mkdir(await inWorkspace(root, directory), { recursive: true, mode: 0o700 })
-    const target = await inWorkspace(root, `${directory}/${attachmentDownloadName(sanitizeRemoteFileName(file.name))}`)
+    const room = nameRoom(await inWorkspace(root, directory))
+    const target = await inWorkspace(root, `${directory}/${attachmentDownloadName(sanitizeRemoteFileName(file.name), room)}`)
     try {
       // Keep the version separate from the agent's editable original, using a clone where the filesystem supports it.
       await copySnapshot(file.path, target)

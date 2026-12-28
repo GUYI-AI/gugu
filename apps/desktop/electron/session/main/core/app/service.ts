@@ -45,7 +45,6 @@ import {
   spawnDetachedCommand,
 } from './utils';
 import { mapWithConcurrency } from '@gugu/session-plugins/integrations';
-import { systemSettingsUrl } from '../../../../../shared/system-settings-urls';
 
 const FONT_CACHE_TTL_MS = 5 * 60 * 1_000;
 const INSTALLED_APPS_FRESH_MS = 5 * 60 * 1_000;
@@ -264,22 +263,6 @@ class AppService implements IInitializable, IDisposable {
     await shell.openExternal(url);
   }
 
-  /**
-   * 直接打开 macOS「隐私与安全性 → 文件与文件夹」面板。
-   *
-   * 不走 openExternal:那里只放行 http/https —— 这是对渲染层传来的任意 URL 的正确约束,
-   * 别为了这一个入口把它撬开。这里的 URL 是主进程里的常量,不含任何外部输入。
-   */
-  async openFileAccessSettings(): Promise<void> {
-    // 地址取自全仓唯一那份表(apps/desktop/shared/system-settings-urls) —— 桌面壳的「权限」
-    // 相关跳转与这里是同一个动作,❌ 不各写一份 URL(product spec)。
-    const url = systemSettingsUrl('fileAccess', process.platform === 'darwin' ? 'mac' : 'linux');
-    if (!url) {
-      throw new Error('File access settings are only available on macOS');
-    }
-    await shell.openExternal(url);
-  }
-
   async openPath(rawPath: string, workspaceRoot?: string): Promise<void> {
     const realPath = await resolveOpenablePath(rawPath, workspaceRoot);
     const errorMessage = await shell.openPath(realPath);
@@ -358,26 +341,8 @@ class AppService implements IInitializable, IDisposable {
     app.quit();
   }
 
-  minimizeWindow(): void {
-    getMainWindow()?.minimize();
-  }
-
-  toggleMaximizeWindow(): void {
-    const win = getMainWindow();
-    if (!win) return;
-    if (win.isMaximized()) {
-      win.unmaximize();
-    } else {
-      win.maximize();
-    }
-  }
-
   closeWindow(): void {
     getMainWindow()?.close();
-  }
-
-  isWindowMaximized(): boolean {
-    return getMainWindow()?.isMaximized() ?? false;
   }
 
   async openIn(args: { app: OpenInAppId; path: string }): Promise<void> {

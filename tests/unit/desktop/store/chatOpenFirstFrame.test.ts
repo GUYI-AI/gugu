@@ -553,7 +553,8 @@ describe('打开会话的第一帧', () => {
       vi.mocked(chatService.getMessages).mockClear()
       await act(async () => { await scopedLines.get('chatA')!.sendMessage('full-window-send') })
       const pending = scopedLines.get('chatA')!.messageWindow.messages.find((row) => row.content === 'full-window-send')!
-      expect(pending).toMatchObject({ seq: -1, local_send_state: 'sending' })
+      expect(pending).toMatchObject({ seq: -1, local_send_state: 'sending',
+        reply_to_message_id: null, reply_to_sender_user_id: null, reply_to_content: null })
       expect(scopedLines.get('chatA')!.messageWindow).toMatchObject({ hasNewer: false, viewVersion: before.viewVersion,
         navigation: 'latest', navigationVersion: before.navigationVersion + 1 })
       await act(async () => { ack.resolve({ ...pending, seq: 122, local_send_state: undefined }) })

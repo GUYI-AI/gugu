@@ -7,8 +7,6 @@
 // A `model_catalog_json` entry must carry an instructions template or codex refuses the file
 // (`deserialize_model_infos_with_legacy_base`). Carrying codex's own generic prompt keeps the
 // model-visible system prompt exactly what a platform model received before it had an entry.
-export const CODEX_GENERIC_BASE_INSTRUCTIONS_SHA256 = "ac8ae107a0d72fe3476b430afb161ea4e67da2e446d778aefc44828160559807"
-
 export const CODEX_GENERIC_BASE_INSTRUCTIONS = [
   "You are a coding agent running in the Codex CLI, a terminal-based coding assistant. Codex CLI is an open source project led by OpenAI. You are expected to be precise, safe, and helpful.",
   "",

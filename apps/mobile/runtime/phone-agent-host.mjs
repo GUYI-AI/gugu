@@ -12,6 +12,7 @@ import { createAgentRuntimeStateReporter } from '../../../packages/core/src/clou
 import { createPhoneAgentReporter, recordPhoneToolStart } from './phone-agent-presence.mjs'
 import { handleAgentCreateDeviceCommand, resolveGuguIds } from '../../../packages/core/src/local/agent/deviceCommandRuntime.ts'
 import { deliveryDisclosureMessage, markInboxRowsRead, pullAgentInbox, unreadRowFromRpc } from '../../../packages/core/src/local/agent/agentInboxReader.ts'
+import { mapWithConcurrency } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
 import { agentFailureReason } from '../../../packages/core/src/shared/agentQuotaReason.ts'
 import { buildSessionDirectEnvelope, readDeliveryEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { setCoreLoggerFactory } from '../../../packages/core/src/log.ts'
@@ -293,8 +294,7 @@ function createPhoneDeviceActionProvider(host) {
   return provider
 }
 
-async function restorePhoneHostAgents(host) {
-  const agents = host.retainedAgents()
+async function readPhoneAgentIdentities(host, agents) {
   const ids = agents.map(agent => uuid(agent.agentUserId))
   if (new Set(ids).size !== ids.length) throw new Error('Duplicate retained phone agent identity')
   // Only a successful read can say an identity is gone. Validate every chunk before changing the local roster.
@@ -308,7 +308,12 @@ async function restorePhoneHostAgents(host) {
     }
     return data
   })
-  const byId = new Map(rows.map(row => [row.id, row]))
+  return new Map(rows.map(row => [row.id, row]))
+}
+
+async function restorePhoneHostAgents(host) {
+  const agents = host.retainedAgents()
+  const byId = await readPhoneAgentIdentities(host, agents)
   for (const agent of agents) {
     host.abort.signal.throwIfAborted()
     if (!host.authenticated || host.signingOut) throw new Error('Phone host authentication changed during startup')
@@ -333,7 +338,7 @@ async function connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileIn
 
 async function recoverPhoneHostAdmissions(host) {
   const { store } = host
-  for (const agent of host.agents()) await host.inbox(agent.agentUserId).catch((error) => host.warn(error.message))
+  await scanPhoneRoster(host, host.agents())
   for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply).catch((error) => host.warn(error.message))
 }
 
@@ -603,7 +608,7 @@ async function admitPhoneInput(host, input, signal) {
 }
 
 async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) {
-  const { ownerId, env, inboxScans, store } = host
+  const { ownerId, env, store } = host
   const agent = registrations.find((row) => row.agentUserId === agentUserId)
   if (!agent || host.stopped || host.signingOut) return { pulled: 0, injected: 0 }
   const scanGap = host.inboxGap
@@ -612,11 +617,7 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
   const deps = {
     accessToken: await host.cloud.token(), ownerUserId: ownerId, env,
     recipientIsRegistered: (id) => host.agents().some((row) => row.agentUserId === id),
-    onScanComplete: () => {
-      if (host.stopped || host.signingOut || !host.agents().includes(agent)) return
-      const previous = inboxScans.get(agentUserId)
-      inboxScans.set(agentUserId, { nextAt: performance.now() + 300_000, gap: host.rpcConnected && scanGap === host.inboxGap ? scanGap : previous?.gap ?? -1 })
-    },
+    onScanComplete: () => completePhoneScan(host, agent, scanGap, performance.now()),
     fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
     inject: async (input) => {
@@ -649,14 +650,61 @@ async function fetchPhoneUnreadRows(host, agentUserId, rowsById, input) {
   return rows
 }
 
-async function reconcilePhoneInboxes(host) {
-  const { inboxScans } = host
-  for (const agent of host.agents()) {
-    const scan = inboxScans.get(agent.agentUserId)
-    if (!scan || performance.now() >= scan.nextAt || (host.rpcConnected && scan.gap !== host.inboxGap)) {
-      await host.inbox(agent.agentUserId).catch((error) => host.warn(error.message))
+function completePhoneScan(host, agent, scanGap, at) {
+  if (host.stopped || host.signingOut || !host.agents().includes(agent)) return
+  const previous = host.inboxScans.get(agent.agentUserId)
+  const nextAt = at + 300_000
+  if (previous && previous.nextAt > nextAt) return
+  host.inboxScans.set(agent.agentUserId, { nextAt, gap: host.rpcConnected && scanGap === host.inboxGap ? scanGap : previous?.gap ?? -1 })
+}
+
+// A roster answer can rule out work. It never authorizes a delivery or replaces a direct wake.
+async function scanPhoneRoster(host, agents) {
+  if (host.stopped || host.signingOut || !host.authenticated || !agents.length) return
+  const pull = agent => host.inbox(agent.agentUserId).catch(error => host.warn(error.message))
+  if (agents.length === 1) return pull(agents[0])
+  const at = performance.now(), gap = host.inboxGap
+  try {
+    const pending = await phoneAgentsWithInbox(host, agents)
+    if (host.stopped || host.signingOut || !host.authenticated) return
+    // Only this path can admit a message. It checks ownership at delivery and preserves local order.
+    for (const agent of agents) if (pending.has(agent.agentUserId)) await pull(agent)
+    // Empty inboxes still need a fresh device check. An old snapshot must not undo a newer ownership refusal.
+    const quiet = agents.filter(agent => !pending.has(agent.agentUserId))
+    const byId = await readPhoneAgentIdentities(host, quiet)
+    for (const agent of quiet) {
+      if (host.stopped || host.signingOut || !host.authenticated) return
+      if (!host.agents().includes(agent)) continue
+      if (await reconcilePhoneAgent(host, agent.agentUserId, byId.get(agent.agentUserId), agent)) completePhoneScan(host, agent, gap, at)
+      else host.warn(agent.ownershipError)
     }
+  } catch (error) {
+    host.warn(error.message) // Unconfirmed scans stay due for reconciliation.
   }
+}
+
+async function phoneAgentsWithInbox(host, agents) {
+  // Stay within the API row limit and reject truncation even when a server has a smaller limit.
+  const maxRows = 1000
+  const ids = await fetchInChunks(agents.map(agent => agent.agentUserId), async batch => {
+    const { data, count, error } = await host.cloud.identity.rpc('agents_with_inbox', { p_agent_user_ids: batch }, { count: 'exact' })
+    if (error) throw new Error(error.message)
+    if (!Array.isArray(data) || count !== data.length) throw new Error('Incomplete phone inbox roster')
+    const requested = new Set(batch)
+    return data.map(row => {
+      if (!requested.delete(row?.agent_user_id)) throw new Error('Invalid phone inbox roster')
+      return row.agent_user_id
+    })
+  }, maxRows)
+  return new Set(ids)
+}
+
+async function reconcilePhoneInboxes(host) {
+  const now = performance.now()
+  await scanPhoneRoster(host, host.agents().filter(agent => {
+    const scan = host.inboxScans.get(agent.agentUserId)
+    return !scan || now >= scan.nextAt || (host.rpcConnected && scan.gap !== host.inboxGap)
+  }))
 }
 
 async function createPhoneAgentFromCommand(host, command, signal) {
@@ -1167,6 +1215,11 @@ function heartbeatPhoneHost(host) {
   return host.heartbeating
 }
 
+// The publisher orders writes per agent. A failed report must not hold back the rest of the roster.
+function reportPhoneAgents(host) {
+  return mapWithConcurrency(host.agents(), agent => host.report(agent).catch(error => host.warn(error.message)))
+}
+
 async function publishPhoneHeartbeat(host) {
   const { deviceId, ownerId, instanceId, abort, healthErrors } = host
   if (await host.actions?.reconcile?.()) host.publish()
@@ -1182,7 +1235,7 @@ async function publishPhoneHeartbeat(host) {
   if (host.stopped || host.signingOut) return
   host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
   void host.flushAskerNotices().catch(()=>host.warn('asker notice recovery unavailable'))
-  for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
+  await reportPhoneAgents(host)
 }
 
 async function withdrawPhoneHostCapability(host) {
@@ -1210,7 +1263,7 @@ function closePhoneHost(host) {
   host.closing = (async () => {
     await Promise.allSettled([host.draining, host.commandTick, host.heartbeating, host.deliveringNotices, host.conversationPublisher?.close(), host.rpcHost?.close()])
     await host.withdrawHostCapability().catch((error) => host.warn(`撤销手机宿主运行能力失败: ${error.message}`))
-    for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
+    await reportPhoneAgents(host)
     await host.timelines.close(); await host.cloud.close(); await store.flush(); host.restoreLogger(); host.publish()
   })()
   return host.closing

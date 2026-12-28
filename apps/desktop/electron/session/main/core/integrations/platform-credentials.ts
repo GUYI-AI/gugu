@@ -728,29 +728,6 @@ export class PlatformCredentialService {
     }
   }
 
-  async beginOAuth(integrationId: string) {
-    const client = await this.client();
-    if (!this.provider(integrationId)?.oauth || !client?.beginOAuth) throw new Error('Browser authorization is not available for this app.');
-    return client.beginOAuth(integrationId);
-  }
-
-  async oauthStatus(integrationId: string, attemptId: string) {
-    const client = await this.client();
-    if (!this.provider(integrationId)?.oauth || !client?.oauthStatus) throw new Error('Browser authorization is not available for this app.');
-    const result = await client.oauthStatus(integrationId, attemptId);
-    if (result.state === 'connected') {
-      const confirmed = await this.confirmOAuth(integrationId);
-      if (!confirmed.success) throw new Error(confirmed.error);
-    }
-    return result;
-  }
-
-  async cancelOAuth(integrationId: string, attemptId: string) {
-    const client = await this.client();
-    if (!this.provider(integrationId)?.oauth || !client?.cancelOAuth) return;
-    await client.cancelOAuth(integrationId, attemptId);
-  }
-
   /** 平台上删掉(所有设备一起断),再删本机这一行。平台没删成 = 本机也不动,卡片还在「已连接」、还能再点。 */
   disconnect(integrationId: string): Promise<{ success: boolean; error?: string; errorType?: IntegrationError['type'] }> {
     return this.serialize(async () => {

@@ -4,7 +4,6 @@ import { passwordRequest } from '@session-chat/state/message-presentation';
 import { conversationSpeaker, messageReplyReference } from '@session-chat/state/conversation-density';
 import { Index, Show, createMemo } from 'solid-js';
 import { conversationHeaderLayout } from './conversation-header-layout';
-export { conversationDestinationLayout } from './conversation-destination';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useSelfIdentity, shownSender, isSelfAddress } from '@session-chat/lib/self-identity';
 import { useChatTranslator } from '@session-chat/localization';

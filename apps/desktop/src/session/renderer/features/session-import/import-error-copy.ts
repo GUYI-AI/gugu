@@ -39,14 +39,6 @@ const IMPORT_ERROR_COPY = {
  */
 const ERROR_NAME_PREFIX = /^(?:[A-Za-z]*Error:\s*)+/;
 
-/**
- * 主进程报的是原因码（`<码>:<文件名>`）→ 按当前语言说人话，名字只是文件名 / 文件夹名，完整路径从不进界面。
- * 认不出的 message（别的错、老版本机器发来的整句）原样返回，由调用方照旧当「原始诊断」说。
- */
-export function localizeImportError(message: string, translate: Translate): string {
-  return tryLocalizeImportError(message, translate) ?? message;
-}
-
 /** Settings can use their generic failure label for unknown diagnostics instead of exposing raw paths. */
 export function tryLocalizeImportError(message: string, translate: Translate): string | null {
   const info = parseImportError(message.replace(ERROR_NAME_PREFIX, ''));

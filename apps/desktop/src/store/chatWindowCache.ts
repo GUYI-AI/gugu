@@ -13,7 +13,7 @@ export type ConversationSnapshot = {
   memberJoinSeqs: Record<string, number>
 }
 /** `passive`: a viewport that only looks (a preview) starts the conversation's reads only when nothing is local yet. */
-export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
+export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot }
 type Listener = (rows: MessageItem[]) => void
 /** A seat of the account's roster: its join point and read where the server sends them (list_rosters' sixth and seventh). */
 type HeldSeat = { user_id: string; joined_seq: number; last_read_seq: number }
@@ -142,11 +142,13 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // seat its line never took, is not drawn until this opening's line writes.
     const at = this.seedRosters.get(chatId)
     const { memberReadSeqs, memberJoinSeqs } = (entry.written || at === undefined || at >= this.account(chatId).known ? this.readSeeds.get(chatId) : undefined) ?? NO_SEED
-    if (viewport.shared !== shared || viewport.snapshot?.messageWindow !== window.getSnapshot() || viewport.snapshot.memberReadSeqs !== memberReadSeqs) {
-      viewport.shared = shared
-      viewport.snapshot = { ...shared, memberReadSeqs, memberJoinSeqs, messageWindow: window.getSnapshot() }
-    }
-    return viewport.snapshot!
+    // The shared tail publishes before the viewport's own history. Only the latter is drawn here.
+    const messageWindow = window.getSnapshot(), previous = viewport.snapshot
+    const { loading, openSettled } = shared
+    if (previous && previous.messageWindow === messageWindow && previous.loading === loading && previous.openSettled === openSettled
+      && previous.memberReadSeqs === memberReadSeqs && previous.memberJoinSeqs === memberJoinSeqs) return previous
+    viewport.snapshot = { messageWindow, loading, openSettled, memberReadSeqs, memberJoinSeqs }
+    return viewport.snapshot
   }
   patchView(chatId: string, patch: Partial<ConversationSnapshot>): void {
     const entry = this.histories.get(chatId)

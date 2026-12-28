@@ -6,9 +6,10 @@ import { basename } from 'node:path'
 import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { causeCode, egress } from '@gugu/core/shared/egress'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
+import { readServerAnswer } from '@gugu/core/cloud/optionalServices'
 import {
   OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_LOOK_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
-  probeServer, type ProbeFetch,
+  probeServer, type BroughtAlong, type ProbeFetch,
 } from '../shared/own-server'
 import type { StoredLook } from '../shared/brand-storage'
 import { edition } from '@gugu/edition/shared'
@@ -62,18 +63,18 @@ export function configureOwnServer(): string | undefined {
   return directory
 }
 
-/** What the connect that led to this launch brought along. Read once: later launches wear what the page stored. */
-function takeLook(lookFile: string, server: OwnServer | null): StoredLook | undefined {
+/** What the connect that led to this launch brought along. Read once: later launches have what the page stored. */
+function takeLook(lookFile: string, server: OwnServer | null): BroughtAlong | undefined {
   if (!existsSync(lookFile)) return undefined
   const text = readFileSync(lookFile, 'utf8')
   // Gone before it is parsed: a damaged file must not stop every later launch.
   rmSync(lookFile)
-  const saved = JSON.parse(text) as { url: string; look: StoredLook }
-  return saved.url === server?.url ? saved.look : undefined
+  const saved = JSON.parse(text) as BroughtAlong
+  return saved.url === server?.url ? saved : undefined
 }
 
 function registerOwnServerIpc(
-  current: OwnServer | null, { file, lookFile }: { file: string; lookFile: string }, look: StoredLook | undefined,
+  current: OwnServer | null, { file, lookFile }: { file: string; lookFile: string }, brought: BroughtAlong | undefined,
   relaunch: (link?: string) => void,
 ): void {
   // Only the app's own page may ask: a web tab or a link can never set the server.
@@ -86,7 +87,7 @@ function registerOwnServerIpc(
   const probe = (url: string) => probeOwnServer(url, (input, init) => egress.fetch(input, init))
   ipcMain.on(OWN_SERVER_CURRENT_CHANNEL, (event: IpcMainEvent) => { event.returnValue = current })
   // The first page to ask gets it; every window of this launch shares the storage it goes into.
-  let handed = look
+  let handed = brought
   ipcMain.on(OWN_SERVER_LOOK_CHANNEL, (event: IpcMainEvent) => { event.returnValue = handed ?? null; handed = undefined })
   ipcMain.handle(OWN_SERVER_PROBE_CHANNEL, (event, url: string) => { fromApp(event); return probe(url) })
   ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string, link?: string, look?: StoredLook) => {
@@ -95,8 +96,11 @@ function registerOwnServerIpc(
     // Ask again here: the key saved is the one the server answered, never one a page supplied.
     const answer = await probe(url)
     if (answer.ok) {
+      // Without it the first page there draws as for an unanswered server, which the page's own read then corrects.
+      const theirs = await readServerAnswer(answer.server, (input, init) => egress.fetch(input, init))
+        .catch((error: unknown) => { createLogger('own-server').warn({ error: String(error) }, 'capabilities not read before the move'); return undefined })
       writeFileSync(file, JSON.stringify(answer.server), { mode: 0o600 })
-      if (look) writeFileSync(lookFile, JSON.stringify({ url: answer.server.url, look }), { mode: 0o600 })
+      if (look || theirs) writeFileSync(lookFile, JSON.stringify({ url: answer.server.url, look, answer: theirs } satisfies BroughtAlong), { mode: 0o600 })
       else rmSync(lookFile, { force: true })
       relaunch(link)
     }

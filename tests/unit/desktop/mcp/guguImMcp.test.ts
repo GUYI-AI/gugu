@@ -1216,6 +1216,71 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(row.to_user_ids).toEqual([CHILD_USER_ID])
       await client.close()
     })
+    test.each([
+      { numbers: [1004, 1001, 1003, 1002], expected: [[1004, 1001, 1003, 1002]] },
+      { numbers: [1004, 1001, 1003, 1002, 1003, 1005, 1006], expected: [[1004, 1001, 1003, 1002], [1005, 1006]] },
+    ])('message_send looks up distinct numbers four at a time and keeps recipient order across reversed replies ($numbers)', async ({ numbers, expected }) => {
+      const id = (number: number) => `00000000-0000-4000-8000-00000000${number}`
+      const h = harness(['agent-1', ...new Set(numbers.map(id))])
+      const rounds: number[][] = []
+      const pending: Array<{ number: number; reply: () => void }> = []
+      const rpc = h.deps.restRpc
+      h.deps.restRpc = async (name, body, profile) => {
+        if (name !== 'search_users') return rpc(name, body, profile)
+        const number = Number(body.p_query)
+        // One round is every request that starts before the directory answers any of them.
+        return new Promise((resolve) => {
+          pending.push({ number, reply: () => resolve([{ id: id(number), gugu_number: number }]) })
+          if (pending.length === 1) queueMicrotask(() => {
+            const round = pending.splice(0)
+            rounds.push(round.map(request => request.number))
+            for (const request of round.reverse()) request.reply()
+          })
+        })
+      }
+      await callTool('message_send', {
+        chat_id: '00000000-0000-4000-8000-000000000001', text: 'Ready', to_user_ids: numbers.map(number => `gugu:${number}`),
+      }, h.deps)
+      expect(rounds).toEqual(expected)
+      expect(h.calls.inserts).toHaveLength(1)
+      expect(h.calls.inserts[0][1]).toMatchObject({ to_user_ids: numbers.map(id) })
+    })
+    test('message_send stops on a failed lookup, reports the first failure in recipient order and never writes', async () => {
+      const h = peersHarness()
+      const started: string[] = []
+      const first = new Error('first recipient refused')
+      const send = callTool('message_send', {
+        chat_id: '00000000-0000-4000-8000-000000000001', text: 'Ready', to_user_ids: [1, 2, 3, 4, 5].map(n => `gugu:${n}`),
+      }, {
+        ...h.deps,
+        restRpc: async (name: string, body: Record<string, unknown>) => {
+          if (name !== 'search_users') throw new Error(`unexpected RPC: ${name}`)
+          started.push(String(body.p_query))
+          if (body.p_query === '1') {
+            await new Promise<void>(resolve => setImmediate(resolve))
+            throw first
+          }
+          throw new Error('later recipient refused')
+        },
+      })
+      await expect(send).rejects.toBe(first)
+      expect(started).toEqual(['1', '2', '3', '4'])
+      expect(h.calls.inserts).toHaveLength(0)
+    })
+    test('message_send does not send when the grant is cancelled as directory replies arrive', async () => {
+      const h = peersHarness()
+      const grant = new AbortController()
+      const rpc = h.deps.restRpc
+      h.deps.restRpc = async (name, body, profile) => {
+        if (name !== 'search_users') return rpc(name, body, profile)
+        if (body.p_query === '1004') grant.abort()
+        return [{ id: CHILD_USER_ID, gugu_number: Number(body.p_query) }]
+      }
+      await expect(callTool('message_send', {
+        chat_id: '00000000-0000-4000-8000-000000000001', text: 'Ready', to_user_ids: ['gugu:1003', 'gugu:1004'],
+      }, { ...h.deps, signal: grant.signal })).rejects.toMatchObject({ name: 'AbortError' })
+      expect(h.calls.inserts).toHaveLength(0)
+    })
     test('an unknown 咕咕号 fails loud before any insert, naming the number', async () => {
       const h = numberHarness()
       const client = await connect(h.deps)

@@ -1,7 +1,7 @@
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { composerPermissionModeOptions } from './initial-session-derive';
-import { Switch } from '@renderer/lib/ui/switch';
+import { IsolatedRunRow } from './isolated-run-row';
 import { withAutoReviewHint } from '../acp/auto-review-permission-hint';
 import { isGuguPermissionMode } from '@gugu/session-core/acp/client';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
@@ -368,16 +368,8 @@ function initialSessionToolbar(
     />
   ) : undefined;
 
-  const sandboxControl = state.sandboxOffered ? (
-    <label title={translate('composer.sandboxHint')} className="flex shrink-0 items-center gap-2 px-1 text-xs text-foreground-muted">
-      <Switch size="sm" checked={state.sandbox} onCheckedChange={state.setSandbox} />
-      {translate('composer.sandbox')}
-    </label>
-  ) : undefined;
-
-  return sessionViewControl || sandboxControl || grokPermissionNotice ? (
+  return sessionViewControl || grokPermissionNotice ? (
     <>
-      {sandboxControl}
       {sessionViewControl}
       {grokPermissionNotice}
     </>
@@ -665,6 +657,7 @@ export function InitialSessionField({
           onPermissionModeChange={(modeId) => {
             if (isGuguPermissionMode(modeId)) state.setPermissionMode(modeId);
           }}
+          permissionMenuFooter={state.sandboxOffered ? <IsolatedRunRow on={state.sandbox} onChange={state.setSandbox} /> : undefined}
           {...attachmentProps}
           dataDropTypes={dataDropTypes}
           onDataDropped={onDataDropped}

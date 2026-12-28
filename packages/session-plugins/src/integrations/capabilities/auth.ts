@@ -101,8 +101,6 @@ const authDescriptorSchema = z.object({
   methods: z.array(authMethodSchema).min(1),
 });
 
-export type IntegrationAuthField = z.infer<typeof authFieldSchema>;
-export type IntegrationAuthMethod = z.infer<typeof authMethodSchema>;
 export type IntegrationKeyedMcp = z.infer<typeof keyedMcpSchema>;
 export type IntegrationCliMethod = z.infer<typeof cliMethodSchema>;
 export type IntegrationCliTool = IntegrationCliMethod['tool'];

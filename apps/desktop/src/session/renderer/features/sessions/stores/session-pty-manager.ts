@@ -27,15 +27,11 @@ import { askPlatformAgain } from '../platform-retry';
  */
 class SessionPtyManager {
   private readonly _reconciler: SessionHydrationReconciler;
-  private readonly _offDeliveryFailure: () => void;
-  private readonly _offRegistryChange: () => void;
-  private readonly _offReady: () => void;
-  private readonly _offLink: () => void;
   /** Ref counts per conversationId — session stays alive while count > 0. */
   private readonly _refCounts = new Map<string, number>();
   /**
-   * 已经挂出去的失败态(账本里的一行)。它的生命周期只有三个出口:
-   * hydrate 成功(含重试成功)、该会话最后一个标签页关闭、本 manager 销毁。
+   * 已经挂出去的失败态(账本里的一行)。它的生命周期只有两个出口:
+   * hydrate 成功(含重试成功)、该会话最后一个标签页关闭。
    */
   private readonly _surfacedFailures = new Set<string>();
 
@@ -71,21 +67,21 @@ class SessionPtyManager {
         this.withdrawFailure(sessionId);
       },
     });
-    this._offRegistryChange = reaction(
+    reaction(
       () => [sessionRegistry.get(sessionId), this.isSuspended()],
       () => this._reconciler.sync(this.wanted()),
       { equals: comparer.shallow }
     );
     // The session's own computer started it after this page's start had failed: attach to that run.
-    this._offReady = reaction(
+    reaction(
       () => sessionLifeView(sessionId)?.kind === 'ready',
       (ready) => { if (ready) this._reconciler.retry(sessionId); }
     );
     // This computer's account process, started again, runs none of these terminals and knows nothing the page subscribed.
-    this._offLink = machineRegistry.machineOf(sessionId) ? () => undefined : onLocalHostLinkChange((open) => {
+    if (!machineRegistry.machineOf(sessionId)) onLocalHostLinkChange((open) => {
       if (open) this._reconciler.restart(sessionId);
     });
-    this._offDeliveryFailure = events.on(sessionDeliveryFailedChannel, (payload) => {
+    events.on(sessionDeliveryFailedChannel, (payload) => {
       if (payload.sessionId !== this.sessionId) return;
       this._surfacedFailures.add(payload.sessionId);
       sessionStartupFailures.report({
@@ -174,18 +170,6 @@ class SessionPtyManager {
     return page !== undefined && page.state !== 'provisioned';
   }
 
-  dispose(): void {
-    this._offRegistryChange();
-    this._offReady();
-    this._offLink();
-    this._offDeliveryFailure();
-    for (const sessionId of [...this._surfacedFailures]) {
-      this.withdrawFailure(sessionId);
-    }
-    this._reconciler.dispose();
-    this._refCounts.clear();
-  }
-
   private withdrawFailure(sessionId: string): void {
     if (!this._surfacedFailures.delete(sessionId)) return;
     sessionStartupFailures.clear(sessionId);
@@ -200,11 +184,4 @@ export function getSessionPtyManager(sessionId: string): SessionPtyManager {
   const manager = new SessionPtyManager(sessionId);
   _registry.set(sessionId, manager);
   return manager;
-}
-
-export function releaseSessionPtyManager(sessionId: string): void {
-  const manager = _registry.get(sessionId);
-  if (!manager) return;
-  manager.dispose();
-  _registry.delete(sessionId);
 }

@@ -2,7 +2,7 @@ import { app, ipcMain, type BrowserWindow } from 'electron'
 import type { DeviceRuntimeHost, RuntimeAuthProvider } from '@gugu/core'
 import type { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
-import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
+import { agentStatusFeedEvent, SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
 import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
@@ -13,7 +13,6 @@ import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-w
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import { installDesktopSessionIdentity, startNativeInbox, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
-import { createDesktopSessionAdmission } from './account-closure-host'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
 import { provisionSessionpageAgentForSession, setSessionpageAgentCardRevoker } from './sessionpage/emdash-agent-provisioning'
 import { reportAgentSandboxes } from './sessionpage/agent-sandbox-report'
@@ -76,8 +75,6 @@ interface SessionReadyState {
 interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   'crossMachine' | 'deviceActionCaller' | 'deviceActionsRuntime' | 'getSessionpageLocalDelivery' | 'localSessionPeers'> {
   state: SessionReadyState
-  /** main.ts `const ACCOUNT_HELD`. */
-  ACCOUNT_HELD: boolean
   accountId: Account['accountId']
   readAuth: Account['auth']
   desktopAuthProvider: Account['provider']
@@ -123,7 +120,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   const {
-    state, ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
+    state, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
     getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
@@ -192,7 +189,8 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       ensureSessionpageSessionReady,
     })
     installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
-    subscribeToLocalSessionStatus(() => state.mainWindow, kickInboxForAgent)
+    // This process has no window of its own: the window that shows the account hears it over the local link.
+    subscribeToLocalSessionStatus((change) => emdash.emitSessionHostEvent(agentStatusFeedEvent, change), kickInboxForAgent)
     installSessionLifeSourceHost(emdash, settleSessionLifeSources, async (from, spawnerId, text, delivery) => {
       if (delivery) {
         await emdash.runSessionAction(from, { action: 'message', session_ids: [spawnerId], text, delivery })
@@ -233,7 +231,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     state.watchOwnerConnections = ownerConnections.watch
     emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { sessionDatabaseReaders?.stop(); ownerConnections.dispose() })
-    emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission(ACCOUNT_HELD))
     // 退役助理的项目登记清理(desktop-project-host)。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)

@@ -406,7 +406,7 @@ export const codexSessionBundleDescriptor = {
     // session-runtime/src/acp-agents/machine/machine.ts 的 projectSessionState 产出
     // isGenerating / canCancel / backgroundAgentCount。
     observability: { kind: 'native', channel: 'acp-update' },
-    // 判据是**往返**(见 `tui-coexistence.ts:172`:带选项的问题 -> 界面 -> 用户选 -> 答案回到
+    // 判据是**往返**(见 `tui-coexistence.ts` 末尾:带选项的问题 -> 界面 -> 用户选 -> 答案回到
     // agent),不是「收得到一个"它在等人"的通知」。桥现在走的就是这条:codex 的
     // `item/tool/requestUserInput` -> ACP `session/request_permission` -> `cell.ts` 的待决请求
     // -> permission-band -> `resolvePermission` 按 id 回填 -> 桥把人选的 label 回给 codex。
@@ -629,9 +629,9 @@ function modelArgs(
   return args;
 }
 
-function codexPermissionMode(bundle: SessionCapabilityBundle): CodexPermissionMode | 'own' {
+function codexPermissionMode(bundle: SessionCapabilityBundle): CodexPermissionMode {
   const explicit = bundle.autonomy?.permissionMode;
-  if (explicit === 'read-only' || explicit === 'ai-review' || explicit === 'full-access' || explicit === 'own') {
+  if (explicit === 'read-only' || explicit === 'ai-review' || explicit === 'full-access') {
     return explicit;
   }
   // Codex has no edits-only or plan tier: those resolve down to Ask, never up. No tier declared = Ask.
@@ -649,10 +649,7 @@ function codexThreadPermission(bundle: SessionCapabilityBundle): {
   profile: string;
   threadStart: Readonly<Record<string, string>>;
 } | undefined {
-  if (!bundle.autonomy) return undefined;
-  const mode = codexPermissionMode(bundle);
-  // 「用 Codex 自己的设置」: no profile, no thread fields — the thread starts under the user's config.toml.
-  return mode === 'own' ? undefined : codexThreadPermissionFor(mode);
+  return bundle.autonomy ? codexThreadPermissionFor(codexPermissionMode(bundle)) : undefined;
 }
 
 /**

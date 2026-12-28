@@ -111,6 +111,8 @@ const guguTestEnv = {
 // .env) lands in import.meta.env and outranks both guguTestEnv and a test's vi.stubEnv of the
 // GUGU_* name. Drop them before Vite resolves env so every run sees the same dummy config.
 for (const key of Object.keys(guguTestEnv)) delete process.env[key]
+// A test run started from inside Gugu inherits the computer's folder, where tests would install programs for real.
+delete process.env.GUGU_TOOLS_HOME
 
 // @@@task-fusion (#2802) — 会话页的别名与构建共用同一张表(emdash-aliases.mjs),别在这里另抄一份:
 // 从前 app 配置、每个包的 vitest 配置、构建配置各抄一份,漂移就是这么来的。
@@ -312,7 +314,7 @@ export default defineConfig({
         test: {
           name: 'gugu',
           ...unitModuleCache,
-          ...sharedWorker('tests/support/setup.ts', runProgramFromSource, resolve(__dirname, 'tests/support/signed-out-auth.ts')),
+          ...sharedWorker('tests/support/setup.ts', runProgramFromSource, resolve(__dirname, 'tests/support/signed-out-auth.ts'), resolve(__dirname, 'tests/support/no-shell-stores.ts')),
           environment: 'node',
           // 收 .tsx:只收 .ts 会把每个 React 用例逼成 createElement 写法,而
           // `createElement(C, props, children)` 的三参重载绕过 props 类型 ——
@@ -410,6 +412,7 @@ export default defineConfig({
             runProgramFromSource,
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'),
             resolve(__dirname, 'tests/support/signed-out-auth.ts'),
+            resolve(__dirname, 'tests/support/no-shell-stores.ts'),
           ),
           include: [
             'apps/desktop/electron/session/**/*.test.ts',
@@ -549,7 +552,7 @@ export default defineConfig({
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
             ...SCROLLBARS_SHOWN,
           ]),
-          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts', 'tests/support/browser-keyboard-inset-guard.ts', 'tests/support/signed-out-auth.ts'],
+          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts', 'tests/support/browser-keyboard-inset-guard.ts', 'tests/support/signed-out-auth.ts', 'tests/support/no-shell-stores.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.test.{ts,tsx}'],
         },
       },

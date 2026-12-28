@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { REQUEST_CONCURRENCY } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
 import { runTurn } from './pi-session.mjs'
 import { admitPhoneJob, openPhoneAgentStore } from './phone-agent-store.mjs'
@@ -45,6 +46,7 @@ function fakeCloud(readAgents = data => ({ data, error: null })) {
         else devices.push(structuredClone(row))
         return { data: { device_id: row.device_id, created: !existing }, error: null }
       }
+      if (name === 'agents_with_inbox') return { data: args.p_agent_user_ids.map(agent_user_id => ({ agent_user_id })), count: args.p_agent_user_ids.length, error: null }
       if (name === 'fetch_fair_pending_device_commands') return { data: commands.filter((command) => command.status === 'pending'), error: null }
       if (name === 'recheck_device_command_execution') return { data: true, error: null }
       if (name === 'recover_orphaned_device_commands') return { data: 0, error: null }
@@ -282,6 +284,46 @@ test('the phone session list carries the owner exchange\'s latest words, as the 
     assert.equal(nativeLastMessage?.text, 'OK')
     assert.equal(nativeLastMessage.activityVersion, 1)
     assert.ok(Number.isFinite(Date.parse(nativeLastMessage.at)))
+  } finally { await fx.close() }
+})
+
+test('phone startup overlaps reports up to the request limit and retries only the failed agent', async () => {
+  const ids = Array.from({ length: REQUEST_CONCURRENCY + 1 }, () => randomUUID())
+  const batches = [], pending = []
+  let connected = false, failed = false
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, ids)
+      const rpc = context.cloud.identity.rpc
+      context.cloud.identity.rpc = async (name, args) => {
+        if (name !== 'set_agent_runtime_state') return rpc(name, args)
+        const id = args.p_agent_user_id
+        await new Promise(resolve => {
+          pending.push({ id, resolve })
+          if (pending.length === 1) setImmediate(() => {
+            const batch = pending.splice(0)
+            batches.push({ connected, ids: batch.map(item => item.id) })
+            for (const item of batch.reverse()) item.resolve()
+          })
+        })
+        if (id === ids[0] && !failed) {
+          failed = true
+          return { error: { message: 'test report unavailable' } }
+        }
+        return rpc(name, args)
+      }
+    },
+    onRpcStart: () => { connected = true },
+  })
+  try {
+    assert.deepEqual(batches, [
+      { connected: false, ids: ids.slice(0, REQUEST_CONCURRENCY) },
+      { connected: false, ids: ids.slice(REQUEST_CONCURRENCY) },
+      { connected: true, ids: [ids[0]] },
+    ])
+    assert.equal(fx.events.filter(event => event.type === 'host_log' && event.message === 'test report unavailable').length, 1)
+    assert.equal(fx.host.state().ready, true)
+    assert.deepEqual(inboxCalls(fx), ids)
   } finally { await fx.close() }
 })
 
@@ -1846,6 +1888,112 @@ const advanceInbox = async (t, ms) => {
   await flushInbox()
 }
 const inboxCalls = fx => fx.calls.filter(([name]) => name === 'pull_agent_inbox_v2').map(([, args]) => args.p_agent_user_id)
+
+function answerPhoneRoster(context, answer) {
+  const { identity } = context.cloud
+  const original = identity.rpc
+  identity.rpc = async (name, args, options) => {
+    if (name !== 'agents_with_inbox') return original(name, args, options)
+    assert.equal(options?.count, 'exact')
+    context.calls.push([name, args])
+    return answer(args.p_agent_user_ids)
+  }
+}
+const rosterReads = fx => fx.calls.filter(([name]) => name === 'agents_with_inbox').map(([, args]) => args.p_agent_user_ids)
+
+test('a quiet phone roster is checked once, still notices a move and never gates direct delivery', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  t.mock.method(performance, 'now', () => Date.now())
+  const third = randomUUID()
+  let nudge
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [agentId, inboxAgentB, third])
+      answerPhoneRoster(context, () => ({ data: [], count: 0, error: null }))
+    },
+    onRpcStart: ({ onCommand, users }) => {
+      nudge = onCommand
+      users.find(row => row.id === third).device_id = 'moved'
+    },
+  })
+  try {
+    assert.deepEqual(rosterReads(fx), [[agentId, inboxAgentB, third]])
+    assert.deepEqual(inboxCalls(fx), [])
+    assert.equal(fx.host.state().sessions.find(session => session.agentUserId === third).status, 'error')
+    await advanceInbox(t, 30_000)
+    assert.equal(rosterReads(fx).length, 1)
+    fx.commands.push({ id: randomUUID(), type: 'agent.deliver', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId } })
+    await nudge()
+    assert.deepEqual(inboxCalls(fx), [agentId])
+    assert.equal(rosterReads(fx).length, 1)
+    fx.connectivityChanged(false)
+    fx.connectivityChanged(true)
+    await flushInbox()
+    assert.deepEqual(rosterReads(fx).at(-1), [agentId, inboxAgentB])
+    assert.deepEqual(inboxCalls(fx), [agentId])
+  } finally { await fx.close() }
+})
+
+test('quiet phone inboxes share fresh identity reads after the channel opens', async () => {
+  const ids = Array.from({ length: IN_FILTER_CHUNK + 1 }, () => randomUUID())
+  const chunks = []
+  let opened = false
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, ids)
+      answerPhoneRoster(context, () => ({ data: [], count: 0 }))
+    },
+    onRpcStart: () => { opened = true },
+    readAgents: rows => {
+      if (opened) chunks.push(rows.length)
+      return { data: rows.reverse(), error: null }
+    },
+  })
+  try {
+    assert.deepEqual(rosterReads(fx), [ids])
+    assert.deepEqual(chunks, [IN_FILTER_CHUNK, 1])
+    assert.deepEqual(inboxCalls(fx), [])
+  } finally { await fx.close() }
+})
+
+test('a sparse phone roster pulls only named agents, in local order', async () => {
+  const third = randomUUID()
+  const fx = await fixture(async () => assert.fail('no turn expected'), { prepare: async context => {
+    await seedInboxAgents(context, [agentId, inboxAgentB, third])
+    answerPhoneRoster(context, () => ({ data: [{ agent_user_id: third }, { agent_user_id: agentId }], count: 2, error: null }))
+  } })
+  try {
+    assert.deepEqual(rosterReads(fx), [[agentId, inboxAgentB, third]])
+    assert.deepEqual(inboxCalls(fx), [agentId, third])
+  } finally { await fx.close() }
+})
+
+for (const [kind, failure] of [
+  ['denied', { error: { message: 'roster denied' } }],
+  ['truncated', { data: [], count: 1 }],
+  ['not counted', { data: [], count: null }],
+  ['foreign', { data: [{ agent_user_id: ownerId }], count: 1 }],
+  ['duplicate', { data: [{ agent_user_id: agentId }, { agent_user_id: agentId }], count: 2 }],
+]) test(`a ${kind} phone roster cannot declare any agent covered`, async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  t.mock.method(performance, 'now', () => Date.now())
+  const fx = await fixture(async () => assert.fail('no turn expected'), { prepare: async context => {
+    await seedInboxAgents(context)
+    let first = true
+    answerPhoneRoster(context, () => {
+      if (first) { first = false; return failure }
+      return { data: [{ agent_user_id: inboxAgentB }], count: 1 }
+    })
+  } })
+  try {
+    assert.deepEqual(inboxCalls(fx), [])
+    assert.equal(fx.events.some(event => event.type === 'host_log' && event.level === 'warn' && event.message.includes('roster')), true)
+    await advanceInbox(t, 30_000)
+    assert.deepEqual(rosterReads(fx), [[agentId, inboxAgentB], [agentId, inboxAgentB]])
+    assert.deepEqual(inboxCalls(fx), [inboxAgentB])
+  } finally { await fx.close() }
+})
+
 
 for (const failFirst of [false, true]) test(`startup scans each agent once before any retry (first scan fails: ${failFirst})`, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

@@ -113,7 +113,6 @@ export default {
       "cloud": "Gugu Cloud",
       "local": "This device"
     },
-    "attachment": "[Attachment]",
     "backToList": "Back to chats",
     "backToListUnread": "Back to chats, {{count}} unread elsewhere",
     "conversationProfile": "View chat details",
@@ -128,7 +127,6 @@ export default {
     "loadingMessages": "Loading messages…",
     "management": {
       "notificationFailed": "Could not update notifications: {{reason}}",
-      "notifications": "Message notifications",
       "pin": "Pin chat",
       "pinFailed": "Could not update the pin: {{reason}}",
       "unpin": "Unpin chat"
@@ -1062,7 +1060,6 @@ export default {
     "sendFailed": "Could not send"
   },
   "shareIntake": {
-    "back": "Back",
     "failures": "Could not read: {{names}}",
     "listSeparator": ", ",
     "noChats": "No chats yet",

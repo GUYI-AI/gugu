@@ -75,23 +75,11 @@ export function defaultShareableProjectSettings(): ShareableProjectSettings {
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 
 export type ProjectSettingsPatch = {
-  clearShareableFields?: ShareableProjectSettingsWriteField[];
   githubAccountId?: string | null;
 };
 
 export type ProjectSettingsPage = {
   settings: ProjectSettings;
-  writeTargets: ProjectSettingsWriteTargetOption[];
-  overrideState: ProjectSettingsOverrideState;
-};
-
-export type ProjectSettingsWriteTarget =
-  | { type: 'project' }
-  | { type: 'workspace'; workspaceId: string };
-
-export type ProjectSettingsWriteTargetOption = ProjectSettingsWriteTarget & {
-  label: string;
-  path: string;
 };
 
 export type ShareableProjectSettingsWriteField =
@@ -108,24 +96,3 @@ export const SHAREABLE_PROJECT_SETTINGS_WRITE_FIELDS = [
   'scripts.run',
   'scripts.teardown',
 ] as const satisfies ShareableProjectSettingsWriteField[];
-
-export type ProjectSettingsOverrideSource = {
-  label: string;
-  path: string;
-  value: string;
-};
-
-export type ProjectSettingsOverrideState = Record<
-  ShareableProjectSettingsWriteField,
-  ProjectSettingsOverrideSource[]
->;
-
-export function emptyProjectSettingsOverrideState(): ProjectSettingsOverrideState {
-  return {
-    preservePatterns: [],
-    shellSetup: [],
-    'scripts.setup': [],
-    'scripts.run': [],
-    'scripts.teardown': [],
-  };
-}

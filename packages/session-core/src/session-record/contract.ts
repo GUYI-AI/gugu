@@ -891,7 +891,6 @@ export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as 
 export type SessionOptionDimension = (typeof SESSION_OPTION_DIMENSIONS)[number];
 
 export type SessionpageSessionCancelRequest = { conversationId: string; turnId?: string };
-export type SessionpageSessionDeleteRequest = { conversationId: string };
 /** 三格都可选,给了哪格改哪格;`archived: true` 只归档(手机上不列归档的,取消归档在桌面做)。 */
 export type SessionpageSessionUpdateRequest = {
   conversationId: string;
@@ -1044,7 +1043,7 @@ export type SessionpageScheduleDigest = {
  */
 /** 展示(产品词):编程 = 终端腿,通用 = 聊天腿。与桌面 composer 的 SessionView 同一套词。 */
 export type SessionpageSessionView = 'code' | 'general';
-export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access' | 'own';
+export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access';
 
 export type SessionpageHarnessOption = {
   id: string;

@@ -12,11 +12,6 @@ import { projectSettingsChangedChannel } from '@shared/core/projects/projectEven
 import type { UpdateProjectSettingsError } from '@shared/projects';
 import { projectManager } from '../project-manager';
 import type { ProjectProvider } from '../project-provider';
-import { computeProjectSettingsOverrideState } from './sharing/project-settings-override-state';
-import {
-  getProjectSettingsWriteTargets,
-  resolveAllProjectSettingsTargets,
-} from './sharing/project-settings-target-resolver';
 
 type ProjectSettingsHooks = {
   'project-settings:changed': (event: {
@@ -47,22 +42,7 @@ class ProjectSettingsService implements Hookable<ProjectSettingsHooks>, IInitial
   ): Promise<Result<ProjectSettingsPage, UpdateProjectSettingsError>> {
     const project = this.requireProject(projectId);
     if (!project.success) return project;
-    return ok(await this.getProjectSettingsPageForProject(project.data));
-  }
-
-  async updateProjectSettings(
-    projectId: string,
-    settings: ProjectSettings
-  ): Promise<Result<ProjectSettings, UpdateProjectSettingsError>> {
-    const project = this.requireProject(projectId);
-    if (!project.success) return project;
-
-    const result = await project.data.settings.update(settings);
-    if (!result.success) return result;
-
-    const updatedSettings = await project.data.settings.get();
-    this.emitSettingsChanged(projectId, updatedSettings);
-    return ok(updatedSettings);
+    return ok({ settings: await project.data.settings.get() });
   }
 
   async patchProjectSettings(
@@ -83,16 +63,6 @@ class ProjectSettingsService implements Hookable<ProjectSettingsHooks>, IInitial
   private requireProject(projectId: string): Result<ProjectProvider, UpdateProjectSettingsError> {
     const project = projectManager.getProject(projectId);
     return project ? ok(project) : err({ type: 'project-not-found' });
-  }
-
-  private async getProjectSettingsPageForProject(
-    project: ProjectProvider
-  ): Promise<ProjectSettingsPage> {
-    const settings = await project.settings.get();
-    const resolvedTargets = await resolveAllProjectSettingsTargets(project);
-    const writeTargets = getProjectSettingsWriteTargets(resolvedTargets);
-    const overrideState = await computeProjectSettingsOverrideState(resolvedTargets);
-    return { settings, writeTargets, overrideState };
   }
 
   private emitSettingsChanged(projectId: string, settings: ProjectSettings): void {

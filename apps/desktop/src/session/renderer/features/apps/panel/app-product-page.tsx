@@ -111,6 +111,19 @@ type ProductPageProps = {
   resource?: ResourceContext;
 };
 
+// Gallery entries describe published images. Only the selected release supplies image URLs.
+function productShots(screenshots: readonly string[], gallery: CloudMarketEntryMeta['gallery'], locale: string) {
+  const remaining = new Set(screenshots);
+  const shots: { src: string; caption?: string }[] = [];
+  for (const item of gallery ?? []) {
+    if (!remaining.delete(item.src) || 'hide' in item) continue;
+    const caption = 'zh' in item ? item[locale.startsWith('zh') ? 'zh' : 'en'] : undefined;
+    shots.push({ src: item.src, caption });
+  }
+  for (const src of remaining) shots.push({ src });
+  return shots;
+}
+
 /**
  * 一个 App 的市场页(#7059):在「App」那一栏里整页铺开,左上「‹ App」回到清单。只回答「要不要装」,所以页上没有开关;管装着的那一份在
  * App 设置页(app-manage-page.tsx)。版面照 Google Play 的应用页(owner 10-10「这个是我想要的」):左边大图标,旁边大字名字、副标题、
@@ -142,8 +155,6 @@ export function AppProductPage({
   const listing = listingReading.state === 'value' && !('outdated' in listingReading.value) ? listingReading.value.listing : null;
 
   const permissions = declaredPermissions(manifest);
-  // Some versions shipped a promotional poster among the screenshots. Never drop a shot by position.
-  const shots = listing?.screenshots.filter(src => !cloud.coverUrl || src !== cloud.replacedPosterUrl) ?? [];
   const aboutText = listing ? listing.about[textLocale] : undefined;
   // 折叠到四行放不下才给「展开」:量的是画出来的高度,换语言、换 App 都重量。
   useLayoutEffect(() => {
@@ -155,27 +166,20 @@ export function AppProductPage({
   const programs = (manifest.contributes.mcpServers ?? []).map((server) => ('name' in server ? server.name : server.tools));
 
   function renderProductScreenshots() {
-    // ── 截图轮播(照 Google Play:产品页头下面一排图,放不下就横着翻;不写图注)。截图是 defaultLocale 那种语言的界面:
-    // 界面语言是别的,就照实说一句是哪种语言的,❌ 当成这种语言的 ──
-    const shotsLanguage = screenshotsLanguage(manifest, locale);
-    return cloud.coverUrl || shots.length > 0 ? (
-        <section className="mk-dsec is-shots" key="shots" data-testid="app-product-preview" data-image-gallery="">
-          {shots.length > 0 && shotsLanguage ? <p className="mk-note" data-testid="app-product-shots-language">{translate('apps.screenshotsIn', { language: shotsLanguage })}</p> : null}
-          <AppShelfRow label={translate('apps.preview')} prevLabel={translate('apps.shelfPrev')} nextLabel={translate('apps.shelfNext')}>
-            {cloud.coverUrl && (
-              <figure className="mk-shot" role="listitem" key={cloud.coverUrl}>
-                <ExpandableImage src={cloud.coverUrl} alt={text.name} loading="lazy" decoding="async" />
-              </figure>
-            )}
-            {shots.map((src, index) => (
-              <figure className="mk-shot" role="listitem" key={src}>
-                {/* 截图是发布时传到下载站的公开地址(sync.mjs);会话页主渲染进程没对 img-src 设 CSP。 */}
-                <ExpandableImage src={src} alt={translate('apps.screenshotOf', { name: text.name, index: index + 1 })} loading="lazy" decoding="async" />
-              </figure>
-            ))}
-          </AppShelfRow>
-        </section>
-      ) : null;
+    const shots = productShots(listing?.screenshots ?? [], cloud.gallery, locale);
+    if (!shots.length) return null;
+    return (
+      <section className="mk-dsec is-shots" key="shots" data-testid="app-product-preview" data-image-gallery="">
+        <AppShelfRow label={translate('apps.preview')} prevLabel={translate('apps.shelfPrev')} nextLabel={translate('apps.shelfNext')}>
+          {shots.map(({ src, caption }, index) => (
+            <figure className="mk-shot" role="listitem" key={src}>
+              {caption && <figcaption>{caption}</figcaption>}
+              <ExpandableImage src={src} alt={caption ?? translate('apps.screenshotOf', { name: text.name, index: index + 1 })} loading="lazy" decoding="async" />
+            </figure>
+          ))}
+        </AppShelfRow>
+      </section>
+    );
   }
 
   function renderProductExamples() {
@@ -568,17 +572,6 @@ function longDate(iso: string, locale: string): string {
     return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(iso));
   } catch {
     return iso;
-  }
-}
-
-/** 截图的语言(manifest 的 defaultLocale)不是界面语言时,那种语言用界面语言怎么叫;是同一种就是 null。 */
-function screenshotsLanguage(manifest: Pick<ExtensionManifest, 'defaultLocale'>, locale: string): string | null {
-  const language = manifest.defaultLocale.split('-')[0]!;
-  if (language === locale.split('-')[0]) return null;
-  try {
-    return new Intl.DisplayNames([locale], { type: 'language' }).of(language) ?? language;
-  } catch {
-    return language;
   }
 }
 

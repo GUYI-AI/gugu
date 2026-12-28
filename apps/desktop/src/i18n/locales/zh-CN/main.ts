@@ -14,7 +14,6 @@ export default {
     "credits": "剩余积分",
     "low": "不多了 · {{credits}}",
     "readFailedShort": "没读到",
-    "fullUsage": "查看完整用量"
   },
   "referrals": {
     "accountCount": "已邀请 {{count}} 人",
@@ -49,7 +48,6 @@ export default {
     },
     "loading": "正在读取…",
     "unavailable": "无法读取邀请信息，请重试。",
-    "retry": "重试",
     "refresh": "刷新人数",
     "codeDisabled": "邀请码已停用，暂不能分享。",
     "copied": "已复制",
@@ -330,7 +328,6 @@ export default {
       "add": "添加附件"
     },
     "tool": {
-      "groupCount": "{{count}} 次工具调用",
       "cancelledPrefix": "已取消：",
       "cancelReason": "取消原因：",
       "errorHeader": "错误：",
@@ -385,7 +382,6 @@ export default {
       "rename": "重命名",
       "showMore": "展开显示 ({{count}})",
       "showLess": "收起",
-      "renameSave": "保存"
     },
     "output": {
       "machineOnly": "仅可在该设备上打开",
@@ -433,9 +429,7 @@ export default {
     },
     "create": {
       "pickMachine": "选择设备",
-      "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",
-      "project": "文件夹",
       "harness": "引擎",
       "model": "模型",
       "permission": {
@@ -443,15 +437,13 @@ export default {
         "read-only": { "name": "每次询问", "desc": "改文件、跑命令前先问（harness 设置里已允许的除外）" },
         "edit": { "name": "自动接受编辑", "desc": "自动允许改文件和文件操作，其余先问" },
         "ai-review": { "name": "替我批准", "desc": "由审查替你批准请求；连续被拒时会请你处理。" },
-        "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" },
-        "own": { "name": "用 harness 自己的设置", "desc": "按 harness 自己的权限设置运行" }
+        "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" }
       },
       "effort": "推理档",
       "permissionLabel": "权限档",
       "lastUsedDropped": "所选设备无法使用上次的{{items}}，已恢复默认。",
       "lastUsedJoiner": "、",
       "modelDefault": "默认",
-      "modelDefaultHint": "未指定时使用该 harness 的默认模型",
       "modelLoading": "正在读取该设备的模型列表…",
       "modelFailed": "无法读取模型列表",
       "modelNone": "此组暂无可选项",

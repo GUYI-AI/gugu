@@ -15,8 +15,6 @@ import { machinePathToFileUrl } from '@shared/preview/remote-page-url';
 import type { SessionpagePaneTarget } from '@gugu/session-core/session-record/contract';
 import { RemotePaneError, remotePaneQueuedNote, type RemotePaneRoute } from './remote-pane';
 
-export { OPEN_EXTERNAL_CALL } from '../pty/attach/attach-protocol';
-
 type OpenExternalRequest = {
   /** 程序给的那个参数:网址,或一个文件路径。 */
   target: string;

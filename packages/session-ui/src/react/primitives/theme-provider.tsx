@@ -27,9 +27,6 @@
  *   // Controlled — an external owner drives the theme (e.g. Storybook globals):
  *   <ThemeProvider theme={colorMode}><Story /></ThemeProvider>
  *
- *   // Access theme inside the tree:
- *   const { themeId, setTheme, toggle } = useTheme();
- *
  * SSR NOTE
  * --------
  * documentElement mode is guarded with typeof document checks and is safe
@@ -86,17 +83,6 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
-
-/**
- * Returns the active theme context. Must be called inside a ThemeProvider.
- */
-export function useTheme(): ThemeContextValue {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) {
-    throw new Error('useTheme must be used inside a ThemeProvider');
-  }
-  return ctx;
-}
 
 /**
  * Returns the CSS selector class for the active theme (e.g. `"emlight"` or

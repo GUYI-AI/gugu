@@ -110,7 +110,8 @@ export interface CloudMarketEntry {
   iconUrl: string | null;
   /** Optional catalog cover, independent of the ZIP and the release's immutable screenshot list. */
   coverUrl?: string;
-  replacedPosterUrl?: string;
+  /** Ordered guidance for screenshots in the selected version, keyed by their full download URL. */
+  gallery?: MarketIndexApp['gallery'];
   /** 弃用:划掉、不推荐;可指替代扩展。null = 正常。 */
   deprecated: { note: string | null; replacedBy: string | null } | null;
   /** 这一版这台机器装不装得了。清单只放能装的最新一版,所以通常是 null;全都装不了时放最新版并说明原因。 */
@@ -137,6 +138,13 @@ export const FEATURED_COUNT = 3;
 /** 下载站上 `market/` 根里的一个文件:相对路径,❌ `..`、❌ 绝对地址 —— 只能落在 market 根下面。 */
 export const marketPath = z.string().regex(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]*$/);
 
+const caption = z.string().trim().min(1).max(80);
+const galleryEntry = z.union([
+  z.strictObject({ src: marketPath, zh: caption, en: caption }),
+  z.strictObject({ src: marketPath, hide: z.literal(true) }),
+  z.strictObject({ src: marketPath }),
+]);
+
 /** A version's signed release on the download site (`market/releases/<id>/<version>-<sha>/`), as the index names it. */
 const marketReleaseRefSchema = z.object({ keyId: z.string(), manifest: marketPath, signature: marketPath });
 
@@ -157,7 +165,7 @@ export const marketIndexSchema = z.object({
       /** 官方精选(#7059)。可选:旧的目录没有这一键,读作 false。 */
       featured: z.boolean().optional(),
       cover: marketPath.optional().catch(undefined),
-      coverReplaces: marketPath.optional().catch(undefined),
+      gallery: z.array(galleryEntry).max(8).optional().catch(undefined),
       /** 首启默认组(161 10-15)。可选:没有这一键读作 false。 */
       firstRun: z.boolean().optional(),
       deprecated: z.object({ note: z.string().nullable(), replacedBy: z.string().nullable() }).nullable(),

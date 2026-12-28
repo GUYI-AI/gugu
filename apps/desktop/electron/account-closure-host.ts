@@ -149,14 +149,6 @@ export function createAccountClosureV2Recovery({ serverMode, state, desktopClosu
   }
 }
 
-/** An account's process started while a closure holds the account runs none of its work (account-process-host.ts). */
-export function createDesktopSessionAdmission(accountHeld: boolean): NonNullable<Parameters<EmdashBridgeModule['setSessionAdmissionPreparation']>[0]> {
-  return async (_sessionId, text) => {
-    if (accountHeld) throw new ClosureFailure('closure_not_prepared')
-    return { text, accepted: async () => {} }
-  }
-}
-
 export function createDesktopClosureAuthMutation({ serverMode, ready, desktopClosureHost }: {
   serverMode: boolean
   ready: () => Promise<void>

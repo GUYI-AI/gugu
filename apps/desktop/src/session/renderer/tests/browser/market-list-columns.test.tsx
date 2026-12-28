@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { MarketRailList, MarketRailRow, MarketShell, MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { MarketList, MarketRow } from '@renderer/features/apps/panel/desktop-market-list'
+import { AppShelfRow } from '@renderer/features/apps/panel/app-shelf'
 import { MarketFeatured } from '@renderer/features/apps/panel/market-featured'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import '@/i18n/registerMainCatalog'
@@ -155,5 +156,31 @@ it('opens the featured application when its editorial illustration is clicked', 
     expect(cover.clientWidth).toBeGreaterThan(100)
     cover.click()
     expect(opened).toBe(1)
+  } finally { harness.cleanup() }
+})
+
+it('keeps screenshot captions readable before the images have a natural width', async () => {
+  const harness = createReactHarness()
+  try {
+    harness.container.style.width = '390px'
+    await harness.render(
+      <section className="mk-dsec is-shots">
+        <AppShelfRow prevLabel="Previous" nextLabel="Next">
+          {items.map(({ id }) => (
+            <figure className="mk-shot" key={id}>
+              <figcaption>Compare four stores’ revenue in chat</figcaption>
+              <img alt="" />
+            </figure>
+          ))}
+        </AppShelfRow>
+      </section>,
+    )
+    const captions = harness.container.querySelectorAll('figcaption')
+    expect(captions).toHaveLength(3)
+    for (const caption of captions) {
+      expect(caption.nextElementSibling).toHaveProperty('naturalWidth', 0)
+      expect(caption.clientWidth).toBeGreaterThanOrEqual(120)
+      expect(caption.clientHeight).toBeLessThanOrEqual(5 * parseFloat(getComputedStyle(caption).lineHeight))
+    }
   } finally { harness.cleanup() }
 })

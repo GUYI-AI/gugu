@@ -7,22 +7,6 @@
 // ── Basename ──────────────────────────────────────────────────────────────────
 
 /**
- * Return the last path segment of a POSIX or Windows path.
- *
- * @example
- * basename('src/components/foo.tsx') // 'foo.tsx'
- * basename('foo.tsx')                // 'foo.tsx'
- * basename('')                       // ''
- */
-export function basename(path: string): string {
-  if (!path) return '';
-  // Normalize backslash separators.
-  const normalized = path.replace(/\\/g, '/');
-  const last = normalized.split('/').at(-1) ?? '';
-  return last;
-}
-
-/**
  * Keep the basename in the primary label and show the distinguishing path
  * tail on a second line in the @ popup. This lets same-name files be told
  * apart without exposing an unreadable absolute path.

@@ -41,7 +41,7 @@ export const sidebarRowContentInsetX = 'pl-2';
 export const sidebarGroupHeaderClass = 'flex h-8 items-center justify-between pr-2 pl-5';
 
 /** The two collapsible section titles share the same typography and contrast. */
-export const sidebarGroupTitleClass = 'font-medium text-sm text-foreground-muted';
+export const sidebarGroupTitleClass = 'font-medium text-sm text-foreground-muted whitespace-nowrap';
 
 /** 标题旁的数量(状态分组「需要你 3」、收起的分区头「置顶 3」)。@@@sidebar-type-scale — 归 12(text-xs)。 */
 export const sidebarCountClass = 'text-xs leading-none tabular-nums text-foreground-muted select-none';

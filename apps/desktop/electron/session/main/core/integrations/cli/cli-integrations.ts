@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -9,9 +10,10 @@ import {
 import { readAppSkills } from '../../agents/app-skills';
 import { batchLinesInUtf8 } from '../../pty/windows-batch';
 import { cliHomeEnv } from './cli-home';
-import { cliLauncherDir } from './cli-paths';
+import { cliLauncherDir, cliProgramsRoot, cliToolsRoot } from './cli-paths';
+import { publishProgram } from '../../dependencies/publish-program';
 import { installedCliTool, isCliToolInstalled, type InstalledCliTool } from './cli-tool-installer';
-import { cliToolRecipe, type CliToolRecipe } from './cli-tools';
+import { CLI_TOOLS, cliToolRecipe, type CliToolRecipe } from './cli-tools';
 import { cliToolSupportsHost } from '@shared/integration-cli-platform';
 
 /** 这家集成走官方命令行吗;是 → 它的那一条授权方式。 */
@@ -85,6 +87,30 @@ async function writeLauncher(file: string, script: string): Promise<void> {
 
 export async function removeCliLauncher(recipe: CliToolRecipe, guguHome?: string): Promise<void> {
   for (const suffix of ['', '.cmd', '.ps1']) await fs.rm(path.join(cliLauncherDir(guguHome), recipe.bin + suffix), { force: true });
+}
+
+/**
+ * @@@adopt-account-tools - Each account used to install these programs under its own `integration-tools`. At start, the
+ * version in use moves to the computer's folder and its launcher names the new place, so nobody downloads again. One
+ * that cannot be moved is installed anew when it is next needed.
+ */
+export async function adoptAccountCliTools(warn: (message: string, detail: object) => void): Promise<void> {
+  for (const tool of CLI_TOOLS) {
+    const recipe = cliToolRecipe(tool);
+    const from = path.join(cliToolsRoot(), tool, recipe.version);
+    const to = path.join(cliProgramsRoot(), tool, recipe.version);
+    if (!existsSync(path.join(from, '.complete'))) continue;
+    try {
+      await fs.mkdir(path.dirname(to), { recursive: true });
+      publishProgram(from, to, () => existsSync(path.join(to, '.complete')));
+      // Left where another account's copy was already there.
+      await fs.rm(from, { recursive: true, force: true });
+      const launcher = path.join(cliLauncherDir(), process.platform === 'win32' ? `${recipe.bin}.cmd` : recipe.bin);
+      if (existsSync(launcher)) await publishCliLauncher(recipe, installedCliTool(tool));
+    } catch (error) {
+      warn('could not move an installed connector tool; it will be installed again', { tool, error: String(error) });
+    }
+  }
 }
 
 /**
