@@ -118,12 +118,23 @@ it.each(['desktop', 'phone'] as const)('%s: a refresh that failed and then worke
 })
 
 it('names the skill while it is still being read', async () => {
+  const response = Promise.withResolvers<Response>()
+  const real = window.fetch.bind(window)
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).includes('skill-market?op=skill') ? response.promise : real(input, init))
   await renderWithAppProviders(harness, <SkillPage id="o/r/skill-7" hostKey="local" onBack={() => {}} />)
-  await until('it says what it is reading', () => !!document.body.textContent?.includes('Reading the skill'))
+  const placeholder = '[data-testid="skill-page"] [data-unknown][aria-busy=true]'
+  await until('the shared placeholder occupies the unread body', () => rows(placeholder) > 0)
+  expect(document.body.textContent).not.toContain('Reading the skill')
+  expect(rows('[data-testid="skill-action"]')).toBe(0)
   const header = document.querySelector('[data-testid="skill-page"] header')!
   expect(header.textContent).toContain('skill-7')
   expect(header.textContent).toContain('o/r')
   expect([...header.querySelectorAll('button[title]')].map(link => link.getAttribute('title'))).toEqual(['https://github.com/o/r', 'https://skills.sh/o/r/skill-7'])
+  response.resolve(Response.json({ ...skill(7), description: 'Resolved body', commit: 'c', dir: '', updatedAt: null, skillMd: '', audits: [], siblings: [] }))
+  await until('the same skill opens', () => !!document.body.textContent?.includes('Resolved body'))
+  expect(rows(placeholder)).toBe(0)
+  expect(rows('[data-testid="skill-action"]')).toBe(1)
 })
 
 it('says so when the desktop page cannot uninstall a skill', async () => {
