@@ -8,8 +8,7 @@ import { agentPageSlotKey, readShellSlots, type AgentPage, type AgentPageSlotEle
 import { FileText, GitFork, Users } from '@/lib/icons';
 import { useTranslation } from 'react-i18next';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { sessionRegistry } from './stores/session-registry';
-import { ChildSessionsPage } from './child-sessions-page';
+import { AgentFamilyPage, familyOf } from './agent-family-page';
 import { AgentFoldersPage, AgentFoldersRow } from './agent-folders-details';
 
 /**
@@ -25,7 +24,7 @@ export function useSessionDetailsPages({ sessionId, folderChat, privateChat, age
 }) {
   const { t } = useTranslation('agents');
   const { translate } = useSessionMessages();
-  const children = [...sessionRegistry.allSessions()].filter(([, child]) => child.data.parentSessionId === sessionId);
+  const family = familyOf(sessionId);
   const [page, setPage] = useState<AgentPage | 'folders' | 'webhooks' | 'children' | null>(null);
   const back = useCallback(() => setPage(null), []);
   const over = owned && agentId && (page === 'instructions' || page === 'groups') ? <ShellPage key={page} agentId={agentId} page={page} nav={instructions} onBack={back} />
@@ -33,7 +32,7 @@ export function useSessionDetailsPages({ sessionId, folderChat, privateChat, age
       : page === 'webhooks' && privateChat ? <DetailsPage testId="session-details-webhooks">
         <AgentDmWebhookPages key={privateChat} chatId={privateChat} agentName={agentName} onBack={back} />
       </DetailsPage>
-      : page === 'children' ? <ChildSessionsPage entries={children} title={translate('details.children')} onBack={back} /> : null;
+      : page === 'children' && family ? <AgentFamilyPage family={family} sessionId={sessionId} title={translate('details.family')} onBack={back} /> : null;
   const rows: ReactNode = <>
     {owned ? <DetailsRow icon={<FileText />} label={t('settings.instructions.title')} testId="session-details-instructions" chevron
       onClick={() => setPage('instructions')} /> : null}
@@ -42,8 +41,8 @@ export function useSessionDetailsPages({ sessionId, folderChat, privateChat, age
       onClick={groups === 0 ? undefined : () => setPage('groups')} /> : null}
     {folderChat ? <AgentFoldersRow chatId={folderChat} inPrivateChat={folderChat === privateChat} onOpen={() => setPage('folders')} /> : null}
     {owned && privateChat ? <WebhookRow chatId={privateChat} onOpen={() => setPage('webhooks')} testId="session-details-webhooks-row" /> : null}
-    {children.length ? <DetailsRow icon={<GitFork />} label={translate('details.children')} testId="session-details-children"
-      end={children.length} chevron onClick={() => setPage('children')} /> : null}
+    {family ? <DetailsRow icon={<GitFork />} label={translate('details.family')} testId="session-details-children"
+      end={family.entries.length} chevron onClick={() => setPage('children')} /> : null}
   </>;
   return { over, rows };
 }
