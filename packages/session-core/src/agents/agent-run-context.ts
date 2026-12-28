@@ -32,7 +32,7 @@ export const agentSandboxPlanSchema = z.object({
   read: z.array(z.string()),
   /** Inside `write`, but not writable: Gugu runs what these say, outside the box. */
   denyWrite: z.array(z.string()),
-  /** Never readable but for what `read` names in them: sign-in files, and Gugu's own folders. All else on the computer is. */
+  /** Never readable but for what `read` names in them, wherever they are: the person's config folder of this harness, with its sign-in. */
   hide: z.array(z.string()),
   /** `host:port` of Gugu's own local services, reached without asking; for any other host the person is asked. */
   loopback: z.array(z.string()),
@@ -44,7 +44,7 @@ export const agentSandboxPlanSchema = z.object({
   /** The harness's `quiet` switches. */
   quiet: z.object({ env: z.array(z.string()), args: z.array(z.string()) }),
   /** What a person reads when the sandbox does not start, in the host's language; `{name}` is filled in where it fails. */
-  failed: z.object({ missing: z.string(), ubuntu: z.string(), denied: z.string() }),
+  failed: z.object({ missing: z.string(), ubuntu: z.string(), denied: z.string(), linkedFolder: z.string() }),
 });
 export type AgentSandboxPlan = z.infer<typeof agentSandboxPlanSchema>;
 

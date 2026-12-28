@@ -5,12 +5,10 @@ import { isAbsolute, join, sep } from 'node:path';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
 import { boxSupported } from '@gugu/session-runtime/box';
-import { guguNodeTarget } from '@main/core/pty/gugu-node';
 import { eq, inArray } from 'drizzle-orm';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { prepareSandboxHome, sandboxConfigFolder, sandboxConfigPin } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
-import { sandboxHidden } from './sandbox-hidden';
 import { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { sessionHostCopy } from '@main/core/host-copy';
@@ -84,14 +82,12 @@ export async function planSandbox(
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
   const config = await sessionConfigRoot(input, bring);
   const [tmp, handed] = await Promise.all(['gugu-sandbox-', 'gugu-sandbox-files-'].map(async (name) => realpath(await mkdtemp(join(tmpdir(), name)))));
-  const hidden = await sandboxHidden(runContext.env, home);
   const sandbox: AgentSandboxPlan = {
     write: [project, config, tmp!],
-    // The person's skills and instructions, Gugu's own `node` on PATH, and what Gugu wrote for this start.
-    read: [handed!, ...bring.filter((path) => existsSync(path)), guguNodeTarget(process.env, process.execPath).dir, ...hidden.read,
-      ...declared.given(input), ...platformFiles ?? []],
+    // The person's skills and instructions, and what Gugu wrote for this start.
+    read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
     denyWrite: [sandboxConfigPin(config)],
-    hide: hidden.hide,
+    hide: shared,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,

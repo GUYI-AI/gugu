@@ -194,6 +194,7 @@ const HOST_CATALOG = {
           missing: '沙盒没能启动：这台电脑缺少它要的东西（{missing}）。请装好再重试。',
           ubuntu: '沙盒没能启动：这台 Ubuntu 默认不让程序建立沙盒。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行沙盒用的 bwrap，并且一直有效；代价是别的程序也能借 bwrap 建立隔离环境。\n\n{command}\n\n如果咕咕跑在容器里，请让管理容器的人放开这个限制。',
           denied: '沙盒没能启动：系统不让程序建立沙盒。这在容器里常见，请让管理容器的人放开。',
+          linkedFolder: '沙盒没能启动：智能体要用的程序 {file} 装在一个软链接文件夹里，沙盒里找不到它。请把它装到普通文件夹里，或者新建一个不开沙盒的聊天。',
         },
       },
       sessionOptions: {
@@ -744,6 +745,7 @@ const HOST_CATALOG = {
           missing: 'The sandbox could not start: this computer is missing something it needs ({missing}). Install it, then try again.',
           ubuntu: 'The sandbox could not start: this Ubuntu does not let programs make a sandbox by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which the sandbox uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this.',
           denied: 'The sandbox could not start: the system does not let programs make one. This is common in containers. Ask whoever manages it to allow this.',
+          linkedFolder: 'The sandbox could not start: the agent needs {file}, which is installed in a linked folder and cannot be found in the sandbox. Install it in an ordinary folder, or start a new chat without the sandbox.',
         },
       },
       sessionOptions: {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,7 +40,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
     handed,
     tmpEnv: ['CLAUDE_CODE_TMPDIR'],
     quiet: { env: ['QUIET=1'], args: ['-c', 'features.quiet=false'] },
-    failed: { missing: 'MISSING {missing}', ubuntu: 'NOT ALLOWED {command}', denied: 'NOT ALLOWED' },
+    failed: { missing: 'MISSING {missing}', ubuntu: 'NOT ALLOWED {command}', denied: 'NOT ALLOWED', linkedFolder: 'LINKED {file}' },
   };
 }
 
@@ -105,9 +105,13 @@ describe('boxed', () => {
     };
     expect(filesystem.allowWrite).toEqual(plan.write);
     expect(filesystem.denyWrite).toEqual(plan.denyWrite);
-    // What the plan hides and no more: the rest of the computer is read as the person reads it.
-    expect(filesystem.denyRead).toEqual([join(root, 'shared')]);
-    expect(filesystem.allowRead).toEqual(expect.arrayContaining([...plan.write, ...plan.read]));
+    expect(filesystem.denyRead).toEqual(expect.arrayContaining([tmpdir(), join(root, 'shared')]));
+    // Everything at the top of the disk but the system's own folders, whatever it is called there.
+    const top = (await readdir('/')).map((name) => `/${name}`);
+    expect(top.filter((path) => !filesystem.denyRead.includes(path) && !/^\/(\.|s?bin$|lib|usr$|etc$|opt$|nix$|snap$|dev$|proc$|sys$|System$|Library$|Applications$|private$|cores$)/.test(path)
+      && !(process.platform === 'darwin' && ['/var', '/run'].includes(path)))).toEqual([]);
+    for (const needed of ['/usr', '/etc']) expect(filesystem.denyRead).not.toContain(needed);
+    expect(filesystem.allowRead).toEqual(expect.arrayContaining([...plan.write, ...plan.read, join(root, 'http.sock')]));
 
     await scope.dispose();
     expect(srt.reset).toHaveBeenCalledOnce();
@@ -132,26 +136,35 @@ describe('boxed', () => {
     expect(await later).toMatchObject({ allow: false });
   });
 
-  it('git inside reads the person\'s settings, and writes its own', async () => {
+  it('git inside knows the person\'s name, and has settings of its own to write', async () => {
     const plan = await sandboxPlan();
-    const home = join(root, 'home'), settings = join(home, '.gitconfig');
-    await mkdir(home);
-    await writeFile(settings, '[user]\nname = Zoë\n');
-    vi.stubEnv('HOME', home);
+    const project = join(root, 'project');
+    execFileSync('git', ['init', '-q', project]);
+    execFileSync('git', ['-C', project, 'config', 'user.name', 'Zoë "Z" O\\Neil']);
     await boxed(launch(), plan, createScope(), refuse, fakeSrt().load);
-    vi.unstubAllEnvs();
-    const env = { ...process.env, HOME: join(root, 'config'), GIT_CONFIG_GLOBAL: join(plan.tmp, 'gitconfig') };
-    expect(execFileSync('git', ['config', 'user.name'], { cwd: root, encoding: 'utf8', env }).trim()).toBe('Zoë');
-    execFileSync('git', ['config', '--global', 'user.name', 'agent'], { cwd: root, env });
-    expect(await readFile(settings, 'utf8')).toBe('[user]\nname = Zoë\n');
+    execFileSync('git', ['-C', project, 'config', '--unset', 'user.name']);
+    expect(execFileSync('git', ['-C', project, 'config', 'user.name'], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: join(plan.tmp, 'gitconfig') } }).trim()).toBe('Zoë "Z" O\\Neil');
     // `git config --global` replaces the file, so its folder is one the session writes.
     expect(plan.write).toContain(plan.tmp);
+  });
+
+  it('the tools of a project can be read where nvm keeps them, and nothing else there', async () => {
+    const version = join(root, 'nvm/versions/node/v24'), npm = join(version, 'lib/node_modules/npm/bin/npm-cli.js');
+    await mkdir(join(version, 'bin'), { recursive: true });
+    await mkdir(join(npm, '..'), { recursive: true });
+    await writeFile(join(version, 'bin/node'), '');
+    await writeFile(npm, '');
+    await symlink(npm, join(version, 'bin/npm'));
+    const { srt, load } = fakeSrt();
+    await boxed({ ...launch(), args: [], env: { PATH: `${join(version, 'bin')}:/usr/bin:relative:${join(root, 'missing')}` } }, await sandboxPlan(), createScope(), refuse, load);
+    const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowRead: string[] } };
+    expect(filesystem.allowRead).toEqual(expect.arrayContaining([join(version, 'bin'), join(version, 'lib/node_modules')]));
+    for (const tooWide of [version, join(root, 'nvm'), join(root, 'missing'), root]) expect(filesystem.allowRead).not.toContain(tooWide);
   });
 
   it('an engine Gugu installed can be read behind its launcher: that version, not the ones beside it', async () => {
     const { srt, load } = fakeSrt();
     const installs = join(root, 'agents/mise/data/installs');
-    const plan = { ...await sandboxPlan(), hide: [join(root, 'agents'), join(root, 'auth.json')] };
     const engine = join(installs, 'http-gugu-claude/2.1.0/bin/claude');
     const launcher = join(root, 'agents/mise-bin/claude');
     await mkdir(join(engine, '..'), { recursive: true });
@@ -159,11 +172,18 @@ describe('boxed', () => {
     await writeFile(join(root, 'package.json'), '{}');
     await writeFile(engine, 'binary');
     await writeFile(launcher, `#!/bin/sh\n# gugu-release: 2.1.0\n{ true > '${installs}/http-gugu-claude/2.1.0/.gugu-sessions/'"$$"; } 2>/dev/null\nexec '${engine}' "$@"\n`);
-    await boxed({ ...launch(), args: [], executable: launcher }, plan, createScope(), refuse, load);
+    await boxed({ ...launch(), args: [], executable: launcher }, await sandboxPlan(), createScope(), refuse, load);
     const { filesystem } = (srt.wrapWithSandboxArgv.mock.calls.at(-1) as unknown[])[2] as { filesystem: { allowRead: string[] } };
     expect(filesystem.allowRead).toContain(join(installs, 'http-gugu-claude/2.1.0'));
-    // Never a folder with hidden ones inside, which would open them.
-    for (const tooWide of [root, join(root, 'agents')]) expect(filesystem.allowRead).not.toContain(tooWide);
-    for (const others of [installs, join(installs, 'http-gugu-claude')]) expect(filesystem.allowRead).not.toContain(others);
+    for (const tooWide of [root, join(root, 'agents'), installs, join(installs, 'http-gugu-claude')]) expect(filesystem.allowRead).not.toContain(tooWide);
+  });
+
+  it.runIf(process.platform === 'linux')('says which program it cannot find when that lies behind a linked folder', async () => {
+    const { load } = fakeSrt();
+    await mkdir(join(root, 'v2/bin'), { recursive: true });
+    await writeFile(join(root, 'v2/bin/claude'), 'binary');
+    await symlink(join(root, 'v2'), join(root, 'current'));
+    await expect(boxed({ ...launch(), executable: join(root, 'current/bin/claude') }, await sandboxPlan(), createScope(), refuse, load))
+      .rejects.toThrow(/^LINKED .*current\/bin\/claude$/);
   });
 });

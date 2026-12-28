@@ -20,7 +20,7 @@ type ResolveLocalAgentRunOptions = {
   sourceSessionId?: string;
   /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
   cwd?: string;
-  /** For a start inside the sandbox: no account credential goes in. */
+  /** For a start inside the sandbox: nothing from the person's shell and no account credential goes in. */
   sandboxed?: boolean;
   forLogin?: boolean;
   /**
@@ -59,6 +59,8 @@ export async function resolveLocalAgentRunContext(
   ]);
 
   const env = buildAgentEnv({
+    agentApiVars: !options.sandboxed,
+    includeUserShellEnv: !options.sandboxed,
     includeShellVar: true,
     shellProfile: options.shellProfile,
     // 用户在 Agents 设置里填的环境变量。从前只有终端腿读得到这一格 —— 聊天腿、登录、
