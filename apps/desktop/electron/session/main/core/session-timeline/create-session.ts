@@ -320,9 +320,10 @@ export async function createModels(
       probeHarnessCatalogState(request.harness, sessionRuntimeOfView(view.view),
         useRoutedCatalog ? requestedModel ?? undefined : !platformId && !customRef ? runtimeModelId(requestedModel) : undefined),
     ]);
-    // 默认模型在这台机器上有没有凭据(#6264):远端创建框据此决定默认挪不挪到平台模型,与桌面同一个读数。
+    // 表单上这个自家模型(点名的那个,否则这家的默认)在这台机器上跑不跑得动(#6264),与桌面同一个读数。
+    const ownModel = !platformId && !customRef && requestedModel ? requestedModel : catalog.selected;
     const [selectedCredential, harnessAuth] = await Promise.all([
-      catalog.selected ? readSelectedCredential(request.harness, catalog.selected) : Promise.resolve('unknown' as const),
+      ownModel ? readSelectedCredential(request.harness, ownModel) : Promise.resolve('unknown' as const),
       readHarnessAuth(request.harness, deps.readAuth),
     ]);
     // 推理档与桌面 composer 同一个 resolver:活目录 → 插件声明 → 按模型查静态表;平台模型再与该模型
@@ -445,13 +446,22 @@ export async function resolveCreateEffort(
     options = catalog.value.efforts;
   } else {
     const { probeHarnessCatalogState } = await import('@main/core/agents/session-discovery');
-    const state = await probeHarnessCatalogState(
-      request.harness, sessionRuntimeOfView(request.sessionView ?? DEFAULT_SESSION_VIEW), request.model?.trim() || undefined,
-    );
+    const view = request.sessionView ?? DEFAULT_SESSION_VIEW;
+    const state = await probeHarnessCatalogState(request.harness, sessionRuntimeOfView(view), request.model?.trim() || undefined);
     if (state.kind !== 'ready') {
       return fail('effort_rejected', `Cannot verify ${request.harness} reasoning levels: ${state.kind}${state.kind === 'unavailable' ? `: ${state.reason}` : ''}`);
     }
-    options = state.efforts;
+    // The picker's list, not the probe's alone: a model the engine reports no levels for is offered the declared ones.
+    const capabilities = (await findAgent(request.harness))?.capabilities;
+    const resolved = resolveCreateEfforts({
+      state,
+      effortCapability: capabilities?.effort,
+      staticModelsCapability: capabilities?.models,
+      model: runtimeModelId(request.model?.trim()) ?? state.selected,
+      platformModel: null,
+      leg: sessionpageLegOfView(view),
+    });
+    options = Object.keys(resolved?.options ?? {}).map((id) => ({ id }));
   }
   if (!options.some((option) => option.id === effort)) {
     return fail('effort_rejected', `${request.harness} does not offer reasoning effort '${effort}' for ${runtimeModelId(request.model?.trim()) ?? 'its default model'}; available: ${options.map((option) => option.id).join(', ')}`);

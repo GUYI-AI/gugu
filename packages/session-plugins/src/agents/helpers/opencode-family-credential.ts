@@ -6,6 +6,7 @@ import type {
 import { authenticatedFromEnv, outputFromExecError } from './auth';
 
 const AUTH_STATUS_TIMEOUT_MS = 5_000;
+const MODEL_LIST_TIMEOUT_MS = 15_000;
 
 // OpenCode and its forks recognize the same provider credential variables.
 const FAMILY_PROVIDER_API_ENV_VARS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'];
@@ -37,7 +38,6 @@ export function statusFromAuthListOutput(output: string): AgentAuthStatus {
 }
 
 /** Credential sources are per provider. A missing file and an unreadable source have different meanings. */
-// #4956 A real auth.json had two credentials, neither for the default Zen provider, so the first turn still failed. Count credentials for this model's provider, never for the family as a whole.
 type OpencodeFamilyBrand = {
   /** `~/.local/share/<x>/auth.json` 与 `~/.cache/<x>/models.json` 的目录名。 */
   dataDirName: string;
@@ -51,6 +51,15 @@ type OpencodeFamilyBrand = {
   homeEnvVar?: string;
   /** The brand's own provider when models.dev does not list it: its credential variables are known here. */
   builtinProvider?: { id: string; envVars: readonly string[] };
+  /** The engine's own model list, its word on what runs for a provider it holds no credential for. */
+  modelList: {
+    args: (cliVersion: string | null | undefined) => string[];
+    /**
+     * It lists paid models too (MiMo Code's `xiaomi/*`, Kilo's gateway), so the price it reports decides. Unset: it
+     * lists nothing that needs a credential (OpenCode drops its priced models without a key, `provider/provider.ts`).
+     */
+    priced?: boolean;
+  };
 };
 
 async function readJson(ctx: AgentAuthContext, path: string): Promise<
@@ -69,7 +78,47 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * Whether this model can run with what the machine has: a credential for its provider, or the engine serving it
+ * without one. Each of these engines has free models, and only the engine knows which, so it is asked.
+ */
+// #4956 Judge this model's provider, never the family as a whole: a login for one provider says nothing of another.
 export function opencodeFamilyModelCredential(
+  brand: OpencodeFamilyBrand
+): (ctx: AgentAuthContext, modelId: string) => Promise<HarnessModelCredentialStatus> {
+  const providerCredential = opencodeFamilyProviderCredential(brand);
+  return async (ctx, modelId) => {
+    const credential = await providerCredential(ctx, modelId);
+    if (credential === 'credentialed') return credential;
+    return (await runsWithoutCredential(ctx, brand, modelId)) ? 'credentialed' : credential;
+  };
+}
+
+/** Ask the engine itself. A failed read throws: the host logs it and reports `'unknown'`. */
+async function runsWithoutCredential(ctx: AgentAuthContext, brand: OpencodeFamilyBrand, modelId: string): Promise<boolean> {
+  // The whole list: asked for one provider it does not list, the engine exits with an error.
+  const args = brand.modelList.args(ctx.cliVersion);
+  const { stdout } = await ctx.exec(ctx.cli, args, { timeout: MODEL_LIST_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
+  return listsAsRunnable(stdout, modelId, brand.modelList.priced);
+}
+
+/** One line per model, `provider/model` first; `--verbose` puts the model's JSON under it. */
+function listsAsRunnable(output: string, modelId: string, priced: boolean | undefined): boolean {
+  const lines = output.split(/\r?\n/);
+  // MiMo Code appends the context window to the id line.
+  const lineOf = (id: string) => lines.findIndex((line) => line === id || line.startsWith(`${id} `));
+  // A session offers a reasoning level as `provider/model/level`; the list names the model alone.
+  const listed = lineOf(modelId);
+  const at = listed < 0 ? lineOf(modelId.slice(0, modelId.lastIndexOf('/'))) : listed;
+  if (at < 0) return false;
+  if (!priced) return true;
+  const end = lines.indexOf('}', at + 1);
+  if (lines[at + 1] !== '{' || end < 0) throw new Error(`no facts listed for ${modelId}`);
+  const facts: unknown = JSON.parse(lines.slice(at + 1, end + 1).join('\n'));
+  return isRecord(facts) && isRecord(facts.cost) && facts.cost.input === 0;
+}
+
+function opencodeFamilyProviderCredential(
   brand: OpencodeFamilyBrand
 ): (ctx: AgentAuthContext, modelId: string) => Promise<HarnessModelCredentialStatus> {
   return async (ctx, modelId) => {

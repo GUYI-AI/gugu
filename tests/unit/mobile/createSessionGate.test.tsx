@@ -587,6 +587,21 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
+  it('sends a model the computer can run although the engine account is signed out, and holds one it cannot', async () => {
+    prepareCodex()
+    rpc.models.mockImplementation(async (_device: string, harness: string, _view: unknown, model: string | null) => ({
+      harness, transport: 'acp', selected: 'free-model', selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null,
+      selectedCredential: model === 'paid-model' ? 'uncredentialed' : 'credentialed', harnessAuth: 'signed-out',
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, { id: 'paid-model', name: 'Paid model', source: 'harness' }],
+    }))
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await pickCodex()
+    await write('Run on the free model')
+    await until('the free model is ready', () => !send().disabled)
+    expect(harness.container.querySelector('[data-blocker="model_auth_required"]')).toBeNull()
+  })
+
   it('asks for a platform model instead of computer sign-in when the native phone has no eligible model', async () => {
     rpc.options.mockResolvedValue(options)
     rpc.models.mockResolvedValue({

@@ -347,6 +347,8 @@ const CreateOnMachine = observer(function CreateOnMachine({
   const blocker = options ? createBlocker(options, selection) : null
   const readingModelDefault = (!!cwd || !modelTouched.current) && (!models || models.harness !== harness) && modelsState !== 'failed'
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
+  // The sign-in reading is per model: until the picked one's is in, the previous model's does not speak for it.
+  const readingPickedModel = modelsState === 'loading' && !!models?.models.some((m) => m.id === selection.model && m.source === 'harness')
   const modelReadFailed = !!cwd && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
     : modelNeedsSignIn ? (phone ? tFlow(models?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
@@ -372,7 +374,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     : !installed && account.state === 'value' && isInstalled(expert) ? t('phoneMarket.expertRemoved')
     : !installed ? translateSessionMessage(account.state === 'error' || refreshFailure(account) ? 'apps.expertsUnavailable' : 'apps.loading')
     : null
-  const canSubmit = !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !modelNeedsSignIn
+  const canSubmit = !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !readingPickedModel && !modelNeedsSignIn
   const reloadOptions = () => {
     if (!deviceId) return
     setChosen(null)
@@ -403,7 +405,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
       const opened = device ? agentOpensFiles(device) : 'all'
       const unreadFiles = files.some(({ name, file, contentType }) => !opensFile(opened, { name, type: contentType, size: file?.size }))
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
-      if (expertNotice || !device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
+      if (expertNotice || !device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || readingPickedModel || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
         setCreateError(expertNotice ?? (unreadFiles ? tFlow(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading')))
         runtime.thread.composer.setText(originalText)
         await submittedDraft?.restore(originalText, files)
