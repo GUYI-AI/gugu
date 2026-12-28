@@ -8,9 +8,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   accountBrowserPrefix, BROWSER_ISOLATED_PROFILE_ID, browserPartitionForProfile, browserProfilePartition, makeBrowserSessionIdentity,
 } from '@shared/browser';
+import { appPartition } from '@shared/extensions/partition';
 import {
   listPersistedBrowserPartitions,
-  renameBrowserPartitionDirs,
+  renamePartitionDirs,
 } from './browser-partition-cleanup';
 
 const ACCOUNT_A = 'aaaaaaaa-68ac-4a6a-87b8-c0a71eb8a6cb';
@@ -46,7 +47,7 @@ afterEach(() => {
   for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-describe('renameBrowserPartitionDirs', () => {
+describe('renamePartitionDirs', () => {
   it('gives every folder of an earlier naming the name the page asks for now, with its data', () => {
     const old: [string, string][] = [
       ['gugu-browser-profile', dirOf(null, 'default')],
@@ -61,7 +62,7 @@ describe('renameBrowserPartitionDirs', () => {
     ];
     const dir = partitionsDir(Object.fromEntries(old.map(([name]) => [name, name])));
 
-    renameBrowserPartitionDirs(dir);
+    renamePartitionDirs(dir);
 
     expect(readdirSync(dir).sort()).toEqual(old.map(([, now]) => now).sort());
     for (const [before, now] of old) expect(readFileSync(join(dir, now, 'Cookies'), 'utf8')).toBe(before);
@@ -80,20 +81,31 @@ describe('renameBrowserPartitionDirs', () => {
     const current = dirOf(null, 'default');
     const dir = partitionsDir({ 'emdash-browser-profile': 'oldest', 'gugu-browser-profile': 'newer' });
 
-    renameBrowserPartitionDirs(dir);
+    renamePartitionDirs(dir);
 
     expect(readdirSync(dir).sort()).toEqual(['emdash-browser-profile', current].sort());
     expect(readFileSync(join(dir, current, 'Cookies'), 'utf8')).toBe('newer');
     expect(readFileSync(join(dir, 'emdash-browser-profile', 'Cookies'), 'utf8')).toBe('oldest');
   });
 
-  it('leaves per-tab folders and anything that is not a browser partition', () => {
-    const names = ['emdash-browser-tab-1', 'gugu-browser-tab-2', 'gugu-extension-paper-desk'];
+  it('leaves per-tab folders and anything that is not a partition of ours', () => {
+    const names = ['emdash-browser-tab-1', 'gugu-browser-tab-2', 'something-else'];
     const dir = partitionsDir(Object.fromEntries(names.map((name) => [name, 'x'])));
 
-    renameBrowserPartitionDirs(dir);
+    renamePartitionDirs(dir);
 
     expect(readdirSync(dir).sort()).toEqual(names);
+  });
+
+  it('gives an App’s folder its name, the computer’s and each account’s', () => {
+    const named = [['paper-desk', null], ['paper-desk', ACCOUNT_A], ['an-app-with-a-long-name', ACCOUNT_B]] as const;
+    const dir = partitionsDir(Object.fromEntries(named.map(([app, account]) => [`gugu-extension-${account ? `${account}.` : ''}${app}`, `${app} ${account}`])));
+
+    renamePartitionDirs(dir);
+
+    const names = named.map(([app, account]) => appPartition(app, account).slice('persist:'.length));
+    expect(readdirSync(dir).sort()).toEqual([...names].sort());
+    expect(names.map((name) => readFileSync(join(dir, name, 'Cookies'), 'utf8'))).toEqual(named.map(([app, account]) => `${app} ${account}`));
   });
 
   // A dangling link where the folder should go: the rename fails there for root too.
@@ -101,12 +113,12 @@ describe('renameBrowserPartitionDirs', () => {
     const dir = partitionsDir({ 'gugu-browser-profile': 'session' });
     symlinkSync(join(dir, 'nowhere'), join(dir, dirOf(null, 'default')));
 
-    expect(() => renameBrowserPartitionDirs(dir)).toThrow(/Could not rename .*gugu-browser-profile/);
+    expect(() => renamePartitionDirs(dir)).toThrow(/Could not rename .*gugu-browser-profile/);
     expect(readFileSync(join(dir, 'gugu-browser-profile', 'Cookies'), 'utf8')).toBe('session');
   });
 
   it('does nothing when there is no Partitions directory yet', () => {
-    expect(() => renameBrowserPartitionDirs(join(tmpdir(), 'gugu-no-partitions-here'))).not.toThrow();
+    expect(() => renamePartitionDirs(join(tmpdir(), 'gugu-no-partitions-here'))).not.toThrow();
   });
 });
 
@@ -119,14 +131,14 @@ describe('explicit browsing-data cleanup', () => {
       'emdash-browser-profile': 'kept because its new twin already existed',
       [profile]: 'keep',
       [isolated]: 'keep',
-      'gugu-extension-paper-desk': 'keep',
+      'a-0-paper-desk': 'keep',
     });
 
-    renameBrowserPartitionDirs(dir);
+    renamePartitionDirs(dir);
     const persisted = await listPersistedBrowserPartitions(null, dir);
 
     const kept = ['emdash-browser-profile', 'emdash-browser-tab-1', isolated, profile, 'gugu-browser-tab-2'];
-    expect(readdirSync(dir).sort()).toEqual([...kept, 'gugu-extension-paper-desk'].sort());
+    expect(readdirSync(dir).sort()).toEqual([...kept, 'a-0-paper-desk'].sort());
     expect(readFileSync(join(dir, 'emdash-browser-tab-1', 'Cookies'), 'utf8')).toBe('x');
     expect(readFileSync(join(dir, 'gugu-browser-tab-2', 'Cookies'), 'utf8')).toBe('x');
     expect(persisted.sort()).toEqual(kept.map((name) => `persist:${name}`).sort());
@@ -165,7 +177,7 @@ describe('explicit browsing-data cleanup', () => {
     ]));
     const targets = clear.mock.calls[0] as unknown as [string, string[]];
     expect(new Set(targets[1]).size).toBe(targets[1].length);
-    expect(targets[1]).not.toContain('persist:gugu-extension-paper-desk');
+    expect(targets[1]).not.toContain('persist:a-0-paper-desk');
 
     // An account is shown while a page of the one before it is still registered.
     shown.account = 'b';
@@ -181,7 +193,7 @@ describe('explicit browsing-data cleanup', () => {
     const profile = dirOf(null, 'default'), page = dirOf(null, BROWSER_ISOLATED_PROFILE_ID);
     // Where both namings had a folder, the account's old one is still its own to clear.
     const aLeft = `gugu-browser-account-${ACCOUNT_A}-profile`;
-    const dir = partitionsDir(Object.fromEntries([aProfile, aPage, aLeft, bProfile, profile, 'emdash-browser-tab-1', page, 'gugu-extension-a.paper-desk'].map((name) => [name, ''])));
+    const dir = partitionsDir(Object.fromEntries([aProfile, aPage, aLeft, bProfile, profile, 'emdash-browser-tab-1', page, appPartition('paper-desk', ACCOUNT_A).slice('persist:'.length)].map((name) => [name, ''])));
     const of = async (account: string | null) => (await listPersistedBrowserPartitions(account, dir)).map((name) => name.slice('persist:'.length)).sort();
     shown.userData = partitionsDir({});
     writeFileSync(join(shown.userData, 'accounts-before.json'), JSON.stringify({ accounts: [], signedIn: ACCOUNT_A }));

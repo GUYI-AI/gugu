@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { appIdFromPartition, appIdFromUrl, appPartition } from '@shared/extensions/partition';
+import { appIdFromUrl, appPartition, isAppPartition } from '@shared/extensions/partition';
 import type { WebviewAttachParams, WebviewPreferences } from '@main/core/browser/webview-security';
 import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
 
@@ -33,12 +33,10 @@ export function validateAppWebviewAttach(
   accountId: string | null
 ): AppAttachValidation {
   const partition = typeof params.partition === 'string' ? params.partition : '';
-  const appId = appIdFromPartition(partition);
-  if (!appId) return { ok: false, reason: 'not-extension-partition' };
+  if (!isAppPartition(partition)) return { ok: false, reason: 'not-extension-partition' };
   // Only the shown account's was hardened for this App.
-  if (!configuredAppIds.has(appId) || partition !== appPartition(appId, accountId)) {
-    return { ok: false, reason: 'unconfigured-extension' };
-  }
+  const appId = [...configuredAppIds].find((id) => partition === appPartition(id, accountId));
+  if (!appId) return { ok: false, reason: 'unconfigured-extension' };
 
   const src = typeof params.src === 'string' ? params.src : '';
   const urlAppId = appIdFromUrl(src);

@@ -1,8 +1,6 @@
-/**
- * @@@short-partitions - A partition is the folder userData/Partitions/<name>. Chromium nests up to 131 characters under it
- * (Service Worker\CacheStorage\…) and Windows allows a path 259, so a name stays within 33 characters and every id in it
- * within 16. `b-<account>-…` is an account's, `b-p…`, `b-i-…` and `b-c-…` the computer's.
- */
+import { shortId, shortName } from './short-id';
+
+/** The built-in browser's (@@@short-partitions): `b-<account>-…` is an account's, `b-p…`, `b-i-…`, `b-c-…` the computer's. */
 export const BROWSER_PARTITION_PREFIX = 'persist:b';
 
 export const DEFAULT_BROWSER_PROFILE_ID = 'default';
@@ -291,15 +289,8 @@ export function makeBrowserSessionIdentity(input: {
   };
 }
 
-/** FNV-1a, 64 bits, cut to 12 hex digits: short and the same in the window and the page. Not a secret's hash. */
-export function shortBrowserId(id: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(id)) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
-  return hash.toString(16).padStart(16, '0').slice(0, 12);
-}
-
 /** Every partition of an account's built-in browser starts with this. */
-export const accountBrowserPrefix = (accountId: string): string => `${BROWSER_PARTITION_PREFIX}-${shortBrowserId(accountId)}-`;
+export const accountBrowserPrefix = (accountId: string): string => `${BROWSER_PARTITION_PREFIX}-${shortId(accountId)}-`;
 
 const prefixOf = (accountId: string | null): string => accountId === null ? `${BROWSER_PARTITION_PREFIX}-` : accountBrowserPrefix(accountId);
 
@@ -307,18 +298,18 @@ const prefixOf = (accountId: string | null): string => accountId === null ? `${B
 export function browserProfilePartition(profileId: string, accountId: string | null): string {
   const base = `${prefixOf(accountId)}p`;
   if (profileId === DEFAULT_BROWSER_PROFILE_ID) return base;
-  return `${base}-${profileId.length <= 16 ? profileId : shortBrowserId(profileId)}`;
+  return `${base}-${shortName(profileId)}`;
 }
 
 /** By the session, or the chat where there is none. */
-export const isolatedBrowserPartition = (accountId: string | null, place: string): string => `${prefixOf(accountId)}i-${shortBrowserId(place)}`;
+export const isolatedBrowserPartition = (accountId: string | null, place: string): string => `${prefixOf(accountId)}i-${shortId(place)}`;
 
 function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity, accountId: string | null): string {
   if (accountId !== null || identity.sessionId) {
     return isolatedBrowserPartition(accountId, partitionComponent(identity.sessionId || identity.workspaceId));
   }
   // The computer's chat page keeps its own kind: it goes to whoever is signed in, a session's page with its session.
-  return `${BROWSER_PARTITION_PREFIX}-c-${shortBrowserId(partitionComponent(identity.workspaceId))}`;
+  return `${BROWSER_PARTITION_PREFIX}-c-${shortId(partitionComponent(identity.workspaceId))}`;
 }
 
 const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
@@ -343,7 +334,7 @@ export function renamedBrowserPartitionDir(name: string): string | null {
   const isolated = OLD_ISOLATED_DIR.exec(name);
   if (!isolated) return null;
   const [, place, unknown] = isolated as unknown as [string, string, string | undefined];
-  return unknown ? `${dir(BROWSER_PARTITION_PREFIX)}-c-${shortBrowserId(place)}` : dir(isolatedBrowserPartition(null, place));
+  return unknown ? `${dir(BROWSER_PARTITION_PREFIX)}-c-${shortId(place)}` : dir(isolatedBrowserPartition(null, place));
 }
 
 export function browserPartitionForProfile(

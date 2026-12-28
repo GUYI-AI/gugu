@@ -7,7 +7,9 @@ import { DATA } from '@gugu/core/local/state/localData'
 import { carryMachineHome, CarryStoppedError } from '../../../../apps/desktop/electron/account-process/account-home-carry'
 import { carryWindowData, endWindowTerminals, keepAccountsBefore, usedBefore } from '../../../../apps/desktop/electron/account-process/window-data-carry'
 import { makeTmuxSessionName } from '../../../../apps/desktop/electron/session/main/core/pty/tmux-session-name'
-import { accountBrowserPrefix, shortBrowserId } from '../../../../apps/desktop/src/session/shared/browser'
+import { accountBrowserPrefix } from '../../../../apps/desktop/src/session/shared/browser'
+import { appPartition } from '../../../../apps/desktop/src/session/shared/extensions/partition'
+import { shortId } from '../../../../apps/desktop/src/session/shared/short-id'
 import { claudeKeychainService, createClaudeCredentialStore } from '../../../../apps/desktop/electron/session/main/core/agents/claude-credential-store'
 
 // The window kept every account's Apps, their data, attachments and sign-ins in its own data folder, and the files store
@@ -596,31 +598,33 @@ describe('bringing what the window kept into an account', () => {
     const page = (name: string, ...rest: string[]) => path.join(root, 'Partitions', name, ...rest)
     // The window has renamed its browser folders before any account's process starts (browser.ts): these are its own.
     const CHAT = 'dddddddd-0000-4000-8000-000000000003'
-    const [mineKey, theirKey, chatKey] = [MINE, THEIR, CHAT].map(shortBrowserId) as [string, string, string]
-    const had = ['gugu-extension-notes', 'b-p', 'b-p-work', `b-i-${mineKey}`, `b-i-${theirKey}`, `b-c-${chatKey}`]
+    const [mineKey, theirKey, chatKey] = [MINE, THEIR, CHAT].map(shortId) as [string, string, string]
+    const notes = appPartition('notes', null).slice('persist:'.length)
+    const ownNotes = (id: string) => appPartition('notes', id).slice('persist:'.length)
+    const had = [notes, 'b-p', 'b-p-work', `b-i-${mineKey}`, `b-i-${theirKey}`, `b-c-${chatKey}`]
     const ownDir = (id: string, rest: string) => `${accountBrowserPrefix(id).slice('persist:'.length)}${rest}`
     /** An account's own, by the name its pages open, and whose words are in it. */
-    const of = (id: string) => Object.fromEntries(readdirSync(path.join(root, 'Partitions')).filter(name => name.includes(id) || name.startsWith(ownDir(id, ''))).sort()
-      .map(name => [name.replace(`gugu-extension-${id}.`, 'app ').replace(ownDir(id, ''), ''), text(page(name, 'Local Storage', 'words'))]))
+    const of = (id: string) => Object.fromEntries(readdirSync(path.join(root, 'Partitions')).filter(name => name === ownNotes(id) || name.startsWith(ownDir(id, ''))).sort()
+      .map(name => [name.replace(ownNotes(id), 'app notes').replace(ownDir(id, ''), ''), text(page(name, 'Local Storage', 'words'))]))
     // The chat's page had no session: it goes as the websites' do.
-    const lastInUse = { 'app notes': 'gugu-extension-notes', p: 'b-p', 'p-work': 'b-p-work', [`i-${mineKey}`]: had[3], [`i-${chatKey}`]: had[5] }
+    const lastInUse = { 'app notes': notes, p: 'b-p', 'p-work': 'b-p-work', [`i-${mineKey}`]: had[3], [`i-${chatKey}`]: had[5] }
     beforeEach(() => {
       store(A, [{ id: MINE }]); store(B, [{ id: THEIR }])
       for (const name of had) write(name, page(name, 'Local Storage', 'words'))
     })
 
     it('an App’s is each older account’s, a website’s the one’s signed in then, an isolated page’s its session’s; what was there stays', async () => {
-      write('pictures', page('gugu-extension-notes', 'Cache', 'f_0001'))
-      write('worker', page('gugu-extension-notes', 'Service Worker', 'ScriptCache', 'index'))
+      write('pictures', page(notes, 'Cache', 'f_0001'))
+      write('worker', page(notes, 'Service Worker', 'ScriptCache', 'index'))
       const C = '9967eb6a-0000-4000-8000-000000000000'
       await start(A); await start(B)
       // One new to this computer has no sessions yet when it first starts.
       await start(C)
       expect(of(A)).toEqual(lastInUse)
-      expect(of(B)).toEqual({ 'app notes': 'gugu-extension-notes', [`i-${theirKey}`]: had[4] })
+      expect(of(B)).toEqual({ 'app notes': notes, [`i-${theirKey}`]: had[4] })
       expect(of(C)).toEqual({})
-      expect(readdirSync(page(`gugu-extension-${A}.notes`)).sort()).toEqual(['Local Storage', 'Service Worker'])
-      expect(text(page(`gugu-extension-${A}.notes`, 'Service Worker', 'ScriptCache', 'index'))).toBe('worker')
+      expect(readdirSync(page(ownNotes(A))).sort()).toEqual(['Local Storage', 'Service Worker'])
+      expect(text(page(ownNotes(A), 'Service Worker', 'ScriptCache', 'index'))).toBe('worker')
       expect(had.map(name => text(page(name, 'Local Storage', 'words')))).toEqual(had)
     })
 
@@ -633,8 +637,8 @@ describe('bringing what the window kept into an account', () => {
       keepAccountsBefore(root, C)
       keepAccountsBefore(root, A)
       await start(A); await start(C); await start(NEW)
-      const { 'app notes': notes, [`i-${mineKey}`]: mine, ...websites } = lastInUse
-      expect([of(A), of(C), of(NEW)]).toEqual([{ 'app notes': notes, [`i-${mineKey}`]: mine }, { 'app notes': notes, ...websites }, {}])
+      const { 'app notes': app, [`i-${mineKey}`]: mine, ...websites } = lastInUse
+      expect([of(A), of(C), of(NEW)]).toEqual([{ 'app notes': app, [`i-${mineKey}`]: mine }, { 'app notes': app, ...websites }, {}])
       expect([apps(A), apps(C)]).toEqual([[], []])
       // Done: what the person clears later does not come back.
       rmSync(page(ownDir(C, 'p')), { recursive: true })
@@ -657,14 +661,20 @@ describe('bringing what the window kept into an account', () => {
       expect(of(A)).toEqual({ p: 'b-p' })
     })
 
+    it('what an earlier build could not bring of an App’s is found under its name now', async () => {
+      write({ at: '2026-12-27', left: ['Partitions/gugu-extension-notes'], pages: true }, account(A), '.window-data-carried')
+      expect(await start(A)).toMatchObject({ carried: [`Partitions/${notes}`], left: [] })
+      expect(of(A)).toEqual({ 'app notes': notes })
+    })
+
     it('cut short: the next start brings the rest before any page is drawn, and keeps what an account saved since', async () => {
-      disk.onCopy = (from) => { if (from.includes('gugu-extension-notes')) appendFileSync(from, '+') }
-      expect(await start(A)).toMatchObject({ left: ['Partitions/gugu-extension-notes'] })
+      disk.onCopy = (from) => { if (from.includes(notes)) appendFileSync(from, '+') }
+      expect(await start(A)).toMatchObject({ left: [`Partitions/${notes}`] })
       expect(of(A)).not.toHaveProperty('app notes')
       write('since', page(ownDir(A, 'p'), 'Local Storage', 'words'))
       disk.onCopy = null
-      expect(await start(A)).toMatchObject({ carried: ['Partitions/gugu-extension-notes'], left: [] })
-      expect(of(A)).toMatchObject({ 'app notes': 'gugu-extension-notes+', p: 'since' })
+      expect(await start(A)).toMatchObject({ carried: [`Partitions/${notes}`], left: [] })
+      expect(of(A)).toMatchObject({ 'app notes': `${notes}+`, p: 'since' })
     })
 
     it('do not fit on the disk: the account opens all the same, and has them once they do', async () => {

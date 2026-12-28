@@ -4,8 +4,9 @@ import { copyFile, link, lstat, mkdir, readdir, rename, rm, statfs } from 'node:
 import path from 'node:path'
 import { agentOwnerUserId, readDeviceRuntimeOwner } from '@gugu/core'
 import { dataPath, homePath, type DataName } from '@gugu/core/local/state/localData'
-import { accountBrowserPrefix, renamedBrowserPartitionDir, shortBrowserId } from '../../src/session/shared/browser'
-import { APP_PARTITION_PREFIX, appPartition } from '../../src/session/shared/extensions/partition'
+import { accountBrowserPrefix, renamedBrowserPartitionDir } from '../../src/session/shared/browser'
+import { appPartitionPrefix, renamedAppPartitionDir } from '../../src/session/shared/extensions/partition'
+import { shortId } from '../../src/session/shared/short-id'
 import { BROUGHT_APP_SOURCES, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR } from '../../shared/session-layout'
 import {
   ANTIGRAVITY_TOKEN, antigravitySignInSaved, APP_INSTALL_DIRECTORIES, APP_INSTALL_DIRECTORY, BACKEND_SESSION_PREFIX, claudeIdentityAt,
@@ -211,8 +212,8 @@ function carrier({ windowData, accountData, machineHome, accountId, warn, stoppe
     { from: machineHome, to: accountHome, carried: name => !MACHINE.has(name) },
   ] }
   const carried: string[] = [], left: string[] = []
-  // What an earlier start left of the browser's is named as it was then; its folder has been renamed since.
-  before &&= before.map(one => one.replace(/(?<=^Partitions\/).+/, name => renamedBrowserPartitionDir(name) ?? name))
+  // What an earlier start left of a partition is named as it was then; its folder has been renamed since.
+  before &&= before.map(one => one.replace(/(?<=^Partitions\/).+/, name => renamedBrowserPartitionDir(name) ?? renamedAppPartitionDir(name) ?? name))
   const wanted = (name: string) => !before || before.some(one => one === name || name.startsWith(`${one}/`))
   function leave(names: string[], error: unknown): void {
     if (error instanceof CarryStoppedError) throw error
@@ -427,11 +428,12 @@ async function bringFiles(by: Carrier): Promise<boolean> {
  */
 async function bringPages(by: Carrier): Promise<void> {
   const sessions = new Set(await by.listed('Partitions', () => readDatabase(by.accountData, (db, has) => has('sessions') ? db.prepare('SELECT id FROM sessions').pluck().all() as string[] : []) ?? []))
-  const app = APP_PARTITION_PREFIX.slice(PERSIST.length), own = accountBrowserPrefix(by.accountId).slice(PERSIST.length)
+  const own = accountBrowserPrefix(by.accountId).slice(PERSIST.length)
+  const computersApp = appPartitionPrefix(null).slice(PERSIST.length), ownApp = appPartitionPrefix(by.accountId).slice(PERSIST.length)
   const signedIn = accountsBefore(by.windowData)?.signedIn
-  const places = new Set([...sessions].map(shortBrowserId))
+  const places = new Set([...sessions].map(shortId))
   const target = (name: string): string | null => {
-    if (name.startsWith(app)) return name.includes('.') ? null : appPartition(name.slice(app.length), by.accountId).slice(PERSIST.length)
+    if (name.startsWith(computersApp)) return `${ownApp}${name.slice(computersApp.length)}`
     // The computer's (browser.ts): `b-i-<session>`, `b-c-<chat>` (a page with no session), `b-p[-<profile>]`.
     const [, kind, rest = ''] = name.match(/^b-([icp])(?:-(.+))?$/) ?? []
     if (!kind) return null

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
 import { accountBrowserPrefix, renamedBrowserPartitionDir } from '@shared/browser';
+import { renamedAppPartitionDir } from '@shared/extensions/partition';
 import { dataPath } from '@gugu/core/local/state/localData';
 
 const PERSIST_PREFIX = 'persist:';
@@ -15,13 +16,16 @@ function defaultPartitionsDir(): string {
   return dataPath(app.getPath('userData'), 'Partitions');
 }
 
+/** The folder an earlier naming's partition, the built-in browser's or an App's, has now; null: not one of those. */
+export const renamedPartitionDir = (name: string): string | null => renamedBrowserPartitionDir(name) ?? renamedAppPartitionDir(name);
+
 /**
  * A partition's cookies, sign-ins and storage are the folder userData/Partitions/<name>, so a new naming
  * (@@@short-partitions in browser.ts) takes the folders along, before any page opens. Renamed, never copied or deleted;
  * where both names have a folder both stay. A rename that fails throws: going on would open an empty partition in its
  * place, and the person would be signed out of every site for good.
  */
-export function renameBrowserPartitionDirs(partitionsDir: string = defaultPartitionsDir()): void {
+export function renamePartitionDirs(partitionsDir: string = defaultPartitionsDir()): void {
   let names: string[];
   try {
     names = readdirSync(partitionsDir);
@@ -31,18 +35,18 @@ export function renameBrowserPartitionDirs(partitionsDir: string = defaultPartit
   }
   // gugu- before emdash-: where both would take one name, the later build's folder does.
   for (const name of names.sort().reverse()) {
-    const target = renamedBrowserPartitionDir(name);
+    const target = renamedPartitionDir(name);
     if (target === null) continue;
     if (existsSync(join(partitionsDir, target))) {
-      log.warn('Browser partition: the old and the new folder both exist; leaving both', { old: name, current: target });
+      log.warn('Partition: the old and the new folder both exist; leaving both', { old: name, current: target });
       continue;
     }
     try {
       renameSync(join(partitionsDir, name), join(partitionsDir, target));
     } catch (error) {
-      throw new Error(`Could not rename the built-in browser's folder ${join(partitionsDir, name)} to ${target}: ${String(error)}`, { cause: error });
+      throw new Error(`Could not rename the folder of saved sign-ins ${join(partitionsDir, name)} to ${target}: ${String(error)}`, { cause: error });
     }
-    log.info('Browser partition: renamed folder', { from: name, to: target });
+    log.info('Partition: renamed folder', { from: name, to: target });
   }
 }
 

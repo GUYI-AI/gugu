@@ -204,7 +204,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       try {
         emdash.bootWindowHost(ipcMain)
       } catch (error) {
-        // A browser folder that could not be renamed stops the start: say so, the next one tries again.
+        // A partition folder that could not be renamed stops the start: say so, the next one tries again.
         createLogger('window').error({ err: error }, 'FAILED to boot the window host')
         fatalSessionpageBoot(error)
         return
