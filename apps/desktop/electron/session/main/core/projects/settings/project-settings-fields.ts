@@ -7,8 +7,6 @@ import {
 type ShareableFieldAccessor = {
   get(settings: ShareableProjectSettings): unknown;
   set(settings: ShareableProjectSettings, value: unknown): void;
-  clear(settings: ShareableProjectSettings): void;
-  displayValue(settings: ShareableProjectSettings): string | null;
 };
 
 function ensureScripts(
@@ -18,32 +16,11 @@ function ensureScripts(
   return settings.scripts;
 }
 
-function displayText(value: string | undefined): string | null {
-  return value?.trim() ? value : null;
-}
-
-function compactScripts(settings: ShareableProjectSettings): void {
-  if (settings.scripts && Object.values(settings.scripts).every((value) => value === undefined)) {
-    delete settings.scripts;
-  }
-}
-
-function normalizePatterns(patterns: string[] | undefined): string[] {
-  return patterns?.map((pattern) => pattern.trim()).filter(Boolean) ?? [];
-}
-
 export const SHAREABLE_FIELD_ACCESSORS = {
   preservePatterns: {
     get: (settings) => settings.preservePatterns,
     set: (settings, value) => {
       settings.preservePatterns = value as string[] | undefined;
-    },
-    clear: (settings) => {
-      delete settings.preservePatterns;
-    },
-    displayValue: (settings) => {
-      const value = normalizePatterns(settings.preservePatterns);
-      return value?.length ? value.join('\n') : null;
     },
   },
   shellSetup: {
@@ -51,43 +28,24 @@ export const SHAREABLE_FIELD_ACCESSORS = {
     set: (settings, value) => {
       settings.shellSetup = value as string | undefined;
     },
-    clear: (settings) => {
-      delete settings.shellSetup;
-    },
-    displayValue: (settings) => displayText(settings.shellSetup),
   },
   'scripts.setup': {
     get: (settings) => settings.scripts?.setup,
     set: (settings, value) => {
       ensureScripts(settings).setup = value as string | undefined;
     },
-    clear: (settings) => {
-      if (settings.scripts) delete settings.scripts.setup;
-      compactScripts(settings);
-    },
-    displayValue: (settings) => displayText(settings.scripts?.setup),
   },
   'scripts.run': {
     get: (settings) => settings.scripts?.run,
     set: (settings, value) => {
       ensureScripts(settings).run = value as string | undefined;
     },
-    clear: (settings) => {
-      if (settings.scripts) delete settings.scripts.run;
-      compactScripts(settings);
-    },
-    displayValue: (settings) => displayText(settings.scripts?.run),
   },
   'scripts.teardown': {
     get: (settings) => settings.scripts?.teardown,
     set: (settings, value) => {
       ensureScripts(settings).teardown = value as string | undefined;
     },
-    clear: (settings) => {
-      if (settings.scripts) delete settings.scripts.teardown;
-      compactScripts(settings);
-    },
-    displayValue: (settings) => displayText(settings.scripts?.teardown),
   },
 } satisfies Record<ShareableProjectSettingsWriteField, ShareableFieldAccessor>;
 

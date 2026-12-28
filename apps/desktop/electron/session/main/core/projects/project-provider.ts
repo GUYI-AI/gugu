@@ -48,17 +48,11 @@ export type ProjectProviderTransport = {
   readonly kind: string;
   readonly ctx: IExecutionContext;
   readonly fileSystem: IFileSystem;
-  readonly projectConfigPath: string;
   /**
    * Transitional desktop-owned path helper. Remove once project config reads/writes
    * are served by the workspace server/core boundary instead of main-process adapters.
    */
   readonly resolveProjectPath: (relativePath: string) => string;
-  /**
-   * Transitional desktop-owned path helper. Remove with resolveProjectPath when
-   * config target resolution moves behind the workspace server/core boundary.
-   */
-  readonly configPathForDirectory: (directoryPath: string) => string;
   /**
    * Project settings for this transport.
    */
@@ -73,11 +67,9 @@ export class ProjectProvider implements IReleasable, IDisposable {
   /** The project directory's repository, read from disk when asked (@@@disk-decides-git); undefined = not one now. */
   readonly git: DirectoryGit;
   readonly fileSystem: IFileSystem;
-  readonly projectConfigPath: string;
 
   private readonly _ctx: IExecutionContext;
   private readonly _resolveProjectPath: (relativePath: string) => string;
-  private readonly _configPathForDirectory: (directoryPath: string) => string;
 
   constructor(
     projectId: string,
@@ -93,9 +85,7 @@ export class ProjectProvider implements IReleasable, IDisposable {
     this._ctx = transport.ctx;
     this.settings = transport.settings;
     this.fileSystem = transport.fileSystem;
-    this.projectConfigPath = transport.projectConfigPath;
     this._resolveProjectPath = transport.resolveProjectPath;
-    this._configPathForDirectory = transport.configPathForDirectory;
     this.git = git;
   }
 
@@ -108,13 +98,6 @@ export class ProjectProvider implements IReleasable, IDisposable {
    */
   resolveProjectPath(relativePath: string): string {
     return this._resolveProjectPath(relativePath);
-  }
-
-  /**
-   * Transitional desktop-owned path helper. See ProjectProviderTransport.
-   */
-  configPathForDirectory(directoryPath: string): string {
-    return this._configPathForDirectory(directoryPath);
   }
 
   async getRemoteState(): Promise<ProjectRemoteState> {

@@ -1,16 +1,12 @@
-import type { Result } from '@gugu/session-shared';
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { watchProjectConfig, whileObserved } from '@renderer/features/sessions/workspace-backend/watch-directory';
 import { Resource } from '@renderer/lib/stores/resource';
 import {
   type ProjectSettings,
-  type ProjectSettingsOverrideState,
   type ProjectSettingsPage,
-  type ProjectSettingsWriteTargetOption,
 } from '@shared/core/project-settings/project-settings';
 import { projectSettingsChangedChannel } from '@shared/core/projects/projectEvents';
-import type { UpdateProjectSettingsError } from '@shared/projects';
 
 export class ProjectSettingsStore {
   readonly pageData: Resource<ProjectSettingsPage>;
@@ -41,31 +37,6 @@ export class ProjectSettingsStore {
 
   get settings(): ProjectSettings | null {
     return this.pageData.data?.settings ?? null;
-  }
-
-  get writeTargets(): ProjectSettingsWriteTargetOption[] | null {
-    return this.pageData.data?.writeTargets ?? null;
-  }
-
-  get overrideState(): ProjectSettingsOverrideState | null {
-    return this.pageData.data?.overrideState ?? null;
-  }
-
-  async load(): Promise<ProjectSettingsPage | null> {
-    await this.pageData.load();
-    return this.pageData.data;
-  }
-
-  async save(
-    settings: ProjectSettings
-  ): Promise<Result<ProjectSettings, UpdateProjectSettingsError>> {
-    const result = await rpc.projects.updateProjectSettings(this.projectId, settings);
-    if (result.success) {
-      const current = this.pageData.data;
-      if (current) this.pageData.setValue({ ...current, settings: result.data });
-      else this.pageData.invalidate();
-    }
-    return result;
   }
 
   dispose(): void {
