@@ -31,13 +31,16 @@ export type WindowsNodeScriptLaunch = {
 /** 一行只转给另一个壳:`"%~dp0..\…\pi.cmd" %*`。 */
 const CMD_SHIM_FORWARD_TO_SHIM = /^\s*"([^"\r\n]+\.(?:cmd|bat))"\s+%\*\s*$/im;
 
-/** npm cmd-shim 的「用 node 跑这个脚本」:`node "…\cli.js" %*` 或 `"%~dp0\node.exe" "…\cli.js" %*`。 */
+/**
+ * npm cmd-shim 的「用 node 跑这个脚本」:`node "…\cli.js" %*` 或 `"%~dp0\node.exe" "…\cli.js" %*`。
+ * 脚本不一定带 `.js`:shebang 写 node 的包,bin 常是 `bin/cline` 这种无后缀文件。认的是「壳用 node 跑它」。
+ */
 const CMD_SHIM_NODE_SCRIPT =
-  /^\s*(?:"[^"\r\n]*\\node(?:\.exe)?"|node(?:\.exe)?)\s+"([^"\r\n]+\.[cm]?js)"\s+%\*\s*$/im;
+  /^\s*(?:"[^"\r\n]*\\node(?:\.exe)?"|node(?:\.exe)?)\s+"([^"\r\n]+)"\s+%\*\s*$/im;
 
 /** npm 新版 cmd-shim 通过 `_prog` 变量保存 node.exe，再在 endLocal 行调用它。 */
 const CMD_SHIM_VARIABLE_SCRIPT =
-  /"?((?:%[A-Za-z_][A-Za-z0-9_]*%|node(?:\.exe)?|[^"\r\n]*\\node(?:\.exe)?))"?\s+"([^"\r\n]+\.[cm]?js)"\s+%\*/im;
+  /"?((?:%[A-Za-z_][A-Za-z0-9_]*%|node(?:\.exe)?|[^"\r\n]*\\node(?:\.exe)?))"?\s+"([^"\r\n]+)"\s+%\*/im;
 
 /** 壳链最多追几层:咕咕 launcher → npm 壳是两层,多留一层余量;再深就是环了。 */
 const MAX_SHIM_HOPS = 4;
@@ -160,8 +163,11 @@ function parseWindowsNodeScriptLaunch(
   const variable = direct ? null : CMD_SHIM_VARIABLE_SCRIPT.exec(text);
   const node = directNode?.at(1) ?? directNode?.at(2) ?? variable?.at(1);
   const entry = direct?.at(1) ?? variable?.at(2);
-  return node && entry ? { node: resolveShimNode(node, variables, shimPath),
-    entry: windowsNormalize(expandShimDirectory(entry, shimPath)) } : null;
+  const interpreter = node && resolveShimNode(node, variables, shimPath);
+  // `%_prog%` 也可能是 sh 之类(非 node 脚本的包):那不是这里能接手的。
+  return interpreter && entry && /(?:^|\\)node(?:\.exe)?$/i.test(interpreter)
+    ? { node: interpreter, entry: windowsNormalize(expandShimDirectory(entry, shimPath)) }
+    : null;
 }
 
 /**

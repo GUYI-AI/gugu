@@ -160,6 +160,22 @@ describe('resolveWindowsNodeScriptLaunch:上游生成器的壳', () => {
     });
   }
 
+  // cline, CodeBuddy and Kilo Code publish a bin without a suffix; npm writes the same shim for it.
+  it('脚本没有后缀(shebang 写 node 的 bin)也直接起', () => {
+    const entry = TOOL_ENTRY.replace(/\.js$/, '');
+    const text = UPSTREAM_SHIMS['npm cmd-shim 9.0.2']!.join('\r\n').replace('bin\\cli.js', 'bin\\cli');
+    expect(resolveWindowsNodeScriptLaunch(TOOL_SHIM, fs({ [TOOL_SHIM]: text, [TOOL_NODE]: '', [entry]: '' })))
+      .toEqual({ node: TOOL_NODE, entry, env: {} });
+  });
+
+  it('壳用别的解释器跑脚本(sh)⇒ null', () => {
+    const entry = TOOL_ENTRY.replace(/\.js$/, '');
+    const text = UPSTREAM_SHIMS['npm cmd-shim 9.0.2']!.join('\r\n')
+      .replace('bin\\cli.js', 'bin\\cli')
+      .replace(/_prog=[^"]*node(\.exe)?"/g, '_prog=%dp0%\\sh.exe"');
+    expect(resolveWindowsNodeScriptLaunch(TOOL_SHIM, fs({ [TOOL_SHIM]: text, [entry]: '' }))).toBeNull();
+  });
+
   it('咕咕托管:启动器钉的 node + aube 壳的 NODE_PATH 一起带出来', () => {
     expect(resolveWindowsNodeScriptLaunch(LAUNCHER, fs({
       [LAUNCHER]: MANAGED_LAUNCHER_TEXT,
